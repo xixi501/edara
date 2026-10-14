@@ -16,6 +16,7 @@ from pydantic import Field, ValidationError
 
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.science import ScienceDraft, ScienceResult
+from ..domain.science_output import draft_schema, validate_draft, RULES
 
 
 class EmptyInput(Contract):
@@ -79,12 +80,7 @@ def validate_batch(response: AIMessage, task, repo):
     if call["name"] != "ScienceDraft":
         authorize(task, repo, call["name"], call["args"])
         return
-    try:
-        draft = ScienceDraft.model_validate(call["args"])
-    except ValidationError as exc:
-        raise FrameworkError("invalid_model_output", "Science draft violates the contract") from exc
-    if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
-        raise FrameworkError("scope_violation", "Scientific draft exceeds its authorized role and work kind")
+    validate_draft(call["args"], task)
 
 
 class ToolAuthorization(AgentMiddleware):
@@ -158,13 +154,14 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         summary_trigger=("messages", settings["summary_trigger"]),
         summary_keep=("messages", settings["summary_keep"]))
     prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "goal": task.goal,
-              "instructions": "Use one authorized tool at a time. Cite exact source spans. Author drafts cannot self-approve; independent reviews cover only actually reread sources."}
+              "instructions": "Use one authorized tool at a time. Cite exact source spans. Author drafts cannot self-approve; independent reviews cover only actually reread sources.",
+              "final_output_rules": RULES[task.work_kind]}
     if isinstance(backend, LiveModelDescriptor):
         prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt, sort_keys=True),
         middleware=[*middleware, ToolAuthorization(task, repo)],
-        response_format=ToolStrategy(ScienceDraft, handle_errors=False), checkpointer=checkpointer,
+        response_format=ToolStrategy(draft_schema(task.work_kind), handle_errors=False), checkpointer=checkpointer,
         name=f"science_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": 8 * task.resources.max_model_calls + 8}
@@ -179,9 +176,10 @@ async def execute_science_worker(task, repo, calls, checkpointer):
             return await agent.ainvoke(initial, config, durability="sync")
 
     output = await asyncio.create_task(invoke(), context=Context())
-    draft = output.get("structured_response")
-    if not isinstance(draft, ScienceDraft):
+    value = output.get("structured_response")
+    if value is None:
         raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
+    draft = validate_draft(value, task)
     return ScienceResult(draft=draft,
         read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
         call_ids=await asyncio.to_thread(calls.ids, task.task_id))

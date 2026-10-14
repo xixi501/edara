@@ -1,0 +1,92 @@
+"""One final ScienceDraft contract for the task's authorized work kind."""
+from __future__ import annotations
+
+from pydantic import ValidationError
+
+from .contracts import FrameworkError
+from .science import ScienceDraft
+
+
+KINDS = {"acquire", "extract", "review", "synthesize", "resolve_gap"}
+RULES = {
+    "acquire": "Record acquisition and reading outcomes, source references, failures and remaining gaps. "
+        "Do not create atoms, statements, relations or review judgments. Those require a separately authorized extraction or review task.",
+    "extract": "Produce source-bound atoms, statements and relations. Do not approve them or resolve the research gap.",
+    "review": "Produce independent item-level review judgments for the assigned objects. Do not author new scientific objects or resolve gaps.",
+    "synthesize": "Produce the problem anchor from authorized reviewed artifact references, preserving conditions and gaps. "
+        "Do not create extraction objects or review judgments, and do not close a gap.",
+    "resolve_gap": "Assess the original gap using authorized reviewed artifact references. A resolution is a proposal for independent review, "
+        "not an approval or automatic closure. Do not create extraction objects or review judgments.",
+}
+
+
+def forbidden_fields(kind):
+    if kind not in KINDS:
+        raise FrameworkError("scope_violation", "No scientific draft is authorized for this work kind")
+    fields = []
+    if kind != "extract":
+        fields.extend(("atoms", "statements", "relations"))
+    if kind != "review":
+        fields.append("reviews")
+    return tuple(fields)
+
+
+def draft_schema(kind):
+    """Express Python's separate_duties validator in the actual tool schema.
+
+    Empty defaults remain legal, so old fake model dictionaries need no content
+    rewrite. The fields cannot carry another role's scientific work.
+    """
+    schema = ScienceDraft.model_json_schema()
+    schema["description"] = RULES.get(kind, "")
+    schema["properties"]["kind"] = {"type": "string", "const": kind}
+    for name in forbidden_fields(kind):
+        schema["properties"][name] = {"type": "array", "const": [], "maxItems": 0, "default": []}
+    if kind != "resolve_gap":
+        schema["properties"]["gap_resolved"] = {"type": "boolean", "const": False, "default": False}
+    # Omit definitions of scientific objects unavailable to this task. They
+    # would otherwise still invite extraction content in an acquisition prompt.
+    definitions = schema.pop("$defs", {})
+
+    def references(value):
+        if isinstance(value, dict):
+            own = {value["$ref"].removeprefix("#/$defs/")} if isinstance(value.get("$ref"), str) and value["$ref"].startswith("#/$defs/") else set()
+            return own | set().union(*(references(item) for item in value.values()))
+        if isinstance(value, list):
+            return set().union(*(references(item) for item in value))
+        return set()
+
+    needed = references(schema)
+    while True:
+        expanded = needed | set().union(*(references(definitions[key]) for key in needed))
+        if expanded == needed:
+            break
+        needed = expanded
+    if needed:
+        schema["$defs"] = {key: value for key, value in definitions.items() if key in needed}
+    return schema
+
+
+def validate_draft(value, task):
+    if isinstance(value, ScienceDraft):
+        value = value.model_dump(mode="json")
+    excluded = forbidden_fields(task.work_kind)
+    if isinstance(value, dict):
+        supplied_kind = value.get("kind")
+        if isinstance(supplied_kind, str) and supplied_kind in KINDS and supplied_kind != task.work_kind:
+            raise FrameworkError("scope_violation", f"ScienceDraft.kind must remain the authorized role/work kind {task.work_kind!r}")
+        illegal = [name for name in excluded if value.get(name)]
+        if task.work_kind != "resolve_gap" and value.get("gap_resolved"):
+            illegal.append("gap_resolved")
+        if illegal:
+            raise FrameworkError("scope_violation", f"ScienceDraft for {task.work_kind} cannot supply nonempty/true fields: "
+                + ", ".join(illegal) + ". " + RULES[task.work_kind])
+    try:
+        draft = ScienceDraft.model_validate(value)
+    except ValidationError as error:
+        detail = "; ".join(".".join(map(str, item["loc"])) + ": " + item["msg"] for item in
+            error.errors(include_input=False, include_context=False, include_url=False))
+        raise FrameworkError("invalid_model_output", f"ScienceDraft for {task.work_kind} failed validation: {detail}") from error
+    if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
+        raise FrameworkError("scope_violation", "Scientific draft exceeds its authorized role and work kind")
+    return draft

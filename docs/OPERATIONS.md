@@ -39,6 +39,10 @@ Proposal 的 final schema 同样按任务类型要求精确对象：作者返回
 
 `acquire/catalog/locate` 只返回来源和位置元数据；表格单元格和正文通过 `read_span` 进入实际读集。目录中见到一个位置不代表已经回读它，旧缺读草稿不会由目录修复自动升级为有效结果。
 
+真实文献 HTTP 429 的原返回与共享账户冷却事实在同一次 capture 事务中保存，避免释放发送槽后才登记冷却的竞争窗口。有效 `Retry-After` 按秒数或 HTTP 日期解释；缺失或非法时采用冻结的 `retrieval.rate_limit_fallback_seconds`（默认 300 秒，这是本地策略，不是服务商承诺）。未来独立请求等待时不占费用预留、不增加发送次数；重复消费原响应不刷新截止时间，也不重发原请求。`status` 的 `provider_cooldowns` 显示当前相关账户截止点。该机制不会回填旧 429 或释放任何未知请求的在途槽。
+
+Crossref 返回可以包含资助记录。来源目录保留其原始 `record_type`；合法的 grant 记录没有文章 `title` 时，按其唯一项目题名生成显示题名，不补作者、期刊或 PDF，也不将其标成论文。无法唯一解释的结构保留明确字段路径诊断，原始 HTTP 返回不改写。结构依据见 [Crossref grant 文档](https://www.crossref.org/documentation/schema-library/markup-guide-record-types/grants/)。
+
 ### 报告与交付入口
 
 `report_proposal`、`report_stopped`、`report_negative`、`report_exploratory` 使用 fake 科研模型；后两项需要已准备的真实 Docker 环境。报告按精确快照读取来源和数值；目录可以显示分析及单元身份，只有工具回读才进入实际读集。汇总报告可以选择聚合值，逐单元结果仍保留并可回读。

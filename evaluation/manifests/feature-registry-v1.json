@@ -17231,7 +17231,12 @@
           "tests/framework/test_fulltexts.py::test_saved_raw_exit_backfills_without_resending_or_changing_old_scientific_facts",
           "tests/framework/test_literature_directory.py::test_directory_reference_alone_cannot_authorize_an_extraction_submission",
           "tests/framework/test_review_source_coverage.py::test_actual_requests_carry_each_required_set_but_gate_still_checks_each_declaration",
-          "tests/framework/test_review_source_coverage.py::test_saved_review_response_recovery_preserves_coverage_verdicts_and_fees"
+          "tests/framework/test_review_source_coverage.py::test_saved_review_response_recovery_preserves_coverage_verdicts_and_fees",
+          "tests/framework/test_live_service_cooldown.py::test_throttled_capture_blocks_another_campaign_without_reserving_or_resending",
+          "tests/framework/test_live_service_cooldown.py::test_capture_publishes_response_slot_release_and_cooldown_in_one_transaction",
+          "tests/framework/test_live_service_cooldown.py::test_saved_429_recovers_without_new_send_or_new_cooldown_and_unknown_stays_unknown",
+          "tests/framework/test_crossref_grants.py::test_real_service_and_storage_preserve_grant_or_verified_error_detail",
+          "tests/framework/test_crossref_grants.py::test_old_explicit_failure_is_not_silently_upgraded_by_a_new_normalizer"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17336,7 +17341,7 @@
       "expected_behavior": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
       "feature_id": "P333-X6-W1",
       "implementation": {
-        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable. Literature acquisition/catalog/locate views expose location metadata only; table-cell content stays behind recorded read_span delivery, without retroactively changing prior read sets. Correct fulltext accounting counts successfully validated distinct PDF content, not fetch attempts or failed source registrations; fetch results and in-flight reservations remain separate from monetary accounting, with concurrency checks before dispatch and no history rewriting. Reviewer inputs expose per-object required source coverage derived from the existing source-span rule; relation coverage is the union of both endpoint citations. This only clarifies the read-only task view, without completing a model declaration or weakening submission gates.",
+        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable. Literature acquisition/catalog/locate views expose location metadata only; table-cell content stays behind recorded read_span delivery, without retroactively changing prior read sets. Correct fulltext accounting counts successfully validated distinct PDF content, not fetch attempts or failed source registrations; fetch results and in-flight reservations remain separate from monetary accounting, with concurrency checks before dispatch and no history rewriting. Reviewer inputs expose per-object required source coverage derived from the existing source-span rule; relation coverage is the union of both endpoint citations. This only clarifies the read-only task view, without completing a model declaration or weakening submission gates. Crossref normalization preserves provider record_type and reads valid grant project-title fields without inventing bibliographic facts, dropping candidates or rewriting saved failures. Captured public literature HTTP 429 responses establish an immutable shared-account cooldown in the capture transaction, honoring valid Retry-After or an explicit frozen fallback; future admission waits without money or send attempts, and replay never refreshes the deadline. This does not reconcile or release unknown operations.",
         "commits": [],
         "paths": [
           "src/edara/framework/domain/live.py",
@@ -17359,7 +17364,11 @@
           "src/edara/framework/storage/async_calls.py",
           "src/edara/framework/storage/resources.py",
           "src/edara/framework/literature/directory.py",
-          "src/edara/framework/storage/science_submission.py"
+          "src/edara/framework/storage/science_submission.py",
+          "src/edara/framework/providers/literature.py",
+          "src/edara/framework/providers/live_literature.py",
+          "src/edara/framework/domain/science.py",
+          "src/edara/framework/storage/cooldowns.py"
         ]
       },
       "non_goals": [

@@ -385,6 +385,65 @@
         "relation_items_with_incomplete_declarations": 4,
         "accepted_review_records": 0
       }
+    },
+    {
+      "attempt": 9,
+      "run_id": "82199554844743ddb24e7e059865c25c",
+      "source_commit": "e82c04b803403a74614998c7f986f12ab3a0f0ec",
+      "execution_fingerprint": "f20401ec94a7820dda6795a42965345c6ccaf8b5829e13cd78b8f3531b564695",
+      "config_sha256": "97c3f110a6e77f345f61d2e934055afac6e0807b8a4d13a1bfb2f20bd62d72cb",
+      "wheel_sha256": "c58d6a735d200854ea41c2f65f705ea6bf65e7d6c954b2923cd38f4716f1a0a9",
+      "diagnosis": "One confirmed model connect failure resumed explicitly with original identity. Material acquisition encountered arXiv 429 responses and Crossref HTTP 200 normalization failures, then an arXiv RemoteProtocolError with no saved response. The original search remains outcome_unknown and holds the sole literature:arxiv account slot; the target stopped without scientific evidence. No reinterpretation as empty retrieval or scientific counterevidence.",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "paused": false,
+      "stopped": true,
+      "proposal_status": "not_created",
+      "reserved_microusd": 0,
+      "usage_cost_microusd": 12856,
+      "retrieval_operation_counts": {
+        "search": 9,
+        "fetch": 1
+      },
+      "outcome_unknown_count": 1,
+      "zero_new_send_resume_verified": true,
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "b40a17f0eb6604f5dcd9d09026b883f8a91ab3081b03eb1da4e2696b39a26872"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "f4acf52fa6db923591e86ac5094979ad3ebb23760f3952fbb090afcdb94a0e0b"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "0e941fe0a42c66809cce006428a105ee863da58f041c96a60379a028d9a96d67"
+        },
+        {
+          "file": "terminal-zero-send-verification.json",
+          "sha256": "c9c4d4fc266beba2ec417ab114450455ce7746472a1202c0ab0a9938bf523ef4"
+        },
+        {
+          "file": "setup-verification.json",
+          "sha256": "1ef82533cc9bad62414b6faee706b39590dd97f18248dc507a2d6d82aac70231"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "f95cdd4605bc22b0c211d1ea555c155e1631918151789f1273ed53fc8f38c086"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "0e941fe0a42c66809cce006428a105ee863da58f041c96a60379a028d9a96d67"
+        }
+      ],
+      "crossref_replay_evidence": {
+        "file": "verification/p333-stage6-crossref-grant-replay-attempt9.json",
+        "sha256": "f3affd9a0119746341c94e8de4aaad05cfc8c8382a2e32b4d3c39bde18a6e443",
+        "saved_responses_replayed": 4,
+        "candidates_per_response": 20,
+        "historical_records_changed": false
+      }
     }
   ],
   "budget_microusd": {
@@ -407,20 +466,19 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 8,
-    "campaign_spent_microusd": 692258,
+    "attempt": 9,
+    "campaign_spent_microusd": 705114,
     "campaign_reserved_microusd": 8342,
-    "search_operations": 8,
-    "fetch_operations": 13,
-    "generation_status": "stopped_at_independent_review_source_coverage",
-    "scope": "completed_attempts_1_through_8; attempt_9_environment_preparation_only",
-    "pending_science_artifacts_in_latest_run": 12,
+    "search_operations": 17,
+    "fetch_operations": 14,
+    "generation_status": "stopped_at_arxiv_transport_outcome_unknown",
+    "scope": "completed_attempts_1_through_9; no active real run",
+    "science_artifacts_in_latest_run": 0,
     "source_reviews_in_latest_run": 0,
-    "actual_reviewer_readings": 10,
-    "parsed_documents_in_latest_run": 1,
-    "successful_complete_fetch_responses": 5,
-    "distinct_complete_pdf_contents": 2,
-    "unavailable_fetches": 8
+    "parsed_documents_in_latest_run": 0,
+    "sole_problem_anchor_is_not_a_proposal": true,
+    "campaign_unknown_operations": 2,
+    "arxiv_account_slot_occupied": true
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -453,8 +511,37 @@
       "file": "p333-stage6-review-coverage-integrated-26.xml",
       "sha256": "02761ea971a332fb613f4d643d422633899a7253256f7588374e7b0288612990",
       "passed": 5,
-      "source_commit": "c0a10ef",
+      "source_commit": "c0a10effe5a9749598e5c5dcd7b18cdac2bab3a8",
       "scope": "main integration"
+    },
+    {
+      "file": "p333-stage6-crossref-grants-1.xml",
+      "sha256": "95ffbb369e351d1b63224f45de8ad38e24329c740d678f6d4a0f3ede91e32168",
+      "passed": 69,
+      "source_commit": "39d66e5129385132b82849a0ea94c088e90b8fd1",
+      "scope": "isolated protocol repair"
+    },
+    {
+      "file": "p333-stage6-literature-repair-integrated-27.xml",
+      "sha256": "32fd9bf53f7cbe3fbecc296143eff1f6d38403ec5aa50e17b7c9bf9615d90e0b",
+      "passed": 0,
+      "collected": 0,
+      "outcome": "invocation_error_wrong_context_test_filename",
+      "replacement_batch": "p333-stage6-literature-repair-integrated-28.xml"
+    },
+    {
+      "file": "p333-stage6-literature-repair-integrated-28.xml",
+      "sha256": "14f176d578874179102af92505453d849028073968c6d337217e78b7810db8cc",
+      "passed": 51,
+      "source_version": "3b7029e9759ace4d2a0585e9b230de5f4ba5f3ff38d5933cb1e4c39878ec1d6b",
+      "scope": "main integrated Crossref, cooldown, source context and Reviewer verification"
     }
-  ]
+  ],
+  "pending_decision": {
+    "kind": "public_readonly_get_unknown_slot_exception",
+    "status": "awaiting_explicit_user_confirmation",
+    "applied": false,
+    "preview_file": "verification/p333-stage6-public-get-slot-exception-preview.json",
+    "preview_sha256": "62a32c971c27077bced8b601c62161514977a3643d1a476bb837d08f869f9da6"
+  }
 }

@@ -92,6 +92,12 @@ class ResourceLedger:
                 raise FrameworkError("cancelled","Task authorization was cancelled.")
             if not self.repo._current(db,self.repo._reads(db,task.task_id)):
                 raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
+            if self.workspace.identity["mode"] == "live" and row["kind"] in {"search", "fetch"}:
+                from .cooldowns import active
+                cooling = active(db, row["account_id"], self.workspace.clock())
+                if cooling is not None:
+                    return Claim(status="waiting", operation_id=operation_id,
+                        reason="Shared literature service is cooling down after HTTP 429.", retry_at=cooling["until"])
             if row["kind"] == "fetch" and self.workspace.identity["mode"] == "live":
                 from .fulltexts import check_fetch_admission
                 reason = check_fetch_admission(db, row["campaign_id"], operation_id)
@@ -154,6 +160,18 @@ class ResourceLedger:
 
     def capture(self,operation_id,response):
         ref=self.repo.blobs.put(response)
+        cooldown = None
+        if self.workspace.identity["mode"] == "live":
+            with self.workspace.connection() as db:
+                original = self._row(db, operation_id)
+                if original["kind"] in {"search", "fetch"} and not original["response_ref"]:
+                    from .live_binding import config_for
+                    fallback = config_for(self.repo, db).retrieval.rate_limit_fallback_seconds
+                else:
+                    fallback = None
+            if fallback is not None:
+                from .cooldowns import inspect_response
+                cooldown = inspect_response(response, observed_at=self.workspace.clock(), fallback_seconds=fallback)
         with self.workspace.transaction() as db:
             row=self._row(db,operation_id)
             if row["phase"] not in {"dispatching","outcome_unknown","received_unsettled","received"}:
@@ -162,6 +180,9 @@ class ResourceLedger:
                 raise FrameworkError("identity_conflict","An immutable response cannot be replaced.")
             if not row["response_ref"]:
                 db.execute("UPDATE operations SET response_ref=?,phase=CASE WHEN cost IS NULL THEN 'received_unsettled' ELSE 'received' END,slot_active=0 WHERE operation_id=?",(dump(ref),operation_id))
+                if cooldown is not None:
+                    from .cooldowns import record
+                    record(db, self._row(db, operation_id), dump(ref), cooldown)
 
     def capture_raw(self, operation_id, response):
         """Archive HTTP bytes before parsing; a saved raw return is never resent."""
@@ -288,4 +309,14 @@ class ResourceLedger:
                     and db.execute("SELECT 1 FROM campaign_retrieval_limits WHERE campaign_id=?", (info["campaign_id"],)).fetchone()):
                 from .fulltexts import usage
                 result["retrieval"] = usage(db, info["campaign_id"])
+            if (self.workspace.identity["mode"] == "live"
+                    and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='service_cooldowns'").fetchone()):
+                from .cooldowns import active
+                cooling = []
+                for account in db.execute("SELECT DISTINCT account_id FROM operations WHERE run_id=?", (self.repo.run_id,)):
+                    fact = active(db, account[0], self.workspace.clock())
+                    if fact is not None:
+                        cooling.append({"account_id": account[0], "retry_at": fact["until"]})
+                if cooling:
+                    result["provider_cooldowns"] = cooling
             return result

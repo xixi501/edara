@@ -47,6 +47,8 @@ class RetrievalPolicy(Contract):
     allowed_pdf_hosts: tuple[str, ...] = ("arxiv.org", "export.arxiv.org")
     forbidden_identity_hashes: tuple[str, ...] = ()
     contact: str = ""
+    rate_limit_fallback_seconds: int = Field(default=300, ge=1, le=86400,
+        description="Shared public-literature cooldown after HTTP 429 without a usable Retry-After; not an automatic retry.")
 
 
 class LiveRunConfig(Contract):

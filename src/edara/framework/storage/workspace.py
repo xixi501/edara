@@ -186,6 +186,9 @@ class Workspace:
                 db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (account_id,group,dump(limits)))
 
     def create_run(self, profile: str, campaign_id: str, account_id="fake", scope_limit=None, rate_group="default"):
+        if profile.startswith("report_"):
+            from .report_repository import create_reporting_run
+            return create_reporting_run(self, profile, campaign_id, account_id, scope_limit, rate_group)
         if profile.startswith("study_"):
             from .study_repository import create_study_run
             return create_study_run(self, profile, campaign_id, account_id, scope_limit, rate_group)
@@ -246,10 +249,17 @@ class Workspace:
     def run(self, run_id):
         from .run_repository import RunRepository
         with self.connection() as db:
+            reporting = db.execute("SELECT 1 FROM questions WHERE run_id=? AND json_extract(data,'$.report_enabled')=1", (run_id,)).fetchone()
             if db.execute("SELECT 1 FROM study_goals WHERE run_id=?", (run_id,)).fetchone():
+                if reporting:
+                    from .report_repository import ReportingStudyRepository
+                    return ReportingStudyRepository(self, run_id)
                 from .study_repository import StudyRepository
                 return StudyRepository(self, run_id)
             if db.execute("SELECT 1 FROM proposal_goals WHERE run_id=?", (run_id,)).fetchone():
+                if reporting:
+                    from .report_repository import ReportingProposalRepository
+                    return ReportingProposalRepository(self, run_id)
                 from .proposal_repository import ProposalRepository
                 return ProposalRepository(self, run_id)
             if db.execute("SELECT 1 FROM questions WHERE run_id=?", (run_id,)).fetchone():

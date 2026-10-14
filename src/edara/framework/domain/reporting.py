@@ -167,6 +167,20 @@ class ReportResult(Contract):
     call_ids: tuple[str, ...]
 
 
+class ReportTaskPackage(Contract):
+    package_id: str
+    run_id: str
+    task_id: str
+    target_id: str
+    snapshot_id: str
+    report_id: str | None = None
+    original_report_id: str | None = None
+    original_review_id: str | None = None
+    input_token_limit: int = Field(default=200000, ge=256)
+    output_token_limit: int = Field(default=16000, ge=128)
+    historical_artifact_ids: tuple[str, ...] = ()
+
+
 class DeliveryFile(Contract):
     path: str
     sha256: str

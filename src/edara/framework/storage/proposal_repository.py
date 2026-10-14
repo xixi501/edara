@@ -256,7 +256,7 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                         input_artifact_ids=assignment.input_ids, goal_lineage_id=goal["lineage_id"], package_id=task_id + ":package",
                         allowed_capabilities=self._assignment_capabilities(assignment), materials=(),
                         budget_scope_id=self.run_id + ":target:" + assignment.target_id, account_id=root.account_id,
-                        rate_group=root.rate_group, resources=ResourceScope(max_model_calls=16, max_tool_calls=12))
+                        rate_group=root.rate_group, resources=self._assignment_resources(assignment))
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     historical = []
                     if assignment.work_kind in {"revise_candidate", "revise_proposal"}:
@@ -316,6 +316,9 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
 
     def _assignment_capabilities(self, assignment):
         return ("read_artifact", "read_span", "artifacts")
+
+    def _assignment_resources(self, assignment):
+        return ResourceScope(max_model_calls=16, max_tool_calls=12)
 
     def _ancestor_versions(self, db, identities):
         families = {self._proposal_record(db, key)["family_id"] for key in identities if self._is_proposal(db, key)}

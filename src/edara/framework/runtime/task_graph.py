@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from ..domain.contracts import Contract, FrameworkError, WorkerDraft
 from ..domain.proposal import PROPOSAL_KINDS, ProposalResult
 from ..domain.study import STUDY_MODEL_KINDS, StudyResult
+from ..domain.reporting import REPORT_KINDS, ReportResult
 from ..domain.workspace import ExperimentSpec, Result, Task
 from ..providers.concurrent_recorded import ConcurrentRecordedModel
 
@@ -148,7 +149,10 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         if receipt is not None:
             return {"receipt": receipt.model_dump(mode="json")}
         await hook("before_worker", task.task_id)
-        if task.work_kind in STUDY_MODEL_KINDS:
+        if task.work_kind in REPORT_KINDS:
+            from .reporting import execute_report_worker
+            result = await execute_report_worker(task, repo, calls, checkpointer)
+        elif task.work_kind in STUDY_MODEL_KINDS:
             from .study import execute_study_worker
             result = await execute_study_worker(task, repo, calls, checkpointer)
         elif task.work_kind in PROPOSAL_KINDS:
@@ -165,7 +169,9 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
     async def submit(state):
         receipt = await asyncio.to_thread(repo.receipt, task.task_id)
         if receipt is None:
-            if task.work_kind in STUDY_MODEL_KINDS:
+            if task.work_kind in REPORT_KINDS:
+                result = ReportResult.model_validate(state["result"])
+            elif task.work_kind in STUDY_MODEL_KINDS:
                 result = StudyResult.model_validate(state["result"])
             elif task.work_kind in PROPOSAL_KINDS:
                 result = ProposalResult.model_validate(state["result"])

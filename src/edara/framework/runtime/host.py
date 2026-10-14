@@ -50,7 +50,8 @@ async def run(repository, calls, jobs=None, *, resume: bool = False,
                         allowed_msgpack_modules=[("edara.framework.domain.contracts", "WorkerDraft"),
                                                  ("edara.framework.domain.science", "ScienceDraft"),
                                                  ("edara.framework.domain.proposal", "ProposalDraft"),
-                                                 ("edara.framework.domain.study", "StudyDraft")]))
+                                                 ("edara.framework.domain.study", "StudyDraft"),
+                                                 ("edara.framework.domain.reporting", "ReportDraft")]))
                     return await _drive(repository, calls, jobs, saver, resume, hooks)
     return await asyncio.create_task(isolated(), context=Context())
 

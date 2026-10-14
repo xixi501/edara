@@ -33,6 +33,12 @@ def control_graph(repo, calls, checkpointer, hook):
         round_index = state.get("round_index", 0)
         from ..providers.model_factory import backend_for, LiveModelDescriptor, policy_instructions
         backend = backend_for(repo, root)
+        if getattr(repo, "reporting", False) and repo.workspace.identity["mode"] == "simulation":
+            from ..domain.reporting import REPORT_KINDS
+            if any(assignment.get("work_kind") in REPORT_KINDS
+                   for action in state["legal_actions"] for assignment in action.get("assignments", ())):
+                from ..providers.reporting_fake import ReportFakeModel
+                backend = ReportFakeModel()
         model = ConcurrentRecordedModel(task=root, calls=calls, backend=backend,
             operation_prefix=f"{root.task_id}/policy/{round_index}")
         prompt = HumanMessage(content=json.dumps({"role": "policy", "goal": root.goal,

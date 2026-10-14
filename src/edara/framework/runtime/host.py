@@ -71,6 +71,10 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     control_needed = bool(initial.next) or not initial.values
     control_failed = False
     control_wait = None
+    root_task_id = repo.root_task().task_id
+    # Confirmed unsent operations need an explicit new host invocation. Resource
+    # completions may clear ordinary waits, but must never trigger their resend.
+    suspended = {}
     active = {}
     attempt_epochs = {}
     resource_epoch = 0
@@ -101,7 +105,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
             if control_wait is not None and control_wait.retry_at is not None and now >= control_wait.retry_at:
                 control_wait = None
             current = await control.aget_state(control_config)
-            if (control_needed and not control_failed and control_wait is None
+            if (control_needed and not control_failed and control_wait is None and root_task_id not in suspended
                     and (bool(current.next) or (not observation.paused and not observation.stopped))):
                 value = None if current.next else {"round_index": current.values.get("round_index", 0)}
                 try:
@@ -112,8 +116,11 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 except AdmissionWait as exc:
                     control_wait = exc
                 except FrameworkError as exc:
-                    await asyncio.to_thread(repo.report_failure, repo.root_task().task_id, exc.code, str(exc))
-                    control_failed = True
+                    if exc.code == "not_sent":
+                        suspended[root_task_id] = str(exc)
+                    else:
+                        await asyncio.to_thread(repo.report_failure, root_task_id, exc.code, str(exc))
+                        control_failed = True
                 observation = await asyncio.to_thread(repo.observe)
 
             for task in observation.tasks:
@@ -128,7 +135,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     if status is not None:
                         await asyncio.to_thread(jobs.cancel, task)
                         cancelled_jobs.add(task.task_id)
-                if task.task_id in active or cancelled:
+                if task.task_id in active or task.task_id in suspended or cancelled:
                     continue
                 receipt = await asyncio.to_thread(repo.receipt, task.task_id)
                 if receipt is None and (task.task_id not in observation.pending_task_ids
@@ -162,7 +169,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
 
             if not active:
                 if (observation.events and not observation.paused and not observation.stopped
-                        and not control_failed and control_wait is None and not waits):
+                        and not control_failed and control_wait is None and not waits and root_task_id not in suspended):
                     # A committed control fact can unlock work without creating
                     # a task itself. Consume it through the same generic graph.
                     continue
@@ -205,7 +212,10 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     if started_epoch == resource_epoch:
                         waits[task_id] = exc
                 except FrameworkError as exc:
-                    await asyncio.to_thread(repo.report_failure, task_id, exc.code, str(exc))
+                    if exc.code == "not_sent":
+                        suspended[task_id] = str(exc)
+                    else:
+                        await asyncio.to_thread(repo.report_failure, task_id, exc.code, str(exc))
     finally:
         if active:
             for future in active.values():
@@ -226,4 +236,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     if control_wait is not None:
         output["resource_waits"][repo.root_task().task_id] = {
             "reason": str(control_wait), "retry_at": control_wait.retry_at}
+    output["resource_waits"].update({task_id: {"reason": reason, "retry_at": None,
+        "code": "not_sent", "resume_required": True} for task_id, reason in suspended.items()
+        if task_id == root_task_id or task_id in observation.pending_task_ids})
     return output

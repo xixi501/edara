@@ -21,7 +21,7 @@
 
 ## plan333 阶段 5：执行、分析与结果回溯
 
-当前格式为 `edara.framework-workspace/v5`，阶段 5 已完成工程验收，源码和实际检查范围见 [工程记录](../evaluation/manifests/p333-stage5-engineering-v1.json)。阶段 1—4 的冻结工作区与原源码保留；当前入口新建 v5 run，不迁移旧记录。
+阶段 5 的冻结格式为 `edara.framework-workspace/v5`，源码和实际检查范围见 [工程记录](../evaluation/manifests/p333-stage5-engineering-v1.json)。阶段 1—4 的冻结工作区与原源码保留；当时入口新建 v5 run，不迁移旧记录。
 
 新实现继续集中在 `src/edara/framework/`，新增职责有独立目录，不扩大文献模块或另建执行队列：
 

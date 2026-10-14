@@ -151,6 +151,20 @@ def test_subject_schema_rejects_hidden_fields_and_other_condition_history():
                                                 subject="fixture", round=0, response="0.8"),))
 
 
+def test_raw_response_can_be_saved_before_any_interpretation(server_factory, monkeypatch):
+    import edara.framework.providers.subject as provider
+    server = server_factory("malformed")
+    def forbid_decode(_response):
+        raise AssertionError("raw transport must not interpret JSON")
+    monkeypatch.setattr(provider, "decode_response", forbid_decode)
+    with allow_fixture_endpoint("127.0.0.1", server.port):
+        response = asyncio.run(SubjectTransport(server.endpoint).send_raw(request()))
+    assert isinstance(response, provider.RawSubjectResponse)
+    assert response.response_bytes == b"{broken response"
+    assert not hasattr(response, "parsed")
+    assert server.counts() == (1, 1)
+
+
 @pytest.mark.parametrize("endpoint", ["https://127.0.0.1:8123/subject", "http://localhost:8123/subject",
                                       "http://example.com:8123/subject", "http://127.0.0.1/subject",
                                       "http://user:pass@127.0.0.1:8123/subject", "http://127.0.0.1:8123/other",

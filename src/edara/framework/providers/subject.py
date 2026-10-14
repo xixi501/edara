@@ -54,14 +54,46 @@ class SubjectTransportError(RuntimeError):
 
 
 @dataclass(frozen=True)
-class SubjectResponse:
+class RawSubjectResponse:
     request_bytes: bytes
     response_bytes: bytes
     status_code: int
     response_headers: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class SubjectResponse(RawSubjectResponse):
     parsed: dict | None
     metering: dict[str, int] | None
     diagnostic: str | None
+
+
+def decode_response(response: RawSubjectResponse) -> SubjectResponse:
+    """Pure interpretation; callers can persist the entire raw envelope first."""
+    parsed = None
+    metering = None
+    diagnostic = None
+    try:
+        value = json.loads(response.response_bytes)
+        if not isinstance(value, dict):
+            raise ValueError("response is not an object")
+        parsed = value
+        usage = value.get("metering")
+        if isinstance(usage, dict) and set(usage) == {"cost_microusd", "input_tokens", "output_tokens"} and all(
+                type(number) is int and number >= 0 for number in usage.values()):
+            metering = usage
+        else:
+            diagnostic = "incomplete_metering"
+        probability = value.get("probability")
+        if type(probability) not in (int, float) or not 0 <= probability <= 1:
+            diagnostic = "invalid_probability"
+    except (ValueError, UnicodeDecodeError):
+        diagnostic = "invalid_response_format"
+    if not 200 <= response.status_code < 300:
+        diagnostic = f"http_status_{response.status_code}"
+    return SubjectResponse(request_bytes=response.request_bytes, response_bytes=response.response_bytes,
+                           status_code=response.status_code, response_headers=response.response_headers,
+                           parsed=parsed, metering=metering, diagnostic=diagnostic)
 
 
 class SubjectTransport:
@@ -89,6 +121,10 @@ class SubjectTransport:
         return body
 
     async def send(self, request: SubjectRequest) -> SubjectResponse:
+        return decode_response(await self.send_raw(request))
+
+    async def send_raw(self, request: SubjectRequest) -> RawSubjectResponse:
+        """Perform exactly one HTTP send, returning bytes before any JSON parsing."""
         body = self.prepare(request)
         transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
         try:
@@ -108,27 +144,5 @@ class SubjectTransport:
                     headers = tuple(response.headers.multi_items())
         except httpx.HTTPError as error:
             raise SubjectTransportError(f"Subject response unavailable: {type(error).__name__}; outcome unknown") from error
-        parsed = None
-        metering = None
-        diagnostic = None
-        try:
-            value = json.loads(raw)
-            if not isinstance(value, dict):
-                raise ValueError("response is not an object")
-            parsed = value
-            usage = value.get("metering")
-            if isinstance(usage, dict) and set(usage) == {"cost_microusd", "input_tokens", "output_tokens"} and all(
-                    type(number) is int and number >= 0 for number in usage.values()):
-                metering = usage
-            else:
-                diagnostic = "incomplete_metering"
-            probability = value.get("probability")
-            if type(probability) not in (int, float) or not 0 <= probability <= 1:
-                diagnostic = "invalid_probability"
-        except (ValueError, UnicodeDecodeError):
-            diagnostic = "invalid_response_format"
-        if not 200 <= status < 300:
-            diagnostic = f"http_status_{status}"
-        return SubjectResponse(request_bytes=body, response_bytes=raw, status_code=status,
-                               response_headers=headers, parsed=parsed, metering=metering,
-                               diagnostic=diagnostic)
+        return RawSubjectResponse(request_bytes=body, response_bytes=raw, status_code=status,
+                                  response_headers=headers)

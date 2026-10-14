@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from ..domain.contracts import Contract, FrameworkError, WorkerDraft
 from ..domain.proposal import PROPOSAL_KINDS, ProposalResult
+from ..domain.study import STUDY_MODEL_KINDS, StudyResult
 from ..domain.workspace import ExperimentSpec, Result, Task
 from ..providers.concurrent_recorded import ConcurrentRecordedModel
 
@@ -147,7 +148,10 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         if receipt is not None:
             return {"receipt": receipt.model_dump(mode="json")}
         await hook("before_worker", task.task_id)
-        if task.work_kind in PROPOSAL_KINDS:
+        if task.work_kind in STUDY_MODEL_KINDS:
+            from .study import execute_study_worker
+            result = await execute_study_worker(task, repo, calls, checkpointer)
+        elif task.work_kind in PROPOSAL_KINDS:
             from .proposal import execute_proposal_worker
             result = await execute_proposal_worker(task, repo, calls, checkpointer)
         elif task.work_kind != "synthetic":
@@ -161,7 +165,9 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
     async def submit(state):
         receipt = await asyncio.to_thread(repo.receipt, task.task_id)
         if receipt is None:
-            if task.work_kind in PROPOSAL_KINDS:
+            if task.work_kind in STUDY_MODEL_KINDS:
+                result = StudyResult.model_validate(state["result"])
+            elif task.work_kind in PROPOSAL_KINDS:
                 result = ProposalResult.model_validate(state["result"])
             elif task.work_kind != "synthetic":
                 from ..domain.science import ScienceResult
@@ -175,9 +181,10 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
     async def submit_job(state):
         if jobs is None:
             raise FrameworkError("unavailable_capability", "No experiment backend is configured")
-        spec = ExperimentSpec(experiment_id=f"{task.task_id}/experiment", run_id=task.run_id,
-            task_id=task.task_id, dependencies=task.materials,
-            payload=json.dumps({"target_id": task.target_id, "goal": task.goal}, sort_keys=True))
+        spec = (None if task.work_kind == "execute_experiment" else
+            ExperimentSpec(experiment_id=f"{task.task_id}/experiment", run_id=task.run_id,
+                task_id=task.task_id, dependencies=task.materials,
+                payload=json.dumps({"target_id": task.target_id, "goal": task.goal}, sort_keys=True)))
         observation = await asyncio.to_thread(jobs.submit, task, spec)
         await hook("after_job_submit", task.task_id)
         return {"job": observation.model_dump(mode="json")}
@@ -186,10 +193,12 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         observation = await asyncio.to_thread(jobs.status, task)
         if observation is None:
             raise FrameworkError("missing_job", "Authorized experiment has no backend identity")
-        if observation.status == "running":
+        if observation.status == "unknown":
+            raise FrameworkError("outcome_unknown", "Experiment outcome is unknown; preserve its identity and reservation")
+        if observation.status in {"prepared", "created", "running"}:
             interrupt({"kind": "experiment", "job_id": observation.job_id})
             observation = await asyncio.to_thread(jobs.status, task)
-            if observation is None or observation.status == "running":
+            if observation is None or observation.status in {"prepared", "created", "running"}:
                 raise FrameworkError("job_not_terminal", "Experiment was resumed before completion")
         return {"job": observation.model_dump(mode="json")}
 
@@ -199,7 +208,7 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         return {"receipt": receipt.model_dump(mode="json")}
 
     graph = StateGraph(TaskState)
-    if task.role == "experiment":
+    if task.work_kind == "execute_experiment" or (task.work_kind == "synthetic" and task.role == "experiment"):
         for name, node in (("submit_job", submit_job), ("await_job", await_job), ("collect", collect)):
             graph.add_node(name, node)
         graph.add_edge(START, "submit_job")

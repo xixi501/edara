@@ -49,7 +49,8 @@ async def run(repository, calls, jobs=None, *, resume: bool = False,
                     saver = AsyncSqliteSaver(connection, serde=JsonPlusSerializer(
                         allowed_msgpack_modules=[("edara.framework.domain.contracts", "WorkerDraft"),
                                                  ("edara.framework.domain.science", "ScienceDraft"),
-                                                 ("edara.framework.domain.proposal", "ProposalDraft")]))
+                                                 ("edara.framework.domain.proposal", "ProposalDraft"),
+                                                 ("edara.framework.domain.study", "StudyDraft")]))
                     return await _drive(repository, calls, jobs, saver, resume, hooks)
     return await asyncio.create_task(isolated(), context=Context())
 
@@ -120,7 +121,8 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 # Cancellation affects new sends at the shared boundary. A
                 # running external experiment is cancelled only by its backend.
                 cancelled = await asyncio.to_thread(repo.is_cancelled, task.task_id)
-                if cancelled and task.role == "experiment" and jobs is not None and task.task_id not in cancelled_jobs:
+                external_job = task.work_kind == "execute_experiment" or (task.work_kind == "synthetic" and task.role == "experiment")
+                if cancelled and external_job and jobs is not None and task.task_id not in cancelled_jobs:
                     status = await asyncio.to_thread(jobs.status, task)
                     if status is not None:
                         await asyncio.to_thread(jobs.cancel, task)
@@ -142,7 +144,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 interrupted = any(item.interrupts for item in snapshot.tasks)
                 if interrupted:
                     status = await asyncio.to_thread(jobs.status, task)
-                    if status is None or status.status == "running":
+                    if status is None or status.status in {"prepared", "created", "running", "unknown"}:
                         continue
                 elif receipt is None and (observation.paused or observation.stopped):
                     continue

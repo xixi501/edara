@@ -1,0 +1,143 @@
+"""Explicit study requirements and private generated data for offline acceptance.
+
+Only execution_requirements and the research definitions are model-visible.
+private_data is consumed by the resource creator; it is never a task package.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+
+from ..domain.contracts import FrameworkError
+from .proposal import profile as proposal_profile
+
+
+STUDY_PROFILES = (
+    "study_shift", "study_supported", "study_boundary", "study_corrupt",
+    "study_implementation_error", "study_two_repairs", "study_exploratory", "study_api",
+)
+
+LIMITS = {"cpus": 1.0, "memory_bytes": 536870912, "pids": 64,
+          "timeout_seconds": 120, "output_bytes": 1048576}
+
+
+def _data(prefix: str, center: float, offsets: tuple[float, ...]):
+    datasets = [{"unit_id": f"{prefix}-{index + 1}",
+                 "observations": [center + offset - 0.5, center + offset + 0.5]}
+                for index, offset in enumerate(offsets)]
+    return {"input_data": {"datasets": datasets},
+            "evaluator_truth": {entry["unit_id"]: center for entry in datasets}}
+
+
+def profile(name: str) -> dict:
+    if name not in STUDY_PROFILES:
+        raise FrameworkError("invalid_profile", "Unknown executable study profile")
+    settings = proposal_profile("proposal_supported")
+    api = name == "study_api"
+    threshold = 0.75 if name == "study_boundary" else 0.1
+    requirements = {
+        "backend": "http_fixture" if api else "docker", "metric": "brier" if api else "mse",
+        "value_unit": "probability" if api else "scalar",
+        "groups": ["baseline", "candidate"], "independent_unit": "item" if api else "dataset",
+        "coefficient": 0.5, "calibration_center": 0.0,
+        "repetitions": 1, "random_streams": [1103],
+        "confidence": 0.95, "meaningful_effect": threshold, "minimum_units": 4,
+        "aggregation": "mean_loss_within_unit", "missing_rule": "error", "exclusion_rules": [],
+        "interval_method": "normal_95",
+        "interpretation_rules": {"positive": "ci_low_above_meaningful_effect",
+                                 "negative": "ci_high_below_negative_meaningful_effect",
+                                 "inconclusive": "otherwise"},
+        "limits": deepcopy(LIMITS),
+        "data_allocation": {"evaluation": "frozen paired independent datasets",
+                            "calibration": "independent calibration sample only",
+                            "confirmation": "fresh datasets after scientific revision"},
+        "stopping_rules": ["Stop on invalid data or unverifiable calculation.",
+                           "Preserve every negative result and use only the inherited scientific revision quota."],
+        "purpose": "study",
+    }
+    shifted = name in {"study_shift", "study_exploratory"}
+    center = 4.0 if shifted else 0.0
+    offsets = (-0.4, -0.2, -0.4, -0.2, 0.2, 0.4, 0.2, 0.4) if shifted else (-1.0, 1.0) * 4
+    initial = _data("initial", center, offsets)
+    fresh = _data("validation", center, tuple(reversed(offsets)))
+    calibration = {"observations": [center - 0.5, center + 0.5]}
+    initial["input_data"]["parameters"] = {"coefficient": 0.5, "calibration_center": 0.0}
+    fresh["input_data"]["parameters"] = {"coefficient": 0.5, "calibration_center": center}
+    private = {"initial": initial, "validation": fresh, "calibration": calibration}
+    if name == "study_corrupt":
+        # Duplicate independent identities are an actual corrupted input fact;
+        # no expected route or hidden truth is given to the scientific model.
+        initial["input_data"]["datasets"].append(deepcopy(initial["input_data"]["datasets"][0]))
+    if name in {"study_implementation_error", "study_two_repairs"}:
+        requirements["starter_code"] = (
+            "import json, sys\n"
+            "payload = json.load(open(sys.argv[1], encoding='utf-8'))\n"
+            "raise RuntimeError('Input adapter does not implement datasets JSON contract')\n")
+        requirements["implementation_request"] = (
+            "Preserve this supplied starter implementation for its first recorded execution; "
+            "after an observed execution error, repair only the input/output adapter without changing the scientific definition.")
+    if name == "study_two_repairs":
+        requirements["technical_repair_obligations"] = [
+            "Repair the input adapter after its first recorded failure.",
+            "Repair output serialization after its independently observed failure; do not increase the lineage repair allowance."]
+    if name == "study_exploratory":
+        requirements["exploratory_request"] = {
+            "meaningful_effect": 0.2,
+            "reason": "Examine sensitivity to a different practical-effect threshold after preserving the frozen primary analysis."}
+    if api:
+        private = {
+            "initial": {"input_data": {"subject_items": [
+                {"item_id": f"item-{i + 1}", "prompt": prompt, "context": []}
+                for i, prompt in enumerate(("A fixed coin has outcome zero.", "A fixed coin has outcome one.") * 4)],
+                "subjects": ["fixture-subject"], "rounds": 1,
+                "conditions": [{"group": "baseline", "context": "Report probability 0.5."},
+                               {"group": "candidate", "context": "Use the visible stated outcome and report probability 0.2 or 0.8."}]},
+                "evaluator_truth": {f"item-{i + 1}": float(i % 2) for i in range(8)}},
+            "validation": {}, "calibration": {},
+        }
+        requirements["subject_protocol"] = {"subjects": ["fixture-subject"], "rounds": 1,
+            "allowed_history": [], "conditions": private["initial"]["input_data"]["conditions"]}
+    settings.update(
+        goal="Execute an independently reviewed study and preserve verified results, boundaries and any scientific revision.",
+        question="Does fixed shrinkage reduce paired squared error, and where does its source-centered guarantee cease to apply?",
+        conditions=["Applicability requires condition C.", "The shrinkage center is fixed before observing evaluation outcomes."],
+        problem={
+            "question": ("Does an allowed probability prompt improve paired Brier loss?" if api else
+                         "Does fixed shrinkage reduce mean squared error, including under distribution shift?"),
+            "research_object": "Probability judgment under an explicit information boundary" if api else "Mean estimation by fixed shrinkage",
+            "scope": ["Condition C is established only for the source-centered setting.",
+                      "Target applicability is unknown until independent paired evaluation; outcomes are evaluator-only."],
+            "research_type": "controlled local CPU comparison" if not api else "controlled local HTTP probability comparison",
+            "success_conditions": [
+                "Compare the candidate and baseline on identical independent units using the frozen paired loss improvement.",
+                f"Use a 95 percent normal interval and an absolute practical-effect threshold of {threshold}.",
+                "Preserve positive, negative and inconclusive results separately from execution and verification status.",
+                "Revise the scientific mechanism only using the original goal's remaining quota and fresh validation data."],
+            "non_goals": ["No real model Subject or paid request.", "No claim that deterministic fixtures establish real scientific value."]},
+        design_briefs=[
+            "Preserve the source-centered fixed coefficient 0.5 shrinkage and directly test its predicted variance reduction.",
+            "Use the unshrunk sample mean as a conservative alternative mechanism; keep the same paired evaluation protocol."],
+        execution_requirements=requirements, private_data=private,
+        input_token_limit=220000, output_token_limit=18000,
+        summary_trigger=20, summary_keep=6,
+    )
+    if api:
+        settings["design_briefs"] = [
+            "Use the visible outcome statement in the authorized prompt to produce a bounded probability.",
+            "Retain a fixed probability 0.5 without the additional authorized prompt context."]
+    # The source is deliberately explicit synthetic protocol text. It records
+    # applicability and a result, not the later test dataset or expected route.
+    for raw in settings["fixtures"]["parsed_documents"]:
+        settings["fixtures"]["parsed_documents"][raw] = (
+            "Method M uses fixed coefficient 0.5 shrinkage of the sample mean toward zero. "
+            "Applicability requires condition C. Condition C is a source-centered mean with independent datasets.\n\n"
+            "The experiment satisfies condition C. Under condition C, method M improves mean squared error. "
+            "The baseline estimates each dataset mean without shrinkage.\n\n"
+            "Limitations: the reduction is not guaranteed after distribution shift away from the fixed center. "
+            "An independent calibration sample can define a new center, which requires a new validation experiment.")
+        if api:
+            settings["fixtures"]["parsed_documents"][raw] = (
+                "Method M uses visible stated outcomes to report calibrated probabilities. Applicability requires condition C. "
+                "Condition C means the source prompt context is explicitly authorized for the Subject.\n\n"
+                "The experiment satisfies condition C. Method M improves Brier loss relative to constant probability 0.5.\n\n"
+                "Limitations: this local protocol does not establish real Subject performance; evaluator outcomes and other conditions' private responses remain inaccessible.")
+    return settings

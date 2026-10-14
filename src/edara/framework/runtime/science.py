@@ -149,7 +149,11 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     tools = [StructuredTool.from_function(coroutine=function, name=name, description=description)
              for name, function, description in definitions
              if name in task.allowed_capabilities]
-    model = ScienceRecordedModel(task=task, calls=calls, backend=ScienceFakeModel(),
+    backend = ScienceFakeModel()
+    if getattr(repo, "study", False):
+        from ..providers.study_fake import StudyFakeModel
+        backend = StudyFakeModel()
+    model = ScienceRecordedModel(task=task, calls=calls, backend=backend,
         operation_prefix=f"{task.task_id}/worker",
         validate_response=lambda response: validate_batch(response, task, repo))
     settings = repo.runtime_settings()

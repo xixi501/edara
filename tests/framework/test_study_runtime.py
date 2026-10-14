@@ -1,0 +1,217 @@
+"""Study decisions use supplied definitions and saved reports, never route labels."""
+from __future__ import annotations
+
+import asyncio
+from copy import deepcopy
+import json
+from types import SimpleNamespace
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.domain.proposal import ProposalDraft
+from edara.framework.domain.study import StudyDraft
+from edara.framework.profiles.study import profile
+from edara.framework.providers.study_fake import StudyFakeModel
+from edara.framework.runtime.study import validate_batch
+
+
+def package(name="study_shift"):
+    settings = profile(name)
+    requirements = settings["execution_requirements"]
+    requirements["data_resource_ids"] = ["authorized-input"]
+    return {"problem": settings["problem"], "design_brief": settings["design_briefs"][0],
+            "execution_requirements": requirements, "technical_repairs_used": 0,
+            "exposed_result_ids": [], "artifact_ids": []}
+
+
+def source_records():
+    return [{"artifact_id": "source-atom", "kind": "atom", "current": True, "review_status": "accepted", "data": {
+        "mechanism": "Method M uses fixed coefficient 0.5 shrinkage of the sample mean toward zero.",
+        "conditions": ["Applicability requires condition C."],
+        "limitations": ["Distribution shift is untested."]}},
+        {"artifact_id": "source-fact", "kind": "statement", "current": True, "review_status": "accepted", "data": {
+            "statement": "The experiment satisfies condition C; method M improves mean squared error."}}]
+
+
+def messages(kind, settings, records, *, tools=True):
+    context = {"kind": "task_package", "package": settings, "artifacts": records,
+               "mandatory_spans": [{"ref": {"span_id": "source-span"}, "text": "Source conditions and limitations."}]}
+    result = [SystemMessage(content=json.dumps({"kind": "science_worker", "work_kind": kind})),
+              HumanMessage(content=json.dumps(context))]
+    if tools:
+        result.extend((ToolMessage(content=json.dumps(records[0]), name="read_artifact", tool_call_id="read-object"),
+                       ToolMessage(content=json.dumps(context["mandatory_spans"][0]), name="read_span", tool_call_id="read-source")))
+    return result
+
+
+def generate(kind, settings, records):
+    name, draft = StudyFakeModel._science_worker(messages(kind, settings, records))
+    schema = ProposalDraft if name == "ProposalDraft" else StudyDraft
+    return schema.model_validate(draft).model_dump(mode="json")
+
+
+def candidate(settings, identity="candidate"):
+    sources = source_records()
+    data = generate("candidate", settings, sources)["candidate"]
+    return {"artifact_id": identity, "kind": "candidate", "current": True, "data": data,
+        "bound_materials": [{**use, "original_conditions": sources[0]["data"]["conditions"],
+                             "original_limitations": sources[0]["data"]["limitations"]} for use in data["material_uses"]]}
+
+
+def definitions(settings):
+    c = candidate(settings)
+    assessment = {"artifact_id": "assessment", "kind": "assessment", "current": True,
+                  "data": generate("check_candidate", settings, [c])["assessment"]}
+    method = {"artifact_id": "method", "kind": "method", "current": True,
+              "data": generate("method", settings, [c])["method"]}
+    plan = {"artifact_id": "plan", "kind": "plan", "current": True,
+            "data": generate("plan", settings, [c, assessment, method])["plan"]}
+    return [c, assessment, method, plan]
+
+
+def reports(settings, observation="negative", *, data_status="valid", verification="verified"):
+    return [*definitions(settings),
+        {"artifact_id": "raw-result", "kind": "experiment_result", "current": True,
+         "data": {"execution_status": "succeeded"}},
+        {"artifact_id": "calculation", "kind": "analysis_result", "current": True,
+         "data": {"data_status": data_status, "scientific_observation": observation,
+                  "estimate": -2.0, "n": 8}},
+        {"artifact_id": "reference-check", "kind": "verification", "current": True,
+         "data": {"status": verification}}]
+
+
+def test_profiles_share_scientific_question_without_exposing_truth_or_route():
+    negative, positive = profile("study_shift"), profile("study_supported")
+    assert negative["problem"] == positive["problem"]
+    assert negative["execution_requirements"] == positive["execution_requirements"]
+    assert negative["private_data"]["initial"] != positive["private_data"]["initial"]
+    for settings in (negative, positive):
+        visible = {k: v for k, v in settings.items() if k not in {"private_data", "fixtures"}}
+        serialized = json.dumps(visible)
+        assert "evaluator_truth" not in serialized
+        assert "study_shift" not in serialized
+        assert "study_supported" not in serialized
+
+
+def test_source_conditions_flow_through_unknown_obligation_to_plan():
+    settings = package()
+    records = definitions(settings)
+    assert records[1]["data"]["conditions"][0]["judgment"] == "unknown"
+    assert records[3]["data"]["obligations"] == records[1]["data"]["obligations"]
+    assert records[3]["data"]["experiment_status"] == "not_run"
+    assert "coefficient=0.5" in records[2]["data"]["definition"]
+    assert "evaluation truth" in records[2]["data"]["information_boundary"]
+
+
+def test_spec_requires_declared_fields_and_binds_exact_visible_versions():
+    settings = package()
+    records = definitions(settings)
+    result = generate("specify_experiment", settings, records)
+    assert result["spec"]["method_id"] == "method"
+    assert result["spec"]["plan_id"] == "plan"
+    assert result["spec"]["data_resource_ids"] == ["authorized-input"]
+    assert result["analysis_spec"]["value_unit"] == "scalar"
+    assert result["analysis_spec"]["pairing_keys"] == ["unit_id", "repetition"]
+    del settings["execution_requirements"]["meaningful_effect"]
+    with pytest.raises(FrameworkError, match="meaningful_effect"):
+        generate("specify_experiment", settings, records)
+
+
+def test_worker_tool_loop_uses_returned_reports_before_interpretation():
+    settings = package()
+    records = reports(settings)
+    inputs = messages("analyze", settings, records, tools=False)
+    assert StudyFakeModel._science_worker(inputs)[0] == "read_artifact"
+    inputs.append(ToolMessage(content=json.dumps(records[-2]), name="read_artifact", tool_call_id="calculation"))
+    assert StudyFakeModel._science_worker(inputs) == ("read_span", {"span_id": "source-span"})
+    inputs.append(ToolMessage(content=json.dumps({"ref": {"span_id": "source-span"}, "text": "Conditions."}), name="read_span", tool_call_id="conditions"))
+    negative = StudyFakeModel._science_worker(inputs)[1]["interpretation"]
+    assert "negative" in negative["claims"][0]
+    replacement = deepcopy(records[-2])
+    replacement["data"]["scientific_observation"] = "positive"
+    inputs[-2].content = json.dumps(replacement)
+    assert "positive" in StudyFakeModel._science_worker(inputs)[1]["interpretation"]["claims"][0]
+
+
+def test_valid_negative_is_reviewable_and_produces_specific_candidate_feedback():
+    settings = package()
+    settings["execution_requirements"]["available_calibration_center"] = 4.0
+    records = reports(settings)
+    review = generate("review_result", settings, records)["result_review"]
+    assert review["verdict"] == "accepted"
+    assert review["scientific_observation"] == "negative"
+    assert review["recommended_action"] == "revise_candidate"
+    finding = review["findings"][0]
+    assert finding["artifact_id"] == "candidate"
+    assert "calibration_center=4.0" in finding["required_change"]
+    records.append({"artifact_id": "scientific-review", "kind": "result_review", "current": True, "data": review})
+    revision = generate("revise_candidate", settings, records)
+    assert "calibration_center=4.0" in revision["candidate"]["mechanism"]
+    assert revision["revision"]["finding_keys"] == ["target_center_applicability"]
+    assert "calibration_center=0.0" in records[0]["data"]["mechanism"]
+
+
+@pytest.mark.parametrize(("data_status", "verification"), [("invalid", "verified"), ("valid", "mismatch"), ("valid", "unsupported")])
+def test_invalid_or_unverified_computation_never_becomes_scientific_negative(data_status, verification):
+    settings = package()
+    review = generate("review_result", settings, reports(settings, data_status=data_status, verification=verification))["result_review"]
+    assert review["scientific_observation"] == "not_assessable"
+    assert review["verdict"] == "insufficient"
+    assert review["recommended_action"] != "revise_candidate"
+
+
+def test_entire_batch_and_role_checked_before_tools_dispatch():
+    task = SimpleNamespace(work_kind="implement", role="experiment")
+    repo = SimpleNamespace()
+    with pytest.raises(FrameworkError, match="exactly one"):
+        validate_batch(AIMessage(content="", tool_calls=[
+            {"name": "read_artifact", "args": {"artifact_id": "a"}, "id": "a"},
+            {"name": "read_artifact", "args": {"artifact_id": "b"}, "id": "b"}]), task, repo)
+    settings = package()
+    review = generate("review_result", settings, reports(settings))["result_review"]
+    response = AIMessage(content="", tool_calls=[{"name": "StudyDraft", "id": "final",
+        "args": {"kind": "review_result", "text": "Author cannot approve this.", "result_review": review}}])
+    with pytest.raises(FrameworkError, match="authorized"):
+        validate_batch(response, task, repo)
+
+
+def test_execution_work_kind_uses_job_graph_without_any_model(monkeypatch):
+    from edara.framework.runtime.task_graph import task_graph
+    from edara.framework.domain.execution import BackendObservation
+
+    task = SimpleNamespace(work_kind="execute_experiment", role="experiment", task_id="execute", run_id="run")
+    called = []
+    observation = BackendObservation(run_id="run", job_key="stable-key", job_id="container",
+                                     backend="docker", status="succeeded", exit_code=0)
+    receipt = SimpleNamespace(model_dump=lambda **kwargs: {"receipt_id": "saved"})
+    class Jobs:
+        def submit(self, given, spec):
+            assert given is task and spec is None
+            called.append("submit")
+            return observation
+        def status(self, given):
+            called.append("status")
+            return observation
+        def collect(self, given):
+            called.append("collect")
+            return receipt
+    async def hook(*args):
+        pass
+    graph = task_graph(task, SimpleNamespace(), None, Jobs(), InMemorySaver(), hook)
+    result = asyncio.run(graph.ainvoke({"task_id": task.task_id}, {"configurable": {"thread_id": "execution"}}))
+    assert result["receipt"] == {"receipt_id": "saved"}
+    assert called == ["submit", "status", "collect"]
+
+
+def test_probability_plan_uses_brier_and_explicit_subject_information_boundary():
+    settings = package("study_api")
+    records = definitions(settings)
+    assert "probabilities" in records[0]["data"]["mechanism"]
+    assert "Brier" in records[-1]["data"]["metrics"][0]
+    result = generate("specify_experiment", settings, records)
+    assert result["spec"]["backend"] == "http_fixture"
+    assert result["analysis_spec"]["value_unit"] == "probability"
+    assert result["spec"]["parameters"]["subject_protocol"]["allowed_history"] == []

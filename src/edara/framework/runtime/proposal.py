@@ -95,7 +95,11 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
                  ("read_artifact", read_artifact, "Read the exact authorized immutable artifact and its bound conditions."),
                  ("read_span", read_span, "Read exact source text and context, preserving source dependencies."))
              if name in task.allowed_capabilities]
-    model = ScienceRecordedModel(task=task, calls=calls, backend=ProposalFakeModel(),
+    backend = ProposalFakeModel()
+    if getattr(repo, "study", False):
+        from ..providers.study_fake import StudyFakeModel
+        backend = StudyFakeModel()
+    model = ScienceRecordedModel(task=task, calls=calls, backend=backend,
         operation_prefix=f"{task.task_id}/worker",
         validate_response=lambda response: validate_batch(response, task, repo))
     settings = repo.runtime_settings()

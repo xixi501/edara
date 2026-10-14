@@ -178,9 +178,10 @@ def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str,
                        f"formula_version: {formula['formula_version']}")
             md.extend(["### " + title, "", _markdown(binding), ""])
             tex.extend([r"\subsection{" + title + "}", _identity_tex(binding) + r"\par"])
-            for expression in formula["latex"]:
-                md.extend(["$$", expression, "$$", ""])
-                tex.extend([r"\[", expression, r"\]"])
+            # A single display box keeps the complete definition on one PDF page.
+            math = [r"\begin{gathered}", (" \\\\\n").join(formula["latex"]), r"\end{gathered}"]
+            md.extend(["$$", *math, "$$", ""])
+            tex.extend([r"\[", *math, r"\]"])
             variables = (("i 表示纳入的独立分析单元，j 属于该单元的完整配对记录集合 J_i；"
                           "b 和 c 分别表示该分析规格的基线组和候选组，n 是独立分析单元数，重复记录不增加 n。")
                          if chinese else ("i indexes included independent analysis units; j belongs to the complete paired record set J_i within that unit. "

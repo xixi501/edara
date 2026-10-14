@@ -113,6 +113,8 @@ def test_snapshot_cutoff_and_fixed_formula_bind_exact_analysis(language, metric)
     assert formula["latex"][2] == r"\Delta_i=\overline{L}_{i,b}-\overline{L}_{i,c}"
     for expression in formula["latex"]:
         assert expression in files["report.md"].decode() and expression in files["report.tex"].decode()
+    assert files["report.tex"].count(b"\\begin{gathered}") == 1
+    assert files["report.tex"].count(b"\\[") == 1
     binding = manifest["claims"][1]["bindings"][0]
     assert binding["analysis_id"] == "analysis-a" and binding["analysis_spec_id"] == "spec-a"
     assert binding["formula_version"] == FORMULA_VERSION

@@ -15,6 +15,8 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 `live-preview` 核对明确配置、价格、容量及本地 Docling 资源，不发送模型请求。只有 `live-run` 或显式 live 恢复可以发送。角色模型由冻结配置统一注入，凭据仅引用指定环境变量；SDK、框架及 transport 不自动重试。完整 HTTP 返回先保存，再结算和解析。未知发送保留金额和必要的账户槽；完整格式失败最多一次显式修复，修复不能改变原上下文、工具、参数和科学内容。
 
+在每次新建、无代理／重定向／连接重试的固定 HTTP transport 中，明确的 `ConnectError`／`ConnectTimeout` 发生于模型 HTTP 请求发送前，按 `edara.connect-before-http/v1` 记录连接阶段和异常类，进入原 `not_sent` 事务释放预留及发送槽；该分类不触发自动重试。写入、读取、协议异常和缺少阶段信息的整体超时仍为 `outcome_unknown`。旧版本已保存的未知记录不按诊断字符串追溯解冻。
+
 用户允许 AutoDL 未公布的能力参数采用 GLM 原厂官方说明，配置须标记 `capability_basis=upstream_documented`。这不代表 AutoDL 转接端点已经实测支持。价格仍采用 AutoDL 标准公开价格；人民币价格保存汇率日期、来源和换算方法，以整数微美元核算，结算估计与账户实际账单分开。实际端点拒绝保留原返回，不换模型或重发。
 
 新 campaign 的生成／内部审查额度 24 USD、外评额度 6 USD、总额度 30 USD 同时生效，跨 run 共用同一组分项约束。每个任务的格式修复、摘要和未知预留都计入。外评仅接受生成已结束、版本当前且终审完整的 Proposal；六个独立请求使用冻结投影，私有参考仅进入其对应外评任务，不回流 Policy。重复评价入口继续原任务，不创建第二轮评分。

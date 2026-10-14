@@ -91,7 +91,9 @@ class ProposalSubmission:
                     if tuple(a["artifact_id"] for a in inputs if a["kind"] == "candidate") != (candidate["artifact_id"],):
                         raise FrameworkError("review_scope", "Candidate review must match its assigned candidate")
                     self._validate_findings(draft.assessment.findings, actual_ids)
-                    put("assessment", draft.assessment.model_dump(mode="json"), projection_atoms=tuple(atoms))
+                    self._check_resolution_coverage(draft.assessment, records, history)
+                    assessment_id = put("assessment", draft.assessment.model_dump(mode="json"), projection_atoms=tuple(atoms))
+                    self._record_resolution(db, task, draft.assessment, assessment_id)
                 elif draft.kind == "compare_candidates":
                     candidates = [require(key, "candidate") for key in draft.comparison.candidate_ids]
                     assessments = [require(key, "assessment") for key in draft.comparison.assessment_ids]
@@ -148,15 +150,9 @@ class ProposalSubmission:
                         if key not in task.input_artifact_ids: raise FrameworkError("review_scope", "Final review is not bound to its exact authorized proposal")
                     rules.validate_review(draft.review, actual_ids)
                     self._validate_findings(draft.review.findings, actual_ids)
-                    originals = [f for key in history for f in records[key]["data"].get("findings", ())]
-                    if originals:
-                        known = {f["key"] for f in originals if f["blocking"]}
-                        covered = set(draft.review.resolved_finding_keys) | {f.key for f in draft.review.findings}
-                        if not known <= covered or not set(draft.review.resolved_finding_keys) <= known:
-                            raise FrameworkError("review_coverage", "Rereview must resolve or retain every original blocking finding")
-                        if draft.review.resolved_finding_keys and not draft.review.resolution_evidence:
-                            raise FrameworkError("unreviewed_resolution", "Resolved findings require independent resolution reasons")
-                    put("proposal_review", draft.review.model_dump(mode="json"))
+                    self._check_resolution_coverage(draft.review, records, history)
+                    review_id = put("proposal_review", draft.review.model_dump(mode="json"))
+                    self._record_resolution(db, task, draft.review, review_id)
                 self._refresh_proposal_invalidations(db, task.task_id + ":result")
                 if draft.kind in {"method", "plan", "revise_proposal", "review_proposal"}:
                     self._save_manifest(db, task, task.target_id)
@@ -176,6 +172,24 @@ class ProposalSubmission:
     def _validate_findings(findings, allowed):
         if len({f.key for f in findings}) != len(findings) or any(f.artifact_id not in allowed for f in findings):
             raise FrameworkError("review_scope", "Findings must uniquely identify actually read affected versions")
+
+    @staticmethod
+    def _check_resolution_coverage(review, records, history):
+        originals = [f for key in history for f in records[key]["data"].get("findings", ())]
+        known = {f["key"] for f in originals if f["blocking"]}
+        covered = set(review.resolved_finding_keys) | {f.key for f in review.findings}
+        if not known <= covered or not set(review.resolved_finding_keys) <= known:
+            raise FrameworkError("review_coverage", "Rereview must resolve or retain every original blocking finding")
+        if set(review.resolved_finding_keys) & {f.key for f in review.findings if f.blocking}:
+            raise FrameworkError("review_conflict", "A finding cannot be both resolved and blocking")
+        if review.resolved_finding_keys and not review.resolution_evidence:
+            raise FrameworkError("unreviewed_resolution", "Resolved findings require independent resolution reasons")
+
+    def _record_resolution(self, db, task, review, review_id):
+        if review.resolved_finding_keys:
+            self._put_proposal(db, task, "resolution", {"review_id": review_id,
+                "resolved_finding_keys": list(review.resolved_finding_keys),
+                "resolution_evidence": list(review.resolution_evidence)}, dependencies=(review_id,))
 
     def _record_revision(self, db, task, revision, created):
         kind = "candidate" if task.work_kind == "revise_candidate" else "proposal"

@@ -138,8 +138,16 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
             reviews = [r for r in records.values() if r["kind"] == "proposal_review" and r["data"]["method_id"] == method["artifact_id"] and r["data"]["plan_id"] == plan["artifact_id"]]
             if not reviews:
                 offer(target, target + ":proposal", "review_proposal", (*base, method["artifact_id"], plan["artifact_id"]))
-            elif any(f["blocking"] for f in reviews[-1]["data"]["findings"]) and not p["proposal_revision_used"]:
-                offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], reviews[-1]["artifact_id"]))
+            else:
+                blocking = [f for f in reviews[-1]["data"]["findings"] if f["blocking"]]
+                affects_candidate = any(f["artifact_id"] == chosen or any(loc.startswith("candidate.") for loc in f["locations"]) for f in blocking)
+                if affects_candidate:
+                    if not p["candidate_revision_used"]:
+                        candidate = records[chosen]
+                        offer(target, candidate["subject_id"], "revise_candidate",
+                              (chosen, selected_assessment["artifact_id"], comparison["artifact_id"], reviews[-1]["artifact_id"]))
+                elif blocking and not p["proposal_revision_used"]:
+                    offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], reviews[-1]["artifact_id"]))
         if observation.pending_task_ids:
             actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))
         else: actions.append({"action": "stop"})
@@ -192,7 +200,8 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                             raise FrameworkError("revision_exhausted", "Research lineage has already used its scientific revision")
                         db.execute("INSERT INTO proposal_revisions VALUES (?,?,?,?,?)", (self.run_id, goal["lineage_id"], quota, task_id, dump({"status": "authorized"})))
                     if assignment.work_kind in {"check_candidate", "review_proposal"}:
-                        rows = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND kind IN ('comparison','proposal_review') ORDER BY rowid", (self.run_id,)).fetchall()
+                        kinds = ("assessment", "comparison", "proposal_review") if assignment.work_kind == "check_candidate" else ("proposal_review",)
+                        rows = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND kind IN (" + ",".join("?" for _ in kinds) + ") ORDER BY rowid", (self.run_id, *kinds)).fetchall()
                         historical = [json.loads(r[0])["artifact_id"] for r in rows if any(f["artifact_id"] in assignment.input_ids or f["artifact_id"] in self._ancestor_versions(db, assignment.input_ids)
                                       for f in json.loads(r[0])["data"].get("findings", ()))]
                     package = self._make_proposal_package(db, task, historical_ids=historical)

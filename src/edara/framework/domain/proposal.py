@@ -109,6 +109,8 @@ class CandidateAssessment(Contract):
     obligations: tuple[ValidationObligation, ...] = ()
     findings: tuple[ReviewFinding, ...] = ()
     reason: str
+    resolved_finding_keys: tuple[str, ...] = ()
+    resolution_evidence: tuple[str, ...] = ()
 
 
 class CandidateComparison(Contract):

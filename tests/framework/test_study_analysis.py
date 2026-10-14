@@ -9,7 +9,7 @@ from edara.framework.domain.analysis import AnalysisSpec
 
 def specification(**updates):
     fields = dict(estimand="paired mean loss improvement across independent datasets",
-                  metric="mse", direction="lower", baseline_group="baseline", candidate_group="candidate",
+                  metric="mse", value_unit="estimate", direction="lower", baseline_group="baseline", candidate_group="candidate",
                   pairing_keys=("unit_id", "repetition"), independent_unit="unit_id",
                   aggregation="mean_loss_within_unit", missing_rule="error", exclusion_rules=(),
                   interval_method="normal_95", confidence=.95, meaningful_effect=.1,
@@ -18,8 +18,8 @@ def specification(**updates):
     return AnalysisSpec(**fields)
 
 
-def records(baseline=(2., 4.), candidate=(1., 3.), repetitions=1):
-    return [{"unit_id": f"u{index}", "group": group, "value": values[index], "repetition": repeat}
+def records(baseline=(2., 4.), candidate=(1., 3.), repetitions=1, value_unit="estimate"):
+    return [{"unit_id": f"u{index}", "group": group, "value": values[index], "repetition": repeat, "value_unit": value_unit}
             for index in range(len(baseline)) for repeat in range(repetitions)
             for group, values in (("baseline", baseline), ("candidate", candidate))]
 
@@ -35,8 +35,8 @@ def test_hand_calculated_mse_and_brier_are_independently_reproduced():
         assert result.scientific_observation == "positive"
         assert [unit.baseline for unit in result.units] == [4, 4]
         assert [unit.candidate for unit in result.units] == [1, 1]
-    probabilities = records((.5, .5), (.25, .75))
-    brier_spec = specification(metric="brier")
+    probabilities = records((.5, .5), (.25, .75), value_unit="probability")
+    brier_spec = specification(metric="brier", value_unit="probability")
     for calculate in (primary.calculate, reference.calculate):
         result = calculate(brier_spec, probabilities, {"u0": 0, "u1": 1})
         assert result.estimate == .1875
@@ -84,6 +84,8 @@ def test_positive_negative_and_boundary_have_distinct_scientific_findings(baseli
     ("unknown_unit", "unknown_unit"),
     ("unknown_group", "unknown_group"),
     ("negative_repetition", "invalid_repetition"),
+    ("wrong_unit", "value_unit_mismatch"),
+    ("missing_unit", "value_unit_mismatch"),
 ])
 def test_invalid_raw_data_does_not_become_scientific_refutation(corruption, diagnostic):
     raw, truth = records(), {"u0": 0, "u1": 2}
@@ -97,6 +99,10 @@ def test_invalid_raw_data_does_not_become_scientific_refutation(corruption, diag
         raw[0]["unit_id"] = "not-authorized"
     elif corruption == "unknown_group":
         raw[0]["group"] = "new-arm"
+    elif corruption == "wrong_unit":
+        raw[0]["value_unit"] = "centimeter"
+    elif corruption == "missing_unit":
+        del raw[0]["value_unit"]
     else:
         raw[0]["repetition"] = -1
     result = primary.calculate(specification(), raw, truth)
@@ -149,10 +155,10 @@ def test_unsupported_scientific_definitions_never_get_silent_defaults(updates):
 
 
 def test_brier_enforces_probability_and_binary_truth_boundaries():
-    spec = specification(metric="brier")
-    invalid = primary.calculate(spec, records((1.1, .3), (.2, .4)), {"u0": 0, "u1": 1})
+    spec = specification(metric="brier", value_unit="probability")
+    invalid = primary.calculate(spec, records((1.1, .3), (.2, .4), value_unit="probability"), {"u0": 0, "u1": 1})
     assert invalid.diagnostics == ("invalid_value",)
-    invalid = reference.calculate(spec, records((.1, .3), (.2, .4)), {"u0": 0, "u1": .5})
+    invalid = reference.calculate(spec, records((.1, .3), (.2, .4), value_unit="probability"), {"u0": 0, "u1": .5})
     assert invalid.diagnostics == ("invalid_truth",)
 
 

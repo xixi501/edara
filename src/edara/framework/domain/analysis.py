@@ -8,6 +8,7 @@ from .contracts import Contract
 class AnalysisSpec(Contract):
     estimand: str
     metric: str
+    value_unit: str = Field(min_length=1)
     direction: Literal["lower", "higher"]
     baseline_group: str
     candidate_group: str

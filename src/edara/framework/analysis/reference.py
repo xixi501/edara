@@ -45,6 +45,9 @@ def calculate(spec: AnalysisSpec, observations: list[dict], truth: dict[str, flo
         if record.get("group") not in [spec.candidate_group, spec.baseline_group]:
             problems.add("unknown_group")
             continue
+        if record.get("value_unit") != spec.value_unit:
+            problems.add("value_unit_mismatch")
+            continue
         if not numeric(record.get("value")) or (spec.metric == "brier" and
                                                 (record["value"] < 0 or record["value"] > 1)):
             problems.add("invalid_value")

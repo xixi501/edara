@@ -48,6 +48,9 @@ def calculate(spec: AnalysisSpec, observations: list[dict], truth: dict[str, flo
         if group not in groups:
             errors.append("unknown_group")
             continue
+        if row.get("value_unit") != spec.value_unit:
+            errors.append("value_unit_mismatch")
+            continue
         value = row.get("value")
         if not _number(value) or (spec.metric == "brier" and not 0 <= value <= 1):
             errors.append("invalid_value")

@@ -90,6 +90,7 @@ def _parser() -> Parser:
             child.add_argument("--compiler-environment", type=Path, required=True)
             child.add_argument("--target-id", action="append")
             child.add_argument("--historical", action="store_true")
+            child.add_argument("--compile-attempt", type=_nonnegative, default=0)
         if command == "inspect":
             child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation", "study", "resource", "commitment", "study_job", "repair", "spec", "analysis_spec", "implementation", "result", "analysis", "verification", "result_review", "report", "report_review", "report_snapshot", "delivery", "compilation"), required=True)
             child.add_argument("--id")
@@ -229,6 +230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                             except AdmissionWait as error:
                                 outcomes.append({"task_id": task.task_id, "status": "waiting", "reason": str(error)})
                             except FrameworkError as error:
+                                repository.report_failure(task.task_id, error.code, str(error))
                                 outcomes.append({"task_id": task.task_id, "status": "incomplete", "code": error.code, "reason": str(error)})
                     return outcomes
                 outcomes = asyncio.run(evaluate())
@@ -237,7 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "export":
             from .storage.report_delivery import export_delivery
             _print(export_delivery(repository, args.output, json.loads(args.compiler_environment.read_bytes()),
-                target_ids=args.target_id, historical=args.historical))
+                target_ids=args.target_id, historical=args.historical, compile_attempt=args.compile_attempt))
             return 0
         if args.command == "inspect":
             if not hasattr(repository, "inspect"):

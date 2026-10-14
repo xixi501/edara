@@ -1,0 +1,60 @@
+{
+  "acceptance_boundary": "This is an observed failed developer pilot, not successful Proposal generation or an official benchmark score.",
+  "budget_microusd": {
+    "campaign": 30000000,
+    "evaluation": 6000000,
+    "generation": 24000000
+  },
+  "case_id": "ai-idea-bench-development-row-0000",
+  "claims": {
+    "external_evaluation_completed": false,
+    "live_literature_exercised": false,
+    "no_provider_retry": true,
+    "proposal_generated": false,
+    "real_autodl_called": false,
+    "real_deepseek_called": true,
+    "scientific_experiments_run": false,
+    "zero_new_send_recovery": true
+  },
+  "config_sha256": "a0395ff463b7fef3b3226330d409d8d2221527df4f96ecc620e246a72ba5fe17",
+  "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
+  "diagnosis": "The first Policy output combined mutually exclusive dispatch shapes. Its one authorized format correction changed a subject ID and was rejected. No research task was admitted. Original bytes and fees are retained; the run is paused. A later prompt clarification changes development source only, not this frozen execution.",
+  "evidence": [
+    {
+      "file": "run-identity.json",
+      "sha256": "fc717de9f8c9f1a680a5a4fc36a17e780d39b598f8d670a53da72134fd4ecf91"
+    },
+    {
+      "file": "diagnostic.json",
+      "sha256": "b20df05d0e493b7844087f3e29ce5de4ee39b72e6b6c074a075d6420b4d88e9a"
+    },
+    {
+      "file": "final-status.json",
+      "sha256": "f9af640a05b40f1f39c1b81f481b54d9ab24173c63f3b3924d6050e029924a47"
+    },
+    {
+      "file": "installed-preview.json",
+      "sha256": "3d6c903f780529c37699519c2f1984ddcd9b3008548d152612dceba9eebc5bcf"
+    }
+  ],
+  "execution_fingerprint": "5fd4d61fd234675cfb9df00fe06beb2a6e37e954f3aa5862d0b834c1cf2208b0",
+  "feature_id": "P333-X6-W1",
+  "outcome": {
+    "experiments": "not_run",
+    "external_evaluation_status": "not_eligible",
+    "generation_status": "blocked_before_first_decision",
+    "model_send_count": 2,
+    "paused": true,
+    "proposal_status": "not_created",
+    "reason": "Policy emitted mutually exclusive dispatch forms; its one explicit format correction changed the subject identity, so the scientific-content guard rejected it. No decision or scientific task was admitted.",
+    "reserved_microusd": 0,
+    "reviewer_calls": 0,
+    "run_id": "56f2f24b9dd84983971e1a2dc275b60e",
+    "usage_cost_microusd": 3185,
+    "zero_new_send_resume_verified": true
+  },
+  "schema_version": "edara.stage6-live-pilot-evidence/v1",
+  "setting": "augmented-development-proposal",
+  "source_commit": "06e0fc9503bb48d7b9124a789d5fd725c762fc0d",
+  "wheel_sha256": "f2e3bc1a4379e8d79b2161a3037169f020e6ba3a1b2a488a3211234c9c16db28"
+}

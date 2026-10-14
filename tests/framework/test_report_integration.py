@@ -18,6 +18,9 @@ def test_report_author_and_reviewer_finish_and_resume_without_new_calls(tmp_path
     assert result["observation"]["stopped"]
     reports, reviews = repo.inspect("report"), repo.inspect("report_review")
     assert reports and reviews
+    assert reports[-1]['claims'] and reports[-1]['bindings']
+    assert all(c['claim_id'].startswith('claim-') and c['report_id']==reports[-1]['artifact_id'] for c in reports[-1]['claims'])
+    assert {b['claim_id'] for b in reports[-1]['bindings']} == {c['claim_id'] for c in reports[-1]['claims']}
     assert reports[-1]["task_id"] != reviews[-1]["task_id"]
     assert reviews[-1]["draft"]["review"]["verdict"] == "accepted"
     snapshot = repo.inspect("report_snapshot")[-1]

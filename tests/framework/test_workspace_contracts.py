@@ -4,7 +4,9 @@ from edara.framework.domain.workspace import Quote, AccountLimits, DecisionDraft
 
 
 def test_simulation_contracts_are_bounded():
-    for args in ({"cost_bound_microusd": -1}, {"cost_bound_microusd": 1.2}, {"mode": "live"}):
+    assert Quote().mode == "simulation"
+    assert Quote(mode="live").mode == "live"
+    for args in ({"cost_bound_microusd": -1}, {"cost_bound_microusd": 1.2}, {"mode": "unknown"}):
         with pytest.raises(ValidationError):
             Quote(**args)
     with pytest.raises(ValidationError):

@@ -4,7 +4,7 @@ import json
 from ..domain.contracts import FrameworkError
 from ..domain.reporting import REPORT_KINDS, ReportResult
 from ..domain.workspace import Receipt, ScopedBlob
-from ..reporting.bindings import validate_content, validate_review
+from ..reporting.bindings import validate_content, validate_review, persisted_claims
 from ..reporting.catalog import report_directory
 from .report_snapshots import get_snapshot, snapshot_current
 from .science_sources import digest
@@ -103,6 +103,7 @@ class ReportSubmission:
                 record = {"artifact_id": identity, "kind": draft.kind, "task_id": task.task_id,
                     "snapshot_id": snapshot.snapshot_id, "target_id": task.target_id,
                     "draft": draft.model_dump(mode="json"), "content": content.model_dump(mode="json"), "content_hash": content.sha256}
+                record["claims"], record["bindings"] = persisted_claims(snapshot, identity, draft.content)
                 db.execute("INSERT INTO report_artifacts VALUES (?,?,?,?,?,?)", (self.run_id, identity, task.task_id, snapshot.snapshot_id, draft.kind, dump(record)))
                 if draft.kind == "review_report":
                     state.update(review_id=identity, verdict=draft.review.verdict)

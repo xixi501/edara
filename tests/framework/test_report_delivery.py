@@ -28,11 +28,39 @@ from edara.framework.version import source_version
 
 @pytest.fixture(scope="module")
 def compiler_environment():
-    path = os.environ.get("EDARA_REPORT_ENVIRONMENT")
-    assert path, "Real report delivery acceptance requires EDARA_REPORT_ENVIRONMENT"
+    path = os.environ.get("EDARA_REPORT_COMPILER_ENV")
+    assert path, "Real report delivery acceptance requires EDARA_REPORT_COMPILER_ENV"
     value = json.loads(Path(path).read_text(encoding="utf-8"))
     assert value["compiler"]["version"] == "0.17.0"
     return value
+
+
+def test_explicit_compile_repair_preserves_failed_delivery_without_scientific_calls(
+        completed_reports, compiler_environment, tmp_path, monkeypatch):
+    from edara.framework.storage import report_delivery
+    repo = clone(completed_reports, tmp_path / "repair")
+    calls = AsyncCalls(repo)
+    before = calls.rows()
+    original = report_delivery.compile_report
+    attempts = []
+    def compile_once(sources, environment, work):
+        attempts.append(str(work))
+        if len(attempts) == 1:
+            return {"status": "failed", "files": {}, "diagnostic": "Explicit local compiler interruption fixture",
+                "input_sha256": compiler._input_fingerprint(sources),
+                "environment_sha256": compiler.environment_fingerprint(environment)}
+        return original(sources, environment, work)
+    monkeypatch.setattr(report_delivery, "compile_report", compile_once)
+    failed = export_delivery(repo, tmp_path / "packages", compiler_environment)
+    assert failed["manifest"]["delivery_status"] == "incomplete"
+    assert export_delivery(repo, tmp_path / "packages", compiler_environment) == failed
+    assert len(attempts) == 1
+    fixed = export_delivery(repo, tmp_path / "packages", compiler_environment, compile_attempt=1)
+    assert fixed["manifest"]["delivery_status"] == "complete"
+    assert fixed["directory"] != failed["directory"]
+    assert export_delivery(repo, tmp_path / "packages", compiler_environment, compile_attempt=1) == fixed
+    assert len(attempts) == 2 and calls.rows() == before
+    assert verify_bundle(Path(failed["directory"])) and verify_bundle(Path(fixed["directory"]))
 
 
 @pytest.fixture(scope="module")
@@ -167,7 +195,7 @@ def test_real_process_exit_reuses_compilation_and_finishes_publication_once(comp
     source = Path(__file__).resolve().parents[2] / "src"
     before_calls = AsyncCalls(repo).rows()
     child = subprocess.run([sys.executable, "-c", DELIVERY_CHILD, str(source), str(repo.workspace.root), repo.run_id,
-                            str(output), os.environ["EDARA_REPORT_ENVIRONMENT"], boundary],
+                            str(output), os.environ["EDARA_REPORT_COMPILER_ENV"], boundary],
         capture_output=True, text=True, encoding="utf-8", timeout=220,
         env={**os.environ, "LANGSMITH_TRACING": "false", "LANGCHAIN_TRACING_V2": "false"},
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

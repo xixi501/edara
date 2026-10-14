@@ -56,7 +56,10 @@ def scientific_closure(repo, snapshot):
                 record("dependencies", identity, edges)
                 pending.extend(edge["dependency_id"] for edge in edges if edge["kind"] in {"artifact", "historical_binding"})
                 if item["kind"] == "experiment_result":
-                    result = ExperimentResult.model_validate(item["data"])
+                    # Preserve application bindings in the record above, while
+                    # validating its separate execution contract for raw output.
+                    result = ExperimentResult.model_validate({key: value for key, value in item["data"].items()
+                                                              if key in ExperimentResult.model_fields})
                     blob(result.raw.model_dump(mode="json"))
                     row = db.execute("SELECT data FROM study_commitments WHERE run_id=? AND commitment_id=?", (repo.run_id, result.commitment_id)).fetchone()
                     if row is None: raise FrameworkError("unbound_commitment", "Delivery result has no execution commitment")
@@ -115,15 +118,27 @@ def scientific_closure(repo, snapshot):
     return files
 
 
-def compile_saved(repo, report_id, sources, environment, fault=None):
+def compile_saved(repo, report_id, sources, environment, fault=None, *, attempt=0):
     environment_hash = environment_fingerprint(environment)
     input_hash = digest({name: hashlib.sha256(raw).hexdigest() for name, raw in sources.items()})
-    identity = "compile-" + digest([repo.run_id, report_id, input_hash, environment_hash])[:24]
+    if type(attempt) is not int or not 0 <= attempt <= 3:
+        raise FrameworkError("compile_attempt", "Compilation permits an initial attempt and at most three explicit repairs")
+    def identity_for(index):
+        return "compile-" + digest([repo.run_id, report_id, input_hash, environment_hash, index])[:24]
+    identity = identity_for(attempt)
     with repo.workspace.connection() as db:
         row = db.execute("SELECT input_fingerprint,data FROM report_compilations WHERE run_id=? AND operation_id=?", (repo.run_id, identity)).fetchone()
         if row:
             saved = json.loads(row["data"])
             return saved["receipt"], {name: repo.binary.get(BinaryBlob.model_validate(ref)) for name, ref in saved["files"].items()}
+        if attempt:
+            previous = db.execute("SELECT data FROM report_compilations WHERE run_id=? AND operation_id=?",
+                                  (repo.run_id, identity_for(attempt - 1))).fetchone()
+            if previous is None:
+                raise FrameworkError("compile_attempt", "An explicit repair requires its saved preceding compilation")
+            saved = json.loads(previous[0])
+            if saved["receipt"]["status"] == "succeeded":
+                return saved["receipt"], {name: repo.binary.get(BinaryBlob.model_validate(ref)) for name, ref in saved["files"].items()}
     compiled = compile_report(sources, environment, repo.root / "compilation" / identity)
     refs = {name: repo.binary.put(raw, file_record(name, raw).media_type).model_dump(mode="json") for name, raw in compiled["files"].items()}
     receipt = CompileReceipt(operation_id=identity, input_sha256=compiled["input_sha256"],
@@ -138,8 +153,10 @@ def compile_saved(repo, report_id, sources, environment, fault=None):
     return envelope["receipt"], compiled["files"]
 
 
-def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=None, historical=False, fault=None):
+def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=None, historical=False, fault=None, compile_attempt=0):
     from ..reporting.export import prepare_bundle, publish_prepared_bundle, verify_bundle
+    if type(compile_attempt) is not int or not 0 <= compile_attempt <= 3:
+        raise FrameworkError("compile_attempt", "Choose an explicit compilation attempt from zero through three")
     if not getattr(repo, "reporting", False):
         raise FrameworkError("report_missing", "This run has no authorized reporting workflow")
     with own_run(repo.root):
@@ -158,7 +175,7 @@ def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=No
                 entries.append((target, snapshot, author, review))
         selected = [(target, snap.snapshot_id, author["artifact_id"] if author else None, review["artifact_id"] if review else None)
                     for target, snap, author, review in entries]
-        fingerprint = digest([selected, environment_fingerprint(environment), historical])
+        fingerprint = digest([selected, environment_fingerprint(environment), historical, compile_attempt])
         identity = "delivery-" + digest([repo.run_id, fingerprint])[:24]
         with repo.workspace.connection() as db:
             old = db.execute("SELECT data FROM research_deliveries WHERE run_id=? AND delivery_id=?", (repo.run_id, identity)).fetchone()
@@ -181,11 +198,16 @@ def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=No
             if author:
                 content = ReportContent.model_validate(author["draft"]["content"])
                 sources = render_report(snapshot, content)
+                mapping = json.loads(sources["claim-evidence.json"])
+                identities = {claim["key"]: claim["claim_id"] for claim in author["claims"]}
+                for claim in mapping["claims"]: claim["claim_id"] = identities[claim["key"]]
+                mapping["claim_bindings"] = author["bindings"]
+                sources["claim-evidence.json"] = canonical(mapping)
                 files.update({prefix + name: raw for name, raw in sources.items()})
                 files[prefix + "report.json"] = canonical(author)
                 if review: files[prefix + "review.json"] = canonical(review)
                 if verdict == "accepted":
-                    receipt, outputs = compile_saved(repo, author["artifact_id"], sources, environment, fault)
+                    receipt, outputs = compile_saved(repo, author["artifact_id"], sources, environment, fault, attempt=compile_attempt)
                     compile_status = receipt["status"]
                     files.update({prefix + name: raw for name, raw in outputs.items()})
                     files[prefix + "compile-receipt.json"] = canonical(receipt)
@@ -203,6 +225,15 @@ def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=No
             "resources, this package can verify the frozen verification records but cannot independently recompute every result. "
             "Re-execution requires the exact source/runtime fingerprint and separately prepared pinned resources; "
             "verification and report export must not restart scientific experiments.\n").encode()
+        from ..version import _runtime_dependencies
+        import sys
+        package = Path(__file__).resolve().parents[1]
+        files["runtime-environment.json"] = canonical({"source_version": entries[0][1].source_version,
+            "python": list(sys.version_info[:3]), "dependencies": _runtime_dependencies(),
+            "source_files": {path.relative_to(package.parent).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted([*package.rglob("*.py"), *(package.parent / name for name in ("artifacts.py", "errors.py", "path_utils.py"))])},
+            "boundary": "Experiment implementation source is included as scientific artifacts. Framework source hashes identify the matching installed package."})
+        files["compiler-environment.json"] = canonical(environment)
         manifest = ResearchDeliveryManifest(run_id=repo.run_id, delivery_id=identity, reports=tuple(bindings),
             scientific_states=states, document_review=review_state, compile_status=compilation_state,
             delivery_status="complete" if complete else "incomplete", historical_snapshot=historical,

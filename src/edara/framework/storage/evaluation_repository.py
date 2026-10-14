@@ -8,6 +8,15 @@ from .science_sources import digest
 
 
 class EvaluationMixin:
+    def report_failure(self, task_id, code, message):
+        task = self.task(task_id)
+        if task.work_kind != "external_evaluation":
+            return super().report_failure(task_id, code, message)
+        with self.workspace.transaction() as db:
+            self._evaluation_packet(db, task)
+            db.execute("INSERT OR IGNORE INTO failures VALUES (?,?,?,?)", (self.run_id, task_id, code, message))
+        # Independent evaluation failures are facts, never research wakeups.
+
     def _evaluation_packet(self, db, task):
         self._check_task(db, task)
         if task.work_kind != "external_evaluation":
@@ -140,4 +149,6 @@ class EvaluationMixin:
             tasks = [self._task(db, r[0]) for r in db.execute("SELECT task_id FROM evaluation_tasks WHERE run_id=? ORDER BY rowid", (self.run_id,))]
             calls = [dict(r) for r in db.execute("SELECT o.task_id,o.operation_id,o.phase,o.cost,o.hold,o.send_count FROM operations o "
                 "JOIN evaluation_tasks t USING(run_id,task_id) WHERE o.run_id=?", (self.run_id,))]
-            return {"run_id": self.run_id, "planned_calls": len(tasks), "completed": len(results), "results": results, "calls": calls}
+            failures = [dict(r) for r in db.execute("SELECT f.task_id,f.code,f.message FROM failures f "
+                "JOIN evaluation_tasks t USING(run_id,task_id) WHERE f.run_id=?", (self.run_id,))]
+            return {"run_id": self.run_id, "planned_calls": len(tasks), "completed": len(results), "results": results, "calls": calls, "failures": failures}

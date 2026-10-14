@@ -3,15 +3,33 @@ from __future__ import annotations
 
 import math
 import re
+import hashlib
 
 from ..domain.contracts import FrameworkError
-from ..domain.reporting import ReportContent, ReportFinding, ReportReview, ReportSnapshot
+from ..domain.reporting import ReportContent, ReportFinding, ReportReview, ReportSnapshot, ResearchClaim, ClaimBinding
+from ..storage.blobs import canonical
 
 
 _QUANTITY = re.compile(r"\{\{quantity:([^{}]+)\}\}")
 _NUMBER = re.compile(r"\d|∞")
 _DESIGN = {"candidate", "hypothesis", "method", "plan", "proposal", "proposal_manifest"}
 _OBSERVATION = {"experiment_result", "analysis_result", "result_review"}
+
+
+def persisted_claims(snapshot, report_id, content):
+    """Program identities bind author short keys to exact immutable evidence."""
+    if content is None: return [], []
+    bases = {basis.key: basis for basis in snapshot.basis}
+    claims, bindings = [], []
+    for draft in content.claims:
+        identity = "claim-" + hashlib.sha256(canonical([snapshot.run_id, report_id, draft.key])).hexdigest()[:24]
+        claims.append(ResearchClaim(**draft.model_dump(), claim_id=identity, run_id=snapshot.run_id,
+            report_id=report_id).model_dump(mode="json"))
+        for key in draft.basis_keys:
+            basis = bases[key]
+            bindings.append(ClaimBinding(claim_id=identity, basis_key=key, object_id=basis.object_id,
+                content_hash=basis.content_hash, relation=draft.relation).model_dump(mode="json"))
+    return claims, bindings
 
 
 def _require(condition, message, code="report_binding"):

@@ -49,6 +49,12 @@ class ReportingMixin(ReportSubmission):
         record = json.loads(row[0])
         if self.blobs.get(ScopedBlob.model_validate(record["content"])) != record["draft"]:
             raise FrameworkError("corrupt_state", "Report differs from its immutable response content")
+        from ..domain.reporting import ReportDraft
+        from ..reporting.bindings import persisted_claims
+        claims, bindings = persisted_claims(get_snapshot(self, db, record["snapshot_id"]), identity,
+            ReportDraft.model_validate(record["draft"]).content)
+        if record.get("claims") != claims or record.get("bindings") != bindings:
+            raise FrameworkError("corrupt_state", "Program claim identities or evidence bindings differ from the saved report")
         return record
 
     def _view(self, db, row):

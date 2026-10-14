@@ -21,6 +21,21 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 默认 `status` 不输出真实请求、原始响应或思考内容，避免私有评价输入和未过滤检索内容进入生成侧。原账本保留完整记录。当前仍在工程验收，不能将预检通过当作真实 Proposal 或外评完成。
 
+### 报告与交付入口
+
+`report_proposal`、`report_stopped`、`report_negative`、`report_exploratory` 使用 fake 科研模型；后两项需要已准备的真实 Docker 环境。报告按精确快照读取来源和数值；目录可以显示分析及单元身份，只有工具回读才进入实际读集。汇总报告可以选择聚合值，逐单元结果仍保留并可回读。
+
+```powershell
+edara-framework compiler-check --environment compiler-environment.json
+edara-framework export --workspace workspace-v6 --run-id RUN_ID --output deliveries --compiler-environment compiler-environment.json
+edara-framework verify-delivery --directory deliveries/DELIVERY_ID
+edara-framework inspect --workspace workspace-v6 --run-id RUN_ID --kind report_snapshot
+```
+
+编译只使用显式准备的 Tectonic、离线 bundle 和字体。Windows 深目录使用资源根下按原编译身份绑定的短临时路径，结果归档回原运行；临时位置不改变资源环境身份。相同导出请求返回原回执。编译失败保留原稿和原失败包，修复资源后可显式指定 `--compile-attempt 1` 产生新的编译回执，最多三次；重复同一编号继续原身份，不触发科研或模型重跑。
+
+阅读版显示依据截止点，不保证快照之后仍有效。当前导出检查相关依赖，`--historical` 允许明确标记的历史快照。交付包包含主张／数值映射、精确科学版本、必要来源、实现代码及运行和编译环境清单。评价专用资源只列身份和哈希，缺少这些受限资源时不能声称可仅凭交付包独立复算所有结果。
+
 ## plan333 阶段 5：实验资源、运行与恢复
 
 本节对应已完成阶段 5 工程验收的 v5 入口。使用新工作区和新 run，旧 v1—v4 格式用对应冻结源码查看，不自动迁移或跨版本恢复。模型仅允许 fake；Docker 执行是真实本地计算，Subject 仅允许显式本机 HTTP 夹具。最终安装包的全部 8 个 profiles、预算场景及零新增调用恢复已验证，批次与源码见 [工程记录](../evaluation/manifests/p333-stage5-engineering-v1.json)。

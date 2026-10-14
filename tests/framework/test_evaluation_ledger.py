@@ -101,3 +101,12 @@ def test_external_cannot_add_generation_context_or_tools(tmp_path,monkeypatch):
     with pytest.raises(FrameworkError) as exc:
         asyncio.run(calls.invoke('forged',task,messages,[],never,model_identity=f'edara-live:{p.profile_id}:{p.model}'))
     assert exc.value.code=='unauthorized' and calls.rows()==[]
+
+
+def test_external_failure_is_durable_without_scientific_wakeup_or_zero_score(tmp_path,monkeypatch):
+    repo,_,tasks=prepared(tmp_path,monkeypatch)
+    repo.report_failure(tasks[0].task_id,'invalid_evaluation_output','Complete response has an invalid score structure')
+    status=repo.evaluation_status()
+    assert status['completed']==0 and status['results']==[]
+    assert status['failures'][0]['code']=='invalid_evaluation_output'
+    assert not repo.observe().events

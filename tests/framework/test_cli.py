@@ -65,7 +65,7 @@ def test_cli_campaign_add_preserves_existing_limit(tmp_path, capsys):
     ["demo", "--profile", "supported"],
     ["demo", "--workspace", "unused", "--campaign", "science"],
     ["demo", "--workspace", "unused", "--campaign", "science", "--profile", "unknown"],
-    ["status", "--workspace", "unused", "--run-id", "unused", "--provider", "live"],
+    ["status", "--workspace", "unused", "--run-id", "unused", "--provider", "unconfigured"],
     ["workspace-init", "--workspace", "unused", "--campaign", "science", "--limit-microusd", "-1"],
     ["demo", "--run-dir", "unused", "--profile", "supported"],
 ])

@@ -39,10 +39,22 @@ class ScienceSources:
         config = self._live_retrieval(db)
         if config is None:
             return None
-        limit = config.retrieval.max_searches if kind == "search" else config.retrieval.max_sources
-        count = db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND kind=?", (self.run_id, kind)).fetchone()[0]
+        # Fulltext volume is claimed atomically before a send and counted only
+        # after a complete PDF has been validated. Metadata/failures are separate.
+        if kind == "fetch":
+            return config
+        campaign_id = self._info(db)["campaign_id"]
+        from .fulltexts import check_search_admission
+        if not including_current:
+            # The ledger already handled reuse of an existing operation before
+            # asking this authorization method about a new prepared search.
+            reason = check_search_admission(db, campaign_id, None)
+            if reason:
+                raise FrameworkError("resource_limit", reason)
+        limit = config.retrieval.max_searches
+        count = db.execute("SELECT COUNT(*) FROM operations WHERE campaign_id=? AND kind='search'", (campaign_id,)).fetchone()[0]
         if count > limit or not including_current and count >= limit:
-            raise FrameworkError("resource_limit", "Cumulative live " + kind + " allowance is exhausted for this run")
+            raise FrameworkError("resource_limit", "Cumulative live search allowance is exhausted for this campaign")
         return config
 
     @staticmethod
@@ -140,10 +152,6 @@ class ScienceSources:
                 raise FrameworkError("ambiguous_source", "Source aliases disagree; explicit disambiguation is required")
             source_id = next(iter(hits)) if hits else "source-" + digest([self.run_id, keys[0]])[:24]
             old = db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()
-            if not old and config is not None:
-                total = db.execute("SELECT COUNT(*) FROM sources WHERE run_id=?", (self.run_id,)).fetchone()[0]
-                if total >= config.retrieval.max_sources:
-                    raise FrameworkError("resource_limit", "Cumulative live source allowance is exhausted for this run")
             if old:
                 source = Source.model_validate_json(old[0])
                 if candidate not in source.candidates:
@@ -155,7 +163,7 @@ class ScienceSources:
             db.execute("INSERT OR IGNORE INTO source_revisions VALUES (?,?,?,?)", (self.run_id, source_id, source.revision, dump(source)))
             count = db.execute("SELECT COUNT(*) FROM task_sources WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
             exists = db.execute("SELECT 1 FROM task_sources WHERE run_id=? AND task_id=? AND source_id=?", (self.run_id, task.task_id, source_id)).fetchone()
-            if not exists and count >= package.max_sources:
+            if config is None and not exists and count >= package.max_sources:
                 raise FrameworkError("resource_limit", "Source allowance exhausted")
             for key in keys:
                 db.execute("INSERT OR IGNORE INTO source_aliases VALUES (?,?,?)", (self.run_id, key, source_id))

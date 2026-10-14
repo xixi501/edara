@@ -301,9 +301,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             source = json.loads(row[0]) if row and body.get("source_id") in allowed_sources else None
             if "acquire" not in task.allowed_capabilities or source is None or body.get("url", body.get("requested_url")) not in {c["pdf_url"] for c in source["candidates"]}:
                 raise FrameworkError("scope_violation", "Fetch source and location are not authorized")
-            config = self._check_live_operation_limit(db, "fetch", including_current=False)
-            if config and db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND task_id=? AND kind='fetch'", (self.run_id, task.task_id)).fetchone()[0] >= package.max_sources:
-                raise FrameworkError("resource_limit", "Task fulltext allowance is exhausted before sending")
+            self._check_live_operation_limit(db, "fetch", including_current=False)
 
     def check_dispatch_dependencies(self, db, task):
         if task.role != "policy":

@@ -17,6 +17,8 @@
 
 真实模型通过 `providers/model_factory.py` 注入 Policy、worker 和摘要；`storage/live_calls.py` 使用同一共享资源账本，保存实际发送字节、原始返回和计量。价格和能力来源分别冻结；明确授权的原厂能力依据保留 `upstream_documented` 标签。格式修复依附原任务和原操作，不能形成额外科学修订。
 
+`storage/fulltexts.py` 从已保存的来源绑定 PDF 响应生成不可变获取事实，按 campaign 汇总不同内容哈希与未决占位；共享计数不授予跨 run 材料权限。发送认领事务同时检查全文名额，校验字节和建立派生事实不持有长写事务。失败获取、完整文件、解析状态及科学接受各自保存。`literature/directory.py` 为目录采用封闭元数据字段，正文和表格单元格由 `read_span` 提供并记录实际依赖。
+
 `storage/evaluation_repository.py` 只保存一次外评的冻结投影、私有任务包和评分事实，`runtime/evaluation.py` 的独立 LangGraph thread 保存执行位置。外评不产生科研完成事件，生成观察排除外评任务。外评响应消费和评分写入在同一短事务中完成，费用仍由统一账本结算。
 
 ## plan333 阶段 5：执行、分析与结果回溯

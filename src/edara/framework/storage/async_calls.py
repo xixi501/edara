@@ -99,6 +99,11 @@ class AsyncCalls:
                     await asyncio.to_thread(self.ledger.unknown, operation_id, str(error))
                 raise
             await self._fault("after_response_saved", operation_id)
+        if live and kind == "fetch":
+            # Raw bytes are already durable. Unclassified received fetches keep
+            # a conservative fulltext slot until this derived fact is saved.
+            from .fulltexts import record
+            await asyncio.to_thread(record, self.repository, operation_id, response)
         cost = response.get("cost_microusd") if live else response.get("simulation_cost_microusd")
         if live and cost != 0:
             raise FrameworkError("invalid_accounting", "Public literature response lacks explicit zero-cost metering")

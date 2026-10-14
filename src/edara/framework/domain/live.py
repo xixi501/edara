@@ -41,7 +41,7 @@ class ModelProfile(Contract):
 class RetrievalPolicy(Contract):
     providers: tuple[Literal["arxiv", "crossref"], ...] = ("arxiv", "crossref")
     max_searches: int = Field(default=12, ge=1)
-    max_sources: int = Field(default=15, ge=1)
+    max_sources: int = Field(default=15, ge=1, description="Campaign limit for successfully acquired distinct complete PDF contents; failed or repeated fetches are not new fulltexts.")
     max_candidates: int = Field(default=20, ge=1, le=100)
     max_pdf_bytes: int = Field(default=32 * 1024 * 1024, ge=1)
     allowed_pdf_hosts: tuple[str, ...] = ("arxiv.org", "export.arxiv.org")

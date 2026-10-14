@@ -106,6 +106,8 @@ class Workspace:
             db.executescript(study_sql)
             from .stage6_schema import SQL as stage6_sql
             db.executescript(stage6_sql)
+            from .fulltexts import SQL as fulltext_sql
+            db.executescript(fulltext_sql)
             with db:
                 db.execute("INSERT INTO metadata VALUES ('identity',?)", (dump(identity),))
         atomic_write_bytes(root / "workspace.json", canonical(identity))

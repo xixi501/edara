@@ -17,7 +17,7 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import RetrievalPolicy
-from edara.framework.domain.workspace import Quote, Task
+from edara.framework.domain.workspace import AdmissionWait, Quote, Task
 from edara.framework.domain.workspace import DecisionDraft
 from edara.framework.domain.live import RawModelResponse
 from edara.framework.literature.authorization import authorize_query
@@ -28,6 +28,7 @@ from edara.framework.providers.literature import normalize_search
 from edara.framework.profiles.live import preview
 from edara.framework.runtime.science import authorize as tool_authorize
 from edara.framework.storage.async_calls import AsyncCalls
+from edara.framework.storage import fulltexts
 from edara.framework.storage.resources import ResourceLedger
 from edara.framework.storage.science_repository import create_science_run, CAPABILITIES
 from edara.framework.storage.workspace import Workspace, dump
@@ -54,6 +55,7 @@ def repository(tmp_path, *, retrieval=None, query_scope="goal"):
     settings["query_scope"] = query_scope
     workspace = Workspace.create(tmp_path / "workspace", mode="live")
     workspace.create_campaign("campaign", 30_000_000)
+    fulltexts.configure(workspace, "campaign", policy.max_searches, policy.max_sources)
     for account in ("fixture-account", "literature:arxiv", "literature:crossref", "literature:pdf"):
         workspace.configure_account(account)
     repo = create_science_run(workspace, "explicit-live-input", "campaign", "fixture-account", settings=settings)
@@ -195,11 +197,109 @@ def test_fulltext_quota_precedes_http_and_same_receipt_does_not_reconsume_it(tmp
     again = asyncio.run(tool.acquire(task, "fetch-once", found["search_id"], 0))
     assert again == first and first["status"] == "parsed"
     assert transport.fetch_calls == 1
-    with pytest.raises(FrameworkError) as quota:
+    with pytest.raises(AdmissionWait):
         asyncio.run(tool.acquire(task, "renamed-fetch", found["search_id"], 0))
-    assert quota.value.code == "resource_limit" and transport.fetch_calls == 1
+    assert transport.fetch_calls == 1
     assert len(repo.inspect("document")) == 1
-    assert len([row for row in ResourceLedger(repo).rows() if row["kind"] == "fetch"]) == 1
+    assert ResourceLedger(repo).row("renamed-fetch")["phase"] == "prepared"
+    assert ResourceLedger(repo).summary()["retrieval"]["completed_unique"] == 1
+
+
+def test_saved_fetch_failures_duplicates_and_capture_recovery_use_content_quota(tmp_path):
+    repo = repository(tmp_path, retrieval=RetrievalPolicy(max_sources=2))
+    task = grant(repo, "worker", max_sources=4)
+    other_pdf = PDF.replace(b"Explicit offline", b"Second complete")
+
+    class SequenceTransport(Transport):
+        async def fetch(self, source_id, url):
+            result = await super().fetch(source_id, url)
+            if self.fetch_calls == 1:
+                result["payload"]["status"] = "fetch_failed"
+            if self.fetch_calls == 4:
+                result["payload"].update(body_base64=base64.b64encode(other_pdf).decode(),
+                    sha256=hashlib.sha256(other_pdf).hexdigest())
+            return result
+
+    transport = SequenceTransport()
+    tool = LiteratureService(repo, AsyncCalls(repo), transport,
+        FixtureParser({PDF: "Original conditions.", other_pdf: "Different conditions."}))
+    found = asyncio.run(tool.search(task, "lookup", "arxiv", "source identity"))
+    first = asyncio.run(tool.acquire(task, "failed-fetch", found["search_id"], 0))
+    assert first["status"] == "fetch_failed"
+    assert ResourceLedger(repo).summary()["retrieval"]["used"] == 0
+
+    def crash(boundary, identity):
+        if boundary == "after_response_saved":
+            raise RuntimeError("Captured bytes survived controller exit")
+    tool.calls = AsyncCalls(repo, fault=crash)
+    with pytest.raises(RuntimeError):
+        asyncio.run(tool.acquire(task, "captured", found["search_id"], 0))
+    assert ResourceLedger(repo).summary()["retrieval"]["pending"] == 1
+    tool.calls = AsyncCalls(repo)
+    assert asyncio.run(tool.acquire(task, "captured", found["search_id"], 0))["status"] == "parsed"
+    assert transport.fetch_calls == 2
+    saved = ResourceLedger(repo).row("captured")
+    assert asyncio.run(tool.acquire(task, "same-pdf", found["search_id"], 0))["status"] == "parsed"
+    assert ResourceLedger(repo).summary()["retrieval"]["completed_unique"] == 1
+    assert asyncio.run(tool.acquire(task, "different-pdf", found["search_id"], 0))["status"] == "parsed"
+    counts = ResourceLedger(repo).summary()["retrieval"]
+    assert counts["completed_unique"] == 2 and counts["pending"] == 0
+    assert ResourceLedger(repo).row("captured") == saved
+    assert ResourceLedger(repo).summary()["spent_microusd"] == 0
+    assert transport.fetch_calls == 4
+    assert len(repo.inspect("document")) == 2
+
+
+def test_failed_candidate_does_not_exhaust_metadata_registration_before_fulltext(tmp_path):
+    repo = repository(tmp_path, retrieval=RetrievalPolicy(max_sources=1))
+    task = grant(repo, "worker")
+    class FailedFirst(Transport):
+        async def fetch(self, source_id, url):
+            result = await super().fetch(source_id, url)
+            if self.fetch_calls == 1:
+                result["payload"]["status"] = "fetch_failed"
+            return result
+    transport = FailedFirst()
+    tool = service(repo, transport)
+    first = asyncio.run(tool.search(task, "first-search", "arxiv", "first source"))
+    assert asyncio.run(tool.acquire(task, "failed-first", first["search_id"], 0))["status"] == "fetch_failed"
+    transport.raw = feed("Different public study", "2601.10002v1")
+    second = asyncio.run(tool.search(task, "second-search", "arxiv", "second source"))
+    assert asyncio.run(tool.acquire(task, "complete-second", second["search_id"], 0))["status"] == "parsed"
+    assert len(repo.inspect("source")) == 2
+    assert ResourceLedger(repo).summary()["retrieval"]["completed_unique"] == 1
+
+
+def test_live_ledger_atomically_claims_last_fulltext_slot_and_unknown_cannot_resend(tmp_path):
+    repo = repository(tmp_path, retrieval=RetrievalPolicy(max_sources=1))
+    tasks = (grant(repo, "worker-a"), grant(repo, "worker-b"))
+    transport = Transport()
+    tool = service(repo, transport)
+    for index, task in enumerate(tasks):
+        found = asyncio.run(tool.search(task, f"lookup-{index}", "arxiv", "source identity"))
+        from edara.framework.domain.science import SourceCandidate
+        candidate = SourceCandidate.model_validate(found["candidates"][0])
+        source = repo.add_source(task, candidate, found["search_id"])
+        ResourceLedger(repo).prepare(f"fetch-{index}", task,
+            {"provider_mode": "live", "request": {"source_id": source.source_id, "url": candidate.pdf_url}},
+            QUOTE, kind="fetch")
+    barrier = Barrier(2)
+    def claim(index):
+        barrier.wait(timeout=10)
+        return ResourceLedger(repo).claim(f"fetch-{index}").status
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(claim, (0, 1)))
+    assert sorted(results) == ["granted", "waiting"]
+    winner = results.index("granted")
+    ledger = ResourceLedger(repo)
+    ledger.unknown(f"fetch-{winner}", "Response was not saved after a possibly sent fetch")
+    before = ledger.row(f"fetch-{winner}")
+    assert ledger.claim(f"fetch-{winner}").status == "unknown"
+    assert ledger.claim(f"fetch-{1-winner}").status == "waiting"
+    assert ledger.row(f"fetch-{winner}") == before
+    assert before["send_count"] == 1 and before["slot_active"]
+    assert ledger.summary()["retrieval"]["pending"] == 1
+    assert transport.fetch_calls == 0
 
 
 def test_live_factory_uses_explicit_docling_without_fixture_profile_lookup(tmp_path, monkeypatch):

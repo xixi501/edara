@@ -92,6 +92,11 @@ class ResourceLedger:
                 raise FrameworkError("cancelled","Task authorization was cancelled.")
             if not self.repo._current(db,self.repo._reads(db,task.task_id)):
                 raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
+            if row["kind"] == "fetch" and self.workspace.identity["mode"] == "live":
+                from .fulltexts import check_fetch_admission
+                reason = check_fetch_admission(db, row["campaign_id"], operation_id)
+                if reason:
+                    return Claim(status="waiting", operation_id=operation_id, reason=reason)
             quote=Quote.model_validate_json(row["quote"])
             campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(row["campaign_id"],)).fetchone()
             if campaign["blocked"]:
@@ -274,8 +279,13 @@ class ResourceLedger:
             info=self.repo._info(db)
             campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(info["campaign_id"],)).fetchone()
             hold,spent=db.execute("SELECT COALESCE(SUM(hold),0),COALESCE(SUM(cost),0) FROM operations WHERE campaign_id=?",(info["campaign_id"],)).fetchone()
-            return {"campaign_id":info["campaign_id"],"limit_microusd":campaign["limit_microusd"],"spent_microusd":spent,
+            result = {"campaign_id":info["campaign_id"],"limit_microusd":campaign["limit_microusd"],"spent_microusd":spent,
                     "held_microusd":hold,"available_microusd":campaign["limit_microusd"]-spent-hold,
                     "blocked":bool(campaign["blocked"]),
                     "actual_paid_cost_microusd":0 if self.workspace.identity["mode"] == "simulation" else None,
                     "mode":self.workspace.identity["mode"]}
+            if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_retrieval_limits'").fetchone()
+                    and db.execute("SELECT 1 FROM campaign_retrieval_limits WHERE campaign_id=?", (info["campaign_id"],)).fetchone()):
+                from .fulltexts import usage
+                result["retrieval"] = usage(db, info["campaign_id"])
+            return result

@@ -218,6 +218,112 @@
       "usage_cost_microusd": 116090,
       "wheel_sha256": "a2840a645eac940926a809f9430b2e2ccab2900338b8c9b605536244864b0ff2",
       "zero_new_send_resume_verified": true
+    },
+    {
+      "attempt": 6,
+      "capability_observation": {
+        "candidate_artifacts": 1,
+        "experiments": "not_run",
+        "external_evaluation": "not_eligible",
+        "qualified_proposal": false,
+        "real_autodl_reviewer": true,
+        "real_deepseek": true,
+        "source_reviews": 19,
+        "two_independent_candidate_drafts": true
+      },
+      "config_sha256": "538cd9adf8b3452cd86892fdbbc12e8d90b65627dbbfa2eb1a579e8a9c843df8",
+      "diagnosis": "A confirmed-not-sent Policy checkpoint was explicitly resumed with its original request; acquisition, extraction, 19 independent GLM source reviews, synthesis and two independent candidate drafts completed. One candidate cited source-span IDs instead of reviewed evidence artifacts and was rejected. The other was saved, but its independent reviewer returned both candidate and assessment and the invalid judgment justified_no_interaction; its one correction changed that judgment to no_interaction while retaining the unauthorized candidate object, so the original guard rejected it. No valid common comparison, Method/Plan, final Proposal or external evaluation exists. Both failures and all fees are preserved.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "8e6e1f9ed63cd2dbc88eb9780b67dfa986f155fe194caadaad79a5d3e4fa4e26"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "a9751f9088719c97c67471893f8faeacdaff090a942986e9072764be31bb05c3"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "410b020de0f7c0cb73725d13aabf8a7fc5acd7d75390dec127895d632621f67e"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "a77c79e88c422d7217250dc6c06ceb97ff6328c6ce7e71848dce2a4dc81c4d85"
+        }
+      ],
+      "execution_fingerprint": "fa1b72ba72a02769b48e7d07f10a77891d147bc21c7b13f524e880e1fd266a3d",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 38,
+      "outcome_unknown_count": 0,
+      "paused": false,
+      "proposal_status": "not_created",
+      "received_model_responses": 37,
+      "remaining_retrieval_grant": {
+        "fetch": 7,
+        "search": 7
+      },
+      "reserved_microusd": 0,
+      "retrieval_operation_counts": {
+        "fetch": 1,
+        "search": 1
+      },
+      "run_id": "47a434701e7d4c7b9a147a884f76a06b",
+      "source_commit": "ca7c2e8769260aa51b3ff9e8f733337ae8858c46",
+      "stopped": true,
+      "usage_cost_microusd": 247589,
+      "wheel_sha256": "859ce27c230f7885a2baacf3ac2da778b46e52aebdf72f140164efb9b9950c13",
+      "zero_new_send_resume_verified": true
+    },
+    {
+      "attempt": 7,
+      "run_id": "08da5c76b5804ac59654980bf31e43e7",
+      "source_commit": "642bc4e344ae415c2b9f220536549d20422b47d8",
+      "execution_fingerprint": "a49ace237110eab0d80ebacdab99286b06213e89ccb3a4da8b505e8fee7d5a28",
+      "config_sha256": "3b54afb059336f3be47511db2ad7cbc5408c87984dda09c2a60ca4dc43441ae5",
+      "wheel_sha256": "3caeda4903c418802974c7c6cb5fcc644bc879a177e0a0617a60d8cd46980225",
+      "diagnosis": "Metadata locate exposed complete table cells in actual model requests while canonical read_span had not registered three cited tables. Extraction was rejected as unread_source; the tool/read-provenance defect is fixed only for new frozen runs.",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 13,
+      "received_model_responses": 13,
+      "outcome_unknown_count": 0,
+      "paused": false,
+      "stopped": true,
+      "proposal_status": "not_created",
+      "reserved_microusd": 0,
+      "usage_cost_microusd": 90921,
+      "retrieval_operation_counts": {
+        "search": 1,
+        "fetch": 1
+      },
+      "zero_new_send_resume_verified": true,
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "1a95a2b058e6a2dbb799f1db5a88513937abdfd7bcc9097bc9afdf91250389f8"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "b73de5a2db14c1e88abcfd099265254cac5fa7dcc7ecf04012e9ac494c23b776"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "82b85c9f7b950d54fb25d99cbae2bf05ce38f182897d6dc544dff494a24d4946"
+        },
+        {
+          "file": "terminal-zero-send-verification.json",
+          "sha256": "de05521cde4fea0ec91cdbad4124caf71cfb406c213c3e79c2db677564198161"
+        },
+        {
+          "file": "terminal-preflight-verifier-failure.json",
+          "sha256": "eb71e2479d218d3014585aa9cabe3eb8e3140219e55b9755d5f99ee232b75f5e"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "f649b83db6638dd2b78d1a3a8805c301b201a75c6ff0d0f4695f6824640d91ae"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -231,7 +337,7 @@
     "live_literature_exercised": true,
     "no_provider_retry": true,
     "proposal_generated": false,
-    "real_autodl_called": false,
+    "real_autodl_called": true,
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": true
@@ -240,17 +346,27 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "actual_span_read_records_including_context": 20,
-    "attempt": 5,
+    "attempt": 7,
+    "campaign_spent_microusd": 599362,
     "campaign_reserved_microusd": 8342,
-    "campaign_spent_microusd": 260852,
-    "fetch_operations": 8,
-    "generation_status": "stopped_after_host_blocked_extraction_on_confirmed_not_sent",
-    "parsed_documents_in_latest_run": 1,
-    "saved_sources_in_latest_run": 3,
-    "search_operations": 5,
-    "source_fact_commits_in_latest_run": 2
+    "search_operations": 7,
+    "fetch_operations": 10,
+    "successful_complete_fetch_responses": 4,
+    "distinct_complete_pdf_contents": 2,
+    "unavailable_fetches": 6,
+    "generation_status": "stopped_at_unread_source_tool_directory_defect",
+    "scope": "completed_attempts_1_through_7; attempt_8_environment_preparation_only",
+    "candidate_artifacts_in_latest_run": 0,
+    "source_reviews_in_latest_run": 0,
+    "parsed_documents_in_latest_run": 1
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
-  "setting": "augmented-development-proposal"
+  "setting": "augmented-development-proposal",
+  "retrieval_authorization_amendment": {
+    "logical_searches": 200,
+    "distinct_complete_pdfs": 100,
+    "scope": "same original campaign including all saved historical operations",
+    "reason": "User authorized larger allowances for iterative real-run debugging and autonomous continuation; monetary limits remain unchanged.",
+    "successful_pdf_definition": "Complete validated source-bound PDF bytes, deduplicated by SHA256 across the campaign. Not parsing success or scientific acceptance."
+  }
 }

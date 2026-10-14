@@ -40,6 +40,13 @@ def create_live_run(workspace, campaign_id, config, parser_config):
     if ready["status"] != "ready":
         raise FrameworkError("live_not_ready", "All configured generation and evaluation roles must pass preparation")
     workspace.create_campaign(campaign_id, config.campaign_limit_microusd)
+    from .fulltexts import SQL as fulltext_sql, configure, backfill_saved
+    # This explicit new-run setup adds derived resource indexes only; existing
+    # scientific records, calls, fees and frozen run implementations stay intact.
+    with workspace.connection() as db:
+        db.executescript(fulltext_sql)
+    configure(workspace, campaign_id, config.retrieval.max_searches, config.retrieval.max_sources)
+    backfill_saved(workspace, campaign_id)
     for profile in config.models.values():
         workspace.configure_account(profile.account_id, AccountLimits(concurrent=2, requests_per_second=2,
             requests_per_minute=60, tokens_per_minute=4_194_304), rate_group=profile.rate_group)

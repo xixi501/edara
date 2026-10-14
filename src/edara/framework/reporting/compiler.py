@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape as escape_xml
 
 from edara.artifacts import atomic_write_bytes
 from ..domain.contracts import FrameworkError
+from ..runtime.ownership import own_run
 from ..storage.blobs import canonical, check_root
 
 SCHEMA = "edara.report-compiler-environment/v1"
@@ -39,7 +40,10 @@ def _relative(value):
 
 
 def environment_fingerprint(receipt: dict) -> str:
-    return hashlib.sha256(canonical({k: v for k, v in receipt.items() if k != "environment_sha256"})).hexdigest()
+    # The optional execution location does not change the pinned resource
+    # identity or invalidate an already archived compilation receipt.
+    return hashlib.sha256(canonical({k: v for k, v in receipt.items()
+                                    if k not in {"environment_sha256", "temp_root"}})).hexdigest()
 
 
 def _file(root, record):
@@ -108,12 +112,72 @@ def _saved_result(work, receipt, input_hash, environment_hash):
             "input_sha256": input_hash, "environment_sha256": environment_hash}
 
 
-def compile_report(source_files: dict[str, bytes], environment: dict, work_dir: Path) -> dict:
+def _input_fingerprint(source_files):
     if (not {"report.tex", "references.bib"} <= source_files.keys() or not source_files.keys() <= SOURCE_NAMES
             or any(not isinstance(raw, bytes) for raw in source_files.values())):
         raise FrameworkError("compile_input", "Compilation requires the renderer's named source files")
-    input_hash = hashlib.sha256(canonical({name: {"sha256": hashlib.sha256(raw).hexdigest(), "size_bytes": len(raw)}
-                                            for name, raw in source_files.items()})).hexdigest()
+    return hashlib.sha256(canonical({name: {"sha256": hashlib.sha256(raw).hexdigest(), "size_bytes": len(raw)}
+                                     for name, raw in source_files.items()})).hexdigest()
+
+
+def compile_report(source_files: dict[str, bytes], environment: dict, work_dir: Path) -> dict:
+    """Keep original receipts while running path-sensitive Tectonic in a short directory."""
+    input_hash = _input_fingerprint(source_files)
+    environment_hash = environment_fingerprint(environment)
+    work = Path(os.path.abspath(work_dir))
+    if not environment.get("temp_root") and not (os.name == "nt" and len(str(work)) > 160):
+        return _compile_in_place(source_files, environment, work)
+    failure = {"status": "failed", "files": {}, "diagnostic": None,
+               "input_sha256": input_hash, "environment_sha256": environment_hash}
+    try:
+        environment = check_compiler_environment(environment)
+        work = check_root(work)
+        request = {"input_sha256": input_hash, "environment_sha256": environment_hash}
+        marker, saved = work / "compile-request.json", work / "compile-result.json"
+        if work.exists() and any(work.iterdir()) and not marker.exists():
+            raise FrameworkError("compile_identity", "Compiler destination contains unowned files")
+        _write_exact(marker, canonical(request))
+        if saved.exists():
+            return _saved_result(work, json.loads(saved.read_bytes()), input_hash, environment_hash)
+        temporary_root = Path(environment.get("temp_root", str(Path(environment["root"]) / "tmp")))
+        if not temporary_root.is_absolute():
+            raise FrameworkError("compiler_path", "Compiler temp_root must be explicit and absolute")
+        owner = {**request, "work_dir": str(work)}
+        identity = hashlib.sha256(canonical(owner)).hexdigest()[:24]
+        scratch = check_root(temporary_root / ("c-" + identity))
+        if os.name == "nt" and len(str(scratch)) > 140:
+            raise FrameworkError("compiler_path", "Choose a shorter compiler temp_root for Windows format-cache filenames")
+        scratch.mkdir(parents=True, exist_ok=True)
+        with own_run(scratch):
+            scratch_owner = scratch / "compile-owner.json"
+            if not scratch_owner.exists() and any(path.name != "owner.lock" for path in scratch.iterdir()):
+                raise FrameworkError("compile_identity", "Compiler scratch directory contains unowned files")
+            _write_exact(scratch_owner, canonical(owner))
+            _write_exact(scratch / "compile-request.json", canonical(request))
+            # The short directory has its own durable result receipt. A process
+            # exiting during archive can reuse it without launching Tectonic.
+            compiled = _compile_in_place(source_files, environment, scratch)
+            files = []
+            for name, raw in source_files.items():
+                _write_exact(work / "source" / name, raw)
+            for name, raw in sorted(compiled["files"].items()):
+                destination = work / "output" / name
+                _write_exact(destination, raw)
+                files.append({"name": name, "path": destination.relative_to(work).as_posix(),
+                              "sha256": hashlib.sha256(raw).hexdigest(), "size_bytes": len(raw)})
+            execution_receipt = scratch / "compile-result.json"
+            command = json.loads(execution_receipt.read_bytes()).get("command", []) if execution_receipt.exists() else []
+            receipt = {**request, "status": compiled["status"], "diagnostic": compiled["diagnostic"],
+                       "files": files, "command": command, "execution_workspace": str(scratch)}
+            _write_exact(saved, canonical(receipt))
+        return _saved_result(work, receipt, input_hash, environment_hash)
+    except (FrameworkError, OSError, KeyError, ValueError, TypeError) as error:
+        failure["diagnostic"] = str(error)
+        return failure
+
+
+def _compile_in_place(source_files: dict[str, bytes], environment: dict, work_dir: Path) -> dict:
+    input_hash = _input_fingerprint(source_files)
     environment_hash = environment_fingerprint(environment)
     failure = {"status": "failed", "files": {}, "diagnostic": None,
                "input_sha256": input_hash, "environment_sha256": environment_hash}

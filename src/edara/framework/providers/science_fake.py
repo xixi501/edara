@@ -80,7 +80,57 @@ def condition(text):
         return "unknown"
     if "satisfies condition c" in lowered and "improves" in lowered:
         return "supported"
+    if "samples are independent" in lowered and "method n improves" in lowered:
+        return "supported"
     return "unknown"
+
+
+def _document_extraction(readings, artifacts):
+    """Keep independent papers' statements and source conditions separate."""
+    documents = {}
+    for identity, reading in readings.items():
+        documents.setdefault(reading["ref"].get("document_id", "source"), []).append((identity, reading))
+    prior_statements = {a["data"].get("statement") for a in artifacts if a["kind"] == "statement"}
+    atoms, statements, relations, conclusions = {}, [], [], []
+    for entries in documents.values():
+        entries.sort(key=lambda entry: entry[1]["ref"].get("start", 0))
+        text = "\n\n".join(reading["text"] for _, reading in entries)
+        if text in prior_statements:
+            continue
+        mechanisms = (("m", "Method M uses adaptive selection.", "Applicability requires condition C."),
+                      ("n", "Method N uses independent-sample analysis.", "Analysis requires independent samples."))
+        for short, mechanism, source_condition in mechanisms:
+            if mechanism not in text or source_condition not in text:
+                continue
+            atom_key = "mechanism_" + short
+            prior = next((a for a in artifacts if a["kind"] == "atom" and a.get("review_status") == "accepted"
+                          and a["data"].get("mechanism") == mechanism
+                          and a["data"].get("conditions") == [source_condition]), None)
+            if prior:
+                # Re-submit the exact source object. Program-generated identity
+                # and source reads make this a reuse, never an invented alias.
+                atom = {**prior["data"], "key": atom_key}
+            else:
+                atom_spans = [identity for identity, reading in entries
+                              if mechanism in reading["text"] or source_condition in reading["text"]]
+                atom = {"key": atom_key, "mechanism": mechanism, "conditions": [source_condition],
+                        "effect": "The reported effect is conditional on the stated source premise.",
+                        "limitations": ["The claim is limited to the source's recorded conditions."], "span_ids": atom_spans}
+            atoms[atom_key] = atom
+            statement_key = "report_" + entries[0][0][-16:]
+            span_ids = [identity for identity, _ in entries]
+            statements.append({"key": statement_key, "statement": text, "conditions": [source_condition],
+                               "limitations": ["Only this report's explicit setting is described."], "span_ids": span_ids})
+            judgment = condition(text)
+            conclusions.append(judgment)
+            relations.append({"key": "relation_" + statement_key, "atom_key": atom_key, "statement_key": statement_key,
+                              "relation": {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[judgment],
+                              "reason": "Compare this paper's reported finding with the exact mechanism and its source condition.",
+                              "conditions": [source_condition]})
+    return {"kind": "extract", "text": "Extracted separate source-bound mechanisms and reports, preserving each paper's conditions.",
+            "atoms": list(atoms.values()), "statements": statements, "relations": relations,
+            "span_ids": list(readings), "conclusion": "contradicted" if "contradicted" in conclusions else
+            "supported" if conclusions and all(c == "supported" for c in conclusions) else "unknown"}
 
 
 class ScienceFakeModel(FakeResearchModel):
@@ -173,6 +223,18 @@ class ScienceFakeModel(FakeResearchModel):
             if not acquired:
                 return "acquire", {"search_id": search.get("search_id", search.get("operation_id")),
                                    "candidate_index": 0}
+            if len(search["candidates"]) > 1:
+                if not tools or tools[-1]["name"] == "acquire":
+                    return "catalog", {}
+                catalogs = _outputs(tools, "catalog")
+                if not catalogs:
+                    return "catalog", {}
+                known_urls = {candidate.get("pdf_url") for source in catalogs[-1].get("sources", [])
+                              for candidate in source.get("candidates", [])}
+                for index, candidate in enumerate(search["candidates"]):
+                    if candidate.get("pdf_url") not in known_urls:
+                        return "acquire", {"search_id": search.get("search_id", search.get("operation_id")),
+                                           "candidate_index": index}
             result = acquired[-1]
             return "ScienceDraft", {"kind": kind,
                 "text": f"Source acquisition recorded as {result.get('status', 'recorded')}; evidence awaits extraction and independent review."}
@@ -199,6 +261,9 @@ class ScienceFakeModel(FakeResearchModel):
                 return "ScienceDraft", {"kind": kind, "text": "No readable source spans were available."}
             conclusion = condition(text)
             if kind == "extract":
+                document_ids = {reading.get("ref", {}).get("document_id") for reading in readings.values()}
+                if len(document_ids) > 1 and "Method N uses independent-sample analysis." in text:
+                    return "ScienceDraft", _document_extraction(readings, context.get("artifacts", []))
                 draft = {"kind": kind,
                     "text": "Extracted source assertions with applicability and limitations; no author approval.",
                     "atoms": [{"key": "mechanism", "mechanism": "Method M uses adaptive selection.",
@@ -234,8 +299,13 @@ class ScienceFakeModel(FakeResearchModel):
                 if artifact["artifact_id"] not in assigned:
                     continue
                 data = artifact.get("data", {})
-                expected = {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion]
-                verdict = "insufficient" if uncertain or conclusion == "unknown" else "accepted"
+                # A relationship is checked against its actual statement, not
+                # the concatenation of unrelated papers in the task context.
+                statement = next((a for a in artifacts if a["artifact_id"] == data.get("statement_id")), None)
+                relevant_text = statement["data"]["statement"] if statement else data.get("statement", text)
+                relevant_conclusion = condition(relevant_text)
+                expected = {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[relevant_conclusion]
+                verdict = "insufficient" if uncertain or relevant_conclusion == "unknown" else "accepted"
                 if data.get("mechanism") and data["mechanism"] not in text:
                     verdict = "rejected"
                 if data.get("relation") and data["relation"] != expected:

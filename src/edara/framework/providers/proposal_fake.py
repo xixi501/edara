@@ -64,7 +64,12 @@ def _make_candidate(package, records):
     restrict = "restricting eligibility" in brief or "restrict eligibility" in brief
     if restrict:
         scope = ["Only observations satisfying condition C are eligible; report excluded observations separately."]
-    atom = next((item for item in atoms if "adaptive selection" in item["data"]["mechanism"].lower()), atoms[0])
+    mechanism_phrase = "independent-sample analysis" if "use method n" in brief else "adaptive selection"
+    atom = next((item for item in atoms if mechanism_phrase in item["data"]["mechanism"].lower()), atoms[0])
+    related = [r for r in records if r["kind"] == "relation" and r.get("review_status") == "accepted"
+               and r["data"].get("atom_id") == atom["artifact_id"]]
+    if related:
+        evidence = list(dict.fromkeys(identity for r in related for identity in (r["artifact_id"], r["data"]["statement_id"])))
     mechanism = atom["data"]["mechanism"]
     adaptation = ("Measure condition C before intervention, exclude observations failing C, and restrict every claim to the eligible subset."
                   if restrict else "Preserve the source mechanism in the stated target context.")
@@ -90,7 +95,7 @@ def _make_candidate(package, records):
     elif "measurement schedule" in brief:
         uses[0]["adaptation"] = "Measure condition C before selection and adapt only the measurement schedule."
         mechanism += " Observe condition C before intervention."
-    return {"title": "Eligibility-bounded adaptive selection" if restrict else "Adaptive selection in the stated target context",
+    return {"title": "Eligibility-bounded adaptive selection" if restrict else f"{mechanism_phrase.capitalize()} in the stated target context",
             "mechanism": mechanism, "target_context": context,
             "predictions": ["The prespecified score contrast against the unchanged control is positive within the eligible population."],
             "falsifiers": ["Condition C fails, or the prespecified eligible score contrast is nonpositive."],
@@ -147,9 +152,18 @@ def _assess(candidate, records=()):
                     "Information sharing destroys the declared independence required by the second component.",
                     "Remove cross-sample sharing or replace the independence-based analysis with a justified dependent-sample design.", "att-01"))
     resolved, resolution_evidence = [], []
-    prior = {f["key"]: f for r in records if r["kind"] in {"assessment", "comparison"}
-             for f in r["data"].get("findings", []) if f["artifact_id"] != candidate["artifact_id"]}
+    prior = {f["key"]: f for r in records if r["kind"] in {"assessment", "comparison", "proposal_review"}
+             for f in r["data"].get("findings", [])}
     for key, finding in prior.items():
+        if key == "independent_replication_missing":
+            reports = [r for r in records if r["kind"] == "statement" and r.get("review_status") == "accepted"
+                       and "independent replication of condition c finds" in r["data"].get("statement", "").lower()]
+            if reports:
+                # Having the requested report resolves its absence. A negative
+                # report still produces the separate contradiction above.
+                resolved.append(key)
+                resolution_evidence.extend(r["artifact_id"] for r in reports)
+                continue
         old = next((r for r in records if r["kind"] == "candidate" and r["artifact_id"] == finding["artifact_id"]), None)
         if old is None:
             continue
@@ -168,7 +182,7 @@ def _assess(candidate, records=()):
             "reason": "Checked every source-bound use and every ordered composition, preserving unknown conditions."}
 
 
-def _compare(records):
+def _compare(records, package):
     candidates = [record for record in records if record["kind"] == "candidate" and record.get("current", True)]
     assessments = {record["data"]["candidate_id"]: record for record in records
                    if record["kind"] == "assessment" and record.get("current", True)}
@@ -180,6 +194,8 @@ def _compare(records):
                                            *assessments[c["artifact_id"]]["data"]["interactions"]))]
     preferred = next((c for c in selectable if not assessments[c["artifact_id"]]["data"]["obligations"]),
                      selectable[0] if selectable else candidates[0])
+    if "prefer the predicted efficiency of adaptive selection" in " ".join(package["problem"]["success_conditions"]).lower():
+        preferred = next((c for c in selectable if "adaptive selection" in c["data"]["mechanism"].lower()), preferred)
     return {"candidate_ids": [c["artifact_id"] for c in candidates],
             "assessment_ids": [assessments[c["artifact_id"]]["artifact_id"] for c in candidates],
             "recommendation": "select" if selectable else "revise", "preferred_candidate_id": preferred["artifact_id"],
@@ -197,8 +213,8 @@ def _method(candidate, package, repaired=False):
             "outputs": ["Per-observation adaptive-selection score and eligibility indicator."],
             "definition": " ".join((candidate["data"]["mechanism"], boundary,
                                       *(use["adaptation"] for use in candidate["data"]["material_uses"]))),
-            "intervention": "Enable adaptive selection within the declared eligible population.",
-            "control_difference": "Disable adaptive selection while holding observations, split and measurement fixed.",
+            "intervention": "Enable the selected mechanism within the declared eligible population.",
+            "control_difference": "Disable the selected mechanism while holding observations, split and measurement fixed.",
             "information_boundary": boundary, "conditions": conditions,
             "preparation": ["Record the input partition and eligibility before evaluating outcomes."]}
 
@@ -219,7 +235,7 @@ def _plan(method, records):
             "obligations": obligations, "experiment_status": "not_run"}
 
 
-def _review(records):
+def _review(records, package):
     method, plan = _one(records, "method"), _one(records, "plan")
     candidate = _candidate(records, method["data"]["candidate_id"])
     definition = method["data"]["definition"]
@@ -248,6 +264,18 @@ def _review(records):
         findings.append(_finding(plan["artifact_id"], "missing_feedback_rules", ["stopping_rules", "interpretation_rules"],
             "The plan cannot distinguish when to stop, revise or preserve uncertainty.",
             "Define result-dependent stopping and interpretation rules before execution.", "val-02"))
+    requires_replication = ("independent replication of condition c" in " ".join(package["problem"]["success_conditions"]).lower()
+                           and any("condition c" in condition.lower() for material in candidate["bound_materials"]
+                                   for condition in material["original_conditions"]))
+    replication = any(r["kind"] == "statement" and r.get("review_status") == "accepted"
+                      and "independent replication of condition c finds" in r["data"].get("statement", "").lower()
+                      for r in records)
+    if requires_replication and not replication:
+        finding = _finding(candidate["artifact_id"], "independent_replication_missing", ["material_uses", "scope"],
+            "The complete proposal depends on condition C, but no independent replication report has been read and reviewed.",
+            "Retrieve the independent replication of method M under condition C, read its complete conditions and findings, and independently review its evidence before reevaluating this candidate.", "val-01")
+        finding["required_action"] = "supplement"
+        findings.append(finding)
     prior_findings = [f for record in records if record["kind"] == "proposal_review" for f in record["data"]["findings"]]
     reasons = {
         "prb-01": "The selected candidate restricts its claim to " + "; ".join(candidate["data"]["scope"]),
@@ -313,6 +341,15 @@ class ProposalFakeModel(ScienceFakeModel):
                                and a.get("selected_candidate_id") == data["preferred_candidate_id"]), None)
                 if action:
                     return {**action, "reason": "Select the exact jointly compared candidate with no critical unresolved conflict, retaining all unknown validation obligations."}
+        supplement = any(record.get("current", True) and (
+            record["kind"] == "comparison" and record["data"].get("recommendation") == "supplement"
+            or record["kind"] == "proposal_review" and any(f.get("required_action") == "supplement"
+                                                        for f in record["data"].get("findings", [])))
+            for proposal in proposals for record in proposal.get("artifacts", []))
+        if supplement:
+            action = next((a for a in legal if a.get("action") == "dispatch" and a.get("work_kind") == "acquire"), None)
+            if action:
+                return {**action, "reason": "The independent scientific review identifies a concrete missing report; acquire only the authorized evidence addressing that original finding."}
         for kind in ("revise_candidate", "revise_proposal", "method", "plan", "review_proposal"):
             for action in legal:
                 if action.get("action") == "dispatch" and any(a["work_kind"] == kind for a in action.get("assignments", [])):
@@ -345,13 +382,13 @@ class ProposalFakeModel(ScienceFakeModel):
         elif kind == "check_candidate":
             result["assessment"] = _assess(_one(records, "candidate"), records)
         elif kind == "compare_candidates":
-            result["comparison"] = _compare(records)
+            result["comparison"] = _compare(records, package)
         elif kind == "method":
             result["method"] = _method(_one(records, "candidate"), package)
         elif kind == "plan":
             result["plan"] = _plan(_one(records, "method"), records)
         elif kind == "review_proposal":
-            result["review"] = _review(records)
+            result["review"] = _review(records, package)
         elif kind == "revise_candidate":
             old = _one(records, "candidate")
             new = deepcopy(old["data"])

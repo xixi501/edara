@@ -15,6 +15,7 @@ from pydantic import Field, ValidationError
 
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.proposal import ProposalDraft, ProposalResult
+from ..domain.proposal_output import draft_schema, output_rules, validate_draft, REVIEW_KINDS
 
 
 class ReadArtifactInput(Contract):
@@ -26,7 +27,6 @@ class ReadSpanInput(Contract):
 
 
 TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "read_span": ReadSpanInput}
-REVIEW_KINDS = {"check_candidate", "compare_candidates", "review_proposal"}
 
 
 def authorize(task, repo, name, arguments):
@@ -57,12 +57,7 @@ def validate_batch(response: AIMessage, task, repo):
     if call["name"] != "ProposalDraft":
         authorize(task, repo, call["name"], call["args"])
         return
-    try:
-        draft = ProposalDraft.model_validate(call["args"])
-    except ValidationError as exc:
-        raise FrameworkError("invalid_model_output", "Proposal draft violates the contract") from exc
-    if draft.kind != task.work_kind or (draft.kind in REVIEW_KINDS) != (task.role == "reviewer"):
-        raise FrameworkError("scope_violation", "Proposal draft exceeds its authorized role")
+    validate_draft(call["args"], task)
 
 
 class ToolAuthorization(AgentMiddleware):
@@ -104,13 +99,14 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     middleware = science_middleware(repo, task, calls, model,
         summary_trigger=("messages", settings["summary_trigger"]),
         summary_keep=("messages", settings["summary_keep"]))
-    prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "subject_id": task.subject_id}
+    prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "subject_id": task.subject_id,
+              "final_output_rules": output_rules(task.work_kind)}
     if isinstance(backend, LiveModelDescriptor):
         prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt),
         middleware=[*middleware, ToolAuthorization(task, repo)],
-        response_format=ToolStrategy(ProposalDraft, handle_errors=False),
+        response_format=ToolStrategy(draft_schema(task.work_kind), handle_errors=False),
         checkpointer=checkpointer, name=f"proposal_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": 12 * task.resources.max_model_calls + 32}
@@ -126,9 +122,10 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
             return await agent.ainvoke(initial, config, durability="sync")
 
     output = await asyncio.create_task(invoke(), context=Context())
-    draft = output.get("structured_response")
-    if not isinstance(draft, ProposalDraft):
+    value = output.get("structured_response")
+    if value is None:
         raise FrameworkError("invalid_model_output", "Worker ended without a structured proposal draft")
+    draft = validate_draft(value, task)
     return ProposalResult(draft=draft,
         read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
         artifact_read_set=await asyncio.to_thread(repo.proposal_reads, task.task_id),

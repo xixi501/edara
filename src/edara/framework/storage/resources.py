@@ -14,7 +14,7 @@ class ResourceLedger:
 
     def prepare(self,operation_id,task,request,quote=None,kind="model"):
         quote=Quote.model_validate((quote or Quote()).model_dump(mode="json"))
-        if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job","search","fetch","decisions","summary"}:
+        if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job","subject","search","fetch","decisions","summary"}:
             raise FrameworkError("invalid_operation","Explicit operation identity and kind are required.")
         ref=self.repo.blobs.put(request)
         with self.workspace.transaction() as db:
@@ -28,9 +28,18 @@ class ResourceLedger:
             if hasattr(self.repo, "authorize_operation"):
                 self.repo.authorize_operation(task, kind, request, db=db)
             if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")
-            if kind=="model" and task.role=="experiment": raise FrameworkError("unauthorized","Stage 2 experiment executor is not a model agent.")
+            from ..domain.study import STUDY_MODEL_KINDS
+            if kind in {"model", "summary"} and task.role=="experiment" and task.work_kind not in STUDY_MODEL_KINDS:
+                raise FrameworkError("unauthorized","An execution-only task cannot call a scientific model.")
+            if kind == "subject" and (task.work_kind != "execute_experiment" or "subject" not in task.allowed_capabilities):
+                raise FrameworkError("unauthorized", "Subject requests require an explicitly authorized execution task.")
             db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
                 (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],task.account_id,task.rate_group,kind,dump(ref),dump(quote)))
+            if kind == "job":
+                resource_key = request.get("resource_key", "fake")
+                if not isinstance(resource_key, str) or not resource_key:
+                    raise FrameworkError("invalid_resource", "A job needs a stable backend resource key")
+                db.execute("INSERT INTO operation_resources VALUES (?,?)", (operation_id, resource_key))
             scope_id=task.budget_scope_id
             seen=set()
             while scope_id:
@@ -82,8 +91,11 @@ class ResourceLedger:
             last=db.execute("SELECT MAX(at) FROM rate_events").fetchone()[0]
             now=max(now,last or now)
             if row["kind"]=="job":
-                active=db.execute("SELECT COUNT(*) FROM operations WHERE kind='job' AND slot_active=1").fetchone()[0]
-                if active>=1: return Claim(status="waiting",operation_id=operation_id,reason="Simulated experiment slot is occupied.")
+                group = db.execute("SELECT resource_key FROM operation_resources WHERE operation_id=?", (operation_id,)).fetchone()
+                key = group[0] if group else "fake"
+                active=db.execute("SELECT COUNT(*) FROM operations o LEFT JOIN operation_resources r USING(operation_id) "
+                    "WHERE o.kind='job' AND o.slot_active=1 AND COALESCE(r.resource_key,'fake')=?", (key,)).fetchone()[0]
+                if active>=1: return Claim(status="waiting",operation_id=operation_id,reason="Experiment backend slot is occupied.")
             else:
                 for group in ("*",row["rate_group"]):
                     entry=db.execute("SELECT limits FROM accounts WHERE account_id=? AND rate_group=?",(row["account_id"],group)).fetchone()

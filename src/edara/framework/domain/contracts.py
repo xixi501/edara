@@ -22,7 +22,7 @@ class MaterialRef(Contract):
 
 
 class ResourceScope(Contract):
-    max_model_calls: int = Field(default=8, ge=1, le=32)
+    max_model_calls: int = Field(default=8, ge=1, le=128)
     max_tool_calls: int = Field(default=6, ge=1, le=32)
     provider_mode: Literal["fake"] = "fake"
     budget_usd: Literal[0] = 0

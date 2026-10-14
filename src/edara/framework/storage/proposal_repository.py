@@ -254,7 +254,7 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                         target_id=assignment.target_id, goal=goal["problem"]["question"], role=assignment.role,
                         work_kind=assignment.work_kind, subject_id=assignment.subject_id,
                         input_artifact_ids=assignment.input_ids, goal_lineage_id=goal["lineage_id"], package_id=task_id + ":package",
-                        allowed_capabilities=("read_artifact", "read_span", "artifacts"), materials=(),
+                        allowed_capabilities=self._assignment_capabilities(assignment), materials=(),
                         budget_scope_id=self.run_id + ":target:" + assignment.target_id, account_id=root.account_id,
                         rate_group=root.rate_group, resources=ResourceScope(max_model_calls=16, max_tool_calls=12))
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
@@ -314,6 +314,9 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
         for event in decision.observation.events:
             db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (decision.decision_id, self.run_id, event.event_id))
 
+    def _assignment_capabilities(self, assignment):
+        return ("read_artifact", "read_span", "artifacts")
+
     def _ancestor_versions(self, db, identities):
         families = {self._proposal_record(db, key)["family_id"] for key in identities if self._is_proposal(db, key)}
         return {r[0] for family in families for r in db.execute("SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND family_id=?", (self.run_id, family))}
@@ -363,9 +366,9 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
         return result
 
 
-def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default"):
+def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None):
     from ..profiles.proposal import profile
-    settings = profile(profile_name)
+    settings = profile(profile_name) if settings is None else settings
     if scope_limit is None and settings.get("scope_limit_microusd") is not None:
         with workspace.connection() as db:
             campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()

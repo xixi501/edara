@@ -1,6 +1,7 @@
 """Study facts extend immutable proposal versions; no second execution queue."""
 
 SQL = """
+CREATE TABLE operation_resources(operation_id TEXT PRIMARY KEY REFERENCES operations,resource_key TEXT NOT NULL);
 CREATE TABLE study_goals(run_id TEXT,target_id TEXT,lineage_id TEXT,data TEXT NOT NULL,
  PRIMARY KEY(run_id,target_id),FOREIGN KEY(run_id,lineage_id) REFERENCES proposal_goals(run_id,lineage_id));
 CREATE TABLE study_resources(run_id TEXT,resource_id TEXT,data TEXT NOT NULL,

@@ -10,7 +10,7 @@ from .workspace import ScopedBlob
 class ResourceFile(Contract):
     name: str
     content: ScopedBlob
-    visibility: Literal["worker", "subject", "evaluator"]
+    visibility: Literal["worker", "executor", "subject", "evaluator"]
     media_type: str
 
 

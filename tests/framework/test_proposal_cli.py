@@ -20,7 +20,7 @@ def test_proposal_inspection_and_terminal_resume_make_no_new_calls(tmp_path, cap
     root = tmp_path / "workspace"
     args = ["--workspace", str(root)]
     assert cli.main(["workspace-init", *args, "--campaign", "proposal"]) == 0
-    assert json.loads(capsys.readouterr().out)["workspace"]["schema_version"] == "edara.framework-workspace/v4"
+    assert json.loads(capsys.readouterr().out)["workspace"]["schema_version"] == "edara.framework-workspace/v5"
     assert cli.main(["demo", *args, "--campaign", "proposal", "--profile", "proposal_unknown"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["experiment_status"] == "not_run"
@@ -47,6 +47,6 @@ def test_old_frozen_workspace_cannot_be_silently_reinterpreted(tmp_path):
     marker = workspace.root / "workspace.json"
     value = workspace.identity | {"schema_version": "edara.framework-workspace/v3"}
     marker.write_text(json.dumps(value), encoding="utf-8")
-    with pytest.raises(FrameworkError, match="v4"):
+    with pytest.raises(FrameworkError, match="v5"):
         Workspace(workspace.root)
     assert json.loads(marker.read_text(encoding="utf-8"))["schema_version"] == "edara.framework-workspace/v3"

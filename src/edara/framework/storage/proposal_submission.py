@@ -133,7 +133,7 @@ class ProposalSubmission:
                     else:
                         old_method = next(a for a in inputs if a["kind"] == "method")
                         old_plan = next(a for a in inputs if a["kind"] == "plan")
-                        review = next(a for a in inputs if a["kind"] == "proposal_review")
+                        review = next(a for a in inputs if a["kind"] in {"proposal_review", "result_review"})
                         if set(draft.revision.original_ids) != {old_method["artifact_id"], old_plan["artifact_id"]}:
                             raise FrameworkError("revision_scope", "Linked repair requires the exact Method and Plan")
                         findings = self._revision_findings([review], {old_method["artifact_id"], old_plan["artifact_id"]})

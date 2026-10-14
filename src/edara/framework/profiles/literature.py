@@ -17,6 +17,9 @@ QUERY = "method M condition C"
 
 
 def profile(name: str) -> dict:
+    if name.startswith("study_"):
+        from .study import profile as study_profile
+        return study_profile(name)
     if name.startswith("proposal_"):
         from .proposal import profile as proposal_profile
         return proposal_profile(name)

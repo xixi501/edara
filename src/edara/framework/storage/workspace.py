@@ -15,7 +15,7 @@ from ..profiles.synthetic import materials, GOAL
 from ..version import source_version
 from .blobs import canonical, check_root
 
-SCHEMA = "edara.framework-workspace/v4"
+SCHEMA = "edara.framework-workspace/v5"
 
 
 def dump(value):
@@ -75,10 +75,10 @@ class Workspace:
         self.clock = clock or time.time
         marker = self.root / "workspace.json"
         if not marker.is_file() or not (self.root / "application.sqlite").is_file():
-            raise FrameworkError("invalid_workspace", "Explicit v4 workspace is required; no run migration is performed.")
+            raise FrameworkError("invalid_workspace", "Explicit v5 workspace is required; no run migration is performed.")
         self.identity = json.loads(marker.read_bytes())
         if self.identity.get("schema_version") != SCHEMA or self.identity.get("mode") != "simulation":
-            raise FrameworkError("invalid_workspace", "Only v4 simulation workspaces are supported.")
+            raise FrameworkError("invalid_workspace", "Only v5 simulation-accounting workspaces are supported.")
         with self.connection() as db:
             row = db.execute("SELECT value FROM metadata WHERE key='identity'").fetchone()
             if not row or json.loads(row[0]) != self.identity:
@@ -100,6 +100,8 @@ class Workspace:
             db.executescript(science_sql)
             from .proposal_schema import SQL as proposal_sql
             db.executescript(proposal_sql)
+            from .study_schema import SQL as study_sql
+            db.executescript(study_sql)
             with db:
                 db.execute("INSERT INTO metadata VALUES ('identity',?)", (dump(identity),))
         atomic_write_bytes(root / "workspace.json", canonical(identity))
@@ -142,6 +144,29 @@ class Workspace:
             db.execute("INSERT OR IGNORE INTO scopes VALUES (?,?,NULL,?,100000)",
                        ("campaign:"+campaign_id,campaign_id,limit_microusd))
 
+    def configure_experiment_environment(self, receipt):
+        import hashlib
+        from ..resources.docker_environment import DockerConfig, local_client
+        config = DockerConfig.model_validate(receipt["config"])
+        identity = receipt["identity"]
+        if (not receipt.get("ready") or receipt.get("purpose") != "environment_preparation" or
+                receipt["environment_id"] != config.environment_id or config.image_id != identity["image_id"] or
+                "environment-" + hashlib.sha256(canonical(identity)).hexdigest() != config.environment_id):
+            raise FrameworkError("invalid_environment", "Preparation receipt is not bound to its frozen environment")
+        runner = Path(__file__).parents[1] / "experiments" / "runner.py"
+        if hashlib.sha256(runner.read_bytes()).hexdigest() != identity["runner_sha256"]:
+            raise FrameworkError("environment_stale", "Trusted runner changed since environment preparation")
+        client = local_client(config.endpoint, config.api_version, config.timeout_seconds)
+        try:
+            if client.inspect_image(config.image_id)["Id"] != config.image_id:
+                raise FrameworkError("invalid_environment", "Frozen CPU image is unavailable")
+        finally: client.close()
+        with self.transaction() as db:
+            row = db.execute("SELECT value FROM metadata WHERE key='experiment_environment'").fetchone()
+            if row and row[0] != dump(receipt):
+                raise FrameworkError("identity_conflict", "Existing workspace environment cannot be silently replaced")
+            db.execute("INSERT OR IGNORE INTO metadata VALUES ('experiment_environment',?)", (dump(receipt),))
+
     def configure_account(self, account_id: str, limits: AccountLimits | None = None, rate_group="default"):
         limits = limits or AccountLimits()
         if not account_id or not rate_group or rate_group == "*":
@@ -154,6 +179,9 @@ class Workspace:
                 db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (account_id,group,dump(limits)))
 
     def create_run(self, profile: str, campaign_id: str, account_id="fake", scope_limit=None, rate_group="default"):
+        if profile.startswith("study_"):
+            from .study_repository import create_study_run
+            return create_study_run(self, profile, campaign_id, account_id, scope_limit, rate_group)
         if profile.startswith("proposal_"):
             from .proposal_repository import create_proposal_run
             return create_proposal_run(self, profile, campaign_id, account_id, scope_limit, rate_group)
@@ -211,6 +239,9 @@ class Workspace:
     def run(self, run_id):
         from .run_repository import RunRepository
         with self.connection() as db:
+            if db.execute("SELECT 1 FROM study_goals WHERE run_id=?", (run_id,)).fetchone():
+                from .study_repository import StudyRepository
+                return StudyRepository(self, run_id)
             if db.execute("SELECT 1 FROM proposal_goals WHERE run_id=?", (run_id,)).fetchone():
                 from .proposal_repository import ProposalRepository
                 return ProposalRepository(self, run_id)

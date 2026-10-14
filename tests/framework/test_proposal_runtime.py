@@ -64,8 +64,8 @@ def assessment(record, settings):
 
 
 def test_tool_loop_uses_returned_artifact_body_not_call_count():
-    settings = package("proposal_second_candidate")
-    record = candidate("candidate", settings, [atom(), evidence()])
+    settings = package()
+    record = candidate("candidate", package("proposal_second_candidate"), [atom(), evidence()])
     initial = messages("check_candidate", settings, [record], tools=False)
     assert ProposalFakeModel._science_worker(initial) == ("read_artifact", {"artifact_id": "candidate"})
     initial.append(ToolMessage(content=json.dumps(record), name="read_artifact", tool_call_id="read"))
@@ -204,3 +204,63 @@ def test_batch_and_role_fail_before_any_repository_or_tool_effect():
     response = AIMessage(content="", tool_calls=[{"id": "one", "name": "ProposalDraft", "args": draft}])
     with pytest.raises(FrameworkError, match="authorized role"):
         validate_batch(response, SimpleNamespace(work_kind="candidate", role="design"), None)
+
+
+@pytest.mark.parametrize("scope,expected,blocking", [
+    ("The target population violates condition C.", "contradicted", True),
+    ("Condition C is unknown in the target population and observable before intervention.", "unknown", False),
+    ("Condition C is unknown and cannot be observed in the target population.", "unknown", True),
+])
+def test_reviewer_uses_actual_problem_instead_of_author_relabeling(scope, expected, blocking):
+    settings = package()
+    record = candidate("candidate", settings, [atom(), evidence()])
+    settings["problem"]["scope"] = [scope]
+    # The unchanged author assertion still says C is established.
+    result = assessment(record, settings)["data"]
+    assert result["conditions"][0]["judgment"] == expected
+    assert any(f["blocking"] for f in result["findings"]) == blocking
+    if "cannot be observed" in scope:
+        assert result["findings"][0]["key"] == "unobservable_selection"
+
+
+def test_stale_candidate_revision_rebinds_current_evidence_and_reviewer_covers_kernel_finding():
+    from edara.framework.design.rules import validate_revision
+    settings = package()
+    old_atom, old_evidence = atom(), evidence()
+    old = candidate("old", settings, [old_atom, old_evidence])
+    old.update(subject_id="subject-a", current=False)
+    other = {**deepcopy(old), "artifact_id": "unrelated-current", "subject_id": "subject-b", "current": True}
+    old_atom["current"] = old_evidence["current"] = False
+    current_atom = {**deepcopy(old_atom), "artifact_id": "current-atom", "current": True}
+    current_statement = {**deepcopy(old_evidence), "artifact_id": "current-statement", "current": True}
+    current_relation = {"artifact_id": "current-relation", "kind": "relation", "current": True, "review_status": "accepted",
+                        "data": {"atom_id": "current-atom", "statement_id": "current-statement", "relation": "supports"}}
+    finding = {"key": "dependency-old-source", "artifact_id": "old", "locations": ["material_uses", "scope"],
+               "reason": "Kernel dependency fact (not a scientific verdict): original source version changed.",
+               "required_change": "Read current sources and independently reassess the revised use."}
+    settings.update(subject_id="subject-a", dependency_findings=[finding])
+    records = [other, old, old_atom, old_evidence, current_atom, current_statement, current_relation]
+    revised = generate("revise_candidate", settings, records)
+    assert revised["revision"]["original_ids"] == ["old"]
+    use = revised["candidate"]["material_uses"][0]
+    assert use["atom_id"] == "current-atom"
+    assert set(use["evidence_ids"]) == {"current-relation", "current-statement"}
+    assert set(revised["revision"]["new_evidence_ids"]) == {"current-atom", "current-relation", "current-statement"}
+    validate_revision(old["data"], revised["candidate"], revised["revision"], [finding])
+    new = {**deepcopy(old), "artifact_id": "new", "current": True, "data": revised["candidate"],
+           "bound_materials": [{**use, "original_conditions": current_atom["data"]["conditions"],
+                                "original_limitations": current_atom["data"]["limitations"]}]}
+    revision = {"artifact_id": "revision", "kind": "revision", "data": {"findings": [finding]}}
+    checked = generate("check_candidate", settings, [old, old_atom, old_evidence, current_atom,
+                        current_statement, current_relation, revision, new])["assessment"]
+    assert checked["resolved_finding_keys"] == [finding["key"]]
+    assert set(checked["resolution_evidence"]) == {"current-atom", "current-relation", "current-statement"}
+    already_filtered = deepcopy(old)
+    already_filtered["data"]["scope"] = revised["candidate"]["scope"]
+    already_filtered["data"]["target_context"] = revised["candidate"]["target_context"]
+    refreshed = generate("revise_candidate", settings, [already_filtered, old_atom, old_evidence,
+                        current_atom, current_statement, current_relation])
+    assert "scope" not in refreshed["revision"]["changed_locations"]
+    validate_revision(already_filtered["data"], refreshed["candidate"], refreshed["revision"], [finding])
+    with pytest.raises(FrameworkError, match="current independently reviewed"):
+        generate("revise_candidate", settings, [old, old_atom, old_evidence, other])

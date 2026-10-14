@@ -35,6 +35,17 @@ def _candidate(records, identity=None):
             if identity else _one(records, "candidate"))
 
 
+def _revision_candidate(records, package):
+    candidates = [r for r in records if r["kind"] == "candidate"
+                  and (not package.get("subject_id") or r.get("subject_id") == package["subject_id"])]
+    affected = {f["artifact_id"] for f in package.get("dependency_findings", [])}
+    if affected:
+        candidates = [r for r in candidates if r["artifact_id"] in affected]
+    if not candidates:
+        raise FrameworkError("invalid_prompt", "Revision lacks its exact authorized candidate subject")
+    return max(candidates, key=lambda r: r.get("version", 1))
+
+
 def _finding(artifact_id, key, locations, reason, required_change, criterion_id=None):
     return {"key": key, "artifact_id": artifact_id, "locations": locations,
             "reason": reason, "required_change": required_change,
@@ -53,10 +64,10 @@ def _obligation(key, affected, condition):
 
 
 def _make_candidate(package, records):
-    atoms = [record for record in records if record["kind"] == "atom"
+    atoms = [record for record in records if record["kind"] == "atom" and record.get("current", True)
              and record.get("review_status") == "accepted"]
     evidence = [record["artifact_id"] for record in records if record["kind"] in {"statement", "relation"}
-                and record.get("review_status") == "accepted"]
+                and record.get("review_status") == "accepted" and record.get("current", True)]
     if not atoms or not evidence:
         raise FrameworkError("insufficient_evidence", "Candidate creation needs independently reviewed atoms and evidence")
     brief = package["design_brief"].lower()
@@ -103,8 +114,11 @@ def _make_candidate(package, records):
             "scope": scope, "material_uses": uses}
 
 
-def _assess(candidate, records=()):
+def _assess(candidate, records=(), package=None):
     data = candidate["data"]
+    problem_scope = " ".join((package or {}).get("problem", {}).get("scope", [])).lower()
+    unobservable = any(phrase in problem_scope for phrase in
+                      ("unobservable", "not observable", "cannot be observed", "cannot be measured", "cannot measure"))
     bound = {use["key"]: use for use in candidate.get("bound_materials", [])}
     if set(bound) != {use["key"] for use in data["material_uses"]}:
         raise FrameworkError("invalid_prompt", "Candidate assessment requires every program-bound original condition")
@@ -113,6 +127,19 @@ def _assess(candidate, records=()):
         actual = " ".join((*use["target_context"], *data["scope"])).lower()
         source = " ".join(bound[use["key"]]["original_conditions"])
         judgment = "contradicted" if "violates condition c" in actual else "unknown" if "condition c is unknown" in actual else "supported"
+        if "condition c" in source.lower():
+            adaptation = use["adaptation"].lower()
+            measurable_filter = (not unobservable and "measure condition c" in adaptation
+                                 and "before intervention" in adaptation and "exclude" in adaptation
+                                 and "eligible" in adaptation and "satisfying condition c" in " ".join(data["scope"]).lower())
+            if not measurable_filter:
+                if "violates condition c" in problem_scope:
+                    judgment = "contradicted"
+                elif "condition c is unknown" in problem_scope or unobservable:
+                    judgment = "unknown"
+        elif "independent samples" in source.lower():
+            judgment = ("contradicted" if "samples are dependent" in actual + problem_scope else
+                        "unknown" if "independence is unknown" in actual + problem_scope else "supported")
         counter = [r for r in records if r["kind"] == "relation" and r.get("review_status") == "accepted"
                    and r.get("current", True) and r["data"].get("atom_id") == use["atom_id"]
                    and r["data"].get("relation") == "contradicts"]
@@ -123,6 +150,11 @@ def _assess(candidate, records=()):
             key = f"verify_{use['key']}"
             keys.append(key)
             obligations.append(_obligation(key, [use["key"]], source))
+            if unobservable:
+                findings.append(_finding(candidate["artifact_id"], f"unobservable_{use['key']}",
+                    [f"material_uses.{index}.adaptation", "scope"],
+                    "The actual research problem makes condition C unobservable; the proposed measurement cannot establish eligibility.",
+                    "Provide an observable discriminating condition or replace this inapplicable mechanism; a promise to measure the inaccessible condition is insufficient.", "val-01"))
         conditions.append({"material_key": use["key"], "judgment": judgment,
                            "reason": f"Compare bound source condition ({source}) with the explicit target context and scope.",
                            "evidence_ids": list(dict.fromkeys([*use["evidence_ids"], *[r["artifact_id"] for r in counter]])),
@@ -152,9 +184,18 @@ def _assess(candidate, records=()):
                     "Information sharing destroys the declared independence required by the second component.",
                     "Remove cross-sample sharing or replace the independence-based analysis with a justified dependent-sample design.", "att-01"))
     resolved, resolution_evidence = [], []
-    prior = {f["key"]: f for r in records if r["kind"] in {"assessment", "comparison", "proposal_review"}
+    prior = {f["key"]: f for r in records if r["kind"] in {"assessment", "comparison", "proposal_review", "revision"}
              for f in r["data"].get("findings", [])}
     for key, finding in prior.items():
+        if key.startswith("dependency-"):
+            refs = {identity for use in data["material_uses"] for identity in (use["atom_id"], *use["evidence_ids"])}
+            live = {r["artifact_id"] for r in records if r.get("current", True) and r.get("review_status") == "accepted"}
+            old = next((r for r in records if r["artifact_id"] == finding["artifact_id"]), None)
+            old_refs = {identity for use in old["data"]["material_uses"] for identity in (use["atom_id"], *use["evidence_ids"])} if old else refs
+            if refs <= live and refs != old_refs:
+                resolved.append(key)
+                resolution_evidence.extend(sorted(refs))
+                continue
         if key == "independent_replication_missing":
             reports = [r for r in records if r["kind"] == "statement" and r.get("review_status") == "accepted"
                        and "independent replication of condition c finds" in r["data"].get("statement", "").lower()]
@@ -380,7 +421,7 @@ class ProposalFakeModel(ScienceFakeModel):
         if kind == "candidate":
             result["candidate"] = _make_candidate(package, records)
         elif kind == "check_candidate":
-            result["assessment"] = _assess(_one(records, "candidate"), records)
+            result["assessment"] = _assess(_one(records, "candidate"), records, package)
         elif kind == "compare_candidates":
             result["comparison"] = _compare(records, package)
         elif kind == "method":
@@ -390,21 +431,44 @@ class ProposalFakeModel(ScienceFakeModel):
         elif kind == "review_proposal":
             result["review"] = _review(records, package)
         elif kind == "revise_candidate":
-            old = _one(records, "candidate")
+            old = _revision_candidate(records, package)
             new = deepcopy(old["data"])
+            references = []
+            if not old.get("current", True) or package.get("dependency_findings"):
+                for index, use in enumerate(new["material_uses"]):
+                    original_atom = next((r for r in records if r["artifact_id"] == use["atom_id"]), None)
+                    mechanism = original_atom["data"]["mechanism"] if original_atom else old["data"]["mechanism"]
+                    current = next((r for r in records if r["kind"] == "atom" and r.get("current", True)
+                                    and r.get("review_status") == "accepted" and r["data"]["mechanism"] == mechanism), None)
+                    if current is None:
+                        raise FrameworkError("insufficient_evidence", "Stale use lacks a current independently reviewed replacement atom")
+                    relations = [r for r in records if r["kind"] == "relation" and r.get("current", True)
+                                 and r.get("review_status") == "accepted" and r["data"].get("atom_id") == current["artifact_id"]]
+                    statements = {r["artifact_id"] for r in records if r["kind"] == "statement"
+                                  and r.get("current", True) and r.get("review_status") == "accepted"}
+                    relations = [r for r in relations if r["data"]["statement_id"] in statements]
+                    if not relations:
+                        raise FrameworkError("insufficient_evidence", "Stale use lacks a current reviewed evidence relationship")
+                    evidence_ids = list(dict.fromkeys(identity for r in relations for identity in (r["artifact_id"], r["data"]["statement_id"])))
+                    use.update(atom_id=current["artifact_id"], evidence_ids=evidence_ids)
+                    references.extend((use["atom_id"], *evidence_ids))
             new["scope"] = ["Only observations satisfying condition C are eligible; report excluded observations separately."]
             new["target_context"] = list(new["scope"])
             for use in new["material_uses"]:
                 use["target_context"] = list(new["scope"])
                 use["adaptation"] = "Measure condition C before intervention, exclude failures, and restrict the claimed effect to the eligible subset."
                 use["claim"] = "The mechanism may improve scores only in the measured C-satisfying eligible subset."
-            findings = [f for record in records if record["kind"] in {"assessment", "comparison"} for f in record["data"].get("findings", [])
+            findings = [f for record in records if record["kind"] in {"assessment", "comparison", "proposal_review", "revision"} for f in record["data"].get("findings", [])
                         if f["artifact_id"] == old["artifact_id"]]
+            findings.extend(package.get("dependency_findings", []))
+            changed = [field for field in ("scope", "target_context") if old["data"][field] != new[field]]
+            changed.extend(f"material_uses.{index}.{field}" for index, use in enumerate(new["material_uses"])
+                           for field in ("atom_id", "evidence_ids", "target_context", "adaptation", "claim")
+                           if old["data"]["material_uses"][index][field] != use[field])
             result.update(candidate=new, revision={"original_ids": [old["artifact_id"]],
                 "finding_keys": list(dict.fromkeys(f["key"] for f in findings)),
-                "changed_locations": ["scope", "target_context", *[f"material_uses.{index}.{field}"
-                    for index in range(len(new["material_uses"])) for field in ("target_context", "adaptation", "claim")]],
-                "new_evidence_ids": [], "expected_resolution": "An explicit measured eligibility filter removes the incompatible target population from the claim; independent reassessment must confirm this."})
+                "changed_locations": changed,
+                "new_evidence_ids": list(dict.fromkeys(references)), "expected_resolution": "Rebind stale references to current reviewed evidence and explicitly measure eligibility before intervention; independent reassessment must check both the new source conditions and the actual target scope."})
         elif kind == "revise_proposal":
             candidate, old_method, old_plan = _one(records, "candidate"), _one(records, "method"), _one(records, "plan")
             method = _method(candidate, package, repaired=True)

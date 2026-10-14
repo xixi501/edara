@@ -274,11 +274,10 @@ def _specifications(records, package):
         protocol = req["subject_protocol"]
         spec["parameters"].update(subjects=protocol["subjects"], rounds=protocol["rounds"],
             history="same_condition_previous_rounds" if protocol.get("allowed_history") else "none")
-    analysis = _required(req, ("metric", "value_unit", "aggregation", "missing_rule", "exclusion_rules",
+    analysis = _required(req, ("estimand", "metric", "value_unit", "direction", "baseline_group", "candidate_group", "pairing_keys",
+        "aggregation", "missing_rule", "exclusion_rules",
         "interval_method", "confidence", "meaningful_effect", "minimum_units", "interpretation_rules"))
-    analysis.update(estimand="Mean paired baseline loss minus candidate loss across independent units.",
-        direction="lower", baseline_group=spec["groups"][0], candidate_group=spec["groups"][1],
-        independent_unit="unit_id", pairing_keys=["unit_id", "repetition"])
+    analysis["independent_unit"] = _required(req, ("analysis_independent_unit",))["analysis_independent_unit"]
     return spec, analysis
 
 

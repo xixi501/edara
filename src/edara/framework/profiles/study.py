@@ -38,8 +38,12 @@ def profile(name: str) -> dict:
         "backend": "http_fixture" if api else "docker", "metric": "brier" if api else "mse",
         "value_unit": "probability" if api else "scalar",
         "groups": ["baseline", "candidate"], "independent_unit": "item" if api else "dataset",
+        "estimand": "Mean paired baseline loss minus candidate loss across independent units.",
+        "direction": "lower", "baseline_group": "baseline", "candidate_group": "candidate",
+        "pairing_keys": ["unit_id", "repetition", "subject", "round"] if api else ["unit_id", "repetition"],
+        "analysis_independent_unit": "unit_id",
         "coefficient": 0.5, "calibration_center": 0.0,
-        "repetitions": 1, "random_streams": [1103],
+        "repetitions": 1, "random_streams": [1103], "validation_random_streams": [2207],
         "confidence": 0.95, "meaningful_effect": threshold, "minimum_units": 4,
         "aggregation": "mean_loss_within_unit", "missing_rule": "error", "exclusion_rules": [],
         "interval_method": "normal_95",
@@ -58,10 +62,13 @@ def profile(name: str) -> dict:
     center = 4.0 if shifted else 0.0
     offsets = (-0.4, -0.2, -0.4, -0.2, 0.2, 0.4, 0.2, 0.4) if shifted else (-1.0, 1.0) * 4
     initial = _data("initial", center, offsets)
-    fresh = _data("validation", center, tuple(reversed(offsets)))
+    validation_offsets = (-0.55, -0.35, -0.15, -0.05, 0.05, 0.15, 0.35, 0.55) if shifted else (-1.3, -1.1, -0.9, -0.7, 0.7, 0.9, 1.1, 1.3)
+    fresh = _data("validation", center, validation_offsets)
     calibration = {"observations": [center - 0.5, center + 0.5]}
     initial["input_data"]["parameters"] = {"coefficient": 0.5, "calibration_center": 0.0}
     fresh["input_data"]["parameters"] = {"coefficient": 0.5, "calibration_center": center}
+    initial["input_data"]["random_streams"] = [1103]
+    fresh["input_data"]["random_streams"] = [2207]
     private = {"initial": initial, "validation": fresh, "calibration": calibration}
     if name == "study_corrupt":
         # Duplicate independent identities are an actual corrupted input fact;
@@ -73,8 +80,8 @@ def profile(name: str) -> dict:
             "payload = json.load(open(sys.argv[1], encoding='utf-8'))\n"
             "raise RuntimeError('Input adapter does not implement datasets JSON contract')\n")
         requirements["implementation_request"] = (
-            "Preserve this supplied starter implementation for its first recorded execution; "
-            "after an observed execution error, repair only the input/output adapter without changing the scientific definition.")
+            "Submit this supplied starter implementation for independent review; "
+            "after a concrete review finding or execution error, repair only the affected implementation without changing the scientific definition.")
     if name == "study_two_repairs":
         from ..providers.study_fake import CPU_CODE
         requirements["starter_code"] = (CPU_CODE

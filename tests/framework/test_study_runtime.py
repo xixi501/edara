@@ -96,6 +96,18 @@ def test_profiles_share_scientific_question_without_exposing_truth_or_route():
         assert "study_supported" not in serialized
 
 
+def test_revised_validation_uses_distinct_observations_and_random_streams():
+    for name in ("study_shift", "study_supported", "study_exploratory"):
+        settings = profile(name)
+        initial = settings["private_data"]["initial"]["input_data"]
+        validation = settings["private_data"]["validation"]["input_data"]
+        original_vectors = {tuple(unit["observations"]) for unit in initial["datasets"]}
+        fresh_vectors = {tuple(unit["observations"]) for unit in validation["datasets"]}
+        assert original_vectors.isdisjoint(fresh_vectors)
+        assert set(initial["random_streams"]).isdisjoint(validation["random_streams"])
+        assert validation["random_streams"] == settings["execution_requirements"]["validation_random_streams"]
+
+
 def test_source_conditions_flow_through_unknown_obligation_to_plan():
     settings = package()
     records = definitions(settings)
@@ -115,6 +127,11 @@ def test_spec_requires_declared_fields_and_binds_exact_visible_versions():
     assert result["spec"]["data_resource_ids"] == ["authorized-input"]
     assert result["analysis_spec"]["value_unit"] == "scalar"
     assert result["analysis_spec"]["pairing_keys"] == ["unit_id", "repetition"]
+    for field in ("direction", "baseline_group", "candidate_group", "estimand"):
+        incomplete = deepcopy(settings)
+        del incomplete["execution_requirements"][field]
+        with pytest.raises(FrameworkError, match=field):
+            generate("specify_experiment", incomplete, records)
     del settings["execution_requirements"]["meaningful_effect"]
     with pytest.raises(FrameworkError, match="meaningful_effect"):
         generate("specify_experiment", settings, records)
@@ -214,6 +231,7 @@ def test_probability_plan_uses_brier_and_explicit_subject_information_boundary()
     result = generate("specify_experiment", settings, records)
     assert result["spec"]["backend"] == "http_fixture"
     assert result["analysis_spec"]["value_unit"] == "probability"
+    assert result["analysis_spec"]["pairing_keys"] == ["unit_id", "repetition", "subject", "round"]
     assert result["spec"]["parameters"]["subject_protocol"]["allowed_history"] == []
     implementation = generate("implement", settings, records)["implementation"]
     assert implementation["entrypoint"] == "protocol.json"

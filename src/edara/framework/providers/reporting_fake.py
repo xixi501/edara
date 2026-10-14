@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import json
+import re
 
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -67,11 +68,15 @@ def _claim(basis, key):
         result.update(kind="literature", relation="supports" if accepted else "unverified",
             text="来源在其记载范围内报告：“" + text + "”", quote=text,
             uncertainty="该引文只表达来源的报告，不证明当前研究的假设。")
+        if re.search(r"\d|∞", text):
+            result["text"] = "来源报告的精确引文、条件与位置保留在绑定依据中；本句不重新抄写或计算其中的数值。"
         if data.get("ocr") or data.get("extraction_method") == "ocr":
             result["uncertainty"] += "该段来自 OCR，精确文本匹配不能排除识别错误。"
     elif basis["kind"] == "quantity":
         verified = data.get("verification_status") == "verified"
         name = data.get("quantity_key", data.get("key", basis["key"]))
+        if re.search(r"\d|∞", str(name)):
+            name = "绑定统计量"
         result.update(kind="observation", relation="supports" if verified else "unverified",
             text=f"本次分析中，{name} 为 " + "{{quantity:" + basis["key"] + "}}；该量仅描述其绑定的数据与分析。",
             uncertainty=("独立计算核验一致不等于研究假设成立。" if verified else
@@ -87,6 +92,8 @@ def _claim(basis, key):
             result.update(kind="hypothesis", relation="unverified",
                 text="方案提出：" + ("；".join(details) if details else "按绑定的方案版本进行后续验证。"),
                 uncertainty="方案与审查记录不代表实验已经运行，也不代表主张已经证实。")
+            if re.search(r"\d|∞", result["text"]):
+                result["text"] = "方案提出的具体机制、参数和验证要求保存在绑定版本中，仍需按计划验证。"
         elif kind == "result_review" and isinstance(content, dict):
             observation = content.get("scientific_observation", "not_assessable")
             accepted = content.get("verdict") == "accepted"
@@ -101,6 +108,8 @@ def _claim(basis, key):
     else:
         result.update(kind="limitation", relation="bounds", text=data.get("text") or "保留该快照中的执行事实。",
                       uncertainty="执行事实、文档接受和科学结论分别判断。")
+        if re.search(r"\d|∞", result["text"]):
+            result["text"] = "执行状态、停止原因和相关限制记录在该绑定事实中。"
     return result
 
 

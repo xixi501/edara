@@ -1,0 +1,333 @@
+"""Structural scientific contracts, not an automated scientific verdict.
+
+Immutable records and authorized references come from the repository. These
+checks ensure that a reviewer has covered the declared material and that later
+artifacts retain it. They cannot establish whether a scientific reason is true.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+import re
+
+from ..domain.contracts import FrameworkError
+from ..domain.proposal import (
+    CandidateAssessment, CandidateComparison, HypothesisCandidate, MaterialUse,
+    MethodDesign, ProposalReview, RevisionRecord, ReviewFinding,
+    ValidationObligation, ValidationPlan,
+)
+from .rubrics_data import SPEC
+
+
+RULES_VERSION = "proposal-rules/v1"
+CRITERION_IDS = tuple(item["criterion_id"] for item in SPEC["criteria"])
+_STAGES = {
+    "candidate": ("prb-01", "prb-02", "att-01", "att-02", "dat-01", "res-01"),
+    "method": ("bas-01", "bas-02", "att-01", "att-02", "dat-01", "dat-02", "res-01", "res-02"),
+    "plan": ("bas-02", "dat-02", "ana-01", "ana-02", "res-02", "val-01", "val-02"),
+}
+
+
+def _require(condition, code, message):
+    if not condition:
+        raise FrameworkError(code, message)
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _unique(values, code, message):
+    _require(len(values) == len(set(values)), code, message)
+
+
+def _record_index(records):
+    values = records.values() if isinstance(records, Mapping) else records
+    result = {}
+    for record in values:
+        identity = record["artifact_id"]
+        _require(identity not in result or result[identity] == record,
+                 "identity_conflict", "One artifact identity has conflicting content")
+        result[identity] = record
+    return result
+
+
+def _current(record):
+    _require(record.get("current", True), "stale", "A proposal input is no longer current")
+
+
+def _candidate(record):
+    _require(record["kind"] == "candidate", "artifact_kind", "Expected a candidate version")
+    _current(record)
+    return HypothesisCandidate.model_validate(record["data"])
+
+
+def _bound_materials(record):
+    candidate = _candidate(record)
+    bound = tuple(MaterialUse.model_validate(item) for item in record.get("bound_materials", ()))
+    _require(len(bound) == len(candidate.material_uses), "unbound_condition",
+             "Every material use requires program-bound source conditions")
+    by_key = {item.key: item for item in bound}
+    _require(len(by_key) == len(bound), "unbound_condition", "Duplicate bound material use")
+    for use in candidate.material_uses:
+        _require(use.key in by_key, "unbound_condition", "A material use lacks its source binding")
+        original = by_key[use.key].model_dump(exclude={"original_conditions", "original_limitations"})
+        _require(original == use.model_dump(), "unbound_condition", "Material content differs from its source binding")
+    return by_key
+
+
+def bind_materials(candidate, artifacts):
+    """Copy full conditions from exact reviewed source versions, never author text."""
+    candidate = HypothesisCandidate.model_validate(candidate)
+    records = _record_index(artifacts)
+    result = []
+    for use in candidate.material_uses:
+        _require(use.atom_id in records, "unbound_source", "The material atom is not authorized")
+        atom = records[use.atom_id]
+        _require(atom["kind"] == "atom", "artifact_kind", "Material use must bind a technical atom")
+        _require(use.evidence_ids, "unbound_source", "Material use must identify reviewed evidence")
+        _unique(use.evidence_ids, "unbound_source", "Evidence references must be unique")
+        for identity in (use.atom_id, *use.evidence_ids):
+            _require(identity in records, "unbound_source", "Material use cites unavailable evidence")
+            record = records[identity]
+            _current(record)
+            _require(record.get("review_status") == "accepted", "unreviewed_evidence",
+                     "Material use requires independently reviewed source evidence")
+            if identity != use.atom_id:
+                _require(record["kind"] in {"statement", "relation"}, "artifact_kind",
+                         "Evidence must be a source statement or an evidence relation")
+        _require(all(_text(value) for value in (*use.target_context, use.adaptation, use.claim)),
+                 "incomplete_candidate", "Material use needs a target context, adaptation and bounded claim")
+        _require(use.target_context, "incomplete_candidate", "Material target context cannot be empty")
+        result.append(MaterialUse(**use.model_dump(),
+            original_conditions=tuple(atom["data"]["conditions"]),
+            original_limitations=tuple(atom["data"]["limitations"])))
+    return tuple(result)
+
+
+def _obligations(items):
+    obligations = tuple(ValidationObligation.model_validate(item) for item in items)
+    _unique([item.key for item in obligations], "validation_obligation", "Duplicate validation obligation")
+    for item in obligations:
+        _require(item.affected_ids and all(_text(value) for value in item.affected_ids),
+                 "validation_obligation", "Validation must identify the affected scientific objects")
+        _require(all(_text(value) for key, value in item.model_dump().items()
+                     if key != "affected_ids"), "validation_obligation",
+                 "Validation must specify observation, data, three outcomes and their consequences")
+        outcomes = {_normal(item.support_rule), _normal(item.refutation_rule), _normal(item.uncertainty_rule)}
+        _require(len(outcomes) == 3, "validation_obligation",
+                 "Support, refutation and uncertainty need distinct interpretation rules")
+    return {item.key: item for item in obligations}
+
+
+def _assessment_obligations(item, obligations, affected):
+    _unique(item.obligation_keys, "validation_obligation", "Duplicate obligation reference")
+    _require(set(item.obligation_keys) <= obligations.keys(), "validation_obligation",
+             "Assessment cites an undefined validation obligation")
+    if item.judgment == "unknown":
+        _require(item.obligation_keys, "validation_obligation", "Unknown conditions need a concrete validation obligation")
+        linked = {identity for key in item.obligation_keys for identity in obligations[key].affected_ids}
+        _require(set(affected) <= linked, "validation_obligation",
+                 "The obligation must identify the unknown material use or directed pair")
+
+
+def validate_assessment(candidate_record, assessment):
+    assessment = CandidateAssessment.model_validate(assessment)
+    uses = _bound_materials(candidate_record)
+    _require(assessment.candidate_id == candidate_record["artifact_id"], "version_mismatch",
+             "Assessment must bind the exact candidate version")
+    _require(_text(assessment.reason), "incomplete_assessment", "Assessment needs a scientific reason")
+    condition_keys = [item.material_key for item in assessment.conditions]
+    _require(len(condition_keys) == len(uses) and set(condition_keys) == set(uses),
+             "condition_coverage", "Assessment must cover every material use exactly once")
+    expected_pairs = {(left, right) for left in uses for right in uses if left != right}
+    actual_pairs = [(item.from_key, item.to_key) for item in assessment.interactions]
+    _require(len(actual_pairs) == len(expected_pairs) and set(actual_pairs) == expected_pairs,
+             "interaction_coverage", "Assessment must cover every distinct directed material pair exactly once")
+    obligations = _obligations(assessment.obligations)
+    for item in assessment.conditions:
+        _require(_text(item.reason), "incomplete_assessment", "Each condition judgment needs its own reason")
+        _assessment_obligations(item, obligations, (item.material_key,))
+    for item in assessment.interactions:
+        _require(_text(item.reason), "incomplete_assessment", "Each directional judgment needs its own reason")
+        _require(set(item.affected_conditions) <= set(uses[item.to_key].original_conditions),
+                 "unbound_condition", "An interaction must reference the receiving use's original conditions")
+        if item.judgment == "no_interaction":
+            _require(not item.affected_conditions and not item.obligation_keys,
+                     "interaction_conflict", "No-interaction cannot also declare affected conditions or unresolved obligations")
+        _assessment_obligations(item, obligations, (item.from_key, item.to_key))
+    _validate_findings(assessment.findings, {candidate_record["artifact_id"]})
+
+
+def assessment_selectable(assessment):
+    """Admission needs this predicate AND validated coverage/current dependencies."""
+    assessment = CandidateAssessment.model_validate(assessment)
+    obligations = _obligations(assessment.obligations)
+    for item in (*assessment.conditions, *assessment.interactions):
+        if item.critical and item.judgment == "contradicted":
+            return False
+        affected = (item.material_key,) if hasattr(item, "material_key") else (item.from_key, item.to_key)
+        _assessment_obligations(item, obligations, affected)
+    return not any(finding.blocking for finding in assessment.findings)
+
+
+def validate_comparison(comparison, candidate_records, assessment_records):
+    comparison = CandidateComparison.model_validate(comparison)
+    candidates, assessments = _record_index(candidate_records), _record_index(assessment_records)
+    _unique(comparison.candidate_ids, "comparison_coverage", "Comparison requires two distinct candidate versions")
+    _unique(comparison.assessment_ids, "comparison_coverage", "Comparison requires two distinct assessments")
+    _require(set(comparison.candidate_ids) == set(candidates) and set(comparison.assessment_ids) == set(assessments),
+             "comparison_coverage", "Comparison must bind the exact supplied candidate and assessment versions")
+    for candidate_id, assessment_id in zip(comparison.candidate_ids, comparison.assessment_ids):
+        record = assessments[assessment_id]
+        _current(record)
+        _require(record["kind"] == "assessment", "artifact_kind", "Expected an independent candidate assessment")
+        validate_assessment(candidates[candidate_id], record["data"])
+    _require(all(_text(reason) for reason in comparison.reasons), "incomplete_comparison", "Comparison reasons cannot be blank")
+    if comparison.preferred_candidate_id is not None:
+        _require(comparison.preferred_candidate_id in candidates, "version_mismatch", "Preferred candidate is outside this comparison")
+    if comparison.recommendation == "select":
+        _require(comparison.preferred_candidate_id is not None, "incomplete_comparison", "Selection advice must name an exact candidate version")
+        index = comparison.candidate_ids.index(comparison.preferred_candidate_id)
+        _require(assessment_selectable(assessments[comparison.assessment_ids[index]]["data"]),
+                 "candidate_blocked", "A candidate with unresolved critical contradictions cannot be selected")
+    _validate_findings(comparison.findings, set(candidates))
+
+
+def validate_method(candidate_record, method):
+    method = MethodDesign.model_validate(method)
+    uses = _bound_materials(candidate_record)
+    _require(method.candidate_id == candidate_record["artifact_id"], "version_mismatch", "Method must use the selected exact candidate version")
+    required = {condition for use in uses.values() for condition in use.original_conditions}
+    _require(required <= set(method.conditions), "condition_transfer", "Method omitted original source conditions")
+    _require(method.inputs and method.outputs, "incomplete_method", "Method needs explicit inputs and outputs")
+    _require(all(_text(value) for value in (*method.inputs, *method.outputs, method.definition,
+        method.intervention, method.control_difference, method.information_boundary, *method.conditions)),
+        "incomplete_method", "Method definitions and boundaries cannot be blank")
+
+
+def validate_plan(method_record, plan, obligations):
+    plan = ValidationPlan.model_validate(plan)
+    _current(method_record)
+    _require(method_record["kind"] == "method", "artifact_kind", "Expected an exact Method version")
+    method = MethodDesign.model_validate(method_record["data"])
+    _require(plan.method_id == method_record["artifact_id"] and plan.candidate_id == method.candidate_id,
+             "version_mismatch", "Plan must bind the exact Method and candidate versions")
+    required, actual = _obligations(obligations), _obligations(plan.obligations)
+    _require(required.keys() <= actual.keys() and all(actual[key] == item for key, item in required.items()),
+             "obligation_transfer", "Plan must retain every unresolved obligation without changing its scientific content")
+    for values in (plan.groups, plan.data_uses, plan.metrics, plan.stopping_rules, plan.interpretation_rules):
+        _require(values and all(_text(value) for value in values), "incomplete_plan", "Plan requires complete comparison, measurement and interpretation definitions")
+    _require(all(_text(value) for value in (plan.analysis_unit, plan.repetitions, plan.aggregation, plan.budget)),
+             "incomplete_plan", "Plan must define analysis units, repetitions, aggregation and budget")
+
+
+def _validate_findings(findings, allowed_ids):
+    findings = tuple(ReviewFinding.model_validate(item) for item in findings)
+    _unique([item.key for item in findings], "finding_binding", "Finding keys must be unique")
+    for item in findings:
+        _require(item.artifact_id in allowed_ids, "finding_binding", "Finding references an unauthorized artifact version")
+        _require(_text(item.reason) and _text(item.required_change) and all(_text(path) for path in item.locations),
+                 "finding_binding", "Finding needs original reasons, exact locations and the required change")
+        _require(item.criterion_id is None or item.criterion_id in CRITERION_IDS,
+                 "rubric_coverage", "Finding uses an unknown rubric criterion")
+    return findings
+
+
+def validate_review(review, allowed_artifact_ids):
+    review = ProposalReview.model_validate(review)
+    allowed = set(allowed_artifact_ids)
+    _require({review.candidate_id, review.method_id, review.plan_id} <= allowed,
+             "version_mismatch", "Final review must bind authorized exact proposal versions")
+    criteria = [item.criterion_id for item in review.rubrics]
+    _require(len(criteria) == len(CRITERION_IDS) and set(criteria) == set(CRITERION_IDS),
+             "rubric_coverage", "Final review must explicitly cover all fourteen frozen criteria exactly once")
+    for item in review.rubrics:
+        _require(_text(item.reason), "rubric_coverage", "Applicability and judgment require reasons, including deferral and non-applicability")
+        _require(set(item.artifact_ids) <= allowed, "unread_artifact", "Rubric review cites unavailable artifact versions")
+        if item.applicability == "applicable":
+            _require(item.artifact_ids, "rubric_coverage", "Applicable judgments must identify inspected proposal content")
+    _validate_findings(review.findings, allowed)
+    _unique(review.resolved_finding_keys, "finding_binding", "Resolved finding keys must be unique")
+    if review.resolved_finding_keys:
+        _require(review.resolution_evidence and all(_text(item) for item in review.resolution_evidence),
+                 "finding_binding", "Independent resolution judgments require explicit evidence")
+
+
+def _normal(value):
+    return " ".join(value.split()).casefold() if isinstance(value, str) else value
+
+
+_NON_SCIENTIFIC_FIELDS = frozenset({"title", "key", "artifact_id", "candidate_id", "method_id",
+    "content_hash", "version", "status", "judgment", "label", "review_status", "task_id", "subject_id"})
+
+
+def _differences(old, new, prefix=()):
+    if hasattr(old, "model_dump"):
+        old = old.model_dump()
+    if hasattr(new, "model_dump"):
+        new = new.model_dump()
+    if isinstance(old, Mapping) and isinstance(new, Mapping):
+        result = set()
+        for key in old.keys() | new.keys():
+            if key not in _NON_SCIENTIFIC_FIELDS:
+                result |= _differences(old.get(key), new.get(key), (*prefix, str(key)))
+        return result
+    if isinstance(old, (list, tuple)) and isinstance(new, (list, tuple)):
+        result = set()
+        for index in range(max(len(old), len(new))):
+            result |= _differences(old[index] if index < len(old) else None,
+                                   new[index] if index < len(new) else None, (*prefix, str(index)))
+        return result
+    return {prefix} if _normal(old) != _normal(new) else set()
+
+
+def _path(value):
+    # Public locations accept dotted fields, bracket indices, or JSON pointers.
+    value = value.strip()
+    if value.startswith("/"):
+        return tuple(part.replace("~1", "/").replace("~0", "~") for part in value[1:].split("/"))
+    return tuple(part for part in re.sub(r"\[(\d+)\]", r".\1", value).split(".") if part)
+
+
+def _overlap(left, right):
+    return left[:len(right)] == right or right[:len(left)] == left
+
+
+def validate_revision(old_payload, new_payload, revision, findings):
+    """Check changed locations and original objections; reviewer decides resolution."""
+    revision = RevisionRecord.model_validate(revision)
+    findings = _validate_findings(findings, set(revision.original_ids))
+    by_key = {item.key: item for item in findings}
+    _require(revision.original_ids and revision.finding_keys and revision.changed_locations,
+             "revision_binding", "Revision must bind original versions, findings and exact changed locations")
+    _unique(revision.original_ids, "revision_binding", "Revision original versions must be unique")
+    _unique(revision.finding_keys, "revision_binding", "Revision findings must be unique")
+    _require(set(revision.finding_keys) <= by_key.keys(), "revision_binding", "Revision cites an unknown original finding")
+    _require(_text(revision.expected_resolution), "revision_binding", "Revision must explain how the actual change addresses the original finding")
+    changes = _differences(old_payload, new_payload)
+    _require(changes, "ineffective_revision", "Labels, IDs, titles and formatting alone cannot resolve a scientific finding")
+    declared = tuple(_path(value) for value in revision.changed_locations)
+    _require(all(path and any(_overlap(path, changed) for changed in changes) for path in declared),
+             "revision_binding", "A declared changed location does not contain a scientific change")
+    _require(all(any(_overlap(path, changed) for path in declared) for changed in changes),
+             "revision_binding", "Revision omitted a scientific change from its declared locations")
+    for key in revision.finding_keys:
+        locations = tuple(_path(value) for value in by_key[key].locations)
+        _require(any(_overlap(location, changed) for location in locations for changed in changes),
+                 "ineffective_revision", "The actual change does not address the original finding's affected location")
+
+
+def stage_obligations(work_kind):
+    """Stage-scoped author obligations; complete coverage belongs to final review."""
+    if work_kind in {"candidate", "revise_candidate", "check_candidate", "compare_candidates"}:
+        criteria = _STAGES["candidate"]
+    elif work_kind in {"method", "plan"}:
+        criteria = _STAGES[work_kind]
+    elif work_kind == "revise_proposal":
+        criteria = tuple(dict.fromkeys((*_STAGES["method"], *_STAGES["plan"])))
+    elif work_kind == "review_proposal":
+        criteria = CRITERION_IDS
+    else:
+        raise FrameworkError("unsupported", "Unknown proposal work kind")
+    by_id = {item["criterion_id"]: item for item in SPEC["criteria"]}
+    return tuple(f"{identity}: {by_id[identity]['requirement']}" for identity in criteria)

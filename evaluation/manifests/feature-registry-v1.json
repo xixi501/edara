@@ -17159,6 +17159,10 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/framework/test_live_execution.py",
+          "tests/framework/test_live_format_repair.py",
+          "tests/framework/test_live_policy_contract.py",
+          "tests/framework/test_live_policy_runtime.py",
           "tests/framework/test_stage6_contracts.py"
         ],
         "historical_backtest": {
@@ -17264,11 +17268,16 @@
       "expected_behavior": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
       "feature_id": "P333-X6-W1",
       "implementation": {
-        "boundary": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
+        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation.",
         "commits": [],
         "paths": [
           "src/edara/framework/domain/live.py",
-          "src/edara/framework/live_ports.py"
+          "src/edara/framework/domain/policy_output.py",
+          "src/edara/framework/live_ports.py",
+          "src/edara/framework/providers/single_action.py",
+          "src/edara/framework/runtime/evaluation.py",
+          "src/edara/framework/storage/format_repair.py",
+          "src/edara/framework/storage/live_calls.py"
         ]
       },
       "non_goals": [

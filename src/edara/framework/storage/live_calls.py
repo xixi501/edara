@@ -52,6 +52,6 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
     await calls._fault("after_settlement", operation_id)
     if metering.diagnostic == "response_model_does_not_match_frozen_identity":
         raise FrameworkError("response_model_mismatch", "Saved response names a different model; its fee reservation is retained")
-    response = parse_response(raw)
+    response = parse_response(raw, prepared=prepared, tools=tools, operation_id=operation_id)
     await asyncio.to_thread(calls.ledger.capture, operation_id, message_to_dict(response))
     return response

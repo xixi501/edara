@@ -48,6 +48,9 @@ def operation_account(repo, db, task, request, quote, kind):
         return "literature:" + provider, "default"
     _, profile = select_profile(config, task, request.get("model_identity"))
     prepared = PreparedModelCall.model_validate(request["prepared_call"])
+    expected_protocol = getattr(profile, "tool_protocol", "native") if request.get("tools") else "native"
+    if getattr(prepared, "response_protocol", "native") != expected_protocol:
+        raise FrameworkError("identity_conflict", "Prepared response protocol differs from the frozen role and actual tool set")
     if (prepared.profile_id != profile.profile_id or prepared.account_id != profile.account_id
             or prepared.rate_group != profile.rate_group or prepared.quote != quote
             or quote.pricing_version != profile.pricing.version or prepared.body.get("model") != profile.model):

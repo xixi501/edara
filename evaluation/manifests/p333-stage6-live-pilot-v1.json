@@ -543,5 +543,16 @@
     "applied": false,
     "preview_file": "verification/p333-stage6-public-get-slot-exception-preview.json",
     "preview_sha256": "62a32c971c27077bced8b601c62161514977a3643d1a476bb837d08f869f9da6"
+  },
+  "prepared_repair_release": {
+    "source_commit": "d3a5facf7254b4912b037164308cdec3951012a4",
+    "execution_fingerprint": "9df82b38835d16f727ba15a539f92970889a575b7792db446905b4c1caaecdf9",
+    "wheel_sha256": "ce52d98e72b15dd14b92425a58c7e55f6e144f413b9234e9867b74f32d23ace6",
+    "source_files_checked": 141,
+    "clean_install_and_entrypoint_passed": true,
+    "persistent_d_drive_paths_verified": true,
+    "real_run_started_with_this_release": false,
+    "evidence_file": "verification/p333-stage6-literature-repair-installed.json",
+    "evidence_sha256": "32e26dd4d9d004a8ba84903d471ad3954d872f972b172dc882605a761804f41b"
   }
 }

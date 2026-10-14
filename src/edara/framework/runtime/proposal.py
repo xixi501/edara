@@ -39,7 +39,8 @@ def authorize(task, repo, name, arguments):
     if repo.task(task.task_id) != task:
         raise FrameworkError("unauthorized", "Task differs from its saved authorization")
     package = repo.package(task)
-    if name == "read_artifact" and arguments["artifact_id"] not in package.artifact_ids:
+    artifact_ids = (*package.artifact_ids, *getattr(package, "context_artifact_ids", ()))
+    if name == "read_artifact" and arguments["artifact_id"] not in artifact_ids:
         raise FrameworkError("scope_violation", "Artifact lies outside the task package")
     if name == "read_span":
         allowed = {span.span_id for document in repo.documents(task) for span in document.spans}

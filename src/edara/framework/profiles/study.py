@@ -76,9 +76,14 @@ def profile(name: str) -> dict:
             "Preserve this supplied starter implementation for its first recorded execution; "
             "after an observed execution error, repair only the input/output adapter without changing the scientific definition.")
     if name == "study_two_repairs":
+        from ..providers.study_fake import CPU_CODE
+        requirements["starter_code"] = (CPU_CODE
+            .replace('dataset["observations"]', 'dataset["samples"]')
+            .replace('json.dump({"observations": rows}', 'json.dump({"records": rows}')
+            .replace('if not values or not all(math.isfinite(value) for value in values):', 'if not values:'))
         requirements["technical_repair_obligations"] = [
-            "Repair the input adapter after its first recorded failure.",
-            "Repair output serialization after its independently observed failure; do not increase the lineage repair allowance."]
+            "Repair only the concrete current implementation finding, preserving all unchanged files and definitions.",
+            "Independently review each revised version; stop if further defects remain after the two inherited technical repairs."]
     if name == "study_exploratory":
         requirements["exploratory_request"] = {
             "meaningful_effect": 0.2,
@@ -87,10 +92,10 @@ def profile(name: str) -> dict:
         private = {
             "initial": {"input_data": {"subject_items": [
                 {"item_id": f"item-{i + 1}", "prompt": prompt, "context": []}
-                for i, prompt in enumerate(("A fixed coin has outcome zero.", "A fixed coin has outcome one.") * 4)],
+                for i, prompt in enumerate(("Does one plus one equal three?", "Does one plus one equal two?") * 4)],
                 "subjects": ["fixture-subject"], "rounds": 1,
                 "conditions": [{"group": "baseline", "context": "Report probability 0.5."},
-                               {"group": "candidate", "context": "Use the visible stated outcome and report probability 0.2 or 0.8."}]},
+                               {"group": "candidate", "context": "Evaluate the arithmetic proposition and report its probability in [0,1]."}]},
                 "evaluator_truth": {f"item-{i + 1}": float(i % 2) for i in range(8)}},
             "validation": {}, "calibration": {},
         }
@@ -121,8 +126,12 @@ def profile(name: str) -> dict:
         summary_trigger=20, summary_keep=6,
     )
     if api:
+        settings["question"] = "Does authorized arithmetic context improve paired probability judgment under condition C?"
+        settings["conditions"] = ["Applicability requires condition C.", "Only the whitelisted item, condition context and history are visible to the Subject."]
+        settings["problem"]["scope"] = ["Condition C requires explicitly authorized task context.",
+                                          "Target Brier performance remains unknown until independent evaluation; outcomes are evaluator-only."]
         settings["design_briefs"] = [
-            "Use the visible outcome statement in the authorized prompt to produce a bounded probability.",
+            "Use the visible arithmetic proposition in the authorized prompt to produce a bounded probability.",
             "Retain a fixed probability 0.5 without the additional authorized prompt context."]
     # The source is deliberately explicit synthetic protocol text. It records
     # applicability and a result, not the later test dataset or expected route.
@@ -136,7 +145,7 @@ def profile(name: str) -> dict:
             "An independent calibration sample can define a new center, which requires a new validation experiment.")
         if api:
             settings["fixtures"]["parsed_documents"][raw] = (
-                "Method M uses visible stated outcomes to report calibrated probabilities. Applicability requires condition C. "
+                "Method M uses visible arithmetic propositions to report bounded probabilities. Applicability requires condition C. "
                 "Condition C means the source prompt context is explicitly authorized for the Subject.\n\n"
                 "The experiment satisfies condition C. Method M improves Brier loss relative to constant probability 0.5.\n\n"
                 "Limitations: this local protocol does not establish real Subject performance; evaluator outcomes and other conditions' private responses remain inaccessible.")

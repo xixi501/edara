@@ -51,7 +51,6 @@ if __name__ == "__main__":
     main()
 '''
 
-
 def _required(requirements, names):
     missing = [name for name in names if name not in requirements]
     if missing:
@@ -71,7 +70,17 @@ def _parameters(candidate):
     return values
 
 
-def _obligation(candidate_id, material_key):
+def _obligation(candidate_id, material_key, probability=False):
+    if probability:
+        return {"key": "verify_centered_applicability", "affected_ids": [material_key],
+            "condition": "The authorized context can inform this item without revealing evaluator-only outcomes or other conditions' private returns.",
+            "observation": "Measure paired Brier loss on independent items; aggregate subjects and rounds within item.",
+            "support_rule": "The paired Brier improvement interval lies above the positive practical threshold.",
+            "refutation_rule": "The paired Brier improvement interval lies below the negative practical threshold.",
+            "uncertainty_rule": "The interval overlaps thresholds or the number of independent items is insufficient.",
+            "data_or_control": "The same item with a constant baseline versus the declared authorized contextual prompt.",
+            "failure_impact": f"The bounded contextual-probability claim for {candidate_id} remains unresolved or contradicted in this protocol.",
+            "stop_or_revise": "Keep the actual requests and negative results; any scientific prompt change requires the original revision allowance."}
     return {"key": "verify_centered_applicability", "affected_ids": [material_key],
         "condition": "The frozen shrinkage center must be relevant to the target distribution; this is not established by a source report.",
         "observation": "Evaluate paired squared error on independent held-out datasets, with truth available only to the evaluator.",
@@ -97,7 +106,7 @@ def _candidate(package, records):
     if "probability" in package["problem"]["research_object"].lower():
         baseline = "fixed probability 0.5" in brief
         mechanism = ("Fixed probability 0.5 without additional prompt context." if baseline else
-                     "Use authorized visible outcome statements to report bounded probabilities 0.2 or 0.8.")
+                     "Use authorized visible arithmetic propositions to report bounded probabilities in [0,1].")
         return {"title": "Constant probability" if baseline else "Authorized contextual probability",
             "mechanism": mechanism, "target_context": package["problem"]["scope"],
             "predictions": ["Authorized contextual probabilities reduce paired Brier loss relative to constant probability 0.5."],
@@ -127,12 +136,14 @@ def _assessment(candidate, records, package):
     assessment = _assess(candidate, records, package)
     # Source faithfulness is established separately. Target performance is an
     # explicitly unknown scientific condition until actual evaluation.
-    assessment["obligations"] = [_obligation(candidate["artifact_id"], use["key"])
+    probability = "probabilit" in candidate["data"]["mechanism"].lower()
+    assessment["obligations"] = [_obligation(candidate["artifact_id"], use["key"], probability)
                                  for use in candidate["data"]["material_uses"]]
     for condition in assessment["conditions"]:
         if condition["judgment"] != "contradicted":
             condition.update(judgment="unknown", obligation_keys=["verify_centered_applicability"],
-                reason="Source-centered performance does not establish the target distribution's error contrast; the paired held-out experiment is required.")
+                reason=("Source prompt findings do not establish the target protocol's Brier contrast; paired item evaluation is required." if probability else
+                        "Source-centered performance does not establish the target distribution's error contrast; the paired held-out experiment is required."))
     prior = [f for r in records if r["kind"] in {"result_review", "revision"}
              for f in r["data"].get("findings", [])]
     params = _parameters(candidate) if "coefficient=" in candidate["data"]["mechanism"] else None
@@ -155,9 +166,11 @@ def _method(candidate):
         "definition": candidate["data"]["mechanism"] + " " + " ".join(u["adaptation"] for u in candidate["data"]["material_uses"]),
         "intervention": "Provide the explicitly allowed contextual probability prompt." if probability else "Apply the fixed shrinkage transformation to the sample mean.",
         "control_difference": "Baseline requests a constant probability 0.5 for the same item." if probability else "Baseline is the sample mean of the identical dataset without shrinkage.",
-        "information_boundary": "Use only dataset observations and predeclared calibration; evaluation truth is available only to the separate evaluator.",
+        "information_boundary": ("Use only whitelisted item prompt, authorized condition context and explicit same-condition history; evaluation truth is available only to the separate evaluator." if probability else
+                                 "Use only dataset observations and predeclared calibration; evaluation truth is available only to the separate evaluator."),
         "conditions": list(dict.fromkeys(c for u in candidate["bound_materials"] for c in u["original_conditions"])),
-        "preparation": ["Freeze coefficient, center, dataset allocation, independent-unit analysis and evaluator resource separation."]}
+        "preparation": ["Freeze items, conditions, subjects, rounds and history access before sending requests." if probability else
+                        "Freeze coefficient, center, dataset allocation, independent-unit analysis and evaluator resource separation."]}
 
 
 def _plan(method, records, package):
@@ -173,10 +186,11 @@ def _plan(method, records, package):
             "Pair groups on identical independent datasets; reserve fresh datasets for any revised scientific confirmation."],
         "analysis_unit": "One independent item; subjects, rounds and repeated requests are aggregated within item." if probability else "One independent dataset; records and repeated executions do not increase independent sample size.",
         "metrics": ["Brier loss: paired baseline squared probability error minus candidate squared probability error."] if probability else ["Mean squared error: paired baseline squared error minus candidate squared error."],
-        "repetitions": "One declared estimator evaluation per group and independent dataset; recovery does not add repetitions.",
-        "aggregation": "Average repetitions within dataset first; then average paired improvements across datasets. " + threshold_sentence,
+        "repetitions": "One declared request per item, group, subject and round; recovery does not add scientific samples." if probability else "One declared estimator evaluation per group and independent dataset; recovery does not add repetitions.",
+        "aggregation": ("Average subjects and rounds within item first; then average paired improvements across items. " if probability else "Average repetitions within dataset first; then average paired improvements across datasets. ") + threshold_sentence,
         "parameters": [method["data"]["definition"], "Missing pairs, duplicate identities, nonfinite values and inconsistent units invalidate the analysis."],
-        "budget": "A bounded CPU experiment: at most 1 CPU, 512 MiB, 64 processes and 120 seconds; synthetic fees share the campaign allowance.",
+        "budget": ("Only the exact local HTTP fixture endpoint; each request shares campaign budget and account limits with conservative unknown reservations." if probability else
+                   "A bounded CPU experiment: at most 1 CPU, 512 MiB, 64 processes and 120 seconds; synthetic fees share the campaign allowance."),
         "stopping_rules": ["Stop on invalid data or failed independent recomputation.", "Preserve negative results and use inherited scientific revision limits."],
         "interpretation_rules": ["Positive requires interval lower bound above the practical threshold; negative requires upper bound below its negative; otherwise inconclusive."],
         "obligations": obligations, "experiment_status": "not_run"}
@@ -193,7 +207,7 @@ def _proposal(kind, records, package):
         eligible = [r for r in records if r["kind"] == "candidate" and r.get("current", True)
                     and r["artifact_id"] in compared["candidate_ids"]]
         preferred = next((r for r in eligible if ("coefficient=" in r["data"]["mechanism"] and _parameters(r)["coefficient"] == 0.5)
-                          or "authorized visible outcome" in r["data"]["mechanism"].lower()), None)
+                          or "authorized visible arithmetic" in r["data"]["mechanism"].lower()), None)
         if preferred and compared["recommendation"] == "select":
             compared["preferred_candidate_id"] = preferred["artifact_id"]
             compared["reasons"].append("The nontrivial authorized intervention directly tests the stated research question; the conservative alternative coincides with the baseline.")
@@ -271,6 +285,20 @@ def _specifications(records, package):
 def _implementation(records, package, repair=False):
     method, plan = _one(records, "method"), _one(records, "plan")
     req = package["execution_requirements"]
+    api = req["backend"] == "http_fixture"
+    if api:
+        subject = req["subject_protocol"]
+        protocol = {"subjects": subject["subjects"], "rounds": subject["rounds"],
+            "history": "same_condition_previous_rounds" if subject.get("allowed_history") else "none",
+            "conditions": subject["conditions"],
+            "request_fields": ["item_id", "prompt", "condition", "repetition", "subject", "round", "context", "history"]}
+        return {"method_id": method["artifact_id"], "plan_id": plan["artifact_id"],
+            "files": [{"path": "protocol.json", "text": json.dumps(protocol, sort_keys=True, separators=(",", ":"))}],
+            "entrypoint": "protocol.json", "dependencies": [],
+            "input_contract": {"type": "object", "required": ["subject_items", "groups", "repetitions"],
+                "private_fields_forbidden": ["truth", "evaluator_truth", "reference"]},
+            "output_contract": {"type": "object", "required": ["observations"],
+                "record_required": ["unit_id", "group", "value", "value_unit", "repetition"]}}
     text = CPU_CODE if repair else req.get("starter_code", CPU_CODE)
     return {"method_id": method["artifact_id"], "plan_id": plan["artifact_id"],
         "files": [{"path": "main.py", "text": text}], "entrypoint": "main.py", "dependencies": [],
@@ -284,10 +312,37 @@ def _implementation_review(records):
     spec, analysis, implementation = (_one(records, name) for name in ("experiment_spec", "analysis_spec", "implementation"))
     code = "\n".join(f["text"] for f in implementation["data"]["files"])
     findings = []
+    if spec["data"]["backend"] == "http_fixture":
+        try:
+            protocol = json.loads(code)
+            parameters = spec["data"]["parameters"]
+            if any(protocol.get(name) != parameters.get(name) for name in ("subjects", "rounds", "history")):
+                raise ValueError("Subject schedule changed")
+            if protocol.get("conditions") != parameters["subject_protocol"]["conditions"]:
+                raise ValueError("Condition context changed")
+            if protocol.get("request_fields") != ["item_id", "prompt", "condition", "repetition", "subject", "round", "context", "history"]:
+                raise ValueError("Subject request whitelist changed")
+        except (ValueError, KeyError, TypeError):
+            findings.append(_finding(implementation["artifact_id"], "subject_protocol_mismatch", ["files.protocol.json"],
+                "The implementation protocol differs from the frozen Subject schedule or request whitelist.",
+                "Bind the exact approved subjects, rounds, history, condition context and request fields before any send.", "dat-02"))
     if "raise RuntimeError('Input adapter" in code:
         findings.append(_finding(implementation["artifact_id"], "input_adapter_missing", ["files.main.py"],
             "The supplied input adapter raises before producing any declared observation.",
             "Implement the declared dataset JSON adapter and paired estimator without changing the scientific definitions.", "res-02"))
+    elif spec["data"]["backend"] == "docker":
+        if 'dataset["samples"]' in code:
+            findings.append(_finding(implementation["artifact_id"], "input_observation_key", ["files.main.py"],
+                "The implementation reads samples, while the reviewed input contract supplies observations.",
+                "Change only the dataset input key to observations; preserve estimator and analysis definitions.", "res-02"))
+        elif 'json.dump({"records": rows}' in code:
+            findings.append(_finding(implementation["artifact_id"], "output_observation_key", ["files.main.py"],
+                "The implementation emits records, while the reviewed output contract requires observations.",
+                "Change only the emitted result key to observations; preserve all numerical calculations.", "res-02"))
+        elif "not all(math.isfinite(value) for value in values)" not in code:
+            findings.append(_finding(implementation["artifact_id"], "finite_input_guard", ["files.main.py"],
+                "The implementation does not check nonfinite input values required by the data contract.",
+                "Restore the finite input guard without changing accepted finite-data behavior.", "res-02"))
     if not implementation["data"]["input_contract"].get("private_fields_forbidden"):
         findings.append(_finding(implementation["artifact_id"], "evaluator_information_boundary", ["input_contract"],
             "The input contract fails to exclude evaluator-only truth.", "Exclude truth and reference implementation from the actual execution input.", "dat-02"))
@@ -381,7 +436,7 @@ class StudyFakeModel(ProposalFakeModel):
             readings = _readings(context, tools)
             text = "\n\n".join(r["text"] for r in readings.values())
             phrase = "Method M uses fixed coefficient 0.5 shrinkage of the sample mean toward zero."
-            probability_phrase = "Method M uses visible stated outcomes to report calibrated probabilities."
+            probability_phrase = "Method M uses visible arithmetic propositions to report bounded probabilities."
             if name == "ScienceDraft" and kind == "extract" and phrase in text and draft.get("atoms"):
                 draft["atoms"][0].update(mechanism=phrase,
                     effect="Mean squared error decreases in the source-centered setting; target shift is untested.",
@@ -421,7 +476,17 @@ class StudyFakeModel(ProposalFakeModel):
                         for f in r["data"].get("findings", []) if f["artifact_id"] == old["artifact_id"]]
             if not findings:
                 raise FrameworkError("scientific_gap", "Technical repair requires a concrete retained diagnostic or finding")
-            result["implementation"] = _implementation(records, package, repair=True)
+            specific = {"input_observation_key": ('dataset["samples"]', 'dataset["observations"]'),
+                        "output_observation_key": ('json.dump({"records": rows}', 'json.dump({"observations": rows}'),
+                        "finite_input_guard": ('if not values:', 'if not values or not all(math.isfinite(value) for value in values):')}
+            if findings[0]["key"] in specific:
+                implementation = deepcopy(old["data"])
+                before, after = specific[findings[0]["key"]]
+                for source in implementation["files"]:
+                    source["text"] = source["text"].replace(before, after)
+                result["implementation"] = implementation
+            else:
+                result["implementation"] = _implementation(records, package, repair=True)
             result["repair"] = {"original_implementation_id": old["artifact_id"],
                 "finding_ids": [f["key"] for f in findings], "changed_locations": ["files.main.py"],
                 "unchanged_scientific_definition": "The exact method, analysis, paired unit, data and estimator parameters are unchanged; only the implementation of their declared JSON contract is repaired."}

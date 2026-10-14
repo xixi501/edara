@@ -215,3 +215,47 @@ def test_probability_plan_uses_brier_and_explicit_subject_information_boundary()
     assert result["spec"]["backend"] == "http_fixture"
     assert result["analysis_spec"]["value_unit"] == "probability"
     assert result["spec"]["parameters"]["subject_protocol"]["allowed_history"] == []
+    implementation = generate("implement", settings, records)["implementation"]
+    assert implementation["entrypoint"] == "protocol.json"
+    protocol = json.loads(implementation["files"][0]["text"])
+    assert protocol["subjects"] == ["fixture-subject"]
+    assert protocol["history"] == "none"
+    assert "evaluator_truth" not in protocol["request_fields"]
+
+
+def test_related_calculation_reports_are_visible_and_can_be_explicitly_read():
+    from edara.framework.runtime.proposal import authorize
+    task = SimpleNamespace(allowed_capabilities=("read_artifact",))
+    saved = SimpleNamespace(artifact_ids=("specification",), context_artifact_ids=("calculation",))
+    repo = SimpleNamespace(task=lambda identity: task, package=lambda given: saved)
+    task.task_id = "analysis-task"
+    authorize(task, repo, "read_artifact", {"artifact_id": "calculation"})
+    with pytest.raises(FrameworkError, match="outside"):
+        authorize(task, repo, "read_artifact", {"artifact_id": "other-run-answer"})
+    settings, records = package(), reports(package())
+    raw_messages = messages("analyze", settings, records)
+    context = json.loads(raw_messages[1].content)
+    context["artifacts"] = records[:-2]
+    context["related_artifacts"] = records[-2:]
+    raw_messages[1].content = json.dumps(context)
+    assert "negative" in StudyFakeModel._science_worker(raw_messages)[1]["interpretation"]["claims"][0]
+
+
+def test_three_real_code_defects_require_three_distinct_reviewed_repairs():
+    settings = package("study_two_repairs")
+    records = definitions(settings)
+    specification = generate("specify_experiment", settings, records)
+    records.extend(({"artifact_id": "specification", "kind": "experiment_spec", "current": True, "data": specification["spec"]},
+                    {"artifact_id": "analysis-definition", "kind": "analysis_spec", "current": True, "data": specification["analysis_spec"]}))
+    implementation = generate("implement", settings, records)["implementation"]
+    found = []
+    for version in range(3):
+        current = {"artifact_id": f"implementation-{version}", "kind": "implementation", "current": True, "data": implementation}
+        inputs = [*records, current]
+        review = generate("review_implementation", settings, inputs)["implementation_review"]
+        assert review["verdict"] == "rejected"
+        found.append(review["findings"][0]["key"])
+        if version < 2:
+            inputs.append({"artifact_id": f"review-{version}", "kind": "implementation_review", "current": True, "data": review})
+            implementation = generate("repair_implementation", settings, inputs)["implementation"]
+    assert found == ["input_observation_key", "output_observation_key", "finite_input_guard"]

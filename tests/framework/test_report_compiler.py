@@ -128,14 +128,19 @@ def test_timeout_and_tampered_completed_output_are_not_success(tmp_path, monkeyp
     assert len(calls) == 1
 
 
-def test_real_pinned_bilingual_offline_compiler(tmp_path):
+@pytest.mark.parametrize("language,metric", [("zh-CN", "mse"), ("en", "brier")])
+def test_real_pinned_bilingual_offline_compiler(tmp_path, language, metric):
     location = os.environ.get("EDARA_REPORT_COMPILER_ENV")
     if not location:
         pytest.skip("The explicit pinned Tectonic environment is not configured")
     env = json.loads(Path(location).read_text(encoding="utf-8"))
-    snapshot, content = fixture_report()
-    result = compiler.compile_report(render_report(snapshot, content), env, tmp_path / "real")
+    snapshot, content = fixture_report(language, metric)
+    sources = render_report(snapshot, content)
+    assert snapshot.as_of in sources["report.tex"].decode()
+    assert r"\Delta_i=\overline{L}_{i,b}-\overline{L}_{i,c}" in sources["report.tex"].decode()
+    assert json.loads(sources["claim-evidence.json"])["formulas"][0]["metric"] == metric
+    result = compiler.compile_report(sources, env, tmp_path / "real")
     assert result["status"] == "succeeded", result["diagnostic"]
     assert result["files"]["report.pdf"].startswith(b"%PDF-")
     assert len(result["files"]["report.pdf"]) > 1000
-    assert compiler.compile_report(render_report(snapshot, content), env, tmp_path / "real") == result
+    assert compiler.compile_report(sources, env, tmp_path / "real") == result

@@ -11,6 +11,12 @@ from ..storage.blobs import canonical
 from .citations import bibliography, citation_url, collect_citations, escape_tex
 
 TOKEN = re.compile(r"\{\{quantity:([^{}\s]+)\}\}")
+FORMULA_VERSION = "edara.report-paired-squared-loss/v1"
+LOSSES = {"mse": r"\ell_{igj}=(\widehat{\theta}_{igj}-\theta_i)^2",
+          "brier": r"\ell_{igj}=(p_{igj}-y_i)^2,\quad y_i\in\{0,1\}"}
+PAIRED_FORMULAS = (r"\overline{L}_{ig}=\frac{1}{|J_i|}\sum_{j\in J_i}\ell_{igj}",
+                   r"\Delta_i=\overline{L}_{i,b}-\overline{L}_{i,c}",
+                   r"\widehat{\Delta}=\frac{1}{n}\sum_{i=1}^{n}\Delta_i")
 
 
 def _markdown(value: str) -> str:
@@ -42,6 +48,38 @@ def _resolve(text, basis, allowed=None):
     return value
 
 
+def _formulas(basis, content):
+    used = {key for claim in content.claims for key in claim.basis_keys}
+    used.update(key for table in content.tables for key in table.quantity_keys)
+    groups = {}
+    for key in sorted(used):
+        item = basis.get(key)
+        if item is None or item.kind != "quantity":
+            continue
+        data = item.data
+        if (data.get("metric") not in LOSSES or data.get("direction") != "lower"
+                or data.get("aggregation") != "mean_loss_within_unit"
+                or not all(isinstance(data.get(field), str) and data[field]
+                           for field in ("analysis_id", "analysis_spec_id"))):
+            continue
+        identity = (data["analysis_id"], data["analysis_spec_id"])
+        if identity in groups:
+            if groups[identity]["metric"] != data["metric"]:
+                raise FrameworkError("report_quantity", "One exact analysis has conflicting metric definitions")
+            groups[identity]["basis_keys"].append(key)
+        else:
+            groups[identity] = {"formula_version": FORMULA_VERSION,
+                "analysis_id": identity[0], "analysis_spec_id": identity[1], "basis_keys": [key],
+                "metric": data["metric"], "direction": "lower", "aggregation": "mean_loss_within_unit",
+                "latex": [LOSSES[data["metric"]], *PAIRED_FORMULAS]}
+    return [groups[key] for key in sorted(groups)]
+
+
+def _identity_tex(value):
+    # Version IDs can be long; only controlled break points enter trusted TeX.
+    return escape_tex(value).replace(":", r":\allowbreak{}").replace("-", r"-\allowbreak{}").replace(r"\_", r"\_\allowbreak{}")
+
+
 def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str, bytes]:
     basis = {item.key: item for item in snapshot.basis}
     if len(basis) != len(snapshot.basis):
@@ -50,6 +88,9 @@ def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str,
     numbering = {entry["key"]: index for index, entry in enumerate(citations, 1)}
     claims = {claim.key: claim for claim in content.claims}
     rendered = {claim.key: _resolve(claim.text, basis, claim.basis_keys) for claim in content.claims}
+    formulas = _formulas(basis, content)
+    formula_bindings = {key: {name: formula[name] for name in ("analysis_id", "analysis_spec_id", "formula_version")}
+                        for formula in formulas for key in formula["basis_keys"]}
     chinese = content.language == "zh-CN"
     labels = ({"abstract": "摘要", "disclosures": "结果边界与开放事项", "references": "参考文献",
                "conditions": "适用条件", "uncertainty": "不确定性", "quote": "原文摘录",
@@ -58,7 +99,10 @@ def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str,
               {"abstract": "Abstract", "disclosures": "Results, limitations and open issues", "references": "References",
                "conditions": "Conditions", "uncertainty": "Uncertainty", "quote": "Source quotation",
                "quantity": "Quantity", "value": "Value", "unit": "Unit", "target": "Research target"})
-    md = ["# " + _markdown(content.title), "", "## " + labels["abstract"], ""]
+    snapshot_notice = (("快照截止点：" + snapshot.as_of + "。本报告仅代表该冻结快照，不保证其内容在当前仍然有效。")
+                       if chinese else ("Snapshot as of: " + snapshot.as_of +
+                           ". This report represents only this frozen snapshot; it does not guarantee current validity."))
+    md = ["# " + _markdown(content.title), "", _markdown(snapshot_notice), "", "## " + labels["abstract"], ""]
     tex = [r"\documentclass[11pt]{article}", r"\usepackage[a4paper,margin=22mm]{geometry}",
            r"\usepackage{fontspec,xeCJK}",
            r"\setmainfont{texgyrepagella}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]",
@@ -72,7 +116,7 @@ def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str,
            r"\date{}"]
     if chinese:
         tex.extend([r"\renewcommand{\abstractname}{摘要}", r"\renewcommand{\refname}{参考文献}", r"\renewcommand{\tablename}{表}"])
-    tex.extend([r"\begin{document}", r"\maketitle", r"\begin{abstract}"])
+    tex.extend([r"\begin{document}", r"\maketitle", escape_tex(snapshot_notice) + r"\par", r"\begin{abstract}"])
     locations = {key: [] for key in claims}
 
     def emit_claim(key, block):
@@ -122,6 +166,33 @@ def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str,
         md.append("")
         tex.extend([r"\bottomrule", r"\end{longtable}"])
         tables.append({"key": table.key, "rows": rows})
+    if formulas:
+        title = "冻结计算定义" if chinese else "Frozen calculation definitions"
+        note = ("以下为绑定分析版本的程序固定定义，仅解释冻结计算口径；不重算数值，不新增科学结论。"
+                if chinese else "These program-defined formulas describe only the bound frozen analysis versions; they do not recompute values or add scientific conclusions.")
+        md.extend(["## " + title, "", note, ""])
+        tex.extend([r"\section{" + title + "}", escape_tex(note) + r"\par"])
+        for formula in formulas:
+            title = formula["metric"].upper()
+            binding = (f"analysis_id: {formula['analysis_id']}; analysis_spec_id: {formula['analysis_spec_id']}; "
+                       f"formula_version: {formula['formula_version']}")
+            md.extend(["### " + title, "", _markdown(binding), ""])
+            tex.extend([r"\subsection{" + title + "}", _identity_tex(binding) + r"\par"])
+            for expression in formula["latex"]:
+                md.extend(["$$", expression, "$$", ""])
+                tex.extend([r"\[", expression, r"\]"])
+            variables = (("i 表示纳入的独立分析单元，j 属于该单元的完整配对记录集合 J_i；"
+                          "b 和 c 分别表示该分析规格的基线组和候选组，n 是独立分析单元数，重复记录不增加 n。")
+                         if chinese else ("i indexes included independent analysis units; j belongs to the complete paired record set J_i within that unit. "
+                             "b and c denote the baseline and candidate groups in this analysis specification; n counts independent units, not repeated records."))
+            metric_note = (("θ 是评价真值，θ̂ 是估计值。" if formula["metric"] == "mse" else "y 是二元结果，p 是预测概率。")
+                           if chinese else ("theta is the evaluation truth and theta-hat is its estimate." if formula["metric"] == "mse"
+                                            else "y is the binary outcome and p is the predicted probability."))
+            md.extend([_markdown(variables + " " + metric_note), ""])
+            # Symbols outside math use ordinary prose to avoid font-dependent combining marks.
+            tex.append(escape_tex(variables) + " " + (r"$\theta$ " + ("为评价真值，" if chinese else "is the evaluation truth; ") +
+                r"$\widehat{\theta}$ " + ("为估计值。" if chinese else "is its estimate.") if formula["metric"] == "mse"
+                else escape_tex(metric_note)) + r"\par")
     md.extend(["## " + labels["disclosures"], ""])
     tex.append(r"\section{" + escape_tex(labels["disclosures"]) + "}")
     for disclosure in snapshot.disclosures:
@@ -139,12 +210,16 @@ def render_report(snapshot: ReportSnapshot, content: ReportContent) -> dict[str,
     tex.append(r"\end{document}")
     manifest = {"schema_version": "edara.report-claim-evidence/v1", "run_id": snapshot.run_id,
                 "snapshot_id": snapshot.snapshot_id, "source_version": snapshot.source_version,
+                "snapshot_as_of": snapshot.as_of, "snapshot_notice": snapshot_notice, "formulas": formulas,
                 "number_format": "12 significant digits; original values retained",
                 "claims": [{**claim.model_dump(mode="json"), "rendered_text": rendered[claim.key],
                             "locations": locations[claim.key],
                             "bindings": [{"basis_key": key, "target_id": basis[key].target_id, "object_id": basis[key].object_id,
                                           "content_hash": basis[key].content_hash, "kind": basis[key].kind,
-                                          "citation_key": citation_links.get(key)} for key in claim.basis_keys]}
+                                          "citation_key": citation_links.get(key),
+                                          **({name: basis[key].data.get(name) for name in ("analysis_id", "analysis_spec_id")}
+                                             if basis[key].kind == "quantity" else {}),
+                                          **formula_bindings.get(key, {})} for key in claim.basis_keys]}
                            for claim in content.claims], "tables": tables, "references": citations,
                 "disclosures": [item.model_dump(mode="json") for item in snapshot.disclosures]}
     return {"report.md": ("\n".join(md) + "\n").encode("utf-8"),

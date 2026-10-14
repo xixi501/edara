@@ -8,26 +8,27 @@ from edara.framework.domain.reporting import (
     ReportBasis, ReportClaimDraft, ReportContent, ReportDisclosure, ReportSection,
     ReportSnapshot, ReportTable,
 )
-from edara.framework.reporting.render import render_report
+from edara.framework.reporting.render import FORMULA_VERSION, render_report
 
 
-def fixture_report(language="zh-CN"):
+def fixture_report(language="zh-CN", metric="mse"):
     passage = ReportBasis(key="source-a", kind="span", target_id="goal", object_id="span-a", content_hash="a" * 64,
         data={"source": {"source_id": "paper-a", "title": "A bounded method & its limits", "authors": ["Fixture Author"],
                          "doi": "10.0000/fixture", "arxiv_id": None, "version": "v1"},
               "text": "The method has limited applicability.", "document_id": "doc-a", "span_id": "span-a", "page": 2,
               "review": [{"verdict": "accepted", "review_id": "review-a"}]})
     quantity = ReportBasis(key="quantity-a", kind="quantity", target_id="goal", object_id="analysis-a", content_hash="b" * 64,
-        data={"value": -.125, "unit": "squared estimate", "metric": "mse", "key": "estimate", "unit_id": None,
+        data={"value": -.125, "unit": "squared estimate" if metric == "mse" else "squared probability", "metric": metric, "key": "estimate", "unit_id": None,
               "direction": "lower", "groups": {"baseline": "baseline", "candidate": "shrinkage"},
               "independent_unit": "dataset", "n": 4, "interval_method": "normal_95", "analysis_id": "analysis-a",
+              "aggregation": "mean_loss_within_unit", "confidence": .95,
               "result_id": "result-a", "analysis_spec_id": "spec-a", "verification_id": "verification-a",
               "verification_status": "verified", "scientific_observation": "negative"})
     disclosure = ReportDisclosure(key="negative-a", target_id="goal", kind="negative", object_ids=("result-a",),
                                  text="原阴性结果保留。The original negative result is retained.")
     snapshot = ReportSnapshot(run_id="run-a", snapshot_id="snapshot-a", target_ids=("goal",), manifest_ids=("manifest-a",),
         source_version="fixture-source", basis=(passage, quantity), disclosures=(disclosure,),
-        scientific_states={"goal": {"scientific_observation": "negative"}}, dependencies=(), view_fingerprints={"goal": "c" * 64}, as_of="fixed")
+        scientific_states={"goal": {"scientific_observation": "negative"}}, dependencies=(), view_fingerprints={"goal": "c" * 64}, as_of="2026-10-14T10:00:00Z")
     content = ReportContent(title="受审研究报告 / Reviewed research report", language=language,
         claims=(ReportClaimDraft(key="literature", kind="literature", text="方法有适用边界。The method has limited applicability.",
                                 basis_keys=("source-a",), relation="bounds", conditions=("Original conditions apply.",),
@@ -92,3 +93,75 @@ def test_missing_quantity_and_conflicting_source_metadata_fail_explicitly():
     claims = (content.claims[0].model_copy(update={"basis_keys": ("source-a", "source-b")}), content.claims[1])
     with pytest.raises(FrameworkError):
         render_report(snapshot.model_copy(update={"basis": (*snapshot.basis, other)}), content.model_copy(update={"claims": claims}))
+
+
+@pytest.mark.parametrize("language", ["zh-CN", "en"])
+@pytest.mark.parametrize("metric", ["mse", "brier"])
+def test_snapshot_cutoff_and_fixed_formula_bind_exact_analysis(language, metric):
+    snapshot, content = fixture_report(language, metric)
+    files = render_report(snapshot, content)
+    manifest = json.loads(files["claim-evidence.json"])
+    assert manifest["snapshot_as_of"] == snapshot.as_of
+    assert manifest["snapshot_notice"] in files["report.md"].decode()
+    assert manifest["snapshot_notice"] in files["report.tex"].decode()
+    assert ("不保证其内容在当前仍然有效" if language == "zh-CN" else "does not guarantee current validity") in manifest["snapshot_notice"]
+    formula, = manifest["formulas"]
+    assert {key: formula[key] for key in ("analysis_id", "analysis_spec_id", "formula_version", "metric")} == {
+        "analysis_id": "analysis-a", "analysis_spec_id": "spec-a", "formula_version": FORMULA_VERSION, "metric": metric}
+    assert len(formula["latex"]) == 4
+    assert "(\\widehat{\\theta}_{igj}-\\theta_i)^2" in formula["latex"][0] if metric == "mse" else "(p_{igj}-y_i)^2" in formula["latex"][0]
+    assert formula["latex"][2] == r"\Delta_i=\overline{L}_{i,b}-\overline{L}_{i,c}"
+    for expression in formula["latex"]:
+        assert expression in files["report.md"].decode() and expression in files["report.tex"].decode()
+    binding = manifest["claims"][1]["bindings"][0]
+    assert binding["analysis_id"] == "analysis-a" and binding["analysis_spec_id"] == "spec-a"
+    assert binding["formula_version"] == FORMULA_VERSION
+    assert manifest["tables"][0]["rows"][0]["value"] == -.125
+    assert manifest["tables"][0]["rows"][0]["data"]["confidence"] == .95
+
+
+@pytest.mark.parametrize("field,replacement", [
+    ("metric", None), ("metric", "accuracy"), ("direction", None), ("direction", "higher"),
+    ("aggregation", None), ("aggregation", "mean_of_all_records"),
+    ("analysis_id", None), ("analysis_spec_id", None),
+])
+def test_formula_requires_explicit_supported_definition_and_version(field, replacement):
+    snapshot, content = fixture_report()
+    data = dict(snapshot.basis[1].data)
+    if replacement is None:
+        data.pop(field)
+    else:
+        data[field] = replacement
+    changed = snapshot.basis[1].model_copy(update={"data": data})
+    files = render_report(snapshot.model_copy(update={"basis": (snapshot.basis[0], changed)}), content)
+    assert json.loads(files["claim-evidence.json"])["formulas"] == []
+    assert b"\\ell_{igj}" not in files["report.tex"] and b"$$" not in files["report.md"]
+    assert snapshot.as_of in files["report.md"].decode()
+
+
+def test_formulas_deduplicate_quantities_but_keep_distinct_analysis_versions():
+    snapshot, content = fixture_report()
+    quantity = snapshot.basis[1]
+    per_unit = quantity.model_copy(update={"key": "unit-a", "data": {**quantity.data,
+        "key": "improvement", "unit_id": "unit-a"}})
+    later = quantity.model_copy(update={"key": "quantity-b", "object_id": "analysis-b", "data": {
+        **quantity.data, "analysis_id": "analysis-b", "analysis_spec_id": "spec-b", "metric": "brier"}})
+    snapshot = snapshot.model_copy(update={"basis": (*snapshot.basis, per_unit, later)})
+    table = content.tables[0].model_copy(update={"quantity_keys": (quantity.key, per_unit.key, later.key)})
+    files = render_report(snapshot, content.model_copy(update={"tables": (table,)}))
+    formulas = json.loads(files["claim-evidence.json"])["formulas"]
+    assert len(formulas) == 2
+    assert formulas[0]["basis_keys"] == ["quantity-a", "unit-a"]
+    assert formulas[1]["analysis_id"] == "analysis-b" and formulas[1]["analysis_spec_id"] == "spec-b"
+    assert "analysis-b" in files["report.md"].decode() and "spec-b" in files["report.md"].decode()
+
+
+def test_formula_version_labels_cannot_execute_tex():
+    snapshot, content = fixture_report()
+    injected = r"analysis-\input{secret}"
+    quantity = snapshot.basis[1].model_copy(update={"data": {**snapshot.basis[1].data,
+        "analysis_id": injected, "latex": r"\input{secret}"}})
+    files = render_report(snapshot.model_copy(update={"basis": (snapshot.basis[0], quantity)}), content)
+    assert r"\input{secret}" not in files["report.tex"].decode()
+    formula, = json.loads(files["claim-evidence.json"])["formulas"]
+    assert formula["analysis_id"] == injected and all(r"\input" not in text for text in formula["latex"])

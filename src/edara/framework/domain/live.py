@@ -35,6 +35,7 @@ class ModelProfile(Contract):
     parameters: dict = Field(default_factory=dict)
     timeout_seconds: float = Field(default=900, gt=0, le=3600)
     model_family: str
+    tool_protocol: Literal["native", "single_action_json/v1"] = "native"
 
 
 class RetrievalPolicy(Contract):
@@ -86,6 +87,7 @@ class PreparedModelCall(Contract):
     input_bound: int
     output_limit: int
     token_estimator: str
+    response_protocol: Literal["native", "single_action_json/v1"] = "native"
 
 
 class RawModelResponse(Contract):

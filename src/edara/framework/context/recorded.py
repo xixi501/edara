@@ -36,7 +36,11 @@ class ScienceRecordedModel(BaseChatModel):
         parameters = {key: value for key, value in kwargs.items() if key in {"tool_choice", "parallel_tool_calls"}}
         # The actual provider request is prepared once by AsyncCalls. Strict or
         # parallel controls must not disappear between the framework and wire.
-        if isinstance(self.backend, LiveModelDescriptor) and self.backend.model_profile.model_family.casefold() in {"deepseek", "glm"}:
+        if isinstance(self.backend, LiveModelDescriptor) and self.backend.model_profile.tool_protocol == "single_action_json/v1":
+            # The frozen wire adapter exposes a single JSON action contract;
+            # native tool-choice/parallel settings must not reach the endpoint.
+            parameters = {}
+        elif isinstance(self.backend, LiveModelDescriptor) and self.backend.model_profile.model_family.casefold() in {"deepseek", "glm"}:
             # LangChain's auto strategy sometimes asks for 'any'. Thinking mode
             # supports auto; the task's single-call guard remains authoritative.
             if isinstance(parameters.get("tool_choice"), str) and parameters["tool_choice"] in {"any", "required"}:

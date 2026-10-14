@@ -114,7 +114,18 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
         raise FrameworkError("unsupported_model_tool", "Only typed function tools may cross this model boundary")
     if len({tool["function"]["name"] for tool in converted}) != len(converted):
         raise FrameworkError("invalid_model_tool", "Tool names must be unique")
-    if profile.model_family.casefold() == "deepseek":
+    protocol = profile.tool_protocol if converted else "native"
+    if protocol == "single_action_json/v1":
+        from .single_action import project_messages
+        # These framework binding options are represented by the explicit
+        # single-action contract, never claimed as supported HTTP parameters.
+        options.pop("tool_choice", None)
+        options.pop("parallel_tool_calls", None)
+        options["response_format"] = {"type": "json_object"}
+        wire_messages = project_messages(messages, converted)
+    else:
+        wire_messages = _messages(messages)
+    if protocol == "native" and profile.model_family.casefold() == "deepseek":
         thinking = options.get("thinking", {}).get("type", "enabled") != "disabled"
         if options.get("reasoning_effort") == "none":
             thinking = False
@@ -123,8 +134,8 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
             raise FrameworkError("unsupported_model_parameter", "DeepSeek thinking mode cannot force a tool choice")
         if "parallel_tool_calls" in options:
             raise FrameworkError("unsupported_model_parameter", "This frozen DeepSeek protocol does not declare parallel_tool_calls")
-    body = {"model": profile.model, "messages": _messages(messages), "stream": False, **options}
-    if converted:
+    body = {"model": profile.model, "messages": wire_messages, "stream": False, **options}
+    if converted and protocol == "native":
         body["tools"] = converted
     wire = _canonical(body)
     input_bound = len(wire) + 1024
@@ -134,13 +145,14 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
     input_rate = max(price.input_microusd_per_million, price.cached_input_microusd_per_million or 0)
     bound = (input_bound * input_rate + limit * price.output_microusd_per_million + 999999) // 1000000
     fingerprint = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": endpoint,
-        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": ESTIMATOR})).hexdigest()
+        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": ESTIMATOR,
+        "response_protocol": protocol})).hexdigest()
     return PreparedModelCall(profile_id=profile.profile_id, account_id=profile.account_id,
         rate_group=profile.rate_group, endpoint=endpoint, credential_env=profile.credential_env,
         body=body, wire_base64=base64.b64encode(wire).decode("ascii"),
         quote=Quote(pricing_version=price.version, mode="live", cost_bound_microusd=bound,
                     token_bound=input_bound + limit), request_fingerprint=fingerprint,
-        input_bound=input_bound, output_limit=limit, token_estimator=ESTIMATOR)
+        input_bound=input_bound, output_limit=limit, token_estimator=ESTIMATOR, response_protocol=protocol)
 
 
 async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
@@ -153,7 +165,8 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
     if wire != _canonical(prepared.body) or prepared.body.get("model") != profile.model:
         raise FrameworkError("not_sent", "Prepared model bytes differ from their bound request")
     expected = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": prepared.endpoint,
-        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": prepared.token_estimator})).hexdigest()
+        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": prepared.token_estimator,
+        "response_protocol": prepared.response_protocol})).hexdigest()
     if expected != prepared.request_fingerprint:
         raise FrameworkError("not_sent", "Frozen model profile changed after request preparation")
     credential = os.environ.get(profile.credential_env)
@@ -190,7 +203,10 @@ def _body(raw):
     return value
 
 
-def parse_response(raw: RawModelResponse):
+def parse_response(raw: RawModelResponse, *, prepared: PreparedModelCall | None = None,
+                   tools: list[dict] | None = None, operation_id: str | None = None):
+    if prepared is not None and raw.request_fingerprint != prepared.request_fingerprint:
+        raise FrameworkError("identity_conflict", "Response differs from its prepared request identity")
     if not 200 <= raw.status_code < 300:
         raise FrameworkError("provider_http_error", f"Saved model response has HTTP status {raw.status_code}")
     value = _body(raw)
@@ -231,9 +247,18 @@ def parse_response(raw: RawModelResponse):
         if not isinstance(message["reasoning_content"], str):
             raise FrameworkError("invalid_model_output", "Provider reasoning content must be text")
         extra["reasoning_content"] = message["reasoning_content"]
-    return AIMessage(content=message.get("content") or "", tool_calls=calls, invalid_tool_calls=invalid,
+    response = AIMessage(content=message.get("content") or "", tool_calls=calls, invalid_tool_calls=invalid,
         additional_kwargs=extra, response_metadata={"model": value.get("model"), "finish_reason": finish,
             "provider_response_id": value.get("id"), "request_fingerprint": raw.request_fingerprint})
+    if prepared is not None and prepared.response_protocol == "single_action_json/v1":
+        from .single_action import decode, instruction
+        if not tools:
+            raise FrameworkError("invalid_model_tool", "Single-action decoding requires the original typed tool schemas")
+        if prepared.body.get("messages", [])[:1] != [instruction(tools)]:
+            raise FrameworkError("identity_conflict", "Single-action tool schemas differ from the actually prepared contract")
+        return decode(response, tools=tools, operation_id=operation_id,
+            raw_body_sha256=hashlib.sha256(base64.b64decode(raw.body_base64, validate=True)).hexdigest())
+    return response
 
 
 def meter_response(raw: RawModelResponse, profile: ModelProfile):

@@ -254,13 +254,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             elif draft.action == "stop":
                 if actual.pending_task_ids:
                     raise FrameworkError("illegal_action", "In-flight tasks must complete or be cancelled before stopping")
-                for gap_id in draft.resolve_gap_ids:
-                    resolutions = [r for v in actual.research for r in v["accepted_resolutions"] if gap_id in r["gap_ids"]]
-                    row = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (self.run_id, gap_id)).fetchone()
-                    if not resolutions or row is None:
-                        raise FrameworkError("unreviewed_resolution", "Gap closure requires a current independent resolution review")
-                    gap = EvidenceGap.model_validate_json(row[0]).model_copy(update={"status": "resolved", "resolution_id": resolutions[-1]["artifact_id"]})
-                    db.execute("UPDATE science_gaps SET data=? WHERE run_id=? AND gap_id=?", (dump(gap), self.run_id, gap_id))
+                self._close_reviewed_gaps(db, draft.resolve_gap_ids, actual)
                 db.execute("UPDATE runs SET stopped=1,stop_reason=? WHERE run_id=?", (draft.reason, self.run_id))
             elif draft.action == "cancel":
                 for task_id in draft.cancel_task_ids:
@@ -274,6 +268,15 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (decision_id, self.run_id, event.event_id))
             self._consume(db, root.task_id, (call_id,), decision_id)
             return decision
+
+    def _close_reviewed_gaps(self, db, gap_ids, observation):
+        for gap_id in gap_ids:
+            resolutions = [r for view in observation.research for r in view.get("accepted_resolutions", ()) if gap_id in r["gap_ids"]]
+            row = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (self.run_id, gap_id)).fetchone()
+            if not resolutions or row is None:
+                raise FrameworkError("unreviewed_resolution", "Gap closure requires a current independent resolution review")
+            gap = EvidenceGap.model_validate_json(row[0]).model_copy(update={"status": "resolved", "resolution_id": resolutions[-1]["artifact_id"]})
+            db.execute("UPDATE science_gaps SET data=? WHERE run_id=? AND gap_id=?", (dump(gap), self.run_id, gap_id))
 
     def authorize_operation(self, task, kind, request, db=None):
         if task.role == "policy":

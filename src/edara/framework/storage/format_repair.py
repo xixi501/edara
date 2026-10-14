@@ -36,16 +36,20 @@ def scientific_object(response):
     return parsed
 
 
-def semantic_form(value):
+ENUM_FIELDS = {"action", "kind", "role", "work_kind", "condition", "verdict", "relation", "status", "conclusion"}
+
+
+def semantic_form(value, field=None):
     # Only optional empties, singleton wrapping and enum capitalization are
     # tolerated. Keys, associations, order and substantive text stay intact.
     if isinstance(value, dict):
-        return ["object", sorted((key, semantic_form(item)) for key, item in value.items()
+        return ["object", sorted((key, semantic_form(item, key)) for key, item in value.items()
                 if item is not None and item != "" and item != [] and item != {})]
     if isinstance(value, (list, tuple)):
-        items = [semantic_form(item) for item in value]
+        items = [semantic_form(item, field) for item in value]
         return items[0] if len(items) == 1 else ["sequence", items]
-    if isinstance(value, str): return ["string", value.casefold() if value.casefold() in ENUMS else value]
+    if isinstance(value, str):
+        return ["string", value.casefold() if field in ENUM_FIELDS and value.casefold() in ENUMS else value]
     if type(value) in (int, float): return ["number", str(Decimal(str(value)).normalize())]
     return [type(value).__name__, value]
 

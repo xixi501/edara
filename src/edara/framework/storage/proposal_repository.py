@@ -305,6 +305,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 self._event(db, root.task_id, "control", selection_id)
             elif draft.action == "stop":
                 if actual.pending_task_ids: raise FrameworkError("illegal_action", "Pending tasks must finish or be cancelled before stopping")
+                self._close_reviewed_gaps(db, draft.resolve_gap_ids, actual)
                 for view in actual.research: self._save_manifest(db, root, view["target_id"])
                 db.execute("UPDATE runs SET stopped=1,stop_reason=? WHERE run_id=?", (draft.reason, self.run_id))
             elif draft.action == "cancel":

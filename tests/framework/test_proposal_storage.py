@@ -100,6 +100,18 @@ def decide_recorded(repo, draft):
     return repo.decide(ordinal, draft, observation, operation)
 
 
+def test_proposal_stop_cannot_silently_ignore_unreviewed_gap_closure(tmp_path):
+    repo = proposal_run(tmp_path)
+    gap = repo.inspect("gap")[0]
+    draft = DecisionDraft(action="stop", resolve_gap_ids=(gap["gap_id"],), reason="Explicit requested closure")
+    with pytest.raises(FrameworkError) as invalid:
+        decide_recorded(repo, draft)
+    assert invalid.value.code == "unreviewed_resolution"
+    assert not repo.observe().stopped
+    assert repo.inspect("gap")[0]["status"] == "open"
+    assert repo.snapshot()["decisions"] == []
+
+
 def reparse_saved_source(repo, calls):
     """Change parser identity through record_document, preserving the real fetch."""
     previous = DocumentRevision.model_validate(repo.inspect("document")[0])

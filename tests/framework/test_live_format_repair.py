@@ -136,3 +136,15 @@ def test_duplicate_keys_are_ambiguous_and_cannot_authorize_paid_repair(tmp_path,
         repair(calls)
     assert failure.value.code == "format_repair_ineligible"
     assert len(sent) == 1 and len(calls.rows()) == 1
+
+
+def test_enum_word_used_as_scope_identity_is_never_case_normalized(tmp_path, monkeypatch):
+    repo, _, clock = live_workspace(tmp_path, monkeypatch)
+    original = {'action':'DISPATCH','role':'evidence','work_kind':'acquire','targets':['METHOD'],'reason':'Read the authorized evidence'}
+    changed = dict(original,action='dispatch',targets=['method'])
+    sent = install_sender(monkeypatch,(json.dumps(original),'stop',10),(json.dumps(changed),'stop',20))
+    calls=AsyncCalls(repo)
+    invoke(calls,'original'); clock.advance()
+    with pytest.raises(FrameworkError) as failure: repair(calls)
+    assert failure.value.code=='scientific_change_in_format_repair'
+    assert len(sent)==2

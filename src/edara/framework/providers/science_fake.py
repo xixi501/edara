@@ -199,7 +199,7 @@ class ScienceFakeModel(FakeResearchModel):
                 return "ScienceDraft", {"kind": kind, "text": "No readable source spans were available."}
             conclusion = condition(text)
             if kind == "extract":
-                return "ScienceDraft", {"kind": kind,
+                draft = {"kind": kind,
                     "text": "Extracted source assertions with applicability and limitations; no author approval.",
                     "atoms": [{"key": "mechanism", "mechanism": "Method M uses adaptive selection.",
                         "conditions": ["Applicability requires condition C."],
@@ -212,6 +212,18 @@ class ScienceFakeModel(FakeResearchModel):
                         "relation": {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion],
                         "reason": "The reported source findings determine applicability within its stated conditions.",
                         "conditions": ["Condition C"]}], "span_ids": spans, "conclusion": conclusion}
+                if ("Method N uses independent-sample analysis." in text
+                        and "Analysis requires independent samples." in text):
+                    draft["atoms"].append({"key": "independent_analysis",
+                        "mechanism": "Method N uses independent-sample analysis.",
+                        "conditions": ["Analysis requires independent samples."],
+                        "effect": "An independent-sample analysis is applicable only before dependencies are introduced.",
+                        "limitations": ["Cross-sample pooling changes its independence premise."], "span_ids": spans})
+                    draft["relations"].append({"key": "independence", "atom_key": "independent_analysis",
+                        "statement_key": "observation", "relation": "supports",
+                        "reason": "The source explicitly reports independent samples before sharing and the requirement of method N.",
+                        "conditions": ["Analysis requires independent samples."]})
+                return "ScienceDraft", draft
             if not _outputs(tools, "rank_evidence"):
                 return "rank_evidence", {}
             artifacts = context.get("artifacts", [])

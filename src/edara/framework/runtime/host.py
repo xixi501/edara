@@ -48,7 +48,8 @@ async def run(repository, calls, jobs=None, *, resume: bool = False,
                 async with aiosqlite.connect(repository.root / "checkpoints.sqlite") as connection:
                     saver = AsyncSqliteSaver(connection, serde=JsonPlusSerializer(
                         allowed_msgpack_modules=[("edara.framework.domain.contracts", "WorkerDraft"),
-                                                 ("edara.framework.domain.science", "ScienceDraft")]))
+                                                 ("edara.framework.domain.science", "ScienceDraft"),
+                                                 ("edara.framework.domain.proposal", "ProposalDraft")]))
                     return await _drive(repository, calls, jobs, saver, resume, hooks)
     return await asyncio.create_task(isolated(), context=Context())
 
@@ -157,6 +158,11 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 attempt_epochs[task.task_id] = resource_epoch
 
             if not active:
+                if (observation.events and not observation.paused and not observation.stopped
+                        and not control_failed and control_wait is None and not waits):
+                    # A committed control fact can unlock work without creating
+                    # a task itself. Consume it through the same generic graph.
+                    continue
                 deadlines = [wait.retry_at for wait in waits.values() if wait.retry_at is not None]
                 if control_wait is not None and control_wait.retry_at is not None:
                     deadlines.append(control_wait.retry_at)

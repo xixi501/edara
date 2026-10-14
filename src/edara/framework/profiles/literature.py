@@ -17,6 +17,9 @@ QUERY = "method M condition C"
 
 
 def profile(name: str) -> dict:
+    if name.startswith("proposal_"):
+        from .proposal import profile as proposal_profile
+        return proposal_profile(name)
     if name not in SCIENCE_PROFILES:
         raise FrameworkError("invalid_profile", "Unknown offline literature profile")
     mechanism = "Method M uses adaptive selection. Applicability requires condition C."

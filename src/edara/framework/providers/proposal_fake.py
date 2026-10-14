@@ -1,0 +1,317 @@
+"""Deterministic proposal reasoning over delivered content and tool results only.
+
+This model exercises engineering contracts; its explicit synthetic language is
+not an implementation of real scientific understanding or scientific quality.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+
+from ..domain.contracts import FrameworkError
+from ..domain.workspace import DecisionDraft
+from .science_fake import ScienceFakeModel, visible, _outputs, _readings
+
+CRITERIA = tuple(f"{dimension}{number:02d}" for dimension in
+                 ("prb", "bas", "att", "dat", "ana", "res", "val") for number in (1, 2))
+
+
+def _records(context, tools):
+    result = {record["artifact_id"]: record for record in context.get("artifacts", [])}
+    for record in _outputs(tools, "read_artifact"):
+        if isinstance(record, dict) and record.get("artifact_id"):
+            result[record["artifact_id"]] = record
+    return list(result.values())
+
+
+def _one(records, kind):
+    matching = [record for record in records if record["kind"] == kind and record.get("current", True)]
+    if not matching:
+        raise FrameworkError("invalid_prompt", f"Proposal task lacks a current {kind}")
+    return matching[-1]
+
+
+def _candidate(records, identity=None):
+    return (next(record for record in records if record["artifact_id"] == identity)
+            if identity else _one(records, "candidate"))
+
+
+def _finding(artifact_id, key, locations, reason, required_change, criterion_id=None):
+    return {"key": key, "artifact_id": artifact_id, "locations": locations,
+            "reason": reason, "required_change": required_change,
+            "criterion_id": criterion_id, "blocking": True}
+
+
+def _obligation(key, affected, condition):
+    return {"key": key, "affected_ids": affected, "condition": condition,
+            "observation": "Measure condition C before intervention and report score differences within eligible observations.",
+            "support_rule": "Condition C is established and the prespecified score contrast is positive.",
+            "refutation_rule": "Condition C is violated or the eligible score contrast is nonpositive.",
+            "uncertainty_rule": "Condition measurement or the score contrast is inconclusive.",
+            "data_or_control": "Held-out observations, measured condition C and an unchanged control.",
+            "failure_impact": "The applicability claim remains unestablished or is refuted in this setting.",
+            "stop_or_revise": "Stop this branch on violated applicability; preserve inconclusive findings for a bounded revision."}
+
+
+def _make_candidate(package, records):
+    atoms = [record for record in records if record["kind"] == "atom"
+             and record.get("review_status") == "accepted"]
+    evidence = [record["artifact_id"] for record in records if record["kind"] in {"statement", "relation"}
+                and record.get("review_status") == "accepted"]
+    if not atoms or not evidence:
+        raise FrameworkError("insufficient_evidence", "Candidate creation needs independently reviewed atoms and evidence")
+    brief = package["design_brief"].lower()
+    scope = list(package["problem"]["scope"])
+    restrict = "restricting eligibility" in brief or "restrict eligibility" in brief
+    if restrict:
+        scope = ["Only observations satisfying condition C are eligible; report excluded observations separately."]
+    atom = next((item for item in atoms if "adaptive selection" in item["data"]["mechanism"].lower()), atoms[0])
+    mechanism = atom["data"]["mechanism"]
+    adaptation = ("Measure condition C before intervention, exclude observations failing C, and restrict every claim to the eligible subset."
+                  if restrict else "Preserve the source mechanism in the stated target context.")
+    context = list(scope)
+    uses = [{"key": "selection", "atom_id": atom["artifact_id"], "evidence_ids": evidence,
+             "target_context": context, "adaptation": adaptation,
+             "claim": "The reported mechanism may improve the measured score within this explicit target scope."}]
+    if "cross-sample shared information" in brief:
+        uses[0].update(key="shared_information",
+                      target_context=[*scope, "Share information across samples before selection."],
+                      adaptation="Pool cross-sample information for adaptive selection.")
+        independent_atom = next((item for item in atoms if "Analysis requires independent samples." in item["data"]["conditions"]), None)
+        if independent_atom is None:
+            raise FrameworkError("insufficient_evidence", "Composition requires a source-bound independent-sample analysis atom")
+        uses.append({"key": "independent_analysis", "atom_id": independent_atom["artifact_id"],
+                     "evidence_ids": evidence, "target_context": [*scope, "Analysis requires independent samples."],
+                     "adaptation": "Analyze scores as independent sample observations.",
+                     "claim": "An independent-sample contrast attributes the score difference to selection."})
+        mechanism += " Pool cross-sample information, then analyze samples as independent."
+    elif "keep information within" in brief:
+        uses[0]["adaptation"] = "Apply selection separately to each independent sample without cross-sample sharing."
+        mechanism += " Preserve each sample's independent information boundary."
+    elif "measurement schedule" in brief:
+        uses[0]["adaptation"] = "Measure condition C before selection and adapt only the measurement schedule."
+        mechanism += " Observe condition C before intervention."
+    return {"title": "Eligibility-bounded adaptive selection" if restrict else "Adaptive selection in the stated target context",
+            "mechanism": mechanism, "target_context": context,
+            "predictions": ["The prespecified score contrast against the unchanged control is positive within the eligible population."],
+            "falsifiers": ["Condition C fails, or the prespecified eligible score contrast is nonpositive."],
+            "alternative_explanations": ["Measurement selection or unequal information may explain the observed score contrast."],
+            "scope": scope, "material_uses": uses}
+
+
+def _assess(candidate):
+    data = candidate["data"]
+    bound = {use["key"]: use for use in candidate.get("bound_materials", [])}
+    if set(bound) != {use["key"] for use in data["material_uses"]}:
+        raise FrameworkError("invalid_prompt", "Candidate assessment requires every program-bound original condition")
+    conditions, interactions, obligations, findings = [], [], [], []
+    for index, use in enumerate(data["material_uses"]):
+        actual = " ".join((*use["target_context"], *data["scope"])).lower()
+        source = " ".join(bound[use["key"]]["original_conditions"])
+        judgment = "contradicted" if "violates condition c" in actual else "unknown" if "condition c is unknown" in actual else "supported"
+        keys = []
+        if judgment == "unknown":
+            key = f"verify_{use['key']}"
+            keys.append(key)
+            obligations.append(_obligation(key, [use["key"]], source))
+        conditions.append({"material_key": use["key"], "judgment": judgment,
+                           "reason": f"Compare bound source condition ({source}) with the explicit target context and scope.",
+                           "evidence_ids": use["evidence_ids"], "critical": True, "obligation_keys": keys})
+        if judgment == "contradicted":
+            findings.append(_finding(candidate["artifact_id"], f"condition_{use['key']}",
+                ["scope", f"material_uses.{index}.target_context", f"material_uses.{index}.adaptation"],
+                "The target population violates the source's applicability condition C.",
+                "Restrict eligibility and the claim to an observable C-satisfying subset, or replace the incompatible mechanism.", "dat01"))
+    for source in data["material_uses"]:
+        for target in data["material_uses"]:
+            if source["key"] == target["key"]:
+                continue
+            sharing = "cross-sample" in source["adaptation"].lower() and "pool" in source["adaptation"].lower()
+            independent = "independent" in " ".join(bound[target["key"]]["original_conditions"]).lower()
+            conflict = sharing and independent
+            interactions.append({"from_key": source["key"], "to_key": target["key"],
+                "judgment": "contradicted" if conflict else "no_interaction",
+                "affected_conditions": ["Analysis requires independent samples."] if conflict else [],
+                "reason": ("Pooling information across samples changes the independent-sample premise of the downstream analysis."
+                           if conflict else "This directed use does not change the receiving component's recorded input or applicability premise."),
+                "evidence_ids": list(dict.fromkeys(source["evidence_ids"] + target["evidence_ids"])),
+                "critical": True, "obligation_keys": []})
+            if conflict:
+                findings.append(_finding(candidate["artifact_id"], f"interaction_{source['key']}_{target['key']}",
+                    ["mechanism", "material_uses.0.adaptation", "material_uses.1.target_context"],
+                    "Information sharing destroys the declared independence required by the second component.",
+                    "Remove cross-sample sharing or replace the independence-based analysis with a justified dependent-sample design.", "att01"))
+    return {"candidate_id": candidate["artifact_id"], "conditions": conditions, "interactions": interactions,
+            "obligations": obligations, "findings": findings,
+            "reason": "Checked every source-bound use and every ordered composition, preserving unknown conditions."}
+
+
+def _compare(records):
+    candidates = [record for record in records if record["kind"] == "candidate" and record.get("current", True)]
+    assessments = {record["data"]["candidate_id"]: record for record in records
+                   if record["kind"] == "assessment" and record.get("current", True)}
+    if len(candidates) != 2 or any(c["artifact_id"] not in assessments for c in candidates):
+        raise FrameworkError("invalid_prompt", "Joint comparison requires two exact candidates and their assessments")
+    selectable = [c for c in candidates if not any(f["blocking"] for f in assessments[c["artifact_id"]]["data"]["findings"])
+                  and not any(item["judgment"] == "contradicted" and item.get("critical", True)
+                              for item in (*assessments[c["artifact_id"]]["data"]["conditions"],
+                                           *assessments[c["artifact_id"]]["data"]["interactions"]))]
+    preferred = next((c for c in selectable if not assessments[c["artifact_id"]]["data"]["obligations"]),
+                     selectable[0] if selectable else candidates[0])
+    return {"candidate_ids": [c["artifact_id"] for c in candidates],
+            "assessment_ids": [assessments[c["artifact_id"]]["artifact_id"] for c in candidates],
+            "recommendation": "select" if selectable else "revise", "preferred_candidate_id": preferred["artifact_id"],
+            "reasons": ["Compare the same question and current evidence, exclude critical applicability or composition conflicts, and retain explicit validation obligations.",
+                        "The recommended candidate has no critical unresolved conflict." if selectable else "Neither candidate is presently selectable; a targeted scientific revision is required."],
+            "findings": [] if selectable else assessments[preferred["artifact_id"]]["data"]["findings"]}
+
+
+def _method(candidate, package, repaired=False):
+    conditions = list(dict.fromkeys(condition for use in candidate["bound_materials"] for condition in use["original_conditions"]))
+    pilot = "fits preprocessing on all observations" in " ".join(package["problem"]["success_conditions"]).lower()
+    boundary = ("Fit preprocessing on all observations before partitioning train and test."
+                if pilot and not repaired else "Fit preprocessing on training observations only; test outcomes remain inaccessible until evaluation.")
+    return {"candidate_id": candidate["artifact_id"], "inputs": ["Observations, measured condition C and a fixed train/test partition."],
+            "outputs": ["Per-observation adaptive-selection score and eligibility indicator."],
+            "definition": f"{candidate['data']['mechanism']} {boundary} Apply the recorded eligibility and adaptation to each selected observation.",
+            "intervention": "Enable adaptive selection within the declared eligible population.",
+            "control_difference": "Disable adaptive selection while holding observations, split and measurement fixed.",
+            "information_boundary": boundary, "conditions": conditions,
+            "preparation": ["Record the input partition and eligibility before evaluating outcomes."]}
+
+
+def _plan(method, records):
+    obligations = next((record["data"]["obligations"] for record in records
+                        if record["kind"] == "assessment" and record["data"]["candidate_id"] == method["data"]["candidate_id"]), [])
+    return {"candidate_id": method["data"]["candidate_id"], "method_id": method["artifact_id"],
+            "groups": ["Adaptive selection", "Unchanged control on the identical eligible observations"],
+            "data_uses": [method["data"]["information_boundary"], "Use held-out outcomes only for the prespecified contrast."],
+            "analysis_unit": "An eligible observation with its recorded grouping and information boundary.",
+            "metrics": ["Paired score difference and applicability coverage"], "repetitions": "Five fixed independent input seeds.",
+            "aggregation": "Report each seed, the paired mean difference and uncertainty without selecting favorable runs.",
+            "parameters": ["Keep selection and control parameters fixed before viewing held-out outcomes."],
+            "budget": "Bound the future experiment to five paired comparisons; actual execution is not authorized in this stage.",
+            "stopping_rules": ["Stop on an applicability violation or exceeded future experiment budget."],
+            "interpretation_rules": ["Positive eligible contrast supports only the stated scope; nonpositive refutes the predicted gain; inconclusive remains unknown."],
+            "obligations": obligations, "experiment_status": "not_run"}
+
+
+def _review(records):
+    method, plan = _one(records, "method"), _one(records, "plan")
+    leakage = "all observations before partitioning" in method["data"]["information_boundary"].lower()
+    findings = ([_finding(method["artifact_id"], "test_information_leak", ["definition", "information_boundary"],
+                 "Preprocessing sees test observations before partitioning, so the advertised held-out comparison is not independent.",
+                 "Fit preprocessing on training observations only and propagate that boundary to Plan.data_uses.", "dat02")]
+                if leakage else [])
+    prior_findings = [f for record in records if record["kind"] == "proposal_review" for f in record["data"]["findings"]]
+    return {"candidate_id": method["data"]["candidate_id"], "method_id": method["artifact_id"], "plan_id": plan["artifact_id"],
+            "rubrics": [{"criterion_id": criterion, "applicability": "applicable",
+                         "rating": "major_gap" if leakage and criterion in {"dat02", "bas02", "val01"} else "stage_adequate",
+                         "reason": ("The current information boundary leaks test information." if leakage and criterion in {"dat02", "bas02", "val01"}
+                                    else "The current explicit candidate, Method and unexecuted Plan cover this design-stage obligation; empirical outcomes remain untested."),
+                         "artifact_ids": [method["data"]["candidate_id"], method["artifact_id"], plan["artifact_id"]]}
+                        for criterion in CRITERIA],
+            "findings": findings, "resolved_finding_keys": [f["key"] for f in prior_findings] if not leakage else [],
+            "resolution_evidence": [method["artifact_id"], plan["artifact_id"]] if prior_findings and not leakage else []}
+
+
+class ProposalFakeModel(ScienceFakeModel):
+    @property
+    def _llm_type(self):
+        return "edara-framework-proposal-fake-v4"
+
+    @staticmethod
+    def _decision(payload):
+        legal, observation = payload["legal_actions"], payload["observation"]
+        proposals = [item["proposal"] for item in observation.get("research", []) if item.get("proposal")]
+        if not proposals:
+            return ScienceFakeModel._decision(payload)
+        science_ready = [action for action in legal if action.get("action") == "dispatch"
+                         and action.get("work_kind") in {"review", "extract"} and not action.get("assignments")]
+        if science_ready:
+            choice = ScienceFakeModel._decision({**payload, "legal_actions": science_ready})
+            if choice["action"] == "dispatch":
+                return choice
+        # Kernel supplies admissible immutable subjects. The model selects their
+        # scientific purpose from visible completed assessments and comparisons.
+        for kind in ("check_candidate", "candidate", "compare_candidates"):
+            for action in legal:
+                if action.get("action") == "dispatch" and any(a["work_kind"] == kind for a in action.get("assignments", [])):
+                    return {**{k: v for k, v in action.items() if k in DecisionDraft.model_fields},
+                            "reason": f"Current exact artifacts warrant {kind}; independent branches can continue in flight."}
+        comparisons = [record for proposal in proposals for record in proposal.get("artifacts", [])
+                       if record["kind"] == "comparison" and record.get("current", True)]
+        for comparison in reversed(comparisons):
+            data = comparison["data"]
+            if data["recommendation"] == "select":
+                action = next((a for a in legal if a.get("action") == "select"
+                               and a.get("comparison_id") == comparison["artifact_id"]
+                               and a.get("selected_candidate_id") == data["preferred_candidate_id"]), None)
+                if action:
+                    return {**action, "reason": "Select the exact jointly compared candidate with no critical unresolved conflict, retaining all unknown validation obligations."}
+        for kind in ("revise_candidate", "revise_proposal", "method", "plan", "review_proposal"):
+            for action in legal:
+                if action.get("action") == "dispatch" and any(a["work_kind"] == kind for a in action.get("assignments", [])):
+                    return {**{k: v for k, v in action.items() if k in DecisionDraft.model_fields},
+                            "reason": f"The visible selection, findings and inherited revision quota warrant {kind}."}
+        science_legal = [a for a in legal if not a.get("assignments") and a.get("action") != "select"]
+        science_choice = ScienceFakeModel._decision({**payload, "legal_actions": science_legal})
+        if science_choice["action"] != "stop":
+            return science_choice
+        return {"action": "stop", "reason": "No further authorized scientific change is available; preserve the current proposal review, unknown conditions and unresolved issues."}
+
+    @staticmethod
+    def _science_worker(messages):
+        prompt, context, tools = visible(messages)
+        package, kind = context.get("package", {}), prompt.get("work_kind")
+        records = _records(context, tools)
+        if not package.get("problem"):
+            return ScienceFakeModel._science_worker(messages)
+        # Explicit immutable artifact and source rereads form a real local tool
+        # loop. A later step depends on the returned content, not a call counter.
+        if not _outputs(tools, "read_artifact") and records:
+            primary = next((r for r in records if r["kind"] == "candidate"), records[0])
+            return "read_artifact", {"artifact_id": primary["artifact_id"]}
+        readings = _readings(context, tools)
+        if not _outputs(tools, "read_span") and readings:
+            return "read_span", {"span_id": next(iter(readings))}
+        result = {"kind": kind, "text": "Reasoned from the supplied exact artifacts, original source conditions and current stage obligations."}
+        if kind == "candidate":
+            result["candidate"] = _make_candidate(package, records)
+        elif kind == "check_candidate":
+            result["assessment"] = _assess(_one(records, "candidate"))
+        elif kind == "compare_candidates":
+            result["comparison"] = _compare(records)
+        elif kind == "method":
+            result["method"] = _method(_one(records, "candidate"), package)
+        elif kind == "plan":
+            result["plan"] = _plan(_one(records, "method"), records)
+        elif kind == "review_proposal":
+            result["review"] = _review(records)
+        elif kind == "revise_candidate":
+            old = _one(records, "candidate")
+            new = deepcopy(old["data"])
+            new["scope"] = ["Only observations satisfying condition C are eligible; report excluded observations separately."]
+            new["target_context"] = list(new["scope"])
+            for use in new["material_uses"]:
+                use["target_context"] = list(new["scope"])
+                use["adaptation"] = "Measure condition C before intervention, exclude failures, and restrict the claimed effect to the eligible subset."
+                use["claim"] = "The mechanism may improve scores only in the measured C-satisfying eligible subset."
+            findings = [f for record in records if record["kind"] in {"assessment", "comparison"} for f in record["data"].get("findings", [])
+                        if f["artifact_id"] == old["artifact_id"]]
+            result.update(candidate=new, revision={"original_ids": [old["artifact_id"]],
+                "finding_keys": list(dict.fromkeys(f["key"] for f in findings)),
+                "changed_locations": ["scope", "target_context", *[f"material_uses.{index}.{field}"
+                    for index in range(len(new["material_uses"])) for field in ("target_context", "adaptation", "claim")]],
+                "new_evidence_ids": [], "expected_resolution": "An explicit measured eligibility filter removes the incompatible target population from the claim; independent reassessment must confirm this."})
+        elif kind == "revise_proposal":
+            candidate, old_method, old_plan = _one(records, "candidate"), _one(records, "method"), _one(records, "plan")
+            method = _method(candidate, package, repaired=True)
+            plan = _plan({**old_method, "data": method}, records)
+            findings = [f for record in records if record["kind"] == "proposal_review" for f in record["data"]["findings"]]
+            result.update(method=method, plan=plan, revision={"original_ids": [old_method["artifact_id"], old_plan["artifact_id"]],
+                "finding_keys": list(dict.fromkeys(f["key"] for f in findings)),
+                "changed_locations": ["method.definition", "method.information_boundary", "plan.data_uses"],
+                "new_evidence_ids": [], "expected_resolution": "Exclude test information from preprocessing and propagate the repaired information boundary to the linked analysis plan; rereview remains required."})
+        else:
+            raise FrameworkError("invalid_prompt", f"Unknown proposal work kind: {kind}")
+        return "ProposalDraft", result

@@ -33,7 +33,10 @@ def control_graph(repo, calls, checkpointer, hook):
         round_index = state.get("round_index", 0)
         model = ConcurrentRecordedModel(task=root, calls=calls,
             operation_prefix=f"{root.task_id}/policy/{round_index}")
-        if state["observation"].get("research"):
+        if getattr(repo, "proposal", False):
+            from ..providers.proposal_fake import ProposalFakeModel
+            model = model.model_copy(update={"backend": ProposalFakeModel()})
+        elif state["observation"].get("research"):
             from ..providers.science_fake import ScienceFakeModel
             model = model.model_copy(update={"backend": ScienceFakeModel()})
         prompt = HumanMessage(content=json.dumps({"role": "policy", "goal": root.goal,

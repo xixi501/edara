@@ -59,6 +59,44 @@ def _openalex_abstract(index):
     return " ".join(positions.get(i, "") for i in range(max(positions, default=-1) + 1))
 
 
+def _crossref_title(item, index):
+    """Use deposited titles only; grant titles live inside project metadata.
+
+    Grant DOIs identify grants, possibly with multiple projects. A single
+    display title is possible only when those reported project titles agree.
+    The full raw record is retained by the caller; no project is discarded.
+    """
+    path = f"Crossref protocol message.items[{index}]"
+    titles = item.get("title")
+    if titles is not None:
+        if not isinstance(titles, list):
+            raise FrameworkError("search_invalid", path + ".title must be an array of strings")
+        if titles:
+            if not isinstance(titles[0], str) or not _text(titles[0]):
+                raise FrameworkError("search_invalid", path + ".title[0] must contain a deposited title")
+            return _text(titles[0])
+    if item.get("type") != "grant":
+        raise FrameworkError("search_invalid", path + ".title is missing or empty")
+    projects = item.get("project")
+    if not isinstance(projects, list) or not projects:
+        raise FrameworkError("search_invalid", path + ".project requires grant project metadata")
+    reported = []
+    for project_index, project in enumerate(projects):
+        project_path = path + f".project[{project_index}].project-title"
+        values = project.get("project-title") if isinstance(project, dict) else None
+        if not isinstance(values, list) or not values:
+            raise FrameworkError("search_invalid", project_path + " must contain a deposited project title")
+        for title_index, value in enumerate(values):
+            title = value.get("title") if isinstance(value, dict) else None
+            if not isinstance(title, str) or not _text(title):
+                raise FrameworkError("search_invalid", project_path + f"[{title_index}].title must be nonempty text")
+            reported.append(_text(title))
+    distinct = tuple(dict.fromkeys(reported))
+    if len(distinct) != 1:
+        raise FrameworkError("search_invalid", path + ".project has multiple distinct titles; a single grant display title is ambiguous")
+    return distinct[0]
+
+
 def normalize_search(provider, raw):
     """Normalize all returned records, retaining order; never merge by title."""
     try:
@@ -101,13 +139,13 @@ def normalize_search(provider, raw):
             return tuple(candidates)
         if provider == "crossref":
             candidates = []
-            for item in raw["message"]["items"]:
+            for index, item in enumerate(raw["message"]["items"]):
                 doi = normalize_doi(item["DOI"])
-                titles = item["title"]
+                title = _crossref_title(item, index)
                 pdf = next((link["URL"] for link in item.get("link", []) if link.get("content-type") == "application/pdf"), None)
                 licenses = item.get("license", [])
-                candidates.append(SourceCandidate(provider=provider, record_id=doi,
-                    title=_text(titles[0]), doi=doi,
+                candidates.append(SourceCandidate(provider=provider, record_id=doi, record_type=item.get("type"),
+                    title=title, doi=doi,
                     authors=tuple(_text(f"{a.get('given', '')} {a.get('family', '')}") for a in item.get("author", [])),
                     abstract=item.get("abstract", ""), pdf_url=pdf,
                     license=licenses[0].get("URL") if licenses else None))

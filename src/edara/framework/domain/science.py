@@ -13,6 +13,8 @@ class BinaryBlob(ScopedBlob):
 
 class SourceCandidate(Contract):
     provider: Literal["arxiv", "openalex", "crossref", "semantic_scholar", "local"]
+    record_type: str | None = Field(default=None, min_length=1,
+        description="Original provider record category. A grant describes funding/projects, not a publication.")
     record_id: str
     title: str = Field(min_length=1)
     authors: tuple[str, ...] = ()

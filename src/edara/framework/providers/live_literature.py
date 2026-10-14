@@ -131,14 +131,18 @@ class LiveLiteratureTransport:
                 raw = text if provider == "arxiv" else json.loads(text)
             except (ValueError, UnicodeDecodeError):
                 diagnostic = "invalid_search_encoding_or_json"
-        candidates = []
+        candidates, diagnostic_detail = [], None
         if raw is not None:
             try:
                 candidates = [c.model_dump(mode="json") for c in authorized_candidates(self.policy, provider, raw)]
             except FrameworkError as error:
                 diagnostic = error.code
-        return {"payload": {"provider": provider, "query": query, "raw": raw,
-                            "authorized_candidates": candidates, "diagnostic": diagnostic},
+                diagnostic_detail = str(error)
+        payload = {"provider": provider, "query": query, "raw": raw,
+                   "authorized_candidates": candidates, "diagnostic": diagnostic}
+        if diagnostic_detail is not None:
+            payload["diagnostic_detail"] = diagnostic_detail
+        return {"payload": payload,
                 "raw_http": [http], "cost_microusd": 0}
 
     async def fetch(self, source_id, url):

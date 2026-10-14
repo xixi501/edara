@@ -99,16 +99,31 @@ class ScienceSources:
             from ..providers.literature import normalize_search
             if "raw" not in payload or payload.get("provider") != provider or payload.get("query") != query:
                 raise FrameworkError("unbound_response", "Search response lacks its original provider payload")
+            detail = None
             try:
                 if config is not None:
                     from ..providers.live_literature import authorized_candidates
                     if payload.get("diagnostic"):
+                        if "diagnostic_detail" in payload:
+                            # Error text is derived data too. Verify it against
+                            # the captured provider body before showing it to a
+                            # worker or persisting it in a search receipt.
+                            try:
+                                authorized_candidates(config.retrieval, provider, payload["raw"])
+                            except FrameworkError as derived:
+                                if derived.code != payload["diagnostic"] or str(derived) != payload["diagnostic_detail"]:
+                                    raise FrameworkError("unbound_response", "Search diagnostic differs from its saved provider body") from derived
+                                detail = str(derived)
+                            else:
+                                raise FrameworkError("unbound_response", "Search diagnostic is not supported by its saved provider body")
                         raise FrameworkError(str(payload["diagnostic"]), "Saved live search has an explicit transport or protocol failure")
                     normalized = authorized_candidates(config.retrieval, provider, payload["raw"])
                 else:
                     normalized = normalize_search(provider, payload["raw"])
                 status, error = ("ok" if normalized else "empty"), None
             except FrameworkError as exc:
+                if exc.code == "unbound_response":
+                    raise
                 normalized, status, error = (), "failed", exc.code
             if tuple(normalized) != candidates:
                 raise FrameworkError("unbound_response", "Candidates differ from the saved search response")
@@ -118,6 +133,8 @@ class ScienceSources:
             data = {"search_id": search_id, "operation_id": operation_id, "provider": provider,
                     "query": query, "status": status,
                     "candidates": [c.model_dump(mode="json") for c in candidates], "error": error}
+            if detail is not None:
+                data["error_detail"] = detail
             old = db.execute("SELECT data FROM searches WHERE run_id=? AND search_id=?", (self.run_id, search_id)).fetchone()
             if old:
                 if json.loads(old[0]) != data:

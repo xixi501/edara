@@ -2,7 +2,7 @@
 
 ## plan333 阶段 4：方案运行与检查
 
-阶段 4 入口与验收正在集成。使用仓库外的新 v4 工作区；阶段 3 的 v3 记录由原冻结源码查看和恢复，当前入口不自动迁移旧数据。
+阶段 4 入口已完成离线工程验收。使用仓库外的新 v4 工作区；阶段 3 的 v3 记录由原冻结源码查看和恢复，当前入口不自动迁移旧数据。
 
 ```powershell
 edara-framework workspace-init --workspace ../framework-data/workspace-v4 --campaign proposal --limit-microusd 10000
@@ -22,14 +22,18 @@ edara-framework resume --workspace ../framework-data/workspace-v4 --run-id <run-
 | proposal_composition_conflict | 单项有依据但有向组合破坏条件 |
 | proposal_candidate_revision | 同一目标仅一次候选修订，另一候选原样保留 |
 | proposal_linked_repair | Method 的信息边界问题联动修订 Plan 并重新审查 |
-| proposal_backtracking | 相关制品变化及下游失效 |
+| proposal_backtracking | 终审要求独立复核，正式补证与来源审查后改变选择；另一候选及其评估保留 |
 | proposal_insufficient | 依据不足和未完成审查分别记录 |
-| proposal_budget | 共享合成预算不足时停止新发送 |
+| proposal_budget | 默认 run 子额度 850 微美元；累计合成预算不足时停止新发送，可显式 --scope-limit 覆盖 |
 | proposal_no_progress | 连续无科学进展后保存停止原因 |
 
 inspect 增加 proposal、candidate、comparison、selection、revision、dependency、invalidation；可用 --id 读取指定版本。status 和 inspect 不调用模型，保留完整历史及 current 状态。快照同时提供 proposals、dependencies、invalidations，当前清单在 observation.research[].proposal.manifest。调用、停止原因、审查状态和实验 not_run 分开检查，不能仅凭进程退出码判断方案已接受。
 
 pause 阻止新发送；resume 核验相同源码和依赖后按原身份继续。候选修订和方案返修额度继承目标谱系，恢复或新任务不刷新。科学修订通过新版本及失效记录表达；不通过回滚 checkpoint 撤销已记录事实。已保存的比较、选择和修订在 checkpoint 落后时复用；未知发送维持原预留和账户槽，不自动重发。
+
+`decisions[].admission_status=stale` 表示保存的选择尚未获得执行准入；其后会形成新的观察与决定。`stale_execution` 回执保留下一次发送前发现输入过期的局部结果。取消后的提交显示 `rejected`，已发生费用仍保留。查看返修时同时检查原意见、`revision`、独立复审和当前 `manifest`，不要将作者的预期解决说明当成审查结论。
+
+干净 wheel 的合并验收入口为 `tools/framework_proposal_verify.py`：使用新安装环境的 Python，显式提供 `--repo`、全新的 `--workspace`、`--output` 与 `--expected-source` 指纹。它禁止网络，执行全部 Proposal profiles，并在同一遍检查中核对不可变记录、数据库完整性与零新增调用恢复。输出和工作区保存在源码仓库外。
 
 下文阶段 1—3 命令与格式是冻结历史说明；文献功能仍可在新 v4 工作区新建 run 验证。旧运行只能使用对应冻结源码。
 

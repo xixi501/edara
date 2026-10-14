@@ -2,7 +2,7 @@
 
 ## plan333 阶段 4：候选、方案与依赖回溯
 
-阶段 4 使用新的 `edara.framework-workspace/v4` 工作区，不迁移阶段 3 的冻结记录。实现和验收尚在进行，最终能力以绑定源码的验收记录为准。沿用独立图、统一账本与短事务提交，`proposal_ports.py` 固定新增公共边界。
+阶段 4 使用新的 `edara.framework-workspace/v4` 工作区，不迁移阶段 3 的冻结记录。离线工程验收与实际范围见 [源码绑定记录](../evaluation/manifests/p333-stage4-engineering-v1.json)。沿用独立图、统一账本与短事务提交，`proposal_ports.py` 固定新增公共边界。
 
 | 模块 | 新增职责 |
 | --- | --- |
@@ -13,6 +13,8 @@
 | `context/` | 当前完整必要制品与原审查意见；历史对象保留来源，但不冒充当前有效依据 |
 | `profiles/proposal.py` | 可见材料与设计切入点；fake 依据实际上下文作答 |
 
+Proposal 存储按职责分文件：`proposal_repository.py` 负责观察、准入和查询，`proposal_context.py` 固定任务输入并核对实际请求正文，`proposal_facts.py` 保存版本、读集和失效边，`proposal_submission.py` 统一提交科学结果，`proposal_schema.py` 定义数据库边界。调用账本和图宿主继续复用既有实现。
+
 `ProblemAnchor` 保存问题、范围、成功条件和非目标，`EvidenceView` 保存当前证据与反证。任务增加候选或制品 `subject_id`，同题两个候选拥有独立授权、消息、checkpoint 和读集。先完成者可先受检查；共同比较需要两个精确版本及其有效检查，并冻结共同证据输入。Reviewer 推荐，主 Policy 保存 `SelectionDecision`，Kernel 再核验选择；只有选中版本进入 Method／Plan。
 
 `MaterialUse` 的原始条件和限制由程序绑定原子版本。条件的 supported、unknown、contradicted 与有向组合判断分开；n 个采用单元要求 n(n−1) 项组合检查，no_interaction 也需理由。关键未解冲突阻止选择；unknown 携带验证义务进入 Plan，计划完整不会将科学条件改为 supported。
@@ -22,6 +24,10 @@
 同一目标谱系最多一次候选修订和一次 Method／Plan 联动返修。额度在授权时原子预留，重启、换名、补证及下游任务不刷新。Method／Plan 若改变候选机制或主张，需回到候选层使用原额度。失效按实际制品依赖及相关证据投影传播：A 的相关更新影响 A、共同比较及其后继，B 和无关来源继续保留；Method 修改影响相关 Plan 和终审，Plan 修改不重写 Method。
 
 实际送入请求的制品版本与来源片段共同构成读集。依赖检查、保存新版本、消费模型响应、写入失效和完成通知在同一应用事务中完成。过期在途结果保存为 stale，原草稿、审查及费用不改写。科学回溯创建新版本，不回滚 checkpoint 撤销已记录事实。
+
+读集同时核验实际请求中的正文哈希、程序绑定条件、完整任务包和原文片段。历史审查和旧来源可供修订回读，只有当前依据进入新制品的有效性依赖。来源变更后，精确过期候选仍可使用原谱系的一次修订额度；Kernel 的失效事实不等于科学拒绝，独立 Reviewer 判断新版本是否解决问题。Policy 响应保存后若准入条件已变化，保存 `admission_status=stale` 的决定和消费绑定，再由下一轮图读取新事实。
+
+比较或终审可以要求 `supplement`。该任务按明确查询范围取得新材料，`context_artifact_ids` 使原意见和受影响版本进入实际请求。新增相关反证按采用单元的来源与条件投影使旧评估及后继失效，另一候选的有效评估可以复用。补证不会自动关闭科学缺口；清单保留 `open_gap_ids`。任务取消后到达的结果保留响应与费用，提交回执为 `rejected`，不生成新的科研制品。
 
 ProposalManifest 的 accepted 表示当前设计阶段审查完整、阻塞问题解决；open_issues 表示完整审查仍留下当前问题；review_incomplete 表示尚无有效完整结论。明确后续验证义务可保留，实验状态一律 not_run。没有合法候选时仅保存停止与现有审查。阶段 4 不启动阶段 2 fake job 或真实实验。
 

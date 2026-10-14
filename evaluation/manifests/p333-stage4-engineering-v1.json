@@ -1,0 +1,281 @@
+{
+  "actual_paid_cost_microusd": 0,
+  "checks": {
+    "actual_request_body_binding": true,
+    "bounded_revision": true,
+    "cancelled_submission_rejected": true,
+    "clean_install": true,
+    "crash_recovery": true,
+    "directional_conditions": true,
+    "explicit_delivery_states": true,
+    "final_integrity_and_zero_send_replay": true,
+    "historical_and_live_inputs_separate": true,
+    "independent_candidates": true,
+    "linked_repair": true,
+    "no_hidden_retries": true,
+    "policy_selection": true,
+    "real_docling_regression": true,
+    "review_driven_supplementation": true,
+    "rubrics_coverage": true,
+    "run_isolation": true,
+    "selective_invalidation": true,
+    "source_bytes_match_git": true,
+    "stage1_stage3_regression": true,
+    "stale_admission_recorded": true,
+    "targeted_feature_registry": true,
+    "unknown_obligations_preserved": true,
+    "unknown_send_keeps_resources": true
+  },
+  "clean_install": {
+    "actual_paid_cost_microusd": 0,
+    "console_entrypoint": "edara-framework --help passed in the clean environment",
+    "core_packages": 56,
+    "evidence_file": "p333-stage4-wheel-verified.json",
+    "evidence_sha256": "fbcd6e215ee23feaa51e4f15dc1aef7dc29331625505e5f9b7bdb5154a715a26",
+    "experiment_status": "not_run",
+    "foreign_keys": true,
+    "profiles": [
+      {
+        "calls": 52,
+        "candidate_revision_used": false,
+        "invalidations": 3,
+        "profile": "proposal_supported",
+        "proposal_revision_used": false,
+        "receipts": 12,
+        "run_id": "e609f1d1d59747228daf968e2d39c1c3",
+        "sends": 52,
+        "simulated_cost_microusd": 1040,
+        "status": "accepted",
+        "versions": 14,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 52,
+        "candidate_revision_used": false,
+        "invalidations": 3,
+        "profile": "proposal_second_candidate",
+        "proposal_revision_used": false,
+        "receipts": 12,
+        "run_id": "be754c46ae414944b6fc028cd21e7285",
+        "sends": 52,
+        "simulated_cost_microusd": 1040,
+        "status": "accepted",
+        "versions": 14,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 52,
+        "candidate_revision_used": false,
+        "invalidations": 3,
+        "profile": "proposal_unknown",
+        "proposal_revision_used": false,
+        "receipts": 12,
+        "run_id": "acc54ccf26ff4b45a155f2a32198ddb9",
+        "sends": 52,
+        "simulated_cost_microusd": 1040,
+        "status": "accepted",
+        "versions": 14,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 52,
+        "candidate_revision_used": false,
+        "invalidations": 3,
+        "profile": "proposal_composition_conflict",
+        "proposal_revision_used": false,
+        "receipts": 12,
+        "run_id": "f9f6bc1cb07c46d9b1c4396a69e2931b",
+        "sends": 52,
+        "simulated_cost_microusd": 1040,
+        "status": "accepted",
+        "versions": 14,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 64,
+        "candidate_revision_used": true,
+        "invalidations": 6,
+        "profile": "proposal_candidate_revision",
+        "proposal_revision_used": false,
+        "receipts": 15,
+        "run_id": "e949bf5c1d5c4da891176bfa21715e34",
+        "sends": 64,
+        "simulated_cost_microusd": 1280,
+        "status": "accepted",
+        "versions": 19,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 59,
+        "candidate_revision_used": false,
+        "invalidations": 8,
+        "profile": "proposal_linked_repair",
+        "proposal_revision_used": true,
+        "receipts": 14,
+        "run_id": "3a1ac779435347699658a8d89f737ed9",
+        "sends": 59,
+        "simulated_cost_microusd": 1180,
+        "status": "accepted",
+        "versions": 21,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 97,
+        "candidate_revision_used": false,
+        "invalidations": 13,
+        "profile": "proposal_backtracking",
+        "proposal_revision_used": false,
+        "receipts": 20,
+        "run_id": "d4b7cb65281e47eda472c60d1fcf28b2",
+        "sends": 97,
+        "simulated_cost_microusd": 1940,
+        "status": "accepted",
+        "versions": 25,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 29,
+        "candidate_revision_used": false,
+        "invalidations": 0,
+        "profile": "proposal_insufficient",
+        "proposal_revision_used": false,
+        "receipts": 5,
+        "run_id": "c85e840749214d1ca473bcb1b4126e8f",
+        "sends": 29,
+        "simulated_cost_microusd": 580,
+        "status": "stopped_without_proposal",
+        "versions": 1,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 41,
+        "candidate_revision_used": false,
+        "invalidations": 0,
+        "profile": "proposal_budget",
+        "proposal_revision_used": false,
+        "receipts": 9,
+        "run_id": "f0bb6f13fe3d41cab42d2d6a8eef4413",
+        "sends": 40,
+        "simulated_cost_microusd": 800,
+        "status": "review_incomplete",
+        "versions": 8,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 9,
+        "candidate_revision_used": false,
+        "invalidations": 0,
+        "profile": "proposal_no_progress",
+        "proposal_revision_used": false,
+        "receipts": 2,
+        "run_id": "0bc338b8040646768ed4493608e61bb9",
+        "sends": 9,
+        "simulated_cost_microusd": 180,
+        "status": "stopped_without_proposal",
+        "versions": 1,
+        "zero_send_replay": true
+      }
+    ],
+    "simulated_spent_microusd": 10120,
+    "source_environment_fingerprint": "2913159e20b858e8bc3ee0af24998131efe4c380aadf71c6811c82e37d738173",
+    "sqlite_integrity": true,
+    "total_sends": 506,
+    "verification_script": "tools/framework_proposal_verify.py",
+    "verification_script_sha256": "be16b2f7284a4602c9775ce540a5789874559d0f6978cc4da9b2032252fa4fcd",
+    "wheel_name": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+    "wheel_sha256": "666a79d95d5100bb6eb73d7b1ea0958293a04ca731918c65dba0816246a5b5f9"
+  },
+  "date": "2026-10-14",
+  "evidence_policy": "Full regression, component checks and the final targeted repair are distinct overlapping batches. The initial failure and all immutable development runs remain preserved; this is not represented as one failure-free full regression. Final installed-wheel inspection and zero-send resume were combined in one pass.",
+  "experiment_status": "not_run",
+  "feature_id": "P333-X4",
+  "limitations": [
+    "All scientific models, remote retrieval and Jev remain offline fake or protocol fixtures; real semantic understanding and scientific benefit are not established.",
+    "Experimental execution remains not_run; stage 5 was not started.",
+    "Source-head revision acceptance proves bounded authorization and historical/live input separation; generic scientific repair success is not claimed.",
+    "Prior workspace formats and frozen runs were not migrated or resumed.",
+    "Historical full-registry validation still depends on the pre-existing unavailable P222-X1 local result; P333-X1/X2/X3/X4 are checked directly."
+  ],
+  "parser_regression": {
+    "environment": "Existing independently locked clean parser environment; no dependency changes in stage 4",
+    "evidence_file": "p333-stage4-parser-regression/docling-evidence.json",
+    "evidence_sha256": "5a1580b34c76bcf2091676113c5b59908bf67b288ce6b7944aac631ae704e709",
+    "ocr_spans": 1,
+    "pages": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "parser": {
+      "config": {
+        "adapter": "positions/v2",
+        "bbox_coordinate_system": "top-left-points",
+        "complete_document": true,
+        "device": "cpu",
+        "generate_parsed_pages": true,
+        "languages": [
+          "english"
+        ],
+        "ocr": "rapidocr-onnxruntime",
+        "table_mode": "accurate",
+        "threads": 4
+      },
+      "name": "docling",
+      "resources_sha256": "ff7f27bc16cc3d166214ff0c0385940bdd4347794dde8591f1085b4d65658ce3",
+      "version": "2.113.0"
+    },
+    "pdf_sha256": "c7d4e954eed7bd97a13d188777187579559785ad894e854c7a79d4a964f5e5b3",
+    "source_version": "a79282dd57e8a9def3b812a5bae93d6bedddc8ef947bcb03ed1763b15f7ea0fe",
+    "spans": 18,
+    "tables": 1,
+    "text_chars": 983
+  },
+  "preserved_failures": [
+    {
+      "finding": "Two linked-repair cases stopped before repair because the fake final review marked several criteria negative but bound only one concrete finding.",
+      "resolution": "Bound each negative criterion to its concrete Method/Plan location; both failing cases and the affected routes pass in the 21-test final batch.",
+      "source_commit": "eebddf0aa59ec6d13e6f65e3776580ccdb6e2eba"
+    },
+    {
+      "finding": "The first integrated proposal run rejected noncanonical Rubric identifiers.",
+      "resolution": "Fake review now uses the frozen criterion IDs; the original run remains review_incomplete."
+    },
+    {
+      "finding": "The first component backtracking run omitted explicit coverage of the original missing-report finding.",
+      "resolution": "Independent reassessment records the genuinely acquired report while retaining the new contradicted scientific condition."
+    }
+  ],
+  "schema_version": "edara.framework-stage4-engineering/v1",
+  "source_commit": "5d2425f7bb8b1b03594a78375396cc1054c0a979",
+  "source_environment_fingerprint": "2913159e20b858e8bc3ee0af24998131efe4c380aadf71c6811c82e37d738173",
+  "test_batches": [
+    {
+      "errors": 0,
+      "failures": 2,
+      "passed": 307,
+      "purpose": "Full stages 1-4 regression with real offline Docling",
+      "report_file": "p333-stage4-framework-regression.xml",
+      "report_sha256": "10352dbc5fe37f3f57dc9aa4d3594f12395bc47b6c9122c7a8f404faf2889f45",
+      "seconds": 1474.719,
+      "skipped": 0,
+      "source_commit": "eebddf0aa59ec6d13e6f65e3776580ccdb6e2eba",
+      "source_environment_fingerprint": "a79282dd57e8a9def3b812a5bae93d6bedddc8ef947bcb03ed1763b15f7ea0fe",
+      "tests": 309
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "passed": 21,
+      "purpose": "Final targeted repair validation including both failing cases, real backtracking and CLI",
+      "report_file": "p333-stage4-targeted-final.xml",
+      "report_sha256": "bfaa6d4a45def012c8a22babbf0dc996593b56d3cf1a4f0f7ef7c5d58cec0719",
+      "seconds": 209.369,
+      "skipped": 0,
+      "source_commit": "5d2425f7bb8b1b03594a78375396cc1054c0a979",
+      "source_environment_fingerprint": "2913159e20b858e8bc3ee0af24998131efe4c380aadf71c6811c82e37d738173",
+      "tests": 21
+    }
+  ],
+  "verdict": "passed"
+}

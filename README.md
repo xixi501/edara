@@ -2,9 +2,9 @@
 
 ## 当前分支：plan333 阶段 4
 
-阶段 4 正在实现并验收候选比较、Method／Plan 和科学回溯。两个独立设计任务依据同一问题和证据提出候选，独立 Reviewer 检查来源条件及有向组合，由主 Policy 保存选择。选中版本展开研究方案，终审逐项覆盖十四项 Rubrics；候选最多一次针对性修订，Method／Plan 最多一次联动返修。
+阶段 4 已完成离线工程验收，接通候选比较、Method／Plan 和科学回溯。两个独立设计任务依据同一问题和证据提出候选，独立 Reviewer 检查来源条件及有向组合，由主 Policy 保存选择。选中版本展开研究方案，终审逐项覆盖十四项 Rubrics；候选最多一次针对性修订，Method／Plan 最多一次联动返修。
 
-Proposal 的 `accepted`、`open_issues` 和 `review_incomplete` 分开保存，实验始终为 `not_run`。全部科研模型仍为确定性 fake；工程检查不能证明真实科学质量。当前验收状态以 Feature Registry 和源码绑定记录为准。
+Proposal 的 `accepted`、`open_issues` 和 `review_incomplete` 分开保存，实验始终为 `not_run`。全部科研模型仍为确定性 fake；工程检查不能证明真实科学质量。完整框架回归 307 项通过、2 项失败；修复后 21 项补验通过，最终干净 wheel 的 10 个场景及零新增调用恢复通过。分批记录见 [阶段 4 工程验收](evaluation/manifests/p333-stage4-engineering-v1.json)。
 
 新入口 `edara-framework` 在显式的 v4 工作区运行。真实 LangGraph、LangChain `create_agent` 与 SQLite checkpoint 管理独立 Policy、worker 和 Reviewer。文献 profile 提供检索、原文回读、原子与证据关系、逐项独立审查、缺口补证及工作摘要；两个 worker 继续先完成先处理。
 

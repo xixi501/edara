@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## plan333 阶段 6：报告与真实接入（实施中）
+
+新 v6 契约将报告快照、逐主张绑定、独立文档审查、编译与交付分开；`reporting/` 只承担绑定检查和确定性导出，不另建科研路由。统一应用数据库新增真实调用原始响应、计量与格式修复事实，以及报告快照、读集和交付事实。图执行位置仍由原 checkpointer 管理。模块集成约定分别在 `reporting_ports.py` 和 `live_ports.py`，源码位于现有 framework 包。v1—v5 冻结数据不迁移；后文为各阶段历史验收边界。
+
 ## plan333 阶段 5：执行、分析与结果回溯
 
 当前格式为 `edara.framework-workspace/v5`，阶段 5 已完成工程验收，源码和实际检查范围见 [工程记录](../evaluation/manifests/p333-stage5-engineering-v1.json)。阶段 1—4 的冻结工作区与原源码保留；当前入口新建 v5 run，不迁移旧记录。

@@ -15,7 +15,7 @@ from ..profiles.synthetic import materials, GOAL
 from ..version import source_version
 from .blobs import canonical, check_root
 
-SCHEMA = "edara.framework-workspace/v5"
+SCHEMA = "edara.framework-workspace/v6"
 
 
 def dump(value):
@@ -75,24 +75,26 @@ class Workspace:
         self.clock = clock or time.time
         marker = self.root / "workspace.json"
         if not marker.is_file() or not (self.root / "application.sqlite").is_file():
-            raise FrameworkError("invalid_workspace", "Explicit v5 workspace is required; no run migration is performed.")
+            raise FrameworkError("invalid_workspace", "Explicit v6 workspace is required; no run migration is performed.")
         self.identity = json.loads(marker.read_bytes())
-        if self.identity.get("schema_version") != SCHEMA or self.identity.get("mode") != "simulation":
-            raise FrameworkError("invalid_workspace", "Only v5 simulation-accounting workspaces are supported.")
+        if self.identity.get("schema_version") != SCHEMA or self.identity.get("mode") not in {"simulation", "live"}:
+            raise FrameworkError("invalid_workspace", "Only explicit v6 accounting workspaces are supported.")
         with self.connection() as db:
             row = db.execute("SELECT value FROM metadata WHERE key='identity'").fetchone()
             if not row or json.loads(row[0]) != self.identity:
                 raise FrameworkError("corrupt_state", "Workspace identity differs from its database.")
 
     @classmethod
-    def create(cls, root: Path, clock=None):
+    def create(cls, root: Path, clock=None, *, mode="simulation"):
+        if mode not in {"simulation", "live"}:
+            raise FrameworkError("invalid_accounting", "An explicit supported accounting mode is required")
         root = check_root(root)
         if root.exists():
             raise FrameworkError("workspace_exists", "Creating a workspace cannot overwrite an existing directory.")
         root.mkdir(parents=True)
         (root / "runs").mkdir()
         (root / "backends").mkdir()
-        identity = {"schema_version": SCHEMA, "workspace_id": uuid.uuid4().hex, "mode": "simulation"}
+        identity = {"schema_version": SCHEMA, "workspace_id": uuid.uuid4().hex, "mode": mode}
         with closing(sqlite3.connect(root / "application.sqlite")) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SQL)
@@ -102,6 +104,8 @@ class Workspace:
             db.executescript(proposal_sql)
             from .study_schema import SQL as study_sql
             db.executescript(study_sql)
+            from .stage6_schema import SQL as stage6_sql
+            db.executescript(stage6_sql)
             with db:
                 db.execute("INSERT INTO metadata VALUES ('identity',?)", (dump(identity),))
         atomic_write_bytes(root / "workspace.json", canonical(identity))

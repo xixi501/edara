@@ -10,7 +10,8 @@ WorkKind = Literal["synthetic", "acquire", "extract", "review", "synthesize", "r
                    "candidate", "check_candidate", "compare_candidates", "method", "plan",
                    "review_proposal", "revise_candidate", "revise_proposal",
                    "specify_experiment", "implement", "review_implementation", "execute_experiment",
-                   "analyze", "review_result", "repair_implementation", "reanalyze"]
+                   "analyze", "review_result", "repair_implementation", "reanalyze",
+                   "write_report", "review_report", "revise_report", "external_evaluation"]
 
 
 class Assignment(Contract):
@@ -61,10 +62,10 @@ class AccountLimits(Contract):
 
 
 class Quote(Contract):
-    pricing_version: Literal["synthetic-flat-v1"] = "synthetic-flat-v1"
+    pricing_version: str = "synthetic-flat-v1"
     cost_bound_microusd: int = Field(default=60, ge=0, strict=True)
     token_bound: int = Field(default=100000, ge=0, strict=True)
-    mode: Literal["simulation"] = "simulation"
+    mode: Literal["simulation", "live"] = "simulation"
 
 
 class Claim(Contract):

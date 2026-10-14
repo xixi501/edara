@@ -1,0 +1,103 @@
+"""Explicit live configuration, prepared wire calls and conservative metering."""
+from __future__ import annotations
+from typing import Literal
+from pydantic import Field, model_validator
+from .contracts import Contract
+from .workspace import Quote
+
+
+class PriceProfile(Contract):
+    version: str
+    input_microusd_per_million: int = Field(ge=0)
+    output_microusd_per_million: int = Field(ge=0)
+    cached_input_microusd_per_million: int | None = Field(default=None, ge=0)
+    source_url: str
+    checked_on: str
+    verified: bool = False
+    currency_basis: str = "USD"
+
+
+class ModelProfile(Contract):
+    profile_id: str
+    account_id: str
+    rate_group: str = "default"
+    base_url: str
+    model: str
+    credential_env: str
+    context_window: int | None = Field(default=None, ge=1)
+    max_output_tokens: int | None = Field(default=None, ge=1)
+    context_margin: int = Field(default=4096, ge=0)
+    capability_source: str
+    capability_verified: bool = False
+    pricing: PriceProfile
+    parameters: dict = Field(default_factory=dict)
+    timeout_seconds: float = Field(default=900, gt=0, le=3600)
+    model_family: str
+
+
+class RetrievalPolicy(Contract):
+    providers: tuple[Literal["arxiv", "crossref"], ...] = ("arxiv", "crossref")
+    max_searches: int = Field(default=12, ge=1)
+    max_sources: int = Field(default=15, ge=1)
+    max_candidates: int = Field(default=20, ge=1, le=100)
+    max_pdf_bytes: int = Field(default=32 * 1024 * 1024, ge=1)
+    allowed_pdf_hosts: tuple[str, ...] = ("arxiv.org", "export.arxiv.org")
+    forbidden_identity_hashes: tuple[str, ...] = ()
+    contact: str = ""
+
+
+class LiveRunConfig(Contract):
+    schema_version: Literal["edara.live-proposal-config/v1"] = "edara.live-proposal-config/v1"
+    case_id: str
+    public_case: dict
+    public_case_sha256: str
+    seed_sources: tuple[dict, ...]
+    models: dict[str, ModelProfile]
+    retrieval: RetrievalPolicy = Field(default_factory=RetrievalPolicy)
+    campaign_limit_microusd: int = Field(default=30_000_000, ge=0)
+    generation_limit_microusd: int = Field(default=24_000_000, ge=0)
+    evaluation_limit_microusd: int = Field(default=6_000_000, ge=0)
+    max_format_repairs_per_task: Literal[1] = 1
+    setting: Literal["augmented-development-proposal"] = "augmented-development-proposal"
+
+    @model_validator(mode="after")
+    def isolated_limits(self):
+        if self.generation_limit_microusd + self.evaluation_limit_microusd > self.campaign_limit_microusd:
+            raise ValueError("Generation and evaluation must fit the shared campaign")
+        if not {"policy", "evidence", "design", "reviewer", "summary", "judge_a", "judge_b"} <= self.models.keys():
+            raise ValueError("Every live role requires an explicit model profile")
+        if self.models["judge_a"].model_family == self.models["judge_b"].model_family:
+            raise ValueError("External evaluation requires two distinct model families")
+        return self
+
+
+class PreparedModelCall(Contract):
+    profile_id: str
+    account_id: str
+    rate_group: str
+    endpoint: str
+    credential_env: str
+    body: dict
+    wire_base64: str
+    quote: Quote
+    request_fingerprint: str
+    input_bound: int
+    output_limit: int
+    token_estimator: str
+
+
+class RawModelResponse(Contract):
+    status_code: int
+    headers: dict[str, str]
+    body_base64: str
+    request_fingerprint: str
+
+
+class Metering(Contract):
+    status: Literal["metered", "unknown"]
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    cached_input_tokens: int | None = Field(default=None, ge=0)
+    cost_microusd: int | None = Field(default=None, ge=0)
+    pricing_version: str
+    diagnostic: str | None = None

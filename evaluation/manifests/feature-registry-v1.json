@@ -17024,6 +17024,268 @@
       ],
       "status": "accepted",
       "title": "Executable experiments, independent analysis and result-driven scientific revision"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_stage6_contracts.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs are immutable; regression and the explicitly authorized new pilot use separate v6 workspaces."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.claim_bindings",
+            "metric_id": "claim_bindings",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.numeric_bindings",
+            "metric_id": "numeric_bindings",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.independent_report_review",
+            "metric_id": "independent_report_review",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.historical_disclosures",
+            "metric_id": "historical_disclosures",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_pdf",
+            "metric_id": "real_pdf",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.recovery",
+            "metric_id": "recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stage1_stage5_regression",
+            "metric_id": "stage1_stage5_regression",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "93ad5fe9fd7138fc66d06546fbfc36edc2f33fac",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4a76b109f91c6bf3f71f05cf767380f38ff5e0376bd62d01f1165e763400e626",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "a0dfc9c1d078ed556c9f4a578e21391a9219033eed3bf889b380dbd977f0661b"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "8747c648e47f091065898815e5683d9137754dea901d3f7c8a09fb2f60c741a3"
+          },
+          {
+            "path": "src/edara/framework/storage/async_calls.py",
+            "sha256": "fbe1e096928bcc87e3ca8c0d3e58757d6cb67c40031c7e2c7988a7462cd17e4a"
+          },
+          {
+            "path": "src/edara/framework/storage/study_repository.py",
+            "sha256": "3f28759c4fab63c535894134ecdd7c60cffebdafbdd6d3bac08a2126dae0ba93"
+          }
+        ],
+        "observation": "Clean stage 5 delivery; preserve frozen runs and environments. New v6 workspaces only."
+      },
+      "consumers": [
+        "edara-framework v5 CLI",
+        "Independent implementation, analysis and result reviewer tasks"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite",
+          "docker"
+        ],
+        "feature_ids": [
+          "P333-X5"
+        ]
+      },
+      "expected_behavior": "Fake scientific models, real offline Markdown/PDF compilation, scoped immutable research delivery.",
+      "feature_id": "P333-X6",
+      "implementation": {
+        "boundary": "Fake scientific models, real offline Markdown/PDF compilation, scoped immutable research delivery.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/reporting.py",
+          "src/edara/framework/reporting_ports.py"
+        ]
+      },
+      "non_goals": [
+        "Old-run migration, scientific experiment execution by the live pilot, official benchmark comparison, training and ablation."
+      ],
+      "problem": "Traceable research reports, independent document review and complete delivery",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Traceable research reports, independent document review and complete delivery"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_stage6_contracts.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs are immutable; regression and the explicitly authorized new pilot use separate v6 workspaces."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.raw_responses",
+            "metric_id": "raw_responses",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_accounting",
+            "metric_id": "real_accounting",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.query_authorization",
+            "metric_id": "query_authorization",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.format_repair",
+            "metric_id": "format_repair",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.role_isolation",
+            "metric_id": "role_isolation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.proposal_projection",
+            "metric_id": "proposal_projection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.budget_boundaries",
+            "metric_id": "budget_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "93ad5fe9fd7138fc66d06546fbfc36edc2f33fac",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4a76b109f91c6bf3f71f05cf767380f38ff5e0376bd62d01f1165e763400e626",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "a0dfc9c1d078ed556c9f4a578e21391a9219033eed3bf889b380dbd977f0661b"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "8747c648e47f091065898815e5683d9137754dea901d3f7c8a09fb2f60c741a3"
+          },
+          {
+            "path": "src/edara/framework/storage/async_calls.py",
+            "sha256": "fbe1e096928bcc87e3ca8c0d3e58757d6cb67c40031c7e2c7988a7462cd17e4a"
+          },
+          {
+            "path": "src/edara/framework/storage/study_repository.py",
+            "sha256": "3f28759c4fab63c535894134ecdd7c60cffebdafbdd6d3bac08a2126dae0ba93"
+          }
+        ],
+        "observation": "Clean stage 5 delivery; preserve frozen runs and environments. New v6 workspaces only."
+      },
+      "consumers": [
+        "edara-framework v5 CLI",
+        "Independent implementation, analysis and result reviewer tasks"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite",
+          "docker"
+        ],
+        "feature_ids": [
+          "P333-X5"
+        ]
+      },
+      "expected_behavior": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
+      "feature_id": "P333-X6-W1",
+      "implementation": {
+        "boundary": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/live_ports.py"
+        ]
+      },
+      "non_goals": [
+        "Old-run migration, scientific experiment execution by the live pilot, official benchmark comparison, training and ablation."
+      ],
+      "problem": "Live augmented-development proposal pilot with independently metered evaluation",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Live augmented-development proposal pilot with independently metered evaluation"
     }
   ],
   "registry_id": "edara-public-features",

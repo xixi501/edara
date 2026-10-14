@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 
+import httpx
 import pytest
 from langchain_core.messages import HumanMessage
 
@@ -33,9 +34,11 @@ class Clock:
         self.value += 61
 
 
-def live_workspace(tmp_path, monkeypatch, *, expensive=False):
+def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=None):
     """Only the parser installation check is environmental; run creation is real."""
     models = config().models
+    if timeout_seconds is not None:
+        models = {role: model.model_copy(update={"timeout_seconds": timeout_seconds}) for role, model in models.items()}
     if expensive:
         models = {role: model.model_copy(update={
             "max_output_tokens": 16384,
@@ -178,4 +181,85 @@ def test_new_run_cannot_repartition_a_campaign_with_prior_spending(tmp_path, mon
     with first.workspace.connection() as db:
         assert db.execute("SELECT limit_microusd FROM scopes WHERE scope_id=?",
             ("campaign:shared-campaign:generation",)).fetchone()[0] == 24_000_000
+
+
+def mock_http_sender(monkeypatch, handler):
+    """Keep send_raw and invoke_live real; only socket I/O is substituted."""
+    monkeypatch.setenv("EDARA_TEST_LIVE_KEY", "dummy-fixture-value")
+    client = httpx.AsyncClient
+    monkeypatch.setattr(live.httpx, "AsyncClient", lambda **kwargs: client(
+        **{**kwargs, "transport": httpx.MockTransport(handler)}))
+
+
+@pytest.mark.parametrize("error_type,not_sent", [
+    (httpx.ConnectError, True), (httpx.ConnectTimeout, True),
+    (httpx.WriteTimeout, False), (httpx.ReadError, False), (httpx.RemoteProtocolError, False),
+])
+def test_actual_live_call_releases_only_confirmed_pre_http_failures(tmp_path, monkeypatch, error_type, not_sent):
+    repo, _, _ = live_workspace(tmp_path, monkeypatch)
+    calls, requests = AsyncCalls(repo), []
+
+    async def handler(request):
+        requests.append(request)
+        row = calls.ledger.row("connection-failure")
+        assert row["phase"] == "dispatching" and row["reserved_microusd"] > 0 and row["slot_active"]
+        raise error_type("private-error-text https://private.invalid/fixture dummy-fixture-value", request=request)
+
+    mock_http_sender(monkeypatch, handler)
+    with pytest.raises(FrameworkError) as failure:
+        invoke(calls, "connection-failure")
+    assert failure.value.code == ("not_sent" if not_sent else "outcome_unknown")
+    row = calls.ledger.row("connection-failure")
+    assert len(requests) == row["send_count"] == 1
+    assert row["phase"] == ("not_sent" if not_sent else "outcome_unknown")
+    assert row["slot_active"] is (not not_sent)
+    assert (row["reserved_microusd"] == 0) is not_sent
+    assert row["cost_microusd"] is None and row["response"] is None
+    assert "raw_response" not in row
+    assert all(value not in row["diagnostic"] for value in ("private-error-text", "https://", "dummy-fixture-value"))
+    with repo.workspace.connection() as db:
+        events = db.execute("SELECT COUNT(*) FROM rate_events WHERE operation_id='connection-failure'").fetchone()[0]
+    assert events == (0 if not_sent else 1)
+    if not_sent:
+        assert json.loads(row["diagnostic"]) == {"rule_version": "edara.connect-before-http/v1",
+            "phase": "connect", "exception_class": error_type.__name__}
+    else:
+        with pytest.raises(FrameworkError) as resumed:
+            invoke(calls, "connection-failure")
+        assert resumed.value.code == "outcome_unknown" and len(requests) == 1
+
+
+def test_whole_call_timeout_keeps_reservation_even_without_a_phase_error(tmp_path, monkeypatch):
+    repo, _, _ = live_workspace(tmp_path, monkeypatch, timeout_seconds=.01)
+    calls, requests = AsyncCalls(repo), []
+
+    async def handler(request):
+        requests.append(request)
+        await asyncio.Event().wait()
+
+    mock_http_sender(monkeypatch, handler)
+    with pytest.raises(TimeoutError):
+        invoke(calls, "overall-timeout")
+    row = calls.ledger.row("overall-timeout")
+    assert row["phase"] == "outcome_unknown" and row["reserved_microusd"] > 0 and row["slot_active"]
+    assert row["send_count"] == len(requests) == 1 and row["cost_microusd"] is None
+    with pytest.raises(FrameworkError) as resumed:
+        invoke(calls, "overall-timeout")
+    assert resumed.value.code == "outcome_unknown" and len(requests) == 1
+
+
+def test_legacy_connect_error_text_cannot_reclassify_an_existing_unknown(tmp_path, monkeypatch):
+    repo, _, _ = live_workspace(tmp_path, monkeypatch)
+    calls = AsyncCalls(repo)
+    old_diagnostic = "Model response unavailable after dispatch: ConnectError"
+    sends = install_sender(monkeypatch, FrameworkError("outcome_unknown", old_diagnostic))
+    with pytest.raises(FrameworkError):
+        invoke(calls, "legacy-unknown")
+    before = calls.ledger.row("legacy-unknown")
+    assert before["reserved_microusd"] > 0 and before["slot_active"]
+    recovered = AsyncCalls(ProposalRepository(Workspace(repo.workspace.root), repo.run_id))
+    with pytest.raises(FrameworkError) as failure:
+        invoke(recovered, "legacy-unknown")
+    assert failure.value.code == "outcome_unknown" and len(sends) == 1
+    assert recovered.ledger.row("legacy-unknown") == before
 

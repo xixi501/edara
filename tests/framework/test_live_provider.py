@@ -166,19 +166,31 @@ def test_sender_uses_exact_wire_without_retry_or_ambient_proxy(monkeypatch):
     assert "dummy-fixture-value" not in captured.model_dump_json()
 
 
-def test_sender_does_not_follow_redirect_or_resend_after_transport_loss(monkeypatch):
+@pytest.mark.parametrize("error_type,code", [
+    (httpx.ConnectError, "not_sent"), (httpx.ConnectTimeout, "not_sent"),
+    (httpx.WriteError, "outcome_unknown"), (httpx.WriteTimeout, "outcome_unknown"),
+    (httpx.ReadError, "outcome_unknown"), (httpx.ReadTimeout, "outcome_unknown"),
+    (httpx.LocalProtocolError, "outcome_unknown"), (httpx.RemoteProtocolError, "outcome_unknown"),
+])
+def test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics(monkeypatch, error_type, code):
     p = profile()
     prepared = live.prepare_call(p, [HumanMessage(content="Question")], [])
     monkeypatch.setenv("EDARA_TEST_LIVE_KEY", "dummy-fixture-value")
     actual_client, calls = httpx.AsyncClient, []
     def handler(request):
         calls.append(request)
-        raise httpx.ReadError("fixture disconnect")
+        raise error_type("private-error-text https://private.invalid/fixture dummy-fixture-value", request=request)
     monkeypatch.setattr(live.httpx, "AsyncClient", lambda **kwargs: actual_client(
         **{**kwargs, "transport": httpx.MockTransport(handler)}))
     with pytest.raises(FrameworkError) as failure:
         asyncio.run(live.send_raw(prepared, p))
-    assert failure.value.code == "outcome_unknown" and len(calls) == 1
+    assert failure.value.code == code and len(calls) == 1
+    assert all(value not in str(failure.value) for value in (
+        "private-error-text", "https://", "dummy-fixture-value"))
+    if code == "not_sent":
+        assert json.loads(str(failure.value)) == {"rule_version": "edara.connect-before-http/v1",
+            "phase": "connect", "exception_class": error_type.__name__}
+        assert failure.value.__suppress_context__
 
 
 def config():

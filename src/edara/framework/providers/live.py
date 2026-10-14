@@ -195,6 +195,12 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
                              if key.casefold() not in {"authorization", "proxy-authorization", "cookie", "set-cookie"}},
                     body_base64=base64.b64encode(b"".join(chunks)).decode("ascii"),
                     request_fingerprint=prepared.request_fingerprint)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        # This fresh stock transport has no proxy, redirect or connection retry.
+        # Its TCP/TLS connection must finish before HTTP headers/body are sent.
+        diagnostic = {"rule_version": "edara.connect-before-http/v1", "phase": "connect",
+                      "exception_class": type(error).__name__}
+        raise FrameworkError("not_sent", _canonical(diagnostic).decode("utf-8")) from None
     except httpx.HTTPError as error:
         raise FrameworkError("outcome_unknown", "Model response unavailable after dispatch: " + type(error).__name__) from error
 

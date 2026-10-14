@@ -1,8 +1,8 @@
 # E-DARA-autoresearch
 
-## 当前分支：plan333 阶段 5（集成验收中）
+## 当前分支：plan333 阶段 5（工程验收完成）
 
-`P333-X5` 将受审 Method／Plan 落实为冻结的执行与分析规格、代码、资源和实验承诺。新增真实本地 Docker CPU 执行、本机 HTTP Subject 夹具、数据检查、独立复算及结果审查。科研模型仍为正式调用接口上的确定性 fake；HTTP 夹具不连接真实模型 Subject，实际付费为零。当前已有组件测试和 CPU 路线运行，阶段 5 的完整验收、干净安装与最终源码绑定仍在进行，不能据此宣称本阶段通过。
+`P333-X5` 已完成工程验收：受审 Method／Plan 可落实为冻结的执行与分析规格、代码、资源和实验承诺，经真实本地 Docker CPU 或本机 HTTP 夹具执行，再由独立复算与结果审查驱动修订。最终干净安装的 8 个 profiles、预算场景及零新增调用恢复通过。科研模型仍为正式调用接口上的确定性 fake；HTTP 夹具不连接真实模型 Subject，实际付费为零。失败批次、补验和精确源码见 [阶段 5 工程记录](evaluation/manifests/p333-stage5-engineering-v1.json)。
 
 当前 `edara-framework` 使用新的 `edara.framework-workspace/v5` 工作区。旧 v1—v4 工作区与冻结源码保留，不自动迁移或跨版本续跑。原 Proposal 的 `not_run` 是交付当时的历史事实；后续执行、分析和结果审查记录在新的 `StudyManifest`。退出成功、数据有效、复算一致和科学支持是四件不同的事；有效负结果可以通过结果审查。
 

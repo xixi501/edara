@@ -2,7 +2,7 @@
 
 ## plan333 阶段 5：实验资源、运行与恢复
 
-本节对应正在集成验收的 v5 入口。使用新工作区和新 run，旧 v1—v4 格式用对应冻结源码查看，不自动迁移或跨版本恢复。模型仅允许 fake；Docker 执行是真实本地计算，Subject 仅允许显式本机 HTTP 夹具。下列命令说明接口，不代表阶段 5 的全部 profiles、干净安装及最终重放已验收通过。
+本节对应已完成阶段 5 工程验收的 v5 入口。使用新工作区和新 run，旧 v1—v4 格式用对应冻结源码查看，不自动迁移或跨版本恢复。模型仅允许 fake；Docker 执行是真实本地计算，Subject 仅允许显式本机 HTTP 夹具。最终安装包的全部 8 个 profiles、预算场景及零新增调用恢复已验证，批次与源码见 [工程记录](../evaluation/manifests/p333-stage5-engineering-v1.json)。
 
 ### 安装与明确准备环境
 
@@ -41,7 +41,7 @@ edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run
 
 `demo --environment <receipt.json>` 可在建立 study run 前检查并绑定已有环境。查询还支持 `resource`、`spec`、`analysis_spec`、`implementation`、`repair`、`result_review`，以及阶段 3／4 的原查询；`--id` 指定精确对象。`status/inspect` 读取已存记录，不新发模型或 Subject 请求。
 
-| profile | 固定输入和检验目的；当前均属集成验收范围 |
+| profile | 已验收的固定输入和检验目的 |
 | --- | --- |
 | study_supported | 本地 CPU 收缩均值的配对误差计算和独立核验 |
 | study_shift | 偏移数据产生有效负结果，使用继承科学额度修订，并在新数据上再验证 |
@@ -84,6 +84,14 @@ edara-framework resume --workspace ../framework-data/workspace-v5 --run-id <run-
 分别查看执行事实、数据有效性、复算状态与科学观察。异常 JSON 会保留原始字节和诊断；执行成功不表示数据有效，负面科学观察不表示执行失败。Proposal 的历史 not_run 不更新为 executed；当前实验和结果由 study 查询表达。
 
 技术修复按原谱系最多两次；候选与 Method／Plan 科学变化继续使用原目标的一次候选修订和一次联动返修额度。仅修复分析代码可以复算同一原始数据；改指标、阈值、分析单位或排除规则必须生成明确的结果知情分析，新的确认性判断需要新数据。查看修复时同时检查原问题、精确版本、独立复审和未解事项。
+
+### 本机数据目录与开发入口
+
+机器路径配置留在仓库外，不提交绝对路径。当前部署通过持久用户环境、PowerShell 项目入口和明确登记的虚拟环境启动文件，把 uv／pip 缓存、新 Python 安装、下载、构建、输出、测试、临时文件和字节码统一放到数据盘；已指定的数据盘子目录继续保留。父子进程使用相同路径，写权限不足明确失败，不能悄悄回退系统盘。
+
+本机 `edara-dev test -- ...` 调用仓库 `tools/test_runner.py`；`edara-dev build` 将 metadata、build、bdist 和临时文件放在独立构建目录，wheel 放在独立输出目录；`download` 使用独立下载目录。`framework` 和 `python` 面向当前项目，显式 `--repository` 可选择项目。新建虚拟环境需要登记到本机路径配置，并验证实际临时写入位置。冻结历史 run 必须使用其原安装环境，不能通过当前源码入口跨版本恢复。
+
+Docker Desktop 虚拟磁盘使用官方磁盘位置设置迁移。迁移前停止新发送和新实验，保存可恢复停点、原始记录与费用；确认无运行容器后移动。迁移后核对镜像／容器／卷身份和可读性，再用原环境检查原运行及账本；确认副本完整后才清理原物理缓存。旧 Python 解释器若仍被冻结环境引用，应继续保留；无法核验的历史临时目录也不删除。
 
 ## plan333 阶段 4：方案运行与检查
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from ..domain.contracts import FrameworkError, ResourceScope
 from ..domain.proposal import PROPOSAL_KINDS, ProblemAnchor
-from ..domain.workspace import Assignment, Decision, DecisionDraft, ScopedBlob, Task
+from ..domain.workspace import Assignment, Decision, DecisionDraft, Receipt, ScopedBlob, Task
 from .run_repository import dump
 from .science_repository import ScienceRepository, create_science_run
 from .science_sources import digest
@@ -254,6 +254,29 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
     def _ancestor_versions(self, db, identities):
         families = {self._proposal_record(db, key)["family_id"] for key in identities if self._is_proposal(db, key)}
         return {r[0] for family in families for r in db.execute("SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND family_id=?", (self.run_id, family))}
+
+    def report_failure(self, task_id, code, message):
+        task = self.task(task_id)
+        if code != "stale_dependency" or task.work_kind not in PROPOSAL_KINDS:
+            return super().report_failure(task_id, code, message)
+        # A graph interrupted before its next model send may only have partial
+        # responses. Preserve those as a stale execution receipt, without
+        # pretending that the author completed a scientific draft.
+        with self.workspace.transaction() as db:
+            if self._receipt(db, task_id) is not None: return
+            received = tuple(r[0] for r in db.execute(
+                "SELECT operation_id FROM operations WHERE run_id=? AND task_id=? AND response_ref IS NOT NULL AND phase IN ('received','received_unsettled') ORDER BY rowid",
+                (self.run_id, task_id)))
+            body = {"kind": "stale_execution", "reason": message, "partial_response_ids": list(received)}
+            content = self.blobs.put(body)
+            receipt = Receipt(commit_id=task_id + ":result", run_id=self.run_id, task_id=task_id,
+                target_id=task.target_id, status="stale", content=content, dependencies=(), reason=message)
+            db.execute("INSERT INTO commits VALUES (?,?,?,?,?,?)", (self.run_id, receipt.commit_id, task_id, task.target_id, digest(body), dump(receipt)))
+            if received: self._consume(db, task_id, received, receipt.commit_id)
+            goal = self._goal(db, task.target_id)
+            goal["no_progress"] = goal.get("no_progress", 0) + 1
+            db.execute("UPDATE proposal_goals SET data=? WHERE run_id=? AND target_id=?", (dump(goal), self.run_id, task.target_id))
+            self._event(db, task_id, "stale", receipt.commit_id)
 
     def inspect(self, kind, identity=None):
         mapping = {"candidate": "candidate", "comparison": "comparison", "selection": "selection",

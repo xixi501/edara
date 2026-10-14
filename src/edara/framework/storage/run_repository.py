@@ -54,6 +54,12 @@ class RunRepository:
         if not row: raise FrameworkError("invalid_run","Run does not belong to this workspace.")
         return row
 
+    def live_config(self):
+        from .live_binding import config_for
+        with self.workspace.connection() as db:
+            self._info(db)
+            return config_for(self, db)
+
     def verify_source_version(self):
         with self.workspace.connection() as db:
             if self._info(db)["source_version"] != source_version():

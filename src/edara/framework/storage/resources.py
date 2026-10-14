@@ -1,4 +1,4 @@
-"""One atomic authority for simulation money, account windows and dispatch claims."""
+"""One atomic authority for money, account windows and dispatch claims."""
 from __future__ import annotations
 
 import json
@@ -20,6 +20,8 @@ class ResourceLedger:
         with self.workspace.transaction() as db:
             self.repo._check_task(db,task)
             info=self.repo._info(db)
+            from .live_binding import operation_account
+            account_id, rate_group = operation_account(self.repo, db, task, request, quote, kind)
             row=db.execute("SELECT * FROM operations WHERE operation_id=?",(operation_id,)).fetchone()
             if row:
                 if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
@@ -34,7 +36,7 @@ class ResourceLedger:
             if kind == "subject" and (task.work_kind != "execute_experiment" or "subject" not in task.allowed_capabilities):
                 raise FrameworkError("unauthorized", "Subject requests require an explicitly authorized execution task.")
             db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
-                (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],task.account_id,task.rate_group,kind,dump(ref),dump(quote)))
+                (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],account_id,rate_group,kind,dump(ref),dump(quote)))
             if kind == "job":
                 resource_key = request.get("resource_key", "fake")
                 if not isinstance(resource_key, str) or not resource_key:
@@ -57,7 +59,7 @@ class ResourceLedger:
     def claim(self,operation_id):
         with self.workspace.transaction() as db:
             row=self._row(db,operation_id)
-            if row["response_ref"]:
+            if row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone():
                 return Claim(status="received",operation_id=operation_id)
             if row["phase"] in {"dispatching","outcome_unknown"}:
                 return Claim(status="unknown",operation_id=operation_id,reason="A prior dispatch may have reached the backend.")
@@ -132,7 +134,50 @@ class ResourceLedger:
             if row["response_ref"] and row["response_ref"]!=dump(ref):
                 raise FrameworkError("identity_conflict","An immutable response cannot be replaced.")
             if not row["response_ref"]:
-                db.execute("UPDATE operations SET response_ref=?,phase='received_unsettled',slot_active=0 WHERE operation_id=?",(dump(ref),operation_id))
+                db.execute("UPDATE operations SET response_ref=?,phase=CASE WHEN cost IS NULL THEN 'received_unsettled' ELSE 'received' END,slot_active=0 WHERE operation_id=?",(dump(ref),operation_id))
+
+    def capture_raw(self, operation_id, response):
+        """Archive HTTP bytes before parsing; a saved raw return is never resent."""
+        ref = self.repo.blobs.put(response)
+        with self.workspace.transaction() as db:
+            row = self._row(db, operation_id)
+            if row["phase"] not in {"dispatching", "outcome_unknown", "received_unsettled", "received"}:
+                raise FrameworkError("invalid_operation", "Raw response has no dispatch claim")
+            prior = db.execute("SELECT reference FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone()
+            if prior and prior[0] != dump(ref):
+                raise FrameworkError("identity_conflict", "An immutable raw response cannot be replaced")
+            if not prior:
+                db.execute("INSERT INTO operation_raw_responses VALUES (?,?)", (operation_id, dump(ref)))
+                db.execute("UPDATE operations SET phase='received_unsettled',slot_active=0 WHERE operation_id=?", (operation_id,))
+
+    def settle_raw(self, operation_id, metering):
+        """Formatting failures are billed too; missing usage keeps the money hold."""
+        from ..domain.live import Metering
+        metering = Metering.model_validate(metering)
+        with self.workspace.transaction() as db:
+            row = self._row(db, operation_id)
+            if not db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone():
+                raise FrameworkError("invalid_accounting", "Metering needs the original raw response")
+            quote = Quote.model_validate_json(row["quote"])
+            if metering.pricing_version != quote.pricing_version:
+                raise FrameworkError("identity_conflict", "Metering must use the prepared price version")
+            prior = db.execute("SELECT data FROM operation_metering WHERE operation_id=?", (operation_id,)).fetchone()
+            if prior and prior[0] != dump(metering):
+                raise FrameworkError("identity_conflict", "Saved metering cannot be rewritten")
+            db.execute("INSERT OR IGNORE INTO operation_metering VALUES (?,?)", (operation_id, dump(metering)))
+            if metering.status == "unknown":
+                if metering.cost_microusd is not None:
+                    raise FrameworkError("invalid_accounting", "Unknown usage cannot claim a known cost")
+                return
+            cost = metering.cost_microusd
+            if cost is None:
+                raise FrameworkError("invalid_accounting", "Metered usage requires a cost")
+            if row["cost"] is not None and row["cost"] != cost:
+                raise FrameworkError("identity_conflict", "A settled bill cannot change")
+            db.execute("UPDATE operations SET phase='received',cost=?,hold=0,slot_active=0 WHERE operation_id=?", (cost, operation_id))
+            db.execute("UPDATE attempts SET phase='received' WHERE operation_id=? AND number=?", (operation_id, row["send_count"]))
+            if cost > quote.cost_bound_microusd:
+                db.execute("UPDATE campaigns SET blocked=1 WHERE campaign_id=?", (row["campaign_id"],))
 
     def receive(self,operation_id,response,cost_microusd):
         if cost_microusd is not None and (type(cost_microusd) is not int or cost_microusd<0):
@@ -155,7 +200,8 @@ class ResourceLedger:
             row=self._row(db,operation_id)
             if row["phase"] == "not_sent":
                 return
-            if row["response_ref"] or row["phase"] not in {"dispatching","not_sent"}:
+            if (row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone()
+                    or row["phase"] not in {"dispatching","not_sent"}):
                 raise FrameworkError("invalid_operation","Only proven pre-send failure can release a dispatch reservation.")
             db.execute("UPDATE operations SET phase='not_sent',hold=0,slot_active=0,diagnostic=? WHERE operation_id=?",(reason,operation_id))
             db.execute("UPDATE attempts SET phase='not_sent',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
@@ -165,7 +211,7 @@ class ResourceLedger:
     def unknown(self,operation_id,reason):
         with self.workspace.transaction() as db:
             row=self._row(db,operation_id)
-            if row["response_ref"]: return
+            if row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone(): return
             if row["phase"] == "outcome_unknown": return
             if row["phase"] not in {"dispatching","outcome_unknown"}: raise FrameworkError("invalid_operation","No uncertain dispatch exists.")
             db.execute("UPDATE operations SET phase='outcome_unknown',diagnostic=? WHERE operation_id=?",(reason,operation_id))
@@ -184,7 +230,14 @@ class ResourceLedger:
             "response":self.repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"])) if row["response_ref"] else None,
             "consumed_by":tuple(r[0] for r in db.execute("SELECT owner_id FROM consumption WHERE run_id=? AND operation_id=?",(self.repo.run_id,row["operation_id"]))),
             "attempts":[dict(r) for r in db.execute("SELECT number,phase,diagnostic FROM attempts WHERE operation_id=? ORDER BY number",(row["operation_id"],))],
-            "actual_paid_cost_microusd":0,"accounting_mode":"simulation"}
+            "actual_paid_cost_microusd":0 if self.workspace.identity["mode"] == "simulation" else None,
+            "accounting_mode":self.workspace.identity["mode"]}
+        raw = db.execute("SELECT reference FROM operation_raw_responses WHERE operation_id=?", (row["operation_id"],)).fetchone()
+        if raw:
+            result["raw_response"] = self.repo.blobs.get(ScopedBlob.model_validate_json(raw[0]))
+        metering = db.execute("SELECT data FROM operation_metering WHERE operation_id=?", (row["operation_id"],)).fetchone()
+        if metering:
+            result["metering"] = json.loads(metering[0])
         return result
 
     def rows(self):
@@ -198,4 +251,6 @@ class ResourceLedger:
             hold,spent=db.execute("SELECT COALESCE(SUM(hold),0),COALESCE(SUM(cost),0) FROM operations WHERE campaign_id=?",(info["campaign_id"],)).fetchone()
             return {"campaign_id":info["campaign_id"],"limit_microusd":campaign["limit_microusd"],"spent_microusd":spent,
                     "held_microusd":hold,"available_microusd":campaign["limit_microusd"]-spent-hold,
-                    "blocked":bool(campaign["blocked"]),"actual_paid_cost_microusd":0,"mode":"simulation"}
+                    "blocked":bool(campaign["blocked"]),
+                    "actual_paid_cost_microusd":0 if self.workspace.identity["mode"] == "simulation" else None,
+                    "mode":self.workspace.identity["mode"]}

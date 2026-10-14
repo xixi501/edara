@@ -23,9 +23,10 @@ class MaterialRef(Contract):
 
 class ResourceScope(Contract):
     max_model_calls: int = Field(default=8, ge=1, le=128)
-    max_tool_calls: int = Field(default=6, ge=1, le=32)
-    provider_mode: Literal["fake"] = "fake"
-    budget_usd: Literal[0] = 0
+    max_tool_calls: int = Field(default=6, ge=1, le=128)
+    provider_mode: Literal["fake", "live"] = "fake"
+    budget_usd: float = Field(default=0, ge=0, allow_inf_nan=False,
+                              description="Authorization display; integer budget scopes remain the spending authority")
 
 
 class ResearchTask(Contract):

@@ -23,7 +23,7 @@ Root AsyncCalls.invoke detects live config and invokes prepare/send/parse direct
 optional output_limit and parameters bind actual wire, not just reservation.
 
 providers/live_literature.py LiveLiteratureTransport(policy: RetrievalPolicy)
-implements the existing search(provider, query) and fetch(candidate, source_id)
+implements the existing search(provider, query) and fetch(source_id, url)
 transport envelope. It must return original wire/body bytes even on invalid JSON
 so AsyncCalls.raw persists before normalization. Never raise parsing errors before
 capture. arXiv search and Crossref metadata only; fulltext PDF/source binding,

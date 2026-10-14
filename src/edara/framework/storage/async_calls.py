@@ -19,7 +19,11 @@ class AsyncCalls:
             result=self.fault(boundary,operation_id)
             if inspect.isawaitable(result): await result
 
-    async def invoke(self,operation_id,task,messages,tools,send,quote=None,*,model_identity="edara-deterministic-fake/v2"):
+    async def invoke(self,operation_id,task,messages,tools,send,quote=None,*,model_identity="edara-deterministic-fake/v2", output_limit=None, parameters=None):
+        if self.repository.workspace.identity["mode"] == "live":
+            from .live_calls import invoke_live
+            return await invoke_live(self, operation_id, task, messages, tools,
+                model_identity=model_identity, output_limit=output_limit, parameters=parameters)
         request={"model_identity":model_identity,"provider_mode":"fake",
                  "task":task.model_dump(mode="json"),"messages":messages_to_dict(messages),"tools":tools,
                  "parameters":{"automatic_retries":0},"pricing_version":"synthetic-flat-v1"}
@@ -59,7 +63,12 @@ class AsyncCalls:
         """Protocol-native JSON services share claim, replay and accounting with chat."""
         if kind not in {"search", "fetch", "decisions", "summary"}:
             raise FrameworkError("invalid_operation", "Unsupported protocol service")
-        prepared = {"provider_mode": "fake", "protocol": kind,
+        live = self.repository.workspace.identity["mode"] == "live"
+        if live:
+            if kind not in {"search", "fetch"}:
+                raise FrameworkError("unauthorized", "Live protocol service was not authorized")
+            quote = Quote(pricing_version="public-literature-zero-v1", cost_bound_microusd=0, token_bound=0, mode="live")
+        prepared = {"provider_mode": "live" if live else "fake", "protocol": kind,
                     "task": task.model_dump(mode="json"), "request": request,
                     "parameters": {"automatic_retries": 0}}
         await asyncio.to_thread(self.ledger.prepare, operation_id, task, prepared, quote or Quote(), kind)
@@ -86,7 +95,10 @@ class AsyncCalls:
                     await asyncio.to_thread(self.ledger.unknown, operation_id, str(error))
                 raise
             await self._fault("after_response_saved", operation_id)
-        await asyncio.to_thread(self.ledger.receive, operation_id, response, response.get("simulation_cost_microusd"))
+        cost = response.get("cost_microusd") if live else response.get("simulation_cost_microusd")
+        if live and cost != 0:
+            raise FrameworkError("invalid_accounting", "Public literature response lacks explicit zero-cost metering")
+        await asyncio.to_thread(self.ledger.receive, operation_id, response, cost)
         await self._fault("after_settlement", operation_id)
         if "payload" not in response:
             raise FrameworkError("invalid_response", "Protocol response lacks its raw payload")

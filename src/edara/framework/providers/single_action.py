@@ -96,8 +96,18 @@ def project_messages(messages, tools, *, include_contract=True):
     projected = [instruction(tools)] if include_contract else []
     known = {}
     for message in messages:
-        if not isinstance(message.content, str):
-            raise FrameworkError("unsupported_model_input", "Single-action history requires explicit text messages")
+        if isinstance(message, ToolMessage):
+            content = message.content
+            if not (isinstance(content, str) or isinstance(content, list) and all(
+                    isinstance(block, str) or isinstance(block, dict) and block.get("type") == "text"
+                    and isinstance(block.get("text"), str) for block in content)):
+                raise FrameworkError("unsupported_model_input", "Single-action tool results support only strings or text-block lists, including empty lists")
+            try:
+                _json(content)
+            except (TypeError, ValueError) as error:
+                raise FrameworkError("unsupported_model_input", "Tool-result text blocks must preserve complete JSON data") from error
+        elif not isinstance(message.content, str):
+            raise FrameworkError("unsupported_model_input", "Single-action non-tool history requires explicit text strings")
         if isinstance(message, SystemMessage):
             projected.append({"role": "system", "content": message.content})
         elif isinstance(message, HumanMessage):

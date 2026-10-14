@@ -6,7 +6,7 @@ import hashlib
 import json
 
 import httpx
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
@@ -96,6 +96,40 @@ def test_tool_history_is_explicit_data_and_does_not_fabricate_native_api_calls()
     data = json.loads(wire[-1]["content"])
     assert data["type"] == "tool_result" and data["tool"] == "catalog"
     assert data["call_id"] == first.tool_calls[0]["id"] and data["content"] == result.content
+
+
+@pytest.mark.parametrize("content", [[], ["first", "second"], [{"type": "text", "text": "Untruncated source body"}],
+    ["paragraph", {"type": "text", "text": "Source with location", "id": "block-1", "annotations": [{"page": 2}]}]])
+def test_framework_text_tool_lists_are_preserved_in_worker_and_summary_wire(content):
+    first = decode(prepare())
+    result = ToolMessage(content=deepcopy(content), name="catalog", tool_call_id=first.tool_calls[0]["id"])
+    history = [HumanMessage(content="Read before judging"), first, result]
+    worker_request = prepare(history)
+    summary_request = live.prepare_call(profile(), [SystemMessage(content="Summarize working history only"), *history], [])
+    assert summary_request.response_protocol == "native"
+    for request in (worker_request, summary_request):
+        data = json.loads(request.body["messages"][-1]["content"])
+        assert data["content"] == content and data["status"] == "success"
+        assert all(message["role"] != "tool" and "tool_calls" not in message for message in request.body["messages"])
+    assert result.content == content
+
+
+@pytest.mark.parametrize("content", [[{"type": kind, "text": "not authorized"}] for kind in
+    ("image", "image_url", "file", "document", "json", "unknown", "audio")]
+    + [[{"type": "text", "text": {"data": "not text"}}]])
+def test_nontext_tool_blocks_are_rejected_without_dropping_or_converting_them(content):
+    first = decode(prepare())
+    result = ToolMessage(content=deepcopy(content), name="catalog", tool_call_id=first.tool_calls[0]["id"])
+    with pytest.raises(FrameworkError) as failure:
+        prepare([first, result])
+    assert failure.value.code == "unsupported_model_input" and result.content == content
+    with pytest.raises(FrameworkError):
+        live.prepare_call(profile(), [first, result], [])
+
+
+def test_non_tool_list_content_remains_outside_the_text_only_contract():
+    with pytest.raises(FrameworkError, match="non-tool"):
+        prepare([HumanMessage(content=[{"type": "text", "text": "Not a tool result"}])])
 
 
 @pytest.mark.parametrize("content", [

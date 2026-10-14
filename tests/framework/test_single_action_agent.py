@@ -22,8 +22,15 @@ from test_live_policy_runtime import turn
 from test_live_provider import config
 
 
-def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=False, repair=False):
+def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=False, repair=False, fetch_failure=False):
     frozen = config()
+    if fetch_failure:
+        # Exercise the real size-bound transport with a small explicit fixture
+        # grant; the production 32 MiB grant is never modified.
+        frozen = frozen.model_copy(update={"retrieval": frozen.retrieval.model_copy(update={"max_pdf_bytes": 32})})
+        preview = test_live_execution.preview
+        monkeypatch.setattr(test_live_execution, "preview", lambda *args, **kwargs: preview(
+            *args, **kwargs, retrieval=frozen.retrieval))
     models = {role: profile.model_copy(update={"tool_protocol": PROTOCOL}) if role in {"evidence", "design", "reviewer"}
               else profile for role, profile in frozen.models.items()}
     monkeypatch.setattr(test_live_execution, "config", lambda: frozen.model_copy(update={"models": models}))
@@ -92,17 +99,29 @@ def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=
             if not results:
                 content = invalid if invalid is not None else {"tool": "catalog", "arguments": {}}
             elif results[-1]["tool"] == "catalog":
-                assert not json.loads(results[-1]["content"])["documents"]
-                content = {"tool": "search", "arguments": {"provider": "arxiv", "query": "3D language field modeling"}}
+                catalog = json.loads(results[-1]["content"])
+                assert not catalog["documents"]
+                if fetch_failure and catalog["searches"]:
+                    content = {"tool": "ScienceDraft", "arguments": {"kind": "acquire", "conclusion": "unknown",
+                        "text": "Fulltext is unavailable (response_size_limit); no document spans were found. The scientific question remains unresolved."}}
+                else:
+                    content = {"tool": "search", "arguments": {"provider": "arxiv", "query": "3D language field modeling"}}
             else:
                 last = results[-1]
-                data = json.loads(last["content"]) if last["content"].startswith("{") else {}
+                data = json.loads(last["content"]) if isinstance(last["content"], str) and last["content"].startswith("{") else last["content"]
                 if source and last["tool"] == "search":
                     assert data["candidates"]
                     content = {"tool": "acquire", "arguments": {"search_id": data["search_id"], "candidate_index": 0}}
                 elif source and last["tool"] == "acquire":
-                    assert data["status"] == "parsed"
-                    content = {"tool": "read_span", "arguments": {"span_id": data["spans"][0]["span_id"]}}
+                    if fetch_failure:
+                        assert data["status"] == "fetch_failed" and data["detail"] == "response_size_limit"
+                        content = {"tool": "locate", "arguments": {"query": ""}}
+                    else:
+                        assert data["status"] == "parsed"
+                        content = {"tool": "read_span", "arguments": {"span_id": data["spans"][0]["span_id"]}}
+                elif fetch_failure and last["tool"] == "locate":
+                    assert last["status"] == "success" and data == []
+                    content = {"tool": "catalog", "arguments": {}}
                 else:
                     correcting = body["messages"][-1]["content"].startswith("One explicit format correction")
                     assert correcting or last["tool"] == ("read_span" if source else "search")
@@ -261,3 +280,55 @@ def test_single_action_draft_correction_keeps_original_protocol_and_consumes_bot
     assert worker(repo, task, calls) == result and repo.submit(task, result) == receipt
     assert calls.rows() == before and len(requests) == 6
     assert calls.ledger.summary()["spent_microusd"] == 700
+
+
+@pytest.mark.parametrize("boundary", [None, "after_response_saved"])
+def test_empty_locate_result_survives_summary_and_recovery_without_erasing_fetch_failure(tmp_path, monkeypatch, boundary):
+    repo, task, clock, requests = setup_agent(tmp_path, monkeypatch, source=True, fetch_failure=True, summarize=True)
+    calls = AsyncCalls(repo)
+    if boundary:
+        def crash(at, identity):
+            # This request actually contains ToolMessage.content == [] and has
+            # already received its response, before the next catalog executes.
+            if at == boundary and identity == task.task_id + "/worker/4":
+                raise RuntimeError("empty tool-result response saved")
+        calls.fault = crash
+        with pytest.raises(RuntimeError, match="empty tool-result response saved"):
+            worker(repo, task, calls)
+        repo = ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)
+        task, calls = repo.task(task.task_id), AsyncCalls(repo)
+    result = worker(repo, task, calls)
+    rows = calls.rows()
+    models = [row for row in rows if row["task_id"] == task.task_id and row["kind"] == "model"]
+    summaries = [row for row in rows if row["kind"] == "summary"]
+    assert [row["response"]["data"]["tool_calls"][0]["name"] for row in models] == ["catalog", "search", "acquire", "locate", "catalog", "ScienceDraft"]
+    delivered_empty = {"model": False, "summary": False}
+    retained_failure = False
+    for row in [*models, *summaries]:
+        for message in row["request"]["prepared_call"]["body"]["messages"]:
+            assert message["role"] != "tool" and "tool_calls" not in message
+            try:
+                data = json.loads(message["content"])
+            except ValueError:
+                continue
+            if isinstance(data, dict) and data.get("type") == "tool_result":
+                if data["tool"] == "locate":
+                    assert data["content"] == [] and data["status"] == "success"
+                    delivered_empty[row["kind"]] = True
+                if data["tool"] == "acquire":
+                    failure = json.loads(data["content"])
+                    assert failure["status"] == "fetch_failed" and failure["detail"] == "response_size_limit"
+                    retained_failure = True
+    assert all(delivered_empty.values()) and retained_failure
+    fetch = next(row for row in rows if row["kind"] == "fetch")
+    assert fetch["response"]["payload"]["error"] == "response_size_limit"
+    assert result.draft.conclusion == "unknown" and "unresolved" in result.draft.text
+    assert not result.read_set and not repo.documents(task)
+    assert all(row["send_count"] == 1 for row in rows)
+    assert len([request for request in requests if request.url.host == "export.arxiv.org"]) == 1
+    assert len([request for request in requests if request.url.host == "arxiv.org"]) == 1
+    receipt = repo.submit(task, result)
+    assert receipt.status == "recorded"
+    before_rows, before_count = calls.rows(), len(requests)
+    assert worker(repo, task, calls) == result and repo.submit(task, result) == receipt
+    assert calls.rows() == before_rows and len(requests) == before_count

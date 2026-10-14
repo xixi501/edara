@@ -190,6 +190,9 @@ def validate_comparison(comparison, candidate_records, assessment_records):
         index = comparison.candidate_ids.index(comparison.preferred_candidate_id)
         _require(assessment_selectable(assessments[comparison.assessment_ids[index]]["data"]),
                  "candidate_blocked", "A candidate with unresolved critical contradictions cannot be selected")
+        _require(not any(item.blocking and item.artifact_id == comparison.preferred_candidate_id
+                         for item in comparison.findings), "candidate_blocked",
+                 "The comparison cannot recommend a candidate while retaining a blocking finding against it")
     _validate_findings(comparison.findings, set(candidates))
 
 
@@ -241,12 +244,16 @@ def validate_review(review, allowed_artifact_ids):
     criteria = [item.criterion_id for item in review.rubrics]
     _require(len(criteria) == len(CRITERION_IDS) and set(criteria) == set(CRITERION_IDS),
              "rubric_coverage", "Final review must explicitly cover all fourteen frozen criteria exactly once")
+    findings = _validate_findings(review.findings, allowed)
+    finding_criteria = {item.criterion_id for item in findings}
     for item in review.rubrics:
         _require(_text(item.reason), "rubric_coverage", "Applicability and judgment require reasons, including deferral and non-applicability")
         _require(set(item.artifact_ids) <= allowed, "unread_artifact", "Rubric review cites unavailable artifact versions")
         if item.applicability == "applicable":
             _require(item.artifact_ids, "rubric_coverage", "Applicable judgments must identify inspected proposal content")
-    _validate_findings(review.findings, allowed)
+            if item.rating in {"not_met", "major_gap"}:
+                _require(item.criterion_id in finding_criteria, "finding_binding",
+                         "An unmet applicable criterion requires a specific located finding and required change")
     _unique(review.resolved_finding_keys, "finding_binding", "Resolved finding keys must be unique")
     if review.resolved_finding_keys:
         _require(review.resolution_evidence and all(_text(item) for item in review.resolution_evidence),

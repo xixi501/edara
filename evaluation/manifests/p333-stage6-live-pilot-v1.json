@@ -30,7 +30,12 @@
       "outcome_unknown_count": 0,
       "paused": true,
       "proposal_status": "not_created",
+      "received_model_responses": 2,
       "reserved_microusd": 0,
+      "retrieval_operation_counts": {
+        "fetch": 0,
+        "search": 0
+      },
       "run_id": "56f2f24b9dd84983971e1a2dc275b60e",
       "source_commit": "06e0fc9503bb48d7b9124a789d5fd725c762fc0d",
       "stopped": false,
@@ -67,7 +72,12 @@
       "outcome_unknown_count": 0,
       "paused": false,
       "proposal_status": "not_created",
+      "received_model_responses": 3,
       "reserved_microusd": 0,
+      "retrieval_operation_counts": {
+        "fetch": 0,
+        "search": 0
+      },
       "run_id": "f52adbf8d9db4edea2240f2d1ce38161",
       "source_commit": "9bf981a2c243b833b9498c8767ee3818563c3ac0",
       "stopped": true,
@@ -104,12 +114,109 @@
       "outcome_unknown_count": 1,
       "paused": true,
       "proposal_status": "not_created",
+      "received_model_responses": 11,
       "reserved_microusd": 8342,
+      "retrieval_operation_counts": {
+        "fetch": 1,
+        "search": 1
+      },
       "run_id": "f197bb73ae98408c9fa20b1796a2b924",
       "source_commit": "81f530b075d8cf153cd79828e5e256fe4119cd48",
       "stopped": false,
       "usage_cost_microusd": 133844,
       "wheel_sha256": "a1f006a0ec4f12fdeea96f110edae8294e807837442c5622e9dcbc0d7e21cb7a",
+      "zero_new_send_resume_verified": true
+    },
+    {
+      "attempt": 4,
+      "config_sha256": "3e572e2ea7a21d5a6d4595f65acfe37017561f9d36bb4530254bc4e53c1ffc65",
+      "diagnosis": "Initial TCP/TLS ConnectError was confirmed not_sent; after an unauthenticated HTTPS connectivity check an explicit same-identity continuation completed Policy and literature calls. A fetched PDF exceeded the frozen size limit; locate then legitimately returned an empty ToolMessage list, which the single-action history projection rejected. Policy recorded a stop. No scientific evidence or Proposal was created.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "7d5c6e1a72ba77c257bb79f040118fdc50f7708a02878e82a7ec8f44e524bc6b"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "ccfad2f25f616f1c16ecda5f96c6db84cd600379b67531561e5d6eedae558d78"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "c53a7f0fe1db783053ce03f8f01b862366d609c45da982c79198d16914924006"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "7f0ddd3fe74b9fd547061fa8add539c3b5bff51d2a8c77809ce6d23e7141c7b1"
+        }
+      ],
+      "execution_fingerprint": "32ba51bcd79926f26133859e4bc6c0abea13cb9a808adf40e2f423298826a881",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 6,
+      "outcome_unknown_count": 0,
+      "paused": false,
+      "proposal_status": "not_created",
+      "received_model_responses": 5,
+      "remaining_retrieval_grant": {
+        "fetch": 14,
+        "search": 11
+      },
+      "reserved_microusd": 0,
+      "retrieval_operation_counts": {
+        "fetch": 1,
+        "search": 1
+      },
+      "run_id": "057b5c72ce55447c90b00fa80741dbfc",
+      "source_commit": "e56542bb01dde43ba499af4dfacaf2c3abf21199",
+      "stopped": true,
+      "usage_cost_microusd": 5019,
+      "wheel_sha256": "5c0523d037529e2dfa19267f5b4b649e1be49c4f0455cd0c5c6230ea08513224",
+      "zero_new_send_resume_verified": true
+    },
+    {
+      "attempt": 5,
+      "config_sha256": "b28d17ec62faefb7f18454e4322b115691769d5263c1f8d64db3b02494c9e5e2",
+      "diagnosis": "Acquisition, parsing, exact rereading, summaries and source-fact submissions completed; extraction later encountered a proven pre-send ConnectError. The host classified this recoverable technical boundary as a failed blocked task, leaving only a Policy stop action. Policy saved that stop. No atomic evidence, independent review or Proposal was created; old stop, original requests and fees remain immutable.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "d7e79a5ddea2f77ee62bfd9a7e6650943e3b9df82ba2749e235fff4c4aecf280"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "0b63caabbf2a02aa2f95e846cdae6a8ec5452e78371ea8cb9f1d23c78e5d2a63"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "80689983d4c187c2d2e63660c056194e58d08521a6d0509c4342b12840fa5cc1"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "ca48de8810480d8c7d64c2dd3d41f45ab95e04254f0fa127fc9043ba6a243517"
+        }
+      ],
+      "execution_fingerprint": "b24d95a851fb83f7a29cecfa6d9c0cac252911fb3fdd97f1bf59bb359419b667",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 32,
+      "outcome_unknown_count": 0,
+      "paused": false,
+      "proposal_status": "not_created",
+      "received_model_responses": 30,
+      "remaining_retrieval_grant": {
+        "fetch": 13,
+        "search": 10
+      },
+      "reserved_microusd": 0,
+      "retrieval_operation_counts": {
+        "fetch": 6,
+        "search": 3
+      },
+      "run_id": "9f56364c5fbc468eb258f2bb7e9a6a59",
+      "source_commit": "3037d8aae68580a1239ffecf8457f27449582305",
+      "stopped": true,
+      "usage_cost_microusd": 116090,
+      "wheel_sha256": "a2840a645eac940926a809f9430b2e2ccab2900338b8c9b605536244864b0ff2",
       "zero_new_send_resume_verified": true
     }
   ],
@@ -130,18 +237,19 @@
     "zero_new_send_recovery": true
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
+  "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "actual_span_read_records_including_context": 12,
-    "attempt": 3,
+    "actual_span_read_records_including_context": 20,
+    "attempt": 5,
     "campaign_reserved_microusd": 8342,
-    "campaign_spent_microusd": 139743,
-    "fetch_operations": 1,
-    "generation_status": "paused_after_acquire_contract_failure_and_unknown_policy_call",
-    "parsed_documents": 1,
-    "read_span_tool_calls": 4,
-    "saved_sources": 1,
-    "search_operations": 1
+    "campaign_spent_microusd": 260852,
+    "fetch_operations": 8,
+    "generation_status": "stopped_after_host_blocked_extraction_on_confirmed_not_sent",
+    "parsed_documents_in_latest_run": 1,
+    "saved_sources_in_latest_run": 3,
+    "search_operations": 5,
+    "source_fact_commits_in_latest_run": 2
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal"

@@ -139,6 +139,7 @@ def test_first_candidate_is_checked_while_second_is_still_in_flight(tmp_path):
     repo = setup_run(tmp_path)
     calls = AsyncCalls(repo)
     observed = []
+    reviewer_sent = []
 
     async def exercise():
         first_started = asyncio.Event()
@@ -146,28 +147,45 @@ def test_first_candidate_is_checked_while_second_is_still_in_flight(tmp_path):
         allow_second = asyncio.Event()
         candidate_ids = []
 
+        async def fault(boundary, operation_id):
+            if boundary != "after_dispatch":
+                return
+            task_id = ResourceLedger(repo).row(operation_id)["task_id"]
+            task = repo.task(task_id)
+            if task.work_kind == "check_candidate" and observed and not allow_second.is_set():
+                second = [r for r in calls.rows() if r["task_id"] == candidate_ids[1]]
+                assert second[0]["phase"] == "dispatching" and second[0]["slot_active"]
+                reviewer_sent.append(task_id)
+                allow_second.set()
+                return
+            if task.work_kind != "candidate" or task_id in candidate_ids:
+                return
+            candidate_ids.append(task_id)
+            if len(candidate_ids) == 1:
+                first_started.set()
+                await second_started.wait()
+            else:
+                second_started.set()
+                await allow_second.wait()
+
         async def hook(boundary, task_id):
             task = repo.task(task_id)
-            if boundary == "before_worker" and task.work_kind == "candidate":
-                candidate_ids.append(task_id)
-                if len(candidate_ids) == 1:
-                    first_started.set()
-                    await second_started.wait()
-                else:
-                    second_started.set()
-                    await allow_second.wait()
             if boundary == "before_worker" and task.work_kind == "check_candidate" and not observed:
                 assert first_started.is_set() and second_started.is_set()
                 assert repo.receipt(candidate_ids[0]) is not None
                 assert repo.receipt(candidate_ids[1]) is None
                 assert candidate_ids[1] in repo.observe().pending_task_ids
+                second = [r for r in calls.rows() if r["task_id"] == candidate_ids[1]]
+                assert len(second) == 1
+                assert second[0]["phase"] == "dispatching" and second[0]["slot_active"]
+                assert second[0]["send_count"] == 1 and second[0]["response"] is None
                 observed.append(task.task_id)
-                allow_second.set()
 
+        calls.fault = fault
         await asyncio.wait_for(run(repo, calls, hooks=hook), timeout=150)
 
     asyncio.run(exercise())
-    assert observed
+    assert observed and reviewer_sent
     tasks = [task for task in repo.tasks() if task.work_kind == "candidate"]
     assert len(tasks) == 2 and tasks[0].package_id != tasks[1].package_id
     assert all(repo.proposal_reads(task.task_id) for task in tasks)

@@ -38,6 +38,8 @@ class ProposalSubmission:
             if not set(package.artifact_ids) <= actual_ids or not set(package.required_span_ids) <= {r.span_id for r in reads}:
                 raise FrameworkError("unread_artifact", "Mandatory proposal or source input was not actually delivered")
             records = {key: self._any_artifact(db, key) for key in actual_ids}
+            if draft.revision and not set(draft.revision.new_evidence_ids) <= actual_ids:
+                raise FrameworkError("unread_artifact", "Revision cites new evidence outside its actual read set")
             inputs = [records[key] for key in task.input_artifact_ids]
             history = set(package.historical_artifact_ids)
             stale = package.problem.model_dump(mode="json") != self._goal(db, task.target_id)["problem"]

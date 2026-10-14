@@ -280,6 +280,11 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
 def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default"):
     from ..profiles.proposal import profile
     settings = profile(profile_name)
+    if scope_limit is None and settings.get("scope_limit_microusd") is not None:
+        with workspace.connection() as db:
+            campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
+            if campaign is None: raise FrameworkError("invalid_budget", "Proposal requires an existing campaign")
+            scope_limit = min(settings["scope_limit_microusd"], campaign[0])
     initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id, account_id, scope_limit, rate_group)
     repo = ProposalRepository(workspace, initial.run_id)
     with workspace.transaction() as db:

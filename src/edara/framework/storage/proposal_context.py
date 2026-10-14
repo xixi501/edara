@@ -1,10 +1,12 @@
 """Frozen task packages and actual prepared-request coverage for design work."""
 from __future__ import annotations
 
+import hashlib
 import json
 from ..domain.contracts import FrameworkError
 from ..domain.proposal import PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage
 from ..domain.workspace import ScopedBlob
+from .science_sources import digest
 
 
 class ProposalContext:
@@ -72,12 +74,25 @@ class ProposalContext:
             design_brief=brief, finding_ids=tuple(dict.fromkeys(findings)), historical_artifact_ids=tuple(sorted(historical)))
 
     def _prepared_artifact_coverage(self, db, task, call_ids, reads):
-        found = set()
+        found, spans, packages = set(), set(), []
+        package = self._package(db, task)
 
         def scan(value):
             if isinstance(value, dict):
                 if value.get("artifact_id") and value.get("content_hash") and "data" in value:
-                    found.add((value["artifact_id"], value["content_hash"]))
+                    identity = value["artifact_id"]
+                    if identity in package.artifact_ids:
+                        original = self._any_artifact(db, identity)
+                        if (digest(value["data"]) == original["content_hash"] == value["content_hash"]
+                                and value.get("bound_materials", []) == original.get("bound_materials", [])):
+                            found.add((identity, value["content_hash"]))
+                if value.get("kind") == "task_package" and "package" in value:
+                    packages.append(value["package"])
+                if isinstance(value.get("ref"), dict) and isinstance(value.get("text"), str):
+                    ref = value["ref"]
+                    actual_hash = hashlib.sha256(value["text"].encode()).hexdigest()
+                    if ref.get("text_sha256") == actual_hash:
+                        spans.add((ref.get("span_id"), actual_hash))
                 for child in value.values(): scan(child)
             elif isinstance(value, (list, tuple)):
                 for child in value: scan(child)
@@ -92,6 +107,10 @@ class ProposalContext:
         missing = {(r.artifact_id, r.content_hash) for r in reads} - found
         if missing:
             raise FrameworkError("unread_artifact", "A claimed artifact read was never delivered in an actual prepared model request")
+        if not packages or any(p != package.model_dump(mode="json") for p in packages):
+            raise FrameworkError("unbound_package", "Prepared proposal requests must contain their complete frozen task package")
+        if {(r.span_id, r.text_sha256) for r in self._science_reads(db, task.task_id)} - spans:
+            raise FrameworkError("unread_source", "Actual proposal requests lack the immutable source text in the claimed read set")
 
     def authorize_operation(self, task, kind, request, db=None):
         if task.work_kind not in PROPOSAL_KINDS:

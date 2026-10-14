@@ -36,8 +36,11 @@ def request_coverage(repo, db, task, result, snapshot):
             raise FrameworkError("unbound_context", "A report request omitted its mandatory snapshot")
     directory = snapshot.model_dump(mode="json")
     directory["basis"] = [b.model_dump(mode="json", exclude={"data"}) for b in snapshot.basis]
-    if not packages or any(p.get("snapshot") != directory for p in packages):
-        raise FrameworkError("unbound_context", "Actual report context differs from its frozen snapshot")
+    expected_package = repo.report_package(task)
+    expected_package["snapshot"] = directory
+    expected_context = {"kind": "report_package", "work_kind": task.work_kind, **expected_package}
+    if not packages or any(p != expected_context for p in packages):
+        raise FrameworkError("unbound_context", "Actual report context differs from its exact author content, original findings or snapshot")
     if not set(result.basis_read_keys) <= found:
         raise FrameworkError("unread_evidence", "Recorded report reads were not delivered to the model")
 

@@ -62,5 +62,5 @@ def test_v2_workspace_is_not_silently_migrated(tmp_path):
     marker = root / "workspace.json"
     value = workspace.identity | {"schema_version": "edara.framework-workspace/v2"}
     marker.write_text(json.dumps(value), encoding="utf-8")
-    with pytest.raises(FrameworkError, match="v3"):
+    with pytest.raises(FrameworkError, match="v4"):
         Workspace(root)

@@ -1,22 +1,26 @@
 # E-DARA-autoresearch
 
-## 当前分支：plan333 阶段 3
+## 当前分支：plan333 阶段 4
 
-新入口 `edara-framework` 在显式的 v3 工作区运行。真实 LangGraph、LangChain `create_agent` 与 SQLite checkpoint 管理独立 Policy、worker 和 Reviewer。文献 profile 提供检索、原文回读、原子与证据关系、逐项独立审查、缺口补证及工作摘要；两个 worker 继续先完成先处理。
+阶段 4 正在实现并验收候选比较、Method／Plan 和科学回溯。两个独立设计任务依据同一问题和证据提出候选，独立 Reviewer 检查来源条件及有向组合，由主 Policy 保存选择。选中版本展开研究方案，终审逐项覆盖十四项 Rubrics；候选最多一次针对性修订，Method／Plan 最多一次联动返修。
+
+Proposal 的 `accepted`、`open_issues` 和 `review_incomplete` 分开保存，实验始终为 `not_run`。全部科研模型仍为确定性 fake；工程检查不能证明真实科学质量。当前验收状态以 Feature Registry 和源码绑定记录为准。
+
+新入口 `edara-framework` 在显式的 v4 工作区运行。真实 LangGraph、LangChain `create_agent` 与 SQLite checkpoint 管理独立 Policy、worker 和 Reviewer。文献 profile 提供检索、原文回读、原子与证据关系、逐项独立审查、缺口补证及工作摘要；两个 worker 继续先完成先处理。
 
 远端检索、Jev 和科研模型全部为确定性 fake／协议夹具，共享 campaign 预算和账户限流，`actual_paid_cost_microusd=0`。真实本地 PDF 使用独立锁定的 Docling 环境，保存完整文本、OCR 来源、表格和位置。工程验收、真实解析与科学质量分别报告；真实模型和真实实验尚未接入。阶段 2 的持久 fake 实验继续可用。
 
 安装使用 Python 3.12 与阶段 0 精确哈希锁：`python -m pip install --require-hashes -r requirements/framework-stage0.lock`，随后 `python -m pip install --no-deps --no-build-isolation -e .`。发布包提供 `[framework]` 可选依赖组。
 
 ```powershell
-edara-framework workspace-init --workspace ../framework-data/workspace-v3 --campaign demo --limit-microusd 10000
-edara-framework demo --workspace ../framework-data/workspace-v3 --campaign demo --profile literature_supported
-edara-framework status --workspace ../framework-data/workspace-v3 --run-id <run-id>
-edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run-id> --kind review
-edara-framework resume --workspace ../framework-data/workspace-v3 --run-id <run-id>
+edara-framework workspace-init --workspace ../framework-data/workspace-v4 --campaign demo --limit-microusd 10000
+edara-framework demo --workspace ../framework-data/workspace-v4 --campaign demo --profile proposal_second_candidate
+edara-framework status --workspace ../framework-data/workspace-v4 --run-id <run-id>
+edara-framework inspect --workspace ../framework-data/workspace-v4 --run-id <run-id> --kind proposal
+edara-framework resume --workspace ../framework-data/workspace-v4 --run-id <run-id>
 ```
 
-使用仓库外的新工作区，不读取旧凭据、`.env`、配置或历史 run。旧格式使用对应冻结源码，不自动迁移。目录与职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-3来源证据与上下文)，Docling 准备、本地 PDF 导入与恢复见 [运行说明](docs/OPERATIONS.md#plan333-阶段-3文献运行与检查)，验收边界见 [评价说明](evaluation/README.md#plan333-阶段-3文献证据和上下文验收)。
+使用仓库外的新工作区，不读取旧凭据、`.env`、配置或历史 run。旧格式使用对应冻结源码，不自动迁移。目录与职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-4候选方案与依赖回溯)，Docling 准备、本地 PDF 导入与恢复见 [运行说明](docs/OPERATIONS.md#plan333-阶段-4方案运行与检查)，验收边界见 [评价说明](evaluation/README.md#plan333-阶段-4候选方案与回溯验收)。
 
 ## 迁移基线：旧系统能力
 

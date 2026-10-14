@@ -8,6 +8,8 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
+from .profiles.proposal import PROPOSAL_PROFILES
+
 PROFILES = (
     "supplement_supported", "supported", "contradicted",
     "supplement_contradicted", "no_progress", "concurrent_evidence",
@@ -15,7 +17,7 @@ PROFILES = (
     "literature_supported", "literature_contradicted", "literature_empty",
     "literature_fetch_failure", "literature_insufficient", "literature_jev",
     "literature_summary", "literature_local",
-)
+) + tuple(PROPOSAL_PROFILES)
 
 
 class ArgumentError(ValueError):
@@ -35,7 +37,7 @@ def _nonnegative(value: str) -> int:
 
 
 def _parser() -> Parser:
-    parser = Parser(description="Run and inspect fake research tasks and local PDFs in a shared v3 workspace.")
+    parser = Parser(description="Run and inspect fake research proposals and local PDFs in a shared v4 workspace.")
     commands = parser.add_subparsers(dest="command", required=True)
     for command, help_text in (
         ("workspace-init", "Create a new simulation workspace, campaign and account."),
@@ -44,7 +46,7 @@ def _parser() -> Parser:
         ("status", "Inspect saved research and calls without running agents."),
         ("resume", "Resume a run with its original framework source version."),
         ("pause", "Stop new sends while preserving responses and running experiments."),
-        ("inspect", "Read run-scoped source, span, evidence, review or task-package records."),
+        ("inspect", "Read run-scoped evidence, candidates, comparisons, reviews and dependencies."),
     ):
         child = commands.add_parser(command, help=help_text)
         child.add_argument("--workspace", type=Path, required=True)
@@ -67,7 +69,7 @@ def _parser() -> Parser:
         if command in {"status", "resume", "pause", "inspect"}:
             child.add_argument("--run-id", required=True)
         if command == "inspect":
-            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus"), required=True)
+            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation"), required=True)
             child.add_argument("--id")
     return parser
 
@@ -115,7 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "inspect":
             if not hasattr(repository, "inspect"):
-                raise ArgumentError("Scientific inspection requires a literature run")
+                raise ArgumentError("Scientific inspection requires a literature or proposal run")
             _print({"run_id": repository.run_id, "kind": args.kind, "records": repository.inspect(args.kind, args.id)})
             return 0
         if args.command == "pause":

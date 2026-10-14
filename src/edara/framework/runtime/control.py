@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import DecisionDraft, Observation
+from ..domain.policy_output import PolicyOutputContract
 from ..providers.concurrent_recorded import ConcurrentRecordedModel
 from ..providers.live import _json
 
@@ -46,24 +47,35 @@ def control_graph(repo, calls, checkpointer, hook):
             "round_index": round_index, "observation": state["observation"],
             "legal_actions": state["legal_actions"]}, sort_keys=True),
             id=f"{root.task_id}/policy/{round_index}/input")
-        messages = ([SystemMessage(content=policy_instructions() + "\nDecisionDraft schema: " +
-                    json.dumps(DecisionDraft.model_json_schema(), sort_keys=True))] if isinstance(backend, LiveModelDescriptor) else []) + [prompt]
+        contract = (PolicyOutputContract(state["legal_actions"], Observation.model_validate(state["observation"]))
+                    if isinstance(backend, LiveModelDescriptor) else None)
+        messages = ([SystemMessage(content=policy_instructions() + "\nCurrent action output schema: " +
+                    json.dumps(contract.schema, sort_keys=True))] if contract else []) + [prompt]
+
+        def parse(response):
+            if not isinstance(response.content, str) or response.tool_calls or response.invalid_tool_calls:
+                raise FrameworkError("invalid_model_output", "Policy must return one JSON object, without tool calls")
+            try:
+                value = _json(response.content)
+            except (ValueError, TypeError) as exc:
+                raise FrameworkError("invalid_model_output", "Policy JSON parsing failed: " + str(exc)) from exc
+            if contract:
+                return contract.validate(value)
+            try:
+                return DecisionDraft.model_validate(value)
+            except ValidationError as exc:
+                raise FrameworkError("invalid_model_output", "Policy returned an invalid decision") from exc
+
         response = await model.ainvoke(messages)
         decision_call_id = model.operation_id(messages)
         try:
-            if not isinstance(response.content, str) or response.tool_calls or response.invalid_tool_calls:
-                raise ValueError("Policy must return a JSON decision")
-            draft = DecisionDraft.model_validate(_json(response.content))
-        except (ValidationError, ValueError) as exc:
-            error = FrameworkError("invalid_model_output", "Policy returned an invalid decision")
-            if not isinstance(backend, LiveModelDescriptor): raise error from exc
+            draft = parse(response)
+        except FrameworkError as error:
+            if not contract or error.code != "invalid_model_output":
+                raise
             response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, [], response, error,
                 model_identity=backend._llm_type, output_limit=backend.model_profile.parameters.get("max_tokens"), parameters={})
-            try:
-                if response.tool_calls or response.invalid_tool_calls or not isinstance(response.content, str): raise ValueError()
-                draft = DecisionDraft.model_validate(_json(response.content))
-            except (ValidationError, ValueError) as final_error:
-                raise FrameworkError("invalid_model_output", "Explicit Policy format correction was invalid") from final_error
+            draft = parse(response)
         decision = await asyncio.to_thread(repo.decide, round_index, draft,
             Observation.model_validate(state["observation"]), decision_call_id)
         await hook("after_policy_decision", root.task_id)

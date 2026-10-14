@@ -16754,7 +16754,12 @@
     },
     {
       "acceptance": {
-        "fixed_tests": [],
+        "fixed_tests": [
+          "tests/framework/test_study_integration.py::test_real_study_routes_and_zero_send_resume",
+          "tests/framework/test_study_feedback.py::test_two_repairs_stop_at_third_independent_rejection",
+          "tests/framework/test_study_feedback.py::test_exploratory_definition_is_actually_recomputed_on_original_raw_data",
+          "tests/framework/test_subject_ledger.py::test_process_exit_after_response_or_settlement_reuses_same_response"
+        ],
         "historical_backtest": {
           "applicable": false,
           "cases": [],
@@ -16837,7 +16842,7 @@
         "commit": "cb7d6ca43371acdb1ca8ec21c4e5b12544771efa",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "aede2cd8313b5c2a53dc79b164c620940fe926e2e74b81494d470a7731ee7fd4",
+        "input_bundle_sha256": "8f91476f4472263288e75e2e1ea106a7c138751226a044fe6c4b480dec598457",
         "inputs": [
           {
             "path": "src/edara/framework/domain/workspace.py",

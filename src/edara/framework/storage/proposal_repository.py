@@ -323,7 +323,8 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
 
     def report_failure(self, task_id, code, message):
         task = self.task(task_id)
-        if code != "stale_dependency" or task.work_kind not in PROPOSAL_KINDS:
+        from ..domain.study import STUDY_KINDS
+        if code != "stale_dependency" or task.work_kind not in PROPOSAL_KINDS | STUDY_KINDS:
             return super().report_failure(task_id, code, message)
         # A graph interrupted before its next model send may only have partial
         # responses. Preserve those as a stale execution receipt, without

@@ -146,6 +146,7 @@ class Workspace:
 
     def configure_experiment_environment(self, receipt):
         import hashlib
+        from importlib.metadata import version
         from ..resources.docker_environment import DockerConfig, local_client
         config = DockerConfig.model_validate(receipt["config"])
         identity = receipt["identity"]
@@ -156,6 +157,8 @@ class Workspace:
         runner = Path(__file__).parents[1] / "experiments" / "runner.py"
         if hashlib.sha256(runner.read_bytes()).hexdigest() != identity["runner_sha256"]:
             raise FrameworkError("environment_stale", "Trusted runner changed since environment preparation")
+        if version("docker") != identity["sdk_version"]:
+            raise FrameworkError("environment_stale", "Docker SDK differs from the prepared environment")
         client = local_client(config.endpoint, config.api_version, config.timeout_seconds)
         try:
             if client.inspect_image(config.image_id)["Id"] != config.image_id:

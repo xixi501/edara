@@ -179,6 +179,9 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         return {"receipt": receipt.model_dump(mode="json")}
 
     async def submit_job(state):
+        receipt = await asyncio.to_thread(repo.receipt, task.task_id)
+        if receipt is not None:
+            return {"receipt": receipt.model_dump(mode="json")}
         if jobs is None:
             raise FrameworkError("unavailable_capability", "No experiment backend is configured")
         spec = (None if task.work_kind == "execute_experiment" else
@@ -190,6 +193,7 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         return {"job": observation.model_dump(mode="json")}
 
     async def await_job(state):
+        if state.get("receipt"): return {}
         observation = await asyncio.to_thread(jobs.status, task)
         if observation is None:
             raise FrameworkError("missing_job", "Authorized experiment has no backend identity")
@@ -203,6 +207,7 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         return {"job": observation.model_dump(mode="json")}
 
     async def collect(state):
+        if state.get("receipt"): return {}
         receipt = await asyncio.to_thread(jobs.collect, task)
         await hook("after_science_commit", task.task_id)
         return {"receipt": receipt.model_dump(mode="json")}

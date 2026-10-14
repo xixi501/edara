@@ -125,6 +125,7 @@ class StudySubmission:
                     require(interpretation.result_id, "experiment_result")
                     analysis = require(interpretation.analysis_id, "analysis_result")
                     require(interpretation.verification_id, "verification")
+                    self._check_calculation_binding(db, interpretation.result_id, interpretation.analysis_id, interpretation.verification_id)
                     if draft.kind == "reanalyze":
                         original = next(a for a in records.values() if a["kind"] == "analysis_spec")
                         # New definitions are preserved as exploratory; no old
@@ -146,8 +147,10 @@ class StudySubmission:
                     output = require(review.result_id, "experiment_result")
                     analysis = require(review.analysis_id, "analysis_result")["data"]
                     verification = require(review.verification_id, "verification")["data"]
+                    self._check_calculation_binding(db, review.result_id, review.analysis_id, review.verification_id)
                     self._validate_findings(review.findings, actual_ids)
-                    valid = (output["data"]["execution_status"] == "succeeded" and analysis["data_status"] == "valid" and verification["status"] == "verified")
+                    valid = (output["data"]["execution_status"] == "succeeded" and not output["data"].get("input_stale")
+                             and analysis["data_status"] == "valid" and verification["status"] == "verified")
                     if review.scientific_observation != (analysis["scientific_observation"] if valid else "not_assessable"):
                         raise FrameworkError("review_conflict", "Execution failure or unverified data cannot become a scientific observation")
                     if review.verdict == "accepted" and not valid:

@@ -66,6 +66,7 @@ class StudyExecution:
                 if old_vectors & new_vectors or {r["content"]["sha256"] for r in prior} & {r["content"]["sha256"] for r in resources}:
                     raise FrameworkError("reused_validation_data", "A scientific revision requires new validation observations, not renamed samples")
         exact = {"candidate": candidate, "method": method, "plan": plan, "spec": spec, "analysis": analysis, "implementation": code, "review": review}
+        problem_fingerprint = digest(self._goal(db, task.target_id)["problem"])
         manifest = ResourceManifest(files=tuple(ResourceFile(name=r["resource_id"], content=ScopedBlob.model_validate(r["content"]),
             visibility=r["visibility"], media_type="application/json") for r in (*resources, *evaluators)),
             environment_id=goal.get("environment_id") or "explicit-local-http-fixture",
@@ -73,7 +74,8 @@ class StudyExecution:
             checks=("content_hash", "run_ownership", "declared_access_scope", "prepared_environment"), ready=True)
         fingerprint = digest({"versions": {k: (v["artifact_id"], v["content_hash"]) for k, v in exact.items()},
             "resources": resources, "evaluator_resources": evaluators,
-            "environment": goal.get("environment"), "resource_manifest": manifest.model_dump(mode="json"), "backend": definition.backend})
+            "environment": goal.get("environment"), "resource_manifest": manifest.model_dump(mode="json"),
+            "problem_fingerprint": problem_fingerprint, "backend": definition.backend})
         identity = "commitment-" + digest([self.run_id, task.goal_lineage_id, fingerprint])[:32]
         commitment = ExperimentCommitment(commitment_id=identity, run_id=self.run_id, lineage_id=task.goal_lineage_id,
             candidate_id=candidate["artifact_id"], method_id=method["artifact_id"], plan_id=plan["artifact_id"],
@@ -81,6 +83,7 @@ class StudyExecution:
             resource_ids=definition.data_resource_ids, evaluator_resource_ids=tuple(r["resource_id"] for r in evaluators),
             resource_manifest=manifest,
             review_id=review["artifact_id"], fingerprint=fingerprint,
+            problem_fingerprint=problem_fingerprint,
             result_informed=bool(package.exposed_result_ids), exposed_result_ids=package.exposed_result_ids)
         old = db.execute("SELECT data,task_id FROM study_commitments WHERE run_id=? AND commitment_id=?", (self.run_id, identity)).fetchone()
         if old:
@@ -177,6 +180,8 @@ class StudyExecution:
             inputs = [self._any_artifact(db, key) for key in task.input_artifact_ids]
             output = next(a for a in inputs if a["kind"] == "experiment_result")
             commitment = self._commitment(db, output["data"]["commitment_id"])
+            if commitment.problem_fingerprint != digest(self._goal(db, task.target_id)["problem"]):
+                raise FrameworkError("stale_dependency", "Historical experiment cannot answer a different research problem")
             definitions = [a for a in inputs if a["kind"] == "analysis_spec"]
             if len(definitions) != 1: raise FrameworkError("analysis_scope", "Analysis requires one exact definition")
             definition = definitions[0]
@@ -230,6 +235,7 @@ class StudyExecution:
                 actual = self._put_proposal(db, task, kind, value.model_dump(mode="json"), family_id=family)
                 if actual != identity: raise FrameworkError("identity_conflict", "Derived analysis identity changed")
                 self._bind_historical(db, actual, (output["artifact_id"], definition["artifact_id"]))
+                if kind == "verification": self._bind_historical(db, actual, (identities[0],))
             db.execute("INSERT OR IGNORE INTO study_exposures VALUES (?,?,?)", (self.run_id, task.task_id, output["artifact_id"]))
             return [self._any_artifact(db, key) for key in identities]
 
@@ -237,6 +243,13 @@ class StudyExecution:
         for row in db.execute("SELECT dependency_id FROM proposal_dependencies WHERE run_id=? AND artifact_id=? AND kind='historical_binding'", (self.run_id, analysis_id)):
             if self._proposal_record(db, row[0])["kind"] == "analysis_spec": return row[0]
         raise FrameworkError("unbound_analysis", "Stored calculation lacks its exact analysis specification")
+
+    def _check_calculation_binding(self, db, result_id, analysis_id, verification_id):
+        def bindings(identity):
+            return {r[0] for r in db.execute("SELECT dependency_id FROM proposal_dependencies WHERE run_id=? AND artifact_id=? AND kind='historical_binding'", (self.run_id, identity))}
+        if (result_id not in bindings(analysis_id) or not {result_id, analysis_id} <= bindings(verification_id) or
+                self._analysis_spec_binding(db, analysis_id) != self._analysis_spec_binding(db, verification_id)):
+            raise FrameworkError("unbound_analysis", "Raw result, exact calculation and independent verification bindings differ")
 
     def _validate_subject_request(self, db, task, request):
         from ..providers.subject import SubjectRequest

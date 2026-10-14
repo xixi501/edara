@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from importlib.metadata import requires, version
+from importlib.metadata import requires, version, PackageNotFoundError
 import json
 from pathlib import Path
 import sys
@@ -14,6 +14,12 @@ from packaging.utils import canonicalize_name
 def _runtime_dependencies() -> dict[str, str]:
     pending = ["langgraph", "langchain", "langgraph-checkpoint-sqlite",
                "pydantic", "packaging"]
+    try:
+        version("docker")
+    except PackageNotFoundError:
+        pass  # Core-only installations cannot execute a Docker study.
+    else:
+        pending.append("docker")
     dependencies = {}
     while pending:
         name = str(canonicalize_name(pending.pop()))

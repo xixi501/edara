@@ -86,6 +86,7 @@ def validate_saved(repo, *, check_database=True):
             "resources": inputs, "evaluator_resources": evaluators,
             "environment": goals[frozen.lineage_id].get("environment"),
             "resource_manifest": frozen.resource_manifest.model_dump(mode="json"),
+            "problem_fingerprint": frozen.problem_fingerprint,
             "backend": named["spec"]["data"]["backend"]})).hexdigest()
         assert fingerprint == frozen.fingerprint, "Frozen specification/resource/environment fingerprint"
     results = {key: item for key, item in records.items() if item["kind"] == "experiment_result"}

@@ -84,6 +84,7 @@ class ExperimentCommitment(Contract):
     resource_manifest: ResourceManifest
     review_id: str
     fingerprint: str
+    problem_fingerprint: str
     result_informed: bool
     exposed_result_ids: tuple[str, ...]
 

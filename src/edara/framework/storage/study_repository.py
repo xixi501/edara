@@ -36,6 +36,10 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
             "environment_ready": goal.get("environment_id") is not None,
             "artifacts": [a for a in view["proposal"]["artifacts"] if a["kind"] in STUDY_ARTIFACTS],
             "qualified_experimental_evidence": [a for a in view["proposal"]["artifacts"] if a["kind"] == "experimental_evidence" and a["current"]]}
+        view["study"]["commitments"] = [{"commitment_id": r["commitment_id"],
+            "subject_id": self._task(db, r["task_id"]).subject_id,
+            "input_ids": list(self._task(db, r["task_id"]).input_artifact_ids)}
+            for r in db.execute("SELECT commitment_id,task_id FROM study_commitments WHERE run_id=? ORDER BY rowid", (self.run_id,))]
         return view
 
     def legal_actions(self, observation):
@@ -75,6 +79,33 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
                                and (a["kind"] == "selection" or a["data"].get("candidate_id", a["artifact_id"]) == selection["data"]["candidate_id"])]
                         offer(target, target + ":proposal", action, (*ids, active_feedback["artifact_id"]))
                 continue
+            # Experimental counterevidence can invalidate a design's current
+            # application while its frozen definition remains the authority for
+            # retrospective analysis. Reanalysis never re-enters execution.
+            posthoc_pending = False
+            for frozen in reversed(view["study"]["commitments"]):
+                output = next((a for a in records if a["kind"] == "experiment_result" and a["data"]["commitment_id"] == frozen["commitment_id"]), None)
+                if output is None: continue
+                reviews = [a for a in records if a["kind"] == "result_review" and a["data"]["result_id"] == output["artifact_id"]]
+                request_review = next((a for a in reversed(reviews) if a["data"]["recommended_action"] == "reanalyze"), None)
+                if request_review is None: continue
+                exploratory = next((a for a in reversed(records) if a["kind"] == "result_informed_analysis" and a["data"].get("result_id") == output["artifact_id"]), None)
+                original_ids = tuple(frozen["input_ids"])
+                if not all(key in by_id for key in original_ids): continue
+                if exploratory is None:
+                    offer(target, frozen["subject_id"], "reanalyze", (*original_ids, output["artifact_id"], request_review["artifact_id"],
+                          request_review["data"]["analysis_id"], request_review["data"]["verification_id"]))
+                    posthoc_pending = True; break
+                new_spec = exploratory["data"]["spec_id"]
+                ids = tuple(key for key in original_ids if by_id[key]["kind"] != "analysis_spec") + (new_spec, exploratory["artifact_id"], output["artifact_id"])
+                interpreted = next((a for a in reversed(records) if a["kind"] == "analysis_interpretation" and a["data"].get("analysis_spec_id") == new_spec), None)
+                if interpreted is None:
+                    offer(target, frozen["subject_id"], "analyze", ids)
+                    posthoc_pending = True; break
+                if not any(a["data"]["analysis_id"] == interpreted["data"]["analysis_id"] for a in reviews):
+                    offer(target, frozen["subject_id"], "review_result", (*ids, interpreted["artifact_id"], interpreted["data"]["analysis_id"], interpreted["data"]["verification_id"]))
+                    posthoc_pending = True; break
+            if posthoc_pending: continue
             manifest = p.get("manifest")
             if not manifest or manifest["status"] != "accepted":
                 result.extend(a for a in base if a["action"] not in {"wait", "cancel", "stop"})
@@ -128,12 +159,13 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
         proposal = super()._save_manifest(db, task, target_id)
         records = self._head_records(db, target_id)
         outputs = [a for a in records if a["kind"] == "experiment_result"]
-        if not outputs: return proposal
+        if not any(a["kind"] in STUDY_ARTIFACTS for a in records): return proposal
         manifests = [a for a in records if a["kind"] == "manifest"]
         if not manifests: return proposal
         reviews = [a for a in records if a["kind"] == "result_review"]
         latest = reviews[-1] if reviews else None
-        findings = tuple(f["key"] for f in latest["data"]["findings"] if f["blocking"]) if latest else ()
+        from .study_delivery import open_findings
+        findings = open_findings(self, db, target_id)
         data = StudyManifest(proposal_manifest_id=manifests[-1]["artifact_id"],
             commitment_ids=tuple(r[0] for r in db.execute("SELECT commitment_id FROM study_commitments WHERE run_id=? ORDER BY rowid", (self.run_id,))),
             result_ids=tuple(a["artifact_id"] for a in outputs),
@@ -146,6 +178,12 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
             scoped = task.model_copy(update={"target_id": target_id, "subject_id": target_id + ":study"})
             self._put_proposal(db, scoped, "study_manifest", data)
         return proposal
+
+    def _save_decision(self, db, root, decision, call_id):
+        super()._save_decision(db, root, decision, call_id)
+        if decision.draft.action == "stop":
+            for row in db.execute("SELECT target_id FROM study_goals WHERE run_id=?", (self.run_id,)).fetchall():
+                self._save_manifest(db, root, row[0])
 
     def inspect(self, kind, identity=None):
         mapping = {"study": "study_manifest", "spec": "experiment_spec", "analysis_spec": "analysis_spec",
@@ -190,10 +228,19 @@ def create_study_run(workspace, profile_name, campaign_id, account_id="fake", sc
             resources[name] = {}
             for purpose, payload in (("input", data["input_data"]), ("truth", data["evaluator_truth"])):
                 ref = repo.blobs.put(payload)
+                from ..resources.checks import check_json_resource
+                from .blobs import canonical
+                visibility = "evaluator" if purpose == "truth" else "executor"
+                schema = {"type": "object"}
+                if purpose == "input":
+                    field = "subject_items" if settings["execution_requirements"]["backend"] == "http_fixture" else "datasets"
+                    schema.update(required=[field], properties={field: {"type": "array", "minItems": 1, "items": {"type": "object"}}})
+                prepared = check_json_resource(canonical(payload), ref.sha256, visibility=visibility,
+                    consumer=visibility, schema=schema, purpose="study")
                 identity = "resource-" + digest([repo.run_id, name, purpose, ref.sha256])[:24]
                 body = {"resource_id": identity, "run_id": repo.run_id, "purpose": purpose,
-                        "visibility": "evaluator" if purpose == "truth" else "executor", "dataset_partition": name,
-                        "content": ref.model_dump(mode="json"), "checked": True}
+                        "visibility": visibility, "dataset_partition": name,
+                        "content": ref.model_dump(mode="json"), "checked": prepared["ready"], "preparation": prepared}
                 db.execute("INSERT INTO study_resources VALUES (?,?,?)", (repo.run_id, identity, dump(body)))
                 resources[name][purpose] = identity
         row = db.execute("SELECT value FROM metadata WHERE key='experiment_environment'").fetchone()

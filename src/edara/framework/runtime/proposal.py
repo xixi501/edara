@@ -83,7 +83,7 @@ class ToolAuthorization(AgentMiddleware):
 async def execute_proposal_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
-    from ..providers.proposal_fake import ProposalFakeModel
+    from ..providers.model_factory import backend_for, LiveModelDescriptor, worker_instructions
 
     async def read_artifact(artifact_id: str):
         return await asyncio.to_thread(repo.read_artifact, task, artifact_id)
@@ -96,10 +96,7 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
                  ("read_artifact", read_artifact, "Read the exact authorized immutable artifact and its bound conditions."),
                  ("read_span", read_span, "Read exact source text and context, preserving source dependencies."))
              if name in task.allowed_capabilities]
-    backend = ProposalFakeModel()
-    if getattr(repo, "study", False):
-        from ..providers.study_fake import StudyFakeModel
-        backend = StudyFakeModel()
+    backend = backend_for(repo, task)
     model = ScienceRecordedModel(task=task, calls=calls, backend=backend,
         operation_prefix=f"{task.task_id}/worker",
         validate_response=lambda response: validate_batch(response, task, repo))
@@ -107,9 +104,11 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     middleware = science_middleware(repo, task, calls, model,
         summary_trigger=("messages", settings["summary_trigger"]),
         summary_keep=("messages", settings["summary_keep"]))
+    prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "subject_id": task.subject_id}
+    if isinstance(backend, LiveModelDescriptor):
+        prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     agent = create_agent(model, tools=tools,
-        system_prompt=json.dumps({"kind": "science_worker", "role": task.role,
-                                  "work_kind": task.work_kind, "subject_id": task.subject_id}),
+        system_prompt=json.dumps(prompt),
         middleware=[*middleware, ToolAuthorization(task, repo)],
         response_format=ToolStrategy(ProposalDraft, handle_errors=False),
         checkpointer=checkpointer, name=f"proposal_{task.work_kind}")

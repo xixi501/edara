@@ -1,0 +1,280 @@
+"""Prepared Chat Completions wire protocol without a ledger or hidden retries."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+from urllib.parse import urlsplit
+
+import httpx
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+from ..domain.contracts import FrameworkError
+from ..domain.live import ModelProfile, PreparedModelCall, RawModelResponse, Metering
+from ..domain.workspace import Quote
+
+
+PARAMETERS = frozenset({"max_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
+                        "response_format", "tool_choice", "parallel_tool_calls", "stop"})
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+ESTIMATOR = "canonical-request-utf8-bytes-plus-1024/v1"
+
+
+def _canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _json(raw):
+    def reject(value):
+        raise ValueError("Nonfinite JSON is not a provider protocol value")
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON object field")
+            result[key] = value
+        return result
+    return json.loads(raw, parse_constant=reject, object_pairs_hook=unique)
+
+
+def _endpoint(base_url):
+    value = urlsplit(base_url)
+    if (value.scheme != "https" or not value.hostname or value.username or value.password
+            or value.query or value.fragment or value.port not in {None, 443}):
+        raise FrameworkError("invalid_provider", "An explicit HTTPS model endpoint without credentials is required")
+    if value.hostname.lower() in {"localhost", "localhost.localdomain"}:
+        raise FrameworkError("invalid_provider", "Live model configuration cannot target a loopback hostname")
+    import ipaddress
+    try:
+        address = ipaddress.ip_address(value.hostname)
+    except ValueError:
+        pass
+    else:
+        if not address.is_global:
+            raise FrameworkError("invalid_provider", "Live model endpoint cannot be a private address")
+    return base_url.rstrip("/") + "/chat/completions"
+
+
+def _messages(messages):
+    result = []
+    for message in messages:
+        if not isinstance(message.content, str):
+            raise FrameworkError("unsupported_model_input", "Live Proposal uses explicit text and tool messages only")
+        if isinstance(message, SystemMessage):
+            value = {"role": "system", "content": message.content}
+        elif isinstance(message, HumanMessage):
+            value = {"role": "user", "content": message.content}
+        elif isinstance(message, ToolMessage):
+            value = {"role": "tool", "tool_call_id": message.tool_call_id, "content": message.content}
+        elif isinstance(message, AIMessage):
+            if message.invalid_tool_calls:
+                raise FrameworkError("invalid_model_history", "An invalid tool response cannot be silently repaired in message history")
+            value = {"role": "assistant", "content": message.content}
+            if message.tool_calls:
+                value["tool_calls"] = [{"id": call["id"], "type": "function", "function": {
+                    "name": call["name"], "arguments": _canonical(call["args"]).decode("utf-8")}}
+                    for call in message.tool_calls]
+            reasoning = message.additional_kwargs.get("reasoning_content")
+            if reasoning is not None:
+                if not isinstance(reasoning, str):
+                    raise FrameworkError("invalid_model_history", "Provider reasoning history must retain its original string")
+                value["reasoning_content"] = reasoning
+        else:
+            raise FrameworkError("unsupported_model_input", "Unsupported message type at the recorded model boundary")
+        result.append(value)
+    if not result:
+        raise FrameworkError("invalid_model_input", "A model request requires messages")
+    return result
+
+
+def _ready(profile):
+    if (not profile.capability_verified or profile.context_window is None or profile.max_output_tokens is None
+            or not profile.capability_source or not profile.pricing.verified):
+        raise FrameworkError("model_not_ready", "Exact endpoint capacity and frozen pricing require explicit verified evidence")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", profile.credential_env):
+        raise FrameworkError("invalid_provider", "Credential reference must name one explicit environment variable")
+
+
+def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, parameters=None):
+    profile = ModelProfile.model_validate(profile)
+    _ready(profile)
+    endpoint = _endpoint(profile.base_url)
+    options = dict(profile.parameters)
+    options.update(parameters or {})
+    if set(options) - PARAMETERS:
+        raise FrameworkError("unsupported_model_parameter", "Model parameters contain unsupported or transport-owned fields")
+    limit = output_limit if output_limit is not None else options.get("max_tokens")
+    if type(limit) is not int or not 1 <= limit <= profile.max_output_tokens:
+        raise FrameworkError("model_capacity", "An explicit output allocation must fit the verified endpoint maximum")
+    options["max_tokens"] = limit
+    converted = list(tools)
+    if converted and any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in converted):
+        raise FrameworkError("unsupported_model_tool", "Only typed function tools may cross this model boundary")
+    if len({tool["function"]["name"] for tool in converted}) != len(converted):
+        raise FrameworkError("invalid_model_tool", "Tool names must be unique")
+    if profile.model_family.casefold() == "deepseek":
+        thinking = options.get("thinking", {}).get("type", "enabled") != "disabled"
+        if options.get("reasoning_effort") == "none":
+            thinking = False
+        choice = options.get("tool_choice", "auto")
+        if thinking and (not isinstance(choice, str) or choice not in {"auto", "none"}):
+            raise FrameworkError("unsupported_model_parameter", "DeepSeek thinking mode cannot force a tool choice")
+        if "parallel_tool_calls" in options:
+            raise FrameworkError("unsupported_model_parameter", "This frozen DeepSeek protocol does not declare parallel_tool_calls")
+    body = {"model": profile.model, "messages": _messages(messages), "stream": False, **options}
+    if converted:
+        body["tools"] = converted
+    wire = _canonical(body)
+    input_bound = len(wire) + 1024
+    if input_bound + limit + profile.context_margin > profile.context_window:
+        raise FrameworkError("context_capacity", "Complete actual request and output allocation exceed the verified context; split the task without dropping mandatory material")
+    price = profile.pricing
+    input_rate = max(price.input_microusd_per_million, price.cached_input_microusd_per_million or 0)
+    bound = (input_bound * input_rate + limit * price.output_microusd_per_million + 999999) // 1000000
+    fingerprint = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": endpoint,
+        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": ESTIMATOR})).hexdigest()
+    return PreparedModelCall(profile_id=profile.profile_id, account_id=profile.account_id,
+        rate_group=profile.rate_group, endpoint=endpoint, credential_env=profile.credential_env,
+        body=body, wire_base64=base64.b64encode(wire).decode("ascii"),
+        quote=Quote(pricing_version=price.version, mode="live", cost_bound_microusd=bound,
+                    token_bound=input_bound + limit), request_fingerprint=fingerprint,
+        input_bound=input_bound, output_limit=limit, token_estimator=ESTIMATOR)
+
+
+async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
+    """The caller has already durably claimed the operation before this method."""
+    _ready(profile)
+    if (prepared.profile_id, prepared.account_id, prepared.endpoint, prepared.credential_env) != (
+            profile.profile_id, profile.account_id, _endpoint(profile.base_url), profile.credential_env):
+        raise FrameworkError("not_sent", "Prepared model call differs from its frozen endpoint binding")
+    wire = base64.b64decode(prepared.wire_base64, validate=True)
+    if wire != _canonical(prepared.body) or prepared.body.get("model") != profile.model:
+        raise FrameworkError("not_sent", "Prepared model bytes differ from their bound request")
+    expected = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": prepared.endpoint,
+        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": prepared.token_estimator})).hexdigest()
+    if expected != prepared.request_fingerprint:
+        raise FrameworkError("not_sent", "Frozen model profile changed after request preparation")
+    credential = os.environ.get(profile.credential_env)
+    if not credential:
+        raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
+    transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False,
+                                     timeout=profile.timeout_seconds) as client:
+            async with client.stream("POST", prepared.endpoint, content=wire,
+                    headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json", "Accept": "application/json", "Accept-Encoding": "identity"}) as response:
+                chunks, length = [], 0
+                async for chunk in response.aiter_raw():
+                    length += len(chunk)
+                    if length > MAX_RESPONSE_BYTES:
+                        raise FrameworkError("outcome_unknown", "Model response exceeded the explicit raw capture bound")
+                    chunks.append(chunk)
+                return RawModelResponse(status_code=response.status_code,
+                    headers={key: value for key, value in response.headers.items()
+                             if key.casefold() not in {"authorization", "proxy-authorization", "cookie", "set-cookie"}},
+                    body_base64=base64.b64encode(b"".join(chunks)).decode("ascii"),
+                    request_fingerprint=prepared.request_fingerprint)
+    except httpx.HTTPError as error:
+        raise FrameworkError("outcome_unknown", "Model response unavailable after dispatch: " + type(error).__name__) from error
+
+
+def _body(raw):
+    try:
+        value = _json(base64.b64decode(raw.body_base64, validate=True))
+    except (ValueError, UnicodeError, TypeError) as error:
+        raise FrameworkError("invalid_model_output", "Saved provider response is not an unambiguous JSON object") from error
+    if not isinstance(value, dict):
+        raise FrameworkError("invalid_model_output", "Saved provider response must be a JSON object")
+    return value
+
+
+def parse_response(raw: RawModelResponse):
+    if not 200 <= raw.status_code < 300:
+        raise FrameworkError("provider_http_error", f"Saved model response has HTTP status {raw.status_code}")
+    value = _body(raw)
+    choices = value.get("choices")
+    if not isinstance(choices, list) or len(choices) != 1:
+        raise FrameworkError("invalid_model_output", "Exactly one saved model choice is required")
+    choice = choices[0]
+    if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
+        raise FrameworkError("invalid_model_output", "Provider choice lacks its assistant message")
+    finish = choice.get("finish_reason")
+    if finish == "length":
+        raise FrameworkError("model_output_truncated", "Provider explicitly truncated this saved response")
+    if finish not in {"stop", "tool_calls"}:
+        raise FrameworkError("invalid_model_output", "Provider did not complete a final response or tool call")
+    message = choice["message"]
+    if message.get("role") != "assistant" or not isinstance(message.get("content") or "", str):
+        raise FrameworkError("invalid_model_output", "Provider returned an unsupported assistant message")
+    calls, invalid = [], []
+    for call in message.get("tool_calls") or ():
+        if not isinstance(call, dict) or call.get("type") != "function" or not isinstance(call.get("function"), dict):
+            raise FrameworkError("invalid_model_output", "Provider returned a malformed function call")
+        function = call["function"]
+        if not isinstance(call.get("id"), str) or not call["id"] or not isinstance(function.get("name"), str) or not function["name"]:
+            raise FrameworkError("invalid_model_output", "Provider tool calls need exact identities and names")
+        arguments = function.get("arguments")
+        if not isinstance(arguments, str):
+            raise FrameworkError("invalid_model_output", "Provider tool arguments must retain their raw JSON string")
+        try:
+            parsed = _json(arguments)
+            if not isinstance(parsed, dict):
+                raise ValueError("Tool arguments must be an object")
+        except (ValueError, TypeError):
+            invalid.append({"name": function["name"], "args": arguments, "id": call["id"], "error": "Invalid saved JSON arguments"})
+        else:
+            calls.append({"name": function["name"], "args": parsed, "id": call["id"], "type": "tool_call"})
+    extra = {}
+    if message.get("reasoning_content") is not None:
+        if not isinstance(message["reasoning_content"], str):
+            raise FrameworkError("invalid_model_output", "Provider reasoning content must be text")
+        extra["reasoning_content"] = message["reasoning_content"]
+    return AIMessage(content=message.get("content") or "", tool_calls=calls, invalid_tool_calls=invalid,
+        additional_kwargs=extra, response_metadata={"model": value.get("model"), "finish_reason": finish,
+            "provider_response_id": value.get("id"), "request_fingerprint": raw.request_fingerprint})
+
+
+def meter_response(raw: RawModelResponse, profile: ModelProfile):
+    unknown = lambda reason: Metering(status="unknown", pricing_version=profile.pricing.version, diagnostic=reason)
+    try:
+        value = _body(raw)
+    except FrameworkError:
+        return unknown("invalid_raw_json")
+    if not 200 <= raw.status_code < 300:
+        return unknown("http_error_without_confirmed_metering")
+    if not isinstance(value.get("model"), str) or value["model"].casefold() != profile.model.casefold():
+        return unknown("response_model_does_not_match_frozen_identity")
+    usage = value.get("usage")
+    if not isinstance(usage, dict):
+        return unknown("missing_usage")
+    inputs, outputs = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if any(type(number) is not int or number < 0 for number in (inputs, outputs)):
+        return unknown("incomplete_usage")
+    if usage.get("total_tokens", inputs + outputs) != inputs + outputs:
+        return unknown("inconsistent_total_tokens")
+    details = usage.get("prompt_tokens_details") or {}
+    if not isinstance(details, dict):
+        return unknown("invalid_cached_usage")
+    cached = usage.get("prompt_cache_hit_tokens", details.get("cached_tokens", 0))
+    if type(cached) is not int or not 0 <= cached <= inputs:
+        return unknown("invalid_cached_usage")
+    if "cached_tokens" in details and details["cached_tokens"] != cached:
+        return unknown("inconsistent_cached_usage")
+    if "prompt_cache_miss_tokens" in usage and usage["prompt_cache_miss_tokens"] != inputs - cached:
+        return unknown("inconsistent_cache_split")
+    completion_details = usage.get("completion_tokens_details") or {}
+    if not isinstance(completion_details, dict):
+        return unknown("invalid_reasoning_usage")
+    reasoning = completion_details.get("reasoning_tokens", 0)
+    if type(reasoning) is not int or not 0 <= reasoning <= outputs:
+        return unknown("inconsistent_reasoning_usage")
+    price = profile.pricing
+    cache_rate = price.cached_input_microusd_per_million
+    # An unspecified cache discount is conservatively priced as ordinary input.
+    cost = ((inputs - cached) * price.input_microusd_per_million +
+            cached * (price.input_microusd_per_million if cache_rate is None else cache_rate) +
+            outputs * price.output_microusd_per_million + 999999) // 1000000
+    return Metering(status="metered", input_tokens=inputs, output_tokens=outputs, cached_input_tokens=cached,
+                    cost_microusd=cost, pricing_version=price.version)

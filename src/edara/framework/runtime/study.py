@@ -42,7 +42,7 @@ def validate_batch(response: AIMessage, task, repo):
 async def execute_study_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
-    from ..providers.study_fake import StudyFakeModel
+    from ..providers.model_factory import backend_for, LiveModelDescriptor, worker_instructions
 
     # Calculations are deterministic, recorded and idempotent. Their immutable
     # reports must exist before the first model input is assembled, including
@@ -61,16 +61,19 @@ async def execute_study_worker(task, repo, calls, checkpointer):
                  ("read_artifact", read_artifact, "Read an exact authorized code, specification, result or independent report."),
                  ("read_span", read_span, "Read source text and its recorded applicability conditions."))
              if name in task.allowed_capabilities]
-    model = ScienceRecordedModel(task=task, calls=calls, backend=StudyFakeModel(),
+    backend = backend_for(repo, task)
+    model = ScienceRecordedModel(task=task, calls=calls, backend=backend,
         operation_prefix=f"{task.task_id}/worker",
         validate_response=lambda response: validate_batch(response, task, repo))
     settings = repo.runtime_settings()
     middleware = science_middleware(repo, task, calls, model,
         summary_trigger=("messages", settings["summary_trigger"]),
         summary_keep=("messages", settings["summary_keep"]))
+    prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "subject_id": task.subject_id}
+    if isinstance(backend, LiveModelDescriptor):
+        prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     agent = create_agent(model, tools=tools,
-        system_prompt=json.dumps({"kind": "science_worker", "role": task.role,
-                                  "work_kind": task.work_kind, "subject_id": task.subject_id}),
+        system_prompt=json.dumps(prompt),
         middleware=[*middleware, ToolAuthorization(task, repo)],
         response_format=ToolStrategy(StudyDraft, handle_errors=False),
         checkpointer=checkpointer, name=f"study_{task.work_kind}")

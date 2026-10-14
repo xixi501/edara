@@ -16,7 +16,6 @@ from pydantic import Field, ValidationError
 
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.science import ScienceDraft, ScienceResult
-from ..providers.science_fake import ScienceFakeModel
 
 
 class EmptyInput(Contract):
@@ -106,7 +105,7 @@ class ToolAuthorization(AgentMiddleware):
 async def execute_science_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
-    from ..profiles.literature import profile, service
+    from ..profiles.literature import service
     literature = service(repo, calls)
 
     async def catalog():
@@ -149,10 +148,8 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     tools = [StructuredTool.from_function(coroutine=function, name=name, description=description)
              for name, function, description in definitions
              if name in task.allowed_capabilities]
-    backend = ScienceFakeModel()
-    if getattr(repo, "study", False):
-        from ..providers.study_fake import StudyFakeModel
-        backend = StudyFakeModel()
+    from ..providers.model_factory import backend_for, LiveModelDescriptor, worker_instructions
+    backend = backend_for(repo, task)
     model = ScienceRecordedModel(task=task, calls=calls, backend=backend,
         operation_prefix=f"{task.task_id}/worker",
         validate_response=lambda response: validate_batch(response, task, repo))
@@ -160,9 +157,12 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     middleware = science_middleware(repo, task, calls, model,
         summary_trigger=("messages", settings["summary_trigger"]),
         summary_keep=("messages", settings["summary_keep"]))
+    prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "goal": task.goal,
+              "instructions": "Use one authorized tool at a time. Cite exact source spans. Author drafts cannot self-approve; independent reviews cover only actually reread sources."}
+    if isinstance(backend, LiveModelDescriptor):
+        prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     agent = create_agent(model, tools=tools,
-        system_prompt=json.dumps({"kind": "science_worker", "role": task.role, "work_kind": task.work_kind,
-            "goal": task.goal, "instructions": "Use one authorized tool at a time. Cite exact source spans. Author drafts cannot self-approve; independent reviews cover only actually reread sources."}, sort_keys=True),
+        system_prompt=json.dumps(prompt, sort_keys=True),
         middleware=[*middleware, ToolAuthorization(task, repo)],
         response_format=ToolStrategy(ScienceDraft, handle_errors=False), checkpointer=checkpointer,
         name=f"science_{task.work_kind}")

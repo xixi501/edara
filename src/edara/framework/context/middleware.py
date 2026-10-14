@@ -90,7 +90,8 @@ class RecordedSummarization(SummarizationMiddleware):
     def __init__(self, repo, task, calls, model, summary_backend=None,
                  trigger=("messages", 12), keep=("messages", 4)):
         self.repo, self.task, self.calls = repo, task, calls
-        self.backend = summary_backend or WorkingMemoryFakeModel()
+        from ..providers.model_factory import backend_for
+        self.backend = summary_backend or backend_for(repo, task, purpose="summary")
         # The custom callable branch avoids default retry/overflow trimming paths.
         super().__init__(model, trigger=trigger, keep=keep, trim_tokens_to_summarize=None,
                          summarizer=self._unused_summarizer)
@@ -118,10 +119,12 @@ class RecordedSummarization(SummarizationMiddleware):
                             *selected]
         package = self.repo.package(self.task)
         estimate = check_capacity(summary_messages, (), package.input_token_limit)
+        from ..providers.model_factory import live_options
         response = await self.calls.invoke(operation_id, self.task, summary_messages, [],
                                            lambda: self.backend.ainvoke(summary_messages),
                                            quote=Quote(token_bound=estimate + package.output_token_limit),
-                                           model_identity=self.backend._llm_type)
+                                           model_identity=self.backend._llm_type,
+                                           **live_options(self.backend, output_limit=package.output_token_limit))
         if not isinstance(response.content, str) or not response.content.strip() or response.tool_calls:
             raise FrameworkError("invalid_summary", "Summary must be nonempty text without tool calls")
         from langchain_core.messages import RemoveMessage

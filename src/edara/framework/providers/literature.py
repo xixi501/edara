@@ -71,6 +71,11 @@ def normalize_search(provider, raw):
                 arxiv, version = normalize_arxiv(identity)
                 links = entry.findall("a:link", ns)
                 pdf = next((item.get("href") for item in links if item.get("type") == "application/pdf" or item.get("title") == "pdf"), None)
+                # arXiv Atom feeds may still advertise their own canonical PDF
+                # links as HTTP. Upgrade that exact public origin only; the raw
+                # feed remains immutable provenance for the normalized location.
+                if pdf and pdf.startswith(("http://arxiv.org/pdf/", "http://export.arxiv.org/pdf/")):
+                    pdf = "https://" + pdf.removeprefix("http://")
                 candidates.append(SourceCandidate(provider=provider, record_id=identity,
                     title=_text(entry.findtext("a:title", namespaces=ns)),
                     authors=tuple(_text(a.findtext("a:name", namespaces=ns)) for a in entry.findall("a:author", ns)),

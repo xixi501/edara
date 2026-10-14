@@ -25,13 +25,25 @@ class ScienceRecordedModel(BaseChatModel):
     output_limit: int = 2000
     validate_response: Callable[[AIMessage], None] | None = Field(default=None, exclude=True)
     bound_tools: list[dict] = Field(default_factory=list)
+    bound_parameters: dict = Field(default_factory=dict)
 
     @property
     def _llm_type(self):
         return "edara-framework-science-recorded-v3"
 
     def bind_tools(self, tools: Sequence[Any], **kwargs):
-        return self.model_copy(update={"bound_tools": [convert_to_openai_tool(t) for t in tools]})
+        from ..providers.model_factory import LiveModelDescriptor
+        parameters = {key: value for key, value in kwargs.items() if key in {"tool_choice", "parallel_tool_calls"}}
+        # The actual provider request is prepared once by AsyncCalls. Strict or
+        # parallel controls must not disappear between the framework and wire.
+        if isinstance(self.backend, LiveModelDescriptor) and self.backend.model_profile.model_family.casefold() == "deepseek":
+            # LangChain's auto strategy sometimes asks for 'any'. Thinking mode
+            # supports auto; the task's single-call guard remains authoritative.
+            if isinstance(parameters.get("tool_choice"), str) and parameters["tool_choice"] in {"any", "required"}:
+                parameters["tool_choice"] = "auto"
+            parameters.pop("parallel_tool_calls", None)
+        return self.model_copy(update={"bound_tools": [convert_to_openai_tool(t) for t in tools],
+                                       "bound_parameters": parameters})
 
     def _generate(self, messages, **kwargs):
         raise FrameworkError("async_required", "Scientific model calls require async execution")
@@ -42,10 +54,13 @@ class ScienceRecordedModel(BaseChatModel):
         # This is after create_agent has bound its structured-output tool schema.
         estimate = check_capacity(messages, self.bound_tools, self.input_limit)
         backend = self.backend.bind_tools(self.bound_tools) if self.bound_tools else self.backend
+        from ..providers.model_factory import live_options
         response = await self.calls.invoke(self.operation_id, self.task, messages, self.bound_tools,
                                            lambda: backend.ainvoke(messages),
                                            quote=Quote(token_bound=estimate + self.output_limit),
-                                           model_identity=self.backend._llm_type)
+                                           model_identity=self.backend._llm_type,
+                                           **live_options(self.backend, output_limit=self.output_limit,
+                                                          parameters=self.bound_parameters))
         if self.validate_response is not None:
             self.validate_response(response)
         return ChatResult(generations=[ChatGeneration(message=response)])

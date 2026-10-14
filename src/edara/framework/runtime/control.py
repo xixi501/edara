@@ -5,7 +5,7 @@ import asyncio
 import json
 from typing import TypedDict
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
@@ -31,22 +31,17 @@ def control_graph(repo, calls, checkpointer, hook):
 
     async def choose(state):
         round_index = state.get("round_index", 0)
-        model = ConcurrentRecordedModel(task=root, calls=calls,
+        from ..providers.model_factory import backend_for, LiveModelDescriptor, policy_instructions
+        backend = backend_for(repo, root)
+        model = ConcurrentRecordedModel(task=root, calls=calls, backend=backend,
             operation_prefix=f"{root.task_id}/policy/{round_index}")
-        if getattr(repo, "study", False):
-            from ..providers.study_fake import StudyFakeModel
-            model = model.model_copy(update={"backend": StudyFakeModel()})
-        elif getattr(repo, "proposal", False):
-            from ..providers.proposal_fake import ProposalFakeModel
-            model = model.model_copy(update={"backend": ProposalFakeModel()})
-        elif state["observation"].get("research"):
-            from ..providers.science_fake import ScienceFakeModel
-            model = model.model_copy(update={"backend": ScienceFakeModel()})
         prompt = HumanMessage(content=json.dumps({"role": "policy", "goal": root.goal,
             "round_index": round_index, "observation": state["observation"],
             "legal_actions": state["legal_actions"]}, sort_keys=True),
             id=f"{root.task_id}/policy/{round_index}/input")
-        response = await model.ainvoke([prompt])
+        messages = ([SystemMessage(content=policy_instructions() + "\nDecisionDraft schema: " +
+                    json.dumps(DecisionDraft.model_json_schema(), sort_keys=True))] if isinstance(backend, LiveModelDescriptor) else []) + [prompt]
+        response = await model.ainvoke(messages)
         try:
             if not isinstance(response.content, str) or response.tool_calls or response.invalid_tool_calls:
                 raise ValueError("Policy must return a JSON decision")
@@ -54,7 +49,7 @@ def control_graph(repo, calls, checkpointer, hook):
         except (ValidationError, ValueError) as exc:
             raise FrameworkError("invalid_model_output", "Policy returned an invalid decision") from exc
         decision = await asyncio.to_thread(repo.decide, round_index, draft,
-            Observation.model_validate(state["observation"]), model.operation_id([prompt]))
+            Observation.model_validate(state["observation"]), model.operation_id(messages))
         await hook("after_policy_decision", root.task_id)
         return {"round_index": round_index + 1, "decision": decision.model_dump(mode="json")}
 

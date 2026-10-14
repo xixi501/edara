@@ -1,6 +1,26 @@
 # E-DARA-autoresearch
 
-## 当前分支：plan333 阶段 4
+## 当前分支：plan333 阶段 5（集成验收中）
+
+`P333-X5` 将受审 Method／Plan 落实为冻结的执行与分析规格、代码、资源和实验承诺。新增真实本地 Docker CPU 执行、本机 HTTP Subject 夹具、数据检查、独立复算及结果审查。科研模型仍为正式调用接口上的确定性 fake；HTTP 夹具不连接真实模型 Subject，实际付费为零。当前已有组件测试和 CPU 路线运行，阶段 5 的完整验收、干净安装与最终源码绑定仍在进行，不能据此宣称本阶段通过。
+
+当前 `edara-framework` 使用新的 `edara.framework-workspace/v5` 工作区。旧 v1—v4 工作区与冻结源码保留，不自动迁移或跨版本续跑。原 Proposal 的 `not_run` 是交付当时的历史事实；后续执行、分析和结果审查记录在新的 `StudyManifest`。退出成功、数据有效、复算一致和科学支持是四件不同的事；有效负结果可以通过结果审查。
+
+使用 Python 3.12。核心依赖按 `requirements/framework-stage0.lock` 安装；Docker 实验额外安装 `requirements/framework-experiments.lock`，该锁约束已有依赖版本不变。分发包提供 `[framework,experiments]` 可选依赖；核心安装不自动准备 Docker 镜像。环境准备、运行与查看示例见 [阶段 5 操作说明](docs/OPERATIONS.md#plan333-阶段-5实验资源运行与恢复)。
+
+```powershell
+python -m pip install --require-hashes -r requirements/framework-stage0.lock
+python -m pip install --require-hashes -r requirements/framework-experiments.lock
+python -m pip install --no-deps --no-build-isolation -e .
+edara-framework workspace-init --workspace ../framework-data/workspace-v5 --campaign study --limit-microusd 100000
+edara-framework resource-check --workspace ../framework-data/workspace-v5 --environment ../framework-data/resources/cpu-environment.json
+edara-framework demo --workspace ../framework-data/workspace-v5 --campaign study --profile study_supported
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind study
+```
+
+上述 `resource-check` 需要已显式准备的环境回执；缺镜像不会在实验中自动拉取或安装。代码和输入只读挂载，评价真值只供独立评价器读取。技术修复按谱系最多两次；科学变化继续使用原目标的一次候选修订和一次 Method／Plan 联动返修额度，保留原结果与费用。目录职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-5执行分析与结果回溯)，验收范围见 [评价说明](evaluation/README.md#plan333-阶段-5真实执行与结果反馈验收)。
+
+## plan333 阶段 4（冻结历史）
 
 阶段 4 已完成离线工程验收，接通候选比较、Method／Plan 和科学回溯。两个独立设计任务依据同一问题和证据提出候选，独立 Reviewer 检查来源条件及有向组合，由主 Policy 保存选择。选中版本展开研究方案，终审逐项覆盖十四项 Rubrics；候选最多一次针对性修订，Method／Plan 最多一次联动返修。
 

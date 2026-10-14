@@ -1,8 +1,68 @@
 # 架构与制品契约
 
+## plan333 阶段 5：执行、分析与结果回溯
+
+当前开发格式为 `edara.framework-workspace/v5`，阶段 5 整体仍在集成验收。以下说明实现边界，不将组件通过等同于完整阶段验收。阶段 1—4 的冻结工作区与原源码保留；当前入口新建 v5 run，不迁移旧记录。
+
+新实现继续集中在 `src/edara/framework/`，新增职责有独立目录，不扩大文献模块或另建执行队列：
+
+| 模块 | 阶段 5 职责 |
+| --- | --- |
+| `domain/execution.py`、`domain/analysis.py`、`domain/study.py` | 资源、实现、执行承诺、分析定义、独立审查与 Study 交付契约 |
+| `resources/` | 显式 Docker 环境准备，原始字节哈希、访问范围、JSON 结构与代码文件检查 |
+| `experiments/docker_backend.py`、`experiments/runner.py` | 容器创建、启动、状态、取消与原始输出收集；容器内固定 runner 独立执行限时 |
+| `experiments/study_service.py`、`experiments/subject_service.py` | 将真实副作用接入共享准入、调用记录、结算与科研提交接口 |
+| `analysis/` | 数据有效性、主计算、独立参考计算、逐单元核对与冻结解释规则 |
+| `runtime/study.py`、`runtime/task_graph.py` | 模型实施／分析／审查任务，以及不调用模型的实验提交、等待和收集节点 |
+| `storage/study_*.py` | 目标与材料权限、实际上下文、承诺、实验事实、技术修复、结果知情分析及统一提交 |
+| `providers/subject.py`、`providers/subject_fixture.py` | 精确本机端点的 Subject transport，以及独立进程的持久 HTTP 夹具 |
+| `profiles/study.py`、`providers/study_fake.py` | 固定数据、可见研究要求与依据实际消息决策的科研 fake |
+
+`study_ports.py` 固定模块间接口。`StudyRepository` 扩展既有 Proposal 仓库，复用不可变版本、读集、依赖和失效记录；`study_repository.py` 负责观察与准入，`study_context.py` 负责实际请求材料，`study_submission.py` 负责模型草稿和审查提交，`study_execution.py` 绑定资源、承诺、原始结果和确定性分析。共享金额与账户状态仍由 `storage/resources.py` 维护。
+
+```text
+workspace/
+  workspace.json                 v5 格式与工作区身份
+  application.sqlite             共享资源账本；按 run 隔离的科研、调用及 study 记录
+  runs/<run_id>/
+    checkpoints.sqlite           独立控制、任务与 worker 图
+    blobs/                       原始输入、返回、制品和结果
+  backends/
+    fake-jobs.sqlite             阶段 2 行为回归
+    docker/
+      docker-jobs.sqlite         容器操作意图与后端事实
+      jobs/<stable-name>/
+        code/ input/ runner/     只读挂载文件
+        output/                  独立实验输出
+        collected.json           已可靠保存的原始收集回执
+```
+
+HTTP 夹具的接收数据库由显式参数指定，属于独立测试进程。它保存每次实际收到的字节及是否生成结果；不会用服务端去重掩盖重复发送。它不充当科研仓、共享账本或执行 checkpoint。
+
+**执行前冻结。** `ResourceManifest` 固定数据和环境检查，`ImplementationArtifact` 固定代码、入口及 JSON 输入输出；`ExperimentSpec` 与 `AnalysisSpec` 固定比较组、独立单元、随机流、数据分配、指标、配对、缺失处理、区间和解释规则。独立实施审查接受后，Kernel 将精确方案、规格、代码、资源与审查绑定为 `ExperimentCommitment`。缺失定义形成问题，执行器不猜科学默认值。环境准备、冒烟、预实验和正式研究用途分别记录。
+
+**图与副作用。** 任务按 `work_kind` 分流：实现、解释和 Reviewer 走统一模型边界；`execute_experiment` 的执行、查询和收集不调用模型。宿主仍只启动、等待和恢复图。checkpoint 保存执行位置，后端保存外部容器事实，统一调用账本保存预留与发送认领；这些不能合成一个 success。等待 job 不占 worker 或模型发送槽。
+
+Docker 使用官方 Python SDK 的本机 transport，显式绑定 pipe／socket、冻结镜像及 runner，不读取默认 Docker 凭据、代理或配置。默认最多一个活跃 job、1 CPU、512 MiB、64 个进程和 120 秒；无实验网络、Docker socket、宿主任意 shell、自动重启或自动删除。创建和启动分别持久认领；恢复核对原容器名称、标签、镜像、参数、挂载和限制。创建回执丢失查回原实例；启动不能确认时保持 unknown；原实例丢失且原始结果未归档时记录 irrecoverable，不创建替代实例。可靠归档后才发布收集回执。收集字节上限不是硬磁盘配额。
+
+**Subject 隔离。** 每个实际 HTTP 请求按承诺、条目、条件、重复、Subject 和轮次固定身份与实际字节，单独经过预算及账户准入。白名单只包含题目、获准上下文和允许的已存历史；任务包、评价真值、参考实现及其他条件的私有回答不进入请求。可能发送但没有响应时保持 outcome_unknown 和保守预留，不自动重发；只阻塞该请求及依赖轮次。批量实验不再重复记一份请求费用。
+
+| 判断层 | 保存的状态 |
+| --- | --- |
+| 执行事实 | succeeded、failed、cancelled、unknown；原容器丢失另记 irrecoverable |
+| 数据有效性 | valid、invalid、insufficient |
+| 独立计算核验 | verified、mismatch、unsupported、incomplete |
+| 科学观察 | positive、negative、inconclusive、not_assessable |
+
+主计算与参考计算分别从原始观察选择、配对和聚合，参考不读取主计算中间结果。首批支持 MSE 与 Brier；其他必要核验未实现时明确 unsupported。核对纳入／排除单元、有效样本数、逐单元损失和最终统计量；恢复尝试、种子和 Subject 轮次不自动增加独立样本量。异常 JSON 仍保留原始字节及诊断，退出码 0 不消除数据问题。
+
+**反馈与版本。** 同谱系技术修复最多两次，保留原代码、失败和费用；科学机制或 Method／Plan 变化仍消耗原目标的一次候选修订与一次联动返修，不能通过新实验或改名刷新。分析实现错误可在同一原始结果上复算；看过结果后改变指标、阈值、分析单元或排除规则，必须保存新分析版本、结果暴露记录和 result-informed 标记，原冻结分析保留，新的确认需要新数据与新承诺。实验反证经独立结果审查后参与相关依赖失效，不伪装成文献引文。历史 Proposal 的 not_run 不改写，当前状态由 StudyManifest 表达。
+
+依赖检查、科研版本、响应消费、完成通知和相关失效继续由应用数据库短事务统一提交；外部原始结果先可靠归档。暂停阻止新的模型发送和实验创建／启动，允许保存响应、结算及观察既有 job；取消记录意图，取得实际终态后才释放对应资源。
+
 ## plan333 阶段 4：候选、方案与依赖回溯
 
-阶段 4 使用新的 `edara.framework-workspace/v4` 工作区，不迁移阶段 3 的冻结记录。离线工程验收与实际范围见 [源码绑定记录](../evaluation/manifests/p333-stage4-engineering-v1.json)。沿用独立图、统一账本与短事务提交，`proposal_ports.py` 固定新增公共边界。
+本节记录阶段 4 冻结的 `edara.framework-workspace/v4` 格式及继续保留的 Proposal 职责；当前入口以阶段 5 为准。离线工程验收与实际范围见 [源码绑定记录](../evaluation/manifests/p333-stage4-engineering-v1.json)。沿用独立图、统一账本与短事务提交，`proposal_ports.py` 固定新增公共边界。
 
 | 模块 | 新增职责 |
 | --- | --- |
@@ -34,7 +94,7 @@ ProposalManifest 的 accepted 表示当前设计阶段审查完整、阻塞问�
 
 ## plan333 阶段 3：来源、证据与上下文
 
-本节描述阶段 3 冻结 v3 格式及保留的文献职责；当前入口以阶段 4 为准。旧工作区由各自冻结源码解释，不自动迁移。新模块职责如下：
+本节描述阶段 3 冻结 v3 格式及保留的文献职责；当前入口以阶段 5 为准。旧工作区由各自冻结源码解释，不自动迁移。新模块职责如下：
 
 | 模块 | 职责 |
 | --- | --- |

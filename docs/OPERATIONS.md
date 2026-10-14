@@ -1,8 +1,93 @@
 # 配置、运行、恢复与审计
 
+## plan333 阶段 5：实验资源、运行与恢复
+
+本节对应正在集成验收的 v5 入口。使用新工作区和新 run，旧 v1—v4 格式用对应冻结源码查看，不自动迁移或跨版本恢复。模型仅允许 fake；Docker 执行是真实本地计算，Subject 仅允许显式本机 HTTP 夹具。下列命令说明接口，不代表阶段 5 的全部 profiles、干净安装及最终重放已验收通过。
+
+### 安装与明确准备环境
+
+核心环境使用 Python 3.12。已有核心环境添加实验锁即可；新的环境依次安装两份精确哈希锁，再安装项目：
+
+```powershell
+python -m pip install --require-hashes -r requirements/framework-stage0.lock
+python -m pip install --require-hashes -r requirements/framework-experiments.lock
+python -m pip install --no-deps --no-build-isolation -e .
+edara-framework workspace-init --workspace ../framework-data/workspace-v5 --campaign study --limit-microusd 100000
+```
+
+`experiments` 可选依赖提供固定的 Docker SDK，Windows 另含固定 pywin32；核心依赖不随此安装升级。实验文件、回执、测试根及工作区均放在源码仓库外。核心包安装和镜像准备是两项检查，安装包成功不代表 Docker 已可执行。
+
+Docker 端点必须显式给出。下例为 Windows Docker Desktop Linux Engine 的本机 pipe；其他环境使用其明确的本机 Unix socket，不使用环境默认端点。仅 `resource-prepare --pull` 可以在准备步骤拉取公开镜像：
+
+```powershell
+edara-framework resource-prepare --workspace ../framework-data/workspace-v5 --endpoint npipe:////./pipe/dockerDesktopLinuxEngine --image python:3.12-slim-bookworm --environment ../framework-data/resources/cpu-environment.json --pull
+edara-framework resource-check --workspace ../framework-data/workspace-v5 --environment ../framework-data/resources/cpu-environment.json
+```
+
+已有本地镜像时省略 `--pull`。准备回执保存镜像不可变身份、平台、SDK、runner 哈希、依赖范围及 `purpose=environment_preparation`。`resource-check` 核对回执、当前 runner 和本地镜像，再将它绑定到工作区；不能静默替换已有环境。同一回执路径不能覆盖成其他环境。实验期间缺镜像、runner 变化或资源不完整会明确失败，不自动下载、安装或更新。当前 CPU 入口只支持预备镜像内的 Python 标准库。
+
+### 新运行与查询
+
+```powershell
+edara-framework demo --workspace ../framework-data/workspace-v5 --campaign study --profile study_supported
+edara-framework status --workspace ../framework-data/workspace-v5 --run-id <run-id>
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind commitment
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind study_job
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind result
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind analysis
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind verification
+edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind study
+```
+
+`demo --environment <receipt.json>` 可在建立 study run 前检查并绑定已有环境。查询还支持 `resource`、`spec`、`analysis_spec`、`implementation`、`repair`、`result_review`，以及阶段 3／4 的原查询；`--id` 指定精确对象。`status/inspect` 读取已存记录，不新发模型或 Subject 请求。
+
+| profile | 固定输入和检验目的；当前均属集成验收范围 |
+| --- | --- |
+| study_supported | 本地 CPU 收缩均值的配对误差计算和独立核验 |
+| study_shift | 偏移数据产生有效负结果，使用继承科学额度修订，并在新数据上再验证 |
+| study_boundary | 实际意义阈值附近的不确定判断 |
+| study_corrupt | 重复独立单元等数据损坏，不冒充科学反证 |
+| study_implementation_error | 实现缺陷、具体意见及技术修复 |
+| study_two_repairs | 累计两次技术修复后仍有问题则停止 |
+| study_exploratory | 看过结果后的新分析版本及暴露记录，保留原冻结分析 |
+| study_api | 本机 HTTP 概率判断、Brier 分析及逐请求记录 |
+
+### 本机 HTTP 夹具
+
+在独立终端显式启动服务，保存其首行返回的完整 endpoint；保持该终端与 stdin 打开：
+
+```powershell
+python -m edara.framework.providers.subject_fixture --database ../framework-data/http-fixture/receptions.sqlite --mode normal
+```
+
+然后在运行终端使用刚返回的精确地址，不能换成任意本机端口或外部服务：
+
+```powershell
+edara-framework demo --workspace ../framework-data/workspace-v5 --campaign study --profile study_api --subject-endpoint http://127.0.0.1:<returned-port>/subject
+```
+
+服务控制输入 `{"action":"stop"}` 结束进程；故障验收另有 disconnect、barrier、exit、malformed、redirect 模式。barrier 使用显式 release 指令建立顺序，不靠长时间 sleep。接收库分别保存 reception 和 response_created；逐次接收数与结果数都要核对，不能仅看模型账本或去重后数量。
+
+Subject 只收到白名单题目、获准上下文和显式允许的历史；真实请求字节进入账本，评价真值与参考实现不发送。transport 不读取环境代理或真实凭据，不跟随重定向。`study_api` 不需要 Docker 镜像；它仍共用 campaign、祖先额度及账户限流，每个请求只结算一次。
+
+### 暂停、恢复与结果判断
+
+```powershell
+edara-framework pause --workspace ../framework-data/workspace-v5 --run-id <run-id>
+edara-framework resume --workspace ../framework-data/workspace-v5 --run-id <run-id>
+```
+
+暂停阻止新的发送、创建及启动，已有容器可以继续运行；保存结果和结算不因暂停丢失。暂停不等于取消。取消由合法任务动作进入后端，先保留意图，再按实际终态记录；当前 CLI 没有单独的 `cancel` 命令。
+
+恢复核对原源码和依赖。Docker 查找原名称／ID并核对完整绑定；启动结果未知时不补发，原容器消失且没有已归档输出时记录不可恢复。不要删除未收集容器后用同名新容器替代。HTTP 已保存响应复用；可能已发送却没有响应则保留 outcome_unknown、费用与必要在途槽，不因超时、重启或新批次释放。独立请求仍需通过剩余共享资源准入。
+
+分别查看执行事实、数据有效性、复算状态与科学观察。异常 JSON 会保留原始字节和诊断；执行成功不表示数据有效，负面科学观察不表示执行失败。Proposal 的历史 not_run 不更新为 executed；当前实验和结果由 study 查询表达。
+
+技术修复按原谱系最多两次；候选与 Method／Plan 科学变化继续使用原目标的一次候选修订和一次联动返修额度。仅修复分析代码可以复算同一原始数据；改指标、阈值、分析单位或排除规则必须生成明确的结果知情分析，新的确认性判断需要新数据。查看修复时同时检查原问题、精确版本、独立复审和未解事项。
+
 ## plan333 阶段 4：方案运行与检查
 
-阶段 4 入口已完成离线工程验收。使用仓库外的新 v4 工作区；阶段 3 的 v3 记录由原冻结源码查看和恢复，当前入口不自动迁移旧数据。
+本节是阶段 4 冻结源码和 v4 格式的操作记录；其入口当时已完成离线工程验收。以下 v4 命令应使用对应冻结安装，不用于当前 v5 CLI。阶段 1—4 记录均不自动迁移；Proposal 行为可在新 v5 工作区中新建 run 回归。
 
 ```powershell
 edara-framework workspace-init --workspace ../framework-data/workspace-v4 --campaign proposal --limit-microusd 10000
@@ -35,7 +120,7 @@ pause 阻止新发送；resume 核验相同源码和依赖后按原身份继续�
 
 干净 wheel 的合并验收入口为 `tools/framework_proposal_verify.py`：使用新安装环境的 Python，显式提供 `--repo`、全新的 `--workspace`、`--output` 与 `--expected-source` 指纹。它禁止网络，执行全部 Proposal profiles，并在同一遍检查中核对不可变记录、数据库完整性与零新增调用恢复。输出和工作区保存在源码仓库外。
 
-下文阶段 1—3 命令与格式是冻结历史说明；文献功能仍可在新 v4 工作区新建 run 验证。旧运行只能使用对应冻结源码。
+下文阶段 1—3 命令与格式是冻结历史说明；文献功能仍可在新 v5 工作区新建 run 验证。旧运行只能使用对应冻结源码。
 
 
 ## plan333 阶段 3：文献运行与检查

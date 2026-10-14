@@ -19,6 +19,7 @@ from ..context.middleware import DurableCallIdentity, RecordedSummarization, Sci
 from ..context.recorded import ScienceRecordedModel
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.reporting import REPORT_KINDS, ReportDraft, ReportResult, ReportSnapshot
+from ..reporting.catalog import report_directory
 from ..storage.blobs import canonical
 
 
@@ -95,7 +96,7 @@ class ReportContext(AgentMiddleware):
             raise FrameworkError("scope_violation", "Report snapshot belongs to another run or target")
         # Directory metadata is not source reading. Bodies arrive only through
         # authorized tools, which persist their actual read sets in the repository.
-        package["snapshot"]["basis"] = [b.model_dump(mode="json", exclude={"data"}) for b in snapshot.basis]
+        package["snapshot"] = report_directory(snapshot)
         context = {"kind": "report_package", "work_kind": self.task.work_kind, **package}
         return {"prepared_context_operation_id": pending, "prepared_context": context}
 
@@ -159,8 +160,11 @@ async def execute_report_worker(task, repo, calls, checkpointer):
             "A successful compilation or accepted report does not prove the scientific hypothesis."),
         middleware=middleware, response_format=ToolStrategy(ReportDraft, handle_errors=False),
         checkpointer=checkpointer, name=f"report_{task.work_kind}")
+    # A tool iteration also traverses identity, summary, context and after-model
+    # nodes. Graph steps are not model calls; the ledger still enforces the
+    # unchanged task allowance and no automatic response retry is enabled.
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
-              "recursion_limit": 4 * task.resources.max_model_calls + 4}
+              "recursion_limit": 12 * task.resources.max_model_calls + 32}
 
     async def invoke():
         with tracing_context(enabled=False):

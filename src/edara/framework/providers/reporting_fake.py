@@ -113,12 +113,19 @@ def _claim(basis, key):
     return result
 
 
+def _required_bases(package):
+    content = package.get("content")
+    referenced = ({key for claim in content["claims"] for key in claim["basis_keys"]}
+                  | {key for table in content.get("tables", ()) for key in table["quantity_keys"]}) if content else None
+    return [entry for entry in package["snapshot"]["basis"] if entry["kind"] != "quantity"
+            or (entry["key"] in referenced if referenced is not None
+                else entry.get("quantity", {}).get("unit_id") is None)]
+
+
 def _content(package, readings):
     snapshot = package["snapshot"]
-    # Per-unit quantities remain readable and exported; the fixture's report
-    # summarizes the aggregate rather than repeating every data row as prose.
-    selected = [entry for entry in snapshot["basis"]
-                if entry["kind"] != "quantity" or readings[entry["key"]]["data"].get("unit_id") is None]
+    # The visible directory selects aggregate values; only tool bodies support claims.
+    selected = _required_bases(package)
     claims = [_claim(readings[entry["key"]], f"claim_{index}")
               for index, entry in enumerate(selected, 1)]
     if not claims:
@@ -280,7 +287,7 @@ class ReportFakeModel(FakeResearchModel):
     @staticmethod
     def _report_worker(messages):
         package, readings = visible(messages)
-        for basis in package["snapshot"]["basis"]:
+        for basis in _required_bases(package):
             if basis["key"] not in readings:
                 return ("read_quantity" if basis["kind"] == "quantity" else "read_claim_basis", {"key": basis["key"]})
         kind = package["work_kind"]

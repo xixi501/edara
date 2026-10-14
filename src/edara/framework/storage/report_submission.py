@@ -5,6 +5,7 @@ from ..domain.contracts import FrameworkError
 from ..domain.reporting import REPORT_KINDS, ReportResult
 from ..domain.workspace import Receipt, ScopedBlob
 from ..reporting.bindings import validate_content, validate_review
+from ..reporting.catalog import report_directory
 from .report_snapshots import get_snapshot, snapshot_current
 from .science_sources import digest
 from .workspace import dump
@@ -34,10 +35,8 @@ def request_coverage(repo, db, task, result, snapshot):
         scan(request.get("messages", ()))
         if "/summary/" not in operation and len(packages) == before:
             raise FrameworkError("unbound_context", "A report request omitted its mandatory snapshot")
-    directory = snapshot.model_dump(mode="json")
-    directory["basis"] = [b.model_dump(mode="json", exclude={"data"}) for b in snapshot.basis]
     expected_package = repo.report_package(task)
-    expected_package["snapshot"] = directory
+    expected_package["snapshot"] = report_directory(snapshot)
     expected_context = {"kind": "report_package", "work_kind": task.work_kind, **expected_package}
     if not packages or any(p != expected_context for p in packages):
         raise FrameworkError("unbound_context", "Actual report context differs from its exact author content, original findings or snapshot")

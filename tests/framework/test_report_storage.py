@@ -13,10 +13,11 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.domain.reporting import ReportDraft, ReportResult
+from edara.framework.domain.reporting import ReportBasis, ReportDraft, ReportResult, ReportTaskPackage
 from edara.framework.domain.workspace import ScopedBlob
 from edara.framework.runtime.host import run
 from edara.framework.runtime.reporting import execute_report_worker
+from edara.framework.reporting.catalog import report_directory
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.report_snapshots import freeze_report_inputs, get_snapshot, scope_fingerprint
 from edara.framework.storage.resources import ResourceLedger
@@ -90,7 +91,7 @@ def record_response(repo, task, calls, result, *, draft=None, transform=None, de
     draft = draft or result.draft
     package = deepcopy(repo.report_package(task))
     bodies = package["snapshot"]["basis"]
-    package["snapshot"]["basis"] = [{k: v for k, v in basis.items() if k != "data"} for basis in bodies]
+    package["snapshot"] = report_directory(package["snapshot"])
     package.update(kind="report_package", work_kind=task.work_kind)
     if transform:
         transform(package)
@@ -326,3 +327,95 @@ def test_one_report_revision_is_independently_reviewed_and_not_reset_by_new_snap
     assert next(v for v in observation.research if v["target_id"] == task.target_id)["report"]["revision_used"]
     assert all(a["work_kind"] != "revise_report" for action in repo.legal_actions(observation) for a in action.get("assignments", []))
     assert len([t for t in repo.tasks() if t.work_kind == "revise_report"]) == 1
+
+
+def quantity_report(report_seed, tmp_path):
+    """A storage-only fixed analysis fixture: no Docker or scientific model execution."""
+    from edara.framework.domain.proposal import ArtifactRead
+    repo, old, calls = copy_seed(report_seed, tmp_path / "workspace")
+    with repo.workspace.transaction() as db:
+        snapshot = get_snapshot(repo, db, repo._package(db, old).snapshot_id)
+        identity = repo._put_proposal(db, old, "analysis_result", {"n": 2, "estimate": -1,
+            "units": [{"unit_id": unit, "baseline": 1, "candidate": 2, "improvement": -1} for unit in ("a", "b")]})
+        artifact = repo._any_artifact(db, identity)
+        keys = {"aggregate": "quantity-aggregate", "a": "quantity-unit-a", "b": "quantity-unit-b"}
+        values = tuple(ReportBasis(key=key, kind="quantity", target_id=old.target_id,
+            object_id=identity, content_hash=artifact["content_hash"], data={
+                "value": -1, "unit": "squared_error", "key": "estimate" if name == "aggregate" else "improvement",
+                "unit_id": None if name == "aggregate" else name, "analysis_id": identity,
+                "verification_status": "incomplete", "scientific_observation": "not_assessable"}) for name, key in keys.items())
+        snapshot = snapshot.model_copy(update={"snapshot_id": snapshot.snapshot_id + "-quantities",
+            "basis": (*snapshot.basis, *values),
+            "dependencies": (*snapshot.dependencies, ArtifactRead(artifact_id=identity,
+                content_hash=artifact["content_hash"], kind="analysis_result")),
+            "view_fingerprints": {old.target_id: scope_fingerprint(repo, db, old.target_id)}})
+        ref = repo.blobs.put(snapshot.model_dump(mode="json"))
+        db.execute("INSERT INTO report_snapshots VALUES (?,?,?)", (repo.run_id, snapshot.snapshot_id,
+            dump({"snapshot": snapshot.model_dump(mode="json"), "content": ref.model_dump(mode="json")})))
+        db.execute("INSERT INTO report_sessions VALUES (?,?,?)", (repo.run_id, snapshot.snapshot_id,
+            dump({"target_id": old.target_id, "snapshot_id": snapshot.snapshot_id,
+                  "report_id": None, "review_id": None, "verdict": "not_reviewed"})))
+    task = catalog_task(repo, old, snapshot.snapshot_id, "write_report")
+    return repo, task, calls, keys
+
+
+def catalog_task(repo, original, snapshot_id, kind, report_id=None):
+    identity = original.task_id + ":catalog:" + kind
+    task = original.model_copy(update={"task_id": identity, "package_id": identity + ":package",
+        "work_kind": kind, "role": "reviewer" if kind == "review_report" else "design"})
+    package = ReportTaskPackage(package_id=task.package_id, task_id=identity, run_id=repo.run_id,
+        target_id=task.target_id, snapshot_id=snapshot_id, report_id=report_id)
+    with repo.workspace.transaction() as db:
+        db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (repo.run_id, identity, dump(task)))
+        db.execute("INSERT INTO packages VALUES (?,?,?,?)", (repo.run_id, package.package_id, identity, dump(package)))
+    return task
+
+
+def test_quantity_directory_is_only_location_metadata_and_selected_units_remain_readable(report_seed, tmp_path):
+    repo, task, _, keys = quantity_report(report_seed, tmp_path)
+    snapshot = repo.report_package(task)["snapshot"]
+    original = deepcopy(snapshot)
+    directory = report_directory(snapshot)
+    assert snapshot == original
+    assert {key: value for key, value in directory.items() if key != "basis"} == {
+        key: value for key, value in snapshot.items() if key != "basis"}
+    quantities = {item["key"]: item for item in directory["basis"] if item["kind"] == "quantity"}
+    assert all("data" not in item for item in directory["basis"])
+    assert quantities[keys["a"]]["quantity"] == {"key": "improvement", "unit_id": "a",
+        "analysis_id": quantities[keys["a"]]["object_id"]}
+    assert all(set(item["quantity"]) == {"key", "unit_id", "analysis_id"} for item in quantities.values())
+    assert repo.report_reads(task.task_id) == ()
+    selected = repo.read_quantity(task, keys["a"])
+    assert selected["data"]["value"] == -1 and selected["data"]["unit_id"] == "a"
+    assert repo.report_reads(task.task_id) == (keys["a"],)
+    assert any(read.artifact_id == selected["object_id"] for read in repo.proposal_reads(task.task_id))
+
+
+@pytest.mark.parametrize("include_unit", [False, True])
+def test_report_workers_read_only_needed_quantities_without_losing_other_evidence(report_seed, tmp_path, include_unit):
+    repo, task, calls, keys = quantity_report(report_seed, tmp_path)
+    snapshot = repo.report_package(task)["snapshot"]
+    non_quantity = {item["key"] for item in snapshot["basis"] if item["kind"] != "quantity"}
+    result = execute(task, repo, calls)
+    assert set(result.basis_read_keys) == non_quantity | {keys["aggregate"]}
+    own_model_calls = [row for row in calls.rows() if row["task_id"] == task.task_id and row["kind"] == "model"
+                       and "/summary/" not in row["operation_id"]]
+    assert len(own_model_calls) == len(result.basis_read_keys) + 1
+    if include_unit:
+        # Explicitly author a per-unit table entry after an actual authorized read.
+        repo.read_quantity(task, keys["a"])
+        value = result.draft.model_dump(mode="json")
+        value["content"]["tables"][0]["quantity_keys"].append(keys["a"])
+        result = result.model_copy(update={"basis_read_keys": repo.report_reads(task.task_id),
+            "artifact_read_set": repo.proposal_reads(task.task_id)})
+        result, _ = record_response(repo, task, calls, result, draft=ReportDraft.model_validate(value), suffix="unit-table")
+    assert repo.submit(task, result).status == "recorded"
+    report = next(record for record in repo.inspect("report") if record["task_id"] == task.task_id)
+    reviewer = catalog_task(repo, task, result.snapshot_id, "review_report", report["artifact_id"])
+    reviewed = execute(reviewer, repo, calls)
+    wanted = non_quantity | {keys["aggregate"]} | ({keys["a"]} if include_unit else set())
+    assert set(reviewed.basis_read_keys) == wanted
+    assert keys["b"] not in reviewed.basis_read_keys
+    assert reviewed.draft.review.verdict == "accepted"
+    assert set(reviewed.draft.review.disclosure_keys) == {item["key"] for item in snapshot["disclosures"]}
+    assert repo.submit(reviewer, reviewed).status == "recorded"

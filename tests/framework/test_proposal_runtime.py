@@ -136,6 +136,55 @@ def test_linked_repair_changes_information_boundary_and_propagates_plan():
     assert len(review["data"]["rubrics"]) == 14
 
 
+def test_independent_reassessment_keeps_original_finding_until_scope_really_changes():
+    settings = package("proposal_candidate_revision")
+    old = candidate("old", settings, [atom(), evidence()])
+    original_check = assessment(old, settings)
+    revised = generate("revise_candidate", settings, [old, original_check])
+    new = {**deepcopy(old), "artifact_id": "new", "data": revised["candidate"]}
+    old["current"] = False
+    original_check["current"] = False
+    result = generate("check_candidate", settings, [old, original_check, new])["assessment"]
+    assert result["resolved_finding_keys"] == ["condition_selection"]
+    assert set(result["resolution_evidence"]) == {"old", "new"}
+    renamed = {**deepcopy(old), "artifact_id": "renamed", "current": True}
+    renamed["data"]["title"] = "Condition is now supported"
+    rejected = generate("check_candidate", settings, [old, original_check, renamed])["assessment"]
+    assert rejected["conditions"][0]["judgment"] == "contradicted"
+    assert rejected["resolved_finding_keys"] == []
+
+
+def test_new_reviewed_counterevidence_changes_the_assessment():
+    settings = package()
+    record = candidate("candidate", settings, [atom(), evidence()])
+    assert assessment(record, settings)["data"]["conditions"][0]["judgment"] == "supported"
+    counter = {"artifact_id": "counter", "kind": "relation", "review_status": "accepted",
+               "data": {"atom_id": "atom-m", "relation": "contradicts", "reason": "New controlled result contradicts applicability."}}
+    changed = generate("check_candidate", settings, [record, counter])["assessment"]
+    assert changed["conditions"][0]["judgment"] == "contradicted"
+    assert "counter" in changed["conditions"][0]["evidence_ids"]
+    counter["review_status"] = "not_reviewed"
+    pending = generate("check_candidate", settings, [record, counter])["assessment"]
+    assert pending["conditions"][0]["judgment"] == "supported"
+
+
+def test_final_reviewer_detects_definition_drift_and_missing_validation():
+    settings = package("proposal_unknown")
+    record = candidate("candidate", settings, [atom(), evidence()])
+    check = assessment(record, settings)
+    method = {"artifact_id": "method", "kind": "method", "data": generate("method", settings, [record])["method"]}
+    plan = {"artifact_id": "plan", "kind": "plan", "data": generate("plan", settings, [record, check, method])["plan"]}
+    method["data"]["definition"] = "Replace selection with an unrelated untested mechanism."
+    plan["data"]["obligations"] = []
+    review = generate("review_proposal", settings, [record, check, method, plan])["review"]
+    assert {f["key"] for f in review["findings"]} == {"candidate_mechanism_changed", "missing_unknown_validation"}
+    change = next(f for f in review["findings"] if f["key"] == "candidate_mechanism_changed")
+    assert change["artifact_id"] == "candidate"
+    assert "mechanism" in change["locations"]
+    assert len({r["criterion_id"] for r in review["rubrics"]}) == 14
+    assert len({r["reason"] for r in review["rubrics"]}) == 14
+
+
 def test_policy_checks_finished_candidate_while_other_candidate_is_pending():
     action = {"action": "dispatch", "assignments": [{"target_id": "q", "subject_id": "a", "role": "reviewer",
                "work_kind": "check_candidate", "input_ids": ["candidate-a"]}]}

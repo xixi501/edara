@@ -120,7 +120,8 @@ def _assess(candidate, records=()):
             obligations.append(_obligation(key, [use["key"]], source))
         conditions.append({"material_key": use["key"], "judgment": judgment,
                            "reason": f"Compare bound source condition ({source}) with the explicit target context and scope.",
-                           "evidence_ids": use["evidence_ids"], "critical": True, "obligation_keys": keys})
+                           "evidence_ids": list(dict.fromkeys([*use["evidence_ids"], *[r["artifact_id"] for r in counter]])),
+                           "critical": True, "obligation_keys": keys})
         if judgment == "contradicted":
             findings.append(_finding(candidate["artifact_id"], f"condition_{use['key']}",
                 ["scope", f"material_uses.{index}.target_context", f"material_uses.{index}.adaptation"],

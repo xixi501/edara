@@ -106,8 +106,8 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
             candidate_ids = tuple(c["artifact_id"] for c in candidates)
             assessment_ids = tuple(a["artifact_id"] for a in assessments)
             comparisons = [r for r in records.values() if r["kind"] == "comparison"
-                           and tuple(r["data"]["candidate_ids"]) == candidate_ids
-                           and tuple(r["data"]["assessment_ids"]) == assessment_ids]
+                           and set(r["data"]["candidate_ids"]) == set(candidate_ids)
+                           and set(r["data"]["assessment_ids"]) == set(assessment_ids)]
             if not comparisons:
                 offer(target, target + ":comparison", "compare_candidates", (*candidate_ids, *assessment_ids))
                 continue

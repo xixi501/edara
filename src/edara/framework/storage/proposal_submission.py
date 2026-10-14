@@ -79,7 +79,7 @@ class ProposalSubmission:
                         original = originals[0]
                         if set(draft.revision.original_ids) != {original["artifact_id"]}:
                             raise FrameworkError("revision_scope", "Revision cannot replace the other candidate")
-                        findings = [f for a in inputs for f in a["data"].get("findings", ())]
+                        findings = self._revision_findings(inputs, {original["artifact_id"]})
                         rules.validate_revision(original["data"], candidate.model_dump(mode="json"), draft.revision, findings)
                         family = original["family_id"]
                     identity = put("candidate", candidate.model_dump(mode="json"), dependencies=dependencies,
@@ -88,6 +88,8 @@ class ProposalSubmission:
                 elif draft.kind == "check_candidate":
                     candidate = require(draft.assessment.candidate_id, "candidate")
                     rules.validate_assessment(candidate, draft.assessment)
+                    if any(not set(item.evidence_ids) <= actual_ids for item in (*draft.assessment.conditions, *draft.assessment.interactions)):
+                        raise FrameworkError("unread_artifact", "Scientific assessment cites evidence outside its actual read set")
                     if tuple(a["artifact_id"] for a in inputs if a["kind"] == "candidate") != (candidate["artifact_id"],):
                         raise FrameworkError("review_scope", "Candidate review must match its assigned candidate")
                     self._validate_findings(draft.assessment.findings, actual_ids)
@@ -123,9 +125,13 @@ class ProposalSubmission:
                         review = next(a for a in inputs if a["kind"] == "proposal_review")
                         if set(draft.revision.original_ids) != {old_method["artifact_id"], old_plan["artifact_id"]}:
                             raise FrameworkError("revision_scope", "Linked repair requires the exact Method and Plan")
+                        findings = self._revision_findings([review], {old_method["artifact_id"], old_plan["artifact_id"]})
+                        for finding in findings:
+                            prefix = "method." if finding["artifact_id"] == old_method["artifact_id"] else "plan."
+                            finding["locations"] = [p if p.startswith(("method.", "plan.")) else prefix + p for p in finding["locations"]]
                         rules.validate_revision({"method": old_method["data"], "plan": old_plan["data"]},
                             {"method": draft.method.model_dump(mode="json"), "plan": draft.plan.model_dump(mode="json")},
-                            draft.revision, review["data"]["findings"])
+                            draft.revision, findings)
                         if any(f["locations"] and any(p.startswith("candidate") for p in f["locations"]) for f in review["data"]["findings"] if f["blocking"]):
                             raise FrameworkError("candidate_revision_required", "A mechanism or claim repair must return to the candidate quota")
                         rules.validate_method(candidate, draft.method)
@@ -172,6 +178,17 @@ class ProposalSubmission:
     def _validate_findings(findings, allowed):
         if len({f.key for f in findings}) != len(findings) or any(f.artifact_id not in allowed for f in findings):
             raise FrameworkError("review_scope", "Findings must uniquely identify actually read affected versions")
+
+    @staticmethod
+    def _revision_findings(records, originals):
+        findings = {}
+        for record in records:
+            for finding in record["data"].get("findings", ()):
+                if finding["artifact_id"] not in originals: continue
+                if finding["key"] in findings and findings[finding["key"]] != finding:
+                    raise FrameworkError("finding_conflict", "An original finding key has conflicting scientific content")
+                findings[finding["key"]] = dict(finding)
+        return list(findings.values())
 
     @staticmethod
     def _check_resolution_coverage(review, records, history):

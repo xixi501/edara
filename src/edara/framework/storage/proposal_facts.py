@@ -78,8 +78,11 @@ class ProposalFacts:
         return EvidenceView(artifact_ids=accepted, pending_ids=pending,
                             counterevidence_ids=counter, gap_ids=gaps, fingerprint=fingerprint)
 
-    def _proposal_current(self, db, record, visited=None):
+    def _proposal_current(self, db, record, visited=None, cache=None):
         identity = record["artifact_id"]
+        cache = {} if cache is None else cache
+        if identity in cache:
+            return cache[identity]
         if db.execute("SELECT 1 FROM proposal_invalidations WHERE run_id=? AND artifact_id=?",
                       (self.run_id, identity)).fetchone():
             return False
@@ -98,7 +101,7 @@ class ProposalFacts:
             if edge["kind"] == "artifact":
                 if self._is_proposal(db, edge["dependency_id"]):
                     dependency = self._proposal_record(db, edge["dependency_id"])
-                    if not self._proposal_current(db, dependency, visited): return False
+                    if not self._proposal_current(db, dependency, visited, cache): return False
                 else:
                     dependency = self._artifact(db, edge["dependency_id"])
                     if not self._artifact_current(db, dependency): return False
@@ -108,6 +111,7 @@ class ProposalFacts:
                 if view.fingerprint != edge["fingerprint"]: return False
             elif edge["kind"] == "problem":
                 if digest(self._goal(db, record["target_id"])["problem"]) != edge["fingerprint"]: return False
+        cache[identity] = True
         return True
 
     def _invalidate(self, db, identity, cause_id, reason):

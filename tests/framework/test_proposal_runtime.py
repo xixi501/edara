@@ -1,0 +1,157 @@
+"""Fake scientific behavior follows delivered content and authorization."""
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+from types import SimpleNamespace
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.domain.proposal import ProposalDraft
+from edara.framework.providers.proposal_fake import ProposalFakeModel
+from edara.framework.profiles.proposal import profile
+from edara.framework.runtime.proposal import validate_batch
+
+
+def atom(identity="atom-m", independent=False):
+    return {"artifact_id": identity, "kind": "atom", "review_status": "accepted", "data": {
+        "mechanism": "Method N uses independent-sample analysis." if independent else "Method M uses adaptive selection.",
+        "conditions": ["Analysis requires independent samples." if independent else "Applicability requires condition C."],
+        "limitations": ["Only the reported setting was measured."]}}
+
+
+def evidence():
+    return {"artifact_id": "evidence", "kind": "statement", "review_status": "accepted",
+            "data": {"statement": "The experiment satisfies condition C; method M improves the score."}}
+
+
+def messages(kind, package, records, *, tools=True):
+    context = {"kind": "task_package", "package": package, "artifacts": records,
+               "mandatory_spans": [{"ref": {"span_id": "source"}, "text": "Original source conditions."}]}
+    result = [SystemMessage(content=json.dumps({"kind": "science_worker", "work_kind": kind})),
+              HumanMessage(content=json.dumps(context))]
+    if tools:
+        result += [ToolMessage(content=json.dumps(records[0]), name="read_artifact", tool_call_id="artifact-read"),
+                   ToolMessage(content=json.dumps(context["mandatory_spans"][0]), name="read_span", tool_call_id="source-read")]
+    return result
+
+
+def package(name="proposal_supported", brief=0):
+    value = profile(name)
+    return {"problem": value["problem"], "design_brief": value["design_briefs"][brief]}
+
+
+def generate(kind, package, records):
+    name, draft = ProposalFakeModel._science_worker(messages(kind, package, records))
+    assert name == "ProposalDraft"
+    return ProposalDraft.model_validate(draft).model_dump(mode="json")
+
+
+def candidate(identity, settings, records):
+    data = generate("candidate", settings, records)["candidate"]
+    atoms = {r["artifact_id"]: r for r in records if r["kind"] == "atom"}
+    return {"artifact_id": identity, "kind": "candidate", "current": True, "data": data,
+            "bound_materials": [{**use, "original_conditions": atoms[use["atom_id"]]["data"]["conditions"],
+                                 "original_limitations": atoms[use["atom_id"]]["data"]["limitations"]}
+                                for use in data["material_uses"]]}
+
+
+def assessment(record, settings):
+    data = generate("check_candidate", settings, [record])["assessment"]
+    return {"artifact_id": "check-" + record["artifact_id"], "kind": "assessment", "current": True, "data": data}
+
+
+def test_tool_loop_uses_returned_artifact_body_not_call_count():
+    settings = package("proposal_second_candidate")
+    record = candidate("candidate", settings, [atom(), evidence()])
+    initial = messages("check_candidate", settings, [record], tools=False)
+    assert ProposalFakeModel._science_worker(initial) == ("read_artifact", {"artifact_id": "candidate"})
+    initial.append(ToolMessage(content=json.dumps(record), name="read_artifact", tool_call_id="read"))
+    assert ProposalFakeModel._science_worker(initial) == ("read_span", {"span_id": "source"})
+    initial.append(ToolMessage(content=json.dumps({"ref": {"span_id": "source"}, "text": "Original source conditions."}),
+                               name="read_span", tool_call_id="span"))
+    assert ProposalFakeModel._science_worker(initial)[1]["assessment"]["conditions"][0]["judgment"] == "contradicted"
+    changed = deepcopy(record)
+    changed["data"]["scope"] = ["Condition C is unknown in the target population."]
+    changed["data"]["material_uses"][0]["target_context"] = changed["data"]["scope"]
+    initial[-2].content = json.dumps(changed)
+    assert ProposalFakeModel._science_worker(initial)[1]["assessment"]["conditions"][0]["judgment"] == "unknown"
+
+
+def test_joint_comparison_selects_second_from_conditions_not_identity_or_order():
+    records = [atom(), evidence()]
+    settings = package("proposal_second_candidate")
+    first = candidate("z-arbitrary", settings, records)
+    second = candidate("a-arbitrary", package("proposal_second_candidate", 1), records)
+    a, b = assessment(first, settings), assessment(second, settings)
+    for order in ([first, second, a, b], [second, first, b, a]):
+        compared = generate("compare_candidates", settings, order)["comparison"]
+        assert compared["preferred_candidate_id"] == second["artifact_id"]
+        assert compared["recommendation"] == "select"
+
+
+def test_unknown_remains_unknown_and_has_complete_validation_obligation():
+    settings = package("proposal_unknown")
+    record = candidate("candidate", settings, [atom(), evidence()])
+    check = assessment(record, settings)
+    assert check["data"]["conditions"][0]["judgment"] == "unknown"
+    method = generate("method", settings, [record])["method"]
+    method_record = {"artifact_id": "method", "kind": "method", "data": method}
+    plan = generate("plan", settings, [record, check, method_record])["plan"]
+    assert plan["experiment_status"] == "not_run"
+    assert plan["obligations"] == check["data"]["obligations"]
+    assert all(plan["obligations"][0].values())
+    assert check["data"]["conditions"][0]["judgment"] == "unknown"
+
+
+def test_composition_uses_source_bound_independence_and_checks_both_directions():
+    settings = package("proposal_composition_conflict")
+    record = candidate("composed", settings, [atom(), atom("atom-n", True), evidence()])
+    check = assessment(record, settings)["data"]
+    assert all(item["judgment"] == "supported" for item in check["conditions"])
+    interactions = {(item["from_key"], item["to_key"]): item for item in check["interactions"]}
+    assert interactions[("shared_information", "independent_analysis")]["judgment"] == "contradicted"
+    assert interactions[("independent_analysis", "shared_information")]["judgment"] == "no_interaction"
+    assert len(interactions) == 2
+    with pytest.raises(FrameworkError, match="source-bound"):
+        candidate("missing", settings, [atom(), evidence()])
+
+
+def test_linked_repair_changes_information_boundary_and_propagates_plan():
+    settings = package("proposal_linked_repair")
+    record = candidate("candidate", settings, [atom(), evidence()])
+    check = assessment(record, settings)
+    method = {"artifact_id": "method", "kind": "method", "data": generate("method", settings, [record])["method"]}
+    plan = {"artifact_id": "plan", "kind": "plan", "data": generate("plan", settings, [record, check, method])["plan"]}
+    review = {"artifact_id": "review", "kind": "proposal_review", "data": generate("review_proposal", settings, [record, method, plan])["review"]}
+    assert review["data"]["findings"][0]["key"] == "test_information_leak"
+    revised = generate("revise_proposal", settings, [record, check, method, plan, review])
+    assert "training observations only" in revised["method"]["information_boundary"]
+    assert revised["method"]["information_boundary"] in revised["plan"]["data_uses"]
+    assert revised["plan"]["method_id"] == "method"  # Program binds the newly stored version.
+    assert revised["revision"]["original_ids"] == ["method", "plan"]
+    assert revised["candidate"] is None
+    assert len(review["data"]["rubrics"]) == 14
+
+
+def test_policy_checks_finished_candidate_while_other_candidate_is_pending():
+    action = {"action": "dispatch", "assignments": [{"target_id": "q", "subject_id": "a", "role": "reviewer",
+               "work_kind": "check_candidate", "input_ids": ["candidate-a"]}]}
+    value = ProposalFakeModel._decision({"observation": {"pending_task_ids": ["worker-b"],
+        "research": [{"target_id": "q", "proposal": {"artifacts": []}}]}, "legal_actions": [action, {"action": "wait"}]})
+    assert value["assignments"][0]["work_kind"] == "check_candidate"
+
+
+def test_batch_and_role_fail_before_any_repository_or_tool_effect():
+    response = AIMessage(content="", tool_calls=[
+        {"id": "one", "name": "read_artifact", "args": {"artifact_id": "allowed"}},
+        {"id": "two", "name": "read_artifact", "args": {"artifact_id": "other-run"}}])
+    with pytest.raises(FrameworkError, match="exactly one"):
+        validate_batch(response, SimpleNamespace(work_kind="candidate", role="design"), None)
+    record = candidate("candidate", package(), [atom(), evidence()])
+    draft = generate("check_candidate", package(), [record])
+    response = AIMessage(content="", tool_calls=[{"id": "one", "name": "ProposalDraft", "args": draft}])
+    with pytest.raises(FrameworkError, match="authorized role"):
+        validate_batch(response, SimpleNamespace(work_kind="candidate", role="design"), None)

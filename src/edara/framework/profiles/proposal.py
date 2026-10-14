@@ -56,4 +56,6 @@ def profile(name: str) -> dict:
         input_token_limit=180000, output_token_limit=12000,
         summary_trigger=16, summary_keep=4,
     )
+    if name == "proposal_budget":
+        settings["scope_limit_microusd"] = 850
     return settings

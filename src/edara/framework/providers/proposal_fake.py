@@ -11,7 +11,7 @@ from ..domain.contracts import FrameworkError
 from ..domain.workspace import DecisionDraft
 from .science_fake import ScienceFakeModel, visible, _outputs, _readings
 
-CRITERIA = tuple(f"{dimension}{number:02d}" for dimension in
+CRITERIA = tuple(f"{dimension}-{number:02d}" for dimension in
                  ("prb", "bas", "att", "dat", "ana", "res", "val") for number in (1, 2))
 
 
@@ -98,7 +98,7 @@ def _make_candidate(package, records):
             "scope": scope, "material_uses": uses}
 
 
-def _assess(candidate):
+def _assess(candidate, records=()):
     data = candidate["data"]
     bound = {use["key"]: use for use in candidate.get("bound_materials", [])}
     if set(bound) != {use["key"] for use in data["material_uses"]}:
@@ -108,6 +108,11 @@ def _assess(candidate):
         actual = " ".join((*use["target_context"], *data["scope"])).lower()
         source = " ".join(bound[use["key"]]["original_conditions"])
         judgment = "contradicted" if "violates condition c" in actual else "unknown" if "condition c is unknown" in actual else "supported"
+        counter = [r for r in records if r["kind"] == "relation" and r.get("review_status") == "accepted"
+                   and r.get("current", True) and r["data"].get("atom_id") == use["atom_id"]
+                   and r["data"].get("relation") == "contradicts"]
+        if counter:
+            judgment = "contradicted"
         keys = []
         if judgment == "unknown":
             key = f"verify_{use['key']}"
@@ -119,8 +124,8 @@ def _assess(candidate):
         if judgment == "contradicted":
             findings.append(_finding(candidate["artifact_id"], f"condition_{use['key']}",
                 ["scope", f"material_uses.{index}.target_context", f"material_uses.{index}.adaptation"],
-                "The target population violates the source's applicability condition C.",
-                "Restrict eligibility and the claim to an observable C-satisfying subset, or replace the incompatible mechanism.", "dat01"))
+                "Current independently reviewed evidence contradicts this use." if counter else "The target population violates the source's applicability condition C.",
+                "Address the specific counterevidence or revise the actual mechanism and claim." if counter else "Restrict eligibility and the claim to an observable C-satisfying subset, or replace the incompatible mechanism.", "dat-01"))
     for source in data["material_uses"]:
         for target in data["material_uses"]:
             if source["key"] == target["key"]:
@@ -139,9 +144,26 @@ def _assess(candidate):
                 findings.append(_finding(candidate["artifact_id"], f"interaction_{source['key']}_{target['key']}",
                     ["mechanism", "material_uses.0.adaptation", "material_uses.1.target_context"],
                     "Information sharing destroys the declared independence required by the second component.",
-                    "Remove cross-sample sharing or replace the independence-based analysis with a justified dependent-sample design.", "att01"))
+                    "Remove cross-sample sharing or replace the independence-based analysis with a justified dependent-sample design.", "att-01"))
+    resolved, resolution_evidence = [], []
+    prior = {f["key"]: f for r in records if r["kind"] in {"assessment", "comparison"}
+             for f in r["data"].get("findings", []) if f["artifact_id"] != candidate["artifact_id"]}
+    for key, finding in prior.items():
+        old = next((r for r in records if r["kind"] == "candidate" and r["artifact_id"] == finding["artifact_id"]), None)
+        if old is None:
+            continue
+        changed = old["data"]["scope"] != data["scope"] and any(
+            before["adaptation"] != after["adaptation"] and "exclude" in after["adaptation"].lower()
+            for before, after in zip(old["data"]["material_uses"], data["material_uses"]))
+        if changed and not any(f["key"] == key for f in findings):
+            resolved.append(key)
+            resolution_evidence.extend((old["artifact_id"], candidate["artifact_id"]))
+        elif not any(f["key"] == key for f in findings):
+            findings.append({**finding, "artifact_id": candidate["artifact_id"],
+                             "reason": "The original conflict has no independently established substantive resolution: " + finding["reason"]})
     return {"candidate_id": candidate["artifact_id"], "conditions": conditions, "interactions": interactions,
             "obligations": obligations, "findings": findings,
+            "resolved_finding_keys": resolved, "resolution_evidence": list(dict.fromkeys(resolution_evidence)),
             "reason": "Checked every source-bound use and every ordered composition, preserving unknown conditions."}
 
 
@@ -172,7 +194,8 @@ def _method(candidate, package, repaired=False):
                 if pilot and not repaired else "Fit preprocessing on training observations only; test outcomes remain inaccessible until evaluation.")
     return {"candidate_id": candidate["artifact_id"], "inputs": ["Observations, measured condition C and a fixed train/test partition."],
             "outputs": ["Per-observation adaptive-selection score and eligibility indicator."],
-            "definition": f"{candidate['data']['mechanism']} {boundary} Apply the recorded eligibility and adaptation to each selected observation.",
+            "definition": " ".join((candidate["data"]["mechanism"], boundary,
+                                      *(use["adaptation"] for use in candidate["data"]["material_uses"]))),
             "intervention": "Enable adaptive selection within the declared eligible population.",
             "control_difference": "Disable adaptive selection while holding observations, split and measurement fixed.",
             "information_boundary": boundary, "conditions": conditions,
@@ -197,21 +220,62 @@ def _plan(method, records):
 
 def _review(records):
     method, plan = _one(records, "method"), _one(records, "plan")
+    candidate = _candidate(records, method["data"]["candidate_id"])
+    definition = method["data"]["definition"]
+    mechanism_change = (candidate["data"]["mechanism"] not in definition
+                        or any(use["adaptation"] not in definition for use in candidate["data"]["material_uses"]))
     leakage = "all observations before partitioning" in method["data"]["information_boundary"].lower()
     findings = ([_finding(method["artifact_id"], "test_information_leak", ["definition", "information_boundary"],
                  "Preprocessing sees test observations before partitioning, so the advertised held-out comparison is not independent.",
-                 "Fit preprocessing on training observations only and propagate that boundary to Plan.data_uses.", "dat02")]
+                 "Fit preprocessing on training observations only and propagate that boundary to Plan.data_uses.", "dat-02")]
                 if leakage else [])
+    if mechanism_change:
+        findings.append(_finding(candidate["artifact_id"], "candidate_mechanism_changed", ["mechanism", "material_uses"],
+            "The expanded method no longer preserves the selected mechanism or material adaptation.",
+            "Return to the candidate layer, explicitly revise the mechanism and recheck its conditions using the inherited candidate quota.", "att-02"))
+    if method["data"]["information_boundary"] not in plan["data"]["data_uses"]:
+        findings.append(_finding(plan["artifact_id"], "plan_information_boundary", ["data_uses"],
+            "The validation plan does not preserve the method's actual information boundary.",
+            "Propagate the exact method information boundary to the measurement and analysis data uses.", "bas-02"))
+    expected = next((r["data"]["obligations"] for r in records if r["kind"] == "assessment"
+                     and r["data"]["candidate_id"] == candidate["artifact_id"]), [])
+    if any(obligation not in plan["data"]["obligations"] for obligation in expected):
+        findings.append(_finding(plan["artifact_id"], "missing_unknown_validation", ["obligations"],
+            "An unresolved scientific condition lacks its complete promised verification in this plan.",
+            "Restore the observation, support/refutation/uncertainty rules, control, failure impact and stop/revision rule.", "val-02"))
+    if not plan["data"]["stopping_rules"] or not plan["data"]["interpretation_rules"]:
+        findings.append(_finding(plan["artifact_id"], "missing_feedback_rules", ["stopping_rules", "interpretation_rules"],
+            "The plan cannot distinguish when to stop, revise or preserve uncertainty.",
+            "Define result-dependent stopping and interpretation rules before execution.", "val-02"))
     prior_findings = [f for record in records if record["kind"] == "proposal_review" for f in record["data"]["findings"]]
+    reasons = {
+        "prb-01": "The selected candidate restricts its claim to " + "; ".join(candidate["data"]["scope"]),
+        "prb-02": "The prediction would resolve whether adaptive selection helps the explicitly eligible population; the outcome is not asserted.",
+        "bas-01": "The unchanged control isolates selection under the declared intervention: " + method["data"]["control_difference"],
+        "bas-02": "Method and Plan share the comparison groups and information boundary: " + method["data"]["information_boundary"],
+        "att-01": "All adopted source conditions are retained; composition remains subject to the independent candidate assessment.",
+        "att-02": "The defined intervention and control address the predicted score contrast, with alternative measurement and information explanations preserved.",
+        "dat-01": "Source applicability is retained in Method.conditions; any unknown is a validation obligation rather than a proven result.",
+        "dat-02": "The actual prepared information boundary is " + method["data"]["information_boundary"],
+        "ana-01": "The plan states an analysis unit, repeated paired comparison and aggregation: " + plan["data"]["aggregation"],
+        "ana-02": "Conclusions remain limited by " + "; ".join(plan["data"]["interpretation_rules"]),
+        "res-01": "The future resource choice is bounded by " + plan["data"]["budget"],
+        "res-02": "Inputs, outputs, parameters, data uses and stopping rules define a bounded future execution; it has not run.",
+        "val-01": "The held-out contrast and unchanged control provide an independent future verification path with all experiments not_run.",
+        "val-02": "Unknown conditions retain full verification obligations and result-dependent stop or revision rules: " + "; ".join(plan["data"]["stopping_rules"]),
+    }
+    failed = {f["criterion_id"] for f in findings}
+    if leakage:
+        failed.update(("bas-02", "val-01"))
+    resolved = sorted({f["key"] for f in prior_findings} - {f["key"] for f in findings})
     return {"candidate_id": method["data"]["candidate_id"], "method_id": method["artifact_id"], "plan_id": plan["artifact_id"],
             "rubrics": [{"criterion_id": criterion, "applicability": "applicable",
-                         "rating": "major_gap" if leakage and criterion in {"dat02", "bas02", "val01"} else "stage_adequate",
-                         "reason": ("The current information boundary leaks test information." if leakage and criterion in {"dat02", "bas02", "val01"}
-                                    else "The current explicit candidate, Method and unexecuted Plan cover this design-stage obligation; empirical outcomes remain untested."),
+                         "rating": "major_gap" if criterion in failed else "stage_adequate",
+                         "reason": reasons[criterion] + (" A recorded finding blocks this obligation." if criterion in failed else ""),
                          "artifact_ids": [method["data"]["candidate_id"], method["artifact_id"], plan["artifact_id"]]}
                         for criterion in CRITERIA],
-            "findings": findings, "resolved_finding_keys": [f["key"] for f in prior_findings] if not leakage else [],
-            "resolution_evidence": [method["artifact_id"], plan["artifact_id"]] if prior_findings and not leakage else []}
+            "findings": findings, "resolved_finding_keys": resolved,
+            "resolution_evidence": [method["artifact_id"], plan["artifact_id"]] if resolved else []}
 
 
 class ProposalFakeModel(ScienceFakeModel):
@@ -278,7 +342,7 @@ class ProposalFakeModel(ScienceFakeModel):
         if kind == "candidate":
             result["candidate"] = _make_candidate(package, records)
         elif kind == "check_candidate":
-            result["assessment"] = _assess(_one(records, "candidate"))
+            result["assessment"] = _assess(_one(records, "candidate"), records)
         elif kind == "compare_candidates":
             result["comparison"] = _compare(records)
         elif kind == "method":

@@ -146,6 +146,8 @@ class Decision(Contract):
     draft: DecisionDraft
     observation: Observation
     task_ids: tuple[str, ...]
+    admission_status: Literal["admitted", "stale"] = "admitted"
+    admission_reason: str | None = None
 
 
 class Result(Contract):

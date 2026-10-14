@@ -169,7 +169,26 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
 
     def decide(self, round_index, draft, observation, call_id):
         if draft.action == "dispatch" and not draft.assignments:
-            return super().decide(round_index, draft, observation, call_id)
+            try:
+                return super().decide(round_index, draft, observation, call_id)
+            except FrameworkError as error:
+                original = self.legal_actions(observation)
+                was_legal = all(any(a.get("action") == "dispatch" and a.get("role") == draft.role
+                    and a.get("work_kind") == draft.work_kind and target in a.get("targets", ()) for a in original)
+                    for target in draft.targets)
+                if error.code not in {"stale_dependency", "illegal_action"} or not was_legal:
+                    raise
+                # The inherited science admission transaction has rolled back.
+                # Record its refusal as an explicit decision, then let the next
+                # graph round observe fresh facts under a fresh operation ID.
+                with self.workspace.transaction() as db:
+                    root = self._task(db, self.run_id + ":policy")
+                    self._bind_response(db, root.task_id, (call_id,), draft)
+                    decision = Decision(decision_id=f"{self.run_id}:decision:{round_index}", round_index=round_index,
+                        draft=draft, observation=observation, task_ids=(), admission_status="stale", admission_reason=str(error))
+                    self._save_decision(db, root, decision, call_id)
+                    self._event(db, root.task_id, "control", decision.decision_id + ":stale")
+                    return decision
         draft = DecisionDraft.model_validate(draft.model_dump(mode="json"))
         identity = f"{self.run_id}:decision:{round_index}"
         with self.workspace.transaction() as db:
@@ -192,6 +211,30 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
             actual = self._observe(db)
             legal = self.legal_actions(actual)
             task_ids = []
+            original_legal = self.legal_actions(observation)
+            def permitted(actions):
+                if draft.action == "dispatch":
+                    return all(any(a.model_dump(mode="json") in item.get("assignments", ()) for item in actions) for a in draft.assignments)
+                if draft.action == "select":
+                    return {"action": "select", "comparison_id": draft.comparison_id,
+                            "selected_candidate_id": draft.selected_candidate_id} in actions
+                if draft.action == "cancel":
+                    return any(a["action"] == "cancel" and set(draft.cancel_task_ids) <= set(a.get("task_ids", a.get("cancel_task_ids", ()))) for a in actions)
+                return any(a["action"] == draft.action for a in actions)
+            if not permitted(original_legal):
+                raise FrameworkError("illegal_action", "Policy chose outside its actually observed legal actions")
+            changed = not permitted(legal)
+            for assignment in draft.assignments:
+                if assignment.work_kind == "candidate":
+                    prior_view = next(v for v in observation.research if v["target_id"] == assignment.target_id)
+                    changed |= prior_view["proposal"]["evidence_view"]["fingerprint"] != self._evidence_view(db, assignment.target_id).fingerprint
+            if changed:
+                decision = Decision(decision_id=identity, round_index=round_index, draft=draft,
+                    observation=observation, task_ids=(), admission_status="stale",
+                    admission_reason="Relevant facts changed between the recorded Policy observation and admission")
+                self._save_decision(db, root, decision, call_id)
+                self._event(db, root.task_id, "control", identity + ":stale")
+                return decision
             if draft.action == "dispatch":
                 for assignment in draft.assignments:
                     value = assignment.model_dump(mode="json")
@@ -250,11 +293,14 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
             elif not actual.pending_task_ids:
                 raise FrameworkError("illegal_action", "Wait requires pending work")
             decision = Decision(decision_id=identity, round_index=round_index, draft=draft, observation=observation, task_ids=tuple(task_ids))
-            db.execute("INSERT INTO decisions VALUES (?,?,?,?)", (self.run_id, identity, round_index, dump(decision)))
-            self._consume(db, root.task_id, (call_id,), identity)
-            for event in observation.events:
-                db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (identity, self.run_id, event.event_id))
+            self._save_decision(db, root, decision, call_id)
             return decision
+
+    def _save_decision(self, db, root, decision, call_id):
+        db.execute("INSERT INTO decisions VALUES (?,?,?,?)", (self.run_id, decision.decision_id, decision.round_index, dump(decision)))
+        self._consume(db, root.task_id, (call_id,), decision.decision_id)
+        for event in decision.observation.events:
+            db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (decision.decision_id, self.run_id, event.event_id))
 
     def _ancestor_versions(self, db, identities):
         families = {self._proposal_record(db, key)["family_id"] for key in identities if self._is_proposal(db, key)}

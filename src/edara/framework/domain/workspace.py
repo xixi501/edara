@@ -8,14 +8,16 @@ from .contracts import Contract, BlobRef, ResourceScope, WorkerDraft, FrameworkE
 
 WorkKind = Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap",
                    "candidate", "check_candidate", "compare_candidates", "method", "plan",
-                   "review_proposal", "revise_candidate", "revise_proposal"]
+                   "review_proposal", "revise_candidate", "revise_proposal",
+                   "specify_experiment", "implement", "review_implementation", "execute_experiment",
+                   "analyze", "review_result", "repair_implementation", "reanalyze"]
 
 
 class Assignment(Contract):
     """A Kernel-issued subject identifies a branch, never a model-created task ID."""
     target_id: str
     subject_id: str
-    role: Literal["evidence", "design", "reviewer"]
+    role: Literal["evidence", "design", "reviewer", "experiment"]
     work_kind: WorkKind
     input_ids: tuple[str, ...] = ()
 

@@ -17,6 +17,8 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 在每次新建、无代理／重定向／连接重试的固定 HTTP transport 中，明确的 `ConnectError`／`ConnectTimeout` 发生于模型 HTTP 请求发送前，按 `edara.connect-before-http/v1` 记录连接阶段和异常类，进入原 `not_sent` 事务释放预留及发送槽；该分类不触发自动重试。写入、读取、协议异常和缺少阶段信息的整体超时仍为 `outcome_unknown`。旧版本已保存的未知记录不按诊断字符串追溯解冻。
 
+宿主将 `not_sent` 保留在原任务及 checkpoint 停点，返回 `resource_waits` 中的 `resume_required=true`，不写成科研失败。当前宿主调用中，即使其他任务完成也不会重发；已在途任务仍可提交。确认连接恢复后，用原冻结环境显式 `resume`，沿用原操作身份和完整请求；Policy 的旧观察若已过期，交原准入检查记录 stale 后再观察。旧的已停止 run 不通过此修复重新打开，未知调用仍不能重发。
+
 用户允许 AutoDL 未公布的能力参数采用 GLM 原厂官方说明，配置须标记 `capability_basis=upstream_documented`。这不代表 AutoDL 转接端点已经实测支持。价格仍采用 AutoDL 标准公开价格；人民币价格保存汇率日期、来源和换算方法，以整数微美元核算，结算估计与账户实际账单分开。实际端点拒绝保留原返回，不换模型或重发。
 
 新 campaign 的生成／内部审查额度 24 USD、外评额度 6 USD、总额度 30 USD 同时生效，跨 run 共用同一组分项约束。每个任务的格式修复、摘要和未知预留都计入。外评仅接受生成已结束、版本当前且终审完整的 Proposal；六个独立请求使用冻结投影，私有参考仅进入其对应外评任务，不回流 Policy。重复评价入口继续原任务，不创建第二轮评分。

@@ -196,6 +196,71 @@ def _plan(method, records, package):
         "obligations": obligations, "experiment_status": "not_run"}
 
 
+def _result_finding_coverage(review, records, package):
+    """Check experiment feedback against the actual revised design and review.
+
+    Resolving a design objection does not establish a positive result for the
+    new candidate or withdraw the old negative observation.
+    """
+    by_id = {r["artifact_id"]: r for r in records}
+    candidate = by_id[review["candidate_id"]]
+    method, plan = by_id[review["method_id"]], by_id[review["plan_id"]]
+    history = set(package.get("historical_artifact_ids", ()))
+    prior = [(r, f) for r in records if r["kind"] == "result_review"
+             and (not history or r["artifact_id"] in history)
+             for f in r["data"].get("findings", ()) if f["blocking"]]
+    assessment = next((r for r in records if r["kind"] == "assessment" and r.get("current", True)
+                       and r["data"]["candidate_id"] == candidate["artifact_id"]), None)
+    for origin, finding in prior:
+        key = finding["key"]
+        resolved = False
+        old = by_id.get(finding["artifact_id"])
+        if (key == "target_center_applicability" and old is not None and old["kind"] == "candidate"
+                and assessment is not None and origin["data"].get("verdict") == "accepted"
+                and origin["data"].get("scientific_observation") == "negative"):
+            match = re.search(r"calibration_center=(-?\d+(?:\.\d+)?)", finding["required_change"])
+            previous, current = _parameters(old), _parameters(candidate)
+            check = assessment["data"]
+            obligations = {o["key"]: o for o in check["obligations"]}
+            unknowns = [c for c in check["conditions"] if c["judgment"] == "unknown"]
+            resolved = bool(match and current["calibration_center"] == float(match.group(1))
+                and previous["calibration_center"] != current["calibration_center"]
+                and old["data"]["mechanism"] != candidate["data"]["mechanism"]
+                and old["data"]["scope"] != candidate["data"]["scope"]
+                and all(before["adaptation"] != after["adaptation"]
+                        and "independent calibration sample" in after["adaptation"].lower()
+                        for before, after in zip(old["data"]["material_uses"], candidate["data"]["material_uses"]))
+                and key in check.get("resolved_finding_keys", ())
+                and candidate["artifact_id"] in check.get("resolution_evidence", ())
+                and not any(f["blocking"] for f in check["findings"])
+                and not any(c["judgment"] == "contradicted" and c.get("critical", True)
+                            for c in (*check["conditions"], *check["interactions"]))
+                and unknowns and all(c["obligation_keys"] and all(o in obligations for o in c["obligation_keys"])
+                                     for c in unknowns)
+                and all(o in plan["data"]["obligations"] for o in obligations.values())
+                and any("fresh" in item.lower() and any(term in item.lower() for term in ("validation", "confirmation"))
+                        for item in plan["data"]["data_uses"])
+                and candidate["data"]["mechanism"] in method["data"]["definition"]
+                and all(u["adaptation"] in method["data"]["definition"] for u in candidate["data"]["material_uses"])
+                and not any(f["blocking"] and f["key"] == key for f in review["findings"]))
+        if resolved:
+            review["resolved_finding_keys"] = list(dict.fromkeys([*review["resolved_finding_keys"], key]))
+            review["resolution_evidence"] = list(dict.fromkeys([*review["resolution_evidence"],
+                origin["artifact_id"], old["artifact_id"], candidate["artifact_id"], assessment["artifact_id"],
+                method["artifact_id"], plan["artifact_id"]]))
+        else:
+            review["resolved_finding_keys"] = [value for value in review["resolved_finding_keys"] if value != key]
+            if not any(f["key"] == key for f in review["findings"]):
+                review["findings"].append({**finding, "reason": "Independent final review cannot establish the required substantive resolution: " + finding["reason"]})
+        for rubric in review["rubrics"]:
+            if rubric["criterion_id"] == finding.get("criterion_id"):
+                if not resolved:
+                    rubric["rating"] = "major_gap"
+                rubric["reason"] += (" The changed center has an independent candidate assessment and a fresh-validation obligation; the original negative result remains valid."
+                                     if resolved else " The original experimental finding remains unresolved in this exact proposal.")
+    return review
+
+
 def _proposal(kind, records, package):
     result = {"kind": kind, "text": "Define and independently assess a bounded paired mean-estimation study without claiming any experiment has run."}
     if kind == "candidate":
@@ -222,6 +287,7 @@ def _proposal(kind, records, package):
             criterion["reason"] = ("Checked the candidate's fixed coefficient and center, paired dataset comparison, evaluator-only truth, "
                 "independent-unit aggregation, frozen interpretation, resource limits and explicit future validation for this criterion. "
                 + criterion["criterion_id"])
+        review = _result_finding_coverage(review, records, package)
         result["review"] = review
     elif kind == "revise_candidate":
         old = _revision_candidate(records, package)

@@ -277,3 +277,66 @@ def test_three_real_code_defects_require_three_distinct_reviewed_repairs():
             inputs.append({"artifact_id": f"review-{version}", "kind": "implementation_review", "current": True, "data": review})
             implementation = generate("repair_implementation", settings, inputs)["implementation"]
     assert found == ["input_observation_key", "output_observation_key", "finite_input_guard"]
+
+
+def revised_proposal():
+    settings = package()
+    settings["execution_requirements"]["available_calibration_center"] = 4.0
+    initial = reports(settings)
+    feedback = {"artifact_id": "negative-review", "kind": "result_review", "current": True,
+                "data": generate("review_result", settings, initial)["result_review"]}
+    old = initial[0]
+    revised = generate("revise_candidate", settings, [*initial, feedback])["candidate"]
+    new = {"artifact_id": "revised-candidate", "kind": "candidate", "current": True, "data": revised,
+        "bound_materials": [{**use, "original_conditions": old["bound_materials"][i]["original_conditions"],
+                             "original_limitations": old["bound_materials"][i]["original_limitations"]}
+                            for i, use in enumerate(revised["material_uses"])]}
+    old = {**old, "current": False}
+    check = {"artifact_id": "revised-assessment", "kind": "assessment", "current": True,
+             "data": generate("check_candidate", settings, [old, new, feedback])["assessment"]}
+    method = {"artifact_id": "revised-method", "kind": "method", "current": True,
+              "data": generate("method", settings, [new])["method"]}
+    plan = {"artifact_id": "revised-plan", "kind": "plan", "current": True,
+            "data": generate("plan", settings, [new, check, method])["plan"]}
+    settings["historical_artifact_ids"] = [old["artifact_id"], feedback["artifact_id"]]
+    return settings, [old, new, check, method, plan, feedback]
+
+
+def test_final_review_covers_negative_feedback_using_actual_revised_assessment():
+    from edara.framework.design.rules import validate_review
+    from edara.framework.storage.proposal_submission import ProposalSubmission
+    from edara.framework.domain.proposal import ProposalReview
+    settings, records = revised_proposal()
+    review = generate("review_proposal", settings, records)["review"]
+    assert review["resolved_finding_keys"] == ["target_center_applicability"]
+    assert not review["findings"]
+    assert {"negative-review", "candidate", "revised-candidate", "revised-assessment", "revised-method", "revised-plan"} <= set(review["resolution_evidence"])
+    assert records[2]["data"]["conditions"][0]["judgment"] == "unknown"
+    assert records[-1]["data"]["scientific_observation"] == "negative"
+    validate_review(review, {r["artifact_id"] for r in records})
+    ProposalSubmission._check_resolution_coverage(ProposalReview.model_validate(review),
+        {r["artifact_id"]: r for r in records}, settings["historical_artifact_ids"])
+
+
+@pytest.mark.parametrize("break_resolution", ["missing_assessment", "stale_assessment", "unchanged_center", "wrong_center", "missing_fresh_data", "missing_obligation"])
+def test_final_review_preserves_experimental_finding_when_resolution_is_not_established(break_resolution):
+    settings, records = revised_proposal()
+    old, new, check, method, plan, feedback = records
+    if break_resolution == "missing_assessment":
+        records.remove(check)
+    elif break_resolution == "stale_assessment":
+        check["current"] = False
+    elif break_resolution in {"unchanged_center", "wrong_center"}:
+        center = "0.0" if break_resolution == "unchanged_center" else "3.0"
+        new["data"]["mechanism"] = new["data"]["mechanism"].replace("calibration_center=4.0", "calibration_center=" + center)
+        for use in new["data"]["material_uses"]:
+            use["adaptation"] = use["adaptation"].replace("calibration_center=4.0", "calibration_center=" + center)
+        method["data"] = generate("method", settings, [new])["method"]
+    elif break_resolution == "missing_fresh_data":
+        plan["data"]["data_uses"] = [method["data"]["information_boundary"]]
+    else:
+        plan["data"]["obligations"] = []
+    review = generate("review_proposal", settings, records)["review"]
+    assert "target_center_applicability" not in review["resolved_finding_keys"]
+    assert "target_center_applicability" in {f["key"] for f in review["findings"]}
+    assert next(r for r in review["rubrics"] if r["criterion_id"] == "dat-01")["rating"] == "major_gap"

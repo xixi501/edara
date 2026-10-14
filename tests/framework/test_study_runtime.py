@@ -340,3 +340,34 @@ def test_final_review_preserves_experimental_finding_when_resolution_is_not_esta
     assert "target_center_applicability" not in review["resolved_finding_keys"]
     assert "target_center_applicability" in {f["key"] for f in review["findings"]}
     assert next(r for r in review["rubrics"] if r["criterion_id"] == "dat-01")["rating"] == "major_gap"
+
+
+def test_posthoc_analysis_preserves_authorized_stale_original_specification():
+    settings = package("study_exploratory")
+    records = reports(settings)
+    original = generate("specify_experiment", settings, records)["analysis_spec"]
+    specification = {"artifact_id": "frozen-original-analysis", "kind": "analysis_spec",
+                     "current": False, "data": deepcopy(original)}
+    records.append(specification)
+    settings["artifact_ids"] = [record["artifact_id"] for record in records]
+    settings["historical_artifact_ids"] = [specification["artifact_id"]]
+    settings["exposed_result_ids"] = ["raw-result"]
+    revised = generate("reanalyze", settings, records)
+    assert revised["kind"] == "reanalyze"
+    assert revised["analysis_spec"]["meaningful_effect"] == 0.2
+    assert specification["data"] == original
+    assert specification["current"] is False
+    assert original["meaningful_effect"] == 0.1
+    assert revised["spec"] is None and revised["implementation"] is None
+    assert revised["interpretation"]["result_id"] == "raw-result"
+
+
+def test_posthoc_model_rejects_ambiguous_original_specification():
+    settings = package("study_exploratory")
+    records = reports(settings)
+    original = generate("specify_experiment", settings, records)["analysis_spec"]
+    for identity in ("first-original", "second-original"):
+        records.append({"artifact_id": identity, "kind": "analysis_spec", "current": False,
+                        "data": deepcopy(original)})
+    with pytest.raises(FrameworkError, match="one exact authorized"):
+        generate("reanalyze", settings, records)

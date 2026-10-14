@@ -528,7 +528,13 @@ class StudyFakeModel(ProposalFakeModel):
         elif kind in {"analyze", "reanalyze"}:
             result["interpretation"] = _interpretation(records)
             if kind == "reanalyze":
-                specification = deepcopy(_one(records, "analysis_spec")["data"])
+                # Posthoc authorization binds one frozen original analysis.
+                # Its scientific application can be stale while its exact
+                # historical definition remains available for a new version.
+                originals = [record for record in records if record["kind"] == "analysis_spec"]
+                if len(originals) != 1:
+                    raise FrameworkError("invalid_prompt", "Posthoc analysis requires one exact authorized original specification")
+                specification = deepcopy(originals[0]["data"])
                 requested = package["execution_requirements"].get("exploratory_request")
                 if requested:
                     specification["meaningful_effect"] = requested["meaningful_effect"]

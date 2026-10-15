@@ -17593,9 +17593,12 @@
           "src/edara/framework/storage/user_materials.py",
           "src/edara/framework/literature/directory.py",
           "src/edara/framework/literature/service.py",
-          "src/edara/framework/runtime/proposal.py"
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/domain/proposal_output.py",
+          "src/edara/framework/domain/screening_output.py",
+          "tests/framework/test_screening_output_contract.py"
         ],
-        "boundary": "Operator-only PDF manifests; durable source-bound import receipts, original Docling/read tools and shared campaign fulltext limits. No synthetic HTTP history or inherited scientific judgments. Existing Kernel gates and one explicit format correction remain in force."
+        "boundary": "Operator-only PDF manifests; durable source-bound import receipts, original Docling/read tools and shared campaign fulltext limits. No synthetic HTTP history or inherited scientific judgments. Existing Kernel gates and one explicit format correction remain in force. After the source-bound 9d07fa4 acceptance, a targeted new-output repair requires explicit source-screening basis/span declarations and refuses incomplete declarations without format repair; historical record parsing and submission gates remain unchanged. The accepted result is not a full-stage acceptance of this later repair."
       },
       "non_goals": [
         "No old-run migration, scientific experiments, automatic model fallback, changed scientific review thresholds or new paid benchmark campaigns."

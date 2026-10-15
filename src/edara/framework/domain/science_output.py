@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from .contracts import FrameworkError
 from .science import ScienceDraft
+from .screening_output import bind_screening_schema, validate_screenings
 
 
 KINDS = {"acquire", "extract", "review", "synthesize", "resolve_gap"}
@@ -45,6 +46,7 @@ def draft_schema(kind, *, material_coverage=False):
     rewrite. The fields cannot carry another role's scientific work.
     """
     schema = ScienceDraft.model_json_schema()
+    bind_screening_schema(schema)
     schema["description"] = RULES.get(kind, "")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
     for name in forbidden_fields(kind, material_coverage=material_coverage):
@@ -88,6 +90,7 @@ def validate_draft(value, task, *, material_coverage=False):
         if illegal:
             raise FrameworkError("scope_violation", f"ScienceDraft for {task.work_kind} cannot supply nonempty/true fields: "
                 + ", ".join(illegal) + ". " + RULES[task.work_kind])
+        validate_screenings(value.get("source_screenings", ()), "source_screenings")
     try:
         draft = ScienceDraft.model_validate(value)
     except ValidationError as error:

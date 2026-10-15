@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from .contracts import FrameworkError
 from .proposal import ProposalDraft
+from .screening_output import bind_screening_schema, validate_screenings
 
 
 REQUIRED = {
@@ -37,6 +38,7 @@ def output_rules(kind):
 def draft_schema(kind):
     required = required_fields(kind)
     schema = ProposalDraft.model_json_schema()
+    bind_screening_schema(schema, reviewer=True)
     schema["description"] = output_rules(kind)
     schema["properties"]["kind"] = {"type": "string", "const": kind}
     for name in CONTENT_FIELDS:
@@ -86,6 +88,10 @@ def validate_draft(value, task):
         missing = [name for name in required if value.get(name) is None]
         if missing:
             raise FrameworkError("invalid_model_output", f"ProposalDraft for {task.work_kind} requires non-null fields: " + ", ".join(missing))
+        assessment = value.get("assessment")
+        coverage = assessment.get("material_coverage") if isinstance(assessment, dict) else None
+        if isinstance(coverage, dict):
+            validate_screenings(coverage.get("sources", ()), "assessment.material_coverage.sources", reviewer=True)
     try:
         draft = ProposalDraft.model_validate(value)
     except ValidationError as error:

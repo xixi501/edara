@@ -2,7 +2,7 @@
 
 ## 当前实施：plan333 真实验证与阶段 7、8 工程交接
 
-`P333-X7` 已完成本轮工程验收，支持运行前提供多篇原始 PDF，复用真实 Docling、来源位置与实际读集；逐来源筛选、独立材料覆盖审查，以及综合形成后按缺口补证。已解析不代表已读或已审查，论文篇数不直接证明材料充分。`diagnose` 只读展示材料、候选／方案版本、审查、费用和评价分母。冻结验收见 [阶段 7 工程记录](evaluation/manifests/p333-stage7-engineering-v1.json)，具体入口见 [操作说明](docs/OPERATIONS.md#plan333-阶段-7用户论文运行预览与只读诊断)。
+`P333-X7` 的冻结 `9d07fa4` 已完成本轮工程验收，支持运行前提供多篇原始 PDF，复用真实 Docling、来源位置与实际读集；逐来源筛选、独立材料覆盖审查，以及综合形成后按缺口补证。已解析不代表已读或已审查，论文篇数不直接证明材料充分。`diagnose` 只读展示材料、候选／方案版本、审查、费用和评价分母。冻结验收见 [阶段 7 工程记录](evaluation/manifests/p333-stage7-engineering-v1.json)，其后筛选输出契约修复另做定向验证；具体入口见 [操作说明](docs/OPERATIONS.md#plan333-阶段-7用户论文运行预览与只读诊断)。
 
 `P333-X8` 核对框架接管的图执行、checkpoint 与 Agent 工具循环，以及保留的科研、预算、来源和副作用边界；当前结构不依赖旧 NativeLoop 或旧全局 pending。能力缺口及新终态待核验项见 [阶段 8 工程记录](evaluation/manifests/p333-stage8-engineering-v1.json)。真实入口目前止于 Proposal／外评；Study 和报告仍为固定 profile，报告模型为 fake，不能据历史实验工程验收声称通用真实实验或报告生成已开放。
 

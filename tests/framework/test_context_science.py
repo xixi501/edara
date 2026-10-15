@@ -137,6 +137,9 @@ class ProgressFake(BaseChatModel):
 def test_real_framework_summary_identity_and_response_recovery(tmp_path, fault_window):
     repo, task = setup(tmp_path)
     view = RepositoryView(task)
+    view.value = view.value.model_copy(update={"context_artifact_ids": ("rejected-evidence",)})
+    view.context_artifacts = lambda _: [{"artifact_id": "rejected-evidence", "review_status": "rejected",
+        "original_review": "Original reviewer: the shifted-data objection remains unresolved."}]
     calls = AsyncCalls(repo)
     provider_sends = []
     original = calls.invoke
@@ -183,6 +186,7 @@ def test_real_framework_summary_identity_and_response_recovery(tmp_path, fault_w
             assert result["call_sequence"] == 4
             assert result["pending_operation_id"] is None
             assert result["summary_operation_ids"]
+            assert "look-0" in {row["tool_call_id"] for row in result["summary_tool_results"]}
             assert sum(isinstance(m, AIMessage) for m in result["messages"]) < 4
 
     asyncio.run(run())
@@ -196,6 +200,7 @@ def test_real_framework_summary_identity_and_response_recovery(tmp_path, fault_w
         content = row["request"]["messages"][0]["data"]["content"]
         assert "Shifted data disproves benefit" in content
         assert "M loses under shift" in content
+        assert "Original reviewer: the shifted-data objection remains unresolved." in content
         assert '"status":"open"' in content
     assert view.reads == {"negative", "context"}
 
@@ -218,4 +223,6 @@ def test_summary_failure_has_no_retry_or_trim(tmp_path):
     with pytest.raises(RuntimeError, match="summary failed"):
         asyncio.run(middleware.abefore_model({"messages": messages, "pending_operation_id": "step/0"}, None))
     assert len(calls) == 1
-    assert calls[0][1].content == messages[0].content
+    history = json.loads(calls[0][1].content)
+    assert history["kind"] == "quoted_working_history"
+    assert history["messages"][0]["data"]["content"] == messages[0].content

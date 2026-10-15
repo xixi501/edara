@@ -69,19 +69,9 @@ def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=
             first = {}
         if body["messages"][0]["content"].startswith("Summarize working history only"):
             assert "tools" not in body and all("tool_calls" not in m and m["role"] != "tool" for m in body["messages"])
-            receipts = {}
-            for message in body["messages"]:
-                text = message["content"]
-                try:
-                    data = json.loads(text)
-                except ValueError:
-                    marker = text.find('{"kind": "working_memory"')
-                    data = json.JSONDecoder().raw_decode(text[marker:])[0] if marker >= 0 else {}
-                if isinstance(data, dict) and data.get("type") == "tool_result":
-                    receipts[data["call_id"]] = data
-                if isinstance(data, dict) and data.get("kind") == "working_memory":
-                    receipts.update({item["call_id"]: item for item in data["tool_results"]})
-            content = {"kind": "working_memory", "tool_results": list(receipts.values())}
+            assert [m["role"] for m in body["messages"]] == ["system", "user"]
+            assert json.loads(body["messages"][1]["content"])["kind"] == "quoted_working_history"
+            content = {"kind": "working_summary", "notes": "Continue from recorded tool results; preserve unresolved work."}
         elif first.get("protocol") != PROTOCOL:
             content = {"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": ["method"],
                        "reason": "The question needs source evidence."}
@@ -316,7 +306,12 @@ def test_empty_locate_result_survives_summary_and_recovery_without_erasing_fetch
                 data = json.loads(message["content"])
             except ValueError:
                 continue
-            if isinstance(data, dict) and data.get("type") == "tool_result":
+            results = [data] if isinstance(data, dict) and data.get("type") == "tool_result" else []
+            if isinstance(data, dict) and data.get("kind") == "quoted_working_history":
+                results.extend({"tool": item["data"]["name"], "content": item["data"]["content"],
+                                "status": item["data"]["status"]}
+                               for item in data["messages"] if item["type"] == "tool")
+            for data in results:
                 if data["tool"] == "locate":
                     location_page = json.loads(data["content"]) if isinstance(data["content"], str) else data["content"]
                     assert location_page["spans"] == [] and location_page["total"] == 0 and data["status"] == "success"

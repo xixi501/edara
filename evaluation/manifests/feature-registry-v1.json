@@ -17423,7 +17423,14 @@
           "tests/framework/test_stage7_diagnostics.py::test_partial_evaluation_uses_six_denominator_and_preserves_unknown",
           "tests/framework/test_stage7_diagnostics.py::test_six_results_report_disagreement_without_a_total_quality_score",
           "tests/framework/test_location_paging.py::test_2741_position_pages_are_bounded_exhaustive_and_do_not_claim_source_reading",
-          "tests/framework/test_proposal_source_locate.py::test_reviewer_locates_excluded_source_then_reads_it_through_recorded_tools"
+          "tests/framework/test_proposal_source_locate.py::test_reviewer_locates_excluded_source_then_reads_it_through_recorded_tools",
+          "tests/framework/test_error_provenance.py::test_locate_extra_span_id_reports_original_field_error_without_repair_or_side_effect",
+          "tests/framework/test_summary_contract.py::test_invalid_summary_keeps_saved_response_fee_and_history_without_retry",
+          "tests/framework/test_summary_contract.py::test_summary_wire_quotes_history_and_preserves_original_operation_identity",
+          "tests/framework/test_summary_contract.py::test_second_summary_accumulates_only_checkpointed_and_actual_tool_receipts",
+          "tests/framework/test_summary_contract.py::test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee",
+          "tests/framework/test_context_science.py::test_real_framework_summary_identity_and_response_recovery",
+          "tests/framework/test_report_runtime.py::test_report_real_agent_summary_and_saved_response_recovery"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17537,7 +17544,7 @@
           "P333-X6-W1"
         ]
       },
-      "expected_behavior": "Explicit multi-PDF inputs are immutable and resumable; actual reads and source evidence stay separate; relevant gaps keep supplementation legal after synthesis and candidate creation; independent assessments bind concrete coverage. Stage7 diagnostics, readiness and evaluation summaries retain protocol, source, fee and failure boundaries.",
+      "expected_behavior": "Explicit multi-PDF inputs are immutable and resumable; actual reads and source evidence stay separate; relevant gaps keep supplementation legal after synthesis and candidate creation; independent assessments bind concrete coverage. Stage7 diagnostics, readiness and evaluation summaries retain protocol, source, fee and failure boundaries. Working summaries require a strict working_summary envelope over quoted history; checkpointed tool receipts are maintained by the program, never authored by the summary model. Invalid summaries retain their original response, operation and cost without retry or reinjection; execution argument failures retain their original error chain.",
       "feature_id": "P333-X7",
       "implementation": {
         "commits": [
@@ -17552,9 +17559,12 @@
           "287c3907047c8b68a65b0234e70a775948684795",
           "cc8551ae28f7d2cac4a0974a9c55d40478b7f922",
           "1af7d3058865e8e6b4d184c214807fc7359f380b",
-          "a9e4ed3bd23fc12be64ad7862d5752242ca3f796"
+          "a9e4ed3bd23fc12be64ad7862d5752242ca3f796",
+          "fe11587e35ba5c0b835ff2d5391b2d72cdb3cfd0"
         ],
         "paths": [
+          "src/edara/framework/context/middleware.py",
+          "src/edara/framework/storage/format_repair.py",
           "src/edara/framework/cli.py",
           "src/edara/framework/domain/coverage.py",
           "src/edara/framework/domain/live.py",

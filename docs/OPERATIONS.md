@@ -76,6 +76,8 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 Policy 的实际请求携带从当前合法行动生成的 `oneOf` 契约；客户端使用同一契约核验后，Kernel 再检查当前状态。工作角色可明确配置 `tool_protocol=single_action_json/v1`：HTTP 使用 JSON 输出，不发送原生 tools；一个 `{tool, arguments}` 对象经确定性解码后交原 `create_agent` 的 typed tools 执行。原始响应和费用先记录，批次、未知工具与越权参数均在副作用前拒绝。执行工具参数错误保留原错误码、字段位置和异常链，不进入格式修复，也不自动将 `span_id` 改为 `document_id`。该协议不代表服务端支持 strict JSON Schema，模型输出仍可能被拒绝。
 
+若文本动作后附带模型自写的工具结果，完整响应必须拒绝；不能截取首个 JSON 或把 `RESULT` 文字记成工具回执。已有 `tool_protocol=native` 使用原生 `tools/tool_calls` 和真实 tool-role 回执，仍执行相同的单调用、参数、读集、预算和科学提交检查。GLM 的框架绑定将 `any/required` 选择转换为 `auto` 并移除未声明的 parallel 控制；供应商能力依据和转接端实测状态分开记录。协议调整进入新的冻结配置和独立尝试，原响应、失败及费用不变，不在旧 run 内自动回退。
+
 摘要请求仅有摘要指令和 `quoted_working_history` 数据消息，历史角色不会成为活动对话。模型只能返回 `working_summary` 与非空 `notes`，不能返回动作或工具回执字段。程序从真实工具结果及 checkpoint 索引维护回执；模型笔记不提供可信文档或片段引用。非法摘要先保存原响应和费用，再拒绝注入，不触发隐藏重试；恢复复用原操作及已保存响应。必需条件、反证、开放缺口和原审查意见继续独立注入。此修复不用于改写或重开旧冻结 run；本轮只授权工程修复及离线测试，真实 run、模型调用和自动接续保持暂停。
 
 科学 worker 的 final schema 同时绑定已授权 `work_kind`：`acquire` 仅报告材料取得和读取情况；原子、陈述、关系由独立 `extract` 任务产生，审查结论由 `review` 任务产生。越权内容完整保留为失败，不删除字段冒充合法草稿，也不消耗仅用于格式错误的修复额度。格式错误返回具体字段路径，最终仍通过原 `ScienceDraft` 和统一提交接口检查。

@@ -18060,7 +18060,7 @@
     {
       "feature_id": "P333-X8",
       "title": "Framework responsibility audit and reproducible engineering handoff",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -18103,7 +18103,8 @@
       "implementation": {
         "commits": [
           "dcab771b0fed87540904fdc84fc5826efe79bc30",
-          "73d5674814ac646481a6eea3db790ae52c3b2989"
+          "73d5674814ac646481a6eea3db790ae52c3b2989",
+          "26dd6975b050aa408c859cba00730b715fad570a"
         ],
         "paths": [
           "src/edara/framework/runtime/host.py",
@@ -18185,18 +18186,19 @@
         "Do not delete retained v1-v5 modules merely because the current v6 route does not call them."
       ],
       "result": {
-        "bound_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+        "bound_commit": "26dd6975b050aa408c859cba00730b715fad570a",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-stage8-engineering-v1.json",
         "schema_version": "edara.framework-stage8-engineering/v1",
-        "sha256": "02b784de8612fca0e5492e7676feeedee62b533968bfa657fc67e02ff6a62bb8",
-        "verdict": "structure_verified_terminal_pending",
+        "sha256": "eef12abeff30b6295c1b1048eead8526ee577421cb11cf7c4254735c631c56e8",
+        "verdict": "passed",
         "verdict_field": "verdict"
       },
       "rollback": {
         "commits": [
           "dcab771b0fed87540904fdc84fc5826efe79bc30",
-          "73d5674814ac646481a6eea3db790ae52c3b2989"
+          "73d5674814ac646481a6eea3db790ae52c3b2989",
+          "26dd6975b050aa408c859cba00730b715fad570a"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

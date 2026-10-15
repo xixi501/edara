@@ -1,13 +1,13 @@
 {
   "actual_paid_cost_microusd": 0,
   "checks": {
-    "new_terminal_consistency_zero_send": null,
+    "new_terminal_consistency_zero_send": true,
     "no_legacy_execution_dependency": true,
     "reproducible_operating_commands": true,
     "responsibility_and_capability_inventory": true
   },
   "command_validation": {
-    "boundary": "Installed frozen CLI pause/resume/status demonstrated on a separate simulation fixture. Live run is unchanged. Terminal read-only CLI and replay remain pending. Report export/verify-delivery have parser coverage and historical stage6 delivery evidence, not a new live report.",
+    "boundary": "Current frozen source status/diagnose/inspect and original terminal control replay verified. Installed pause/resume/status were demonstrated on the earlier independent simulation fixture; their shared CLI/host/run_repository source bytes are unchanged. New live report export was not invoked; existing reviewed-report delivery remains a historical stage6 capability.",
     "commands": [
       [
         "status",
@@ -65,7 +65,7 @@
         "DELIVERY_DIRECTORY"
       ]
     ],
-    "status": "installed_simulation_controls_verified_terminal_readonly_pending",
+    "status": "verified_with_separate_scope_evidence",
     "installed_controls": {
       "root": "test-artifacts",
       "locator": "p333-stage78-evidence/installed-cli-controls-dcab771.json",
@@ -76,6 +76,90 @@
       "resume_fake_send_claims": 4,
       "simulated_cost_microusd": 80,
       "actual_paid_cost_microusd": 0
+    },
+    "read_only_terminal_operations": [
+      {
+        "command": "status",
+        "kind": null,
+        "exit_code": 0,
+        "output_sha256": "089a98d9c274c0183800d6cedd38924aa3f6d3b739de2d8c8052f1898e3e9b84",
+        "record_count": null
+      },
+      {
+        "command": "diagnose",
+        "kind": null,
+        "exit_code": 0,
+        "output_sha256": "5266b71f56ae24f3769674c0b5a3bdbf76f92091c23797022b234d7b3c7ff37b",
+        "record_count": null
+      },
+      {
+        "command": "inspect",
+        "kind": "source",
+        "exit_code": 0,
+        "output_sha256": "70cb890f090e71aaba22aeef3ccbb7d3abd883036f40bb5c555e00e56826f5c9",
+        "record_count": 5
+      },
+      {
+        "command": "inspect",
+        "kind": "document",
+        "exit_code": 0,
+        "output_sha256": "51d93babb28ae6f18d6c81efcc353ec86648c4c2965cff290a62c12838e1e885",
+        "record_count": 5
+      },
+      {
+        "command": "inspect",
+        "kind": "candidate",
+        "exit_code": 0,
+        "output_sha256": "b6c19a41428f786348d31e445ceb8ee270c7083678121bc4bbe32e800f52b242",
+        "record_count": 0
+      },
+      {
+        "command": "inspect",
+        "kind": "comparison",
+        "exit_code": 0,
+        "output_sha256": "0e1d5d327361a0bb744387976101decfe038b93e4ebbb1ab28e4197bbe93c40e",
+        "record_count": 0
+      },
+      {
+        "command": "inspect",
+        "kind": "selection",
+        "exit_code": 0,
+        "output_sha256": "6f5e03b38405a009bf912954cff2c98743ef72d361fe477ad23879465214e1d8",
+        "record_count": 0
+      },
+      {
+        "command": "inspect",
+        "kind": "proposal",
+        "exit_code": 0,
+        "output_sha256": "bee8f3a6a315ac64e0106f842ea932f572f676000c666ce65eed0566f07ffb2a",
+        "record_count": 1
+      },
+      {
+        "command": "inspect",
+        "kind": "revision",
+        "exit_code": 0,
+        "output_sha256": "91a105ea5c4a5588129157c87bbeecc9c34b9a65292916a446216e6bc8aff75e",
+        "record_count": 0
+      },
+      {
+        "command": "inspect",
+        "kind": "dependency",
+        "exit_code": 0,
+        "output_sha256": "c179a36935d4dffa23143307d49aa56aed394dddf7afc53c8ef2988ff0b41760",
+        "record_count": 0
+      },
+      {
+        "command": "inspect",
+        "kind": "invalidation",
+        "exit_code": 0,
+        "output_sha256": "90ef34756679a0ad5a575788315fb39f8b0c36c1d991e85159e0e88b95c6669f",
+        "record_count": 0
+      }
+    ],
+    "unchanged_control_source_sha256": {
+      "src/edara/framework/cli.py": "19a4418e1323ea004c89e1fa4d9f78b3e463fcabdb781716c22e25183e9668ad",
+      "src/edara/framework/runtime/host.py": "4d518593898d90f676fb52608ecc6cfb2c29b3191bbe0c01420ca7b1f8acdc02",
+      "src/edara/framework/storage/run_repository.py": "4b40fb6886ba516eb2bfd43e4c5cdac51d2df5ebf2446a666cdcab908e19a3cb"
     }
   },
   "current_capability_gaps": [
@@ -128,7 +212,7 @@
     "result": "passed",
     "test": "tests/framework/test_boundaries.py::test_framework_does_not_depend_on_legacy_execution_or_credential_loaders"
   },
-  "production_implementation_commit": "ef22ce4c801d5075ff1f66f390e0fdc0c2696ac7",
+  "production_implementation_commit": "7450905d955d5e1b6807b8337cdf74ec73055190",
   "responsibilities": {
     "application_retained": [
       "Scientific task/capability admission and dependency versions",
@@ -145,68 +229,100 @@
   },
   "schema_version": "edara.framework-stage8-engineering/v1",
   "scientific_claims": {
-    "external_evaluation_complete": false,
     "real_proposal_complete": false,
+    "external_evaluation_complete": false,
     "scientific_experiments_run": false
   },
-  "source_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
-  "source_environment_fingerprint": "cd12101bf1f651913f6cdf13aab30b1a7f636f2dbb192a21e0470df0be215f01",
+  "source_commit": "26dd6975b050aa408c859cba00730b715fad570a",
+  "source_environment_fingerprint": "f2e91b10a80ef26727e1673b118967cf3da96f04e568bd671e8d36be5f236807",
   "source_inventory": [
+    {
+      "path": "src/edara/framework/analysis/rules.py",
+      "sha256": "69b236d76260242f95fb9a38a4849c79d0215e32bef4348e898ae81bb6c54e6c"
+    },
     {
       "path": "src/edara/framework/cli.py",
       "sha256": "19a4418e1323ea004c89e1fa4d9f78b3e463fcabdb781716c22e25183e9668ad"
-    },
-    {
-      "path": "src/edara/framework/runtime/host.py",
-      "sha256": "4d518593898d90f676fb52608ecc6cfb2c29b3191bbe0c01420ca7b1f8acdc02"
-    },
-    {
-      "path": "src/edara/framework/runtime/control.py",
-      "sha256": "08d887b39147c0f8ab708c6d9ae0f8fe6a38ad09060115be215486dcd918b3ac"
-    },
-    {
-      "path": "src/edara/framework/runtime/task_graph.py",
-      "sha256": "5deba8db6001bda44d19a563fc97da4b55c305ebbb085e0d9db29beca3e23774"
-    },
-    {
-      "path": "src/edara/framework/runtime/science.py",
-      "sha256": "1e685dd43cbc75c518afb92eaada25059c57d628e195a1d7805e583c2fc1836e"
     },
     {
       "path": "src/edara/framework/context/middleware.py",
       "sha256": "0c2d4905991f6ae50a65d73f161b707b0666aa5b193d6c90f56a231acfd7d01d"
     },
     {
-      "path": "src/edara/framework/storage/run_repository.py",
-      "sha256": "4b40fb6886ba516eb2bfd43e4c5cdac51d2df5ebf2446a666cdcab908e19a3cb"
-    },
-    {
-      "path": "src/edara/framework/storage/resources.py",
-      "sha256": "c817d4cdd3c473ecb4d33580f535d579c88678ba2afb54a23b981c342e4a19f1"
-    },
-    {
-      "path": "src/edara/framework/storage/live_binding.py",
-      "sha256": "9677be839546daec27fcb30b7448d2ca212641a56f8126e5d23b7c30a7dfb5ce"
-    },
-    {
-      "path": "src/edara/framework/runtime/reporting.py",
-      "sha256": "608ebd73bd0e0f6bb298fc7bbd0259c8e5baac1f6f74786d4e257be71f990b6a"
-    },
-    {
       "path": "src/edara/framework/domain/execution.py",
       "sha256": "134c3d38338ce042070660f9e5cbb5732ad0d826dd6f49eb2f5345e207791a5e"
     },
     {
-      "path": "src/edara/framework/analysis/rules.py",
-      "sha256": "69b236d76260242f95fb9a38a4849c79d0215e32bef4348e898ae81bb6c54e6c"
+      "path": "src/edara/framework/domain/proposal_output.py",
+      "sha256": "ca29b121a9ed47b91d7e1297fa2c95a2944b17a9ee4728db37c6aebe6ad4c6cb"
     },
     {
       "path": "src/edara/framework/profiles/live.py",
       "sha256": "aae68399d7a94d45f6a0d72f7408c3e2856758ad62a757e23bfde9d168797ce4"
     },
     {
+      "path": "src/edara/framework/providers/model_factory.py",
+      "sha256": "3894501fdd79361465460b2eff5a7107116d91cff7010c5c0d42b31355788a85"
+    },
+    {
+      "path": "src/edara/framework/runtime/control.py",
+      "sha256": "08d887b39147c0f8ab708c6d9ae0f8fe6a38ad09060115be215486dcd918b3ac"
+    },
+    {
+      "path": "src/edara/framework/runtime/host.py",
+      "sha256": "4d518593898d90f676fb52608ecc6cfb2c29b3191bbe0c01420ca7b1f8acdc02"
+    },
+    {
+      "path": "src/edara/framework/runtime/proposal.py",
+      "sha256": "861076f0a5ecd5990feeb0f59d6b935e8a3e46e51d894a4d940fc10cdfd4a808"
+    },
+    {
+      "path": "src/edara/framework/runtime/reporting.py",
+      "sha256": "608ebd73bd0e0f6bb298fc7bbd0259c8e5baac1f6f74786d4e257be71f990b6a"
+    },
+    {
+      "path": "src/edara/framework/runtime/science.py",
+      "sha256": "00adffa47aacb59d6be4aee6866d96f4ecff4555cf23fe401fb7e9ebf9672cfa"
+    },
+    {
+      "path": "src/edara/framework/runtime/task_graph.py",
+      "sha256": "5deba8db6001bda44d19a563fc97da4b55c305ebbb085e0d9db29beca3e23774"
+    },
+    {
+      "path": "src/edara/framework/storage/format_repair.py",
+      "sha256": "71fb5cd8b55f59522837bcec6924cbd1a74676bfce81c6e1fd10e3645926d4f6"
+    },
+    {
+      "path": "src/edara/framework/storage/live_binding.py",
+      "sha256": "9677be839546daec27fcb30b7448d2ca212641a56f8126e5d23b7c30a7dfb5ce"
+    },
+    {
+      "path": "src/edara/framework/storage/proposal_context.py",
+      "sha256": "2443d7764782d0c7e8523d4c4896f90321bf05eaa94c488acb47dd16b09a400b"
+    },
+    {
+      "path": "src/edara/framework/storage/proposal_facts.py",
+      "sha256": "602caf17d18759aedcfd8a0bbf59fb137aaed8b917bf70ca1c30cab4d3a2b414"
+    },
+    {
+      "path": "src/edara/framework/storage/proposal_repository.py",
+      "sha256": "686878285d4c93ec92bda2cf886636e784c65e8ee3b41d820cade69941f071b1"
+    },
+    {
+      "path": "src/edara/framework/storage/readonly_tools.py",
+      "sha256": "71cd7b052d21eaab905509c5890e182327f2f62e77ff3b8e33370c4522c2c788"
+    },
+    {
+      "path": "src/edara/framework/storage/resources.py",
+      "sha256": "c817d4cdd3c473ecb4d33580f535d579c88678ba2afb54a23b981c342e4a19f1"
+    },
+    {
+      "path": "src/edara/framework/storage/run_repository.py",
+      "sha256": "4b40fb6886ba516eb2bfd43e4c5cdac51d2df5ebf2446a666cdcab908e19a3cb"
+    },
+    {
       "path": "src/edara/framework/storage/science_repository.py",
-      "sha256": "3c41d91a7e4c6db8dd86a4573c99529784ca06b5aaa5aef9e611635ad149748f"
+      "sha256": "6179e1611115571dbb4536f5c1d7869830a6d9e37f6dfdb018d6da7610fa1bb2"
     },
     {
       "path": "src/edara/framework/storage/source_review_feedback.py",
@@ -215,27 +331,56 @@
   ],
   "structural_scan": {
     "forbidden_matches": [],
-    "framework_python_files": 147,
+    "framework_python_files": 148,
     "method": "Python AST imports and names; current v6 CLI, host, checkpoint and repository consumers inspected separately.",
     "old_control_history_replay": "No current route imports edara.agent; host resumes LangGraph checkpoint plus repository operation/commit receipts.",
     "pending_state": "run_repository.observe derives task sets from recorded facts; context middleware pending_operation_id is task-local checkpoint state.",
-    "source_set_sha256": "ec47c13cccb5f499e89e847cdeb2abbb45350338271b3b8a2f2972b16b3505e1",
+    "source_set_sha256": "90260fffe9825721341430cca4744d2a6e01af05330e93735c5d547d54f4d269",
     "evidence": {
       "root": "test-artifacts",
-      "locator": "p333-stage78-evidence/stage8-structure-dcab771.json",
-      "sha256": "2d72d89f990839b63b1d10079593318f75c186ba052a777aa5b6b99caabb920d"
+      "locator": "p333-stage78-evidence/stage8-structure-attempt16.json",
+      "sha256": "304a0458f7b0cac91dfd8fc02545a76d6644fbd9e86215d927a9dea3e2a2b656"
     }
   },
   "terminal_verification": {
-    "reason": "The root owner will combine consistency inspection and zero-new-send replay exactly once on the new frozen terminal run; old runs are not rescanned.",
-    "run_id": null,
-    "status": "pending",
-    "prepared_verifier": {
+    "status": "passed",
+    "run_id": "d020083b04a04443be188194b3454326",
+    "source_commit": "26dd6975b050aa408c859cba00730b715fad570a",
+    "source_version": "f2e91b10a80ef26727e1673b118967cf3da96f04e568bd671e8d36be5f236807",
+    "evidence": {
       "root": "test-artifacts",
-      "locator": "p333-stage78-evidence/verify-attempt12-terminal.py",
-      "sha256": "3bba2a4ad2717a0c6915b0290e3f308f4f5bfcf90a012a0586ced389f9cd98ab",
-      "static_review": "Passed, including original Policy request, source-review receipt/Gap/author separation and W1 scope/lineage bindings; not yet executed."
-    }
+      "locator": "p333-stage78-evidence/attempt16-terminal-audit.json",
+      "sha256": "b82eb29c2b511450f0aa2a30b0b01f36f3c9395658b050f7cbccc2eee04e06e3",
+      "replay_invocations": 1,
+      "new_send_claims": 0,
+      "new_metered_microusd": 0,
+      "held_delta_microusd": 0
+    },
+    "verifier_sha256": "3bba2a4ad2717a0c6915b0290e3f308f4f5bfcf90a012a0586ced389f9cd98ab",
+    "replay_invocations": 1,
+    "sqlite_integrity_invocations": 1,
+    "application_facts_unchanged": true,
+    "immutable_blobs_unchanged": true,
+    "checkpoint_facts_unchanged": true,
+    "forbidden_boundary_attempts": 0,
+    "new_send_claims": 0,
+    "new_metered_microusd": 0,
+    "held_delta_microusd": 0,
+    "source_review_rework": {
+      "status": "bindings_passed",
+      "admitted_reworks": 1,
+      "handled_rejections": 0,
+      "outcomes": [
+        {
+          "task_id": "d020083b04a04443be188194b3454326:decision:2:method:review",
+          "original_task_id": "d020083b04a04443be188194b3454326:decision:1:method:review",
+          "handled": false,
+          "status": "admitted_not_handled"
+        }
+      ],
+      "boundary": "Only a recorded complete successor is handled; a failed or cancelled rework stays unhandled."
+    },
+    "scientific_boundary": "Engineering consistency passed for a stopped incomplete scientific attempt; source-review failure and unhandled rework remain unchanged."
   },
   "tool_extension": {
     "boundary": "New side effects or scientific artifacts still require their own accounting/provenance/commit contracts.",
@@ -247,7 +392,7 @@
     ],
     "recovery_or_storage_protocol_change_required": false
   },
-  "verdict": "structure_verified_terminal_pending",
+  "verdict": "passed",
   "historical_structure_evidence": {
     "source_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
     "source_environment_fingerprint": "6e7d0d64eeabbf1ae9121198d8d6e6a3235043232b5ac58b9371be92d4e7eccf",
@@ -255,5 +400,11 @@
     "location": "evaluation/manifests/p333-stage8-engineering-v1.json",
     "repository_commit": "85dd650",
     "boundary": "Prior source-bound structure/parser-only evidence retained in Git; not relabeled as the current source."
+  },
+  "prior_pending_progress_evidence": {
+    "source_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+    "manifest_sha256": "02b784de8612fca0e5492e7676feeedee62b533968bfa657fc67e02ff6a62bb8",
+    "repository_commit": "3e3cb2d",
+    "boundary": "Previous structure/installed-control progress retained in Git; final terminal binding follows."
   }
 }

@@ -19,6 +19,8 @@ edara-framework resume --workspace WORKSPACE --run-id RUN_ID --provider live
 
 离线验收使用仓库 test runner，测试选择与证据分别见阶段 [7](../evaluation/manifests/p333-stage7-engineering-v1.json)、[8](../evaluation/manifests/p333-stage8-engineering-v1.json) 记录。新终态的一致性与零新增发送恢复合并核验一次，绑定该次冻结源码，不将旧终态回归当作新终态证据。
 
+本轮阶段 8 已完成：第 16 次原环境完成 status/diagnose/inspect 和一次原终态控制重放，新增发送、费用及预留变化为零；独立 simulation 环境验证 pause/resume/status。第 16 次保留 `stopped`：来源绑定重审漏声明两项已完整交付的原引用，未通过提交；9 次原生本地回读及真实工具回执已保存。完整 Proposal 和外评均未完成，不再次 start 或重开该 run。后续动作需先讨论来源审查的提交／返工契约，不能补填旧引用或刷新已用机会。
+
 ## plan333 阶段 7：用户论文、运行预览与只读诊断
 
 真实配置的 `material_protocol` 明确初始材料与后续补证：`initial_materials=user_provided` 使用操作者提供的 PDF，`supplemental_search=true` 仍允许任务授权范围内检索。`required_reference_ids` 记录本次必须说明处理情况的来源。它不修改公开案例的原协议，也不把已提供或已解析写成已读、已审查。固定材料配置须显式提供初始 PDF 并将补证开关设为 false；不支持关闭全部检索却又要求系统自行获取初始论文。

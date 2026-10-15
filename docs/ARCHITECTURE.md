@@ -10,7 +10,7 @@
 
 当前真实入口只开放 Proposal 生成与外评，`live_binding.operation_account` 拒绝 `job`、`subject` 和 `decisions`。Study 和报告演示仍由固定 profiles 初始化；报告作者和 Reviewer 在 `runtime/reporting.py` 显式使用 `ReportFakeModel`。真实实验工程只验证过 Docker CPU 和本机 HTTP 夹具，资源上限为 1 CPU、512 MiB、64 进程和 120 秒；独立分析仅支持 MSE／Brier、单元内平均损失、配对比较和 normal 95% 区间。已有工程验收不能证明任意研究实验或真实报告写作已接通。
 
-本阶段的结构核对与实际新终态科研记录验收分开：后者须在该 run 的冻结源码上合并完成一致性核对与零新增发送恢复。尚未产生或核验的新终态保持 `pending`，不复扫旧 run 填补。
+本阶段已在 `26dd697` 冻结源码上完成工程验收：148 个 framework Python 文件的职责检查，以及第 16 次新终态的一次一致性核对与零新增发送重放。来源绑定、原始响应、费用、读集、检查点与未处理的审查拒绝均保留；该次科学流程停在来源重审覆盖声明不完整，尚无完整 Proposal。工程一致性和科学完成分别记录，不复扫旧 run 填补新证据。
 
 ## plan333 阶段 7：材料协议与诊断边界
 

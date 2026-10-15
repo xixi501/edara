@@ -1125,6 +1125,144 @@
           "sha256": "b1ba3c7c86399db252d3bbe25c255d7200c204dd09b8268da6f53d4f8bafafbd"
         }
       ]
+    },
+    {
+      "attempt": 16,
+      "run_id": "d020083b04a04443be188194b3454326",
+      "source_commit": "26dd6975b050aa408c859cba00730b715fad570a",
+      "execution_fingerprint": "f2e91b10a80ef26727e1673b118967cf3da96f04e568bd671e8d36be5f236807",
+      "wheel_sha256": "e36d598f201fc01407bf203fa4b92f4f94e0a3f4502f4b0ab9bcc08b705a8bf8",
+      "config_sha256": "9be7c52dda2f358e3ada35e364f51b0cfa086fed152dddb2c7aa03a222b28d73",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "reviewer_tool_protocol": "native",
+      "source_count": 5,
+      "parsed_documents": 5,
+      "input_screening_judgments": {
+        "relevant": 5
+      },
+      "read_position_records": 109,
+      "science_artifacts": 25,
+      "artifact_counts": {
+        "source_screening": 5,
+        "atom": 7,
+        "statement": 6,
+        "relation": 7
+      },
+      "source_reviews": 0,
+      "raw_uncommitted_successor_review_verdicts": {
+        "accepted": 16,
+        "insufficient": 4
+      },
+      "candidate_count": 0,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null,
+        "missing_reason": "No current accepted/open_issues Proposal with complete final review."
+      },
+      "stopped": true,
+      "paused": false,
+      "experiments": "not_run",
+      "usage_cost_microusd": 84405,
+      "reserved_microusd": 0,
+      "received_model_responses": 22,
+      "model_send_count": 23,
+      "received_summary_responses": 3,
+      "summary_dispatch_claims": 3,
+      "outcome_unknown_count": 0,
+      "format_repair_requests": 0,
+      "retrieval_operation_counts": {
+        "search": 0,
+        "fetch": 0
+      },
+      "imported_pdfs": 5,
+      "source_review_rework": {
+        "policy_selected": true,
+        "original_task_id": "d020083b04a04443be188194b3454326:decision:1:method:review",
+        "successor_task_id": "d020083b04a04443be188194b3454326:decision:2:method:review",
+        "status": "used",
+        "handled": false,
+        "bound_child_scope_verified": true
+      },
+      "actual_local_batch": {
+        "reads": 9,
+        "actual_tool_replies": 9,
+        "original_source_text_hashes_match": true
+      },
+      "diagnosis": "Original source review accepted uncertain citations and was rejected. Policy selected the bound independent rework with original feedback and inherited allowance. Nine native local reads executed and appeared as genuine tool replies. The successor returned 20 judgments but omitted the same already-delivered LERF digital-caption span from two insufficient relation reviews. All required source unions, complete original text and 42 successor read records were present; no delivery or task-binding defect was found. The unchanged coverage gate rolled back the entire review submission. The rework opportunity is used and Policy explicitly stopped; no new attempt is created to refresh it.",
+      "next_step": "Discuss the source-review output and submission-feedback contract before any further paid attempt. Preserve the failed judgments and full coverage requirement; do not fill references or treat this as completed science.",
+      "explicit_continuations": [
+        {
+          "sequence": 1,
+          "reason": "Confirmed connection-stage not_sent; original controller exited; original operation and cumulative allowance reused"
+        }
+      ],
+      "zero_new_send_resume_verified": true,
+      "terminal_replay_status": "passed_once_on_original_frozen_source",
+      "terminal_audit": {
+        "root": "test-artifacts",
+        "locator": "p333-stage78-evidence/attempt16-terminal-audit.json",
+        "sha256": "b82eb29c2b511450f0aa2a30b0b01f36f3c9395658b050f7cbccc2eee04e06e3",
+        "replay_invocations": 1,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0
+      },
+      "elapsed_seconds_to_terminal_artifact": 488.6357636451721,
+      "evidence": [
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/installed-package.json",
+          "sha256": "cbb55490fd2b6a7d97c22b6cfd170fa2a8c8aa64e8b0c3db39c1584fe31e2c9c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/release-ready.json",
+          "sha256": "674f1883cea8d7540094bf387f330a66cae1d88e2ea030ccf1e15c90cf0df2f5"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/run-identity.json",
+          "sha256": "70de0d90a16eb31a56053c63b21f2798b743f8743c4a57199d80c73abfd3fea5"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/materials-preparation.json",
+          "sha256": "6648854f58979ca76d0de75f7e7faff4fa4cacad7adb7633167eb8615f2f80d6"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/generation-result.json",
+          "sha256": "da1416baf328dc942fa1ff2694898913ef699da58047927924147d29275e729d"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/resume-1-intent.json",
+          "sha256": "0ea81dc2bf2336ae8692cf0659fe2eb2c050780df4581356e85b843c9515d5be"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/resume-1-result.json",
+          "sha256": "1ec7d508c0f015d060d4be590ae8a169f2ef608d465561f74a300b8ba99d6ba2"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/source-review-diagnosis.json",
+          "sha256": "40674074a0c4f457d4a2e104c784aab749238c77fe5baa0e81b16b106983285c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt16/local-read-batch-verification.json",
+          "sha256": "80ba71d2d60312c18e6f37730ee4fc9ad91b4cd976009266fd782ffc8f0ed974"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -1142,25 +1280,25 @@
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": false,
-    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempts12-15 have targeted diagnoses only. Final combined audit/replay remains pending on the selected new frozen terminal."
+    "zero_new_send_recovery_scope": "Attempt16 original frozen terminal verified once with zero new sends, fees or held change. Prior individual evidence stays in attempts1-10; attempts12-15 were not retroactively audited."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 15,
-    "run_id": "c132557ce27f40cfaf2f868b6b6a1070",
-    "campaign_spent_microusd": 1236017,
+    "attempt": 16,
+    "run_id": "d020083b04a04443be188194b3454326",
+    "campaign_spent_microusd": 1320422,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_after_native_read_batch_and_typed_id_contract_failures",
-    "scope": "attempts_1_through_15; user-approved bounded local read-batch repair and targeted contract/routing fixes underway",
+    "generation_status": "stopped_after_bound_source_rework_coverage_omission",
+    "scope": "attempts_1_through_16; attempt16 terminal audit/replay passed; no additional paid attempt authorized by this closeout",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 31,
-    "source_reviews_in_latest_run": 24,
+    "science_artifacts_in_latest_run": 25,
+    "source_reviews_in_latest_run": 0,
     "scientific_experiments_run": false,
     "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received"
   },

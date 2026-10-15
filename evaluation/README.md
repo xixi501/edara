@@ -8,9 +8,9 @@
 
 ## plan333 阶段 8：职责核对与终态交接
 
-结构核对见 [阶段 8 工程记录](manifests/p333-stage8-engineering-v1.json)：对 145 个 framework Python 文件做 AST 导入／名称检查，并人工核对当前 CLI、宿主、checkpoint、账本和科学提交消费者。当前路径不调用旧 `edara.agent`、`NativeLoop`、旧恢复授权链或全量控制历史重放。局部调用身份和由任务事实推导的 pending 集合继续保留，不能靠删词证明工程减负。
+结构核对见 [阶段 8 工程记录](manifests/p333-stage8-engineering-v1.json)：最终对 148 个 framework Python 文件做 AST 导入／名称检查，并核对当前 CLI、宿主、checkpoint、账本和科学提交消费者。原 145 文件版本及后续 147 文件检查保留其各自源码身份。当前路径不调用旧 `edara.agent`、`NativeLoop`、旧恢复授权链或全量控制历史重放；局部调用身份和由任务事实推导的 pending 集合继续保留。
 
-该记录列出框架接管与应用保留的职责、typed tool 扩展边界，以及 live 实验／Jev 未开放、固定 Study／报告 profiles、fake 报告作者、CPU 资源与有限分析指标等缺口。未发现需要在本次删除的重复实现，未作按行数重构。新终态的完整一致性与零新增发送检查必须在实际冻结运行上合并执行，目前单独保留 `pending`；结构核对不能将阶段 8 整体标为完成。
+该记录列出框架接管与应用保留的职责、typed tool 扩展边界，以及 live 实验／Jev 未开放、固定 Study／报告 profiles、fake 报告作者、CPU 资源与有限分析指标等缺口。没有按行数删除历史消费者仍使用的实现。冻结 `26dd697` 的第 16 次终态已合并完成一次一致性检查与零新增发送重放：25 组模型／摘要原始响应和计费绑定、5 篇文档、109 条读记录、25 条科学对象及真实返工额度得到核对，科研记录、blob、checkpoint、费用和旧未知预留均未变化。独立安装环境另验证实际 pause/resume/status；现有受审报告 export 的历史能力不被写成新的 live 报告验收。阶段 8 工程结论为 passed，真实 Proposal 与外评仍未完成。
 
 ## plan333 阶段 7：协议、诊断与分母
 

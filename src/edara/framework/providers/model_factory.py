@@ -78,6 +78,10 @@ def worker_instructions(task):
         "When your assigned work is complete, call the bound structured draft tool once with its matching kind. "
         "Do not give the final draft as free prose, combine it with another call, or retry a failed request yourself. "
         "A source citation requires reading its exact span. Preserve conditions, limitations, counterevidence and open gaps. "
+        "When review_findings is supplied, use its exact projected finding keys and origin mapping; different reviewers' "
+        "local keys must not overwrite each other. When review_obligations is supplied, preserve the complete combined "
+        "obligations and their exact keys and scientific definitions in the Plan. A challenge is an independent judgment, "
+        "not confirmation of another review; identify any justified objection without guessing an unseen prior verdict. "
         "Missing evidence or an unavailable capability is an explicit limitation, not a negative scientific result. "
         "Working summaries are memory aids, never independent scientific sources. ")
     duties = {

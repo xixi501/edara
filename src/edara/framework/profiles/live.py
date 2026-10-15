@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from ..domain.contracts import FrameworkError
 from ..domain.live import LiveRunConfig, ModelProfile, RetrievalPolicy
+from ..domain.materials import MaterialProtocol
 from ..domain.proposal import ProblemAnchor
 from ..providers.live import PARAMETERS, prepare_call
 from ..storage.science_sources import digest
@@ -122,7 +123,10 @@ def settings(config, parser_config):
         "public_case_sha256": config.public_case_sha256, "input_case_setting": public["setting"],
         "goal": "Produce and independently review a research Proposal addressing the public topic: " + public["topic"],
         "question": public["topic"], "conditions": [], "problem": problem, "design_briefs": briefs,
-        "providers": list(config.retrieval.providers), "query_terms": [r["title"] for r in config.seed_sources],
+        "providers": list(config.retrieval.providers) if config.material_protocol.supplemental_search else [],
+        "material_protocol": config.material_protocol.model_dump(mode="json"),
+        "material_coverage_required": config.material_protocol.initial_materials == "user_provided",
+        "query_terms": [r["title"] for r in config.seed_sources],
         "query_scope": "goal", "query_scope_context": {"topic": public["topic"], "seed_titles": [r["title"] for r in config.seed_sources],
                         "reformulation_allowed": True, "gap_binding_required": True},
         "max_searches": config.retrieval.max_searches, "max_sources": config.retrieval.max_sources,
@@ -135,7 +139,7 @@ def settings(config, parser_config):
         "experiment_status": "not_run"}
 
 
-def preview(public_case, models, parser_config, *, seed_sources=None, retrieval=None):
+def preview(public_case, models, parser_config, *, seed_sources=None, retrieval=None, material_protocol=None):
     """Preview only explicit public objects. No environment values or files are read."""
     missing, config, outline = [], None, None
     try:
@@ -156,7 +160,8 @@ def preview(public_case, models, parser_config, *, seed_sources=None, retrieval=
             if set(model.parameters) - PARAMETERS or url.username or url.password or url.query:
                 raise FrameworkError("invalid_model_configuration", "Only native public request parameters and credential-free endpoint URLs may enter a preview")
         config = LiveRunConfig(case_id=public["case_id"], public_case=public, public_case_sha256=digest(public),
-            seed_sources=tuple(seeds), models=parsed_models, retrieval=RetrievalPolicy.model_validate(retrieval or {}))
+            seed_sources=tuple(seeds), models=parsed_models, retrieval=RetrievalPolicy.model_validate(retrieval or {}),
+            material_protocol=MaterialProtocol.model_validate(material_protocol or {}))
         if config.models["judge_a"].model_family.casefold() == config.models["judge_b"].model_family.casefold():
             raise FrameworkError("invalid_judges", "External judges require distinct model families")
     except ValidationError as error:
@@ -174,10 +179,42 @@ def preview(public_case, models, parser_config, *, seed_sources=None, retrieval=
         missing.append({"field": "parser", "reason": str(error)})
     ready = config is not None and not missing
     return {"schema_version": "edara.live-proposal-preview/v1", "status": "ready" if ready else "not_ready",
+        **execution_preview(config, ready),
         "missing": missing, "config": config.model_dump(mode="json") if config is not None else None,
         "settings": settings(config, parser_config) if ready else None, "proposal_outline": outline,
         "models": model_previews,
         "boundary": "Configuration preview only: no credential lookup, provider request, parser conversion or old-run continuation occurred. Runtime must verify actual local parser resources before any send."}
+
+
+def execution_preview(config, ready):
+    """Public preparation facts do not grant permission to spend a budget."""
+    result = {"technical_status": "ready" if ready else "not_ready",
+        "launch_status": "awaiting_live_authorization" if ready else "not_ready",
+        "authorization": {"status": "not_checked", "launch_authorized": False,
+            "reason": "A configuration and its budget defaults are not an authorization. Use the already approved campaign and explicit execution command."},
+        "completion_cost_estimate_microusd": None}
+    if config is None:
+        return result
+    config = LiveRunConfig.model_validate(config)
+    result.update(material_protocol=config.material_protocol.model_dump(mode="json"),
+        budget={"kind": "hard_caps_not_estimates", "campaign_microusd": config.campaign_limit_microusd,
+            "generation_microusd": config.generation_limit_microusd, "evaluation_microusd": config.evaluation_limit_microusd,
+            "generation_includes": ["policy", "evidence", "design", "reviewer", "summary", "explicit_format_repair"],
+            "max_format_repairs_per_task": config.max_format_repairs_per_task,
+            "evaluation_requests": 6, "jev": "disabled", "scientific_experiments": "not_run"},
+        retrieval_limits={"campaign_searches": config.retrieval.max_searches,
+            "campaign_distinct_complete_pdfs": config.retrieval.max_sources,
+            "max_candidates_per_search": config.retrieval.max_candidates,
+            "max_pdf_bytes": config.retrieval.max_pdf_bytes},
+        role_configuration={role: {"profile_id": model.profile_id, "model": model.model,
+            "model_family": model.model_family, "endpoint": model.base_url,
+            "context_window": model.context_window, "max_output_tokens": model.max_output_tokens,
+            "requested_output_tokens": model.parameters.get("max_tokens"),
+            "capability_basis": model.capability_basis, "capability_source": model.capability_source,
+            "pricing": model.pricing.model_dump(mode="json"), "tool_protocol": model.tool_protocol}
+            for role, model in sorted(config.models.items())},
+        quote_boundary="Model quotes describe only the preview message, not a full task or run. Actual prepared requests determine reservations.")
+    return result
 
 
 def legacy_public_settings(legacy):

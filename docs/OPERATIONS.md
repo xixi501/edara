@@ -1,5 +1,21 @@
 # 配置、运行、恢复与审计
 
+## plan333 阶段 7：用户论文、运行预览与只读诊断
+
+真实配置的 `material_protocol` 明确初始材料与后续补证：`initial_materials=user_provided` 使用操作者提供的 PDF，`supplemental_search=true` 仍允许任务授权范围内检索。`required_reference_ids` 记录本次必须说明处理情况的来源。它不修改公开案例的原协议，也不把已提供或已解析写成已读、已审查。固定材料配置须将补证开关设为 false。
+
+```powershell
+edara-framework live-preview --config live-config.json --parser-config parser.json --papers-manifest papers.json
+edara-framework live-run --workspace workspace-v6-live --campaign proposal-development --config live-config.json --parser-config parser.json --papers-manifest papers.json
+edara-framework diagnose --workspace workspace-v6-live --run-id RUN_ID
+```
+
+`papers.json` 使用 `edara.user-papers/v1`：`documents` 中逐项提供 `reference_id`、`title`、`path`，以及可选的 `authors`、`doi`、`arxiv_id`、`version`、`expected_sha256`。路径只供操作端读取，模型收到来源目录和可回读位置；输入不能包含旧原子、审查或方案。启动前复制并解析原始材料，准备未完成时返回原 run 身份，不开始模型工作。导入和解析恢复沿用原回执，不通过再次检索制造来源事实。
+
+预览核对文件与 hash、本地解析环境和明确的模型配置，不转换 PDF、不联网、不读凭据、不创建 run。`technical_status=ready` 仅表示预检通过；`launch_status=awaiting_live_authorization` 表示预览没有检查或授予付费授权。默认预算不是授权；已获批准的 campaign 可使用显式执行命令，普通接续不要求重复批准。预算字段是硬上限，模型 quote 只对应预览占位消息，完整运行费用估计为空。
+
+`diagnose` 只读保存事实，分别列出来源数、全文版本、实际回读、来源审查条目与独立 Reviewer 任务数、候选／比较／Method／Plan 精确版本、原审查问题、修订绑定、失败及费用。它不读取原始模型正文、推理文本或私有评价请求，不改变科学状态。六项外评分别保留有效数值、缺失原因和两家模型分歧，未完成不填零。诊断 hash 绑定本次可见事实；不同源码、材料协议或配置的开发尝试不能混作同条件重复实验。
+
 ## plan333 阶段 6：真实 Proposal 准备与隔离运行（实施中）
 
 v6 新建工作区明确区分 `simulation` 和 `live`，不转换旧工作区。真实开发试跑使用独立冻结安装环境、D 盘缓存和产物目录；开发源码后续修改不能影响其恢复。以下路径参数均由操作者显式给出，不提交机器配置或凭据。

@@ -49,6 +49,7 @@ def _parser() -> Parser:
         ("resume", "Resume a run with its original framework source version."),
         ("pause", "Stop new sends while preserving responses and running experiments."),
         ("inspect", "Read run-scoped evidence, candidates, comparisons, reviews and dependencies."),
+        ("diagnose", "Summarize saved material coverage, proposal versions and evaluation without new calls."),
         ("resource-prepare", "Explicitly prepare and freeze a local Docker CPU image."),
         ("resource-check", "Check and bind an existing frozen experiment environment."),
         ("export", "Compile and atomically export the authorized research report closure."),
@@ -80,7 +81,7 @@ def _parser() -> Parser:
             child.add_argument("--endpoint", required=True)
             child.add_argument("--image", required=True)
             child.add_argument("--pull", action="store_true")
-        if command in {"status", "resume", "pause", "inspect", "export", "evaluate"}:
+        if command in {"status", "resume", "pause", "inspect", "diagnose", "export", "evaluate"}:
             child.add_argument("--run-id", required=True)
         if command == "evaluate":
             child.add_argument("--manifest-id", required=True)
@@ -102,6 +103,8 @@ def _parser() -> Parser:
         live = commands.add_parser(name, help="Prepare or start one explicitly configured live Proposal.")
         live.add_argument("--config", type=Path, required=True)
         live.add_argument("--parser-config", type=Path, required=True)
+        live.add_argument("--papers-manifest", type=Path,
+            help="Explicit user PDF manifest; paths are read only by the operator import boundary.")
         if name == "live-run":
             live.add_argument("--workspace", type=Path, required=True)
             live.add_argument("--campaign", required=True)
@@ -144,6 +147,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             configuration = LiveRunConfig.model_validate(json.loads(args.config.read_bytes()))
             parser_configuration = json.loads(args.parser_config.read_bytes())
             ready = validate_live_configuration(configuration, parser_configuration)
+            provided = configuration.material_protocol.initial_materials == "user_provided"
+            if args.papers_manifest is not None and not provided:
+                raise ArgumentError("A papers manifest requires material_protocol.initial_materials=user_provided; no run was created")
+            if provided or args.papers_manifest is not None:
+                from .storage.user_materials import preview_papers
+                materials = preview_papers(args.papers_manifest, configuration)
+                ready["user_materials"] = materials
+                if materials["status"] != "ready":
+                    ready["status"] = "not_ready"
+                    ready["missing"] = [*ready.get("missing", []), *materials.get("missing", [])]
+            from .profiles.live import execution_preview
+            ready.update(execution_preview(configuration, ready["status"] == "ready"))
             if args.command == "live-preview" or ready["status"] != "ready":
                 _print(ready)
                 return 0 if ready["status"] == "ready" else 3
@@ -152,6 +167,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ArgumentError("An explicitly referenced model credential is unavailable; no request was sent")
             workspace = Workspace(args.workspace) if args.workspace.exists() else Workspace.create(args.workspace, mode="live")
             repository = create_live_run(workspace, args.campaign, configuration, parser_configuration)
+            if provided:
+                from .storage.user_materials import prepare_user_materials
+                materials = prepare_user_materials(repository, args.papers_manifest)
+                if materials["status"] != "ready":
+                    _print({"run_id": repository.run_id, "user_materials": materials,
+                            "status": "not_ready", "model_started": False})
+                    return 3
             from .runtime.host import run
             from .storage.async_calls import AsyncCalls
             _print(_visible_snapshot(repository, asyncio.run(run(repository, AsyncCalls(repository)))))
@@ -207,6 +229,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "status":
             _print(_visible_snapshot(repository))
             return 0
+        if args.command == "diagnose":
+            from .evaluation.diagnostics import diagnose
+            _print(diagnose(repository))
+            return 0
         if args.command == "evaluate":
             if args.provider != "live":
                 raise ArgumentError("External evaluation requires explicit --provider live")
@@ -234,7 +260,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 outcomes.append({"task_id": task.task_id, "status": "incomplete", "code": error.code, "reason": str(error)})
                     return outcomes
                 outcomes = asyncio.run(evaluate())
-                _print(dict(repository.evaluation_status(), outcomes=outcomes))
+                from .evaluation.diagnostics import evaluation_summary
+                _print(dict(repository.evaluation_status(), outcomes=outcomes,
+                            summary=evaluation_summary(repository)))
             return 0 if repository.evaluation_status()["completed"] == 6 else 3
         if args.command == "export":
             from .storage.report_delivery import export_delivery

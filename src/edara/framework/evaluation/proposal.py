@@ -21,7 +21,7 @@ from edara.framework.storage.science_sources import digest
 
 METRICS = ("topic_alignment", "motivation_similarity", "experiment_plan_similarity")
 PROTOCOL = "edara.framework-proposal-external/v1"
-BOUNDARY = ("Augmented development case; one selected complete Proposal. Alignment and reference similarity "
+BOUNDARY = ("Development case with its recorded material protocol; one selected complete Proposal. Alignment and reference similarity "
             "do not establish novelty, correctness, experimental success or improvement over another framework.")
 
 
@@ -144,10 +144,15 @@ def project_proposal(repo, manifest_id, public_case):
         material = _source_material(repo, db, scientific_candidate)
         problem = ProblemAnchor.model_validate(anchor["data"])
         live_config = repo.live_config() if hasattr(repo, "live_config") else None
+        setting = "augmented-development-proposal"
+        material_protocol = {"initial_materials": "synthetic", "supplemental_search": False,
+                             "required_reference_ids": []}
         if live_config is not None:
             frozen = LiveRunConfig.model_validate(live_config)
             if frozen.case_id != public["case_id"] or frozen.public_case_sha256 != digest(public):
                 _fail("The delivered run is bound to a different public case")
+            setting = frozen.setting
+            material_protocol = frozen.material_protocol.model_dump(mode="json")
         elif problem.question != public["topic"]:
             _fail("An engineering fixture must bind its public topic to the exact saved problem")
         candidate_projection = scientific_candidate.model_dump(mode="json")
@@ -163,7 +168,8 @@ def project_proposal(repo, manifest_id, public_case):
         plan_projection = plan_data.model_dump(mode="json", exclude={"candidate_id", "method_id"})
         result = {"schema_version": PROTOCOL, "run_id": repo.run_id, "manifest_id": manifest_id,
             "manifest_sha256": manifest_record["content_hash"], "source_version": info["source_version"],
-            "case_id": public["case_id"], "public_case_sha256": digest(public), "setting": "augmented-development-proposal",
+            "case_id": public["case_id"], "public_case_sha256": digest(public), "setting": setting,
+            "material_protocol": material_protocol,
             "eligibility": {"status": manifest.status, "complete_final_review": True},
             "versions": {"candidate": candidate["artifact_id"], "method": method["artifact_id"], "plan": plan["artifact_id"]},
             "topic": public["topic"],

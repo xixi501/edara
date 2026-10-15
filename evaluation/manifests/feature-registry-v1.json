@@ -1,6 +1,121 @@
 {
   "features": [
     {
+      "feature_id": "P333-X9",
+      "title": "Evidence-bound review repair, complete rubrics and reviewed Proposal completion",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "The migrated live pipeline stops on incomplete source-review declarations; complete rubric anchors and stage policies are not delivered, and review/revision admission lacks the agreed feedback and challenge contracts.",
+      "expected_behavior": "Prioritize a complete genuinely reviewed live Proposal using exact submission feedback, complete frozen rubrics, Policy-selected scientific repair and independent pre-acceptance challenge. Preserve original failures, source gates and cumulative accounting; online rubric evolution follows after the critical completion path.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "181f02c7bbe0c0659a0fabb5a9485ea2ebb8cb32",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/source_review_feedback.py",
+            "sha256": "b80215d051cbdc3038a9353d82fdf828d08cd5a2aa8182cec9f49912649ad687"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_context.py",
+            "sha256": "2443d7764782d0c7e8523d4c4896f90321bf05eaa94c488acb47dd16b09a400b"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_repository.py",
+            "sha256": "686878285d4c93ec92bda2cf886636e784c65e8ee3b41d820cade69941f071b1"
+          },
+          {
+            "path": "src/edara/framework/design/rules.py",
+            "sha256": "404de490e295ca2ed3f7f387e70ce0b3768705e73b7509b2797f72fab00c61f4"
+          }
+        ],
+        "input_bundle_sha256": "14b4d2c50848cdd46d5e7af7be603140aec2fe06d957e918f6d4872a79a18bda",
+        "observation": "Attempt16 is stopped with no committed source review or full Proposal. The user approved the review-loop plan and prioritized completing the migrated real workflow before broader rubric evolution."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/source_review_feedback.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/design/rules.py"
+        ],
+        "boundary": "New source versions only. Old runs, raw responses, scientific findings and unknown accounting remain immutable. No new scientific experiment, automation, push or merge."
+      },
+      "consumers": [
+        "Scientific source Reviewer and Policy",
+        "Proposal authors, independent reviewers and selection",
+        "Existing recorded model boundary and shared campaign ledger"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X4",
+          "P333-X7-W1",
+          "P333-X7-W2"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop",
+          "tests/framework/test_proposal_rules.py::test_deferred_or_inapplicable_criteria_still_need_reasons"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical failed responses remain immutable. Saved shape can inform an offline fixture but does not authorize replay into old research."
+        },
+        "metrics": [
+          {
+            "metric_id": "source_feedback_binding",
+            "evidence_field": "checks.source_feedback_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "complete_rubrics_delivered",
+            "evidence_field": "checks.complete_rubrics_delivered",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_acceptance_challenge",
+            "evidence_field": "checks.independent_acceptance_challenge",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "cumulative_accounting",
+            "evidence_field": "checks.cumulative_accounting",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "non_goals": [
+        "No scientific verdict or source rewrite; no arbitrary network/write batching, global quota increase, hidden retry, old-run reopening, experiment, automation, push or merge."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
       "acceptance": {
         "fixed_tests": [
           "tests/test_scientific_revision_boundary.py::test_new_scientific_findings_keep_the_real_model_boundary",

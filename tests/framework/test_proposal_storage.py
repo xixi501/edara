@@ -39,7 +39,7 @@ def completed(tmp_path, name="proposal_supported"):
     return repo, calls, output
 
 
-def pending_candidate(tmp_path, work_kind="candidate"):
+def pending_candidate(tmp_path, work_kind="candidate", *, challenge=False):
     """Return an actual completed worker response before its scientific submit."""
     repo = proposal_run(tmp_path)
     calls = AsyncCalls(repo)
@@ -50,7 +50,7 @@ def pending_candidate(tmp_path, work_kind="candidate"):
 
         async def hook(boundary, task_id):
             task = repo.task(task_id)
-            if task.work_kind != work_kind:
+            if task.work_kind != work_kind or bool(task.challenge_of) != challenge:
                 return
             if boundary == "before_worker":
                 if not selected:
@@ -131,7 +131,7 @@ def reparse_saved_source(repo, calls):
 
 @pytest.mark.parametrize("choice", ["select", "method"])
 def test_stale_policy_response_is_consumed_without_admitting_obsolete_work(tmp_path, choice):
-    repo, task, calls, result = pending_candidate(tmp_path, "compare_candidates")
+    repo, task, calls, result = pending_candidate(tmp_path, "compare_candidates", challenge=True)
     repo.submit(task, result)
     selection_action = next(a for a in repo.legal_actions(repo.observe()) if a["action"] == "select")
     if choice == "method":
@@ -308,6 +308,13 @@ def test_new_joint_comparison_finding_blocks_only_the_affected_selection(tmp_pat
     draft = ProposalDraft.model_validate(value)
     assert repo.submit(task, record_test_judgment(repo, task, result, draft)).status == "recorded"
     saved = repo.inspect("comparison")[-1]
+    assert not any(a.get("action") == "select" for a in repo.legal_actions(repo.observe()))
+    action = next(a for a in repo.legal_actions(repo.observe()) if any(
+        item.get("challenge_of") == saved["artifact_id"] for item in a.get("assignments", ())))
+    admitted = decide_recorded(repo, DecisionDraft.model_validate({**action, "reason": "Independently challenge the same comparison inputs"}))
+    challenger = repo.task(admitted.task_ids[0])
+    from test_scoped_material_coverage import model_result
+    assert repo.submit(challenger, model_result(repo, challenger, draft, "independent-comparison")).status == "recorded"
     choices = [a for a in repo.legal_actions(repo.observe()) if a.get("action") == "select"]
     assert any(a["selected_candidate_id"] == eligible for a in choices)
     assert all(a["selected_candidate_id"] != affected for a in choices)

@@ -32,17 +32,17 @@ class ProposalContext:
         package = super()._make_package(db, task, question)
         if task.work_kind != "acquire": return package
         feedback = [a for a in self._head_records(db, task.target_id) if a["current"] and (
-            a["kind"] == "comparison" and a["data"]["recommendation"] == "supplement" or
-            a["kind"] == "proposal_review" and any(f.get("required_action") == "supplement" for f in a["data"]["findings"]))]
+            a["kind"] in {"comparison", "comparison_challenge"} and a["data"]["recommendation"] == "supplement" or
+            a["kind"] in {"proposal_review", "proposal_review_challenge"} and any(f.get("required_action") == "supplement" for f in a["data"]["findings"]))]
         if package.material_coverage:
             scoped_ids = {key for gap in package.gaps for key in (*gap.original_review_ids, *gap.affected_ids)}
             feedback.extend(a for a in self._head_records(db, task.target_id)
                             if a["artifact_id"] in scoped_ids and a not in feedback)
         if not feedback: return package
         review = feedback[-1]
-        if review["kind"] == "comparison":
+        if review["kind"] in {"comparison", "comparison_challenge"}:
             references = (review["artifact_id"], *review["data"]["candidate_ids"], *review["data"]["assessment_ids"])
-        elif review["kind"] == "proposal_review":
+        elif review["kind"] in {"proposal_review", "proposal_review_challenge"}:
             references = (review["artifact_id"], review["data"]["candidate_id"], review["data"]["method_id"], review["data"]["plan_id"])
         else:
             references = tuple(sorted(scoped_ids))
@@ -83,9 +83,16 @@ class ProposalContext:
         from ..design.rules import rubric_context
         if package.rubrics != rubric_context(task.work_kind):
             raise FrameworkError("rubric_binding", "Task package changed its complete frozen Rubrics")
+        if task.challenge_of:
+            from .review_pairs import challenge_package
+            if package != challenge_package(self, db, task):
+                raise FrameworkError("review_conflict", "Blind challenge package differs from the original scientific snapshot")
         return package
 
     def _make_proposal_package(self, db, task, *, historical_ids=()):
+        from .review_pairs import REVIEW_KINDS, challenge, challenge_package, obligations, finding_projection
+        if task.challenge_of:
+            return challenge_package(self, db, task, check_current=True)
         from ..design.rules import stage_obligations, rubric_context
         goal = self._goal(db, task.target_id)
         question = self._question(db, task.target_id)
@@ -95,6 +102,13 @@ class ProposalContext:
                   for u in a["data"]["material_uses"]} if task.work_kind != "revise_candidate" else set())
         view = self._evidence_view(db, task.target_id, atoms)
         ids = set(task.input_artifact_ids) | set(historical_ids) | set(view.artifact_ids) | set(view.pending_ids) | set(view.counterevidence_ids)
+        for record in inputs:
+            if record.get("challenge_of"):
+                ids.add(record["challenge_of"])
+            if record["kind"] in REVIEW_KINDS.values():
+                second = challenge(self, db, record)
+                if second:
+                    ids.add(second["artifact_id"])
         from .material_coverage import material_state, review_checklist
         coverage = material_state(self, db, task.target_id)
         if coverage is not None:
@@ -151,8 +165,7 @@ class ProposalContext:
             "SELECT source_id FROM documents WHERE run_id=? AND document_id=?", (self.run_id, doc))}
         subject = next((s for s in goal["subjects"] if s["subject_id"] == task.subject_id), None)
         brief = subject["brief"] if subject else "Develop and independently review the selected exact research design."
-        findings = tuple(f["key"] for a in inputs + [self._any_artifact(db, k) for k in historical]
-                         for f in a["data"].get("findings", ()))
+        review_findings, finding_sources = finding_projection([self._any_artifact(db, key) for key in ids])
         return ProposalTaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
             target_id=task.target_id, subject_id=task.subject_id, goal_lineage_id=goal["lineage_id"],
             question=settings["question"], question_revision=question["revision"], evidence_revision=question["evidence_revision"],
@@ -167,8 +180,10 @@ class ProposalContext:
             input_token_limit=settings.get("role_limits", {}).get(task.role, {}).get("input_token_limit", settings.get("proposal_input_limit", 256000)),
             output_token_limit=settings.get("role_limits", {}).get(task.role, {}).get("output_token_limit", settings.get("proposal_output_limit", 16000)),
             problem=ProblemAnchor.model_validate(goal["problem"]), evidence_view=view,
-            design_brief=brief, finding_ids=tuple(dict.fromkeys((*findings, *(f.key for f in dependency_findings)))),
+            design_brief=brief, finding_ids=tuple(dict.fromkeys((*(f.key for f in review_findings), *(f.key for f in dependency_findings)))),
             historical_artifact_ids=tuple(sorted(historical)), dependency_findings=tuple(dependency_findings),
+            review_obligations=obligations([self._any_artifact(db, key) for key in ids]),
+            review_findings=review_findings, finding_sources=finding_sources,
             review_checklist=review_checklist(inputs, [key for key in ids if not self._is_proposal(db, key)
                 and self._artifact_usable(db, self._artifact(db, key))], task.work_kind) if coverage is not None else {})
 
@@ -236,6 +251,8 @@ class ProposalContext:
         from .research_progress import require_current_execution
         require_current_execution(self, db)
         package = self._package(db, task)
+        if task.challenge_of and not self._any_artifact(db, task.challenge_of)["current"]:
+            raise FrameworkError("stale_dependency", "The initial review changed before its blind challenge")
         if package.problem.model_dump(mode="json") != self._goal(db, task.target_id)["problem"]:
             raise FrameworkError("stale_dependency", "Problem semantics changed before sending")
         for identity in task.input_artifact_ids:

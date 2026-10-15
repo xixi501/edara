@@ -184,8 +184,10 @@ def _assess(candidate, records=(), package=None):
                     "Information sharing destroys the declared independence required by the second component.",
                     "Remove cross-sample sharing or replace the independence-based analysis with a justified dependent-sample design.", "att-01"))
     resolved, resolution_evidence = [], []
-    prior = {f["key"]: f for r in records if r["kind"] in {"assessment", "comparison", "proposal_review", "revision"}
+    prior = {f["key"]: f for r in records if r["kind"].removesuffix("_challenge") in {"assessment", "comparison", "proposal_review", "revision"}
              for f in r["data"].get("findings", [])}
+    if package and "review_findings" in package:
+        prior = {f["key"]: f for f in package["review_findings"] if f["blocking"]}
     for key, finding in prior.items():
         if key.startswith("dependency-"):
             refs = {identity for use in data["material_uses"] for identity in (use["atom_id"], *use["evidence_ids"])}
@@ -229,7 +231,10 @@ def _compare(records, package):
                    if record["kind"] == "assessment" and record.get("current", True)}
     if len(candidates) != 2 or any(c["artifact_id"] not in assessments for c in candidates):
         raise FrameworkError("invalid_prompt", "Joint comparison requires two exact candidates and their assessments")
-    selectable = [c for c in candidates if not any(f["blocking"] for f in assessments[c["artifact_id"]]["data"]["findings"])
+    from ..storage.review_pairs import proposed_pass
+    challenges = [r for r in records if r["kind"] == "assessment_challenge"]
+    selectable = [c for c in candidates if all(proposed_pass(r) for r in challenges if r["data"]["candidate_id"] == c["artifact_id"])
+                  and not any(f["blocking"] for f in assessments[c["artifact_id"]]["data"]["findings"])
                   and not any(item["judgment"] == "contradicted" and item.get("critical", True)
                               for item in (*assessments[c["artifact_id"]]["data"]["conditions"],
                                            *assessments[c["artifact_id"]]["data"]["interactions"]))]
@@ -242,7 +247,8 @@ def _compare(records, package):
             "recommendation": "select" if selectable else "revise", "preferred_candidate_id": preferred["artifact_id"],
             "reasons": ["Compare the same question and current evidence, exclude critical applicability or composition conflicts, and retain explicit validation obligations.",
                         "The recommended candidate has no critical unresolved conflict." if selectable else "Neither candidate is presently selectable; a targeted scientific revision is required."],
-            "findings": [] if selectable else assessments[preferred["artifact_id"]]["data"]["findings"]}
+            "findings": [] if selectable else [f for r in [assessments[preferred["artifact_id"]], *challenges]
+                if r["data"]["candidate_id"] == preferred["artifact_id"] for f in r["data"]["findings"]]}
 
 
 def _method(candidate, package, repaired=False):
@@ -260,9 +266,11 @@ def _method(candidate, package, repaired=False):
             "preparation": ["Record the input partition and eligibility before evaluating outcomes."]}
 
 
-def _plan(method, records):
+def _plan(method, records, package=None):
     obligations = next((record["data"]["obligations"] for record in records
                         if record["kind"] == "assessment" and record["data"]["candidate_id"] == method["data"]["candidate_id"]), [])
+    if package and "review_obligations" in package:
+        obligations = package["review_obligations"]
     return {"candidate_id": method["data"]["candidate_id"], "method_id": method["artifact_id"],
             "groups": ["Adaptive selection", "Unchanged control on the identical eligible observations"],
             "data_uses": [method["data"]["information_boundary"], "Use held-out outcomes only for the prespecified contrast."],
@@ -326,7 +334,9 @@ def _review(records, package):
             "Retrieve the independent replication of method M under condition C, read its complete conditions and findings, and independently review its evidence before reevaluating this candidate.", "val-01")
         finding["required_action"] = "supplement"
         findings.append(finding)
-    prior_findings = [f for record in records if record["kind"] == "proposal_review" for f in record["data"]["findings"]]
+    prior_findings = [f for record in records if record["kind"] in {"proposal_review", "proposal_review_challenge"} for f in record["data"]["findings"]]
+    if "review_findings" in package:
+        prior_findings = [f for f in package["review_findings"] if f["blocking"]]
     reasons = {
         "prb-01": "The selected candidate restricts its claim to " + "; ".join(candidate["data"]["scope"]),
         "prb-02": "The prediction would resolve whether adaptive selection helps the explicitly eligible population; the outcome is not asserted.",
@@ -390,8 +400,8 @@ class ProposalFakeModel(ScienceFakeModel):
                 if action:
                     return {**action, "reason": "Select the exact jointly compared candidate with no critical unresolved conflict, retaining all unknown validation obligations."}
         supplement = any(record.get("current", True) and (
-            record["kind"] == "comparison" and record["data"].get("recommendation") == "supplement"
-            or record["kind"] == "proposal_review" and any(f.get("required_action") == "supplement"
+            record["kind"] in {"comparison", "comparison_challenge"} and record["data"].get("recommendation") == "supplement"
+            or record["kind"] in {"proposal_review", "proposal_review_challenge"} and any(f.get("required_action") == "supplement"
                                                         for f in record["data"].get("findings", [])))
             for proposal in proposals for record in proposal.get("artifacts", []))
         if supplement:
@@ -434,7 +444,7 @@ class ProposalFakeModel(ScienceFakeModel):
         elif kind == "method":
             result["method"] = _method(_one(records, "candidate"), package)
         elif kind == "plan":
-            result["plan"] = _plan(_one(records, "method"), records)
+            result["plan"] = _plan(_one(records, "method"), records, package)
         elif kind == "review_proposal":
             result["review"] = _review(records, package)
         elif kind == "revise_candidate":
@@ -465,9 +475,12 @@ class ProposalFakeModel(ScienceFakeModel):
                 use["target_context"] = list(new["scope"])
                 use["adaptation"] = "Measure condition C before intervention, exclude failures, and restrict the claimed effect to the eligible subset."
                 use["claim"] = "The mechanism may improve scores only in the measured C-satisfying eligible subset."
-            findings = [f for record in records if record["kind"] in {"assessment", "comparison", "proposal_review", "revision"} for f in record["data"].get("findings", [])
+            findings = [f for record in records if record["kind"].removesuffix("_challenge") in {"assessment", "comparison", "proposal_review", "revision"} for f in record["data"].get("findings", [])
                         if f["artifact_id"] == old["artifact_id"]]
             findings.extend(package.get("dependency_findings", []))
+            if "review_findings" in package:
+                findings = [f for f in package["review_findings"] if f["blocking"] and f["artifact_id"] == old["artifact_id"]]
+                findings.extend(package.get("dependency_findings", []))
             changed = [field for field in ("scope", "target_context") if old["data"][field] != new[field]]
             changed.extend(f"material_uses.{index}.{field}" for index, use in enumerate(new["material_uses"])
                            for field in ("atom_id", "evidence_ids", "target_context", "adaptation", "claim")
@@ -479,8 +492,10 @@ class ProposalFakeModel(ScienceFakeModel):
         elif kind == "revise_proposal":
             candidate, old_method, old_plan = _one(records, "candidate"), _one(records, "method"), _one(records, "plan")
             method = _method(candidate, package, repaired=True)
-            plan = _plan({**old_method, "data": method}, records)
-            findings = [f for record in records if record["kind"] == "proposal_review" for f in record["data"]["findings"]]
+            plan = _plan({**old_method, "data": method}, records, package)
+            findings = [f for record in records if record["kind"] in {"proposal_review", "proposal_review_challenge"} for f in record["data"]["findings"]]
+            if "review_findings" in package:
+                findings = [f for f in package["review_findings"] if f["blocking"]]
             result.update(method=method, plan=plan, revision={"original_ids": [old_method["artifact_id"], old_plan["artifact_id"]],
                 "finding_keys": list(dict.fromkeys(f["key"] for f in findings)),
                 "changed_locations": ["method.definition", "method.information_boundary", "plan.data_uses"],

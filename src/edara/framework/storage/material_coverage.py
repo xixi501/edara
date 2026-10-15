@@ -36,7 +36,7 @@ def material_state(repo, db, target_id):
     # original for reading/extraction. This never requires fetching it again.
     if getattr(repo, "proposal", False):
         reviews = [repo._any_artifact(db, r[0]) for r in db.execute(
-            "SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND kind='assessment' ORDER BY rowid", (repo.run_id,))]
+            "SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND kind IN ('assessment','assessment_challenge') ORDER BY rowid", (repo.run_id,))]
         for review in reviews:
             if review["target_id"] != target_id or not review["current"]:
                 continue

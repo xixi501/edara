@@ -119,6 +119,12 @@ def project_proposal(repo, manifest_id, public_case):
         method = _current(repo, db, manifest.method_id, "method")
         plan = _current(repo, db, manifest.plan_id, "plan")
         review = _current(repo, db, manifest.review_id, "proposal_review")
+        from ..storage.review_pairs import require_ready, require_selection, challenge, pair
+        require_ready(repo, db, review)
+        require_selection(repo, db, comparison, candidate["artifact_id"])
+        second = challenge(repo, db, review)
+        if manifest.challenge_id != (second["artifact_id"] if second else None):
+            _fail("Final delivery lost its exact blind challenge binding")
         if (selection["data"]["candidate_id"] != candidate["artifact_id"]
                 or selection["data"]["comparison_id"] != comparison["artifact_id"]
                 or candidate["artifact_id"] not in comparison["data"]["candidate_ids"]):
@@ -136,7 +142,14 @@ def project_proposal(repo, manifest_id, public_case):
         if not {candidate["artifact_id"], method["artifact_id"], plan["artifact_id"]} <= reads:
             _fail("Final Reviewer did not actually read the delivered versions")
         validate_review(checked, reads)
-        blockers = tuple(f.key for f in checked.findings if f.blocking)
+        for record in pair(repo, db, review):
+            review_task = repo._task(db, record["task_id"])
+            actual_reads = {item.artifact_id for item in repo._proposal_reads(db, review_task.task_id)}
+            if review_task.role != "reviewer" or not {candidate["artifact_id"], method["artifact_id"], plan["artifact_id"]} <= actual_reads:
+                _fail("Independent review or challenge lacks its actual scientific input")
+            validate_review(record["data"], actual_reads)
+        blockers = tuple(dict.fromkeys(f["key"] for record in pair(repo, db, review)
+                                      for f in record["data"]["findings"] if f["blocking"]))
         expected_status = "open_issues" if blockers else "accepted"
         if manifest.status != expected_status or set(manifest.open_findings) != set(blockers):
             _fail("Delivery status does not match the complete final scientific review")

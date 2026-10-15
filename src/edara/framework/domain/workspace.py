@@ -21,6 +21,7 @@ class Assignment(Contract):
     role: Literal["evidence", "design", "reviewer", "experiment"]
     work_kind: WorkKind
     input_ids: tuple[str, ...] = ()
+    challenge_of: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ScopedBlob(BlobRef):
@@ -52,6 +53,7 @@ class Task(Contract):
     subject_id: str | None = None
     input_artifact_ids: tuple[str, ...] = ()
     goal_lineage_id: str | None = None
+    challenge_of: str | None = None
 
 
 class AccountLimits(Contract):

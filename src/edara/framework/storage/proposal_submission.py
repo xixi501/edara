@@ -51,6 +51,7 @@ class ProposalSubmission:
             atoms = ({u["atom_id"] for a in inputs if a["kind"] == "candidate" for u in a["data"]["material_uses"]}
                      if task.work_kind != "revise_candidate" else set())
             stale |= self._evidence_view(db, task.target_id, atoms).fingerprint != package.evidence_view.fingerprint
+            stale |= bool(task.challenge_of and not self._any_artifact(db, task.challenge_of)["current"])
             if reviewer and any(a["task_id"] == task.task_id for a in inputs):
                 raise FrameworkError("unauthorized", "An author cannot review its own proposal version")
             created = []
@@ -64,6 +65,13 @@ class ProposalSubmission:
                     return record
 
                 def put(kind, payload, dependencies=live_dependencies, **kwargs):
+                    if task.challenge_of:
+                        primary = self._any_artifact(db, task.challenge_of)
+                        from .review_pairs import binding
+                        kwargs.update(family_id=primary["family_id"] + ":challenge:" + primary["artifact_id"],
+                                      challenge_of=primary["artifact_id"], challenge_binding=binding(self, db, primary))
+                        kind += "_challenge"
+                        dependencies = (*dependencies, primary["artifact_id"])
                     identity = self._put_proposal(db, task, kind, payload,
                         dependencies=dependencies, reads=live_reads, **kwargs)
                     created.append(identity)
@@ -85,7 +93,7 @@ class ProposalSubmission:
                         original = originals[0]
                         if set(draft.revision.original_ids) != {original["artifact_id"]}:
                             raise FrameworkError("revision_scope", "Revision cannot replace the other candidate")
-                        findings = self._revision_findings(inputs, {original["artifact_id"]})
+                        findings = self._revision_findings(inputs, {original["artifact_id"]}, package.review_findings)
                         findings.extend(f.model_dump(mode="json") for f in package.dependency_findings)
                         rules.validate_revision(original["data"], candidate.model_dump(mode="json"), draft.revision, findings)
                         family = original["family_id"]
@@ -102,7 +110,7 @@ class ProposalSubmission:
                     if tuple(a["artifact_id"] for a in inputs if a["kind"] == "candidate") != (candidate["artifact_id"],):
                         raise FrameworkError("review_scope", "Candidate review must match its assigned candidate")
                     self._validate_findings(draft.assessment.findings, actual_ids)
-                    self._check_resolution_coverage(draft.assessment, records, history)
+                    self._check_resolution_coverage(draft.assessment, records, history, package)
                     assessment_id = put("assessment", draft.assessment.model_dump(mode="json"), projection_atoms=tuple(atoms))
                     self._record_resolution(db, task, draft.assessment, assessment_id)
                     if package.material_coverage:
@@ -111,9 +119,15 @@ class ProposalSubmission:
                 elif draft.kind == "compare_candidates":
                     candidates = [require(key, "candidate") for key in draft.comparison.candidate_ids]
                     assessments = [require(key, "assessment") for key in draft.comparison.assessment_ids]
+                    from .review_pairs import require_ready
+                    for assessment in assessments:
+                        require_ready(self, db, assessment)
                     if set(task.input_artifact_ids) != {a["artifact_id"] for a in candidates + assessments}:
                         raise FrameworkError("comparison_scope", "Comparison must cover exactly both frozen candidates and assessments")
                     rules.validate_comparison(draft.comparison, candidates, assessments)
+                    if draft.comparison.recommendation == "select":
+                        require_ready(self, db, next(a for a in assessments if a["data"]["candidate_id"] ==
+                                      draft.comparison.preferred_candidate_id), approval=True)
                     if package.material_coverage and draft.comparison.recommendation == "select":
                         from .material_coverage import selectable
                         chosen = draft.comparison.preferred_candidate_id
@@ -132,7 +146,10 @@ class ProposalSubmission:
                     chosen = selected["data"]["candidate_id"]
                     candidate = require(chosen, "candidate")
                     assessment = next(a for a in inputs if a["kind"] == "assessment" and a["data"]["candidate_id"] == chosen)
-                    obligations = [ValidationObligation.model_validate(o) for o in assessment["data"]["obligations"]]
+                    from .review_pairs import require_ready, require_selection
+                    require_ready(self, db, assessment, approval=True)
+                    require_selection(self, db, self._any_artifact(db, selected["data"]["comparison_id"]), chosen)
+                    obligations = package.review_obligations
                     if draft.kind == "method":
                         rules.validate_method(candidate, draft.method)
                         put("method", draft.method.model_dump(mode="json"))
@@ -143,10 +160,10 @@ class ProposalSubmission:
                     else:
                         old_method = next(a for a in inputs if a["kind"] == "method")
                         old_plan = next(a for a in inputs if a["kind"] == "plan")
-                        review = next(a for a in inputs if a["kind"] in {"proposal_review", "result_review"})
+                        review = next(a for a in inputs if a["kind"] in {"proposal_review", "proposal_review_challenge", "result_review"})
                         if set(draft.revision.original_ids) != {old_method["artifact_id"], old_plan["artifact_id"]}:
                             raise FrameworkError("revision_scope", "Linked repair requires the exact Method and Plan")
-                        findings = self._revision_findings([review], {old_method["artifact_id"], old_plan["artifact_id"]})
+                        findings = self._revision_findings([review], {old_method["artifact_id"], old_plan["artifact_id"]}, package.review_findings)
                         for finding in findings:
                             prefix = "method." if finding["artifact_id"] == old_method["artifact_id"] else "plan."
                             finding["locations"] = [p if p.startswith(("method.", "plan.")) else prefix + p for p in finding["locations"]]
@@ -161,6 +178,8 @@ class ProposalSubmission:
                         # Feedback is preserved as history, not a dependency that
                         # makes a replacement immediately depend on its obsolete parent.
                         excluded = {old_method["artifact_id"], old_plan["artifact_id"], review["artifact_id"]}
+                        if review.get("challenge_of"):
+                            excluded.add(review["challenge_of"])
                         deps = tuple(k for k in live_dependencies if k not in excluded)
                         method_id = old_method["artifact_id"]
                         if draft.method.model_dump(mode="json") != old_method["data"]:
@@ -170,14 +189,15 @@ class ProposalSubmission:
                         rules.validate_plan(method, plan, obligations)
                         if plan.model_dump(mode="json") != old_plan["data"]:
                             put("plan", plan.model_dump(mode="json"), dependencies=(*deps, method_id), family_id=old_plan["family_id"])
-                        self._record_revision(db, task, draft.revision, created, self._revision_findings([review], {old_method["artifact_id"], old_plan["artifact_id"]}))
+                        self._record_revision(db, task, draft.revision, created, self._revision_findings([review],
+                            {old_method["artifact_id"], old_plan["artifact_id"]}, package.review_findings))
                 elif draft.kind == "review_proposal":
                     for key, kind in ((draft.review.candidate_id, "candidate"), (draft.review.method_id, "method"), (draft.review.plan_id, "plan")):
                         require(key, kind)
                         if key not in task.input_artifact_ids: raise FrameworkError("review_scope", "Final review is not bound to its exact authorized proposal")
                     rules.validate_review(draft.review, actual_ids)
                     self._validate_findings(draft.review.findings, actual_ids)
-                    self._check_resolution_coverage(draft.review, records, history)
+                    self._check_resolution_coverage(draft.review, records, history, package)
                     review_id = put("proposal_review", draft.review.model_dump(mode="json"))
                     self._record_resolution(db, task, draft.review, review_id)
                     self._record_evidence_gaps(db, task, review_id,
@@ -203,7 +223,9 @@ class ProposalSubmission:
             raise FrameworkError("review_scope", "Findings must uniquely identify actually read affected versions")
 
     @staticmethod
-    def _revision_findings(records, originals):
+    def _revision_findings(records, originals, projected=None):
+        if projected is not None:
+            return [f.model_dump(mode="json") for f in projected if f.artifact_id in originals]
         findings = {}
         for record in records:
             for finding in record["data"].get("findings", ()):
@@ -214,8 +236,11 @@ class ProposalSubmission:
         return list(findings.values())
 
     @staticmethod
-    def _check_resolution_coverage(review, records, history):
+    def _check_resolution_coverage(review, records, history, package=None):
         originals = [f for key in history for f in records[key]["data"].get("findings", ())]
+        if package is not None:
+            originals = [f.model_dump(mode="json") for f in package.review_findings
+                         if set(package.finding_sources[f.key]["review_ids"]) & set(history)]
         known = {f["key"] for f in originals if f["blocking"]}
         covered = set(review.resolved_finding_keys) | {f.key for f in review.findings}
         if not known <= covered or not set(review.resolved_finding_keys) <= known:
@@ -253,19 +278,24 @@ class ProposalSubmission:
         method = next((a for a in reversed(records) if a["kind"] == "method" and a["data"]["candidate_id"] == chosen), None)
         plan = next((a for a in reversed(records) if a["kind"] == "plan" and method and a["data"]["method_id"] == method["artifact_id"]), None)
         review = next((a for a in reversed(records) if a["kind"] == "proposal_review" and plan and a["data"]["plan_id"] == plan["artifact_id"] and a["data"]["method_id"] == method["artifact_id"]), None)
-        findings = tuple(f["key"] for f in review["data"]["findings"] if f["blocking"]) if review else ()
+        from .review_pairs import pair, ready, challenge
+        reviews = pair(self, db, review) if review else ()
+        second = challenge(self, db, review) if review else None
+        findings = tuple(dict.fromkeys(f["key"] for r in reviews for f in r["data"]["findings"] if f["blocking"]))
         obligations = plan["data"]["obligations"] if plan else next((a["data"]["obligations"] for a in records if a["kind"] == "assessment" and a["data"]["candidate_id"] == chosen), [])
-        manifest = ProposalManifest(status="review_incomplete" if review is None else "open_issues" if findings else "accepted",
+        manifest = ProposalManifest(status="review_incomplete" if review is None or not ready(self, db, review) else "open_issues" if findings else "accepted",
             anchor_id=self._goal(db, target_id)["anchor_id"], candidate_id=chosen,
             comparison_id=selection["data"]["comparison_id"], selection_id=selection["artifact_id"],
             method_id=method["artifact_id"] if method else None, plan_id=plan["artifact_id"] if plan else None,
-            review_id=review["artifact_id"] if review else None, open_findings=findings,
+            review_id=review["artifact_id"] if review else None, challenge_id=second["artifact_id"] if second else None,
+            open_findings=findings,
             open_gap_ids=tuple(g.gap_id for g in self._gaps(db, target_id) if g.status == "open"),
             validation_obligations=tuple(ValidationObligation.model_validate(o) for o in obligations))
         payload = manifest.model_dump(mode="json")
         if any(a["kind"] == "manifest" and a["data"] == payload for a in records): return payload
         scoped = task.model_copy(update={"target_id": target_id, "subject_id": target_id + ":proposal"})
         dependencies = tuple(x for x in (selection["artifact_id"], method["artifact_id"] if method else None,
-            plan["artifact_id"] if plan else None, review["artifact_id"] if review else None) if x)
+            plan["artifact_id"] if plan else None, review["artifact_id"] if review else None,
+            second["artifact_id"] if second else None) if x)
         self._put_proposal(db, scoped, "manifest", payload, dependencies=dependencies)
         return payload

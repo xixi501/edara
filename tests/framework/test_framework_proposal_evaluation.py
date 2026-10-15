@@ -72,22 +72,15 @@ def test_six_independent_requests_use_private_reference_only_for_its_dimensions(
     assert calls.rows() == before
 
 
-def test_external_request_projection_excludes_internal_review_and_comparison_prose(delivered, monkeypatch):
+def test_external_request_projection_excludes_internal_review_and_comparison_prose(delivered):
     repo, _, manifest, public = delivered
-    getter = repo._any_artifact
-    def decorated(db, identity):
-        value = deepcopy(getter(db, identity))
-        if value["kind"] == "proposal_review":
-            value["data"]["rubrics"][0]["reason"] = "INTERNAL_REVIEW_SHOULD_NOT_LEAK"
-            value["content_hash"] = digest(value["data"])
-        elif value["kind"] == "comparison":
-            value["data"]["reasons"] = ["INTERNAL_RANK_SHOULD_NOT_LEAK"]
-            value["content_hash"] = digest(value["data"])
-        return value
-    monkeypatch.setattr(repo, "_any_artifact", decorated)
     batch = build_requests(repo, manifest["artifact_id"], configuration(public), reference(public))
-    assert "INTERNAL_REVIEW_SHOULD_NOT_LEAK" not in json.dumps(batch)
-    assert "INTERNAL_RANK_SHOULD_NOT_LEAK" not in json.dumps(batch)
+    wire = json.dumps(batch, ensure_ascii=False)
+    for record in repo.inspect("proposal"):
+        if record["kind"] in {"proposal_review", "proposal_review_challenge"}:
+            assert all(item["reason"] not in wire for item in record["data"]["rubrics"])
+        if record["kind"] in {"comparison", "comparison_challenge"}:
+            assert all(reason not in wire for reason in record["data"]["reasons"])
 
 
 @pytest.mark.parametrize("fault", ["stale_manifest", "incomplete_manifest", "missing_rubric", "wrong_method_binding", "unread_final_method"])
@@ -117,7 +110,7 @@ def test_delivery_eligibility_is_checked_before_any_external_request(delivered, 
     assert calls.rows() == before
 
 
-def test_complete_open_issue_proposal_remains_evaluable_without_hiding_its_status(delivered, monkeypatch):
+def test_changed_initial_review_cannot_fabricate_a_new_evaluable_open_issue(delivered, monkeypatch):
     repo, _, manifest, public = delivered
     getter = repo._any_artifact
     def with_issue(db, identity):
@@ -133,10 +126,8 @@ def test_complete_open_issue_proposal_remains_evaluable_without_hiding_its_statu
         value["content_hash"] = digest(value["data"])
         return value
     monkeypatch.setattr(repo, "_any_artifact", with_issue)
-    result = project_proposal(repo, manifest["artifact_id"], public)
-    assert result["eligibility"]["status"] == "open_issues"
-    assert result["experiment_status"] == "not_run"
-    assert "specific_open_issue" not in json.dumps(result["motivation"])
+    with pytest.raises(FrameworkError, match="independent review binding"):
+        project_proposal(repo, manifest["artifact_id"], public)
 
 
 def test_private_reference_binding_and_unfinished_outputs_do_not_become_zero_scores(delivered):

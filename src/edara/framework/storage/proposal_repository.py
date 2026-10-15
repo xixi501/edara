@@ -29,6 +29,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         goal = self._goal(db, row["target_id"])
         records = self._head_records(db, row["target_id"])
         current = [r for r in records if r["current"]]
+        from .review_pairs import REVIEW_KINDS, pair, state
+        review_states = {r["artifact_id"]: state(self, db, r)
+            for r in current if r["kind"] in REVIEW_KINDS.values()}
         subjects = []
         failures = {r[0] for r in db.execute("SELECT task_id FROM failures WHERE run_id=?", (self.run_id,))}
         for subject in goal["subjects"]:
@@ -41,7 +44,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             previous = [a for a in records if a["subject_id"] == subject["subject_id"] and a["kind"] == "candidate"]
             if view.get("material_coverage") and assessments:
                 from .material_coverage import reassessment_due
-                if reassessment_due(self, db, assessments[-1]):
+                if any(reassessment_due(self, db, r) for r in pair(self, db, assessments[-1])):
                     assessments = []
             subjects.append(dict(subject, candidate_id=candidate["artifact_id"] if candidate else None,
                 assessment_id=assessments[-1]["artifact_id"] if assessments else None, blocked=blocked,
@@ -59,7 +62,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             "subjects": subjects, "artifacts": records, "candidate_revision_used": "candidate" in used,
             "proposal_revision_used": "proposal" in used, "selection": selections[-1] if selections else None,
             "manifest": manifests[-1]["data"] if manifests else None,
-            "no_progress": goal.get("no_progress", 0),
+            "no_progress": goal.get("no_progress", 0), "review_pairs": review_states,
             "revision_progress": progress_view(self, db, row["target_id"], evidence_view)}
         return view
 
@@ -77,11 +80,13 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         busy = {(t.target_id, t.subject_id, t.work_kind) for t in observation.tasks if t.task_id in observation.pending_task_ids}
         failed = {(t.target_id, t.subject_id, t.work_kind) for t in observation.tasks if t.task_id in observation.blocked_task_ids}
 
-        def offer(target, subject, kind, inputs=()):
+        def offer(target, subject, kind, inputs=(), challenge_of=None):
             if (target, subject, kind) in busy | failed: return
             if kind in {"revise_candidate", "revise_proposal"} and not revision_allowed(p, kind, inputs): return
+            if challenge_of and any(t.challenge_of == challenge_of for t in observation.tasks): return
             role = "reviewer" if kind in {"check_candidate", "compare_candidates", "review_proposal"} else "design"
-            assignment = Assignment(target_id=target, subject_id=subject, role=role, work_kind=kind, input_ids=tuple(inputs))
+            assignment = Assignment(target_id=target, subject_id=subject, role=role, work_kind=kind,
+                                    input_ids=tuple(inputs), challenge_of=challenge_of)
             actions.append({"action": "dispatch", "assignments": [assignment.model_dump(mode="json")]})
 
         for view in observation.research:
@@ -105,6 +110,16 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 continue
             if p["no_progress"] >= 2 and p.get("revision_progress") is None: continue
             records = {r["artifact_id"]: r for r in p["artifacts"] if r["current"]}
+            def reviewed(record):
+                return [records[key] for key in p["review_pairs"][record["artifact_id"]]["review_ids"]]
+
+            def needs_challenge(record):
+                if p["review_pairs"][record["artifact_id"]]["ready"]:
+                    return False
+                original = next(t for t in observation.tasks if t.task_id == record["task_id"])
+                offer(target, original.subject_id, original.work_kind, original.input_artifact_ids,
+                      challenge_of=record["artifact_id"])
+                return True
             candidates, assessments = [], []
             initial = []
             for subject in p["subjects"]:
@@ -127,7 +142,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 candidates.append(candidate)
                 if assessment is None:
                     offer(target, sid, "check_candidate", (candidate["artifact_id"],))
-                else: assessments.append(assessment)
+                elif not needs_challenge(assessment): assessments.append(assessment)
             if initial:
                 # A single batch authorizes two independent tasks, without a graph Send barrier.
                 actions.append({"action": "dispatch", "assignments": [a for item in initial for a in item["assignments"]]})
@@ -141,13 +156,20 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 offer(target, target + ":comparison", "compare_candidates", (*candidate_ids, *assessment_ids))
                 continue
             comparison = comparisons[-1]
+            if needs_challenge(comparison): continue
+            comparison_pair = reviewed(comparison)
+            comparison = next((r for r in comparison_pair if r["data"]["recommendation"] != "select"), comparison)
             recommendation = comparison["data"]["recommendation"]
             if recommendation == "revise":
-                chosen = comparison["data"].get("preferred_candidate_id")
-                candidate = records.get(chosen)
-                if candidate is not None:
+                affected = {f["artifact_id"] for review in comparison_pair for f in review["data"]["findings"] if f["blocking"]}
+                if not affected:
+                    affected = {comparison["data"].get("preferred_candidate_id")}
+                for candidate in candidates:
+                    chosen = candidate["artifact_id"]
+                    if chosen not in affected: continue
                     assessment = next(a for a in assessments if a["data"]["candidate_id"] == chosen)
-                    offer(target, candidate["subject_id"], "revise_candidate", (chosen, assessment["artifact_id"], comparison["artifact_id"]))
+                    offer(target, candidate["subject_id"], "revise_candidate", (chosen, assessment["artifact_id"],
+                          *(review["artifact_id"] for review in comparison_pair)))
                 continue
             if recommendation == "supplement":
                 if view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed and (not view.get("material_coverage") or view["supplement_gap_ids"]):
@@ -155,14 +177,23 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 continue
             selection = p["selection"]
             if selection is None and recommendation == "select":
+                permitted_candidates = []
                 for candidate, assessment in zip(candidates, assessments):
-                    blocked_by_comparison = any(f["blocking"] and f["artifact_id"] == candidate["artifact_id"] for f in comparison["data"]["findings"])
+                    blocked_by_comparison = any(f["blocking"] and f["artifact_id"] == candidate["artifact_id"]
+                                                for review in comparison_pair for f in review["data"]["findings"])
                     from .material_coverage import selectable
                     scope = next(s.get("material_scope", {}) for s in p["subjects"] if s["subject_id"] == candidate["subject_id"])
                     material_ready = not view.get("material_coverage") or (selectable(assessment["data"]) and scope.get("selectable", False))
-                    if material_ready and assessment_selectable(assessment["data"]) and not blocked_by_comparison:
+                    if material_ready and p["review_pairs"][assessment["artifact_id"]]["passed"] and not blocked_by_comparison:
+                        permitted_candidates.append(candidate["artifact_id"])
                         actions.append({"action": "select", "comparison_id": comparison["artifact_id"],
                                         "selected_candidate_id": candidate["artifact_id"]})
+                if not permitted_candidates:
+                    for candidate, assessment in zip(candidates, assessments):
+                        if any(f["blocking"] and f["artifact_id"] == candidate["artifact_id"]
+                               for review in comparison_pair for f in review["data"]["findings"]):
+                            offer(target, candidate["subject_id"], "revise_candidate", (candidate["artifact_id"],
+                                  assessment["artifact_id"], *(r["artifact_id"] for r in comparison_pair)))
                 continue
             if selection is None: continue
             chosen = selection["data"]["candidate_id"]
@@ -182,7 +213,10 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if not reviews:
                 offer(target, target + ":proposal", "review_proposal", (*base, method["artifact_id"], plan["artifact_id"]))
             else:
-                blocking = [f for f in reviews[-1]["data"]["findings"] if f["blocking"]]
+                if needs_challenge(reviews[-1]): continue
+                final_pair = reviewed(reviews[-1])
+                feedback = next((r for r in final_pair if any(f["blocking"] for f in r["data"]["findings"])), reviews[-1])
+                blocking = [f for r in final_pair for f in r["data"]["findings"] if f["blocking"]]
                 supplement = any(f.get("required_action") == "supplement" for f in blocking)
                 if supplement and view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed and (not view.get("material_coverage") or view["supplement_gap_ids"]):
                     actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
@@ -190,9 +224,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 if affects_candidate and not supplement:
                     candidate = records[chosen]
                     offer(target, candidate["subject_id"], "revise_candidate",
-                          (chosen, selected_assessment["artifact_id"], comparison["artifact_id"], reviews[-1]["artifact_id"]))
+                          (chosen, selected_assessment["artifact_id"], comparison["artifact_id"], feedback["artifact_id"]))
                 elif blocking and not supplement:
-                    offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], reviews[-1]["artifact_id"]))
+                    offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], feedback["artifact_id"]))
         if observation.pending_task_ids:
             actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))
         else: actions.append({"action": "stop"})
@@ -279,6 +313,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                         target_id=assignment.target_id, goal=goal["problem"]["question"], role=assignment.role,
                         work_kind=assignment.work_kind, subject_id=assignment.subject_id,
                         input_artifact_ids=assignment.input_ids, goal_lineage_id=goal["lineage_id"], package_id=task_id + ":package",
+                        challenge_of=assignment.challenge_of,
                         allowed_capabilities=self._assignment_capabilities(assignment), materials=(),
                         budget_scope_id=self.run_id + ":target:" + assignment.target_id, account_id=root.account_id,
                         rate_group=root.rate_group, resources=self._assignment_resources(assignment))
@@ -294,8 +329,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                     if assignment.work_kind in {"revise_candidate", "revise_proposal"}:
                         current_view = next(v for v in actual.research if v["target_id"] == assignment.target_id)
                         reserve(self, db, task, current_view["proposal"])
-                    if assignment.work_kind in {"check_candidate", "review_proposal"}:
-                        kinds = ("assessment", "comparison", "proposal_review") if assignment.work_kind == "check_candidate" else ("proposal_review",)
+                    if assignment.work_kind in {"check_candidate", "review_proposal"} and not assignment.challenge_of:
+                        kinds = ("assessment", "comparison", "proposal_review", "assessment_challenge", "comparison_challenge", "proposal_review_challenge") if assignment.work_kind == "check_candidate" else ("proposal_review", "proposal_review_challenge")
                         rows = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND kind IN (" + ",".join("?" for _ in kinds) + ") ORDER BY rowid", (self.run_id, *kinds)).fetchall()
                         historical = [json.loads(r[0])["artifact_id"] for r in rows if any(f["artifact_id"] in assignment.input_ids or f["artifact_id"] in self._ancestor_versions(db, assignment.input_ids)
                                       for f in json.loads(r[0])["data"].get("findings", ()))]
@@ -317,10 +352,13 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 value = {"action": "select", "comparison_id": draft.comparison_id, "selected_candidate_id": draft.selected_candidate_id}
                 if value not in legal: raise FrameworkError("illegal_selection", "Selection lacks a current complete comparison and eligible candidate")
                 comparison = self._any_artifact(db, draft.comparison_id)
+                from .review_pairs import require_selection, challenge
+                require_selection(self, db, comparison, draft.selected_candidate_id)
                 candidate = self._any_artifact(db, draft.selected_candidate_id)
                 selected_task = root.model_copy(update={"target_id": candidate["target_id"], "subject_id": candidate["target_id"] + ":proposal"})
                 selection_id = self._put_proposal(db, selected_task, "selection", {"comparison_id": draft.comparison_id,
-                    "candidate_id": draft.selected_candidate_id, "reason": draft.reason}, dependencies=(draft.comparison_id, draft.selected_candidate_id))
+                    "candidate_id": draft.selected_candidate_id, "reason": draft.reason},
+                    dependencies=(draft.comparison_id, draft.selected_candidate_id, challenge(self, db, comparison)["artifact_id"]))
                 self._save_manifest(db, root, candidate["target_id"])
                 self._event(db, root.task_id, "control", selection_id)
             elif draft.action == "stop":

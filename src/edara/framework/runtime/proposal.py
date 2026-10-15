@@ -116,6 +116,19 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
         summary_keep=("messages", settings["summary_keep"]))
     prompt = {"kind": "science_worker", "role": task.role, "work_kind": task.work_kind, "subject_id": task.subject_id,
               "final_output_rules": output_rules(task.work_kind)}
+    if task.challenge_of:
+        prompt["review_phase"] = "challenge"
+        prompt["challenge_instruction"] = ("Independently review the complete supplied scientific snapshot. "
+            "The other review is unavailable: do not infer, retrieve or reproduce it. Return your own complete "
+            "assigned assessment, comparison or fourteen-criterion review, with sourced objections and obligations.")
+    prompt["obligation_instruction"] = ("Method and Plan must retain every package.review_obligations item. "
+        "These are the combined independent review obligations, including program-qualified colliding local keys. "
+        "When upstream challenge artifacts are supplied, retain their concrete objections and obligations alongside "
+        "the initial reviews. A positive initial assessment does not cancel an independent challenge finding. "
+        "Use package.review_findings keys for replies, revisions and resolved_finding_keys; finding_sources maps "
+        "these keys to immutable original review IDs and original local keys. Distinct opinions are never merged. "
+        "For comparisons, assessment_ids must identify the two original assessment artifacts; assessment_challenge "
+        "artifacts supply additional independent constraints, not replacement assessment IDs.")
     if isinstance(backend, LiveModelDescriptor):
         prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     agent = create_agent(model, tools=tools,

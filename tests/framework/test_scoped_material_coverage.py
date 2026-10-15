@@ -137,6 +137,10 @@ def test_independent_exclusion_of_new_scoped_source_allows_fresh_comparison_and_
     candidates = {r["artifact_id"]: r for r in repo.inspect("proposal") if r["kind"] == "candidate"}
     assert set(candidates) == {a, b} and all(r["current"] for r in candidates.values())
     assert repo.inspect("proposal", assessments[b]["artifact_id"])["current"]
+    challenge_task = recheck_task(repo, a)
+    assert challenge_task.challenge_of
+    assert repo.submit(challenge_task, model_result(repo, challenge_task,
+        excluded_review(repo, challenge_task, assessments[a]), "independent-scope-challenge")).status == "recorded"
     action = next(item for item in repo.legal_actions(repo.observe()) if any(x["work_kind"] == "compare_candidates" for x in item.get("assignments", ())))
     admitted = decide_recorded(repo, DecisionDraft.model_validate({**action, "reason": "Compare unchanged candidates with current independent material scope"}))
     comparison_task = repo.task(admitted.task_ids[0])
@@ -145,6 +149,13 @@ def test_independent_exclusion_of_new_scoped_source_allows_fresh_comparison_and_
         recommendation="select", preferred_candidate_id=a, reasons=("The new report was independently excluded; exact candidate conditions and prior evidence remain adequate.",))
     result = model_result(repo, comparison_task, ProposalDraft(kind="compare_candidates", text="Current independent common comparison.", comparison=comparison), "fresh-comparison")
     assert repo.submit(comparison_task, result).status == "recorded"
+    action = next(item for item in repo.legal_actions(repo.observe()) if any(x.get("challenge_of")
+        and x["work_kind"] == "compare_candidates" for x in item.get("assignments", ())))
+    admitted = decide_recorded(repo, DecisionDraft.model_validate({**action, "reason": "Independently challenge the exact comparison"}))
+    challenge_task = repo.task(admitted.task_ids[0])
+    independent = model_result(repo, challenge_task, ProposalDraft(kind="compare_candidates",
+        text="Independent comparison of the same source scope.", comparison=comparison), "comparison-challenge")
+    assert repo.submit(challenge_task, independent).status == "recorded"
     assert any(item["action"] == "select" and item["selected_candidate_id"] == a for item in repo.legal_actions(repo.observe()))
     assert all(g["status"] == "open" for g in repo.inspect("gap"))  # No automatic issue closure.
 
@@ -199,6 +210,10 @@ def test_catalogue_exclusion_needs_no_fulltext_but_later_document_reopens_only_a
     assert scope["current"] and scope["selectable"]
     assert scope["unavailable_source_ids"] == scope["independently_excluded_unavailable_ids"] == [source.source_id]
     assert not scope["pending_unavailable_source_ids"]
+    challenge_task = recheck_task(repo, a)
+    assert challenge_task.challenge_of
+    assert repo.submit(challenge_task, model_result(repo, challenge_task,
+        excluded_review(repo, challenge_task, assessments[a]), "catalogue-challenge")).status == "recorded"
     assert any(x["work_kind"] == "compare_candidates" for action in repo.legal_actions(repo.observe()) for x in action.get("assignments", ()))
     # New original information is a new scope snapshot even though the source
     # identity stays unchanged; the earlier metadata judgment is preserved.

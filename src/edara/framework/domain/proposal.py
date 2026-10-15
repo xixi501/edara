@@ -241,6 +241,11 @@ class ProposalTaskPackage(TaskPackage):
     historical_artifact_ids: tuple[str, ...] = ()
     dependency_findings: tuple[ReviewFinding, ...] = ()
     review_checklist: dict = Field(default_factory=dict)
+    review_phase: Literal["initial", "challenge"] = "initial"
+    challenge_binding: str | None = None
+    review_obligations: tuple[ValidationObligation, ...] = ()
+    review_findings: tuple[ReviewFinding, ...] = ()
+    finding_sources: dict = Field(default_factory=dict)
     rules_version: str = "proposal-rules/v1"
 
 
@@ -253,6 +258,7 @@ class ProposalManifest(Contract):
     method_id: str | None
     plan_id: str | None
     review_id: str | None
+    challenge_id: str | None = None
     open_findings: tuple[str, ...]
     open_gap_ids: tuple[str, ...] = ()
     validation_obligations: tuple[ValidationObligation, ...]

@@ -92,7 +92,7 @@ class ProposalFacts:
             return False
         if not self._reads_current(db, record.get("source_reads", ())):
             return False
-        if record["kind"] == "assessment":
+        if record["kind"] in {"assessment", "assessment_challenge"}:
             from .material_coverage import scoped_source_state
             if not scoped_source_state(self, db, record)["current"]:
                 return False
@@ -145,7 +145,8 @@ class ProposalFacts:
                 self._invalidate(db, record["artifact_id"], cause_id, "An actual dependency or relevant evidence projection changed")
 
     def _put_proposal(self, db, task, kind, data, *, dependencies=(), reads=(), bound_materials=(),
-                      projection_atoms=None, subject_id=None, family_id=None):
+                      projection_atoms=None, subject_id=None, family_id=None, challenge_of=None,
+                      challenge_binding=None):
         subject = subject_id or task.subject_id or task.target_id
         family = family_id or f"{task.target_id}:{subject}:{kind}"
         version = db.execute("SELECT COALESCE(MAX(version),0)+1 FROM proposal_artifacts WHERE run_id=? AND family_id=?",
@@ -157,6 +158,8 @@ class ProposalFacts:
             "data": data, "content": content.model_dump(mode="json"), "content_hash": content.sha256,
             "bound_materials": list(bound_materials), "source_reads": [r.model_dump(mode="json") for r in reads],
             "projection_atoms": list(projection_atoms or ()), "rules_version": "proposal-rules/v1"}
+        if challenge_of:
+            record.update(challenge_of=challenge_of, challenge_binding=challenge_binding)
         old = db.execute("SELECT artifact_id FROM proposal_heads WHERE run_id=? AND family_id=?", (self.run_id, family)).fetchone()
         db.execute("INSERT INTO proposal_artifacts VALUES (?,?,?,?,?,?,?,?,?)",
                    (self.run_id, identity, family, version, task.task_id, subject, kind, content.sha256, dump(record)))

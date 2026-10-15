@@ -123,6 +123,10 @@ def test_real_worker_receives_feedback_and_insufficient_review_opens_existing_ga
     add_document(repo, acquire, label="later-source-version", parse=parsed(version="2"))
     finish(repo, acquire)
     assert repo.observe().research[0]["source_review_feedback"][0]["status"] == "handled"
+    extract(repo)
+    normal_review = authorize(repo, "review")
+    assert repo.package(normal_review).submission_feedback is None
+    assert normal_review.budget_scope_id == original.budget_scope_id
 
 
 def test_rework_again_accepting_uncertain_material_is_rejected_without_another_chance(tmp_path):
@@ -219,3 +223,66 @@ def test_original_format_repair_remains_consumed_for_rework(tmp_path, monkeypatc
                 AIMessage(content="{}"), FrameworkError("invalid_model_output", "Invalid fixture output"),
                 model_identity="unused", output_limit=128, parameters={}))
     assert error.value.code == "format_repair_exhausted" and calls.rows() == before
+
+
+def prior_failed_task(repo, original, kind):
+    """Persist the independent branch failure already present in attempt15's observation."""
+    subject = repo.observe().research[0]["proposal"]["subjects"][0]["subject_id"] if kind in {"candidate", "check_candidate"} else None
+    task = original.model_copy(update={"task_id": repo.run_id + ":prior-failed:" + kind, "work_kind": kind,
+        "role": "reviewer" if kind == "check_candidate" else "design" if kind == "candidate" else "evidence",
+        "subject_id": subject, "package_id": None})
+    with repo.workspace.transaction() as db:
+        db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (repo.run_id, task.task_id, dump(task)))
+    repo.report_failure(task.task_id, "invalid_model_output", "Independent saved branch failure")
+    return task
+
+
+@pytest.mark.parametrize("failed_kind", ["candidate", "check_candidate"])
+def test_proposal_failure_does_not_strip_selected_source_rework_binding(tmp_path, monkeypatch, failed_kind):
+    repo, original, _, _ = failed_review(tmp_path, proposal=True, accounting=True)
+    other = prior_failed_task(repo, original, failed_kind)
+    view = repo.observe().research[0]
+    offered = view["source_review_feedback"][0]
+    assert offered["status"] == "available" and offered["successor_task_ids"] == []
+    assert next(s for s in view["proposal"]["subjects"] if s["subject_id"] == other.subject_id)["blocked"]
+    with repo.workspace.connection() as db:
+        ordinal = db.execute("SELECT COUNT(*) FROM decisions WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+
+    def decide(payload):
+        selected = next(a for a in payload["legal_actions"] if a.get("work_kind") == "review")
+        assert other.task_id in payload["observation"]["blocked_task_ids"]
+        return {**selected, "reason": "Choose the offered bound source rework despite the separate candidate failure."}
+
+    monkeypatch.setattr(ProposalFakeModel, "_decision", staticmethod(decide))
+    async def no_hook(*_): pass
+    async def turn():
+        async with AsyncSqliteSaver.from_conn_string(str(repo.root / "checkpoints.sqlite")) as saver:
+            graph = control_graph(repo, AsyncCalls(repo), saver, no_hook)
+            return await graph.ainvoke({"round_index": ordinal}, {"configurable": {"thread_id": "cross-failure-policy"}})
+    result = asyncio.run(turn())
+    child = repo.task(result["decision"]["task_ids"][0])
+    assert repo.package(child).submission_feedback.model_dump(mode="json") == offered["feedback"]
+    assert child.budget_scope_id != original.budget_scope_id
+    assert child.resources.max_model_calls == offered["remaining"]["model_calls"] == original.resources.max_model_calls - 4
+    assert child.resources.max_tool_calls == offered["remaining"]["tool_calls"]
+    assert child.resources.budget_usd == .00004
+    with repo.workspace.connection() as db:
+        scope = db.execute("SELECT * FROM scopes WHERE scope_id=?", (child.budget_scope_id,)).fetchone()
+        assert scope["parent_id"] == original.budget_scope_id and scope["limit_microusd"] == 40
+    after = repo.observe()
+    assert after.research[0]["source_review_feedback"][0]["successor_task_ids"] == [child.task_id]
+    assert after.research[0]["source_review_feedback"][0]["status"] == "used"
+    assert {original.task_id, other.task_id} <= set(after.blocked_task_ids)
+    assert next(s for s in after.research[0]["proposal"]["subjects"] if s["subject_id"] == other.subject_id)["blocked"]
+    assert not has_rework(repo)
+
+
+def test_other_science_failure_still_blocks_source_rework_with_proposal_failure(tmp_path):
+    repo, original, _, _ = failed_review(tmp_path, proposal=True)
+    candidate = prior_failed_task(repo, original, "check_candidate")
+    science = prior_failed_task(repo, original, "extract")
+    assert not has_rework(repo)
+    before = {t.task_id for t in repo.observe().tasks}
+    with pytest.raises(FrameworkError): choose(repo, "review")
+    assert {t.task_id for t in repo.observe().tasks} == before
+    assert {original.task_id, candidate.task_id, science.task_id} <= set(repo.observe().blocked_task_ids)

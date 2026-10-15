@@ -131,6 +131,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         return Observation(run_id=self.run_id, goal=info["goal"], targets=targets, events=events, tasks=tasks,
                            pending_task_ids=pending, blocked_task_ids=blocked, paused=bool(info["paused"]), stopped=bool(info["stopped"]), research=views)
 
+    def _science_failure_ids(self, observation, target_id=None):
+        return {t.task_id for t in observation.tasks if t.task_id in observation.blocked_task_ids
+                and (target_id is None or t.target_id == target_id)}
+
     def legal_actions(self, observation):
         if observation.paused or observation.stopped:
             return []
@@ -141,7 +145,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             target = view["target_id"]
             if view.get("material_coverage") and view["no_progress"] >= 2:
                 continue
-            failures = {t.task_id for t in observation.tasks if t.task_id in observation.blocked_task_ids and t.target_id == target}
+            failures = self._science_failure_ids(observation, target)
             handled = {r["original_task_id"] for r in view.get("source_review_feedback", ()) if r["status"] == "handled"}
             if failures - handled:
                 if available(view, failures) and (target, "review") not in busy:
@@ -297,8 +301,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                         allowed_capabilities=CAPABILITIES[draft.work_kind], materials=(), budget_scope_id=self.run_id + ":target:" + target_id,
                         account_id=account_id, rate_group=rate_group, resources=resources)
                     from .source_review_feedback import available, admit
-                    failures = {t.task_id for t in actual.tasks if t.task_id in actual.blocked_task_ids and t.target_id == target_id}
+                    failures = self._science_failure_ids(actual, target_id)
                     rework = available(current, failures) if draft.work_kind == "review" else None
+                    handled = {r["original_task_id"] for r in current.get("source_review_feedback", ()) if r["status"] == "handled"}
+                    if draft.work_kind == "review" and failures - handled and rework is None:
+                        raise FrameworkError("illegal_action", "A blocked source review requires its exact authorized rework binding")
                     package = None
                     if rework:
                         task, package = admit(self, db, task, rework)

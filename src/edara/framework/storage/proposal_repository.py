@@ -62,6 +62,10 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
     def _tasks(self, db):
         return [self._task(db, r[0]) for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? ORDER BY rowid", (self.run_id,))]
 
+    def _science_failure_ids(self, observation, target_id=None):
+        failed = super()._science_failure_ids(observation, target_id)
+        return {t.task_id for t in observation.tasks if t.task_id in failed and t.work_kind not in PROPOSAL_KINDS}
+
     def legal_actions(self, observation):
         if observation.paused or observation.stopped: return []
         from ..design.rules import assessment_selectable
@@ -78,7 +82,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         for view in observation.research:
             p = view["proposal"]
             target = view["target_id"]
-            science_failures = tuple(t.task_id for t in observation.tasks if t.task_id in observation.blocked_task_ids and t.work_kind not in PROPOSAL_KINDS)
+            science_failures = tuple(self._science_failure_ids(observation))
             science_observation = observation.model_copy(update={"blocked_task_ids": science_failures})
             literature_actions = [a for a in super().legal_actions(science_observation)
                                   if a.get("action") == "dispatch" and target in a.get("targets", ())]

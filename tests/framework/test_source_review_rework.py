@@ -1,0 +1,221 @@
+"""A rejected source review stays visible while Policy owns one bounded rework."""
+import asyncio
+import json
+
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.domain.science import ScienceDraft
+from edara.framework.domain.workspace import DecisionDraft, Quote
+from edara.framework.providers.science_fake import ScienceFakeModel
+from edara.framework.providers.proposal_fake import ProposalFakeModel
+from edara.framework.runtime.control import control_graph
+from edara.framework.storage.async_calls import AsyncCalls
+from edara.framework.storage.resources import ResourceLedger
+from edara.framework.storage.workspace import Workspace
+from edara.framework.storage.run_repository import dump
+from test_science_storage import setup_science, authorize, add_document, parsed, finish, extract, review, saved, policy_request
+from test_proposal_storage import proposal_run
+from test_single_action_agent import worker
+
+
+def failed_review(tmp_path, *, proposal=False, accounting=False):
+    repo = proposal_run(tmp_path) if proposal else setup_science(tmp_path)
+    acquire = authorize(repo, "acquire")
+    _, document, _, _ = add_document(repo, acquire, parse=parsed(uncertain=True))
+    finish(repo, acquire)
+    extract(repo)
+    original, draft = review(repo)
+    if accounting:
+        original = original.model_copy(update={"resources": original.resources.model_copy(update={"budget_usd": .0001})})
+        with repo.workspace.transaction() as db:
+            db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(original), repo.run_id, original.task_id))
+        ledger = ResourceLedger(repo)
+        for name, kind, phase in (("memory", "summary", "received"), ("confirmed-unsent", "model", "not_sent"),
+                                  ("old-format-repair", "model", "received")):
+            identity = original.task_id + "/" + name
+            ledger.prepare(identity, original, {"fixture": name}, kind=kind)
+            assert ledger.claim(identity).status == "granted"
+            if phase == "not_sent":
+                ledger.not_sent(identity, "Confirmed pre-send connection failure")
+            else:
+                ledger.receive(identity, {"data": {"content": "{}"}}, 20)
+        repo.record_tool_use(original, original.task_id + "/old-tool", "artifacts", {})
+    with pytest.raises(FrameworkError) as rejected:
+        finish(repo, original, draft, "original-review")
+    assert rejected.value.code == "uncertain_source"
+    repo.report_failure(original.task_id, rejected.value.code, str(rejected.value))
+    return repo, original, draft, document
+
+
+def choose(repo, action, *, child=None):
+    observation = repo.observe()
+    with repo.workspace.connection() as db:
+        ordinal = db.execute("SELECT COUNT(*) FROM decisions WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+    draft = (DecisionDraft(action="dispatch", role="reviewer", work_kind="review", targets=("method",), reason="Reassess the rejected source review.")
+        if action == "review" else DecisionDraft(action="cancel", cancel_task_ids=(child.task_id,), reason="Cancel the authorized rework.")
+        if action == "cancel" else DecisionDraft(action="stop", reason="Preserve the source uncertainty and stop."))
+    call = saved(repo, repo.root_task(), f"feedback-policy/{ordinal}", draft,
+        request=policy_request(repo, ordinal, observation))
+    decision = repo.decide(ordinal, draft, observation, call)
+    assert repo.decide(ordinal, draft, observation, call) == decision
+    return repo.task(decision.task_ids[0]) if decision.task_ids else decision
+
+
+def has_rework(repo):
+    return any(a.get("work_kind") == "review" for a in repo.legal_actions(repo.observe()))
+
+
+@pytest.mark.parametrize("action", ["review", "stop"])
+@pytest.mark.parametrize("proposal", [False, True])
+def test_policy_can_choose_rework_or_stop(tmp_path, monkeypatch, action, proposal):
+    repo, original, _, _ = failed_review(tmp_path, proposal=proposal)
+    legal = repo.legal_actions(repo.observe())
+    assert {a["action"] for a in legal} == {"dispatch", "stop"}
+    with repo.workspace.connection() as db:
+        ordinal = db.execute("SELECT COUNT(*) FROM decisions WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+
+    def decide(payload):
+        assert payload["observation"]["research"][0]["source_review_feedback"][0]["status"] == "available"
+        selected = next(a for a in payload["legal_actions"] if a["action"] == ("dispatch" if action == "review" else "stop"))
+        return {**selected, "reason": "The visible source rejection warrants this explicit choice."}
+
+    monkeypatch.setattr(ProposalFakeModel if proposal else ScienceFakeModel, "_decision", staticmethod(decide))
+    async def no_hook(*_): pass
+    async def turn():
+        async with AsyncSqliteSaver.from_conn_string(str(repo.root / "checkpoints.sqlite")) as saver:
+            graph = control_graph(repo, AsyncCalls(repo), saver, no_hook)
+            return await graph.ainvoke({"round_index": ordinal}, {"configurable": {"thread_id": "feedback-choice"}})
+    output = asyncio.run(turn())
+    assert original.task_id in repo.observe().blocked_task_ids
+    assert (len(output["decision"]["task_ids"]) == 1) == (action == "review")
+    assert repo.observe().stopped == (action == "stop")
+
+
+def test_real_worker_receives_feedback_and_insufficient_review_opens_existing_gap_route(tmp_path):
+    repo, original, _, document = failed_review(tmp_path, proposal=True)
+    old_calls = [r for r in AsyncCalls(repo).rows() if r["task_id"] == original.task_id]
+    child = choose(repo, "review")
+    package = repo.package(child)
+    assert package.review_artifact_ids == repo.package(original).review_artifact_ids
+    assert package.submission_feedback.original_task_id == original.task_id
+    calls = AsyncCalls(repo)
+    result = worker(repo, child, calls)
+    verdicts = {r.verdict for r in result.draft.reviews}
+    assert "insufficient" in verdicts and verdicts <= {"insufficient", "rejected"}
+    receipt = repo.submit(child, result)
+    assert receipt.status == "recorded"
+    assert repo.submit(child, worker(repo, child, AsyncCalls(repo))) == receipt
+    rows = [r for r in calls.rows() if r["task_id"] == child.task_id]
+    packets = [json.loads(m["data"]["content"]) for row in rows for m in row["request"]["messages"]
+               if m["type"] == "human" and m["data"]["content"].startswith('{"artifacts"')]
+    assert packets and all(p["package"]["submission_feedback"] == package.submission_feedback.model_dump(mode="json") for p in packets)
+    assert all(row["send_count"] == 1 for row in rows)
+    assert [r for r in calls.rows() if r["task_id"] == original.task_id] == old_calls
+    assert original.task_id in repo.observe().blocked_task_ids
+    assert repo.observe().research[0]["source_review_feedback"][0]["status"] == "handled"
+    assert any(g["original_review_ids"] and g["affected_ids"] for g in repo.inspect("gap"))
+    assert any(a.get("work_kind") == "acquire" for a in repo.legal_actions(repo.observe()))
+    # A later source revision must not revive a successfully handled old failure.
+    acquire = authorize(repo, "acquire")
+    add_document(repo, acquire, label="later-source-version", parse=parsed(version="2"))
+    finish(repo, acquire)
+    assert repo.observe().research[0]["source_review_feedback"][0]["status"] == "handled"
+
+
+def test_rework_again_accepting_uncertain_material_is_rejected_without_another_chance(tmp_path):
+    repo, original, draft, _ = failed_review(tmp_path)
+    child = choose(repo, "review")
+    for span in repo.package(child).required_span_ids: repo.read_span(child, span)
+    with pytest.raises(FrameworkError) as rejection:
+        finish(repo, child, draft)
+    assert rejection.value.code == "uncertain_source"
+    repo.report_failure(child.task_id, rejection.value.code, str(rejection.value))
+    assert repo.inspect("review") == [] and not has_rework(repo)
+    assert repo.legal_actions(repo.observe()) == [{"action": "stop"}]
+
+
+def test_cancel_and_reopen_keep_the_one_persisted_rework_opportunity_consumed(tmp_path):
+    repo, original, _, _ = failed_review(tmp_path)
+    child = choose(repo, "review")
+    choose(repo, "cancel", child=child)
+    reopened = Workspace(repo.workspace.root).run(repo.run_id)
+    assert not has_rework(reopened)
+    assert reopened.observe().research[0]["source_review_feedback"][0]["successor_task_ids"] == [child.task_id]
+    with pytest.raises(FrameworkError): choose(reopened, "review")
+    assert original.task_id in reopened.observe().blocked_task_ids
+
+
+@pytest.mark.parametrize("change", ["cancel_original", "question_revision", "artifact_version", "different_failure", "unknown_call", "stop_threshold"])
+def test_unavailable_original_or_other_engineering_failure_never_gains_rework(tmp_path, change):
+    repo, original, _, _ = failed_review(tmp_path)
+    with repo.workspace.transaction() as db:
+        if change == "cancel_original":
+            db.execute("UPDATE tasks SET cancelled=1 WHERE run_id=? AND task_id=?", (repo.run_id, original.task_id))
+        elif change == "question_revision":
+            db.execute("UPDATE questions SET revision=revision+1 WHERE run_id=?", (repo.run_id,))
+        elif change == "artifact_version":
+            db.execute("DELETE FROM document_heads WHERE run_id=?", (repo.run_id,))
+        elif change == "different_failure":
+            db.execute("UPDATE failures SET code='invalid_model_output' WHERE run_id=? AND task_id=?", (repo.run_id, original.task_id))
+        elif change == "unknown_call":
+            db.execute("UPDATE operations SET phase='outcome_unknown',cost=NULL,hold=60 WHERE run_id=? AND task_id=?", (repo.run_id, original.task_id))
+        else:
+            settings = json.loads(repo._question(db, "method")["data"])
+            settings["material_coverage_required"] = True
+            db.execute("UPDATE questions SET no_progress=2,data=? WHERE run_id=?", (dump(settings), repo.run_id))
+    assert not has_rework(repo)
+
+
+@pytest.mark.parametrize("field", ["original_operation_id", "original_response", "artifact_bindings"])
+def test_rework_cannot_send_under_changed_original_feedback(tmp_path, field):
+    repo, _, _, _ = failed_review(tmp_path)
+    child = choose(repo, "review")
+    with repo.workspace.transaction() as db:
+        row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, child.task_id)).fetchone()
+        package = json.loads(row[0]); feedback = package["submission_feedback"]
+        if field == "original_operation_id": feedback[field] = "different-operation"
+        elif field == "original_response": feedback[field]["sha256"] = "a" * 64
+        else: feedback[field][0]["content_sha256"] = "b" * 64
+        db.execute("UPDATE packages SET data=? WHERE run_id=? AND task_id=?", (dump(package), repo.run_id, child.task_id))
+    before = AsyncCalls(repo).rows()
+    with pytest.raises(FrameworkError) as error:
+        ResourceLedger(repo).prepare(child.task_id + "/forged", child, {})
+    assert error.value.code == "stale_dependency" and AsyncCalls(repo).rows() == before
+
+
+def test_rework_scope_counts_old_summaries_repairs_confirmed_unsent_and_money(tmp_path):
+    repo, original, _, _ = failed_review(tmp_path, accounting=True)
+    child = choose(repo, "review")
+    assert child.resources.max_model_calls == original.resources.max_model_calls - 4
+    assert child.resources.max_tool_calls == original.resources.max_tool_calls - 1
+    assert child.resources.budget_usd == .00004
+    with repo.workspace.connection() as db:
+        scope = db.execute("SELECT * FROM scopes WHERE scope_id=?", (child.budget_scope_id,)).fetchone()
+        assert scope["parent_id"] == original.budget_scope_id and scope["limit_microusd"] == 40
+        assert scope["call_limit"] == child.resources.max_model_calls
+    ledger = ResourceLedger(repo)
+    ledger.prepare(child.task_id + "/too-expensive", child, {}, Quote(cost_bound_microusd=41))
+    assert ledger.claim(child.task_id + "/too-expensive").status == "waiting"
+
+
+def test_original_format_repair_remains_consumed_for_rework(tmp_path, monkeypatch):
+    repo, original, _, _ = failed_review(tmp_path)
+    with repo.workspace.transaction() as db:
+        db.execute("INSERT INTO format_repairs VALUES (?,?,?,?,?)", (repo.run_id, original.task_id,
+            original.task_id + "/old-repair", original.task_id + "/old-invalid", "{}"))
+    child = choose(repo, "review")
+    response_id = saved(repo, child, "invalid-output", ScienceDraft(kind="review", text="Complete fixture response"))
+    calls = AsyncCalls(repo); before = calls.rows()
+    # Exercise the real format-repair denial before any profile/transport can
+    # be reached. Accounting and source-rework admission above remain real fake
+    # repository transactions; this does not pretend to send a live request.
+    with monkeypatch.context() as context:
+        context.setitem(repo.workspace.identity, "mode", "live")
+        with pytest.raises(FrameworkError) as error:
+            asyncio.run(calls.repair_format(response_id, child, [HumanMessage(content="Unchanged fixture context")], [],
+                AIMessage(content="{}"), FrameworkError("invalid_model_output", "Invalid fixture output"),
+                model_identity="unused", output_limit=128, parameters={}))
+    assert error.value.code == "format_repair_exhausted" and calls.rows() == before

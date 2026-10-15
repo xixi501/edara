@@ -76,7 +76,7 @@ def worker_instructions(task):
     duties = {
         "acquire": "Choose authorized searches that address the stated gap. Inspect candidate identities before fetching a source-bound fulltext. Preserve empty search, fetch failure and parse failure as distinct facts. An outcome_unknown or blocked_previous_unknown tool result supplies no candidates or evidence: do not repeat that request under a new ID or cosmetic query rewrite; choose a different independent query or source within the grant, or preserve the limitation.",
         "extract": "Extract mechanisms as atoms, reported observations as statements, and their relevance as separate relations. Cite exact spans and retain original qualifications; authors cannot approve their own objects. When material_coverage is required, screen the unprocessed sources using source_screenings: relevant requires exact read spans; an excluded catalogue entry requires a specific relevance reason. This only chooses what to read and never approves scientific evidence. Do not reread only the same already extracted source while leaving the remaining sources unprocessed.",
-        "review": "Independently reread each assigned object's source. Judge faithfulness, conditions, relations and adequate read coverage item by item. Do not treat an author's conclusion or lexical overlap as scientific approval.",
+        "review": "Independently reread each assigned object's source. Judge faithfulness, conditions, relations and adequate read coverage item by item. Do not treat an author's conclusion or lexical overlap as scientific approval. An artifact citing an uncertain original span cannot receive accepted under the source-quality gate. When submission_feedback is present, the earlier response was rejected before any review verdict committed: independently reassess all assigned objects, preserve the original uncertainty, and do not copy or automatically invert the earlier verdict. Only your justified rejected/insufficient verdict can establish a scientific evidence gap.",
         "synthesize": "Synthesize the fixed question using current reviewed evidence and disclose pending counterevidence and remaining gaps. Do not claim that unexamined material contains no contradiction.",
         "resolve_gap": "Assess only the original gap using current evidence and its exact review objections. Material arrival alone is not resolution; preserve unresolved obligations explicitly.",
         "candidate": "Develop one hypothesis from this task's explicit design brief. State mechanism, observable prediction, falsifier, alternatives, scope and source-bound material uses. Do not generate the competing candidate in this task.",
@@ -104,6 +104,8 @@ def worker_instructions(task):
 
 def policy_instructions():
     return (
+        "When source_review_feedback reports available and review dispatch is offered, that action authorizes one new "
+        "independent review of the bound rejected submission; it never reopens the failed task. You may choose stop instead. "
         "Select the next research action only from the supplied current legal_actions. Return exactly one JSON object "
         "matching exactly one branch of the current action output schema, with an evidence-based reason and no Markdown. "
         "This schema is restricted to this observation's legal actions. Use only the fields in the chosen branch; "

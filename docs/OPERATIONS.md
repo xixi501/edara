@@ -37,6 +37,8 @@ edara-framework diagnose --workspace workspace-v6-live --run-id RUN_ID
 
 新请求中 `invalid_source_screening` 表示模型没有显式给出筛选依据，或依据与声明片段矛盾；原响应与费用继续保存，不调用格式修复替模型补选依据。它与原提交检查的 `unread_source` 分开：后者核对实际读集和精确来源。旧失败 run 不用新契约重开；后续尝试使用新冻结源码。阶段 7 的 `9d07fa4` 验收仍只覆盖该冻结版本，不将后续定向修复写成新全阶段验收。
 
+新源码的来源审查若因 `uncertain_source` 被拒，Policy 可见 `source_review_feedback` 的原失败绑定与 `available/used/handled/unavailable` 状态。只有菜单提供的 review dispatch 才能启动一次独立返工；无需操作者更改失败或选材料。`used` 包括后继已准入、取消或再次失败，不能再派另一个 task 刷新机会；`handled` 必须有真实 recorded 后继审查。普通工程失败继续阻塞，原已 stopped run 不因此开放恢复。返工的源质量判断、后续补证或停止均仍由既有科研 Agent／Policy 决定。
+
 `catalog` 和 `acquire` 提供文档身份摘要及位置数量，使用 `locate(query, document_id, offset, limit)` 取位置页；默认 16 条、最多 32 条。需要继续查看时沿 `next_offset` 翻页，`total` 保留完整候选数量。目录不含正文，不增加实际阅读；正文仍通过 `read_span` 进入任务读集。
 
 预览核对文件与 hash、本地解析环境和明确的模型配置，不转换 PDF、不联网、不读凭据、不创建 run。`technical_status=ready` 仅表示预检通过；`launch_status=awaiting_live_authorization` 表示预览没有检查或授予付费授权。默认预算不是授权；已获批准的 campaign 可使用显式执行命令，普通接续不要求重复批准。预算字段是硬上限，模型 quote 只对应预览占位消息，完整运行费用估计为空。

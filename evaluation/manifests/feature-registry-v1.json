@@ -17774,7 +17774,10 @@
           "src/edara/framework/storage/science_repository.py",
           "src/edara/framework/storage/science_submission.py",
           "src/edara/framework/storage/resources.py",
-          "src/edara/framework/providers/model_factory.py"
+          "src/edara/framework/providers/model_factory.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "src/edara/framework/storage/format_repair.py",
+          "tests/framework/test_source_review_rework.py"
         ],
         "boundary": "Only source-review uncertain_source; optional typed feedback in new packages and existing decisions/scopes/commits. No parser change, generic failure recovery, new controller or old-run reopen."
       },
@@ -17795,7 +17798,14 @@
       },
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop"
+          "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop",
+          "tests/framework/test_source_review_rework.py::test_real_worker_receives_feedback_and_insufficient_review_opens_existing_gap_route",
+          "tests/framework/test_source_review_rework.py::test_rework_again_accepting_uncertain_material_is_rejected_without_another_chance",
+          "tests/framework/test_source_review_rework.py::test_cancel_and_reopen_keep_the_one_persisted_rework_opportunity_consumed",
+          "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework",
+          "tests/framework/test_source_review_rework.py::test_rework_cannot_send_under_changed_original_feedback",
+          "tests/framework/test_source_review_rework.py::test_rework_scope_counts_old_summaries_repairs_confirmed_unsent_and_money",
+          "tests/framework/test_source_review_rework.py::test_original_format_repair_remains_consumed_for_rework"
         ],
         "historical_backtest": {
           "applicable": false,

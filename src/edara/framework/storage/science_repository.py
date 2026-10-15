@@ -99,6 +99,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 "accepted_resolutions": [{"artifact_id": a["artifact_id"], "gap_ids": a["data"]["gap_ids"], "conclusion": a["data"]["conclusion"]} for a in artifacts if a["kind"] == "gap_resolution" and a["review_status"] == "accepted" and a["data"]["resolved"] and self._artifact_current(db, a)]}
 
         from .material_coverage import material_state, supplement_gaps
+        from .source_review_feedback import states
+        feedback = states(self, db, target_id)
+        if feedback:
+            result["source_review_feedback"] = feedback
         coverage = material_state(self, db, target_id)
         if coverage is not None:
             result["material_coverage"] = coverage
@@ -132,10 +136,16 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             return []
         actions = []
         busy = {(t.target_id, t.work_kind) for t in observation.tasks if t.task_id in observation.pending_task_ids}
-        blocked = {t.target_id for t in observation.tasks if t.task_id in observation.blocked_task_ids}
+        from .source_review_feedback import available
         for view in observation.research:
             target = view["target_id"]
-            if target in blocked or (view.get("material_coverage") and view["no_progress"] >= 2):
+            if view.get("material_coverage") and view["no_progress"] >= 2:
+                continue
+            failures = {t.task_id for t in observation.tasks if t.task_id in observation.blocked_task_ids and t.target_id == target}
+            handled = {r["original_task_id"] for r in view.get("source_review_feedback", ()) if r["status"] == "handled"}
+            if failures - handled:
+                if available(view, failures) and (target, "review") not in busy:
+                    actions.append({"action": "dispatch", "role": "reviewer", "work_kind": "review", "targets": [target]})
                 continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
@@ -286,8 +296,15 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                         goal=current["question"], role=draft.role, work_kind=draft.work_kind, package_id=task_id + ":package",
                         allowed_capabilities=CAPABILITIES[draft.work_kind], materials=(), budget_scope_id=self.run_id + ":target:" + target_id,
                         account_id=account_id, rate_group=rate_group, resources=resources)
+                    from .source_review_feedback import available, admit
+                    failures = {t.task_id for t in actual.tasks if t.task_id in actual.blocked_task_ids and t.target_id == target_id}
+                    rework = available(current, failures) if draft.work_kind == "review" else None
+                    package = None
+                    if rework:
+                        task, package = admit(self, db, task, rework)
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
-                    package = self._make_package(db, task, self._question(db, target_id))
+                    if package is None:
+                        package = self._make_package(db, task, self._question(db, target_id))
                     db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
                     task_ids.append(task_id)
             elif draft.action == "stop":
@@ -325,6 +342,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             with self.workspace.connection() as connection:
                 return self.authorize_operation(task, kind, request, connection)
         package = self._package(db, task)
+        from .source_review_feedback import require_current
+        require_current(self, db, task, package)
         body = request.get("request", request)
         if kind == "search":
             if "search" not in task.allowed_capabilities:
@@ -345,6 +364,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
     def check_dispatch_dependencies(self, db, task):
         if task.role != "policy":
             package = self._package(db, task)
+            from .source_review_feedback import require_current
+            require_current(self, db, task, package)
             row = self._question(db, task.target_id)
             if row["revision"] != package.question_revision:
                 raise FrameworkError("stale_dependency", "Question semantics changed")

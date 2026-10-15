@@ -1,0 +1,192 @@
+"""One Policy-selected rework of a rejected source-review submission.
+
+Original failures remain immutable. Existing packages consume the one rework
+allowance; a recorded successor review is the only target-unblocking fact.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+import json
+
+from ..domain.contracts import FrameworkError
+from ..domain.science import ScienceDraft, TaskPackage, DocumentRevision, SourceReviewSubmissionFeedback, SourceReviewArtifactBinding
+from ..domain.workspace import ScopedBlob
+from .science_sources import digest
+
+
+MESSAGE = ("The original independent source-review submission was rejected because it accepted artifacts "
+    "whose original citations include uncertain source spans. No original verdict was committed. "
+    "Independently reassess the same objects and original sources; do not copy the rejected judgments. "
+    "The source-quality gate remains unchanged: accepted requires reliable original citations. "
+    "Only your own justified rejected/insufficient review can create a scientific evidence gap.")
+
+
+def _original(repo, db, task_id):
+    task = repo._task(db, task_id)
+    package_row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
+    if task.role != "reviewer" or task.work_kind != "review" or package_row is None:
+        return None
+    package = TaskPackage.model_validate_json(package_row[0])
+    if package.submission_feedback is not None:
+        return None  # Rework failure cannot create another rework lineage.
+    candidates = []
+    for row in db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' AND response_ref IS NOT NULL ORDER BY rowid",
+                          (repo.run_id, task_id)):
+        if row["phase"] != "received":
+            continue
+        response = repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
+        data = response.get("data", response)
+        values = [c["args"] for c in data.get("tool_calls", ()) if c["name"] == "ScienceDraft"]
+        if not data.get("tool_calls"):
+            try:
+                values.append(json.loads(data.get("content", "")))
+            except (ValueError, TypeError):
+                pass
+        for value in values:
+            try:
+                draft = ScienceDraft.model_validate(value)
+            except ValueError:
+                continue
+            if draft.kind == "review" and len(draft.reviews) == len(package.review_artifact_ids) and {
+                    x.artifact_id for x in draft.reviews} == set(package.review_artifact_ids):
+                candidates.append((row, draft))
+    if len(candidates) != 1:
+        return None  # Ambiguous original responses never authorize another call.
+    row, draft = candidates[0]
+    documents = [DocumentRevision.model_validate_json(r[0]) for r in db.execute(
+        "SELECT data FROM documents WHERE run_id=?", (repo.run_id,))]
+    spans = {s.span_id: s for d in documents if d.document_id in package.document_ids for s in d.spans}
+    bindings, uncertain = [], {}
+    for item in draft.reviews:
+        artifact = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
+                              (repo.run_id, item.artifact_id)).fetchone()
+        if artifact is None:
+            return None
+        cited = repo._artifact_spans(db, item.artifact_id)
+        if not cited <= spans.keys():
+            return None
+        affected = sorted(key for key in cited if spans[key].uncertain) if item.verdict == "accepted" else []
+        uncertain.update((key, spans[key]) for key in affected)
+        bindings.append(SourceReviewArtifactBinding(artifact_id=item.artifact_id,
+            content_sha256=digest(json.loads(artifact[0])), uncertain_span_ids=tuple(affected)))
+    if not uncertain:
+        return None
+    return SourceReviewSubmissionFeedback(original_task_id=task_id, original_operation_id=row["operation_id"],
+        original_response=ScopedBlob.model_validate_json(row["response_ref"]),
+        original_package_sha256=digest(json.loads(package_row[0])), artifact_bindings=tuple(bindings),
+        uncertain_spans=tuple(uncertain[key] for key in sorted(uncertain)), message=MESSAGE)
+
+
+def _successors(repo, db, original_task_id):
+    return [(row["task_id"], TaskPackage.model_validate_json(row["data"])) for row in db.execute(
+        "SELECT task_id,data FROM packages WHERE run_id=? AND json_extract(data,'$.submission_feedback.original_task_id')=?",
+        (repo.run_id, original_task_id))]
+
+
+def _handled(repo, db, feedback, successors):
+    if len(successors) != 1 or successors[0][1].submission_feedback != feedback:
+        return False
+    task_id, _ = successors[0]
+    row = db.execute("SELECT data FROM commits WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
+    reviewed = {r[0] for r in db.execute("SELECT artifact_id FROM science_reviews WHERE run_id=? AND task_id=?", (repo.run_id, task_id))}
+    return bool(row and json.loads(row[0])["status"] == "recorded"
+        and reviewed == {b.artifact_id for b in feedback.artifact_bindings})
+
+
+def _remaining(repo, db, task):
+    if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()[0]:
+        return None
+    rows = db.execute("SELECT phase,kind,send_count,cost,hold FROM operations WHERE run_id=? AND task_id=?",
+                      (repo.run_id, task.task_id)).fetchall()
+    if any(r["phase"] in {"dispatching", "outcome_unknown", "received_unsettled"} or
+           (r["send_count"] and r["cost"] is None and not (r["phase"] == "not_sent" and r["hold"] == 0)) for r in rows):
+        return None
+    calls = task.resources.max_model_calls - sum(r["send_count"] for r in rows if r["kind"] in {"model", "summary", "decisions"})
+    tools = task.resources.max_tool_calls - db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",
+                                                       (repo.run_id, task.task_id)).fetchone()[0]
+    scope = db.execute("SELECT * FROM scopes WHERE scope_id=?", (task.budget_scope_id,)).fetchone()
+    if scope is None or scope["campaign_id"] != repo._info(db)["campaign_id"]:
+        return None
+    used = db.execute("SELECT COALESCE(SUM(o.hold),0)+COALESCE(SUM(o.cost),0),COALESCE(SUM(o.send_count),0) "
+        "FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?", (task.budget_scope_id,)).fetchone()
+    money = scope["limit_microusd"] - used[0]
+    if task.resources.budget_usd > 0:
+        money = min(money, int(Decimal(str(task.resources.budget_usd)) * 1_000_000)
+            - sum((r["cost"] or 0) + r["hold"] for r in rows))
+    calls = min(calls, scope["call_limit"] - used[1])
+    if min(calls, tools, money) <= 0:
+        return None
+    return {"model_calls": calls, "tool_calls": tools, "microusd": money}
+
+
+def _current(repo, db, feedback):
+    original = repo._task(db, feedback.original_task_id)
+    package = repo._package(db, original)
+    if (db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (repo.run_id, original.task_id)).fetchone()[0]
+            or repo._question(db, original.target_id)["revision"] != package.question_revision):
+        return False
+    for binding in feedback.artifact_bindings:
+        row = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
+                         (repo.run_id, binding.artifact_id)).fetchone()
+        if row is None or digest(json.loads(row[0])) != binding.content_sha256:
+            return False
+        if not repo._artifact_current(db, repo._artifact(db, binding.artifact_id)):
+            return False
+    return True
+
+
+def states(repo, db, target_id):
+    result = []
+    for row in db.execute("SELECT f.task_id,f.code FROM failures f JOIN tasks t USING(run_id,task_id) "
+        "WHERE f.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY f.rowid", (repo.run_id, target_id)):
+        if row["code"] != "uncertain_source":
+            continue
+        feedback = _original(repo, db, row["task_id"])
+        if feedback is None:
+            continue
+        successors = _successors(repo, db, feedback.original_task_id)
+        remaining = _remaining(repo, db, repo._task(db, feedback.original_task_id))
+        handled = _handled(repo, db, feedback, successors)
+        status = "handled" if handled else "used" if successors else "available" if remaining and _current(repo, db, feedback) else "unavailable"
+        result.append({"original_task_id": feedback.original_task_id, "status": status,
+            "successor_task_ids": [t for t, _ in successors], "remaining": remaining,
+            "feedback": feedback.model_dump(mode="json")})
+    return result
+
+
+def available(view, blocked):
+    records = view.get("source_review_feedback", ())
+    handled = {r["original_task_id"] for r in records if r["status"] == "handled"}
+    active = set(blocked) - handled
+    eligible = [r for r in records if r["status"] == "available" and active == {r["original_task_id"]}]
+    return eligible[0] if len(eligible) == 1 else None
+
+
+def admit(repo, db, task, offered):
+    original = repo._task(db, offered["original_task_id"])
+    feedback = _original(repo, db, original.task_id)
+    remaining = _remaining(repo, db, original)
+    if (feedback is None or feedback.model_dump(mode="json") != offered["feedback"] or not remaining
+            or _successors(repo, db, original.task_id) or not _current(repo, db, feedback)):
+        raise FrameworkError("stale_dependency", "Source-review rework no longer matches its bound original rejection")
+    scope_id = task.task_id + ":source-review-rework"
+    db.execute("INSERT INTO scopes VALUES (?,?,?,?,?)", (scope_id, repo._info(db)["campaign_id"],
+        original.budget_scope_id, remaining["microusd"], remaining["model_calls"]))
+    display = original.resources.budget_usd
+    if display > 0:
+        display = min(display, remaining["microusd"] / 1_000_000)
+    task = task.model_copy(update={"account_id": original.account_id, "rate_group": original.rate_group,
+        "allowed_capabilities": original.allowed_capabilities, "budget_scope_id": scope_id,
+        "resources": original.resources.model_copy(update={"max_model_calls": remaining["model_calls"],
+            "max_tool_calls": remaining["tool_calls"], "budget_usd": display})})
+    package = repo._package(db, original).model_copy(update={"task_id": task.task_id, "package_id": task.package_id,
+                                                           "submission_feedback": feedback})
+    return task, package
+
+
+def require_current(repo, db, task, package):
+    feedback = package.submission_feedback
+    if feedback is not None and (feedback != _original(repo, db, feedback.original_task_id)
+            or [t for t, _ in _successors(repo, db, feedback.original_task_id)] != [task.task_id]
+            or not _current(repo, db, feedback)):
+        raise FrameworkError("stale_dependency", "Source-review rework input no longer matches its original rejection")

@@ -214,6 +214,23 @@ class EvidenceGap(Contract):
     resolution_id: str | None = None
 
 
+class SourceReviewArtifactBinding(Contract):
+    artifact_id: str
+    content_sha256: str
+    uncertain_span_ids: tuple[str, ...] = ()
+
+
+class SourceReviewSubmissionFeedback(Contract):
+    code: Literal["uncertain_source"] = "uncertain_source"
+    original_task_id: str
+    original_operation_id: str
+    original_response: ScopedBlob
+    original_package_sha256: str
+    artifact_bindings: tuple[SourceReviewArtifactBinding, ...]
+    uncertain_spans: tuple[SpanRef, ...]
+    message: str
+
+
 class TaskPackage(Contract):
     package_id: str
     run_id: str
@@ -233,6 +250,7 @@ class TaskPackage(Contract):
     material_coverage: dict | None = None
     context_artifact_ids: tuple[str, ...] = ()
     review_artifact_ids: tuple[str, ...] = ()
+    submission_feedback: SourceReviewSubmissionFeedback | None = None
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
     query_terms: tuple[str, ...] = ()
     query_scope: Literal["exact", "goal"] = "exact"

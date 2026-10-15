@@ -616,6 +616,115 @@
           "sha256": "039e0ee33ee046c9e8387443f45a1d2aebb5fe833dc22d480c61e93b2b6ab13e"
         }
       ]
+    },
+    {
+      "attempt": 12,
+      "run_id": "b1ddf33cca3c456492cc224c23b41862",
+      "source_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+      "execution_fingerprint": "6e7d0d64eeabbf1ae9121198d8d6e6a3235043232b5ac58b9371be92d4e7eccf",
+      "wheel_sha256": "2fb162b0fd16063d6811c29de7e16e5b15192cf8d7c47eaf54a4a3a399f633fe",
+      "config_sha256": "4e0c200df2e0951f8c6f0eb9779fa3b247fe99b5834d0a7112e3d1fc42bb3052",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "reviewer_calls": 0,
+      "source_count": 5,
+      "parsed_documents": 5,
+      "read_position_records": 27,
+      "documents_actually_read": 3,
+      "science_artifacts": 0,
+      "source_reviews": 0,
+      "candidate_count": 0,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_prepared",
+      "experiments": "not_run",
+      "stopped": true,
+      "paused": false,
+      "usage_cost_microusd": 67405,
+      "reserved_microusd": 0,
+      "model_send_count": 18,
+      "received_model_responses": 17,
+      "summary_dispatch_claims": 3,
+      "received_summary_responses": 3,
+      "outcome_unknown_count": 0,
+      "format_repair_requests": 0,
+      "retrieval_operation_counts": {
+        "search": 0,
+        "fetch": 0
+      },
+      "imported_pdfs": 5,
+      "zero_new_send_resume_verified": false,
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "diagnosis": "Two catalogue-based excluded sources had empty span_ids and omitted basis. The shared typed contract defaults basis to read_spans; unchanged submission checks correctly rejected the contradiction. All actually cited draft/screening spans were read from the exact source. No scientific objects were committed.",
+      "draft_objects_not_committed": {
+        "atoms": 5,
+        "relations": 5,
+        "statements": 5
+      },
+      "summary_contract": "Three actual strict working_summary responses received and used; not evidence of scientific correctness.",
+      "explicit_continuations": [
+        {
+          "sequence": 1,
+          "reason": "Confirmed connect-stage not_sent; original controller exited; same source/request/operation resumed",
+          "not_a_second_successful_http_request": true
+        }
+      ],
+      "preparation_failures": [
+        {
+          "kind": "operator_import_path",
+          "detail": "External preparation-script directory shadowed the frozen package; fixed by isolated Python -I before run creation or model sends."
+        },
+        {
+          "kind": "read_only_diagnostic_script",
+          "detail": "First analysis read used an incorrect raw-response column; corrected to operation_raw_responses. No research data changed."
+        }
+      ],
+      "elapsed_seconds_to_terminal_artifact": 343.1175580024719,
+      "evidence": [
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/installed-package.json",
+          "sha256": "fd2ab26ef30919c6c6c94e3f8e4b55305e3381b8c3d97552c69f877ba5473f1b"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/release-ready.json",
+          "sha256": "eefc25adaa541d26a0c2c9b26694f44cc95c7a2a353c440b69d3ab3ff665efcf"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/run-identity.json",
+          "sha256": "9ff40826784eeaabac86ee065199bd547b5be50612e183ac54470bd7477b0b89"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/materials-preparation.json",
+          "sha256": "ff72e8b40048277ac6b6a0b1ba3f4466f4fedffd1c20b55c70f7d251895aba53"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/generation-result.json",
+          "sha256": "8b90b150c3ad3b7be39b7016d11d2a345ecee0e4de845bbb6ff9303c2570f3a5"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/resume-1-intent.json",
+          "sha256": "c89ee76be06c3bc273624732e5c9e82eabf66696f3923afd67dda27cec36efcd"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/resume-1-result.json",
+          "sha256": "ca5649cc0e2927bca9f10b24d80341e87cf1508cf191f8a53ac6e074963b3e7e"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt12/analysis-failure.json",
+          "sha256": "3ebf75ba0d4d1d80be95dcf9df7196b17ab52a8da4245fa43a4fb36ae0b2a0bc"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -633,27 +742,27 @@
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": false,
-    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; latest attempt 11 terminal replay not yet performed."
+    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempt12 terminal replay not performed during targeted diagnosis."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 11,
-    "run_id": "2c2e90e470fd43848649881493993bbb",
-    "campaign_spent_microusd": 717971,
+    "attempt": 12,
+    "run_id": "b1ddf33cca3c456492cc224c23b41862",
+    "campaign_spent_microusd": 785376,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "engineering_stopped_then_user_requested_pause",
-    "scope": "attempts_1_through_11; no active research controller",
+    "generation_status": "engineering_stopped_source_screening_basis_default",
+    "scope": "attempts_1_through_12; stopped attempt retained; output contract repair in independent workspace",
     "parsed_documents_in_latest_run": 5,
     "science_artifacts_in_latest_run": 0,
     "source_reviews_in_latest_run": 0,
     "scientific_experiments_run": false,
-    "deepseek_current_status": "not_rechecked_during_user_pause"
+    "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -767,10 +876,12 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "Explicit user request to close and hand off current work",
-    "requires_explicit_user_resume": true,
+    "reason": "Automatic continuation remains paused; current user authorized active dual-track execution and ordinary engineering repair within the original limits",
+    "requires_explicit_user_resume": false,
     "campaign_limits_unchanged": true,
-    "original_stopped_runs_not_reopened": true
+    "original_stopped_runs_not_reopened": true,
+    "current_thread_execution_authorized": true,
+    "automation_resume_authorized": false
   },
   "provider_incident": {
     "url": "https://status.deepseek.com/incidents/7116348214287",
@@ -780,7 +891,7 @@
     "relation_to_run": "Consistent with the saved HTTP503; not proof of the cause of every prior connection failure"
   },
   "model_configuration_amendment": {
-    "generation_family": "glm",
+    "generation_family": "deepseek",
     "internal_reviewer_family": "glm",
     "independent_tasks": true,
     "external_judge_families": [
@@ -788,8 +899,23 @@
       "glm"
     ],
     "authorization_receipt": {
-      "locator": "config/stage7-provided-20261015-glm/user-authorization.json",
-      "sha256": "5efa1c07dfe5a2703be35dd09c46d5a0bc95267d9a598c02145b2a7494e427fd"
+      "locator": "config/stage7-provided-20261015-attempt12-deepseek/user-authorization.json",
+      "sha256": "a967ba2fb7dfed41d396dc0ee9ffb7c6f02d54d22a8d31fc6945b5cfbd2b5656"
     }
-  }
+  },
+  "historical_model_configuration_amendments": [
+    {
+      "generation_family": "glm",
+      "internal_reviewer_family": "glm",
+      "independent_tasks": true,
+      "external_judge_families": [
+        "deepseek",
+        "glm"
+      ],
+      "authorization_receipt": {
+        "locator": "config/stage7-provided-20261015-glm/user-authorization.json",
+        "sha256": "5efa1c07dfe5a2703be35dd09c46d5a0bc95267d9a598c02145b2a7494e427fd"
+      }
+    }
+  ]
 }

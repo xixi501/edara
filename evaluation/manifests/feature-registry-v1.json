@@ -17398,7 +17398,30 @@
           "tests/framework/test_user_materials.py::test_five_imports_are_visible_unread_and_create_no_model_or_http_facts",
           "tests/framework/test_user_materials.py::test_real_process_exit_releases_owner_and_resumes_saved_imports",
           "tests/framework/test_user_materials.py::test_concurrent_runs_cannot_overclaim_import_fulltext_quota",
-          "tests/framework/test_stage7_diagnostics.py::test_diagnose_counts_versions_reads_and_reviewers_without_consumption"
+          "tests/framework/test_stage7_diagnostics.py::test_diagnose_counts_versions_reads_and_reviewers_without_consumption",
+          "tests/framework/test_user_materials.py::test_same_manifest_reuses_receipt_and_changed_input_is_rejected",
+          "tests/framework/test_user_materials.py::test_import_and_network_acquisition_share_distinct_content_count",
+          "tests/framework/test_user_materials.py::test_imports_and_blobs_are_not_reusable_by_another_run",
+          "tests/framework/test_user_materials.py::test_complete_import_resumes_without_original_paths_or_parser_initialization",
+          "tests/framework/test_provided_proposal_integration.py::test_five_provided_pdfs_resume_preparation_and_finish_proposal_without_initial_search",
+          "tests/framework/test_material_coverage.py::test_full_independent_coverage_is_saved_and_survives_zero_call_recovery",
+          "tests/framework/test_material_coverage.py::test_missing_independent_material_review_cannot_create_assessment_or_selection",
+          "tests/framework/test_material_coverage.py::test_synthesis_and_candidate_keep_concrete_supplementation_open_but_not_repeat_success",
+          "tests/framework/test_material_coverage.py::test_checklist_covers_six_ordered_pairs_without_assigning_judgments",
+          "tests/framework/test_scoped_material_coverage.py::test_scoped_source_invalidates_only_a_review_even_when_author_excluded_it",
+          "tests/framework/test_scoped_material_coverage.py::test_independent_exclusion_of_new_scoped_source_allows_fresh_comparison_and_selection",
+          "tests/framework/test_scoped_material_coverage.py::test_new_scope_during_review_becomes_stale_without_permanent_failure_or_lost_fees",
+          "tests/framework/test_scoped_material_coverage.py::test_ordinary_source_from_unrelated_grant_does_not_invalidate_candidate_assessments",
+          "tests/framework/test_scoped_material_coverage.py::test_catalogue_exclusion_needs_no_fulltext_but_later_document_reopens_only_a",
+          "tests/framework/test_scoped_material_coverage.py::test_relevant_unavailable_material_is_a_gap_not_scientific_denial_or_failed_review",
+          "tests/framework/test_reread_evidence.py::test_old_cited_paragraph_reopens_for_a_concrete_rejected_gap",
+          "tests/framework/test_reread_evidence.py::test_empty_same_obligation_does_not_reopen_after_restart",
+          "tests/framework/test_reread_evidence.py::test_only_committed_actual_rereads_produce_obligations",
+          "tests/framework/test_reread_evidence.py::test_catalogue_or_final_text_without_actual_read_cannot_reopen_extraction",
+          "tests/framework/test_reread_evidence.py::test_proposal_keeps_explicit_resolution_and_independent_closure",
+          "tests/framework/test_stage7_diagnostics.py::test_projection_uses_frozen_material_protocol",
+          "tests/framework/test_stage7_diagnostics.py::test_partial_evaluation_uses_six_denominator_and_preserves_unknown",
+          "tests/framework/test_stage7_diagnostics.py::test_six_results_report_disagreement_without_a_total_quality_score"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17440,6 +17463,12 @@
           {
             "metric_id": "clean_install",
             "evidence_field": "checks.clean_install",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.bounded_catalogue",
+            "metric_id": "bounded_catalogue",
             "operator": "eq",
             "target": true
           }
@@ -17509,15 +17538,42 @@
       "expected_behavior": "Explicit multi-PDF inputs are immutable and resumable; actual reads and source evidence stay separate; relevant gaps keep supplementation legal after synthesis and candidate creation; independent assessments bind concrete coverage. Stage7 diagnostics, readiness and evaluation summaries retain protocol, source, fee and failure boundaries.",
       "feature_id": "P333-X7",
       "implementation": {
-        "commits": [],
+        "commits": [
+          "86b4483ffbf7e0ef7f68a01f7849b6f887fd57cb",
+          "db4a1056dd6cc89e6bcabb52bb04042966a5066b",
+          "43cf0e78d70434247641b8a48f5b263b3ef0f1ca",
+          "3ad157162aeef3c9b7daec97c348dee38cb97bbd",
+          "4125d10faea0d07d6e8a89ed297fa7bafe58ed2e",
+          "4c820a6c69a5cac36d3014189720b537176a4d74",
+          "06918ee728d050351f0562c5d8045c4eb1c223fa",
+          "33ed36902dd122c292e7d4b2c290e54509657a01",
+          "287c3907047c8b68a65b0234e70a775948684795"
+        ],
         "paths": [
+          "src/edara/framework/cli.py",
+          "src/edara/framework/domain/coverage.py",
+          "src/edara/framework/domain/live.py",
           "src/edara/framework/domain/materials.py",
-          "src/edara/framework/storage/user_materials.py",
+          "src/edara/framework/domain/proposal.py",
+          "src/edara/framework/domain/science.py",
+          "src/edara/framework/domain/science_output.py",
+          "src/edara/framework/evaluation/diagnostics.py",
+          "src/edara/framework/evaluation/proposal.py",
+          "src/edara/framework/profiles/live.py",
+          "src/edara/framework/providers/model_factory.py",
+          "src/edara/framework/runtime/science.py",
           "src/edara/framework/storage/fulltexts.py",
-          "src/edara/framework/storage/science_sources.py",
+          "src/edara/framework/storage/live_binding.py",
+          "src/edara/framework/storage/material_coverage.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/proposal_facts.py",
           "src/edara/framework/storage/proposal_repository.py",
-          "src/edara/framework/evaluation",
-          "src/edara/framework/cli.py"
+          "src/edara/framework/storage/proposal_submission.py",
+          "src/edara/framework/storage/reread_evidence.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/science_sources.py",
+          "src/edara/framework/storage/science_submission.py",
+          "src/edara/framework/storage/user_materials.py"
         ],
         "boundary": "Operator-only PDF manifests; durable source-bound import receipts, original Docling/read tools and shared campaign fulltext limits. No synthetic HTTP history or inherited scientific judgments. Existing Kernel gates and one explicit format correction remain in force."
       },

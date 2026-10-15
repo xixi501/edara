@@ -832,6 +832,119 @@
           "sha256": "e9c76214bca43034e444cad687b6dea35c1d2a1275c44072c97fbee190d34196"
         }
       ]
+    },
+    {
+      "attempt": 14,
+      "run_id": "ebc9a0d52a474110b69b03d58d7fdb86",
+      "source_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+      "execution_fingerprint": "cd12101bf1f651913f6cdf13aab30b1a7f636f2dbb192a21e0470df0be215f01",
+      "wheel_sha256": "548afeea9bb2f6e59d339191f3a7c291e18fdffaa04b59f03a0f14166d692ba9",
+      "config_sha256": "4e0c200df2e0951f8c6f0eb9779fa3b247fe99b5834d0a7112e3d1fc42bb3052",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "reviewer_tool_protocol": "single_action_json/v1",
+      "reviewer_calls": 2,
+      "source_count": 5,
+      "parsed_documents": 5,
+      "read_position_records": 93,
+      "science_artifacts": 30,
+      "artifact_counts": {
+        "source_screening": 5,
+        "atom": 7,
+        "statement": 7,
+        "relation": 11
+      },
+      "source_reviews": 0,
+      "candidate_count": 0,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_prepared",
+      "experiments": "not_run",
+      "stopped": true,
+      "paused": false,
+      "usage_cost_microusd": 66317,
+      "reserved_microusd": 0,
+      "model_send_count": 19,
+      "received_model_responses": 18,
+      "summary_dispatch_claims": 2,
+      "received_summary_responses": 2,
+      "outcome_unknown_count": 0,
+      "format_repair_requests": 0,
+      "imported_pdfs": 5,
+      "retrieval_operation_counts": {
+        "search": 0,
+        "fetch": 0
+      },
+      "policy_source_review_rework": {
+        "admitted": true,
+        "original_task_id": "ebc9a0d52a474110b69b03d58d7fdb86:decision:1:method:review",
+        "successor_task_id": "ebc9a0d52a474110b69b03d58d7fdb86:decision:2:method:review",
+        "decision_id": "ebc9a0d52a474110b69b03d58d7fdb86:decision:2",
+        "status": "used",
+        "handled": false,
+        "successor_failure": "single_action_protocol_error",
+        "scientific_verdicts_rewritten": false
+      },
+      "zero_new_send_resume_verified": false,
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "diagnosis": "Extraction committed five screenings, seven atoms, seven statements and eleven relations. The original source review was rejected for accepting uncertain original citations. Policy selected the newly available independent review rework with bound feedback and cumulative allowance. Its GLM response, despite JSON-object mode, returned a legal read_span action followed by a fabricated RESULT block. Strict parsing correctly rejected the extra data before any successor tool execution; no review verdict or Proposal was committed. The raw response, original failure, consumed rework opportunity and all costs remain intact.",
+      "required_next_step": "Use the existing GLM native tool protocol in a separately frozen configuration after targeted offline native-loop validation. Do not truncate the failed response, consume its simulated result, reopen this stopped run or change scientific judgments.",
+      "explicit_continuations": [
+        {
+          "sequence": 1,
+          "reason": "Confirmed connection-stage not_sent; original process exited; same request and operation reused"
+        }
+      ],
+      "elapsed_seconds_to_terminal_artifact": 330.2670774459839,
+      "evidence": [
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/installed-package.json",
+          "sha256": "05de20ca9d506cdf40a223b1a644efc3ba93449c1a7b3e54ffac25792817310c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/release-ready.json",
+          "sha256": "24c154393d4047c69d398c569e4d79c9fef285243a86d24425b5ee2799d244b8"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/run-identity.json",
+          "sha256": "d457ed8c64b02cf192708d28f1f1ad65104ef1299f20eb68c93bc441c297388e"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/parser-preflight.json",
+          "sha256": "74882069070fc252a6000a399a2842c17b7ba31b47f6d9c2adf908bcf591bb85"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/materials-preparation.json",
+          "sha256": "9645965b03bbfb5b8f0c117277247aecd63a9727238f4b13cb1a6016ada12d3c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/generation-result.json",
+          "sha256": "e99a69e8acaa5e66ddf6c20aa3b0d5c9e18b5c9920e8ab3ad3b8ce7cb6203af5"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/resume-1-intent.json",
+          "sha256": "ea52e269bace4a547429d0a51ee9d757207fd6ee89cc26e0d44c459ee23e0972"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/resume-1-result.json",
+          "sha256": "8bd0472b0c1486115a6c4d0c976f501d600a28c22df84185bbd9224ea7c1394f"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt14/protocol-diagnosis.json",
+          "sha256": "513a7b2565408e6c38c26a4086e88cda69d5e8bfe0b72158498ac62e69dbd0f7"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -849,24 +962,24 @@
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": false,
-    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempt13 terminal replay not yet performed."
+    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempts 12-14 received targeted diagnosis only, no new terminal replay."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 13,
-    "run_id": "8c0cf9431f794443bdc33611568c08da",
-    "campaign_spent_microusd": 879483,
+    "attempt": 14,
+    "run_id": "ebc9a0d52a474110b69b03d58d7fdb86",
+    "campaign_spent_microusd": 945800,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_after_source_review_admission_rejection_without_policy_rework",
-    "scope": "attempts_1_through_13; stopped records retained; targeted Policy feedback repair under design",
+    "generation_status": "stopped_after_policy_selected_rework_provider_protocol_failure",
+    "scope": "attempts_1_through_14; new native Reviewer profile validation underway; stopped records retained",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 20,
+    "science_artifacts_in_latest_run": 30,
     "source_reviews_in_latest_run": 0,
     "scientific_experiments_run": false,
     "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received"

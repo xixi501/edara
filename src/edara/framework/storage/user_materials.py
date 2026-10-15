@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import re
 import stat
 
 from pydantic import ValidationError
@@ -12,6 +11,8 @@ from pydantic import ValidationError
 from ..domain.contracts import FrameworkError
 from ..domain.materials import PapersManifest
 from ..domain.science import BinaryBlob, ParsedDocument, Source, SourceCandidate
+from ..domain.workspace import AdmissionWait
+from .blobs import canonical, publish_immutable
 from .science_sources import digest
 from .workspace import dump
 
@@ -58,7 +59,23 @@ def _read(paper, limit):
 
 
 def _normal(text):
-    return re.sub(r"[^a-z0-9]", "", text.casefold())
+    return "".join(character for character in text.casefold() if character.isalnum())
+
+
+def _title_matches(parsed, title):
+    expected = _normal(title)
+    if not expected:
+        return False
+    if parsed.parser.name == "fixture":
+        return expected == _normal(parsed.structure.get("title", ""))
+    document = parsed.structure.get("document", {})
+    # The first first-page heading is a bibliographic check, not an occurrence
+    # anywhere in an introduction or reference list.
+    for node in document.get("texts", []):
+        if node.get("label") in {"title", "section_header"} and any(
+                location.get("page_no") == 1 for location in node.get("prov", [])):
+            return expected == _normal(node.get("text", ""))
+    return False
 
 
 def _inputs(manifest, config=None):
@@ -90,7 +107,7 @@ def _inputs(manifest, config=None):
             binaries[paper.reference_id] = raw
         except FrameworkError as error:
             missing.append({"reference_id": paper.reference_id, "reason": error.code, "detail": str(error)})
-    return rows, binaries, missing
+    return sorted(rows, key=lambda row: row["reference_id"]), binaries, missing
 
 
 def preview_papers(manifest, config=None):
@@ -106,7 +123,7 @@ def preview_papers(manifest, config=None):
 
 
 def _exists(db):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_material_batches'").fetchone() is not None
+    return db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('user_material_batches','user_material_imports')").fetchone()[0] == 2
 
 
 def public_material_state(repo, db=None):
@@ -164,7 +181,17 @@ def _register(repo, rows, binaries, fault):
         if saved[0] != fingerprint:
             raise FrameworkError("identity_conflict", "Initial imported materials cannot be replaced")
         return
-    stored = [(row, repo.binary.put(binaries[row["reference_id"]], "application/pdf")) for row in rows]
+    stored = [(row, BinaryBlob(run_id=repo.run_id, sha256=row["content_sha256"],
+        size_bytes=row["size_bytes"], media_type="application/pdf")) for row in rows]
+    intent = {"run_id": repo.run_id, "fingerprint": fingerprint,
+              "papers": [{**row, "raw": ref.model_dump(mode="json")} for row, ref in stored]}
+    intent_path = repo.root / "user-material-intent.json"
+    publish_immutable(intent_path, canonical(intent))
+    if intent_path.read_bytes() != canonical(intent):
+        raise FrameworkError("identity_conflict", "A saved material import intent has different inputs")
+    for row, ref in stored:
+        if repo.binary.put(binaries[row["reference_id"]], "application/pdf") != ref:
+            raise FrameworkError("identity_conflict", "Imported bytes changed after their prepared identity")
     _hook(fault, "after_import_bytes", repo.run_id)
     with repo.workspace.transaction() as db:
         old = db.execute("SELECT fingerprint FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone()
@@ -212,8 +239,17 @@ def _prepare_user_materials(repo, manifest, parser, fault):
         _register(repo, rows, binaries, fault)
     else:
         with repo.workspace.connection() as db:
-            if not _exists(db) or not db.execute("SELECT 1 FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone():
+            saved = _exists(db) and db.execute("SELECT 1 FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone()
+        if not saved:
+            path = repo.root / "user-material-intent.json"
+            if not path.is_file():
                 return {"status": "not_ready", "run_id": repo.run_id, "items": [], "missing": [{"reason": "papers_manifest_required"}]}
+            intent = json.loads(path.read_bytes())
+            rows = [{key: value for key, value in row.items() if key != "raw"} for row in intent["papers"]]
+            if intent.get("run_id") != repo.run_id or intent.get("fingerprint") != digest(rows):
+                raise FrameworkError("corrupt_state", "The saved material intent differs from its run or fingerprint")
+            binaries = {row["reference_id"]: repo.binary.get(BinaryBlob.model_validate(row["raw"])) for row in intent["papers"]}
+            _register(repo, rows, binaries, fault)
     if parser is None:
         from ..literature.parser import DoclingParser
         parser = DoclingParser(**repo.runtime_settings()["parser"], workspace=repo.root, workspace_lock=repo.workspace.root)
@@ -230,8 +266,11 @@ def _prepare_user_materials(repo, manifest, parser, fault):
         raw = repo.binary.get(raw_ref)
         try:
             parsed = ParsedDocument.model_validate(parser.parse(raw))
-            if _normal(data["title"]) not in _normal(parsed.text[:10000]):
-                raise FrameworkError("source_mismatch", "Parsed front matter does not contain the declared paper title")
+            if not _title_matches(parsed, data["title"]):
+                raise FrameworkError("source_mismatch", "Parsed first-page title does not match the declared paper identity")
+        except AdmissionWait as error:
+            return {**_receipt(repo), "wait": {"reason": str(error), "code": error.code,
+                                               "retry_at": error.retry_at}}
         except FrameworkError as error:
             with repo.workspace.transaction() as db:
                 db.execute("UPDATE user_material_imports SET error=? WHERE run_id=? AND import_id=? AND document_id IS NULL", (error.code, repo.run_id, identity))

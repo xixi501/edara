@@ -17395,9 +17395,10 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_user_materials.py",
-          "tests/framework/test_material_coverage.py",
-          "tests/framework/test_stage7_diagnostics.py"
+          "tests/framework/test_user_materials.py::test_five_imports_are_visible_unread_and_create_no_model_or_http_facts",
+          "tests/framework/test_user_materials.py::test_real_process_exit_releases_owner_and_resumes_saved_imports",
+          "tests/framework/test_user_materials.py::test_concurrent_runs_cannot_overclaim_import_fulltext_quota",
+          "tests/framework/test_stage7_diagnostics.py::test_diagnose_counts_versions_reads_and_reviewers_without_consumption"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17405,7 +17406,44 @@
           "manifest": null,
           "reason": "Original frozen runs remain immutable; saved public artifacts inform offline regression fixtures and diagnosis only."
         },
-        "metrics": []
+        "metrics": [
+          {
+            "metric_id": "provided_material_recovery",
+            "evidence_field": "checks.provided_material_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "shared_fulltext_quota",
+            "evidence_field": "checks.shared_fulltext_quota",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "continuous_supplementation",
+            "evidence_field": "checks.continuous_supplementation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_coverage",
+            "evidence_field": "checks.independent_coverage",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "read_only_diagnostics",
+            "evidence_field": "checks.read_only_diagnostics",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "clean_install",
+            "evidence_field": "checks.clean_install",
+            "operator": "eq",
+            "target": true
+          }
+        ]
       },
       "authoritative_docs": [
         "README.md",
@@ -17417,33 +17455,42 @@
       ],
       "baseline": {
         "branch": "codex/framework-migration",
-        "commit": "93ad5fe9fd7138fc66d06546fbfc36edc2f33fac",
+        "commit": "dcccbdc4ac6ce72f3841a295d7917d4108ad46db",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "4a76b109f91c6bf3f71f05cf767380f38ff5e0376bd62d01f1165e763400e626",
         "inputs": [
           {
-            "path": "src/edara/framework/domain/workspace.py",
-            "sha256": "a0dfc9c1d078ed556c9f4a578e21391a9219033eed3bf889b380dbd977f0661b"
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "74d4c45b41057ff03a729d73bc7e5508bc8cf68dffa3e03ec66c602fab082dc6"
           },
           {
-            "path": "src/edara/framework/storage/resources.py",
-            "sha256": "8747c648e47f091065898815e5683d9137754dea901d3f7c8a09fb2f60c741a3"
+            "path": "src/edara/framework/storage/science_sources.py",
+            "sha256": "712d181107c35d1e62fbc41e666dbf4616e33bf525a349d9c6f59ad1dd993f39"
           },
           {
-            "path": "src/edara/framework/storage/async_calls.py",
-            "sha256": "fbe1e096928bcc87e3ca8c0d3e58757d6cb67c40031c7e2c7988a7462cd17e4a"
+            "path": "src/edara/framework/storage/proposal_repository.py",
+            "sha256": "737df18901f8a0271cba978d144881913c76410937beb7843e87592583b99047"
           },
           {
-            "path": "src/edara/framework/storage/study_repository.py",
-            "sha256": "3f28759c4fab63c535894134ecdd7c60cffebdafbdd6d3bac08a2126dae0ba93"
+            "path": "src/edara/framework/storage/fulltexts.py",
+            "sha256": "2d0cdcccc26a2a22b883f91e90d6a1bc065d5797e1ee48c24599b0209bd4d725"
+          },
+          {
+            "path": "src/edara/framework/profiles/live.py",
+            "sha256": "4f1f3e75e56a05f0b05822a1b1676f8a6ced184827bfd0e8b36572ea327d0556"
+          },
+          {
+            "path": "src/edara/framework/context/builder.py",
+            "sha256": "bd07ffeccfb42154b857610147a14c78c3271135ee802abe22d4ac37dd64b409"
           }
         ],
-        "observation": "Clean stage 5 delivery; preserve frozen runs and environments. New v6 workspaces only."
+        "input_bundle_sha256": "68bd06bb7ffaa4de2893063640bf6ba813189017c7e89756008b6f46e8ffca24",
+        "observation": "Clean tenth-trial outage handoff. Existing frozen environments and scientific records remain unchanged; new explicit provided-material runs share the authorized campaign."
       },
       "consumers": [
-        "edara-framework v6 live CLI",
-        "Independent scientific workers and external judges"
+        "edara-framework provided-material live CLI",
+        "Independent source and design workers",
+        "Read-only Proposal diagnostics and external evaluation"
       ],
       "dependencies": {
         "components": [

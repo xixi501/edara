@@ -73,16 +73,10 @@ def test_import_crash_recovery_uses_original_identity_and_saved_bytes(tmp_path, 
             raise RuntimeError(point)
     with pytest.raises(RuntimeError, match=boundary):
         prepare_user_materials(repo, manifest, parser, fault)
-    # A crash before the registration commit has not acknowledged an import.
-    # Once acknowledged, the original path can disappear without affecting recovery.
-    if boundary != "after_import_bytes":
-        for paper in manifest["documents"]:
-            Path(paper["path"]).unlink()
-        supplied = None
-    else:
-        supplied = manifest
+    for paper in manifest["documents"]:
+        Path(paper["path"]).unlink()
     reopened = Workspace(repo.workspace.root).run(repo.run_id)
-    result = prepare_user_materials(reopened, supplied, parser)
+    result = prepare_user_materials(reopened, None, parser)
     assert result["status"] == "ready"
     before = reopened.inspect("document")
     assert len(before) == 2
@@ -127,11 +121,16 @@ def test_duplicate_pdf_is_one_fulltext_and_cannot_bypass_shared_limit(tmp_path):
     assert not repo.inspect("source")
     first = manifest["documents"][0]
     manifest["documents"][1] = dict(first, reference_id="alias")
-    assert prepare_user_materials(repo, manifest, parser)["status"] == "ready"
+    # The refused preparation still has a frozen input identity. Different
+    # input belongs to another run; the shared campaign quota stays intact.
+    with pytest.raises(FrameworkError, match="different inputs"):
+        prepare_user_materials(repo, manifest, parser)
+    replacement = repo.workspace.create_run("proposal_supported", "papers")
+    assert prepare_user_materials(replacement, manifest, parser)["status"] == "ready"
     with repo.workspace.connection() as db:
         assert usage(db, "papers")["completed_unique"] == 1
         assert usage(db, "papers")["search_operations"] == 0
-    assert len(repo.inspect("document")) == 1
+    assert len(replacement.inspect("document")) == 1
 
 
 def test_imports_and_blobs_are_not_reusable_by_another_run(tmp_path):
@@ -155,7 +154,7 @@ def test_manifest_cannot_smuggle_scientific_artifacts_or_duplicate_ids(tmp_path)
         PapersManifest.model_validate(manifest)
 
 
-@pytest.mark.parametrize("boundary", ["after_import_saved", "after_import_parse", "after_import_document"])
+@pytest.mark.parametrize("boundary", ["after_import_bytes", "after_import_saved", "after_import_parse", "after_import_document"])
 def test_real_process_exit_releases_owner_and_resumes_saved_imports(tmp_path, boundary):
     repo, manifest, parser = setup(tmp_path, 2)
     program = '''
@@ -196,3 +195,95 @@ def test_provided_mode_blocks_provider_admission_until_preparation(tmp_path):
     prepare_user_materials(repo, manifest, parser)
     with repo.workspace.connection() as db:
         require_prepared_materials(repo, db, config)
+
+
+def test_unprepared_materials_reject_real_ledger_prepare_before_reserving(tmp_path):
+    from test_live_ledger import live_run, prepare
+    from edara.framework.domain.live import LiveRunConfig
+    from edara.framework.domain.materials import MaterialProtocol
+    from edara.framework.storage.resources import ResourceLedger
+    from edara.framework.storage.workspace import dump
+    repo = live_run(tmp_path)
+    config = LiveRunConfig.model_validate(repo.live_config()).model_copy(update={
+        "material_protocol": MaterialProtocol(initial_materials="user_provided", required_reference_ids=("paper-0",))})
+    with repo.workspace.transaction() as db:
+        db.execute("UPDATE live_configs SET data=? WHERE run_id=?", (dump(config), repo.run_id))
+    with pytest.raises(FrameworkError, match="before a provider"):
+        prepare(repo)
+    assert ResourceLedger(repo).rows() == []
+    assert ResourceLedger(repo).summary()["held_microusd"] == 0
+
+
+def test_import_and_network_acquisition_share_distinct_content_count(tmp_path):
+    from test_fulltexts import pdf, capture
+    from edara.framework.storage import fulltexts
+    repo, manifest, parser = setup(tmp_path, 1)
+    raw = pdf(manifest["documents"][0]["title"])
+    sha = hashlib.sha256(raw).hexdigest()
+    Path(manifest["documents"][0]["path"]).write_bytes(raw)
+    manifest["documents"][0]["expected_sha256"] = sha
+    parser.titles = {sha: manifest["documents"][0]["title"]}
+    assert prepare_user_materials(repo, manifest, parser)["status"] == "ready"
+    other = repo.workspace.create_run("supported", "papers")
+    value = capture(other, "network-mirror", raw)
+    fulltexts.record(other, "network-mirror", value)
+    with repo.workspace.connection() as db:
+        assert fulltexts.usage(db, "papers")["completed_unique"] == 1
+
+
+def test_concurrent_runs_cannot_overclaim_import_fulltext_quota(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    repo, manifest, parser = setup(tmp_path, 2, mode="live", limit=1)
+    other = repo.workspace.create_run("proposal_supported", "papers")
+    barrier = Barrier(2)
+    def compete(selected, paper):
+        barrier.wait(timeout=10)
+        try:
+            return prepare_user_materials(selected, {"documents": [paper]}, parser)["status"]
+        except FrameworkError as error:
+            return error.code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(compete, target, paper) for target, paper in zip((repo, other), manifest["documents"])]
+        results = [future.result(timeout=40) for future in futures]
+    assert sorted(results) == ["ready", "resource_limit"]
+    with repo.workspace.connection() as db:
+        assert usage(db, "papers")["completed_unique"] == 1
+        assert db.execute("SELECT COUNT(*) FROM imported_fulltext_facts").fetchone()[0] == 1
+
+
+def test_busy_parser_remains_waiting_and_resumes_without_poisoning_import(tmp_path):
+    from edara.framework.domain.workspace import AdmissionWait
+    repo, manifest, parser = setup(tmp_path, 1)
+    convert = parser.parse
+    def occupied(raw):
+        raise AdmissionWait("Shared parser is occupied", 123)
+    parser.parse = occupied
+    waiting = prepare_user_materials(repo, manifest, parser)
+    assert waiting["status"] == "not_ready" and waiting["wait"]["code"] == "resource_wait"
+    assert public_material_state(repo)[0]["error"] is None
+    parser.parse = convert
+    assert prepare_user_materials(repo, None, parser)["status"] == "ready"
+    assert parser.calls == 1
+
+
+def test_title_identity_uses_first_page_heading_not_body_mentions():
+    from edara.framework.storage.user_materials import _title_matches, _normal
+    from types import SimpleNamespace
+    parsed = SimpleNamespace(parser=SimpleNamespace(name="docling"), text="Segment Anything is cited here.",
+        structure={"document": {"texts": [
+            {"label": "section_header", "text": "A different research paper", "prov": [{"page_no": 1}]},
+            {"label": "text", "text": "We compare against Segment Anything.", "prov": [{"page_no": 1}]}]}})
+    assert not _title_matches(parsed, "Segment Anything")
+    assert _normal("第一篇论文") != _normal("另一篇论文")
+    parsed.structure["document"]["texts"][0]["text"] = "第一篇论文"
+    assert _title_matches(parsed, "第一篇论文") and not _title_matches(parsed, "另一篇论文")
+
+
+def test_old_fulltext_statistics_remain_read_only_without_import_table(tmp_path):
+    repo, _, _ = setup(tmp_path, 1)
+    with repo.workspace.transaction() as db:
+        db.execute("DROP TABLE imported_fulltext_facts")
+    with repo.workspace.connection() as db:
+        assert usage(db, "papers")["completed_unique"] == 0
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='imported_fulltext_facts'").fetchone()

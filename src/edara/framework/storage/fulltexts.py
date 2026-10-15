@@ -117,10 +117,13 @@ def usage(db, campaign_id):
                         (campaign_id,)).fetchone()
     if limits is None:
         raise FrameworkError("invalid_budget", "Campaign retrieval limits have not been explicitly configured")
-    completed = db.execute("SELECT COUNT(DISTINCT content_sha256) FROM ("
-        "SELECT content_sha256 FROM fulltext_facts WHERE campaign_id=? AND outcome='complete' "
-        "UNION ALL SELECT content_sha256 FROM imported_fulltext_facts WHERE campaign_id=?)",
-        (campaign_id, campaign_id)).fetchone()[0]
+    has_imports = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='imported_fulltext_facts'").fetchone()
+    query = "SELECT content_sha256 FROM fulltext_facts WHERE campaign_id=? AND outcome='complete'"
+    parameters = (campaign_id,)
+    if has_imports:
+        query += " UNION ALL SELECT content_sha256 FROM imported_fulltext_facts WHERE campaign_id=?"
+        parameters += (campaign_id,)
+    completed = db.execute("SELECT COUNT(DISTINCT content_sha256) FROM (" + query + ")", parameters).fetchone()[0]
     pending = db.execute("SELECT COUNT(*) FROM operations o LEFT JOIN fulltext_facts f USING(operation_id) "
         "WHERE o.campaign_id=? AND o.kind='fetch' AND (o.phase IN ('dispatching','outcome_unknown') "
         "OR (o.phase IN ('received','received_unsettled') AND f.operation_id IS NULL))", (campaign_id,)).fetchone()[0]

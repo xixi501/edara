@@ -40,4 +40,6 @@ class MaterialProtocol(Contract):
             raise ValueError("Required paper IDs must be unique")
         if self.initial_materials != "user_provided" and self.required_reference_ids:
             raise ValueError("Required imports need user-provided initial materials")
+        if self.initial_materials == "retrieved" and not self.supplemental_search:
+            raise ValueError("Disabling retrieval requires explicit user-provided initial materials")
         return self

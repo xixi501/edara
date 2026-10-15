@@ -4,10 +4,12 @@ from __future__ import annotations
 import asyncio
 from contextvars import Context
 import json
+from typing import Annotated
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.structured_output import ToolStrategy
+from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langsmith import tracing_context
@@ -16,6 +18,8 @@ from pydantic import Field, ValidationError
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.proposal import ProposalResult
 from ..domain.proposal_output import draft_schema, output_rules, validate_draft, REVIEW_KINDS
+from ..literature.directory import DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
+from .science import LocateInput
 
 
 class ReadArtifactInput(Contract):
@@ -26,7 +30,7 @@ class ReadSpanInput(Contract):
     span_id: str = Field(min_length=1)
 
 
-TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "read_span": ReadSpanInput}
+TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_span": ReadSpanInput}
 
 
 def authorize(task, repo, name, arguments):
@@ -42,6 +46,9 @@ def authorize(task, repo, name, arguments):
     artifact_ids = (*package.artifact_ids, *getattr(package, "context_artifact_ids", ()))
     if name == "read_artifact" and arguments["artifact_id"] not in artifact_ids:
         raise FrameworkError("scope_violation", "Artifact lies outside the task package")
+    if name == "locate" and arguments.get("document_id") is not None:
+        if arguments["document_id"] not in {document.document_id for document in repo.documents(task)}:
+            raise FrameworkError("scope_violation", "Location document lies outside the task package")
     if name == "read_span":
         allowed = {span.span_id for document in repo.documents(task) for span in document.spans}
         if arguments["span_id"] not in allowed:
@@ -83,12 +90,25 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     async def read_artifact(artifact_id: str):
         return await asyncio.to_thread(repo.read_artifact, task, artifact_id)
 
+    literature = None
+
+    async def locate(runtime: ToolRuntime, query: str = "", document_id: str | None = None,
+                     offset: Annotated[int, Field(ge=0, strict=True)] = 0,
+                     limit: Annotated[int, Field(ge=1, le=MAX_LOCATION_PAGE, strict=True)] = DEFAULT_LOCATION_PAGE):
+        nonlocal literature
+        if literature is None:
+            from ..profiles.literature import service
+            literature = service(repo, calls)
+        return await literature.locate(task, query, document_id=document_id, offset=offset, limit=limit,
+            operation_id=f"{task.task_id}/{runtime.tool_call_id}/locate")
+
     async def read_span(span_id: str):
         return await asyncio.to_thread(repo.read_span, task, span_id)
 
     tools = [StructuredTool.from_function(coroutine=function, name=name, description=description)
              for name, function, description in (
                  ("read_artifact", read_artifact, "Read the exact authorized immutable artifact and its bound conditions."),
+                 ("locate", locate, "List one metadata-only page of authorized source positions. Optional document_id scopes a known document; empty query enumerates it. Use next_offset while has_more, with limit at most 32. This does not read source text or approve an author's relevance choice; use read_span to inspect the original."),
                  ("read_span", read_span, "Read exact source text and context, preserving source dependencies."))
              if name in task.allowed_capabilities]
     backend = backend_for(repo, task)

@@ -340,7 +340,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (decision.decision_id, self.run_id, event.event_id))
 
     def _assignment_capabilities(self, assignment):
-        return ("read_artifact", "read_span", "artifacts")
+        return ("read_artifact", "locate", "read_span", "artifacts")
 
     def _assignment_resources(self, assignment):
         return ResourceScope(max_model_calls=16, max_tool_calls=12)

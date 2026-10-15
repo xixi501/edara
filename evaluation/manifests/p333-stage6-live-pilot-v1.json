@@ -945,6 +945,186 @@
           "sha256": "513a7b2565408e6c38c26a4086e88cda69d5e8bfe0b72158498ac62e69dbd0f7"
         }
       ]
+    },
+    {
+      "attempt": 15,
+      "run_id": "c132557ce27f40cfaf2f868b6b6a1070",
+      "source_commit": "5eaf3bda9b96e6d5fc1c2d95cec638594f5677c7",
+      "wheel_build_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+      "execution_fingerprint": "cd12101bf1f651913f6cdf13aab30b1a7f636f2dbb192a21e0470df0be215f01",
+      "wheel_sha256": "548afeea9bb2f6e59d339191f3a7c291e18fdffaa04b59f03a0f14166d692ba9",
+      "config_sha256": "9be7c52dda2f358e3ada35e364f51b0cfa086fed152dddb2c7aa03a222b28d73",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "reviewer_tool_protocol": "native",
+      "reviewer_calls": 4,
+      "source_count": 5,
+      "parsed_documents": 5,
+      "read_position_records": 370,
+      "science_artifacts": 31,
+      "artifact_counts": {
+        "source_screening": 5,
+        "atom": 6,
+        "statement": 8,
+        "relation": 10,
+        "anchor": 1,
+        "gap_resolution": 1
+      },
+      "input_screening": [
+        {
+          "title": "LERF: Language Embedded Radiance Fields",
+          "source_id": "source-63e275ef17ba542092c83315",
+          "judgment": "relevant",
+          "basis": "read_spans",
+          "declared_read_spans": 9,
+          "scientific_approval": false
+        },
+        {
+          "title": "3D Gaussian Splatting for Real-Time Radiance Field Rendering",
+          "source_id": "source-618599dbb55f6f3010b7a03a",
+          "judgment": "relevant",
+          "basis": "read_spans",
+          "declared_read_spans": 3,
+          "scientific_approval": false
+        },
+        {
+          "title": "Segment Anything",
+          "source_id": "source-6f14260c8a1f2323568e5969",
+          "judgment": "relevant",
+          "basis": "read_spans",
+          "declared_read_spans": 1,
+          "scientific_approval": false
+        },
+        {
+          "title": "Weakly Supervised 3D Open-vocabulary Segmentation",
+          "source_id": "source-7792ca4b9793adc7b31ffe33",
+          "judgment": "relevant",
+          "basis": "read_spans",
+          "declared_read_spans": 1,
+          "scientific_approval": false
+        },
+        {
+          "title": "Contrastive Lift: 3D Object Instance Segmentation by Slow-Fast Contrastive Fusion",
+          "source_id": "source-35353e208b17ab6a1b5aa0f1",
+          "judgment": "relevant",
+          "basis": "read_spans",
+          "declared_read_spans": 1,
+          "scientific_approval": false
+        }
+      ],
+      "source_reviews": 24,
+      "source_review_verdicts": {
+        "accepted": 24
+      },
+      "candidate_count": 1,
+      "independent_candidate_tasks": 2,
+      "comparison_count": 0,
+      "method_count": 0,
+      "plan_count": 0,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "experiments": "not_run",
+      "stopped": true,
+      "paused": false,
+      "usage_cost_microusd": 290217,
+      "reserved_microusd": 0,
+      "model_send_count": 42,
+      "received_model_responses": 40,
+      "summary_dispatch_claims": 4,
+      "received_summary_responses": 4,
+      "outcome_unknown_count": 0,
+      "format_repair_requests": 0,
+      "imported_pdfs": 5,
+      "retrieval_operation_counts": {
+        "search": 0,
+        "fetch": 0
+      },
+      "source_review_rework": {
+        "policy_chose_review_again": true,
+        "bound_successor_admitted": false,
+        "original_task_id": "c132557ce27f40cfaf2f868b6b6a1070:decision:6:method:review",
+        "feedback_status": "available",
+        "successor_task_ids": [],
+        "ordinary_review_task_id": "c132557ce27f40cfaf2f868b6b6a1070:decision:7:method:review",
+        "diagnosis": "Proposal legal_actions filtered out independent candidate failures, but Science decide included them when selecting rework. The offered review was admitted without submission_feedback and its child scope. This is a routing defect, not a completed or correctly bounded W1 rework."
+      },
+      "zero_new_send_resume_verified": false,
+      "terminal_replay_status": "not_run; targeted read-only diagnoses only",
+      "diagnosis": "Five sources have explicit read-based relevance screenings; 24 source-faithfulness reviews and synthesis committed. Two independent candidate tasks were dispatched. One candidate used an authorized accepted statement ID in a technical-atom slot and was rejected by the unchanged artifact_kind gate. The other candidate committed, but its native Reviewer proposed ten authorized read_span calls; the single-call guard rejected the entire batch before tool effects and format-repair eligibility masked the original batch error. A later gap-resolution source review was rejected for uncertain citations; Policy chose another review, but the menu/admission filtering discrepancy left it unbound to W1 and that review also failed. No common comparison, Method/Plan, final Proposal or external score exists.",
+      "required_next_step": "User explicitly approved bounded local read batches. Implement whole-batch authority and quota admission through existing framework tools, align typed material-ID output with current consumers, and make source-review rework menu/admission scopes identical. Verify targeted behavior before a new freeze; preserve this stopped attempt and all costs.",
+      "explicit_continuations": [
+        {
+          "sequence": 1,
+          "reason": "Confirmed connection-stage not_sent; prior controller exited; original operation, context and cumulative budget reused"
+        },
+        {
+          "sequence": 2,
+          "reason": "Confirmed connection-stage not_sent; prior controller exited; original operation, context and cumulative budget reused"
+        }
+      ],
+      "elapsed_seconds_to_terminal_artifact": 917.233074426651,
+      "evidence": [
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/installed-package.json",
+          "sha256": "88d9d1324eea798b74b5cecef94283fd5cfb08786bf6134545b047b69870a85c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/release-ready.json",
+          "sha256": "953a1b6bba8995b443142537023f69756c87478f81b389e254350c3ce1cb8218"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/run-identity.json",
+          "sha256": "1c6f0922073292dc44848a3b9fefcbef356f28d9beb539d64a2529ee44f0ab4b"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/materials-preparation.json",
+          "sha256": "0ffe7797fdeadb17a7b58118bce7b37a5d77ea834a1fc0334b791557d0b87268"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/generation-result.json",
+          "sha256": "58ab39cae629dadc4b9ca89791d8806e46fdb2ecfeeaffc014d09475bd685bb8"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/resume-1-intent.json",
+          "sha256": "3f44e12192f6a4a8be7ffa324e42d9ebd855b592184e5b97ffdbaac5c09ac9b4"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/resume-1-result.json",
+          "sha256": "cabbcbd9cf3c9bbcb74b9f5e6d4e9af7f150591e515ff6b969c6cae2e0434f00"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/resume-2-intent.json",
+          "sha256": "ef620df4aaa0d89dac48aca9a81081c035ac62c8ece624a2c8f7db5b6e74b08b"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/resume-2-result.json",
+          "sha256": "857bc625e76438af516a47f8017be8c87a8a9dd294bf7264b2f845f9cc36f727"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/candidate-review-diagnosis.json",
+          "sha256": "ff09ea308830fdd19ddf306bf31de7ab12995e3baf8c4bbc325c82cde872518c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/candidate-id-diagnosis.json",
+          "sha256": "c06d4b5f49a0f1e87e89f24bc0f65f27bbe44358fef3e6e82865157b83bacc1a"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt15/review-routing-diagnosis.json",
+          "sha256": "b1ba3c7c86399db252d3bbe25c255d7200c204dd09b8268da6f53d4f8bafafbd"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -962,25 +1142,25 @@
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": false,
-    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempts 12-14 received targeted diagnosis only, no new terminal replay."
+    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempts12-15 have targeted diagnoses only. Final combined audit/replay remains pending on the selected new frozen terminal."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 14,
-    "run_id": "ebc9a0d52a474110b69b03d58d7fdb86",
-    "campaign_spent_microusd": 945800,
+    "attempt": 15,
+    "run_id": "c132557ce27f40cfaf2f868b6b6a1070",
+    "campaign_spent_microusd": 1236017,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_after_policy_selected_rework_provider_protocol_failure",
-    "scope": "attempts_1_through_14; new native Reviewer profile validation underway; stopped records retained",
+    "generation_status": "stopped_after_native_read_batch_and_typed_id_contract_failures",
+    "scope": "attempts_1_through_15; user-approved bounded local read-batch repair and targeted contract/routing fixes underway",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 30,
-    "source_reviews_in_latest_run": 0,
+    "science_artifacts_in_latest_run": 31,
+    "source_reviews_in_latest_run": 24,
     "scientific_experiments_run": false,
     "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received"
   },

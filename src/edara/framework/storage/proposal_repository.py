@@ -135,8 +135,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                     elif subject.get("stale_candidate_id"):
                         original = subject["stale_candidate_id"]
                         feedback = [a["artifact_id"] for a in p["artifacts"] if (
-                            a["kind"] == "assessment" and a["data"]["candidate_id"] == original or
-                            a["kind"] == "comparison" and original in a["data"]["candidate_ids"])]
+                            a["kind"] in {"assessment", "assessment_challenge", "proposal_review", "proposal_review_challenge"}
+                            and a["data"]["candidate_id"] == original or
+                            a["kind"] in {"comparison", "comparison_challenge"} and original in a["data"]["candidate_ids"])]
                         offer(target, sid, "revise_candidate", (original, *feedback))
                     continue
                 candidates.append(candidate)

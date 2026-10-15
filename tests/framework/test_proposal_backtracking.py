@@ -15,6 +15,14 @@ def test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_cand
     workspace.create_campaign("backtracking", 100000)
     workspace.configure_account("fake", AccountLimits())
     repo = workspace.create_run("proposal_backtracking", "backtracking")
+    # This full evidence-return scenario now includes independent challenges.
+    # Grant sufficient fixture Policy work before any operation is prepared;
+    # production/live authorizations and cumulative money limits are unchanged.
+    root = repo.root_task()
+    root = root.model_copy(update={"resources": root.resources.model_copy(update={"max_model_calls": 64})})
+    with workspace.transaction() as db:
+        db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (root.model_dump_json(), repo.run_id, root.task_id))
+        db.execute("UPDATE scopes SET call_limit=64 WHERE scope_id=?", (root.budget_scope_id,))
     calls = AsyncCalls(repo)
     before = {}
     trace = []

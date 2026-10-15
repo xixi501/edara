@@ -1,5 +1,11 @@
 # 评价与验收
 
+## P333-X7-W1：来源提交拒绝后的 Policy 返工
+
+[专项工程记录](manifests/p333-source-review-rework-engineering-v1.json) 绑定 `a260ad6`：35 个不同用例最终通过。首批 33 passed／2 failed，失败分别为新测试误限 Reviewer 必须全部给 insufficient，以及临时切换诊断展示 mode 后错误比较整份 rows；修正这两处测试后，2 项补验通过，生产代码未变。原失败和各批次哈希保留，不计为一次无失败全量回归。
+
+真实 control_graph 的记录模型分别选择返工与停止；create_agent Reviewer 的保存请求包含原 task／响应／科学对象／uncertain span 反馈。Reviewer 独立给出的 insufficient／rejected 通过原 Gate 后创建原 EvidenceGap 并开放补证；再次接受 uncertain 引用仍被拒绝。一次机会、取消与重启、来源后续变更、版本错绑、金额／调用／工具剩余、原格式修复资格和其他失败阻断均分别检查。没有真实模型调用、旧 run 恢复或 parser 变更；阶段 7 的原 `9d07fa4` 验收身份保持不变。
+
 ## plan333 阶段 8：职责核对与终态交接
 
 结构核对见 [阶段 8 工程记录](manifests/p333-stage8-engineering-v1.json)：对 145 个 framework Python 文件做 AST 导入／名称检查，并人工核对当前 CLI、宿主、checkpoint、账本和科学提交消费者。当前路径不调用旧 `edara.agent`、`NativeLoop`、旧恢复授权链或全量控制历史重放。局部调用身份和由任务事实推导的 pending 集合继续保留，不能靠删词证明工程减负。

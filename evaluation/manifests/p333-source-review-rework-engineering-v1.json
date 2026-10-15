@@ -1,0 +1,135 @@
+{
+  "actual_paid_cost_microusd": 0,
+  "boundary": "Offline targeted engineering validation only; old stopped runs, scientific verdicts, parser outputs and the prior 9d07fa4 stage7 acceptance remain unchanged.",
+  "checks": {
+    "bound_original_feedback": true,
+    "cumulative_resource_limits": true,
+    "explicit_policy_choice": true,
+    "genuine_review_gap_route": true,
+    "one_rework_persistent": true,
+    "scientific_gate_unchanged": true,
+    "unrelated_failure_still_blocking": true
+  },
+  "failure_diagnosis": [
+    "The new fixture expected all insufficient, but the real fake Reviewer independently returned insufficient and rejected, both valid non-accepted reviews. The assertion was corrected without changing production behavior.",
+    "The lineage format-repair denial correctly fired; the fixture compared diagnostic rows while workspace display mode was temporarily changed. Restoring mode before comparison confirms no ledger mutation or extra send."
+  ],
+  "feature_id": "P333-X7-W1",
+  "independent_review": "freeze_attempt12 read-only review and root review; no remaining blocking finding reported before final test completion.",
+  "not_run": [
+    "Real model request",
+    "New live run",
+    "Scientific experiment",
+    "All-stage regression",
+    "Old-run recovery or historical audit"
+  ],
+  "passed_distinct_tests": 35,
+  "production_source_unchanged_between_batches": true,
+  "registration_commit": "185d9707b9aeef6fb829336a660067102dc59210",
+  "repair_replay_boundaries": [
+    "Policy choice uses real control_graph, recorded model call and decision admission for both source and Proposal repository consumers.",
+    "Actual create_agent Reviewer requests contain the full typed submission_feedback; recorded insufficient/rejected review enters original EvidenceGap/acquire route.",
+    "Reinvoking the completed worker and scientific submission reuses response/receipt; old failed task responses/costs stay identical.",
+    "Later source document-head changes do not reactivate an already handled original failure."
+  ],
+  "resource_boundary": {
+    "child_calls": "Original model allowance minus model/summary/decisions send_count, including format repair and confirmed not_sent; also bounded by parent remaining call allowance.",
+    "child_money": "Minimum of parent remaining committed cost+hold budget and nonzero original task displayed amount minus all original cost+hold.",
+    "child_tools": "Original maximum minus all recorded original tools.",
+    "format_repair": "Original task used correction denies successor correction; ordinary task behavior remains unchanged.",
+    "one_rework": "Persisted successor package consumes opportunity even if cancelled or subsequently failed.",
+    "parent": "Original task budget_scope_id; existing target/run/campaign/generation ancestors remain authoritative.",
+    "unknown": "Unresolved original sends or unmetered received calls deny rework admission."
+  },
+  "retained_failures": [
+    {
+      "batch": 1,
+      "test": "tests/framework/test_source_review_rework.py::test_real_worker_receives_feedback_and_insufficient_review_opens_existing_gap_route"
+    },
+    {
+      "batch": 1,
+      "test": "tests/framework/test_source_review_rework.py::test_original_format_repair_remains_consumed_for_rework"
+    }
+  ],
+  "schema_version": "edara.source-review-rework-engineering/v1",
+  "source_commit": "a260ad6f458a07830a69eaabed0164530363d72e",
+  "source_environment_fingerprint": "134b2de5d0b46076c54d6206d2aa41d7d038c0ef8418dba591af51c7ec77bcb4",
+  "source_sha256": {
+    "src/edara/framework/domain/science.py": "ffd88c04f8da47dbb639e5595a21e3d96bd0f1b75ab9e1d415683dc1c695cb5b",
+    "src/edara/framework/providers/model_factory.py": "d5f59857fe96eb2666fad217a87ee83b8b2b89bf72ac56e2ea54709e939b4aad",
+    "src/edara/framework/storage/format_repair.py": "4a41b0624bd629e3e2315979317b8a234c1bda9d0c315b3a9d44c85202222c14",
+    "src/edara/framework/storage/science_repository.py": "3c41d91a7e4c6db8dd86a4573c99529784ca06b5aaa5aef9e611635ad149748f",
+    "src/edara/framework/storage/source_review_feedback.py": "b80215d051cbdc3038a9353d82fdf828d08cd5a2aa8182cec9f49912649ad687",
+    "tests/framework/test_source_review_rework.py": "7a02efac6d530f772efb459138fdcb8d0618c3d635194df473cdac82a774f850"
+  },
+  "test_batches": [
+    {
+      "errors": 0,
+      "failures": 2,
+      "locator": "p333-stage78-evidence/source-review-rework-01.xml",
+      "root": "test-artifacts",
+      "seconds": 86.954,
+      "sha256": "9667bdee927c02928cb916882d552d9980365139a3a748e198aab0ca08763840",
+      "skipped": 0,
+      "test_ids": [
+        "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop[False-review]",
+        "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop[False-stop]",
+        "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop[True-review]",
+        "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop[True-stop]",
+        "tests/framework/test_source_review_rework.py::test_real_worker_receives_feedback_and_insufficient_review_opens_existing_gap_route",
+        "tests/framework/test_source_review_rework.py::test_rework_again_accepting_uncertain_material_is_rejected_without_another_chance",
+        "tests/framework/test_source_review_rework.py::test_cancel_and_reopen_keep_the_one_persisted_rework_opportunity_consumed",
+        "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework[cancel_original]",
+        "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework[question_revision]",
+        "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework[artifact_version]",
+        "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework[different_failure]",
+        "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework[unknown_call]",
+        "tests/framework/test_source_review_rework.py::test_unavailable_original_or_other_engineering_failure_never_gains_rework[stop_threshold]",
+        "tests/framework/test_source_review_rework.py::test_rework_cannot_send_under_changed_original_feedback[original_operation_id]",
+        "tests/framework/test_source_review_rework.py::test_rework_cannot_send_under_changed_original_feedback[original_response]",
+        "tests/framework/test_source_review_rework.py::test_rework_cannot_send_under_changed_original_feedback[artifact_bindings]",
+        "tests/framework/test_source_review_rework.py::test_rework_scope_counts_old_summaries_repairs_confirmed_unsent_and_money",
+        "tests/framework/test_source_review_rework.py::test_original_format_repair_remains_consumed_for_rework",
+        "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send[None]",
+        "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send[after_response_saved]",
+        "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send[after_settlement]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_rejects_scientific_changes_but_retains_both_fees[changed0]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_rejects_scientific_changes_but_retains_both_fees[changed1]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_rejects_scientific_changes_but_retains_both_fees[changed2]",
+        "tests/framework/test_live_format_repair.py::test_truncation_unknown_and_incomplete_content_do_not_trigger_a_repair[truncated]",
+        "tests/framework/test_live_format_repair.py::test_truncation_unknown_and_incomplete_content_do_not_trigger_a_repair[unknown]",
+        "tests/framework/test_live_format_repair.py::test_truncation_unknown_and_incomplete_content_do_not_trigger_a_repair[incomplete_json]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_cannot_change_original_context_before_paid_send[changed0]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_cannot_change_original_context_before_paid_send[changed1]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_cannot_change_original_context_before_paid_send[changed2]",
+        "tests/framework/test_live_format_repair.py::test_format_repair_cannot_change_original_context_before_paid_send[changed3]",
+        "tests/framework/test_live_format_repair.py::test_duplicate_keys_are_ambiguous_and_cannot_authorize_paid_repair",
+        "tests/framework/test_live_format_repair.py::test_enum_word_used_as_scope_identity_is_never_case_normalized",
+        "tests/framework/test_science_storage.py::test_uncertain_ocr_cannot_be_accepted_but_insufficient_review_is_recorded",
+        "tests/framework/test_context_science.py::test_builder_reads_complete_required_material_and_keeps_gaps"
+      ],
+      "tests": 35
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "locator": "p333-stage78-evidence/source-review-rework-02.xml",
+      "root": "test-artifacts",
+      "seconds": 17.547,
+      "sha256": "ff104c767577faaa42b044936118376b6d2d33ef758e3a0b524e2d29f5bcc048",
+      "skipped": 0,
+      "test_ids": [
+        "tests/framework/test_source_review_rework.py::test_real_worker_receives_feedback_and_insufficient_review_opens_existing_gap_route",
+        "tests/framework/test_source_review_rework.py::test_original_format_repair_remains_consumed_for_rework"
+      ],
+      "tests": 2
+    }
+  ],
+  "unchanged_gate_ledger_parser_sha256": {
+    "src/edara/framework/literature/docling_child.py": "18f87b9065462567c1cd9d93195a59208a17822f969ad2174a5d2d11446bc141",
+    "src/edara/framework/literature/parser.py": "b87f8c51902e4e4775410689559a79918868ee017a7c0e4f11f3531a23e1df18",
+    "src/edara/framework/storage/resources.py": "c817d4cdd3c473ecb4d33580f535d579c88678ba2afb54a23b981c342e4a19f1",
+    "src/edara/framework/storage/science_submission.py": "45ba1c107c52c6671ecbed5acb23e058e367b4edc71b198458ba141d6d1c5fbf"
+  },
+  "verdict": "passed"
+}

@@ -17735,7 +17735,7 @@
     {
       "feature_id": "P333-X7-W1",
       "title": "Policy-selected bounded source review rework after uncertain-source rejection",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -17768,7 +17768,9 @@
         "observation": "Attempt13 has visible uncertainty, actual OCR material and a stop-only Policy menu after source-review submission rejection; original runs remain unchanged."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "a260ad6f458a07830a69eaabed0164530363d72e"
+        ],
         "paths": [
           "src/edara/framework/domain/science.py",
           "src/edara/framework/storage/science_repository.py",
@@ -17867,9 +17869,19 @@
       "non_goals": [
         "No scientific verdict rewrite, automatic dispatch, parser edits, new live run, model call, push or merge."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "a260ad6f458a07830a69eaabed0164530363d72e",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-source-review-rework-engineering-v1.json",
+        "schema_version": "edara.source-review-rework-engineering/v1",
+        "sha256": "b2879bcbff58fe8b18a5e6f36add3d4de65c5ded0d6c86421de73a8edd385184",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "a260ad6f458a07830a69eaabed0164530363d72e"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

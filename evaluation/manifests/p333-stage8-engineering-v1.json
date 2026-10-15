@@ -7,7 +7,7 @@
     "responsibility_and_capability_inventory": true
   },
   "command_validation": {
-    "boundary": "Argument parsing only; no live action or export invoked. Actual new-run terminal controls/replay remain in terminal_verification.",
+    "boundary": "Installed frozen CLI pause/resume/status demonstrated on a separate simulation fixture. Live run is unchanged. Terminal read-only CLI and replay remain pending. Report export/verify-delivery have parser coverage and historical stage6 delivery evidence, not a new live report.",
     "commands": [
       [
         "status",
@@ -65,7 +65,18 @@
         "DELIVERY_DIRECTORY"
       ]
     ],
-    "status": "parser_verified"
+    "status": "installed_simulation_controls_verified_terminal_readonly_pending",
+    "installed_controls": {
+      "root": "test-artifacts",
+      "locator": "p333-stage78-evidence/installed-cli-controls-dcab771.json",
+      "sha256": "c7c7584df34cc76e741897f7a75818b8290735b09c0fd3b0724966c69f9a5f53",
+      "source_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+      "source_version": "cd12101bf1f651913f6cdf13aab30b1a7f636f2dbb192a21e0470df0be215f01",
+      "pause_new_send_claims": 0,
+      "resume_fake_send_claims": 4,
+      "simulated_cost_microusd": 80,
+      "actual_paid_cost_microusd": 0
+    }
   },
   "current_capability_gaps": [
     {
@@ -117,7 +128,7 @@
     "result": "passed",
     "test": "tests/framework/test_boundaries.py::test_framework_does_not_depend_on_legacy_execution_or_credential_loaders"
   },
-  "production_implementation_commit": "17efb5df3a1a4620d151237d27f5efad88b15e72",
+  "production_implementation_commit": "ef22ce4c801d5075ff1f66f390e0fdc0c2696ac7",
   "responsibilities": {
     "application_retained": [
       "Scientific task/capability admission and dependency versions",
@@ -138,8 +149,8 @@
     "real_proposal_complete": false,
     "scientific_experiments_run": false
   },
-  "source_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
-  "source_environment_fingerprint": "6e7d0d64eeabbf1ae9121198d8d6e6a3235043232b5ac58b9371be92d4e7eccf",
+  "source_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+  "source_environment_fingerprint": "cd12101bf1f651913f6cdf13aab30b1a7f636f2dbb192a21e0470df0be215f01",
   "source_inventory": [
     {
       "path": "src/edara/framework/cli.py",
@@ -192,19 +203,39 @@
     {
       "path": "src/edara/framework/profiles/live.py",
       "sha256": "aae68399d7a94d45f6a0d72f7408c3e2856758ad62a757e23bfde9d168797ce4"
+    },
+    {
+      "path": "src/edara/framework/storage/science_repository.py",
+      "sha256": "3c41d91a7e4c6db8dd86a4573c99529784ca06b5aaa5aef9e611635ad149748f"
+    },
+    {
+      "path": "src/edara/framework/storage/source_review_feedback.py",
+      "sha256": "b80215d051cbdc3038a9353d82fdf828d08cd5a2aa8182cec9f49912649ad687"
     }
   ],
   "structural_scan": {
     "forbidden_matches": [],
-    "framework_python_files": 145,
+    "framework_python_files": 147,
     "method": "Python AST imports and names; current v6 CLI, host, checkpoint and repository consumers inspected separately.",
     "old_control_history_replay": "No current route imports edara.agent; host resumes LangGraph checkpoint plus repository operation/commit receipts.",
-    "pending_state": "run_repository.observe derives task sets from recorded facts; context middleware pending_operation_id is task-local checkpoint state."
+    "pending_state": "run_repository.observe derives task sets from recorded facts; context middleware pending_operation_id is task-local checkpoint state.",
+    "source_set_sha256": "ec47c13cccb5f499e89e847cdeb2abbb45350338271b3b8a2f2972b16b3505e1",
+    "evidence": {
+      "root": "test-artifacts",
+      "locator": "p333-stage78-evidence/stage8-structure-dcab771.json",
+      "sha256": "2d72d89f990839b63b1d10079593318f75c186ba052a777aa5b6b99caabb920d"
+    }
   },
   "terminal_verification": {
     "reason": "The root owner will combine consistency inspection and zero-new-send replay exactly once on the new frozen terminal run; old runs are not rescanned.",
     "run_id": null,
-    "status": "pending"
+    "status": "pending",
+    "prepared_verifier": {
+      "root": "test-artifacts",
+      "locator": "p333-stage78-evidence/verify-attempt12-terminal.py",
+      "sha256": "3bba2a4ad2717a0c6915b0290e3f308f4f5bfcf90a012a0586ced389f9cd98ab",
+      "static_review": "Passed, including original Policy request, source-review receipt/Gap/author separation and W1 scope/lineage bindings; not yet executed."
+    }
   },
   "tool_extension": {
     "boundary": "New side effects or scientific artifacts still require their own accounting/provenance/commit contracts.",
@@ -216,5 +247,13 @@
     ],
     "recovery_or_storage_protocol_change_required": false
   },
-  "verdict": "structure_verified_terminal_pending"
+  "verdict": "structure_verified_terminal_pending",
+  "historical_structure_evidence": {
+    "source_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+    "source_environment_fingerprint": "6e7d0d64eeabbf1ae9121198d8d6e6a3235043232b5ac58b9371be92d4e7eccf",
+    "manifest_sha256": "8f7206b958118b776692af01bfa6141eec4aaa54576695c260b6e97ea2c12ed9",
+    "location": "evaluation/manifests/p333-stage8-engineering-v1.json",
+    "repository_commit": "85dd650",
+    "boundary": "Prior source-bound structure/parser-only evidence retained in Git; not relabeled as the current source."
+  }
 }

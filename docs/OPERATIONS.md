@@ -2,7 +2,7 @@
 
 ## plan333 阶段 7：用户论文、运行预览与只读诊断
 
-真实配置的 `material_protocol` 明确初始材料与后续补证：`initial_materials=user_provided` 使用操作者提供的 PDF，`supplemental_search=true` 仍允许任务授权范围内检索。`required_reference_ids` 记录本次必须说明处理情况的来源。它不修改公开案例的原协议，也不把已提供或已解析写成已读、已审查。固定材料配置须将补证开关设为 false。
+真实配置的 `material_protocol` 明确初始材料与后续补证：`initial_materials=user_provided` 使用操作者提供的 PDF，`supplemental_search=true` 仍允许任务授权范围内检索。`required_reference_ids` 记录本次必须说明处理情况的来源。它不修改公开案例的原协议，也不把已提供或已解析写成已读、已审查。固定材料配置须显式提供初始 PDF 并将补证开关设为 false；不支持关闭全部检索却又要求系统自行获取初始论文。
 
 ```powershell
 edara-framework live-preview --config live-config.json --parser-config parser.json --papers-manifest papers.json
@@ -12,9 +12,15 @@ edara-framework diagnose --workspace workspace-v6-live --run-id RUN_ID
 
 `papers.json` 使用 `edara.user-papers/v1`：`documents` 中逐项提供 `reference_id`、`title`、`path`，以及可选的 `authors`、`doi`、`arxiv_id`、`version`、`expected_sha256`。路径只供操作端读取，模型收到来源目录和可回读位置；输入不能包含旧原子、审查或方案。启动前复制并解析原始材料，准备未完成时返回原 run 身份，不开始模型工作。导入和解析恢复沿用原回执，不通过再次检索制造来源事实。
 
+导入后原始字节由本 run 保存，恢复使用原导入意图和回执，不依赖原文件仍在。重复提交同一批内容返回已有结果；同身份替换字节、来源或文献版本会被拒绝，不用新 run 隐藏旧失败或重置费用。导入的不同完整 PDF 与网络获取共享 campaign 全文额度，相同内容不重复计数；导入不增加远端检索次数。新建运行、准备未完成、恢复成功和科学接受分别查看。
+
+材料任务先保存逐来源相关／排除判断与依据，再由独立 Reviewer 核对来源覆盖以及机制、基线、条件、限制、反证、相关工作六项需要。相关材料需实际回读；无法取得或依据不足时保留缺口。综合形成后仍可围绕开放缺口补证；新材料必须进入受影响候选的当前审查，不能靠旧结论绕过。已有 PDF 针对具体缺口重新回读并提取的接续正在实施，不要把再次解析同一文件当作补证完成。
+
 预览核对文件与 hash、本地解析环境和明确的模型配置，不转换 PDF、不联网、不读凭据、不创建 run。`technical_status=ready` 仅表示预检通过；`launch_status=awaiting_live_authorization` 表示预览没有检查或授予付费授权。默认预算不是授权；已获批准的 campaign 可使用显式执行命令，普通接续不要求重复批准。预算字段是硬上限，模型 quote 只对应预览占位消息，完整运行费用估计为空。
 
 `diagnose` 只读保存事实，分别列出来源数、全文版本、实际回读、来源审查条目与独立 Reviewer 任务数、候选／比较／Method／Plan 精确版本、原审查问题、修订绑定、失败及费用。它不读取原始模型正文、推理文本或私有评价请求，不改变科学状态。六项外评分别保留有效数值、缺失原因和两家模型分歧，未完成不填零。诊断 hash 绑定本次可见事实；不同源码、材料协议或配置的开发尝试不能混作同条件重复实验。
+
+阶段 7 仍在集成与验收中。本轮临时使用 GLM 生成及独立 GLM Reviewer 的配置只用于已获授权的新冻结试跑，不修改旧 run 的模型；内部角色独立，但模型家族相同。跨家族外评仍等待 DeepSeek 恢复及合格 Proposal，不以同家族评分替代。截至本次更新，新真实 run 尚未启动。
 
 ## plan333 阶段 6：真实 Proposal 准备与隔离运行（实施中）
 

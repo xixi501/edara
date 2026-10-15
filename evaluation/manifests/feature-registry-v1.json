@@ -17391,6 +17391,104 @@
       ],
       "status": "in_progress",
       "title": "Live augmented-development proposal pilot with independently metered evaluation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_user_materials.py",
+          "tests/framework/test_material_coverage.py",
+          "tests/framework/test_stage7_diagnostics.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Original frozen runs remain immutable; saved public artifacts inform offline regression fixtures and diagnosis only."
+        },
+        "metrics": []
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "93ad5fe9fd7138fc66d06546fbfc36edc2f33fac",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4a76b109f91c6bf3f71f05cf767380f38ff5e0376bd62d01f1165e763400e626",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "a0dfc9c1d078ed556c9f4a578e21391a9219033eed3bf889b380dbd977f0661b"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "8747c648e47f091065898815e5683d9137754dea901d3f7c8a09fb2f60c741a3"
+          },
+          {
+            "path": "src/edara/framework/storage/async_calls.py",
+            "sha256": "fbe1e096928bcc87e3ca8c0d3e58757d6cb67c40031c7e2c7988a7462cd17e4a"
+          },
+          {
+            "path": "src/edara/framework/storage/study_repository.py",
+            "sha256": "3f28759c4fab63c535894134ecdd7c60cffebdafbdd6d3bac08a2126dae0ba93"
+          }
+        ],
+        "observation": "Clean stage 5 delivery; preserve frozen runs and environments. New v6 workspaces only."
+      },
+      "consumers": [
+        "edara-framework v6 live CLI",
+        "Independent scientific workers and external judges"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite",
+          "docker"
+        ],
+        "feature_ids": [
+          "P333-X3",
+          "P333-X4",
+          "P333-X6",
+          "P333-X6-W1"
+        ]
+      },
+      "expected_behavior": "Explicit multi-PDF inputs are immutable and resumable; actual reads and source evidence stay separate; relevant gaps keep supplementation legal after synthesis and candidate creation; independent assessments bind concrete coverage. Stage7 diagnostics, readiness and evaluation summaries retain protocol, source, fee and failure boundaries.",
+      "feature_id": "P333-X7",
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/materials.py",
+          "src/edara/framework/storage/user_materials.py",
+          "src/edara/framework/storage/fulltexts.py",
+          "src/edara/framework/storage/science_sources.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/evaluation",
+          "src/edara/framework/cli.py"
+        ],
+        "boundary": "Operator-only PDF manifests; durable source-bound import receipts, original Docling/read tools and shared campaign fulltext limits. No synthetic HTTP history or inherited scientific judgments. Existing Kernel gates and one explicit format correction remain in force."
+      },
+      "non_goals": [
+        "No old-run migration, scientific experiments, automatic model fallback, changed scientific review thresholds or new paid benchmark campaigns."
+      ],
+      "problem": "One retrieved paper and completed synthesis prematurely closed acquisition; live runs cannot import operator-provided PDFs; evaluation lacks protocol-aware diagnostics.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "User-provided research materials, continued evidence acquisition and Proposal diagnostics"
     }
   ],
   "registry_id": "edara-public-features",

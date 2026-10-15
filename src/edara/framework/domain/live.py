@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 from .contracts import Contract
 from .workspace import Quote
+from .materials import MaterialProtocol
 
 
 class PriceProfile(Contract):
@@ -60,6 +61,7 @@ class LiveRunConfig(Contract):
     seed_sources: tuple[dict, ...]
     models: dict[str, ModelProfile]
     retrieval: RetrievalPolicy = Field(default_factory=RetrievalPolicy)
+    material_protocol: MaterialProtocol = Field(default_factory=MaterialProtocol)
     campaign_limit_microusd: int = Field(default=30_000_000, ge=0)
     generation_limit_microusd: int = Field(default=24_000_000, ge=0)
     evaluation_limit_microusd: int = Field(default=6_000_000, ge=0)

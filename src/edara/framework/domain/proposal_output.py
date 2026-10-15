@@ -35,11 +35,27 @@ def output_rules(kind):
           "approve your own work, change the task kind, or hide a scientific change in a format correction.")
 
 
-def draft_schema(kind):
+def _material_scope(kind, material_ids):
+    if kind not in {"candidate", "revise_candidate"} or material_ids is None:
+        return None
+    if not material_ids["atom_ids"] or not material_ids["evidence_ids"]:
+        raise FrameworkError("unbound_source", "Candidate output requires authorized usable technical atoms and source evidence")
+    return material_ids
+
+
+def draft_schema(kind, *, material_ids=None):
     required = required_fields(kind)
     schema = ProposalDraft.model_json_schema()
     bind_screening_schema(schema, reviewer=True)
     schema["description"] = output_rules(kind)
+    scope = _material_scope(kind, material_ids)
+    if scope is not None:
+        fields = schema["$defs"]["MaterialUseDraft"]["properties"]
+        fields["atom_id"]["enum"] = list(scope["atom_ids"])
+        fields["evidence_ids"].update(minItems=1, uniqueItems=True)
+        fields["evidence_ids"]["items"]["enum"] = list(scope["evidence_ids"])
+        schema["description"] += (" Material uses must select exact IDs from the supplied typed enums. "
+            "A statement used as related work or a scope boundary is not a technical atom; do not relabel it or substitute another ID.")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
     for name in CONTENT_FIELDS:
         if name in required:
@@ -72,7 +88,7 @@ def draft_schema(kind):
     return schema
 
 
-def validate_draft(value, task):
+def validate_draft(value, task, *, material_ids=None):
     required = required_fields(task.work_kind)
     if isinstance(value, ProposalDraft):
         value = value.model_dump(mode="json")
@@ -100,4 +116,12 @@ def validate_draft(value, task):
         raise FrameworkError("invalid_model_output", f"ProposalDraft for {task.work_kind} failed validation: {detail}") from error
     if draft.kind != task.work_kind:
         raise FrameworkError("scope_violation", "Proposal draft exceeds its authorized role/work kind")
+    scope = _material_scope(task.work_kind, material_ids)
+    if scope is not None:
+        for index, use in enumerate(draft.candidate.material_uses):
+            if use.atom_id not in scope["atom_ids"]:
+                raise FrameworkError("unbound_source", f"candidate.material_uses.{index}.atom_id must name an authorized usable technical atom")
+            if (not use.evidence_ids or len(set(use.evidence_ids)) != len(use.evidence_ids)
+                    or not set(use.evidence_ids) <= set(scope["evidence_ids"])):
+                raise FrameworkError("unbound_source", f"candidate.material_uses.{index}.evidence_ids must name unique authorized usable statement or relation artifacts")
     return draft

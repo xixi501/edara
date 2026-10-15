@@ -46,7 +46,7 @@ def authorize(task, repo, name, arguments):
             raise FrameworkError("scope_violation", "Location document lies outside the task package")
 
 
-def validate_batch(response: AIMessage, task, repo):
+def validate_batch(response: AIMessage, task, repo, *, material_ids=None):
     if response.invalid_tool_calls or not response.tool_calls:
         raise FrameworkError("invalid_model_output", "A proposal worker must return valid typed tool calls")
     if len(response.tool_calls) > 1:
@@ -58,7 +58,7 @@ def validate_batch(response: AIMessage, task, repo):
     if call["name"] != "ProposalDraft":
         authorize(task, repo, call["name"], call["args"])
         return
-    validate_draft(call["args"], task)
+    validate_draft(call["args"], task, material_ids=material_ids)
 
 
 class ToolAuthorization(AgentMiddleware):
@@ -80,6 +80,7 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
     from ..providers.model_factory import backend_for, LiveModelDescriptor, worker_instructions
+    material_ids = repo.candidate_material_ids(task)
 
     async def read_artifact(artifact_id: str):
         return await asyncio.to_thread(repo.read_artifact, task, artifact_id)
@@ -108,7 +109,7 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     backend = backend_for(repo, task)
     model = ScienceRecordedModel(task=task, calls=calls, backend=backend,
         operation_prefix=f"{task.task_id}/worker",
-        validate_response=lambda response: validate_batch(response, task, repo))
+        validate_response=lambda response: validate_batch(response, task, repo, material_ids=material_ids))
     settings = repo.runtime_settings()
     middleware = science_middleware(repo, task, calls, model,
         summary_trigger=("messages", settings["summary_trigger"]),
@@ -120,7 +121,7 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt),
         middleware=[*middleware, ToolAuthorization(task, repo)],
-        response_format=ToolStrategy(draft_schema(task.work_kind), handle_errors=False),
+        response_format=ToolStrategy(draft_schema(task.work_kind, material_ids=material_ids), handle_errors=False),
         checkpointer=checkpointer, name=f"proposal_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": 12 * task.resources.max_model_calls + 32}
@@ -139,7 +140,7 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     value = output.get("structured_response")
     if value is None:
         raise FrameworkError("invalid_model_output", "Worker ended without a structured proposal draft")
-    draft = validate_draft(value, task)
+    draft = validate_draft(value, task, material_ids=material_ids)
     return ProposalResult(draft=draft,
         read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
         artifact_read_set=await asyncio.to_thread(repo.proposal_reads, task.task_id),

@@ -11,6 +11,23 @@ from .run_repository import dump
 
 
 class ProposalContext:
+    def candidate_material_ids(self, task):
+        """Read the exact usable source roles without recording new artifact reads."""
+        if task.work_kind not in {"candidate", "revise_candidate"}:
+            return None
+        with self.workspace.connection() as db:
+            db.execute("BEGIN")
+            package = self._package(db, task)
+            atoms, evidence = [], []
+            for identity in sorted(package.artifact_ids):
+                record = self._any_artifact(db, identity)
+                if record["kind"] not in {"atom", "statement", "relation"}:
+                    continue
+                if not record["current"] or not self._artifact_usable(db, record):
+                    continue
+                (atoms if record["kind"] == "atom" else evidence).append(identity)
+        return {"atom_ids": tuple(atoms), "evidence_ids": tuple(evidence)}
+
     def _make_package(self, db, task, question):
         package = super()._make_package(db, task, question)
         if task.work_kind != "acquire": return package

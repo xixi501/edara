@@ -19,7 +19,7 @@ from test_science_storage import parsed
 from test_single_action_agent import worker
 
 
-def native_review(tmp_path, monkeypatch, invalid=None):
+def native_review(tmp_path, monkeypatch, invalid=None, *, extra_count=1):
     frozen = config()
     models = {**frozen.models, "reviewer": frozen.models["reviewer"].model_copy(update={
         "model_family": "glm", "tool_protocol": "native"})}
@@ -27,10 +27,14 @@ def native_review(tmp_path, monkeypatch, invalid=None):
     pdf = b"%PDF-1.7\nExplicit offline native-review fixture.\n%%EOF"
     source = parsed()
     extra_text = "An additional source note preserves uncertainty about transfer."
-    extra_start = len(source.text) + 2
-    source = source.model_copy(update={"text": source.text + "\n\n" + extra_text,
-        "spans": (*source.spans, ParsedSpan(key="extra", page=4, start=extra_start,
-            end=extra_start + len(extra_text), origin="fixture"))})
+    text, spans = source.text, list(source.spans)
+    for index in range(extra_count):
+        body = extra_text if index == 0 else f"Additional source note {index}: transfer remains unresolved."
+        start = len(text) + 2
+        text += "\n\n" + body
+        spans.append(ParsedSpan(key=f"extra-{index}", page=4 + index, start=start,
+            end=start + len(body), origin="fixture"))
+    source = source.model_copy(update={"text": text, "spans": tuple(spans)})
     parser = FixtureParser({pdf: source})
     monkeypatch.setattr("edara.framework.literature.parser.DoclingParser", lambda **kwargs: parser)
     repo, _, clock = test_live_execution.live_workspace(tmp_path, monkeypatch)
@@ -86,8 +90,8 @@ def native_review(tmp_path, monkeypatch, invalid=None):
             if not replies:
                 assert extra not in {read.span_id for read in repo.science_reads(task.task_id)}
                 action = call("read_span", {"span_id": extra}, "review-read")
-                if invalid == "multiple_calls":
-                    message["tool_calls"] = [action, call("read_span", {"span_id": extra}, "review-read-2")]
+                if invalid == "mixed_calls":
+                    message["tool_calls"] = [action, call("locate", {}, "review-locate")]
                 elif invalid == "illegal_arguments":
                     action["function"]["arguments"] = json.dumps({"span_id": extra, "unapproved_field": True})
                     message["tool_calls"] = [action]
@@ -162,7 +166,7 @@ def test_glm_native_review_reads_real_tool_result_and_preserves_history_and_repl
     assert calls.rows() == stable and len(requests) == sends
 
 
-@pytest.mark.parametrize("invalid", ["multiple_calls", "illegal_arguments", "simulated_result"])
+@pytest.mark.parametrize("invalid", ["mixed_calls", "illegal_arguments", "simulated_result"])
 def test_invalid_native_review_preserves_raw_cost_without_tool_effect_or_replay_send(tmp_path, monkeypatch, invalid):
     repo, task, calls, requests, wires = native_review(tmp_path, monkeypatch, invalid=invalid)
     before = len(requests)

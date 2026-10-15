@@ -15,19 +15,13 @@ from langchain_core.tools import StructuredTool
 from langsmith import tracing_context
 from pydantic import Field, ValidationError
 
-from ..domain.contracts import Contract, FrameworkError
+from ..domain.contracts import FrameworkError
 from ..domain.proposal import ProposalResult
 from ..domain.proposal_output import draft_schema, output_rules, validate_draft, REVIEW_KINDS
 from ..literature.directory import DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
+from ..storage.readonly_tools import (ReadArtifactInput, ReadSpanInput,
+    LOCAL_READ_INPUTS, authorize_read, validate_read_batch)
 from .science import LocateInput
-
-
-class ReadArtifactInput(Contract):
-    artifact_id: str = Field(min_length=1)
-
-
-class ReadSpanInput(Contract):
-    span_id: str = Field(min_length=1)
 
 
 TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_span": ReadSpanInput}
@@ -36,28 +30,28 @@ TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_
 def authorize(task, repo, name, arguments):
     if name not in TOOL_INPUTS or name not in task.allowed_capabilities:
         raise FrameworkError("unavailable_capability", f"Task cannot use capability: {name}")
+    if name in LOCAL_READ_INPUTS:
+        with repo.workspace.connection() as db:
+            authorize_read(repo, db, task, name, arguments)
+        return
     try:
         TOOL_INPUTS[name].model_validate(arguments)
     except ValidationError as exc:
         raise FrameworkError("invalid_model_output", "Tool arguments violate the contract") from exc
     if repo.task(task.task_id) != task:
         raise FrameworkError("unauthorized", "Task differs from its saved authorization")
-    package = repo.package(task)
-    artifact_ids = (*package.artifact_ids, *getattr(package, "context_artifact_ids", ()))
-    if name == "read_artifact" and arguments["artifact_id"] not in artifact_ids:
-        raise FrameworkError("scope_violation", "Artifact lies outside the task package")
+    repo.package(task)
     if name == "locate" and arguments.get("document_id") is not None:
         if arguments["document_id"] not in {document.document_id for document in repo.documents(task)}:
             raise FrameworkError("scope_violation", "Location document lies outside the task package")
-    if name == "read_span":
-        allowed = {span.span_id for document in repo.documents(task) for span in document.spans}
-        if arguments["span_id"] not in allowed:
-            raise FrameworkError("scope_violation", "Source span lies outside the task package")
 
 
 def validate_batch(response: AIMessage, task, repo):
-    if response.invalid_tool_calls or len(response.tool_calls) != 1:
-        raise FrameworkError("invalid_model_output", "A proposal worker must return exactly one tool call")
+    if response.invalid_tool_calls or not response.tool_calls:
+        raise FrameworkError("invalid_model_output", "A proposal worker must return valid typed tool calls")
+    if len(response.tool_calls) > 1:
+        validate_read_batch(response, task, repo, TOOL_INPUTS)
+        return
     call = response.tool_calls[0]
     if not call.get("id"):
         raise FrameworkError("invalid_model_output", "A tool call requires a stable identity")

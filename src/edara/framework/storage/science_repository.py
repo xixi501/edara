@@ -377,6 +377,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if row["revision"] != package.question_revision:
                 raise FrameworkError("stale_dependency", "Question semantics changed")
 
+    def record_readonly_batch(self, task, calls):
+        from .readonly_tools import admit_batch
+        admit_batch(self, task, calls)
+
     def record_tool_use(self, task, operation_id, name, arguments):
         if name not in task.allowed_capabilities:
             raise FrameworkError("unauthorized", "Tool is outside task authorization")

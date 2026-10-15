@@ -230,7 +230,7 @@ def test_batch_and_role_fail_before_any_repository_or_tool_effect():
     response = AIMessage(content="", tool_calls=[
         {"id": "one", "name": "read_artifact", "args": {"artifact_id": "allowed"}},
         {"id": "two", "name": "read_artifact", "args": {"artifact_id": "other-run"}}])
-    with pytest.raises(FrameworkError, match="exactly one"):
+    with pytest.raises(FrameworkError, match="saved repository authorization"):
         validate_batch(response, SimpleNamespace(work_kind="candidate", role="design"), None)
     record = candidate("candidate", package(), [atom(), evidence()])
     draft = generate("check_candidate", package(), [record])

@@ -70,6 +70,10 @@ def original_request(repo, db, operation_id, request):
 async def repair(calls, operation_id, task, messages, tools, response, error, *, model_identity, output_limit, parameters):
     if calls.repository.workspace.identity["mode"] != "live" or getattr(error, "code", None) != "invalid_model_output":
         raise error
+    if response.invalid_tool_calls or len(response.tool_calls) > 1:
+        # Batch admission and malformed calls are not scientific draft repair.
+        # Preserve the original code, field cause and rejection before any write.
+        raise error
     identity = operation_id + "/format-repair"
     with calls.repository.workspace.transaction() as db:
         calls.repository._check_task(db, task)

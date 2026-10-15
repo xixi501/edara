@@ -185,11 +185,14 @@ class ProposalFacts:
             self._task(db, task_id)
             return self._proposal_reads(db, task_id)
 
-    def _read_artifact(self, db, task, identity):
+    def _authorize_artifact_read(self, db, task, identity):
         package = self._package(db, task)
         if "read_artifact" not in task.allowed_capabilities or identity not in package.artifact_ids:
             raise FrameworkError("unauthorized", "Artifact is outside task authorization")
-        record = self._any_artifact(db, identity)
+        return self._any_artifact(db, identity)
+
+    def _read_artifact(self, db, task, identity):
+        record = self._authorize_artifact_read(db, task, identity)
         reading = ArtifactRead(artifact_id=identity, content_hash=record["content_hash"], kind=record["kind"])
         db.execute("INSERT OR IGNORE INTO proposal_reads VALUES (?,?,?,?)",
                    (self.run_id, task.task_id, identity, dump(reading)))

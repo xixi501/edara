@@ -20,6 +20,8 @@
 
 `P333-X3-W1` 保留全数字页面及原数字表格的来源判断；混合页面上的文本仅在每条 provenance 的坐标、原顺序数字 cells 与完整文本覆盖均可证明，且没有相交 OCR／未知 cells 时精化为 digital。跨页各用本页高度，无法证明仍保留原 uncertain，不做模糊匹配或文字修正。`positions/v3` 的 parser identity 绑定 `docling_child.py` 实际字节哈希，父端和 child 核对同一 wrapper；新缓存键不能复用旧页级判断，原 run 与缓存不改写。这是来源元数据修复，不放宽科学 Gate，也不替代 Policy 对真实 OCR 证据不足的返工。
 
+`P333-X7-W2` 允许原生工具响应批量执行任务已授权的本地 `read_span`、`read_artifact`、`catalog`、`artifacts`。整批参数、唯一调用 ID、实际消费者权限、未取消的任务、当前依赖及原剩余工具额度在同一事务核对，全部通过才登记工具授权；任一项不符则整批拒绝。登记行只计授权额度，实际读集仍来自原 ToolNode 执行和逐条回执。崩溃可保留已完成的部分读取，同一调用 ID 恢复不重复扣额度；原模型响应与费用保持。`locate` 可能调用 Jev，因此与 `rank_evidence`、检索、获取等均不进入批次；final draft 必须独占，单行动 JSON 协议不放宽。批次拒绝保留原错误及异常链，不转成格式修复资格错误。
+
 `source_screening` 保存作者对每篇材料的相关／排除判断和依据；它不替代独立 Reviewer。候选检查中的 `material_coverage` 逐来源核对筛选，再检查机制、基线、条件、限制、反证与相关工作六项需要。相关来源要求实际片段；未取得全文的相关材料保留缺口，不能冒充已读证据。覆盖结论为 adequate、gap 或带完整验证义务的 deferred；未阅读的机制、基线和相关工作不能以“以后验证”替代。来源忠实性审查通过，也不直接证明设计依据充分。
 
 第 12 次试跑后修正的新请求契约要求每条筛选显式提供 `basis` 与 `span_ids`：`read_spans` 必须给非空实际来源片段，`catalog` 必须给空数组；作者的目录筛选只能为 `excluded`。Reviewer 继续允许对全文不可得的相关材料申报 `relevant/catalog`，但须保留具体 `gap/needed_fact`，由原提交检查核对来源可得性与缺口。声明缺失或自相矛盾在默认值填入前返回 `invalid_source_screening`，不进入格式修复，不根据理由推断依据。历史 `SourceScreening` 解析默认与原科研提交检查保持原契约，修复只作用于新模型输出。

@@ -16463,6 +16463,98 @@
       "title": "Readable literature, independent evidence review and gap-driven supplementation"
     },
     {
+      "feature_id": "P333-X3-W1",
+      "title": "Conservative digital provenance refinement within mixed PDF pages",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Page-wide OCR flags mark independently located digital captions uncertain when unrelated OCR cells exist elsewhere on the page. Parser cache identity does not bind wrapper source bytes.",
+      "expected_behavior": "Preserve existing all-digital page and table handling. Refine only uncertain text spans whose complete provenance and text are proved by digital cells without overlapping OCR or unknown cells. Bind new parser caches to wrapper bytes; preserve real OCR uncertainty and all prior runs and caches.",
+      "baseline": {
+        "branch": "codex/p333-span-origin-20261015",
+        "commit": "3d3a906dddab3e19afca50809080b470067abc6d",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/literature/docling_child.py",
+            "sha256": "18f87b9065462567c1cd9d93195a59208a17822f969ad2174a5d2d11446bc141"
+          },
+          {
+            "path": "src/edara/framework/literature/parser.py",
+            "sha256": "b87f8c51902e4e4775410689559a79918868ee017a7c0e4f11f3531a23e1df18"
+          }
+        ],
+        "input_bundle_sha256": "ec22073b478e7aa44bcb48d788e4ad88cb3f48f70831a955e1337089d6e5bab4",
+        "observation": "Attempt 13 saved structure proves a digital caption was marked mixed by unrelated page OCR, while a separate figure label actually came from OCR."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/literature/docling_child.py",
+          "src/edara/framework/literature/parser.py",
+          "tests/framework/test_span_origin.py"
+        ],
+        "boundary": "Conservative parser provenance only; not a new implementation stage, scientific Gate change, Policy rework substitute, or historical-run migration."
+      },
+      "consumers": [
+        "Source readers and independent scientific reviewers",
+        "Docling parser cache"
+      ],
+      "dependencies": {
+        "components": [
+          "docling"
+        ],
+        "feature_ids": [
+          "P333-X3"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_span_origin.py::test_digital_caption_on_mixed_page_is_proved_without_mutating_sources",
+          "tests/framework/test_span_origin.py::test_incomplete_or_nondigital_provenance_cannot_refine_uncertainty",
+          "tests/framework/test_span_origin.py::test_cross_page_provenance_uses_each_own_height_and_all_text_coverage",
+          "tests/framework/test_span_origin.py::test_existing_all_digital_page_behavior_is_preserved",
+          "tests/framework/test_span_origin.py::test_wrapper_identity_and_old_cache_are_kept_separate",
+          "tests/framework/test_span_origin.py::test_child_refuses_an_identity_not_bound_to_its_actual_bytes"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs and cached outputs remain immutable; saved structure is inspected read-only without PDF conversion."
+        },
+        "metrics": [
+          {
+            "metric_id": "conservative_span_origin",
+            "evidence_field": "checks.conservative_span_origin",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "wrapper_bound_cache",
+            "evidence_field": "checks.wrapper_bound_cache",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "CHANGELOG.md"
+      ],
+      "non_goals": [
+        "No scientific Gate relaxation, Policy changes, table-proof expansion, live run, model call or PDF reparse."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_proposal_backtracking.py::test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_candidate",
@@ -17641,6 +17733,138 @@
       "title": "User-provided research materials, continued evidence acquisition and Proposal diagnostics"
     },
     {
+      "feature_id": "P333-X7-W1",
+      "title": "Policy-selected bounded source review rework after uncertain-source rejection",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Correct source-quality rejection currently blocks the whole target and leaves Policy only stop.",
+      "expected_behavior": "Keep gate, original failure/response/costs; Policy chooses one bound independent source-review rework or stop. Only a recorded successor handles original blockage, while genuine insufficient/rejected review follows existing EvidenceGap. All resource limits remain cumulative.",
+      "baseline": {
+        "branch": "codex/p333-stage78-20261015",
+        "commit": "3a6828960410114ecb63066e374df58fd0e4d906",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/science.py",
+            "sha256": "ebe438dbd3c614757bc0e51189cc7bdc20afcfdbc5bcb16d17d84b8bf5932fd9"
+          },
+          {
+            "path": "src/edara/framework/storage/science_repository.py",
+            "sha256": "15316f3e16d63d8c596a164dced42e350a3e23c08a2cc53e59c09552da858cb5"
+          },
+          {
+            "path": "src/edara/framework/storage/science_submission.py",
+            "sha256": "45ba1c107c52c6671ecbed5acb23e058e367b4edc71b198458ba141d6d1c5fbf"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "c817d4cdd3c473ecb4d33580f535d579c88678ba2afb54a23b981c342e4a19f1"
+          }
+        ],
+        "input_bundle_sha256": "60e540b5a4a27cad54f04e579df79d06daeff79f2bf4e690de81d648aa51d2dc",
+        "observation": "Attempt13 has visible uncertainty, actual OCR material and a stop-only Policy menu after source-review submission rejection; original runs remain unchanged."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/science.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/science_submission.py",
+          "src/edara/framework/storage/resources.py",
+          "src/edara/framework/providers/model_factory.py"
+        ],
+        "boundary": "Only source-review uncertain_source; optional typed feedback in new packages and existing decisions/scopes/commits. No parser change, generic failure recovery, new controller or old-run reopen."
+      },
+      "consumers": [
+        "Source Reviewer worker",
+        "Existing scientific Policy dispatch",
+        "Shared budget admission"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X7",
+          "P333-X3"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_source_review_rework.py::test_policy_can_choose_rework_or_stop"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Original stopped runs stay immutable; public failure shapes are reproduced only in offline fixtures."
+        },
+        "metrics": [
+          {
+            "metric_id": "explicit_policy_choice",
+            "evidence_field": "checks.explicit_policy_choice",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "bound_original_feedback",
+            "evidence_field": "checks.bound_original_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "one_rework_persistent",
+            "evidence_field": "checks.one_rework_persistent",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "cumulative_resource_limits",
+            "evidence_field": "checks.cumulative_resource_limits",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "scientific_gate_unchanged",
+            "evidence_field": "checks.scientific_gate_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "genuine_review_gap_route",
+            "evidence_field": "checks.genuine_review_gap_route",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "unrelated_failure_still_blocking",
+            "evidence_field": "checks.unrelated_failure_still_blocking",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "non_goals": [
+        "No scientific verdict rewrite, automatic dispatch, parser edits, new live run, model call, push or merge."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
       "feature_id": "P333-X8",
       "title": "Framework responsibility audit and reproducible engineering handoff",
       "status": "in_progress",
@@ -17773,98 +17997,6 @@
         "verdict": "structure_verified_terminal_pending",
         "verdict_field": "verdict"
       },
-      "rollback": {
-        "commits": [],
-        "preserve_evidence": true,
-        "strategy": "git_revert"
-      }
-    },
-    {
-      "feature_id": "P333-X3-W1",
-      "title": "Conservative digital provenance refinement within mixed PDF pages",
-      "status": "in_progress",
-      "stages": [
-        "cross-stage"
-      ],
-      "problem": "Page-wide OCR flags mark independently located digital captions uncertain when unrelated OCR cells exist elsewhere on the page. Parser cache identity does not bind wrapper source bytes.",
-      "expected_behavior": "Preserve existing all-digital page and table handling. Refine only uncertain text spans whose complete provenance and text are proved by digital cells without overlapping OCR or unknown cells. Bind new parser caches to wrapper bytes; preserve real OCR uncertainty and all prior runs and caches.",
-      "baseline": {
-        "branch": "codex/p333-span-origin-20261015",
-        "commit": "3d3a906dddab3e19afca50809080b470067abc6d",
-        "dirty": false,
-        "dirty_patch_sha256": null,
-        "inputs": [
-          {
-            "path": "src/edara/framework/literature/docling_child.py",
-            "sha256": "18f87b9065462567c1cd9d93195a59208a17822f969ad2174a5d2d11446bc141"
-          },
-          {
-            "path": "src/edara/framework/literature/parser.py",
-            "sha256": "b87f8c51902e4e4775410689559a79918868ee017a7c0e4f11f3531a23e1df18"
-          }
-        ],
-        "input_bundle_sha256": "ec22073b478e7aa44bcb48d788e4ad88cb3f48f70831a955e1337089d6e5bab4",
-        "observation": "Attempt 13 saved structure proves a digital caption was marked mixed by unrelated page OCR, while a separate figure label actually came from OCR."
-      },
-      "implementation": {
-        "commits": [],
-        "paths": [
-          "src/edara/framework/literature/docling_child.py",
-          "src/edara/framework/literature/parser.py",
-          "tests/framework/test_span_origin.py"
-        ],
-        "boundary": "Conservative parser provenance only; not a new implementation stage, scientific Gate change, Policy rework substitute, or historical-run migration."
-      },
-      "consumers": [
-        "Source readers and independent scientific reviewers",
-        "Docling parser cache"
-      ],
-      "dependencies": {
-        "components": [
-          "docling"
-        ],
-        "feature_ids": [
-          "P333-X3"
-        ]
-      },
-      "acceptance": {
-        "fixed_tests": [
-          "tests/framework/test_span_origin.py::test_digital_caption_on_mixed_page_is_proved_without_mutating_sources",
-          "tests/framework/test_span_origin.py::test_incomplete_or_nondigital_provenance_cannot_refine_uncertainty",
-          "tests/framework/test_span_origin.py::test_cross_page_provenance_uses_each_own_height_and_all_text_coverage",
-          "tests/framework/test_span_origin.py::test_existing_all_digital_page_behavior_is_preserved",
-          "tests/framework/test_span_origin.py::test_wrapper_identity_and_old_cache_are_kept_separate",
-          "tests/framework/test_span_origin.py::test_child_refuses_an_identity_not_bound_to_its_actual_bytes"
-        ],
-        "historical_backtest": {
-          "applicable": false,
-          "cases": [],
-          "manifest": null,
-          "reason": "Old runs and cached outputs remain immutable; saved structure is inspected read-only without PDF conversion."
-        },
-        "metrics": [
-          {
-            "metric_id": "conservative_span_origin",
-            "evidence_field": "checks.conservative_span_origin",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "metric_id": "wrapper_bound_cache",
-            "evidence_field": "checks.wrapper_bound_cache",
-            "operator": "eq",
-            "target": true
-          }
-        ]
-      },
-      "authoritative_docs": [
-        "docs/ARCHITECTURE.md",
-        "CHANGELOG.md"
-      ],
-      "non_goals": [
-        "No scientific Gate relaxation, Policy changes, table-proof expansion, live run, model call or PDF reparse."
-      ],
-      "result": null,
       "rollback": {
         "commits": [],
         "preserve_evidence": true,

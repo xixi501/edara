@@ -1,5 +1,24 @@
 # 配置、运行、恢复与审计
 
+## plan333 阶段 8：独立环境交接
+
+真实 run 始终使用创建它的冻结安装环境，后续开发提交不替换旧环境。先以 `--help` 核对该环境入口，再按下列命令查询和控制；占位参数来自该次启动记录，不从当前开发目录猜测。
+
+```powershell
+edara-framework --help
+edara-framework status --workspace WORKSPACE --run-id RUN_ID
+edara-framework diagnose --workspace WORKSPACE --run-id RUN_ID
+edara-framework inspect --workspace WORKSPACE --run-id RUN_ID --kind proposal
+edara-framework pause --workspace WORKSPACE --run-id RUN_ID
+edara-framework resume --workspace WORKSPACE --run-id RUN_ID --provider live
+```
+
+`status`、`diagnose` 和 `inspect` 只读；`pause` 阻止新发送，允许在途响应保存与结算；`resume --provider live` 是付费执行入口，只用于已授权、源码匹配且可恢复的原 run。工程失败需要新源码时，新建独立冻结尝试并沿用原 campaign，保留失败、未知预留和修订计数，不能用新 run 刷新预算。明确未发送的调用依原协议接续，结果未知的请求不重发。
+
+已有报告的交付使用 `export --output OUTPUT --compiler-environment COMPILER_JSON`，随后 `verify-delivery --directory DELIVERY_DIRECTORY`；需要同时给 `--workspace` 和 `--run-id`。它要求已有受审报告快照，不能把只有 Proposal 的真实 run 转成受审报告。Proposal 通过 `inspect --kind proposal` 查看；外评投影由 `evaluate` 从当前合格版本构造。Study／报告演示的固定 profiles、真实模型实验未开放、报告模型为 fake 的限制见 [架构边界](ARCHITECTURE.md#plan333-阶段-8工程职责与当前能力边界)。
+
+离线验收使用仓库 test runner，测试选择与证据分别见阶段 [7](../evaluation/manifests/p333-stage7-engineering-v1.json)、[8](../evaluation/manifests/p333-stage8-engineering-v1.json) 记录。新终态的一致性与零新增发送恢复合并核验一次，绑定该次冻结源码，不将旧终态回归当作新终态证据。
+
 ## plan333 阶段 7：用户论文、运行预览与只读诊断
 
 真实配置的 `material_protocol` 明确初始材料与后续补证：`initial_materials=user_provided` 使用操作者提供的 PDF，`supplemental_search=true` 仍允许任务授权范围内检索。`required_reference_ids` 记录本次必须说明处理情况的来源。它不修改公开案例的原协议，也不把已提供或已解析写成已读、已审查。固定材料配置须显式提供初始 PDF 并将补证开关设为 false；不支持关闭全部检索却又要求系统自行获取初始论文。
@@ -22,7 +41,7 @@ edara-framework diagnose --workspace workspace-v6-live --run-id RUN_ID
 
 `diagnose` 只读保存事实，分别列出来源数、全文版本、实际回读、来源审查条目与独立 Reviewer 任务数、候选／比较／Method／Plan 精确版本、原审查问题、修订绑定、失败及费用。它不读取原始模型正文、推理文本或私有评价请求，不改变科学状态。六项外评分别保留有效数值、缺失原因和两家模型分歧，未完成不填零。诊断 hash 绑定本次可见事实；不同源码、材料协议或配置的开发尝试不能混作同条件重复实验。
 
-阶段 7 仍在集成与验收中。本轮临时使用 GLM 生成及独立 GLM Reviewer 的配置只用于已获授权的新冻结试跑，不修改旧 run 的模型；内部角色独立，但模型家族相同。跨家族外评仍等待 DeepSeek 恢复及合格 Proposal，不以同家族评分替代。首次五 PDF 试跑已在工程错误处停止；自动接续已按用户要求暂停，恢复须用户明确授权。旧 release-ready 已被使用，不能据此再次 start。
+阶段 7 的工程验收与真实 Proposal、外评完成分别记录。第 11 次试跑临时使用 GLM 生成及独立 GLM Reviewer，内部角色独立但模型家族相同，原 run 保持失败停点。用户已授权新冻结尝试恢复 DeepSeek 生成／摘要与 GLM Reviewer；以实际冻结配置为准，不修改旧 run 的模型。跨家族外评仍需合格 Proposal，不以同家族评分替代。自动接续继续 `PAUSED`；每次新尝试使用新启动目录，旧 release-ready 已被使用，不能据此再次 start。
 
 ## plan333 阶段 6：真实 Proposal 准备与隔离运行（实施中）
 

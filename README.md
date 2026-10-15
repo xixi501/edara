@@ -1,14 +1,16 @@
 # E-DARA-autoresearch
 
-## 当前实施：plan333 阶段 7 与真实 Proposal 诊断
+## 当前实施：plan333 真实验证与阶段 7、8 工程交接
 
-`P333-X7` 正在实施：支持运行前提供多篇原始 PDF，复用真实 Docling、来源位置与实际读集；增加逐来源筛选、独立材料覆盖审查，以及综合形成后按缺口补证。已解析不代表已读或已审查，论文篇数不直接证明材料充分。`diagnose` 只读展示材料、候选／方案版本、审查、费用和评价分母。能力与剩余工作见 [计划](docs/plan.md)，具体入口见 [操作说明](docs/OPERATIONS.md#plan333-阶段-7用户论文运行预览与只读诊断)。阶段 7 尚未完成整体验收。
+`P333-X7` 已完成本轮工程验收，支持运行前提供多篇原始 PDF，复用真实 Docling、来源位置与实际读集；逐来源筛选、独立材料覆盖审查，以及综合形成后按缺口补证。已解析不代表已读或已审查，论文篇数不直接证明材料充分。`diagnose` 只读展示材料、候选／方案版本、审查、费用和评价分母。冻结验收见 [阶段 7 工程记录](evaluation/manifests/p333-stage7-engineering-v1.json)，具体入口见 [操作说明](docs/OPERATIONS.md#plan333-阶段-7用户论文运行预览与只读诊断)。
+
+`P333-X8` 核对框架接管的图执行、checkpoint 与 Agent 工具循环，以及保留的科研、预算、来源和副作用边界；当前结构不依赖旧 NativeLoop 或旧全局 pending。能力缺口及新终态待核验项见 [阶段 8 工程记录](evaluation/manifests/p333-stage8-engineering-v1.json)。真实入口目前止于 Proposal／外评；Study 和报告仍为固定 profile，报告模型为 fake，不能据历史实验工程验收声称通用真实实验或报告生成已开放。
 
 `P333-X6` 已完成报告工程验收：逐主张和数值绑定、独立报告审查、Markdown/PDF、精确依赖闭包和幂等交付。冻结安装的 Proposal、阴性结果、结果知情分析、研究停止四类报告均完成，11 页 PDF 已实际编译并检查；首次文件写入失败及显式恢复保留。源码与覆盖范围见 [阶段 6 工程记录](evaluation/manifests/p333-stage6-engineering-v1.json)。科研模型为 fake，不证明真实研究质量。
 
 `P333-X6-W1` 是独立的真实 Proposal 开发诊断：真实文献和模型、扩展检索、共享 24/6/30 USD 预算，实验保持 `not_run`。其冻结环境与工程开发隔离；失败、未知预留、实际费用和产物单独记在 [试跑记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)，不因工程验收通过而宣称真实方案或外评完成。
 
-下一次试跑使用用户提供的五篇启发论文并允许补证。本轮临时采用 GLM 生成及独立 Reviewer 任务；两者同属 GLM 家族，角色隔离不等于跨家族判断。DeepSeek 恢复后才继续既定跨家族外评。首次五 PDF 试跑已在摘要与工具参数工程错误处停止，尚无完整真实 Proposal 或外评；当前按用户要求暂停接续。
+用户已授权新的冻结尝试继续使用五篇启发论文并允许补证，DeepSeek 服务正常时恢复其生成／摘要角色，GLM 保持独立 Reviewer；精确模型身份由实际配置冻结。首次五 PDF 试跑临时使用同家族 GLM，已在摘要与工具参数错误处停止，原失败保留。新真实运行与工程开发隔离，完整 Proposal 和六项外评以实际制品为准；自动接续继续暂停。
 
 当前 CLI 使用新的 `edara.framework-workspace/v6`。核心与实验依赖仍分别由 `requirements/framework-stage0.lock`、`requirements/framework-experiments.lock` 锁定；原 v1—v5 工作区只由各自冻结环境读取和恢复，不自动迁移。准备好显式离线编译环境后，可运行：
 

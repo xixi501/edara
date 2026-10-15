@@ -17561,7 +17561,8 @@
           "1af7d3058865e8e6b4d184c214807fc7359f380b",
           "a9e4ed3bd23fc12be64ad7862d5752242ca3f796",
           "fe11587e35ba5c0b835ff2d5391b2d72cdb3cfd0",
-          "17efb5df3a1a4620d151237d27f5efad88b15e72"
+          "17efb5df3a1a4620d151237d27f5efad88b15e72",
+          "9d07fa437a31bd3a15cb41dcd6a831fc261d6208"
         ],
         "paths": [
           "src/edara/framework/context/middleware.py",
@@ -17600,16 +17601,40 @@
         "No old-run migration, scientific experiments, automatic model fallback, changed scientific review thresholds or new paid benchmark campaigns."
       ],
       "problem": "One retrieved paper and completed synthesis prematurely closed acquisition; live runs cannot import operator-provided PDFs; evaluation lacks protocol-aware diagnostics.",
-      "result": null,
+      "result": {
+        "bound_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-stage7-engineering-v1.json",
+        "schema_version": "edara.framework-stage7-engineering/v1",
+        "sha256": "8e4cbdf4cdfebd668549c21ab32ca00acf53ed9fa2f719b0aff78cfbf4737e9f",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "86b4483ffbf7e0ef7f68a01f7849b6f887fd57cb",
+          "db4a1056dd6cc89e6bcabb52bb04042966a5066b",
+          "43cf0e78d70434247641b8a48f5b263b3ef0f1ca",
+          "3ad157162aeef3c9b7daec97c348dee38cb97bbd",
+          "4125d10faea0d07d6e8a89ed297fa7bafe58ed2e",
+          "4c820a6c69a5cac36d3014189720b537176a4d74",
+          "06918ee728d050351f0562c5d8045c4eb1c223fa",
+          "33ed36902dd122c292e7d4b2c290e54509657a01",
+          "287c3907047c8b68a65b0234e70a775948684795",
+          "cc8551ae28f7d2cac4a0974a9c55d40478b7f922",
+          "1af7d3058865e8e6b4d184c214807fc7359f380b",
+          "a9e4ed3bd23fc12be64ad7862d5752242ca3f796",
+          "fe11587e35ba5c0b835ff2d5391b2d72cdb3cfd0",
+          "17efb5df3a1a4620d151237d27f5efad88b15e72",
+          "9d07fa437a31bd3a15cb41dcd6a831fc261d6208"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "User-provided research materials, continued evidence acquisition and Proposal diagnostics"
     },
     {
@@ -17736,7 +17761,15 @@
         "No live experiments, report author live integration, automatic continuation, push, merge or historical-run audit.",
         "Do not delete retained v1-v5 modules merely because the current v6 route does not call them."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-stage8-engineering-v1.json",
+        "schema_version": "edara.framework-stage8-engineering/v1",
+        "sha256": "8f7206b958118b776692af01bfa6141eec4aaa54576695c260b6e97ea2c12ed9",
+        "verdict": "structure_verified_terminal_pending",
+        "verdict_field": "verdict"
+      },
       "rollback": {
         "commits": [],
         "preserve_evidence": true,

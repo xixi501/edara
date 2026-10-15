@@ -1,0 +1,220 @@
+{
+  "actual_paid_cost_microusd": 0,
+  "checks": {
+    "new_terminal_consistency_zero_send": null,
+    "no_legacy_execution_dependency": true,
+    "reproducible_operating_commands": true,
+    "responsibility_and_capability_inventory": true
+  },
+  "command_validation": {
+    "boundary": "Argument parsing only; no live action or export invoked. Actual new-run terminal controls/replay remain in terminal_verification.",
+    "commands": [
+      [
+        "status",
+        "--workspace",
+        "WORKSPACE",
+        "--run-id",
+        "RUN_ID"
+      ],
+      [
+        "diagnose",
+        "--workspace",
+        "WORKSPACE",
+        "--run-id",
+        "RUN_ID"
+      ],
+      [
+        "inspect",
+        "--workspace",
+        "WORKSPACE",
+        "--run-id",
+        "RUN_ID",
+        "--kind",
+        "proposal"
+      ],
+      [
+        "pause",
+        "--workspace",
+        "WORKSPACE",
+        "--run-id",
+        "RUN_ID"
+      ],
+      [
+        "resume",
+        "--workspace",
+        "WORKSPACE",
+        "--run-id",
+        "RUN_ID",
+        "--provider",
+        "live"
+      ],
+      [
+        "export",
+        "--workspace",
+        "WORKSPACE",
+        "--run-id",
+        "RUN_ID",
+        "--output",
+        "OUTPUT",
+        "--compiler-environment",
+        "COMPILER_JSON"
+      ],
+      [
+        "verify-delivery",
+        "--directory",
+        "DELIVERY_DIRECTORY"
+      ]
+    ],
+    "status": "parser_verified"
+  },
+  "current_capability_gaps": [
+    {
+      "detail": "Live mode rejects job, subject and decisions; Proposal generation and evaluation only.",
+      "evidence": "storage/live_binding.py operation_account",
+      "id": "live_experiment",
+      "status": "not_open"
+    },
+    {
+      "detail": "Live selector is lexical. Decisions/Jev fixture path does not establish a real paid Jev capability.",
+      "evidence": "profiles/live.py and runtime/evidence_selection.py",
+      "id": "jev_live",
+      "status": "not_open"
+    },
+    {
+      "detail": "Study resources enter fixed simulation profiles; no general live study entry.",
+      "evidence": "cli.py demo and profiles/study.py",
+      "id": "study_entry",
+      "status": "fixed_profiles"
+    },
+    {
+      "detail": "Author and Reviewer use ReportFakeModel rather than backend_for live role injection.",
+      "evidence": "runtime/reporting.py report worker",
+      "id": "report_model",
+      "status": "fake_only"
+    },
+    {
+      "detail": "Docker or local http_fixture, max 1 CPU, 512 MiB, 64 pids, 120 seconds, 16 MiB output.",
+      "evidence": "domain/execution.py ExecutionLimits",
+      "id": "experimental_resources",
+      "status": "bounded_cpu_fixture"
+    },
+    {
+      "detail": "MSE/Brier, paired unit/repetition groups, mean_loss_within_unit, normal_95 at 0.95, no custom exclusion rules.",
+      "evidence": "analysis/rules.py check_supported",
+      "id": "analysis",
+      "status": "limited"
+    }
+  ],
+  "duplicate_cleanup": {
+    "reason": "No duplicate introduced by this documentation/audit change; retained phase1 modules have tests and historical consumers. No line-count refactor.",
+    "removed_files": []
+  },
+  "feature_id": "P333-X8",
+  "offline_boundary_test": {
+    "batch_locator": "p333-stage78-evidence/stage78-offline-02.xml",
+    "batch_root": "test-artifacts",
+    "batch_sha256": "4470ae4ee104f5cec83f124ff449841a94788d4c957c0f3839d31fbe32bc06d8",
+    "result": "passed",
+    "test": "tests/framework/test_boundaries.py::test_framework_does_not_depend_on_legacy_execution_or_credential_loaders"
+  },
+  "production_implementation_commit": "17efb5df3a1a4620d151237d27f5efad88b15e72",
+  "responsibilities": {
+    "application_retained": [
+      "Scientific task/capability admission and dependency versions",
+      "Source identity, actual read sets, evidence and independent scientific review",
+      "Budget, account concurrency, original calls/responses, unknown holds and idempotent effects",
+      "Host scheduling of admitted concurrent tasks, explicit pause/resume and runtime source match"
+    ],
+    "langchain": [
+      "create_agent model/tool loop, typed StructuredTool dispatch, structured final output"
+    ],
+    "langgraph": [
+      "Control and task graphs, per-thread checkpoints, saved continuation position and interrupt"
+    ]
+  },
+  "schema_version": "edara.framework-stage8-engineering/v1",
+  "scientific_claims": {
+    "external_evaluation_complete": false,
+    "real_proposal_complete": false,
+    "scientific_experiments_run": false
+  },
+  "source_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+  "source_environment_fingerprint": "6e7d0d64eeabbf1ae9121198d8d6e6a3235043232b5ac58b9371be92d4e7eccf",
+  "source_inventory": [
+    {
+      "path": "src/edara/framework/cli.py",
+      "sha256": "19a4418e1323ea004c89e1fa4d9f78b3e463fcabdb781716c22e25183e9668ad"
+    },
+    {
+      "path": "src/edara/framework/runtime/host.py",
+      "sha256": "4d518593898d90f676fb52608ecc6cfb2c29b3191bbe0c01420ca7b1f8acdc02"
+    },
+    {
+      "path": "src/edara/framework/runtime/control.py",
+      "sha256": "08d887b39147c0f8ab708c6d9ae0f8fe6a38ad09060115be215486dcd918b3ac"
+    },
+    {
+      "path": "src/edara/framework/runtime/task_graph.py",
+      "sha256": "5deba8db6001bda44d19a563fc97da4b55c305ebbb085e0d9db29beca3e23774"
+    },
+    {
+      "path": "src/edara/framework/runtime/science.py",
+      "sha256": "1e685dd43cbc75c518afb92eaada25059c57d628e195a1d7805e583c2fc1836e"
+    },
+    {
+      "path": "src/edara/framework/context/middleware.py",
+      "sha256": "0c2d4905991f6ae50a65d73f161b707b0666aa5b193d6c90f56a231acfd7d01d"
+    },
+    {
+      "path": "src/edara/framework/storage/run_repository.py",
+      "sha256": "4b40fb6886ba516eb2bfd43e4c5cdac51d2df5ebf2446a666cdcab908e19a3cb"
+    },
+    {
+      "path": "src/edara/framework/storage/resources.py",
+      "sha256": "c817d4cdd3c473ecb4d33580f535d579c88678ba2afb54a23b981c342e4a19f1"
+    },
+    {
+      "path": "src/edara/framework/storage/live_binding.py",
+      "sha256": "9677be839546daec27fcb30b7448d2ca212641a56f8126e5d23b7c30a7dfb5ce"
+    },
+    {
+      "path": "src/edara/framework/runtime/reporting.py",
+      "sha256": "608ebd73bd0e0f6bb298fc7bbd0259c8e5baac1f6f74786d4e257be71f990b6a"
+    },
+    {
+      "path": "src/edara/framework/domain/execution.py",
+      "sha256": "134c3d38338ce042070660f9e5cbb5732ad0d826dd6f49eb2f5345e207791a5e"
+    },
+    {
+      "path": "src/edara/framework/analysis/rules.py",
+      "sha256": "69b236d76260242f95fb9a38a4849c79d0215e32bef4348e898ae81bb6c54e6c"
+    },
+    {
+      "path": "src/edara/framework/profiles/live.py",
+      "sha256": "aae68399d7a94d45f6a0d72f7408c3e2856758ad62a757e23bfde9d168797ce4"
+    }
+  ],
+  "structural_scan": {
+    "forbidden_matches": [],
+    "framework_python_files": 145,
+    "method": "Python AST imports and names; current v6 CLI, host, checkpoint and repository consumers inspected separately.",
+    "old_control_history_replay": "No current route imports edara.agent; host resumes LangGraph checkpoint plus repository operation/commit receipts.",
+    "pending_state": "run_repository.observe derives task sets from recorded facts; context middleware pending_operation_id is task-local checkpoint state."
+  },
+  "terminal_verification": {
+    "reason": "The root owner will combine consistency inspection and zero-new-send replay exactly once on the new frozen terminal run; old runs are not rescanned.",
+    "run_id": null,
+    "status": "pending"
+  },
+  "tool_extension": {
+    "boundary": "New side effects or scientific artifacts still require their own accounting/provenance/commit contracts.",
+    "existing_example": "runtime/science.py LocateInput, TOOL_INPUTS, authorize and StructuredTool definition with task allowed_capabilities",
+    "ordinary_tool_changes": [
+      "Typed argument contract",
+      "Existing capability registration and task scope",
+      "Domain service implementation and validation"
+    ],
+    "recovery_or_storage_protocol_change_required": false
+  },
+  "verdict": "structure_verified_terminal_pending"
+}

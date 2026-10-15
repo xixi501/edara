@@ -295,7 +295,9 @@ def test_live_ledger_atomically_claims_last_fulltext_slot_and_unknown_cannot_res
     ledger.unknown(f"fetch-{winner}", "Response was not saved after a possibly sent fetch")
     before = ledger.row(f"fetch-{winner}")
     assert ledger.claim(f"fetch-{winner}").status == "unknown"
-    assert ledger.claim(f"fetch-{1-winner}").status == "waiting"
+    with pytest.raises(FrameworkError) as repeated_unknown:
+        ledger.claim(f"fetch-{1-winner}")
+    assert repeated_unknown.value.code == "prior_unknown_request"
     assert ledger.row(f"fetch-{winner}") == before
     assert before["send_count"] == 1 and before["slot_active"]
     assert ledger.summary()["retrieval"]["pending"] == 1

@@ -19,6 +19,10 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 宿主将 `not_sent` 保留在原任务及 checkpoint 停点，返回 `resource_waits` 中的 `resume_required=true`，不写成科研失败。当前宿主调用中，即使其他任务完成也不会重发；已在途任务仍可提交。确认连接恢复后，用原冻结环境显式 `resume`，沿用原操作身份和完整请求；Policy 的旧观察若已过期，交原准入检查记录 stale 后再观察。旧的已停止 run 不通过此修复重新打开，未知调用仍不能重发。
 
+用户批准的免费文献 GET 例外由新冻结配置 `retrieval.release_closed_public_get_slots=true` 显式启用。仅在 HTTP 客户端上下文已正常完成关闭、请求属于无认证的公共文献 GET 且预留为零时，原事务保留 `outcome_unknown`、原失败、调用身份、费用和 rate event，同时追加关闭证据及释放回执，只将账户槽置为释放。关闭失败、进程直接退出或缺少证据时保持占槽；模型、摘要、Jev、Subject 和实验不能使用此例外。未知 PDF 的潜在全文名额也继续保留。
+
+原请求仍禁止重发；准备和发送准入均检查共享的请求身份索引，改操作 ID、run、campaign、查询大小写／空白或来源短 ID 不能绕过。结果未知和原未知请求被拦截分别作为明确的工具结果返回，不伪装成空检索或来源证据；worker 可以选择其他独立查询。历史停点只能在独占 run 锁下，凭用户授权和经核对的本地关闭证据调用 `public_get.reconcile_stopped`，追加资源回执而不重开旧 run。禁止仅按异常文字或经过的时间释放槽位。
+
 用户允许 AutoDL 未公布的能力参数采用 GLM 原厂官方说明，配置须标记 `capability_basis=upstream_documented`。这不代表 AutoDL 转接端点已经实测支持。价格仍采用 AutoDL 标准公开价格；人民币价格保存汇率日期、来源和换算方法，以整数微美元核算，结算估计与账户实际账单分开。实际端点拒绝保留原返回，不换模型或重发。
 
 新 campaign 的生成／内部审查额度 24 USD、外评额度 6 USD、总额度 30 USD 同时生效，跨 run 共用同一组分项约束。每个任务的格式修复、摘要和未知预留都计入。外评仅接受生成已结束、版本当前且终审完整的 Proposal；六个独立请求使用冻结投影，私有参考仅进入其对应外评任务，不回流 Policy。重复评价入口继续原任务，不创建第二轮评分。

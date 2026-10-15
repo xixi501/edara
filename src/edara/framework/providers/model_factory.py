@@ -73,7 +73,7 @@ def worker_instructions(task):
         "Missing evidence or an unavailable capability is an explicit limitation, not a negative scientific result. "
         "Working summaries are memory aids, never independent scientific sources. ")
     duties = {
-        "acquire": "Choose authorized searches that address the stated gap. Inspect candidate identities before fetching a source-bound fulltext. Preserve empty search, fetch failure and parse failure as distinct facts.",
+        "acquire": "Choose authorized searches that address the stated gap. Inspect candidate identities before fetching a source-bound fulltext. Preserve empty search, fetch failure and parse failure as distinct facts. An outcome_unknown or blocked_previous_unknown tool result supplies no candidates or evidence: do not repeat that request under a new ID or cosmetic query rewrite; choose a different independent query or source within the grant, or preserve the limitation.",
         "extract": "Extract mechanisms as atoms, reported observations as statements, and their relevance as separate relations. Cite exact spans and retain original qualifications; authors cannot approve their own objects.",
         "review": "Independently reread each assigned object's source. Judge faithfulness, conditions, relations and adequate read coverage item by item. Do not treat an author's conclusion or lexical overlap as scientific approval.",
         "synthesize": "Synthesize the fixed question using current reviewed evidence and disclose pending counterevidence and remaining gaps. Do not claim that unexamined material contains no contradiction.",

@@ -96,7 +96,11 @@ class AsyncCalls:
                 if isinstance(error, FrameworkError) and error.code == "not_sent":
                     await asyncio.to_thread(self.ledger.not_sent, operation_id, str(error))
                 else:
-                    await asyncio.to_thread(self.ledger.unknown, operation_id, str(error))
+                    from ..providers.live_literature import ClosedPublicGet
+                    proof = error.proof if live and isinstance(error, ClosedPublicGet) else None
+                    await asyncio.to_thread(self.ledger.unknown, operation_id, str(error), proof)
+                    if proof is not None:
+                        await self._fault("after_public_get_closed", operation_id)
                 raise
             await self._fault("after_response_saved", operation_id)
         if live and kind == "fetch":

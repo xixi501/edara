@@ -535,11 +535,35 @@
       "passed": 51,
       "source_version": "3b7029e9759ace4d2a0585e9b230de5f4ba5f3ff38d5933cb1e4c39878ec1d6b",
       "scope": "main integrated Crossref, cooldown, source context and Reviewer verification"
+    },
+    {
+      "file": "p333-stage6-public-get-release-29.xml",
+      "sha256": "0aea2534c3984d85a2485d08df03c99a33c947bb916ef40be179e24bd2fb6b03",
+      "passed": 31,
+      "failed": 1,
+      "scope": "free public GET exception, no live sends",
+      "note": "Legacy waiting assertion superseded by explicit prior_unknown_request denial"
+    },
+    {
+      "file": "p333-stage6-public-get-release-30.xml",
+      "sha256": "905ae6acb1b3ad583231e03ea1dbb247a7f4a14a823e4c9811de9199f8f9b588",
+      "passed": 58,
+      "failed": 0,
+      "scope": "free public GET exception, no live sends",
+      "note": "Offline verification"
+    },
+    {
+      "file": "p333-stage6-public-get-exit-31.xml",
+      "sha256": "8e54d13d4d8cd186c5cd092cd145f7ffc46a798af182947692ba7f247a920ee0",
+      "passed": 1,
+      "failed": 0,
+      "scope": "free public GET exception, no live sends",
+      "note": "Offline verification"
     }
   ],
   "pending_decision": {
     "kind": "public_readonly_get_unknown_slot_exception",
-    "status": "awaiting_explicit_user_confirmation",
+    "status": "authorized_by_user_free_readonly_literature_get_only",
     "applied": false,
     "preview_file": "verification/p333-stage6-public-get-slot-exception-preview.json",
     "preview_sha256": "62a32c971c27077bced8b601c62161514977a3643d1a476bb837d08f869f9da6"

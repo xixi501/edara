@@ -74,6 +74,26 @@ def _arxiv_query(query):
     return " AND ".join("all:" + json.dumps(term, ensure_ascii=False) for term in terms)
 
 
+def search_url(policy, provider, query):
+    if provider not in policy.providers or not isinstance(query, str) or not query.strip() or len(query) > 2048:
+        raise FrameworkError("search_denied", "Search provider or query is outside the frozen retrieval contract")
+    if provider == "arxiv":
+        return "https://export.arxiv.org/api/query?" + urlencode({"search_query": _arxiv_query(query),
+            "start": 0, "max_results": policy.max_candidates, "sortBy": "relevance", "sortOrder": "descending"})
+    parameters = {"query.bibliographic": query, "rows": policy.max_candidates}
+    if policy.contact:
+        parameters["mailto"] = policy.contact
+    return "https://api.crossref.org/works?" + urlencode(parameters)
+
+
+class ClosedPublicGet(FrameworkError):
+    """Raised only after the client's async context successfully closes."""
+    def __init__(self, url, exception_class):
+        super().__init__("outcome_unknown", "Literature response unavailable after request: " + exception_class)
+        self.proof = {"rule": "closed-free-public-get/v1", "method": "GET", "urls": [url],
+            "authenticated": False, "local_transport_closed": True, "exception_class": exception_class}
+
+
 class LiveLiteratureTransport:
     cost_microusd = 0
 
@@ -88,39 +108,37 @@ class LiveLiteratureTransport:
         headers = dict(HEADERS)
         if self.policy.contact:
             headers["User-Agent"] += " (mailto:" + self.policy.contact + ")"
+        failure = None
         try:
             async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=60) as client:
-                async with client.stream("GET", url, headers=headers) as response:
-                    chunks, length = [], 0
-                    diagnostic = None
-                    async for chunk in response.aiter_raw():
-                        if length + len(chunk) > limit:
-                            chunks.append(chunk[:max(0, limit - length)])
-                            diagnostic = "response_size_limit"
-                            break
-                        chunks.append(chunk)
-                        length += len(chunk)
-                    body = b"".join(chunks)
-                    return {"request": {"method": "GET", "url": url, "headers": headers},
-                            "status_code": response.status_code,
-                            "headers": {key: value for key, value in response.headers.items()
-                                        if key.casefold() not in {"authorization", "proxy-authorization", "cookie", "set-cookie"}},
-                            "body_base64": base64.b64encode(body).decode("ascii"),
-                            "body_complete": diagnostic is None, "diagnostic": diagnostic}
+                try:
+                    async with client.stream("GET", url, headers=headers) as response:
+                        chunks, length = [], 0
+                        diagnostic = None
+                        async for chunk in response.aiter_raw():
+                            if length + len(chunk) > limit:
+                                chunks.append(chunk[:max(0, limit - length)])
+                                diagnostic = "response_size_limit"
+                                break
+                            chunks.append(chunk)
+                            length += len(chunk)
+                        body = b"".join(chunks)
+                        return {"request": {"method": "GET", "url": url, "headers": headers},
+                                "status_code": response.status_code,
+                                "headers": {key: value for key, value in response.headers.items()
+                                            if key.casefold() not in {"authorization", "proxy-authorization", "cookie", "set-cookie"}},
+                                "body_base64": base64.b64encode(body).decode("ascii"),
+                                "body_complete": diagnostic is None, "diagnostic": diagnostic}
+                except httpx.HTTPError as error:
+                    failure = type(error).__name__
         except httpx.HTTPError as error:
+            # Closing itself failed: do not attest that the local connection ended.
             raise FrameworkError("outcome_unknown", "Literature response unavailable after request: " + type(error).__name__) from error
+        if failure is not None:
+            raise ClosedPublicGet(url, failure)
 
     async def search(self, provider, query):
-        if provider not in self.policy.providers or not isinstance(query, str) or not query.strip() or len(query) > 2048:
-            raise FrameworkError("search_denied", "Search provider or query is outside the frozen retrieval contract")
-        if provider == "arxiv":
-            url = "https://export.arxiv.org/api/query?" + urlencode({"search_query": _arxiv_query(query),
-                "start": 0, "max_results": self.policy.max_candidates, "sortBy": "relevance", "sortOrder": "descending"})
-        else:
-            query_parameters = {"query.bibliographic": query, "rows": self.policy.max_candidates}
-            if self.policy.contact:
-                query_parameters["mailto"] = self.policy.contact
-            url = "https://api.crossref.org/works?" + urlencode(query_parameters)
+        url = search_url(self.policy, provider, query)
         http = await self._get(url, MAX_METADATA_BYTES)
         raw, diagnostic = None, http["diagnostic"]
         if not 200 <= http["status_code"] < 300:
@@ -157,7 +175,12 @@ class LiveLiteratureTransport:
         current, redirects, exchanges = url, [], []
         failure = None
         for _ in range(6):
-            http = await self._get(current, self.policy.max_pdf_bytes)
+            try:
+                http = await self._get(current, self.policy.max_pdf_bytes)
+            except ClosedPublicGet as error:
+                error.proof["urls"] = [exchange["request"]["url"] for exchange in exchanges] + [current]
+                error.proof["completed_exchanges"] = exchanges
+                raise
             exchanges.append(http)
             if http["diagnostic"]:
                 failure = http["diagnostic"]; break

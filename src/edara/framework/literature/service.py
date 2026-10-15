@@ -27,6 +27,20 @@ class LiteratureService:
             raise FrameworkError("capability_denied", "Literature tool is outside this task authorization")
         return self.repo.package(current)
 
+    def _unavailable(self, operation_id, error):
+        if self.live_config is None:
+            return None
+        if error.code == "prior_unknown_request":
+            return {"status": "blocked_previous_unknown", "error": error.code, "retryable": False,
+                "detail": "The same normalized request has an unresolved outcome. Choose a different independent query or source."}
+        if error.code == "outcome_unknown":
+            from ..storage.public_get import receipt
+            if receipt(self.repo, operation_id) is not None:
+                return {"status": "outcome_unknown", "error": error.code, "retryable": False,
+                    "local_connection_closed": True,
+                    "detail": "No result was received. Only the free GET account slot was released; do not repeat this request."}
+        return None
+
     async def search(self, task, operation_id, provider, query):
         package = self._authorize(task, "search")
         authorize_query(package, provider, query)
@@ -41,7 +55,13 @@ class LiteratureService:
             payload = {"provider": provider, "query": query, "raw": raw}
             return {"payload": payload, "simulation_cost_microusd": self.transport.cost_microusd}
 
-        response = await self.calls.raw(operation_id, task, {"provider": provider, "query": query}, send, kind="search")
+        try:
+            response = await self.calls.raw(operation_id, task, {"provider": provider, "query": query}, send, kind="search")
+        except FrameworkError as error:
+            unavailable = self._unavailable(operation_id, error)
+            if unavailable is None:
+                raise
+            return {**unavailable, "provider": provider, "query": query}
         payload = response["payload"]
         try:
             if self.live_config is not None:
@@ -72,8 +92,14 @@ class LiteratureService:
                 return payload
             return {"payload": payload, "simulation_cost_microusd": self.transport.cost_microusd}
 
-        response = await self.calls.raw(operation_id, task,
-            {"source_id": source.source_id, "url": candidate.pdf_url}, send, kind="fetch")
+        try:
+            response = await self.calls.raw(operation_id, task,
+                {"source_id": source.source_id, "url": candidate.pdf_url}, send, kind="fetch")
+        except FrameworkError as error:
+            unavailable = self._unavailable(operation_id, error)
+            if unavailable is None:
+                raise
+            return {**unavailable, "source_id": source.source_id}
         payload = response["payload"]
         try:
             raw = validate_pdf_response(payload, source.source_id, candidate.pdf_url)

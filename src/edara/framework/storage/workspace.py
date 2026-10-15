@@ -110,6 +110,8 @@ class Workspace:
             db.executescript(fulltext_sql)
             from .cooldowns import SQL as cooldown_sql
             db.executescript(cooldown_sql)
+            from .public_get import SQL as public_get_sql
+            db.executescript(public_get_sql)
             with db:
                 db.execute("INSERT INTO metadata VALUES ('identity',?)", (dump(identity),))
         atomic_write_bytes(root / "workspace.json", canonical(identity))

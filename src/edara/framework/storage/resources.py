@@ -37,6 +37,9 @@ class ResourceLedger:
                 raise FrameworkError("unauthorized", "Subject requests require an explicitly authorized execution task.")
             db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
                 (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],account_id,rate_group,kind,dump(ref),dump(quote)))
+            if self.workspace.identity["mode"] == "live" and kind in {"search", "fetch"}:
+                from .public_get import register
+                register(db, operation_id, kind, request, self.repo.live_config())
             if kind == "job":
                 resource_key = request.get("resource_key", "fake")
                 if not isinstance(resource_key, str) or not resource_key:
@@ -93,6 +96,8 @@ class ResourceLedger:
             if not self.repo._current(db,self.repo._reads(db,task.task_id)):
                 raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
             if self.workspace.identity["mode"] == "live" and row["kind"] in {"search", "fetch"}:
+                from .public_get import check
+                check(db, operation_id)
                 from .cooldowns import active
                 cooling = active(db, row["account_id"], self.workspace.clock())
                 if cooling is not None:
@@ -259,14 +264,29 @@ class ResourceLedger:
             # The operation never reached the account, so remove only this attempt's rate reservation.
             db.execute("DELETE FROM rate_events WHERE operation_id=? AND number=?",(operation_id,row["send_count"]))
 
-    def unknown(self,operation_id,reason):
+    def unknown(self,operation_id,reason,closed_get=None):
+        release = None
+        if closed_get is not None:
+            from .public_get import prepare_release
+            try:
+                release = prepare_release(self.repo, operation_id, closed_get)
+            except FrameworkError:
+                self.unknown(operation_id, reason)
+                raise
         with self.workspace.transaction() as db:
             row=self._row(db,operation_id)
             if row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone(): return
-            if row["phase"] == "outcome_unknown": return
+            if row["phase"] == "outcome_unknown":
+                if release is not None:
+                    from .public_get import commit_release
+                    commit_release(db, row, release)
+                return
             if row["phase"] not in {"dispatching","outcome_unknown"}: raise FrameworkError("invalid_operation","No uncertain dispatch exists.")
             db.execute("UPDATE operations SET phase='outcome_unknown',diagnostic=? WHERE operation_id=?",(reason,operation_id))
             db.execute("UPDATE attempts SET phase='outcome_unknown',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
+            if release is not None:
+                from .public_get import commit_release
+                commit_release(db, self._row(db, operation_id), release)
 
     def row(self,operation_id):
         with self.workspace.connection() as db:
@@ -289,6 +309,11 @@ class ResourceLedger:
         metering = db.execute("SELECT data FROM operation_metering WHERE operation_id=?", (row["operation_id"],)).fetchone()
         if metering:
             result["metering"] = json.loads(metering[0])
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_get_releases'").fetchone():
+            released = db.execute("SELECT data FROM public_get_releases WHERE run_id=? AND operation_id=?",
+                (self.repo.run_id, row["operation_id"])).fetchone()
+            if released:
+                result["public_get_slot_release"] = json.loads(released[0])
         return result
 
     def rows(self):

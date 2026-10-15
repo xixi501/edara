@@ -42,11 +42,13 @@ def create_live_run(workspace, campaign_id, config, parser_config):
     workspace.create_campaign(campaign_id, config.campaign_limit_microusd)
     from .fulltexts import SQL as fulltext_sql, configure, backfill_saved
     from .cooldowns import SQL as cooldown_sql
+    from .public_get import SQL as public_get_sql
     # This explicit new-run setup adds derived resource indexes only; existing
     # scientific records, calls, fees and frozen run implementations stay intact.
     with workspace.connection() as db:
         db.executescript(fulltext_sql)
         db.executescript(cooldown_sql)
+        db.executescript(public_get_sql)
     configure(workspace, campaign_id, config.retrieval.max_searches, config.retrieval.max_sources)
     backfill_saved(workspace, campaign_id)
     for profile in config.models.values():

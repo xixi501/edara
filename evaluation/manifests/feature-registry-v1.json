@@ -17236,7 +17236,11 @@
           "tests/framework/test_live_service_cooldown.py::test_capture_publishes_response_slot_release_and_cooldown_in_one_transaction",
           "tests/framework/test_live_service_cooldown.py::test_saved_429_recovers_without_new_send_or_new_cooldown_and_unknown_stays_unknown",
           "tests/framework/test_crossref_grants.py::test_real_service_and_storage_preserve_grant_or_verified_error_detail",
-          "tests/framework/test_crossref_grants.py::test_old_explicit_failure_is_not_silently_upgraded_by_a_new_normalizer"
+          "tests/framework/test_crossref_grants.py::test_old_explicit_failure_is_not_silently_upgraded_by_a_new_normalizer",
+          "tests/framework/test_public_get_release.py::test_actual_closed_transport_keeps_unknown_but_releases_only_its_slot_and_replays",
+          "tests/framework/test_public_get_release.py::test_renamed_request_in_another_run_and_prepared_racer_cannot_send",
+          "tests/framework/test_public_get_release.py::test_exception_cannot_release_nonpublic_or_unbound_calls",
+          "tests/framework/test_public_get_release.py::test_legacy_reconciliation_requires_explicit_operator_evidence_and_is_idempotent"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17341,7 +17345,7 @@
       "expected_behavior": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
       "feature_id": "P333-X6-W1",
       "implementation": {
-        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable. Literature acquisition/catalog/locate views expose location metadata only; table-cell content stays behind recorded read_span delivery, without retroactively changing prior read sets. Correct fulltext accounting counts successfully validated distinct PDF content, not fetch attempts or failed source registrations; fetch results and in-flight reservations remain separate from monetary accounting, with concurrency checks before dispatch and no history rewriting. Reviewer inputs expose per-object required source coverage derived from the existing source-span rule; relation coverage is the union of both endpoint citations. This only clarifies the read-only task view, without completing a model declaration or weakening submission gates. Crossref normalization preserves provider record_type and reads valid grant project-title fields without inventing bibliographic facts, dropping candidates or rewriting saved failures. Captured public literature HTTP 429 responses establish an immutable shared-account cooldown in the capture transaction, honoring valid Retry-After or an explicit frozen fallback; future admission waits without money or send attempts, and replay never refreshes the deadline. This does not reconcile or release unknown operations.",
+        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable. Literature acquisition/catalog/locate views expose location metadata only; table-cell content stays behind recorded read_span delivery, without retroactively changing prior read sets. Correct fulltext accounting counts successfully validated distinct PDF content, not fetch attempts or failed source registrations; fetch results and in-flight reservations remain separate from monetary accounting, with concurrency checks before dispatch and no history rewriting. Reviewer inputs expose per-object required source coverage derived from the existing source-span rule; relation coverage is the union of both endpoint citations. This only clarifies the read-only task view, without completing a model declaration or weakening submission gates. Crossref normalization preserves provider record_type and reads valid grant project-title fields without inventing bibliographic facts, dropping candidates or rewriting saved failures. Captured public literature HTTP 429 responses establish an immutable shared-account cooldown in the capture transaction, honoring valid Retry-After or an explicit frozen fallback; future admission waits without money or send attempts, and replay never refreshes the deadline. This does not reconcile or release unknown operations. User-authorized public GET exception records confirmed local transport closure and releases only the free literature account slot while retaining outcome_unknown, fees, original request and attempt history. Indexed normalized request identities block replay under another operation/run identity; no model/Subject/job or money release is permitted.",
         "commits": [],
         "paths": [
           "src/edara/framework/domain/live.py",
@@ -17368,7 +17372,8 @@
           "src/edara/framework/providers/literature.py",
           "src/edara/framework/providers/live_literature.py",
           "src/edara/framework/domain/science.py",
-          "src/edara/framework/storage/cooldowns.py"
+          "src/edara/framework/storage/cooldowns.py",
+          "src/edara/framework/storage/public_get.py"
         ]
       },
       "non_goals": [

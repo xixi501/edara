@@ -17611,6 +17611,137 @@
       ],
       "status": "in_progress",
       "title": "User-provided research materials, continued evidence acquisition and Proposal diagnostics"
+    },
+    {
+      "feature_id": "P333-X8",
+      "title": "Framework responsibility audit and reproducible engineering handoff",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "The migrated framework needs source-bound responsibility and extension-boundary evidence, explicit current capability gaps and a reproducible handoff; old engineering results cannot prove a new live terminal record.",
+      "expected_behavior": "Document framework-owned execution and retained domain/side-effect responsibilities, verify no legacy loop or global-pending dependency, and separately bind the new terminal-record consistency and zero-send check. Do not expand live experiment or report generation.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/runtime/host.py",
+            "sha256": "4d518593898d90f676fb52608ecc6cfb2c29b3191bbe0c01420ca7b1f8acdc02"
+          },
+          {
+            "path": "src/edara/framework/runtime/science.py",
+            "sha256": "1e685dd43cbc75c518afb92eaada25059c57d628e195a1d7805e583c2fc1836e"
+          },
+          {
+            "path": "src/edara/framework/storage/run_repository.py",
+            "sha256": "4b40fb6886ba516eb2bfd43e4c5cdac51d2df5ebf2446a666cdcab908e19a3cb"
+          },
+          {
+            "path": "src/edara/framework/storage/live_binding.py",
+            "sha256": "9677be839546daec27fcb30b7448d2ca212641a56f8126e5d23b7c30a7dfb5ce"
+          },
+          {
+            "path": "src/edara/framework/runtime/reporting.py",
+            "sha256": "608ebd73bd0e0f6bb298fc7bbd0259c8e5baac1f6f74786d4e257be71f990b6a"
+          },
+          {
+            "path": "src/edara/framework/cli.py",
+            "sha256": "19a4418e1323ea004c89e1fa4d9f78b3e463fcabdb781716c22e25183e9668ad"
+          }
+        ],
+        "input_bundle_sha256": "5441403d3e459414bff7966a7cd6cc0d9375c8cd53d59fd768262f8db7411f88",
+        "observation": "Clean engineering repair delivery; production code is unchanged from 17efb5d. Stage7 verification and the newly authorized live attempt use isolated workspaces."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/runtime/host.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/storage/run_repository.py",
+          "src/edara/framework/storage/live_binding.py",
+          "src/edara/framework/runtime/reporting.py",
+          "src/edara/framework/cli.py",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "evaluation/README.md"
+        ],
+        "boundary": "Read-only source responsibility audit, offline fake regression and handoff documentation. Actual new terminal live evidence is checked separately on its exact frozen source."
+      },
+      "consumers": [
+        "Framework maintainers",
+        "Operators starting or inspecting isolated frozen runs"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite"
+        ],
+        "feature_ids": [
+          "P333-X7",
+          "P333-X6"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_boundaries.py::test_framework_does_not_depend_on_legacy_execution_or_credential_loaders",
+          "tests/framework/test_stage7_diagnostics.py::test_diagnose_counts_versions_reads_and_reviewers_without_consumption"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Original frozen runs and controls are preserved; only the new terminal record is checked by its owning frozen execution."
+        },
+        "metrics": [
+          {
+            "metric_id": "no_legacy_execution_dependency",
+            "evidence_field": "checks.no_legacy_execution_dependency",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "responsibility_and_capability_inventory",
+            "evidence_field": "checks.responsibility_and_capability_inventory",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "reproducible_operating_commands",
+            "evidence_field": "checks.reproducible_operating_commands",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "new_terminal_consistency_zero_send",
+            "evidence_field": "checks.new_terminal_consistency_zero_send",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "non_goals": [
+        "No live experiments, report author live integration, automatic continuation, push, merge or historical-run audit.",
+        "Do not delete retained v1-v5 modules merely because the current v6 route does not call them."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

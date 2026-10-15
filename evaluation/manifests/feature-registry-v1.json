@@ -17901,6 +17901,144 @@
       }
     },
     {
+      "feature_id": "P333-X7-W2",
+      "title": "Bounded preauthorized local read batches through framework tools",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Real native Reviewer output requests ten authorized local read_span calls together. A one-call-only guard rejects the useful batch and format-repair eligibility hides the original validation error.",
+      "expected_behavior": "Permit only explicitly local read-tool batches within existing task authority and cumulative tool allowance. Validate the entire batch before any tool side effect, bind stable unique call IDs and arguments, and preserve recovery without refreshing quota. Use existing create_agent ToolNode execution and real tool receipts. Final scientific drafts, network-capable tools and mixed nonlocal actions remain exclusive; old responses and stopped runs are unchanged.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "73d5674814ac646481a6eea3db790ae52c3b2989",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/runtime/science.py",
+            "sha256": "1e685dd43cbc75c518afb92eaada25059c57d628e195a1d7805e583c2fc1836e"
+          },
+          {
+            "path": "src/edara/framework/runtime/proposal.py",
+            "sha256": "1bc91edb886edfc1ed080375e4eb8cf29a6c33ee114641142bd08ff9a3eb2395"
+          },
+          {
+            "path": "src/edara/framework/storage/science_repository.py",
+            "sha256": "3c41d91a7e4c6db8dd86a4573c99529784ca06b5aaa5aef9e611635ad149748f"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_facts.py",
+            "sha256": "96ed8b5e4f735a5191f93ec6d4c91a050674f87553d0d464022bfca8925c60f9"
+          },
+          {
+            "path": "src/edara/framework/storage/format_repair.py",
+            "sha256": "4a41b0624bd629e3e2315979317b8a234c1bda9d0c315b3a9d44c85202222c14"
+          },
+          {
+            "path": "src/edara/framework/providers/model_factory.py",
+            "sha256": "d5f59857fe96eb2666fad217a87ee83b8b2b89bf72ac56e2ea54709e939b4aad"
+          }
+        ],
+        "input_bundle_sha256": "59f357a6b4e7bd33a02701a6e46872c1bfdb183e52e918d7a2530d77dd625c60",
+        "observation": "Attempt15 submitted 24 source reviews and one candidate, then the native candidate Reviewer returned ten authorized read_span calls. All were rejected before tool effects. User explicitly authorized bounded local read batches after reviewing this evidence."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/proposal_facts.py",
+          "src/edara/framework/storage/format_repair.py",
+          "src/edara/framework/providers/model_factory.py",
+          "tests/framework/test_readonly_batches.py"
+        ],
+        "boundary": "User-authorized extension of local scientific/Proposal read batching only; not a new control loop, a change to source-quality/scientific gates, or replay of old rejected output."
+      },
+      "consumers": [
+        "Scientific source Reviewer",
+        "Candidate and Proposal Reviewer",
+        "Existing create_agent ToolNode and checkpoint recovery"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X1",
+          "P333-X2",
+          "P333-X7"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_readonly_batches.py::test_native_batch_reads_and_replay",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical failed responses remain immutable. Saved shape can inform an offline fixture but does not authorize replay into old research."
+        },
+        "metrics": [
+          {
+            "metric_id": "local_batch_preflight",
+            "evidence_field": "checks.local_batch_preflight",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "cumulative_tool_allowance",
+            "evidence_field": "checks.cumulative_tool_allowance",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "native_framework_execution",
+            "evidence_field": "checks.native_framework_execution",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "final_and_nonlocal_exclusive",
+            "evidence_field": "checks.final_and_nonlocal_exclusive",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "replay_preserves_identities",
+            "evidence_field": "checks.replay_preserves_identities",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "original_error_provenance",
+            "evidence_field": "checks.original_error_provenance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "non_goals": [
+        "No scientific verdict or source rewrite; no arbitrary network/write batching, global quota increase, hidden retry, old-run reopening, experiment, automation, push or merge."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
       "feature_id": "P333-X8",
       "title": "Framework responsibility audit and reproducible engineering handoff",
       "status": "in_progress",

@@ -472,13 +472,13 @@
     "search_operations": 17,
     "fetch_operations": 14,
     "generation_status": "stopped_at_arxiv_transport_outcome_unknown",
-    "scope": "completed_attempts_1_through_9; no active real run",
+    "scope": "completed_attempts_1_through_9; attempt_10_starting_after_authorized_public_GET_reconciliation",
     "science_artifacts_in_latest_run": 0,
     "source_reviews_in_latest_run": 0,
     "parsed_documents_in_latest_run": 0,
     "sole_problem_anchor_is_not_a_proposal": true,
     "campaign_unknown_operations": 2,
-    "arxiv_account_slot_occupied": true
+    "arxiv_account_slot_occupied": false
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -563,8 +563,8 @@
   ],
   "pending_decision": {
     "kind": "public_readonly_get_unknown_slot_exception",
-    "status": "authorized_by_user_free_readonly_literature_get_only",
-    "applied": false,
+    "status": "authorized_and_applied_to_confirmed_closed_free_arxiv_get",
+    "applied": true,
     "preview_file": "verification/p333-stage6-public-get-slot-exception-preview.json",
     "preview_sha256": "62a32c971c27077bced8b601c62161514977a3643d1a476bb837d08f869f9da6"
   },
@@ -578,5 +578,25 @@
     "real_run_started_with_this_release": false,
     "evidence_file": "verification/p333-stage6-literature-repair-installed.json",
     "evidence_sha256": "32e26dd4d9d004a8ba84903d471ad3954d872f972b172dc882605a761804f41b"
+  },
+  "public_get_reconciliation": {
+    "receipt_file": "runs/stage6-live-20261015-attempt10/slot-reconciliation.json",
+    "sha256": "ebb8dc3c2b2e4de9fd6f8ee87ce35fa891b5f2df1387c701e728282cffcda69f",
+    "only_account_slot_changed": true,
+    "outcome_unknown_retained": true,
+    "original_request_not_resent": true,
+    "campaign_spent_microusd": 705114,
+    "campaign_reserved_microusd": 8342,
+    "model_unknown_unchanged": true
+  },
+  "active_attempt": {
+    "attempt": 10,
+    "run_id": "c563f3a5a9f543f39fffec30cd9209ed",
+    "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
+    "execution_fingerprint": "aa1ed1c07f5c5908d5c56da3245faad057df7815ac236dbe4d9729e25513958a",
+    "wheel_sha256": "11e00bb7435f2ba0737f527989d3989aeb94aadc725a3a887c9b3331365e2699",
+    "config_sha256": "3109681928979821ecd540a9bd37ccf989bd87fadc6e6736269a1b8f12194bb8",
+    "status": "running",
+    "free_get_exception_explicitly_enabled": true
   }
 }

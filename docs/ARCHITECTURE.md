@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X9：真实 Proposal 完成路径
+
+首个组件已补齐 Proposal 作者、Reviewer 和 Policy 的完整 Rubrics 输入：任务包包含冻结规范全文、评分锚点、阶段规则和内容哈希；实际请求继续由 MandatoryContext 重注入，不能用摘要替代。源审查保持原质量 Gate 和整批原子提交，精确区分未送达原文、声明漏项及 uncertain 引用的非法接受。来源纠正只对已经保存且有明确诊断的响应开放，继承祖先剩余额度；同一实际缺陷不能靠增加其他错误、重排输出或新建任务获得另一次机会。
+
+本轮验收分组件记录于 [Proposal 完成路径记录](../evaluation/manifests/p333-review-completion-engineering-v1.json)。独立挑战、科研修订准入及真实过审结果按后续集成证据分别报告，当前组件通过不代表整体闭环完成。跨运行 Rubrics 演化和扩展效果评测排在真实 Proposal 主路径之后。
+
 ## plan333 阶段 8：工程职责与当前能力边界
 
 当前 v6 的执行入口为 `cli.py → runtime/host.py`。LangGraph 管理控制与 worker 的独立 thread、checkpoint、恢复位置和 interrupt；LangChain `create_agent` 管理模型与 typed tools 的交替执行。宿主保留已准入任务的并发等待和先完成先处理，应用数据库保留科学事实、实际读集、版本依赖、预算与外部副作用。两者通过稳定操作身份和提交回执衔接，不由 checkpoint 代替账本或科学审查。

@@ -1,0 +1,66 @@
+{
+  "actual_paid_cost_microusd": 0,
+  "checks": {
+    "ancestor_resource_and_format_allowances": true,
+    "complete_author_and_policy_rubrics_in_requests": true,
+    "exact_source_defect_feedback": true,
+    "immutable_original_text_in_recorded_request": true,
+    "unchanged_defect_cannot_gain_another_call": true
+  },
+  "component": "source_feedback_and_complete_rubrics",
+  "component_verdict": "passed",
+  "distinct_tests_finally_passed": 73,
+  "feature_id": "P333-X9",
+  "historical_boundary": "Old attempts and the 74/95 historical test batches were not replayed. This component does not prove scientific quality or complete plan implementation.",
+  "pending": [
+    "Independent pre-acceptance challenge integration",
+    "Scientific revision progress integration",
+    "Combined path tests and new frozen installation",
+    "Real complete reviewed Proposal and conditional external evaluation"
+  ],
+  "retained_failure": "First batch: new fixture selected an atom instead of the intended relationship; corrected fixture and separately discovered per-defect duplicate admission guard were tested in the second batch. Original failed batch retained.",
+  "schema_version": "edara.review-completion-engineering/v1",
+  "source_commit": "0f4072ff3802b68fd0bc4ea24fa3e554d4485596",
+  "source_sha256": {
+    "src/edara/framework/design/rules.py": "d5de38ea10150b321b4b7d5d1f32a5f46d3575d19a77f823e1a6a2bc71fb8dd5",
+    "src/edara/framework/domain/proposal.py": "b2a2728ee733e943b2f6d49843da7945765beff03ca9dab3f777406905b99240",
+    "src/edara/framework/domain/science.py": "8039ad5e4ed36818167815649af1283e7b67165f2872d106cf5292be2873934c",
+    "src/edara/framework/providers/model_factory.py": "bdce3fa02692cf560dde2fcca3646b317636ef307665de5e633df67cff4eec6b",
+    "src/edara/framework/storage/format_repair.py": "549396b98c147820a64e6ce062456bb2c47d37bd0c201c7e74c8e3058d83ae5a",
+    "src/edara/framework/storage/proposal_context.py": "e6330b4c55c4dfca213f03b3c114da91cbf7434b76f5e1c373cf75d4e8ece7aa",
+    "src/edara/framework/storage/proposal_repository.py": "0eb975fe117942bd9c95ee474a7c095c8160836092b22946153ed63aa0ce379d",
+    "src/edara/framework/storage/review_diagnostics.py": "d4b5b23ef476b500ae338e31a5211ec731713ae717ffc2e58f89c0f7e4d56828",
+    "src/edara/framework/storage/science_submission.py": "06a0bdaa078760bcfb727609bd6981863a7517d9573dcb594f7477126ce0b718",
+    "src/edara/framework/storage/source_review_feedback.py": "4196103ad3e2ca8b0bef56a15c70a05110f385e668c454e97ebc56fae64a3789",
+    "tests/framework/test_review_completion.py": "fdac4c69db95d1bdb750e2f8718edcb525dafc13dd3331f11d4eea69406ff182",
+    "tests/framework/test_review_source_coverage.py": "d304352741ce7ef1b133ec4be8dc17027a388c703de697dbf0284fbd3387a415"
+  },
+  "source_version": "633666385e1d26772f56052d065fa1225aa56482fcc17a37e0f5f43fba4c9a0b",
+  "status": "in_progress",
+  "test_batches": [
+    {
+      "failures": [
+        "tests.framework.test_review_completion::test_changed_source_defect_can_be_corrected_without_resetting_original_allowance"
+      ],
+      "file": "p333-review-completion-01.xml",
+      "seconds": 272.636,
+      "sha256": "2fc280b3e85f83f6574366883495893e1607e23160259c5e6229bee3af2abcdb",
+      "tests": 68
+    },
+    {
+      "failures": [],
+      "file": "p333-review-completion-02.xml",
+      "seconds": 45.46,
+      "sha256": "f06d952d0ecf6d4fcc488e1db4fb7638829ee0e7365dd5be4fc550beb2b9c494",
+      "tests": 6
+    },
+    {
+      "failures": [],
+      "file": "p333-review-completion-03.xml",
+      "seconds": 32.397999999999996,
+      "sha256": "9b8b1d9a1224b7a42d8f511495029e1296cd4f25b87255b6da0dd5910a0d7bb3",
+      "tests": 4
+    }
+  ],
+  "test_executions": 78
+}

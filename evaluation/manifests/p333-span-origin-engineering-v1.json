@@ -1,0 +1,124 @@
+{
+  "schema_version": "edara.span-origin-engineering/v1",
+  "feature_id": "P333-X3-W1",
+  "verdict": "passed",
+  "source_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+  "source_environment_fingerprint": "cd12101bf1f651913f6cdf13aab30b1a7f636f2dbb192a21e0470df0be215f01",
+  "implementation_commit": "911a8697cef2a6cd255c5c078eed87e79fa6b4fb",
+  "source_sha256": {
+    "src/edara/framework/literature/docling_child.py": "1588ba566ff93aba7af2109670933b33b2d3dbc526b0381614a1714563fcfc55",
+    "src/edara/framework/literature/parser.py": "b8a5ce6712d6d8ca7fb2ef787395eb6f9f642345815fd5a55c6dcd723247f3e3",
+    "tests/framework/test_span_origin.py": "33e1735b11d031269b7858a42fefeaaa74d5d3f3530036e4c2224eb5d13a65f8"
+  },
+  "checks": {
+    "conservative_span_origin": true,
+    "wrapper_bound_cache": true
+  },
+  "unit_validation": {
+    "test_executions_passed": 82,
+    "distinct_tests": 42,
+    "batches": [
+      {
+        "command": "python -B tools/test_runner.py run -- tests/framework/test_span_origin.py tests/framework/test_parser_docling.py::test_parser_resource_mismatch_is_explicit -q",
+        "passed": 41,
+        "seconds": 1.02,
+        "exit_code": 0,
+        "tool_receipt_chunk": "0d97fe",
+        "source_boundary": "Development version before strict bool-confidence rejection; 40 span-origin tests and one parser-resource test."
+      },
+      {
+        "command": "python -B tools/test_runner.py run -- tests/framework/test_span_origin.py -q",
+        "passed": 41,
+        "seconds": 1.05,
+        "exit_code": 0,
+        "tool_receipt_chunk": "1f26a8",
+        "source_boundary": "Final parser source, matching component commit 2dfa89343c8f2d7c2b6124ee977b48b8d065f172."
+      }
+    ],
+    "evidence_kind": "Recorded tool-result summary; successful test-runner sessions were automatically removed. Original JUnit XML or redirected logs were not saved for these two batches.",
+    "component_fingerprint": "aeceb17895b7d344fd7e2714c8f841efb235ffccaff93b6a08d5cd3097b25a20",
+    "production_change_between_batches": "Reject bool confidence explicitly; reran affected span-origin tests after this change.",
+    "final_source_unit_tests": 41,
+    "count_boundary": "82 executions and 42 distinct tests span two production versions; they are not a single all-green regression of the final source."
+  },
+  "saved_structure_replay": {
+    "original_unchanged": true,
+    "structure_sha256": "88abd63f7bdd001a17bbab5171f15d1735f371125b32cc9044e0219bef7c573b",
+    "results": [
+      {
+        "key": "#/texts/3",
+        "kind": "caption",
+        "old_origin": "mixed",
+        "old_uncertain": true,
+        "new_origin": "digital",
+        "new_uncertain": false,
+        "text_sha256": "4d937cf03590375ef434ab6353e10df4eae76a0ee48f418d74c63aa020165050"
+      },
+      {
+        "key": "#/texts/8",
+        "kind": "text",
+        "old_origin": "mixed",
+        "old_uncertain": true,
+        "new_origin": "mixed",
+        "new_uncertain": true,
+        "text_sha256": "b474a8bf8f0df780f30edff8ab77a320a62fcf48fb085d5d1a343ea4e0c1e3f5"
+      }
+    ],
+    "model_calls": 0,
+    "historical_run_writes": 0
+  },
+  "joint_validation": {
+    "tests": 6,
+    "failures": 0,
+    "errors": 0,
+    "boundary": "Source-review Policy choice, actual worker feedback/gap route and parser wrapper cache identity integration; not the original 74-test repair suite rerun.",
+    "evidence": {
+      "root": "test-artifacts",
+      "locator": "p333-stage78-evidence/combined-rework-parser-01.xml",
+      "sha256": "5e08476b06a91aa189217ca0c976a70fc9643220722ef246a94aa284e31fb2b0"
+    }
+  },
+  "five_pdf_preflight": {
+    "status": "passed",
+    "elapsed_seconds": 783.406,
+    "totals": {
+      "parsed_documents": 5,
+      "physical_pages": 104,
+      "spans": 2741,
+      "uncertain_spans": 434
+    },
+    "parser_identity_sha256": "676914e78f1026a5113c17031bdcc229f4464f04544c80e98ccbe6d70d9576ff",
+    "original_pdfs_unchanged": true,
+    "previous_preflight_unchanged": true,
+    "page_position_text_counts_match_old_parse": true,
+    "model_calls": 0,
+    "runs_created": 0,
+    "scientific_reviews": 0,
+    "evidence": {
+      "root": "framework-data",
+      "locator": "runs/stage7-provided-20261015-attempt14/parser-preflight.json",
+      "sha256": "74882069070fc252a6000a399a2842c17b7ba31b47f6d9c2adf908bcf591bb85"
+    }
+  },
+  "installed_verification": {
+    "source_files": 150,
+    "all_package_python_files": 415,
+    "wheel_sha256": "548afeea9bb2f6e59d339191f3a7c291e18fdffaa04b59f03a0f14166d692ba9",
+    "evidence": {
+      "root": "framework-data",
+      "locator": "runs/stage7-provided-20261015-attempt14/installed-package.json",
+      "sha256": "05de20ca9d506cdf40a223b1a644efc3ba93449c1a7b3e54ffac25792817310c"
+    }
+  },
+  "component_evidence": {
+    "root": "test-artifacts",
+    "locator": "p333-stage78-evidence/span-origin-proof.json",
+    "sha256": "77ca2675c5aebc9b0e8e3a19fb3039e3bbc4c7189cb442c003a8d9f70b0fbbd3"
+  },
+  "scientific_claims": {
+    "source_review_accepted": false,
+    "real_proposal_complete": false,
+    "external_evaluation_complete": false
+  },
+  "boundary": "Conservative provenance and cache-identity engineering accepted. Scientific acceptance remains an independent Reviewer and Gate decision. Old runs, sources, parser caches, failures and budgets are unchanged. The new real attempt is recorded separately."
+}

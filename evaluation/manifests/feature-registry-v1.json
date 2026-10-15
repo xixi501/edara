@@ -16465,7 +16465,7 @@
     {
       "feature_id": "P333-X3-W1",
       "title": "Conservative digital provenance refinement within mixed PDF pages",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -16490,7 +16490,10 @@
         "observation": "Attempt 13 saved structure proves a digital caption was marked mixed by unrelated page OCR, while a separate figure label actually came from OCR."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "911a8697cef2a6cd255c5c078eed87e79fa6b4fb",
+          "dcab771b0fed87540904fdc84fc5826efe79bc30"
+        ],
         "paths": [
           "src/edara/framework/literature/docling_child.py",
           "src/edara/framework/literature/parser.py",
@@ -16545,11 +16548,22 @@
         "CHANGELOG.md"
       ],
       "non_goals": [
-        "No scientific Gate relaxation, Policy changes, table-proof expansion, live run, model call or PDF reparse."
+        "No scientific Gate relaxation, Policy changes, table-proof expansion or historical-run migration. Five-PDF preflight is offline parser validation; model calls and scientific outcomes are recorded in the separate live pilot."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-span-origin-engineering-v1.json",
+        "schema_version": "edara.span-origin-engineering/v1",
+        "sha256": "327a25b2e960490e9831eeeadfc171f6a13bdf52e29e57215e7fc4dfce168728",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "911a8697cef2a6cd255c5c078eed87e79fa6b4fb",
+          "dcab771b0fed87540904fdc84fc5826efe79bc30"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

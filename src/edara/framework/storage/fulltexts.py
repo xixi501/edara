@@ -27,6 +27,13 @@ CREATE TABLE IF NOT EXISTS fulltext_facts(
  data TEXT NOT NULL,
  CHECK((outcome='complete' AND content_sha256 IS NOT NULL)
     OR (outcome='unavailable' AND content_sha256 IS NULL)));
+CREATE TABLE IF NOT EXISTS imported_fulltext_facts(
+ run_id TEXT NOT NULL REFERENCES runs,
+ import_id TEXT NOT NULL,
+ campaign_id TEXT NOT NULL REFERENCES campaigns,
+ content_sha256 TEXT NOT NULL,
+ data TEXT NOT NULL,
+ PRIMARY KEY(run_id,import_id));
 """
 
 MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -110,8 +117,10 @@ def usage(db, campaign_id):
                         (campaign_id,)).fetchone()
     if limits is None:
         raise FrameworkError("invalid_budget", "Campaign retrieval limits have not been explicitly configured")
-    completed = db.execute("SELECT COUNT(DISTINCT content_sha256) FROM fulltext_facts "
-                          "WHERE campaign_id=? AND outcome='complete'", (campaign_id,)).fetchone()[0]
+    completed = db.execute("SELECT COUNT(DISTINCT content_sha256) FROM ("
+        "SELECT content_sha256 FROM fulltext_facts WHERE campaign_id=? AND outcome='complete' "
+        "UNION ALL SELECT content_sha256 FROM imported_fulltext_facts WHERE campaign_id=?)",
+        (campaign_id, campaign_id)).fetchone()[0]
     pending = db.execute("SELECT COUNT(*) FROM operations o LEFT JOIN fulltext_facts f USING(operation_id) "
         "WHERE o.campaign_id=? AND o.kind='fetch' AND (o.phase IN ('dispatching','outcome_unknown') "
         "OR (o.phase IN ('received','received_unsettled') AND f.operation_id IS NULL))", (campaign_id,)).fetchone()[0]

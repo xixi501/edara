@@ -37,6 +37,8 @@ def operation_account(repo, db, task, request, quote, kind):
     config = config_for(repo, db)
     if config is None or request.get("provider_mode") != "live":
         raise FrameworkError("live_not_ready", "Live requests require a frozen run configuration")
+    from .user_materials import require_prepared_materials
+    require_prepared_materials(repo, db, config)
     if kind in {"job", "subject", "decisions"}:
         raise FrameworkError("unauthorized", "This live pilot only authorizes proposal generation and evaluation")
     if kind in {"search", "fetch"}:

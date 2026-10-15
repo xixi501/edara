@@ -162,31 +162,39 @@ class ScienceSources:
             if not search or candidate.model_dump(mode="json") not in json.loads(search[0])["candidates"]:
                 raise FrameworkError("scope_violation", "Source was not returned by this task's approved search")
             config = self._live_retrieval(db)
-            self._check_candidate_authorized(config, candidate)
-            keys = aliases(candidate)
-            hits = {r[0] for key in keys for r in db.execute("SELECT source_id FROM source_aliases WHERE run_id=? AND alias=?", (self.run_id, key))}
-            if len(hits) > 1:
-                raise FrameworkError("ambiguous_source", "Source aliases disagree; explicit disambiguation is required")
-            source_id = next(iter(hits)) if hits else "source-" + digest([self.run_id, keys[0]])[:24]
-            old = db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()
-            if old:
-                source = Source.model_validate_json(old[0])
-                if candidate not in source.candidates:
-                    source = source.model_copy(update={"revision": source.revision + 1, "candidates": (*source.candidates, candidate)})
-                    db.execute("UPDATE sources SET data=? WHERE run_id=? AND source_id=?", (dump(source), self.run_id, source_id))
-            else:
-                source = Source(run_id=self.run_id, source_id=source_id, work_key=keys[0], revision=1, candidates=(candidate,))
-                db.execute("INSERT INTO sources VALUES (?,?,?,?)", (self.run_id, source_id, keys[0], dump(source)))
-            db.execute("INSERT OR IGNORE INTO source_revisions VALUES (?,?,?,?)", (self.run_id, source_id, source.revision, dump(source)))
+            source = self._register_source(db, candidate, task.target_id)
+            source_id = source.source_id
             count = db.execute("SELECT COUNT(*) FROM task_sources WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
             exists = db.execute("SELECT 1 FROM task_sources WHERE run_id=? AND task_id=? AND source_id=?", (self.run_id, task.task_id, source_id)).fetchone()
             if config is None and not exists and count >= package.max_sources:
                 raise FrameworkError("resource_limit", "Source allowance exhausted")
-            for key in keys:
-                db.execute("INSERT OR IGNORE INTO source_aliases VALUES (?,?,?)", (self.run_id, key, source_id))
             db.execute("INSERT OR IGNORE INTO task_sources VALUES (?,?,?)", (self.run_id, task.task_id, source_id))
-            db.execute("INSERT OR IGNORE INTO source_targets VALUES (?,?,?)", (self.run_id, source_id, task.target_id))
             return source
+
+    def _register_source(self, db, candidate, target_id):
+        """Internal identity binding after a search or operator import was checked."""
+        candidate = SourceCandidate.model_validate(candidate)
+        self._check_candidate_authorized(self._live_retrieval(db), candidate)
+        keys = aliases(candidate)
+        hits = {r[0] for key in keys for r in db.execute(
+            "SELECT source_id FROM source_aliases WHERE run_id=? AND alias=?", (self.run_id, key))}
+        if len(hits) > 1:
+            raise FrameworkError("ambiguous_source", "Source aliases disagree; explicit disambiguation is required")
+        source_id = next(iter(hits)) if hits else "source-" + digest([self.run_id, keys[0]])[:24]
+        old = db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()
+        if old:
+            source = Source.model_validate_json(old[0])
+            if candidate not in source.candidates:
+                source = source.model_copy(update={"revision": source.revision + 1, "candidates": (*source.candidates, candidate)})
+                db.execute("UPDATE sources SET data=? WHERE run_id=? AND source_id=?", (dump(source), self.run_id, source_id))
+        else:
+            source = Source(run_id=self.run_id, source_id=source_id, work_key=keys[0], revision=1, candidates=(candidate,))
+            db.execute("INSERT INTO sources VALUES (?,?,?,?)", (self.run_id, source_id, keys[0], dump(source)))
+        db.execute("INSERT OR IGNORE INTO source_revisions VALUES (?,?,?,?)", (self.run_id, source_id, source.revision, dump(source)))
+        for key in keys:
+            db.execute("INSERT OR IGNORE INTO source_aliases VALUES (?,?,?)", (self.run_id, key, source_id))
+        db.execute("INSERT OR IGNORE INTO source_targets VALUES (?,?,?)", (self.run_id, source_id, target_id))
+        return source
 
     def _source_ids(self, db, task):
         package = self._package(db, task)
@@ -221,35 +229,41 @@ class ScienceSources:
             allowed = {c.pdf_url for c in source.candidates if c.pdf_url}
             if request.get("url", request.get("requested_url")) not in allowed:
                 raise FrameworkError("scope_violation", "Fetch location is not bound to the source")
-            cache_key = digest([raw_ref.sha256, parsed.parser.model_dump(mode="json")])
-            parser_key = digest(parsed.parser.model_dump(mode="json"))
-            fingerprint = digest([source_id, raw_ref.sha256, parsed.model_dump(mode="json")])
-            prior = db.execute("SELECT document_id,fingerprint FROM document_receipts WHERE run_id=? AND operation_id=? AND parser_key=?", (self.run_id, operation_id, parser_key)).fetchone()
-            if prior:
-                if prior[1] != fingerprint:
-                    raise FrameworkError("identity_conflict", "A parse receipt cannot change its saved locations or content")
-                return DocumentRevision.model_validate_json(db.execute("SELECT data FROM documents WHERE run_id=? AND document_id=?", (self.run_id, prior[0])).fetchone()[0])
-            old = db.execute("SELECT data FROM documents WHERE run_id=? AND source_id=? AND cache_key=?", (self.run_id, source_id, cache_key)).fetchone()
-            if old:
-                doc = DocumentRevision.model_validate_json(old[0])
-                old_spans = [s.model_dump(exclude={"run_id", "document_id", "span_id", "text_sha256"}) for s in doc.spans]
-                if doc.text != text_ref or doc.structure != structure_ref or old_spans != [s.model_dump() for s in parsed.spans]:
-                    raise FrameworkError("identity_conflict", "Identical parser inputs produced different content")
-            else:
-                doc_id = "doc-" + digest([self.run_id, source_id, cache_key])[:24]
-                spans = tuple(SpanRef(**s.model_dump(), run_id=self.run_id, document_id=doc_id,
-                    span_id=doc_id + ":" + s.key, text_sha256=hashlib.sha256(parsed.text[s.start:s.end].encode()).hexdigest()) for s in parsed.spans)
-                doc = DocumentRevision(run_id=self.run_id, document_id=doc_id, source_id=source_id,
-                    source_revision=source.revision, raw=raw_ref, parser=parsed.parser, text=text_ref,
-                    structure=structure_ref, spans=spans, cache_key=cache_key)
-                db.execute("INSERT INTO documents VALUES (?,?,?,?,?)", (self.run_id, doc_id, source_id, cache_key, dump(doc)))
-            if not old:
-                db.execute("INSERT INTO document_heads VALUES (?,?,?) ON CONFLICT(run_id,source_id) DO UPDATE SET document_id=excluded.document_id", (self.run_id, source_id, doc.document_id))
-            db.execute("INSERT INTO document_receipts VALUES (?,?,?,?,?)", (self.run_id, operation_id, parser_key, doc.document_id, fingerprint))
+            doc = self._store_document(db, source, raw_ref, text_ref, structure_ref, parsed, operation_id)
             self._consume(db, task.task_id, (operation_id,), operation_id + ":acquisition")
             if hasattr(self, "_refresh_proposal_invalidations"):
                 self._refresh_proposal_invalidations(db, doc.document_id)
             return doc
+
+    def _store_document(self, db, source, raw_ref, text_ref, structure_ref, parsed, operation_id):
+        """Persist one validated parse; callers prove either fetch or import origin."""
+        source_id = source.source_id
+        cache_key = digest([raw_ref.sha256, parsed.parser.model_dump(mode="json")])
+        parser_key = digest(parsed.parser.model_dump(mode="json"))
+        fingerprint = digest([source_id, raw_ref.sha256, parsed.model_dump(mode="json")])
+        prior = db.execute("SELECT document_id,fingerprint FROM document_receipts WHERE run_id=? AND operation_id=? AND parser_key=?", (self.run_id, operation_id, parser_key)).fetchone()
+        if prior:
+            if prior[1] != fingerprint:
+                raise FrameworkError("identity_conflict", "A parse receipt cannot change its saved locations or content")
+            return DocumentRevision.model_validate_json(db.execute("SELECT data FROM documents WHERE run_id=? AND document_id=?", (self.run_id, prior[0])).fetchone()[0])
+        old = db.execute("SELECT data FROM documents WHERE run_id=? AND source_id=? AND cache_key=?", (self.run_id, source_id, cache_key)).fetchone()
+        if old:
+            doc = DocumentRevision.model_validate_json(old[0])
+            old_spans = [s.model_dump(exclude={"run_id", "document_id", "span_id", "text_sha256"}) for s in doc.spans]
+            if doc.text != text_ref or doc.structure != structure_ref or old_spans != [s.model_dump() for s in parsed.spans]:
+                raise FrameworkError("identity_conflict", "Identical parser inputs produced different content")
+        else:
+            doc_id = "doc-" + digest([self.run_id, source_id, cache_key])[:24]
+            spans = tuple(SpanRef(**s.model_dump(), run_id=self.run_id, document_id=doc_id,
+                span_id=doc_id + ":" + s.key, text_sha256=hashlib.sha256(parsed.text[s.start:s.end].encode()).hexdigest()) for s in parsed.spans)
+            doc = DocumentRevision(run_id=self.run_id, document_id=doc_id, source_id=source_id,
+                source_revision=source.revision, raw=raw_ref, parser=parsed.parser, text=text_ref,
+                structure=structure_ref, spans=spans, cache_key=cache_key)
+            db.execute("INSERT INTO documents VALUES (?,?,?,?,?)", (self.run_id, doc_id, source_id, cache_key, dump(doc)))
+        if not old:
+            db.execute("INSERT INTO document_heads VALUES (?,?,?) ON CONFLICT(run_id,source_id) DO UPDATE SET document_id=excluded.document_id", (self.run_id, source_id, doc.document_id))
+        db.execute("INSERT INTO document_receipts VALUES (?,?,?,?,?)", (self.run_id, operation_id, parser_key, doc.document_id, fingerprint))
+        return doc
 
     def _documents(self, db, task):
         package = self._package(db, task)

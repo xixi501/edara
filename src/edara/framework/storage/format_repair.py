@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from decimal import Decimal
+from pydantic import ValidationError
 from langchain_core.messages import HumanMessage, ToolMessage, messages_from_dict, messages_to_dict
 from ..domain.workspace import ScopedBlob
 from ..domain.contracts import FrameworkError
@@ -89,6 +90,20 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
             raise FrameworkError("identity_conflict", "Format correction must retain the original messages, tools and parameters")
         if response.response_metadata.get("finish_reason") not in {"stop", "tool_calls"}:
             raise FrameworkError("format_repair_ineligible", "Truncation or incomplete output is not a format correction")
+        if not response.invalid_tool_calls and len(response.tool_calls) == 1:
+            tool = response.tool_calls[0]["name"]
+            if tool not in {"ScienceDraft", "ProposalDraft", "StudyDraft", "ReportDraft"}:
+                # Execution proposals never gain repair permission. Keep their
+                # original validation failure visible rather than replacing it
+                # with the eligibility check's generic wrapper error.
+                detail = []
+                if isinstance(error.__cause__, ValidationError):
+                    detail = [".".join(map(str, item["loc"])) + ": " + item["msg"] + " [" + item["type"] + "]"
+                              for item in error.__cause__.errors(include_input=False, include_context=False, include_url=False)]
+                message = str(error) + "; execution tool=" + tool
+                if detail:
+                    message += "; " + "; ".join(detail)
+                raise FrameworkError(error.code, message + "; execution-tool proposals are ineligible for format repair") from error
         normalized = semantic_form(scientific_object(response))
         record = {"original_operation_id": operation_id, "operation_id": identity,
             "content_fingerprint": digest(normalized), "diagnostic": str(error)}

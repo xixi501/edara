@@ -17903,7 +17903,7 @@
     {
       "feature_id": "P333-X7-W2",
       "title": "Bounded preauthorized local read batches through framework tools",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -17944,14 +17944,21 @@
         "observation": "Attempt15 submitted 24 source reviews and one candidate, then the native candidate Reviewer returned ten authorized read_span calls. All were rejected before tool effects. User explicitly authorized bounded local read batches after reviewing this evidence."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "1d64fb9b978c1e435afe5819c39bf10c1c558af7",
+          "26dd6975b050aa408c859cba00730b715fad570a"
+        ],
         "paths": [
-          "src/edara/framework/runtime/science.py",
-          "src/edara/framework/runtime/proposal.py",
-          "src/edara/framework/storage/science_repository.py",
-          "src/edara/framework/storage/proposal_facts.py",
-          "src/edara/framework/storage/format_repair.py",
+          "src/edara/framework/domain/proposal_output.py",
           "src/edara/framework/providers/model_factory.py",
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/storage/format_repair.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/proposal_facts.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/readonly_tools.py",
+          "src/edara/framework/storage/science_repository.py",
           "tests/framework/test_readonly_batches.py"
         ],
         "boundary": "User-authorized extension of local scientific/Proposal read batching only; not a new control loop, a change to source-quality/scientific gates, or replay of old rejected output."
@@ -17975,7 +17982,8 @@
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_readonly_batches.py::test_native_batch_reads_and_replay",
-          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects"
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects",
+          "tests/framework/test_readonly_batches.py::test_native_batch_forced_summary_preserves_receipts_constraints_and_replay"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -18031,9 +18039,20 @@
       "non_goals": [
         "No scientific verdict or source rewrite; no arbitrary network/write batching, global quota increase, hidden retry, old-run reopening, experiment, automation, push or merge."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "26dd6975b050aa408c859cba00730b715fad570a",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-readonly-batches-engineering-v1.json",
+        "schema_version": "edara.readonly-batches-engineering/v1",
+        "sha256": "23cdd93ae769288d946dada97156f3b425242a8c69676146f8b69e580b84c320",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "1d64fb9b978c1e435afe5819c39bf10c1c558af7",
+          "26dd6975b050aa408c859cba00730b715fad570a"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
@@ -18082,7 +18101,10 @@
         "observation": "Clean engineering repair delivery; production code is unchanged from 17efb5d. Stage7 verification and the newly authorized live attempt use isolated workspaces."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "dcab771b0fed87540904fdc84fc5826efe79bc30",
+          "73d5674814ac646481a6eea3db790ae52c3b2989"
+        ],
         "paths": [
           "src/edara/framework/runtime/host.py",
           "src/edara/framework/runtime/science.py",
@@ -18163,16 +18185,19 @@
         "Do not delete retained v1-v5 modules merely because the current v6 route does not call them."
       ],
       "result": {
-        "bound_commit": "9d07fa437a31bd3a15cb41dcd6a831fc261d6208",
+        "bound_commit": "dcab771b0fed87540904fdc84fc5826efe79bc30",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-stage8-engineering-v1.json",
         "schema_version": "edara.framework-stage8-engineering/v1",
-        "sha256": "8f7206b958118b776692af01bfa6141eec4aaa54576695c260b6e97ea2c12ed9",
+        "sha256": "02b784de8612fca0e5492e7676feeedee62b533968bfa657fc67e02ff6a62bb8",
         "verdict": "structure_verified_terminal_pending",
         "verdict_field": "verdict"
       },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "dcab771b0fed87540904fdc84fc5826efe79bc30",
+          "73d5674814ac646481a6eea3db790ae52c3b2989"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

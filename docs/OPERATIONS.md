@@ -39,6 +39,8 @@ edara-framework diagnose --workspace workspace-v6-live --run-id RUN_ID
 
 新源码的来源审查若因 `uncertain_source` 被拒，Policy 可见 `source_review_feedback` 的原失败绑定与 `available/used/handled/unavailable` 状态。只有菜单提供的 review dispatch 才能启动一次独立返工；无需操作者更改失败或选材料。`used` 包括后继已准入、取消或再次失败，不能再派另一个 task 刷新机会；`handled` 必须有真实 recorded 后继审查。普通工程失败继续阻塞，原已 stopped run 不因此开放恢复。返工的源质量判断、后续补证或停止均仍由既有科研 Agent／Policy 决定。
 
+来源返工菜单和准入现在使用同一科学失败范围；独立候选分支的失败仍阻塞该分支，不能让已选择的来源返工变成没有原反馈和继承额度的普通审查。候选／修订候选的材料输出契约也按实际消费者绑定类型 ID：`atom_id` 只选择当前授权、可用的技术原子，`evidence_ids` 只选择对应的 statement／relation。schema 与本地验证使用同一集合，错误 ID 不由格式修复自动替换，来源 Gate 保持原要求。
+
 `catalog` 和 `acquire` 提供文档身份摘要及位置数量，使用 `locate(query, document_id, offset, limit)` 取位置页；默认 16 条、最多 32 条。需要继续查看时沿 `next_offset` 翻页，`total` 保留完整候选数量。目录不含正文，不增加实际阅读；正文仍通过 `read_span` 进入任务读集。
 
 预览核对文件与 hash、本地解析环境和明确的模型配置，不转换 PDF、不联网、不读凭据、不创建 run。`technical_status=ready` 仅表示预检通过；`launch_status=awaiting_live_authorization` 表示预览没有检查或授予付费授权。默认预算不是授权；已获批准的 campaign 可使用显式执行命令，普通接续不要求重复批准。预算字段是硬上限，模型 quote 只对应预览占位消息，完整运行费用估计为空。
@@ -76,7 +78,9 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 Policy 的实际请求携带从当前合法行动生成的 `oneOf` 契约；客户端使用同一契约核验后，Kernel 再检查当前状态。工作角色可明确配置 `tool_protocol=single_action_json/v1`：HTTP 使用 JSON 输出，不发送原生 tools；一个 `{tool, arguments}` 对象经确定性解码后交原 `create_agent` 的 typed tools 执行。原始响应和费用先记录，批次、未知工具与越权参数均在副作用前拒绝。执行工具参数错误保留原错误码、字段位置和异常链，不进入格式修复，也不自动将 `span_id` 改为 `document_id`。该协议不代表服务端支持 strict JSON Schema，模型输出仍可能被拒绝。
 
-若文本动作后附带模型自写的工具结果，完整响应必须拒绝；不能截取首个 JSON 或把 `RESULT` 文字记成工具回执。已有 `tool_protocol=native` 使用原生 `tools/tool_calls` 和真实 tool-role 回执，仍执行相同的单调用、参数、读集、预算和科学提交检查。GLM 的框架绑定将 `any/required` 选择转换为 `auto` 并移除未声明的 parallel 控制；供应商能力依据和转接端实测状态分开记录。协议调整进入新的冻结配置和独立尝试，原响应、失败及费用不变，不在旧 run 内自动回退。
+若文本动作后附带模型自写的工具结果，完整响应必须拒绝；不能截取首个 JSON 或把 `RESULT` 文字记成工具回执。已有 `tool_protocol=native` 使用原生 `tools/tool_calls` 和真实 tool-role 回执，保留参数、读集、预算和科学提交检查。GLM 的框架绑定将 `any/required` 选择转换为 `auto` 并移除未声明的 parallel 控制；供应商能力依据和转接端实测状态分开记录。协议调整进入新的冻结配置和独立尝试，原响应、失败及费用不变，不在旧 run 内自动回退。
+
+经明确授权，新的科学／Proposal worker 可批量调用当前任务实际提供的本地 `read_span`、`read_artifact`、`catalog`、`artifacts`。同一事务先核对任务未取消、原依赖有效、全部参数与实际读取权限、唯一调用 ID、历史同 ID 参数及剩余工具额度；任一项不符，整批不准入。全部通过才登记工具授权，再由原 `create_agent` ToolNode 执行并产生真实回执；授权行不能冒充实际读集。同 ID 恢复不重复扣工具额度。`locate` 可能调用 Jev，和 `rank_evidence/search/acquire`、科学 final 一样不能混入批次；单行动 JSON 仍只允许一个动作。原生批次跨工作摘要的回执、原条件和审查约束另有定向验证，摘要文字不产生阅读或科学批准事实。
 
 摘要请求仅有摘要指令和 `quoted_working_history` 数据消息，历史角色不会成为活动对话。模型只能返回 `working_summary` 与非空 `notes`，不能返回动作或工具回执字段。程序从真实工具结果及 checkpoint 索引维护回执；模型笔记不提供可信文档或片段引用。非法摘要先保存原响应和费用，再拒绝注入，不触发隐藏重试；恢复复用原操作及已保存响应。必需条件、反证、开放缺口和原审查意见继续独立注入。此修复不用于改写或重开旧冻结 run；本轮只授权工程修复及离线测试，真实 run、模型调用和自动接续保持暂停。
 

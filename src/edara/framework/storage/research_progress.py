@@ -84,6 +84,14 @@ def lineage_for(repo, db, target_id):
     return row[0] if row else None
 
 
+def require_current_execution(repo, db):
+    """Imported history remains readable, but new code cannot resume its sends."""
+    if installed(db) and db.execute(
+            "SELECT 1 FROM research_run_bindings WHERE run_id=? AND binding_kind='historical'",
+            (repo.run_id,)).fetchone():
+        raise FrameworkError("historical_run", "Historical research runs are read-only under the current execution protocol")
+
+
 def revision_history(repo, db, goal_lineage_id):
     """Run-local scientific revision history for Proposal and Study consumers."""
     result = [dict(row) for row in db.execute("SELECT run_id,task_id,kind,record FROM proposal_revisions "

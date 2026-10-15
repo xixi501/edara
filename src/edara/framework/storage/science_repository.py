@@ -369,6 +369,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             self._check_live_operation_limit(db, "fetch", including_current=False)
 
     def check_dispatch_dependencies(self, db, task):
+        from .research_progress import require_current_execution
+        require_current_execution(self, db)
         if task.role != "policy":
             package = self._package(db, task)
             from .source_review_feedback import require_current

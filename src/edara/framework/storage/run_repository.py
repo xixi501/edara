@@ -334,6 +334,9 @@ class RunRepository:
 
     def pause(self,paused=True):
         with self.workspace.transaction() as db:
+            if not paused:
+                from .research_progress import require_current_execution
+                require_current_execution(self, db)
             info=self._info(db)
             if bool(info["paused"])!=paused:
                 db.execute("UPDATE runs SET paused=? WHERE run_id=?",(int(paused),self.run_id))

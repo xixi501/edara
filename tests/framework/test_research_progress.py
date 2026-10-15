@@ -196,6 +196,9 @@ def test_explicit_predecessor_import_preserves_isolated_paused_history(tmp_path,
         legacy.setattr(progress, "bind", lambda *args, **kwargs: None)
         paused = workspace.create_run("proposal_supported", "proposal")
         stopped = workspace.create_run("proposal_supported", "proposal")
+        from edara.framework.storage.resources import ResourceLedger
+        old_ledger = ResourceLedger(paused)
+        old_ledger.prepare("old-prepared", paused.root_task(), {"pending": "original"})
         with workspace.transaction() as db:
             db.execute("UPDATE runs SET paused=1 WHERE run_id=?", (paused.run_id,))
             db.execute("UPDATE runs SET stopped=1 WHERE run_id=?", (stopped.run_id,))
@@ -204,11 +207,20 @@ def test_explicit_predecessor_import_preserves_isolated_paused_history(tmp_path,
         workspace.create_run("proposal_supported", "proposal")
     assert missing.value.code == "research_predecessor_required"
     current = create_proposal_run(workspace, "proposal_supported", "proposal", predecessor_run_id=stopped.run_id)
+    with pytest.raises(FrameworkError) as historical:
+        paused.pause(False)
+    assert historical.value.code == "historical_run"
+    with pytest.raises(FrameworkError, match="Historical research"):
+        old_ledger.claim("old-prepared")
+    with pytest.raises(FrameworkError, match="Historical research"):
+        old_ledger.prepare("new-historical-operation", paused.root_task(), {})
+    assert old_ledger.row("old-prepared")["send_count"] == 0
     with workspace.transaction() as db:
         assert [tuple(row) for row in db.execute("SELECT * FROM runs WHERE run_id<>? ORDER BY run_id", (current.run_id,))] == original
         kinds = {row["run_id"]: row["binding_kind"] for row in db.execute("SELECT * FROM research_run_bindings")}
         assert kinds == {paused.run_id: "historical", stopped.run_id: "historical", current.run_id: "current"}
         assert {row[0] for row in db.execute("SELECT predecessor_run_id FROM research_run_bindings")} == {stopped.run_id}
+        assert db.execute("SELECT COUNT(*) FROM operations WHERE operation_id='new-historical-operation'").fetchone()[0] == 0
         db.execute("UPDATE runs SET paused=1 WHERE run_id=?", (current.run_id,))
     with pytest.raises(FrameworkError) as active:
         create_proposal_run(workspace, "proposal_supported", "proposal", predecessor_run_id=stopped.run_id)

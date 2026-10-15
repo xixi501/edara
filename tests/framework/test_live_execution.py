@@ -142,6 +142,8 @@ def test_live_campaign_sublimits_survive_new_run_and_restart(tmp_path, monkeypat
     role = "policy" if scope == "generation" else "judge_a"
     invoke(AsyncCalls(first_repo), "first", task=task, role=role, output_limit=output_tokens)
     # Reopen the same workspace and create a distinct run; neither resets its campaign.
+    with first.workspace.transaction() as db:
+        db.execute("UPDATE runs SET stopped=1,stop_reason='Accounting fixture completed' WHERE run_id=?", (first.run_id,))
     clock.advance()
     second_workspace = Workspace(first.workspace.root, clock=clock)
     second = live_repository.create_live_run(second_workspace, "shared-campaign", frozen, PARSER)
@@ -169,6 +171,8 @@ def test_new_run_cannot_repartition_a_campaign_with_prior_spending(tmp_path, mon
     first, frozen, clock = live_workspace(tmp_path, monkeypatch, expensive=True)
     sent = install_sender(monkeypatch, ('{"result":"recorded"}', "stop", 13000))
     invoke(AsyncCalls(first), "first", output_limit=13000)
+    with first.workspace.transaction() as db:
+        db.execute("UPDATE runs SET stopped=1,stop_reason='Accounting fixture completed' WHERE run_id=?", (first.run_id,))
     clock.advance()
     changed = frozen.model_copy(update={"generation_limit_microusd": 25_000_000,
                                         "evaluation_limit_microusd": 5_000_000})

@@ -32,7 +32,7 @@ def validate_live_configuration(config, parser_config):
     return {"status": "ready", "missing": [], "models": models, "config": config.model_dump(mode="json"), "settings": research_settings}
 
 
-def create_live_run(workspace, campaign_id, config, parser_config):
+def create_live_run(workspace, campaign_id, config, parser_config, *, predecessor_run_id=None):
     config = LiveRunConfig.model_validate(config)
     if workspace.identity["mode"] != "live":
         raise FrameworkError("invalid_accounting", "A real run requires a separately created live workspace")
@@ -63,7 +63,8 @@ def create_live_run(workspace, campaign_id, config, parser_config):
     run_settings = dict(ready["settings"])
     run_settings.pop("scope_limit_microusd", None)
     repo = create_proposal_run(workspace, "live_proposal", campaign_id, policy.account_id,
-        scope_limit=config.campaign_limit_microusd, rate_group=policy.rate_group, settings=run_settings)
+        scope_limit=config.campaign_limit_microusd, rate_group=policy.rate_group, settings=run_settings,
+        predecessor_run_id=predecessor_run_id)
     with workspace.transaction() as db:
         db.execute("INSERT INTO live_configs VALUES (?,?)", (repo.run_id, dump(config)))
         generation, evaluation = repo.run_id + ":generation", repo.run_id + ":evaluation"

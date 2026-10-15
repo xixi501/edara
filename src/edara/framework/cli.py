@@ -108,6 +108,8 @@ def _parser() -> Parser:
         if name == "live-run":
             live.add_argument("--workspace", type=Path, required=True)
             live.add_argument("--campaign", required=True)
+            live.add_argument("--predecessor-run-id",
+                help="Explicit stopped predecessor for importing this campaign's immutable research history.")
     return parser
 
 
@@ -166,7 +168,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if any(not os.environ.get(model.credential_env) for model in configuration.models.values()):
                 raise ArgumentError("An explicitly referenced model credential is unavailable; no request was sent")
             workspace = Workspace(args.workspace) if args.workspace.exists() else Workspace.create(args.workspace, mode="live")
-            repository = create_live_run(workspace, args.campaign, configuration, parser_configuration)
+            repository = create_live_run(workspace, args.campaign, configuration, parser_configuration,
+                                         predecessor_run_id=args.predecessor_run_id)
             if provided:
                 from .storage.user_materials import prepare_user_materials
                 materials = prepare_user_materials(repository, args.papers_manifest)

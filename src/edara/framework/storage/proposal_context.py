@@ -233,6 +233,8 @@ class ProposalContext:
     def check_dispatch_dependencies(self, db, task):
         if task.work_kind not in PROPOSAL_KINDS:
             return super().check_dispatch_dependencies(db, task)
+        from .research_progress import require_current_execution
+        require_current_execution(self, db)
         package = self._package(db, task)
         if package.problem.model_dump(mode="json") != self._goal(db, task.target_id)["problem"]:
             raise FrameworkError("stale_dependency", "Problem semantics changed before sending")

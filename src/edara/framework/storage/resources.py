@@ -27,6 +27,8 @@ class ResourceLedger:
                 if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
                     raise FrameworkError("identity_conflict","Operation identity differs from its original request or owner.")
                 return
+            from .research_progress import require_current_execution
+            require_current_execution(self.repo, db)
             if hasattr(self.repo, "authorize_operation"):
                 self.repo.authorize_operation(task, kind, request, db=db)
             if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")
@@ -86,6 +88,8 @@ class ResourceLedger:
             if row["phase"] not in {"prepared","not_sent"}:
                 raise FrameworkError("invalid_operation","Operation is not claimable.")
             task=self.repo._task(db,row["task_id"])
+            from .research_progress import require_current_execution
+            require_current_execution(self.repo, db)
             if hasattr(self.repo, "check_dispatch_dependencies"):
                 self.repo.check_dispatch_dependencies(db, task)
             info=self.repo._info(db)

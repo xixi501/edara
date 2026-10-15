@@ -37,6 +37,10 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                            and a["data"]["candidate_id"] == candidate["artifact_id"]]
             blocked = any(t.task_id in failures and t.subject_id == subject["subject_id"] for t in self._tasks(db))
             previous = [a for a in records if a["subject_id"] == subject["subject_id"] and a["kind"] == "candidate"]
+            if view.get("material_coverage") and assessments:
+                from .material_coverage import reassessment_due
+                if reassessment_due(self, db, assessments[-1]):
+                    assessments = []
             subjects.append(dict(subject, candidate_id=candidate["artifact_id"] if candidate else None,
                 assessment_id=assessments[-1]["artifact_id"] if assessments else None, blocked=blocked,
                 stale_candidate_id=previous[-1]["artifact_id"] if candidate is None and previous else None))
@@ -78,6 +82,10 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if not view["synthesis_current"] and not any(a["kind"] == "candidate" for a in p["artifacts"]):
                 actions.extend(literature_actions)
                 continue
+            if view.get("material_coverage"):
+                # General supplementation remains available after synthesis or
+                # early candidates, bound to a concrete unaddressed gap.
+                actions.extend(a for a in literature_actions if a.get("work_kind") == "acquire")
             # New material continues through source-faithfulness review before
             # scientific design review; existing candidates are retained.
             if view["review_pending"] or view["unextracted_document_ids"]:
@@ -130,14 +138,16 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                     offer(target, candidate["subject_id"], "revise_candidate", (chosen, assessment["artifact_id"], comparison["artifact_id"]))
                 continue
             if recommendation == "supplement":
-                if view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed:
+                if view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed and (not view.get("material_coverage") or view["supplement_gap_ids"]):
                     actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
                 continue
             selection = p["selection"]
             if selection is None and recommendation == "select":
                 for candidate, assessment in zip(candidates, assessments):
                     blocked_by_comparison = any(f["blocking"] and f["artifact_id"] == candidate["artifact_id"] for f in comparison["data"]["findings"])
-                    if assessment_selectable(assessment["data"]) and not blocked_by_comparison:
+                    from .material_coverage import selectable
+                    material_ready = not view.get("material_coverage") or selectable(assessment["data"])
+                    if material_ready and assessment_selectable(assessment["data"]) and not blocked_by_comparison:
                         actions.append({"action": "select", "comparison_id": comparison["artifact_id"],
                                         "selected_candidate_id": candidate["artifact_id"]})
                 continue
@@ -161,7 +171,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             else:
                 blocking = [f for f in reviews[-1]["data"]["findings"] if f["blocking"]]
                 supplement = any(f.get("required_action") == "supplement" for f in blocking)
-                if supplement and view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed:
+                if supplement and view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed and (not view.get("material_coverage") or view["supplement_gap_ids"]):
                     actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
                 affects_candidate = any(f["artifact_id"] == chosen or any(loc.startswith("candidate.") for loc in f["locations"]) for f in blocking)
                 if affects_candidate and not supplement:
@@ -174,7 +184,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         if observation.pending_task_ids:
             actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))
         else: actions.append({"action": "stop"})
-        return actions
+        return list({json.dumps(a, sort_keys=True): a for a in actions}.values())
 
     def decide(self, round_index, draft, observation, call_id):
         if draft.action == "dispatch" and not draft.assignments:

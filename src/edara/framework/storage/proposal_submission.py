@@ -95,6 +95,8 @@ class ProposalSubmission:
                 elif draft.kind == "check_candidate":
                     candidate = require(draft.assessment.candidate_id, "candidate")
                     rules.validate_assessment(candidate, draft.assessment)
+                    from .material_coverage import validate_coverage
+                    validate_coverage(self, db, task, package, draft.assessment, records, reads)
                     if any(not set(item.evidence_ids) <= actual_ids for item in (*draft.assessment.conditions, *draft.assessment.interactions)):
                         raise FrameworkError("unread_artifact", "Scientific assessment cites evidence outside its actual read set")
                     if tuple(a["artifact_id"] for a in inputs if a["kind"] == "candidate") != (candidate["artifact_id"],):
@@ -103,12 +105,20 @@ class ProposalSubmission:
                     self._check_resolution_coverage(draft.assessment, records, history)
                     assessment_id = put("assessment", draft.assessment.model_dump(mode="json"), projection_atoms=tuple(atoms))
                     self._record_resolution(db, task, draft.assessment, assessment_id)
+                    if package.material_coverage:
+                        from .material_coverage import record_gaps
+                        record_gaps(self, db, task, assessment_id, draft.assessment)
                 elif draft.kind == "compare_candidates":
                     candidates = [require(key, "candidate") for key in draft.comparison.candidate_ids]
                     assessments = [require(key, "assessment") for key in draft.comparison.assessment_ids]
                     if set(task.input_artifact_ids) != {a["artifact_id"] for a in candidates + assessments}:
                         raise FrameworkError("comparison_scope", "Comparison must cover exactly both frozen candidates and assessments")
                     rules.validate_comparison(draft.comparison, candidates, assessments)
+                    if package.material_coverage and draft.comparison.recommendation == "select":
+                        from .material_coverage import selectable
+                        chosen = draft.comparison.preferred_candidate_id
+                        if not any(a["data"]["candidate_id"] == chosen and selectable(a["data"]) for a in assessments):
+                            raise FrameworkError("material_coverage", "Selection recommendation retains a material evidence gap")
                     self._validate_findings(draft.comparison.findings, actual_ids)
                     comparison_id = put("comparison", draft.comparison.model_dump(mode="json"), projection_atoms=tuple(atoms))
                     if draft.comparison.recommendation == "supplement":

@@ -87,6 +87,14 @@ class ScienceSubmission:
         docs = sorted(d.document_id for d in self._target_documents(db, target_id))
         artifacts = self._target_artifacts(db, target_id)
         # Source metadata, requests, summaries and query wording do not count as evidence progress.
+        settings = json.loads(self._question(db, target_id)["data"])
+        if settings.get("material_coverage_required") is True:
+            scientific = [(a["artifact_id"], a["review_status"]) for a in artifacts if a["kind"] != "source_screening"]
+            choices = sorted({(a["data"]["source_id"], a["data"]["document_id"], a["data"]["judgment"])
+                              for a in artifacts if a["kind"] == "source_screening"})
+            gaps = [(g.gap_id, " ".join(g.needed_fact.casefold().split()), g.status, g.affected_ids)
+                    for g in self._gaps(db, target_id)]
+            return digest([docs, scientific, choices, gaps])
         return digest([docs, [(a["artifact_id"], a["review_status"]) for a in artifacts],
                        [g.model_dump(mode="json") for g in self._gaps(db, target_id)]])
 
@@ -121,6 +129,9 @@ class ScienceSubmission:
             reason = "Question, document or relevant evidence changed" if stale else None
             before = self._progress(db, task.target_id)
             if not stale and not cancelled:
+                if draft.source_screenings:
+                    from .material_coverage import record_screenings
+                    record_screenings(self, db, task, package, draft.source_screenings, reads)
                 if draft.kind != "acquire" and not set(package.required_span_ids) <= read_ids:
                     raise FrameworkError("unread_source", "Required source context was not actually delivered")
                 if not set(draft.span_ids) <= read_ids:

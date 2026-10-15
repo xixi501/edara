@@ -1,0 +1,241 @@
+"""Read-only material projections and atomic independent-coverage admission.
+
+The kernel checks bindings/coverage; all relevance and sufficiency judgments
+come from the independent reviewer. No paper count implies scientific adequacy.
+"""
+from __future__ import annotations
+
+import json
+from ..domain.contracts import FrameworkError
+from ..domain.coverage import COVERAGE_DIMENSIONS, MaterialCoverageReview
+from ..domain.science import EvidenceGap
+from .science_sources import digest
+from .run_repository import dump
+
+
+def enabled(settings):
+    return settings.get("material_coverage_required") is True
+
+
+def material_state(repo, db, target_id):
+    settings = json.loads(repo._question(db, target_id)["data"])
+    if not enabled(settings):
+        return None
+    documents = {d.source_id: d for d in repo._target_documents(db, target_id)}
+    artifacts = repo._target_artifacts(db, target_id)
+    reads = [json.loads(r[0]) for r in db.execute(
+        "SELECT r.data FROM science_reads r JOIN tasks t ON r.run_id=t.run_id AND r.task_id=t.task_id "
+        "WHERE r.run_id=? AND json_extract(t.data,'$.target_id')=?", (repo.run_id, target_id))]
+    screenings = {}
+    for artifact in artifacts:
+        if artifact["kind"] == "source_screening":
+            data = artifact["data"]
+            if data["source_id"] in documents and data["document_id"] == documents[data["source_id"]].document_id:
+                screenings[data["source_id"]] = {"judgment": data["judgment"], "reason": data["reason"], "actor": "author"}
+    # A later independent relevance judgment may reopen an author's excluded
+    # original for reading/extraction. This never requires fetching it again.
+    if getattr(repo, "proposal", False):
+        reviews = [repo._any_artifact(db, r[0]) for r in db.execute(
+            "SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND kind='assessment' ORDER BY rowid", (repo.run_id,))]
+        for review in reviews:
+            if review["target_id"] != target_id or not review["current"]:
+                continue
+            for item in (review["data"].get("material_coverage") or {}).get("sources", ()):
+                previous = screenings.get(item["source_id"])
+                if item["judgment"] == "relevant" and previous and previous["judgment"] == "excluded":
+                    screenings[item["source_id"]] = {"judgment": "relevant", "reason": item["reason"], "actor": "reviewer"}
+    imports = {}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='user_material_imports'").fetchone():
+        imports = {r["source_id"]: dict(r) for r in db.execute(
+            "SELECT reference_id,source_id,document_id,error FROM user_material_imports WHERE run_id=?", (repo.run_id,))}
+    sources = []
+    for row in db.execute("SELECT s.data FROM sources s JOIN source_targets t ON s.run_id=t.run_id "
+                          "AND s.source_id=t.source_id WHERE t.run_id=? AND t.target_id=? ORDER BY s.source_id",
+                          (repo.run_id, target_id)):
+        source = json.loads(row[0])
+        identity = source["source_id"]
+        document = documents.get(identity)
+        doc_id = document.document_id if document else None
+        original = imports.get(identity, {})
+        own = [a for a in artifacts if any(r["document_id"] == doc_id for r in a.get("dependencies", ()))]
+        sources.append({"source_id": identity, "reference_id": original.get("reference_id"),
+            "title": source["candidates"][0]["title"], "origin": "user_import" if original else "retrieved",
+            "document_id": doc_id, "parsed": document is not None, "error": original.get("error"),
+            "screening": screenings.get(identity),
+            "actual_read_span_ids": sorted({r["span_id"] for r in reads if r["document_id"] == doc_id}),
+            "extracted_artifact_ids": sorted(a["artifact_id"] for a in own if a["kind"] in {"atom", "statement", "relation"}),
+            "reviewed_artifact_ids": sorted(a["artifact_id"] for a in own if a["review_ids"]),
+            "accepted_artifact_ids": sorted(a["artifact_id"] for a in own if repo._artifact_usable(db, a))})
+    # Progress and read counts are observations, not snapshot identity.
+    fingerprint = digest([[s["source_id"], s["document_id"]] for s in sources])
+    progress = digest([[s["source_id"], s["document_id"]] for s in sources if s["document_id"]] + [
+        [a["artifact_id"], a["review_status"]] for a in artifacts if a["kind"] in {"atom", "statement", "relation"}
+        and repo._artifact_current(db, a)])
+    return {"required": True, "sources": sources, "fingerprint": fingerprint, "progress_fingerprint": progress,
+        "required_reference_ids": settings.get("material_protocol", {}).get("required_reference_ids", []),
+        "dimensions": list(COVERAGE_DIMENSIONS),
+        "counts": {"sources": len(sources), "documents": len(documents),
+            "source_review_tasks": len({r[0] for r in db.execute(
+                "SELECT DISTINCT r.task_id FROM science_reviews r JOIN tasks t ON r.run_id=t.run_id AND r.task_id=t.task_id "
+                "WHERE r.run_id=? AND json_extract(t.data,'$.target_id')=?", (repo.run_id, target_id))})},
+        "rules": ("Independently screen every listed source as relevant or excluded with a reason. Relevant needs actual "
+                  "source spans; excluded may cite catalogue screening. Review all six dimensions with adequate/gap/deferred. "
+                  "Adequate requires current reviewed evidence. A gap identifies a concrete needed_fact and prevents selection. "
+                  "Deferred is only a testable scientific unknown with a complete candidate validation obligation; unread "
+                  "mechanisms, baselines and related work cannot be deferred. Source faithfulness is not design sufficiency.")}
+
+
+def review_checklist(inputs, evidence_ids, work_kind):
+    from ..design.rules import CRITERION_IDS, stage_obligations
+    candidates = []
+    for item in inputs:
+        if item["kind"] != "candidate":
+            continue
+        uses = item["bound_materials"]
+        candidates.append({"candidate_id": item["artifact_id"], "material_keys": [u["key"] for u in uses],
+            "conditions": [{"material_key": u["key"], "original_conditions": u["original_conditions"],
+                            "original_limitations": u["original_limitations"]} for u in uses],
+            "ordered_pairs": [{"from_key": left["key"], "to_key": right["key"],
+                               "receiver_original_conditions": right["original_conditions"]}
+                              for left in uses for right in uses if left["key"] != right["key"]]})
+    obligations = {o["key"] for a in inputs for o in a["data"].get("obligations", ())}
+    return {"candidates": candidates, "allowed_evidence_ids": sorted(evidence_ids),
+        "rubric_criterion_ids": list(CRITERION_IDS) if work_kind == "review_proposal" else [item.split(":", 1)[0] for item in stage_obligations(work_kind)],
+        "existing_validation_obligation_keys": sorted(obligations),
+        "identifier_rules": ("Rubric criterion IDs identify criteria only. obligation_keys reference ValidationObligation.key "
+                             "in this assessment (new unknowns require full definitions). Source IDs, span IDs, material keys, "
+                             "criterion IDs and evidence artifact IDs are distinct namespaces. Do not substitute between them.")}
+
+
+def validate_coverage(repo, db, task, package, assessment, records, reads):
+    state = package.material_coverage
+    if not state:
+        return
+    if assessment.material_coverage is None:
+        raise FrameworkError("material_coverage", "An independent material coverage review is required")
+    coverage = MaterialCoverageReview.model_validate(assessment.material_coverage)
+    expected = {s["source_id"]: s for s in state["sources"]}
+    screens = {s.source_id: s for s in coverage.sources}
+    if len(screens) != len(coverage.sources) or screens.keys() != expected.keys():
+        raise FrameworkError("material_coverage", "Every frozen source needs exactly one relevance screening")
+    current = material_state(repo, db, task.target_id)
+    current_docs = {s["source_id"]: s["document_id"] for s in current["sources"]}
+    read_docs = {r.span_id: r.document_id for r in reads}
+    relevant = set()
+    for identity, screening in screens.items():
+        if not screening.reason.strip():
+            raise FrameworkError("material_coverage", "Source screening requires a concrete reason")
+        if screening.span_ids and any(read_docs.get(key) != expected[identity]["document_id"] for key in screening.span_ids):
+            raise FrameworkError("unread_source", "Screening spans must actually be read from that exact source")
+        if screening.judgment == "relevant":
+            relevant.add(identity)
+            if screening.basis != "read_spans" or not screening.span_ids:
+                raise FrameworkError("unread_source", "Relevant sources require actual original spans")
+            if current_docs.get(identity) != expected[identity]["document_id"]:
+                raise FrameworkError("stale_dependency", "A screened source revision changed")
+        elif screening.basis == "read_spans" and not screening.span_ids:
+            raise FrameworkError("unread_source", "Read-based exclusion requires actual original spans")
+    dimensions = {d.dimension: d for d in coverage.dimensions}
+    if len(dimensions) != len(coverage.dimensions) or set(dimensions) != set(COVERAGE_DIMENSIONS):
+        raise FrameworkError("material_coverage", "Independent material review must cover all six research needs")
+    obligations = {o.key: o for o in assessment.obligations}
+    for item in dimensions.values():
+        if not item.reason.strip() or not set(item.evidence_ids) <= records.keys():
+            raise FrameworkError("material_coverage", "Coverage must explain judgments using actually read evidence IDs")
+        for identity in item.evidence_ids:
+            evidence = records[identity]
+            if evidence["kind"] not in {"atom", "statement", "relation"} or not repo._artifact_usable(db, evidence):
+                raise FrameworkError("unreviewed_evidence", "Coverage evidence must be current source-reviewed science")
+            if not {r["document_id"] for r in evidence.get("dependencies", ())} <= set(read_docs.values()):
+                raise FrameworkError("unread_source", "Coverage evidence needs original source rereading")
+        if item.judgment == "adequate" and (not relevant or not item.evidence_ids or item.needed_fact or item.obligation_keys):
+            raise FrameworkError("material_coverage", "Adequate coverage requires relevant read evidence, without hiding a gap")
+        if item.judgment == "gap" and (not item.needed_fact or not item.needed_fact.strip()):
+            raise FrameworkError("missing_evidence_gap", "Insufficient coverage must identify the needed fact")
+        if item.judgment == "deferred":
+            if item.dimension in {"mechanism", "baseline", "related_work"} or not item.obligation_keys or item.needed_fact:
+                raise FrameworkError("validation_obligation", "Unread core research cannot be deferred as future validation")
+            if not set(item.obligation_keys) <= obligations.keys():
+                raise FrameworkError("validation_obligation", "Deferred coverage requires complete defined validation obligations")
+            affected = {assessment.candidate_id, *(c.material_key for c in assessment.conditions)}
+            if any(not affected.intersection(obligations[key].affected_ids) for key in item.obligation_keys):
+                raise FrameworkError("validation_obligation", "Deferred coverage must bind its actual candidate or material use")
+
+
+def selectable(assessment):
+    coverage = assessment.get("material_coverage")
+    return bool(coverage) and all(d["judgment"] != "gap" for d in coverage["dimensions"])
+
+
+def record_gaps(repo, db, task, assessment_id, assessment):
+    coverage = assessment.material_coverage
+    if coverage is None:
+        return
+    for item in coverage.dimensions:
+        if item.judgment != "gap":
+            continue
+        identity = "gap-coverage-" + digest([repo.run_id, assessment.candidate_id, item.dimension])[:24]
+        # One scientific dimension keeps its identity even if a rereview phrases
+        # the same missing fact differently. Original review records stay intact.
+        old = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (repo.run_id, identity)).fetchone()
+        original_reviews = EvidenceGap.model_validate_json(old[0]).original_review_ids if old else ()
+        gap = EvidenceGap(gap_id=identity, target_id=task.target_id, description=item.reason,
+            needed_fact=item.needed_fact, affected_ids=(assessment.candidate_id,), original_review_ids=tuple(dict.fromkeys((*original_reviews, assessment_id))))
+        db.execute("INSERT INTO science_gaps VALUES (?,?,?,?) ON CONFLICT(run_id,gap_id) DO UPDATE SET data=excluded.data",
+                   (repo.run_id, identity, task.target_id, dump(gap)))
+
+
+def supplement_gaps(repo, db, target_id):
+    settings = json.loads(repo._question(db, target_id)["data"])
+    if not enabled(settings) or not settings.get("material_protocol", {}).get("supplemental_search", True):
+        return []
+    gaps = [g for g in repo._gaps(db, target_id) if g.status == "open" and (g.affected_ids or g.original_review_ids)]
+    addressed = set()
+    current_progress = material_state(repo, db, target_id)["progress_fingerprint"]
+    for row in db.execute("SELECT p.data FROM packages p JOIN tasks t ON p.run_id=t.run_id AND p.task_id=t.task_id "
+                          "JOIN commits c ON c.run_id=t.run_id AND c.task_id=t.task_id WHERE p.run_id=? "
+                          "AND json_extract(t.data,'$.target_id')=? AND json_extract(t.data,'$.work_kind')='acquire' "
+                          "AND json_extract(c.data,'$.status')='recorded'", (repo.run_id, target_id)):
+        previous = json.loads(row[0])
+        if (previous.get("material_coverage") or {}).get("progress_fingerprint") == current_progress:
+            addressed.update(g["gap_id"] for g in previous.get("gaps", ()))
+    return [g for g in gaps if g.gap_id not in addressed]
+
+
+def reassessment_due(repo, db, assessment):
+    if selectable(assessment["data"]):
+        return False
+    review_row = db.execute("SELECT rowid FROM tasks WHERE run_id=? AND task_id=?", (repo.run_id, assessment["task_id"])).fetchone()
+    for row in db.execute("SELECT p.data FROM packages p JOIN tasks t ON p.run_id=t.run_id AND p.task_id=t.task_id "
+                          "JOIN commits c ON c.run_id=t.run_id AND c.task_id=t.task_id WHERE p.run_id=? AND t.rowid>? "
+                          "AND json_extract(t.data,'$.work_kind')='acquire' AND json_extract(c.data,'$.status')='recorded'",
+                          (repo.run_id, review_row[0])):
+        if any(assessment["artifact_id"] in g.get("original_review_ids", ()) for g in json.loads(row[0]).get("gaps", ())):
+            return True
+    return False
+
+
+def record_screenings(repo, db, task, package, screenings, reads):
+    if not package.material_coverage or task.work_kind not in {"acquire", "extract"}:
+        raise FrameworkError("unauthorized", "Author screening requires an explicit material-coverage task")
+    known = {d.source_id: d for d in repo._target_documents(db, task.target_id)}
+    authorized = set(package.source_ids) | set(repo._source_ids(db, task))
+    read_index = {r.span_id: r for r in reads}
+    if len({s.source_id for s in screenings}) != len(screenings):
+        raise FrameworkError("material_coverage", "Each source has at most one author screening per submission")
+    for screening in screenings:
+        document = known.get(screening.source_id)
+        if screening.source_id not in authorized or document is None:
+            raise FrameworkError("unauthorized", "Author screening must identify an authorized parsed source")
+        if not screening.reason.strip():
+            raise FrameworkError("material_coverage", "Author screening requires an explicit relevance reason")
+        relevant_reads = [read_index[key] for key in screening.span_ids if key in read_index]
+        if len(relevant_reads) != len(screening.span_ids) or any(r.document_id != document.document_id for r in relevant_reads):
+            raise FrameworkError("unread_source", "Author source screening cites an unread or different source")
+        if (screening.judgment == "relevant" or screening.basis == "read_spans") and not relevant_reads:
+            raise FrameworkError("unread_source", "A relevant/read-based screening requires actual source text")
+        if screening.judgment == "relevant" and screening.basis != "read_spans":
+            raise FrameworkError("unread_source", "Catalogue metadata cannot establish scientific relevance")
+        data = screening.model_dump(mode="json") | {"document_id": document.document_id,
+            "status": "author_reading_choice", "scientific_approval": False}
+        repo._put_artifact(db, task, "source_screening", data, tuple(relevant_reads))

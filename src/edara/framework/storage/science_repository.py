@@ -88,7 +88,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         latest = anchors[-1] if anchors else None
         sources = [r[0] for r in db.execute("SELECT source_id FROM source_targets WHERE run_id=? AND target_id=?", (self.run_id, target_id))]
         statuses = [json.loads(r[0]).get("status") for r in db.execute("SELECT s.data FROM searches s JOIN tasks t ON s.run_id=t.run_id AND s.task_id=t.task_id WHERE s.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY s.rowid", (self.run_id, target_id))]
-        return {"target_id": target_id, "question": question["question"], "question_revision": row["revision"],
+        result = {"target_id": target_id, "question": question["question"], "question_revision": row["revision"],
                 "evidence_revision": row["evidence_revision"], "gaps": [g.model_dump(mode="json") for g in self._gaps(db, target_id)],
                 "sources_count": len(sources), "documents_count": len(docs),
                 "unextracted_document_ids": [d.document_id for d in docs if d.document_id not in extracted],
@@ -97,6 +97,16 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 "pending_materials": [s for s in sources if s not in {d.source_id for d in docs}],
                 "last_search_status": statuses[-1] if statuses else None,
                 "accepted_resolutions": [{"artifact_id": a["artifact_id"], "gap_ids": a["data"]["gap_ids"], "conclusion": a["data"]["conclusion"]} for a in artifacts if a["kind"] == "gap_resolution" and a["review_status"] == "accepted" and a["data"]["resolved"] and self._artifact_current(db, a)]}
+
+        from .material_coverage import material_state, supplement_gaps
+        coverage = material_state(self, db, target_id)
+        if coverage is not None:
+            result["material_coverage"] = coverage
+            excluded = {s["document_id"] for s in coverage["sources"] if s["screening"] and s["screening"]["judgment"] == "excluded"}
+            result["unextracted_document_ids"] = [key for key in result["unextracted_document_ids"] if key not in excluded]
+            result["supplement_gap_ids"] = [g.gap_id for g in supplement_gaps(self, db, target_id)]
+            result["supplemental_search"] = question.get("material_protocol", {}).get("supplemental_search", True)
+        return result
 
     def _observe(self, db):
         info = self._info(db)
@@ -121,7 +131,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         blocked = {t.target_id for t in observation.tasks if t.task_id in observation.blocked_task_ids}
         for view in observation.research:
             target = view["target_id"]
-            if target in blocked:
+            if target in blocked or (view.get("material_coverage") and view["no_progress"] >= 2):
                 continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
@@ -132,7 +142,14 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 kinds.append("resolve_gap")
             # Several explicit approvals may supplement one gap concurrently.
             # Fake Policy waits for existing work; the storage protocol has no one-pending restriction.
-            if view["no_progress"] < 2 and not view["synthesis_current"] and any(g["status"] == "open" for g in view["gaps"]):
+            acquire = not view["synthesis_current"] and any(g["status"] == "open" for g in view["gaps"])
+            if view.get("material_coverage"):
+                # Provided fulltexts prioritize downstream reading. Later explicit
+                # scientific gaps can reopen acquisition at any research stage.
+                acquire = bool(view["supplement_gap_ids"]) or (acquire and not any(
+                    s["origin"] == "user_import" for s in view["material_coverage"]["sources"]))
+                acquire &= view["supplemental_search"] and not view["unextracted_document_ids"] and not view["review_pending"]
+            if view["no_progress"] < 2 and acquire and (not view.get("material_coverage") or (target, "acquire") not in busy):
                 kinds.append("acquire")
             for kind in kinds:
                 actions.append({"action": "dispatch", "role": "reviewer" if kind == "review" else "evidence", "work_kind": kind, "targets": [target]})
@@ -149,11 +166,17 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         docs = self._target_documents(db, task.target_id)
         artifacts = self._target_artifacts(db, task.target_id)
         if task.work_kind == "review":
-            selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] != "anchor" and self._artifact_current(db, a)]
+            selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and self._artifact_current(db, a)]
         else:
             selected = [a for a in artifacts if self._artifact_usable(db, a)]
         counter = [a for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"} and self._artifact_current(db, a)]
         gaps = self._gaps(db, task.target_id)
+        from .material_coverage import material_state, supplement_gaps
+        coverage = material_state(self, db, task.target_id)
+        if coverage is not None and task.work_kind == "acquire":
+            scoped = supplement_gaps(self, db, task.target_id)
+            if scoped:
+                gaps = tuple(scoped)
         affected = {key for gap in gaps if gap.status == "open" for key in gap.affected_ids}
         objections = [a for a in artifacts if a["artifact_id"] in affected]
         mandatory = set()
@@ -184,7 +207,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
-            gaps=gaps, source_ids=tuple(sorted({d.source_id for d in docs})),
+            gaps=gaps, material_coverage=coverage, source_ids=tuple(sorted({d.source_id for d in docs})),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
             allowed_providers=tuple(settings.get("providers", ("arxiv",))),

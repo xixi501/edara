@@ -17,12 +17,18 @@ class ProposalContext:
         feedback = [a for a in self._head_records(db, task.target_id) if a["current"] and (
             a["kind"] == "comparison" and a["data"]["recommendation"] == "supplement" or
             a["kind"] == "proposal_review" and any(f.get("required_action") == "supplement" for f in a["data"]["findings"]))]
+        if package.material_coverage:
+            scoped_ids = {key for gap in package.gaps for key in (*gap.original_review_ids, *gap.affected_ids)}
+            feedback.extend(a for a in self._head_records(db, task.target_id)
+                            if a["artifact_id"] in scoped_ids and a not in feedback)
         if not feedback: return package
         review = feedback[-1]
         if review["kind"] == "comparison":
             references = (review["artifact_id"], *review["data"]["candidate_ids"], *review["data"]["assessment_ids"])
-        else:
+        elif review["kind"] == "proposal_review":
             references = (review["artifact_id"], review["data"]["candidate_id"], review["data"]["method_id"], review["data"]["plan_id"])
+        else:
+            references = tuple(sorted(scoped_ids))
         settings = json.loads(question["data"])
         queries = tuple(settings.get("supplement_query_terms", package.query_terms))
         return package.model_copy(update={"context_artifact_ids": tuple(references), "query_terms": queries})
@@ -68,6 +74,13 @@ class ProposalContext:
                   for u in a["data"]["material_uses"]} if task.work_kind != "revise_candidate" else set())
         view = self._evidence_view(db, task.target_id, atoms)
         ids = set(task.input_artifact_ids) | set(historical_ids) | set(view.artifact_ids) | set(view.pending_ids) | set(view.counterevidence_ids)
+        from .material_coverage import material_state, review_checklist
+        coverage = material_state(self, db, task.target_id)
+        if coverage is not None:
+            # Independent design coverage may need baselines not adopted by the
+            # author. Expose the authorized reviewed evidence, not only its uses.
+            ids.update(a["artifact_id"] for a in self._target_artifacts(db, task.target_id)
+                       if a["kind"] in {"atom", "statement", "relation"} and self._artifact_usable(db, a))
         # Include original feedback and its affected versions as explicit history.
         historical = set(historical_ids)
         dependency_findings = []
@@ -125,7 +138,7 @@ class ProposalContext:
             obligations=stage_obligations(task.work_kind), stage_obligations=stage_obligations(task.work_kind),
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(self._any_artifact(db, k)["data"].get("reason", "") for k in view.counterevidence_ids),
-            gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),
+            gaps=self._gaps(db, task.target_id), material_coverage=coverage, source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),
             required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
             allowed_providers=(), query_terms=(),
@@ -133,7 +146,9 @@ class ProposalContext:
             output_token_limit=settings.get("role_limits", {}).get(task.role, {}).get("output_token_limit", settings.get("proposal_output_limit", 16000)),
             problem=ProblemAnchor.model_validate(goal["problem"]), evidence_view=view,
             design_brief=brief, finding_ids=tuple(dict.fromkeys((*findings, *(f.key for f in dependency_findings)))),
-            historical_artifact_ids=tuple(sorted(historical)), dependency_findings=tuple(dependency_findings))
+            historical_artifact_ids=tuple(sorted(historical)), dependency_findings=tuple(dependency_findings),
+            review_checklist=review_checklist(inputs, [key for key in ids if not self._is_proposal(db, key)
+                and self._artifact_usable(db, self._artifact(db, key))], task.work_kind) if coverage is not None else {})
 
     def _live_source_reads(self, db, package, records, reads):
         historical, live = set(), set()

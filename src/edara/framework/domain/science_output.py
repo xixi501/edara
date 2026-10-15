@@ -25,18 +25,20 @@ RULES = {
 }
 
 
-def forbidden_fields(kind):
+def forbidden_fields(kind, *, material_coverage=False):
     if kind not in KINDS:
         raise FrameworkError("scope_violation", "No scientific draft is authorized for this work kind")
     fields = []
     if kind != "extract":
         fields.extend(("atoms", "statements", "relations"))
+    if not material_coverage or kind not in {"acquire", "extract"}:
+        fields.append("source_screenings")
     if kind != "review":
         fields.append("reviews")
     return tuple(fields)
 
 
-def draft_schema(kind):
+def draft_schema(kind, *, material_coverage=False):
     """Express Python's separate_duties validator in the actual tool schema.
 
     Empty defaults remain legal, so old fake model dictionaries need no content
@@ -45,7 +47,7 @@ def draft_schema(kind):
     schema = ScienceDraft.model_json_schema()
     schema["description"] = RULES.get(kind, "")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
-    for name in forbidden_fields(kind):
+    for name in forbidden_fields(kind, material_coverage=material_coverage):
         schema["properties"][name] = {"type": "array", "const": [], "maxItems": 0, "default": []}
     if kind != "resolve_gap":
         schema["properties"]["gap_resolved"] = {"type": "boolean", "const": False, "default": False}
@@ -72,10 +74,10 @@ def draft_schema(kind):
     return schema
 
 
-def validate_draft(value, task):
+def validate_draft(value, task, *, material_coverage=False):
     if isinstance(value, ScienceDraft):
         value = value.model_dump(mode="json")
-    excluded = forbidden_fields(task.work_kind)
+    excluded = forbidden_fields(task.work_kind, material_coverage=material_coverage)
     if isinstance(value, dict):
         supplied_kind = value.get("kind")
         if isinstance(supplied_kind, str) and supplied_kind in KINDS and supplied_kind != task.work_kind:

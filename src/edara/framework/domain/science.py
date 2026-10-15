@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 from .contracts import Contract
 from .workspace import ScopedBlob
+from .coverage import SourceScreening
 
 
 class BinaryBlob(ScopedBlob):
@@ -143,6 +144,7 @@ class ReviewItem(Contract):
 class ScienceDraft(Contract):
     kind: Literal["acquire", "extract", "review", "synthesize", "resolve_gap"]
     text: str = Field(min_length=1)
+    source_screenings: tuple[SourceScreening, ...] = ()
     atoms: tuple[AtomDraft, ...] = ()
     statements: tuple[StatementDraft, ...] = ()
     relations: tuple[RelationDraft, ...] = ()
@@ -154,6 +156,8 @@ class ScienceDraft(Contract):
 
     @model_validator(mode="after")
     def separate_duties(self):
+        if self.kind not in {"acquire", "extract"} and self.source_screenings:
+            raise ValueError("Only material acquisition or extraction may propose source relevance screening")
         if self.kind != "extract" and (self.atoms or self.statements or self.relations):
             raise ValueError("Only extraction produces atoms, statements and relations")
         if self.kind != "review" and self.reviews:
@@ -226,6 +230,7 @@ class TaskPackage(Contract):
     document_ids: tuple[str, ...]
     required_span_ids: tuple[str, ...]
     artifact_ids: tuple[str, ...]
+    material_coverage: dict | None = None
     context_artifact_ids: tuple[str, ...] = ()
     review_artifact_ids: tuple[str, ...] = ()
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")

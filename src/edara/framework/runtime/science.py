@@ -81,7 +81,7 @@ def validate_batch(response: AIMessage, task, repo):
     if call["name"] != "ScienceDraft":
         authorize(task, repo, call["name"], call["args"])
         return
-    validate_draft(call["args"], task)
+    validate_draft(call["args"], task, material_coverage=bool(repo.package(task).material_coverage) if repo is not None else False)
 
 
 class ToolAuthorization(AgentMiddleware):
@@ -162,7 +162,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt, sort_keys=True),
         middleware=[*middleware, ToolAuthorization(task, repo)],
-        response_format=ToolStrategy(draft_schema(task.work_kind), handle_errors=False), checkpointer=checkpointer,
+        response_format=ToolStrategy(draft_schema(task.work_kind, material_coverage=bool(repo.package(task).material_coverage)), handle_errors=False), checkpointer=checkpointer,
         name=f"science_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": 8 * task.resources.max_model_calls + 8}
@@ -180,7 +180,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     value = output.get("structured_response")
     if value is None:
         raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
-    draft = validate_draft(value, task)
+    draft = validate_draft(value, task, material_coverage=bool(repo.package(task).material_coverage))
     return ScienceResult(draft=draft,
         read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
         call_ids=await asyncio.to_thread(calls.ids, task.task_id))

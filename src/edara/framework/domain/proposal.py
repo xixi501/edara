@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 from .contracts import Contract
 from .science import ReadRecord, TaskPackage
+from .coverage import MaterialCoverageReview
 
 PROPOSAL_KINDS = frozenset({"candidate", "check_candidate", "compare_candidates", "method",
     "plan", "review_proposal", "revise_candidate", "revise_proposal"})
@@ -110,6 +111,7 @@ class ReviewFinding(Contract):
 
 class CandidateAssessment(Contract):
     candidate_id: str
+    material_coverage: MaterialCoverageReview | None = None
     conditions: tuple[ConditionAssessment, ...]
     interactions: tuple[InteractionAssessment, ...]
     obligations: tuple[ValidationObligation, ...] = ()
@@ -237,6 +239,7 @@ class ProposalTaskPackage(TaskPackage):
     finding_ids: tuple[str, ...] = ()
     historical_artifact_ids: tuple[str, ...] = ()
     dependency_findings: tuple[ReviewFinding, ...] = ()
+    review_checklist: dict = Field(default_factory=dict)
     rules_version: str = "proposal-rules/v1"
 
 

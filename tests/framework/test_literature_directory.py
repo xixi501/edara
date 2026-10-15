@@ -90,7 +90,7 @@ class DirectoryProbeModel(BaseChatModel):
             assert content["documents"]
             name, arguments = "locate", {"query": ""}
         elif previous.name == "locate":
-            selected = next(span for span in content if span["kind"] == "table")
+            selected = next(span for span in content["spans"] if span["kind"] == "table")
             assert "cells" not in selected
             name, arguments = "read_span", {"span_id": selected["span_id"]}
         else:
@@ -131,6 +131,9 @@ def test_actual_agent_sees_table_only_after_read_and_recovers_without_repeating_
         result = await worker(repo, task, calls)
         models = [row for row in calls.rows() if row["task_id"] == task.task_id and row["kind"] == "model"]
         assert len(models) == 6
+        locate_schema = next(t["function"]["parameters"] for t in models[0]["request"]["tools"] if t["function"]["name"] == "locate")
+        assert locate_schema["properties"]["limit"]["maximum"] == 32
+        assert locate_schema["properties"]["offset"]["minimum"] == 0
         for row in models[:5]:
             request = json.dumps(row["request"], ensure_ascii=False)
             assert all(sentinel not in request for sentinel in (BODY, CELL, CAPTION, NOTE))
@@ -147,7 +150,7 @@ def test_actual_agent_sees_table_only_after_read_and_recovers_without_repeating_
         assert repo.binary.get(document.raw) == raw and repo.blobs.get(document.text) == table_fixture().text
         assert repo.blobs.get(document.structure)["complete_table_cells"][0]["text"] == CELL
         projected = document_metadata(document)
-        assert CELL not in json.dumps(projected) and all("cells" not in span for span in projected["spans"])
+        assert CELL not in json.dumps(projected) and "spans" not in projected and projected["span_count"] == len(document.spans)
         for span in document.spans:
             assert span_metadata(span) == {key: value for key, value in span.model_dump(mode="json").items() if key != "cells"}
         assert repo.documents(task)[0].model_dump(mode="json") == original
@@ -169,15 +172,15 @@ def test_selectors_keep_complete_ranking_inputs_but_return_metadata_without_read
         query = repo.package(task).query_terms[0]
         search = await service.search(task, task.task_id + "/search", "crossref", query)
         acquired = await service.acquire(task, task.task_id + "/fetch", search["search_id"], 0)
-        assert CELL not in json.dumps(acquired) and all("cells" not in span for span in acquired["spans"])
+        assert CELL not in json.dumps(acquired) and "spans" not in acquired and acquired["span_count"] == 3
         candidates = repo.selection_candidates(task)
         assert any(BODY in candidate.text for candidate in candidates)
         directory = await service.locate(task, BODY, operation_id=task.task_id + "/locate")
-        assert {span["span_id"] for span in directory} == {candidate.candidate_id for candidate in candidates}
-        assert directory[0]["kind"] == "table" and repo.science_reads(task.task_id) == ()
-        assert all("cells" not in span and "text" not in span for span in directory)
+        assert {span["span_id"] for span in directory["spans"]} == {candidate.candidate_id for candidate in candidates}
+        assert directory["spans"][0]["kind"] == "table" and repo.science_reads(task.task_id) == ()
+        assert all("cells" not in span and "text" not in span for span in directory["spans"])
         if name == "literature_supported":
-            assert {span["span_id"]: span["score"] for span in directory} == {
+            assert {span["span_id"]: span["score"] for span in directory["spans"]} == {
                 candidate.candidate_id: lexical_score(BODY, candidate.text) for candidate in candidates}
         else:
             operations = [row for row in calls.rows() if row["kind"] == "decisions"]

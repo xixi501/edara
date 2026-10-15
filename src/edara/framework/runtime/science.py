@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from contextvars import Context
 import json
+from typing import Annotated
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
@@ -17,7 +18,7 @@ from pydantic import Field, ValidationError
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.science import ScienceResult
 from ..domain.science_output import draft_schema, validate_draft, RULES
-from ..literature.directory import document_metadata
+from ..literature.directory import document_metadata, DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
 
 
 class EmptyInput(Contract):
@@ -36,6 +37,9 @@ class AcquireInput(Contract):
 
 class LocateInput(Contract):
     query: str = ""
+    document_id: str | None = None
+    offset: int = Field(default=0, ge=0, strict=True)
+    limit: int = Field(default=DEFAULT_LOCATION_PAGE, ge=1, le=MAX_LOCATION_PAGE, strict=True)
 
 
 class ReadInput(Contract):
@@ -60,6 +64,9 @@ def authorize(task, repo, name, arguments):
     if name == "search":
         from ..literature.authorization import authorize_query
         authorize_query(package, arguments["provider"], arguments["query"])
+    if name == "locate" and arguments.get("document_id") is not None:
+        if arguments["document_id"] not in {document.document_id for document in repo.documents(task)}:
+            raise FrameworkError("scope_violation", "Location document lies outside the task authorization")
     if name == "read_span":
         allowed = {span.span_id for document in repo.documents(task) for span in document.spans}
         if arguments["span_id"] not in allowed:
@@ -117,8 +124,10 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     async def acquire(search_id: str, candidate_index: int, runtime: ToolRuntime):
         return await literature.acquire(task, f"{task.task_id}/{runtime.tool_call_id}/acquire", search_id, candidate_index)
 
-    async def locate(query: str, runtime: ToolRuntime):
-        return await literature.locate(task, query,
+    async def locate(runtime: ToolRuntime, query: str = "", document_id: str | None = None,
+                     offset: Annotated[int, Field(ge=0, strict=True)] = 0,
+                     limit: Annotated[int, Field(ge=1, le=MAX_LOCATION_PAGE, strict=True)] = DEFAULT_LOCATION_PAGE):
+        return await literature.locate(task, query, document_id=document_id, offset=offset, limit=limit,
             operation_id=f"{task.task_id}/{runtime.tool_call_id}/locate")
 
     async def read_span(span_id: str):
@@ -132,10 +141,10 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         return await rank(repo, task, calls, f"{task.task_id}/{runtime.tool_call_id}/evidence-pairs")
 
     definitions = [
-        ("catalog", catalog, "List source metadata, document locations and saved tool receipts; not a source reading."),
+        ("catalog", catalog, "List source metadata and document identities/span counts; use locate for paged positions. This is not a source reading."),
         ("search", search, "Search an authorized provider within this task's exact-query or goal-bound query grant."),
-        ("acquire", acquire, "Acquire and parse a returned candidate; preserve full original content."),
-        ("locate", locate, "Locate document spans; empty query lists every authorized span including limitations."),
+        ("acquire", acquire, "Acquire and completely parse a source-bound candidate. Return its document identity/span count, then use locate for positions."),
+        ("locate", locate, "Return one metadata-only page of authorized span positions. Use query to rank, optional document_id to scope, and offset/limit (default 16; maximum 32). Follow next_offset while has_more; empty query enumerates all positions across pages, including limitations. No source text is read."),
         ("read_span", read_span, "Read an exact source span and its context, recording actual dependencies."),
         ("artifacts", artifacts, "Read authorized scientific objects and their independent review states; assigned review objects include required_source_span_ids."),
         ("rank_evidence", rank_evidence, "Rank all authorized atom and evidence pairs by relevance; this never changes scientific review or its coverage."),

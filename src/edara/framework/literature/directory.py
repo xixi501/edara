@@ -9,6 +9,9 @@ from __future__ import annotations
 from ..domain.science import DocumentRevision, SpanRef
 
 
+DEFAULT_LOCATION_PAGE = 16
+MAX_LOCATION_PAGE = 32
+
 SPAN_FIELDS = frozenset({"key", "kind", "page", "end_page", "start", "end", "bbox", "context_keys",
     "origin", "uncertain", "run_id", "document_id", "span_id", "text_sha256"})
 DOCUMENT_FIELDS = frozenset({"run_id", "document_id", "source_id", "source_revision", "raw", "parser",
@@ -21,4 +24,4 @@ def span_metadata(span: SpanRef) -> dict:
 
 def document_metadata(document: DocumentRevision) -> dict:
     return {**document.model_dump(mode="json", include=DOCUMENT_FIELDS),
-            "spans": [span_metadata(span) for span in document.spans]}
+            "span_count": len(document.spans), "location_tool": "locate"}

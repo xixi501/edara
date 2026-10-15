@@ -59,9 +59,9 @@ def test_response_saved_recovery_and_exact_read_delivery(tmp_path):
         assert transport.fetch_count == 1 and len(repo.documents(task)) == 1
         assert repo.science_reads(task.task_id) == ()
         directory = await service.locate(task, "condition C")
-        assert directory and all("text" not in item for item in directory)
+        assert directory["spans"] and all("text" not in item for item in directory["spans"])
         assert repo.science_reads(task.task_id) == ()
-        read = service.read_span(task, directory[0]["span_id"])
+        read = service.read_span(task, directory["spans"][0]["span_id"])
         assert read["text"] and repo.science_reads(task.task_id)
         assert all(row["send_count"] == 1 for row in calls.rows())
         assert repo.inspect("gap")[0]["status"] == "open"

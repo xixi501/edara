@@ -118,10 +118,15 @@ def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=
                         content = {"tool": "locate", "arguments": {"query": ""}}
                     else:
                         assert data["status"] == "parsed"
+                        assert data["span_count"] and "spans" not in data
+                        content = {"tool": "locate", "arguments": {"query": ""}}
+                elif source and last["tool"] == "locate":
+                    assert last["status"] == "success"
+                    if fetch_failure:
+                        assert data["spans"] == [] and data["total"] == 0
+                        content = {"tool": "catalog", "arguments": {}}
+                    else:
                         content = {"tool": "read_span", "arguments": {"span_id": data["spans"][0]["span_id"]}}
-                elif fetch_failure and last["tool"] == "locate":
-                    assert last["status"] == "success" and data == []
-                    content = {"tool": "catalog", "arguments": {}}
                 else:
                     correcting = body["messages"][-1]["content"].startswith("One explicit format correction")
                     assert correcting or last["tool"] == ("read_span" if source else "search")
@@ -226,8 +231,8 @@ def test_forced_summary_preserves_single_action_pairs_reads_fees_and_call_ordina
     rows = calls.rows()
     models = [row for row in rows if row["task_id"] == task.task_id and row["kind"] == "model"]
     summaries = [row for row in rows if row["kind"] == "summary"]
-    assert [row["operation_id"] for row in models] == [task.task_id + f"/worker/{index}" for index in range(5)]
-    assert [row["response"]["data"]["tool_calls"][0]["name"] for row in models] == ["catalog", "search", "acquire", "read_span", "ScienceDraft"]
+    assert [row["operation_id"] for row in models] == [task.task_id + f"/worker/{index}" for index in range(6)]
+    assert [row["response"]["data"]["tool_calls"][0]["name"] for row in models] == ["catalog", "search", "acquire", "locate", "read_span", "ScienceDraft"]
     assert summaries and any(reads_during_summary)
     assert result.read_set and tuple(repo.science_reads(task.task_id)) == result.read_set
     assert all({read.span_id for read in reads} <= {read.span_id for read in result.read_set} for reads in reads_during_summary)
@@ -313,7 +318,8 @@ def test_empty_locate_result_survives_summary_and_recovery_without_erasing_fetch
                 continue
             if isinstance(data, dict) and data.get("type") == "tool_result":
                 if data["tool"] == "locate":
-                    assert data["content"] == [] and data["status"] == "success"
+                    location_page = json.loads(data["content"]) if isinstance(data["content"], str) else data["content"]
+                    assert location_page["spans"] == [] and location_page["total"] == 0 and data["status"] == "success"
                     delivered_empty[row["kind"]] = True
                 if data["tool"] == "acquire":
                     failure = json.loads(data["content"])

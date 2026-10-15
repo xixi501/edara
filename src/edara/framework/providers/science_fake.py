@@ -243,9 +243,8 @@ class ScienceFakeModel(FakeResearchModel):
             directories = _outputs(tools, "locate")
             if not directories:
                 return "locate", {"query": ""}
-            directory = directories[-1]
-            if isinstance(directory, dict):
-                directory = directory.get("spans", [])
+            page = directories[-1]
+            directory = page.get("spans", []) if isinstance(page, dict) else page
             readings = _readings(context, tools)
             # At least one explicit return is exercised even for mandatory source
             # material; its actual read set remains idempotent.
@@ -255,6 +254,9 @@ class ScienceFakeModel(FakeResearchModel):
                 identity = entry["span_id"]
                 if identity not in readings or (not explicit_ids and identity not in explicit_ids):
                     return "read_span", {"span_id": identity}
+            if isinstance(page, dict) and page.get("has_more"):
+                return "locate", {"query": page["query"], "document_id": page["document_id"],
+                                  "offset": page["next_offset"], "limit": page["limit"]}
             text = "\n\n".join(reading["text"] for reading in readings.values())
             spans = list(readings)
             if not spans:

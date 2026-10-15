@@ -7,7 +7,7 @@ from ..domain.contracts import FrameworkError
 from ..domain.science import SourceCandidate
 from ..providers.literature import normalize_search, validate_pdf_response
 from .authorization import authorize_query
-from .directory import span_metadata
+from .directory import document_metadata, DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
 
 
 class LiteratureService:
@@ -117,25 +117,39 @@ class LiteratureService:
         document = self.repo.record_document(task, source.source_id, raw, parsed, operation_id)
         return {"status": "parsed", "source_id": source.source_id,
                 "document_id": document.document_id, "parser": document.parser.model_dump(mode="json"),
-                "spans": [span_metadata(span) for span in document.spans]}
+                "span_count": len(document.spans), "document": document_metadata(document),
+                "location_tool": "locate"}
 
-    async def locate(self, task, query="", operation_id=None):
+    async def locate(self, task, query="", operation_id=None, *, document_id=None,
+                     offset=0, limit=DEFAULT_LOCATION_PAGE):
         package = self._authorize(task, "locate")
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= MAX_LOCATION_PAGE:
+            raise FrameworkError("invalid_location_page", "Location pages require a nonnegative offset and limit from 1 to 32")
+        documents = self.repo.documents(task)
+        if document_id is not None and document_id not in {d.document_id for d in documents}:
+            raise FrameworkError("scope_violation", "Location document is outside this task authorization")
         directory = self.repo.locate(task, query)
+        if document_id is not None:
+            directory = [item for item in directory if item["document_id"] == document_id]
         if self.selector is None:
             if package.selector != "lexical":
                 raise FrameworkError("selector_unavailable", "The configured selector has no adapter")
-            return directory
-        if package.selector == "jev" and not operation_id:
-            raise FrameworkError("operation_required", "Jev selection needs a stable operation identity")
-        candidates = self.repo.selection_candidates(task)
-        if not candidates:
-            return directory
-        result = await self.selector.select(task, operation_id, query, candidates, len(candidates))
-        if result.selector != package.selector:
-            raise FrameworkError("selector_mismatch", "Selector response does not match the configured adapter")
-        by_id = {item["span_id"]: item for item in directory}
-        return [{**by_id[identity], "score": result.scores[identity]} for identity in result.selected_ids]
+        else:
+            if package.selector == "jev" and not operation_id:
+                raise FrameworkError("operation_required", "Jev selection needs a stable operation identity")
+            by_id = {item["span_id"]: item for item in directory}
+            candidates = tuple(c for c in self.repo.selection_candidates(task) if c.candidate_id in by_id)
+            if candidates:
+                # Rank the complete authorized scope; pagination only bounds the
+                # returned metadata, never the immutable parse or candidate set.
+                result = await self.selector.select(task, operation_id, query, candidates, len(candidates))
+                if result.selector != package.selector:
+                    raise FrameworkError("selector_mismatch", "Selector response does not match the configured adapter")
+                directory = [{**by_id[identity], "score": result.scores[identity]} for identity in result.selected_ids]
+        end = min(offset + limit, len(directory))
+        return {"spans": directory[offset:end], "total": len(directory), "offset": offset, "limit": limit,
+                "has_more": end < len(directory), "next_offset": end if end < len(directory) else None,
+                "query": query, "document_id": document_id}
 
     def read_span(self, task, span_id):
         self._authorize(task, "read_span")

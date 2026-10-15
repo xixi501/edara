@@ -106,6 +106,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             result["unextracted_document_ids"] = [key for key in result["unextracted_document_ids"] if key not in excluded]
             result["supplement_gap_ids"] = [g.gap_id for g in supplement_gaps(self, db, target_id)]
             result["supplemental_search"] = question.get("material_protocol", {}).get("supplemental_search", True)
+            from .reread_evidence import pending_extractions, excluded_initial_supplement_due
+            rereads = pending_extractions(self, db, target_id)
+            result["pending_extract_span_ids"] = sorted({key for item in rereads for key in item["span_ids"]})
+            result["excluded_initial_supplement_due"] = excluded_initial_supplement_due(self, db, target_id, coverage)
         return result
 
     def _observe(self, db):
@@ -135,10 +139,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
-            if view["unextracted_document_ids"] and (target, "extract") not in busy: kinds.append("extract")
-            if (target, "synthesize") not in busy and view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"]:
+            if (view["unextracted_document_ids"] or view.get("pending_extract_span_ids")) and (target, "extract") not in busy: kinds.append("extract")
+            if (target, "synthesize") not in busy and view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids"):
                 kinds.append("synthesize")
-            if (target, "resolve_gap") not in busy and view["synthesis_current"] and view["no_progress"] < 2 and not view["accepted_resolutions"] and not view["review_pending"] and any(g["status"] == "open" for g in view["gaps"]):
+            if (target, "resolve_gap") not in busy and view["synthesis_current"] and view["no_progress"] < 2 and not view["accepted_resolutions"] and not view["review_pending"] and not view.get("pending_extract_span_ids") and any(g["status"] == "open" for g in view["gaps"]):
                 kinds.append("resolve_gap")
             # Several explicit approvals may supplement one gap concurrently.
             # Fake Policy waits for existing work; the storage protocol has no one-pending restriction.
@@ -146,9 +150,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if view.get("material_coverage"):
                 # Provided fulltexts prioritize downstream reading. Later explicit
                 # scientific gaps can reopen acquisition at any research stage.
-                acquire = bool(view["supplement_gap_ids"]) or (acquire and not any(
+                acquire = bool(view["supplement_gap_ids"]) or view.get("excluded_initial_supplement_due", False) or (acquire and not any(
                     s["origin"] == "user_import" for s in view["material_coverage"]["sources"]))
-                acquire &= view["supplemental_search"] and not view["unextracted_document_ids"] and not view["review_pending"]
+                acquire &= view["supplemental_search"] and not view["unextracted_document_ids"] and not view["review_pending"] and not view.get("pending_extract_span_ids")
             if view["no_progress"] < 2 and acquire and (not view.get("material_coverage") or (target, "acquire") not in busy):
                 kinds.append("acquire")
             for kind in kinds:
@@ -177,9 +181,21 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             scoped = supplement_gaps(self, db, task.target_id)
             if scoped:
                 gaps = tuple(scoped)
+        rereads = []
+        context_ids = ()
+        if coverage is not None:
+            from .reread_evidence import evidence_fingerprint, pending_extractions
+            coverage = {**coverage, "reread_evidence_fingerprint": evidence_fingerprint(self, db, task.target_id)}
+            if task.work_kind == "extract":
+                rereads = pending_extractions(self, db, task.target_id)
+                if rereads:
+                    gaps = tuple(EvidenceGap.model_validate(value) for value in {
+                        item["gap"]["gap_id"]: item["gap"] for item in rereads}.values())
+                    context_ids = tuple(sorted({key for item in rereads for key in item["context_artifact_ids"]}))
+                    coverage["reread_extractions"] = rereads
         affected = {key for gap in gaps if gap.status == "open" for key in gap.affected_ids}
         objections = [a for a in artifacts if a["artifact_id"] in affected]
-        mandatory = set()
+        mandatory = {key for item in rereads for key in item["span_ids"]}
         for a in [*selected, *counter, *(a for a in objections if self._artifact_current(db, a))]:
             mandatory.update(self._artifact_spans(db, a["artifact_id"]))
         required = set(mandatory)
@@ -207,7 +223,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
-            gaps=gaps, material_coverage=coverage, source_ids=tuple(sorted({d.source_id for d in docs})),
+            gaps=gaps, material_coverage=coverage, context_artifact_ids=context_ids, source_ids=tuple(sorted({d.source_id for d in docs})),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
             allowed_providers=tuple(settings.get("providers", ("arxiv",))),

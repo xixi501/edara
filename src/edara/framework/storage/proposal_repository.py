@@ -88,10 +88,10 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if view.get("material_coverage"):
                 # General supplementation remains available after synthesis or
                 # early candidates, bound to a concrete unaddressed gap.
-                actions.extend(a for a in literature_actions if a.get("work_kind") == "acquire")
+                actions.extend(a for a in literature_actions if a.get("work_kind") in {"acquire", "resolve_gap"})
             # New material continues through source-faithfulness review before
             # scientific design review; existing candidates are retained.
-            if view["review_pending"] or view["unextracted_document_ids"]:
+            if view["review_pending"] or view["unextracted_document_ids"] or view.get("pending_extract_span_ids"):
                 actions.extend(a for a in literature_actions if a.get("work_kind") in {"review", "extract"})
                 continue
             if p["no_progress"] >= 2: continue

@@ -220,8 +220,19 @@ class SourceReviewArtifactBinding(Contract):
     uncertain_span_ids: tuple[str, ...] = ()
 
 
+class SourceReviewDiagnostic(Contract):
+    artifact_id: str
+    path: str
+    code: Literal["review_coverage", "review_source_declaration", "uncertain_source"]
+    required_span_ids: tuple[str, ...] = ()
+    declared_span_ids: tuple[str, ...] = ()
+    delivered_span_ids: tuple[str, ...] = ()
+    missing_span_ids: tuple[str, ...] = ()
+    uncertain_span_ids: tuple[str, ...] = ()
+
+
 class SourceReviewSubmissionFeedback(Contract):
-    code: Literal["uncertain_source"] = "uncertain_source"
+    code: Literal["uncertain_source", "review_source_declaration", "review_coverage"] = "uncertain_source"
     original_task_id: str
     original_operation_id: str
     original_response: ScopedBlob
@@ -229,6 +240,8 @@ class SourceReviewSubmissionFeedback(Contract):
     artifact_bindings: tuple[SourceReviewArtifactBinding, ...]
     uncertain_spans: tuple[SpanRef, ...]
     message: str
+    diagnostics: tuple[SourceReviewDiagnostic, ...] = ()
+    ancestor_task_ids: tuple[str, ...] = ()
 
 
 class TaskPackage(Contract):

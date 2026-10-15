@@ -79,10 +79,14 @@ class ProposalContext:
                          (self.run_id, task.task_id, task.package_id)).fetchone()
         if row is None:
             raise FrameworkError("unauthorized", "Proposal task has no frozen package")
-        return ProposalTaskPackage.model_validate_json(row[0])
+        package = ProposalTaskPackage.model_validate_json(row[0])
+        from ..design.rules import rubric_context
+        if package.rubrics != rubric_context(task.work_kind):
+            raise FrameworkError("rubric_binding", "Task package changed its complete frozen Rubrics")
+        return package
 
     def _make_proposal_package(self, db, task, *, historical_ids=()):
-        from ..design.rules import stage_obligations
+        from ..design.rules import stage_obligations, rubric_context
         goal = self._goal(db, task.target_id)
         question = self._question(db, task.target_id)
         settings = json.loads(question["data"])
@@ -153,6 +157,7 @@ class ProposalContext:
             target_id=task.target_id, subject_id=task.subject_id, goal_lineage_id=goal["lineage_id"],
             question=settings["question"], question_revision=question["revision"], evidence_revision=question["evidence_revision"],
             obligations=stage_obligations(task.work_kind), stage_obligations=stage_obligations(task.work_kind),
+            rubrics=rubric_context(task.work_kind),
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(self._any_artifact(db, k)["data"].get("reason", "") for k in view.counterevidence_ids),
             gaps=self._gaps(db, task.target_id), material_coverage=coverage, source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),

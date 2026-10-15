@@ -111,8 +111,9 @@ def worker_instructions(task):
 
 def policy_instructions():
     return (
-        "When source_review_feedback reports available and review dispatch is offered, that action authorizes one new "
-        "independent review of the bound rejected submission; it never reopens the failed task. You may choose stop instead. "
+        "When source_review_feedback reports available and review dispatch is offered, that action authorizes a bound "
+        "independent correction of the rejected submission within its original remaining resources. Inspect exact diagnostics; "
+        "it never reopens the failed task or retries an unchanged defect. You may choose stop instead. "
         "Select the next research action only from the supplied current legal_actions. Return exactly one JSON object "
         "matching exactly one branch of the current action output schema, with an evidence-based reason and no Markdown. "
         "This schema is restricted to this observation's legal actions. Use only the fields in the chosen branch; "

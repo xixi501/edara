@@ -1,7 +1,7 @@
-"""One Policy-selected rework of a rejected source-review submission.
+"""Policy-selected corrections bound to distinct saved submission defects.
 
-Original failures remain immutable. Existing packages consume the one rework
-allowance; a recorded successor review is the only target-unblocking fact.
+Original failures remain immutable. Each defect can authorize one successor;
+changed defects may continue within the original remaining resource lineage.
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from ..domain.workspace import ScopedBlob
 from .science_sources import digest
 
 
-MESSAGE = ("The original independent source-review submission was rejected because it accepted artifacts "
-    "whose original citations include uncertain source spans. No original verdict was committed. "
+MESSAGE = ("The original independent source-review submission was rejected before any verdict committed. "
+    "Inspect every exact diagnostic, including missing source declarations and uncertain-source acceptance. "
     "Independently reassess the same objects and original sources; do not copy the rejected judgments. "
     "The source-quality gate remains unchanged: accepted requires reliable original citations. "
     "Only your own justified rejected/insufficient review can create a scientific evidence gap.")
@@ -27,8 +27,6 @@ def _original(repo, db, task_id):
     if task.role != "reviewer" or task.work_kind != "review" or package_row is None:
         return None
     package = TaskPackage.model_validate_json(package_row[0])
-    if package.submission_feedback is not None:
-        return None  # Rework failure cannot create another rework lineage.
     candidates = []
     for row in db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' AND response_ref IS NOT NULL ORDER BY rowid",
                           (repo.run_id, task_id)):
@@ -47,34 +45,46 @@ def _original(repo, db, task_id):
                 draft = ScienceDraft.model_validate(value)
             except ValueError:
                 continue
-            if draft.kind == "review" and len(draft.reviews) == len(package.review_artifact_ids) and {
-                    x.artifact_id for x in draft.reviews} == set(package.review_artifact_ids):
+            if draft.kind == "review":
                 candidates.append((row, draft))
     if len(candidates) != 1:
         return None  # Ambiguous original responses never authorize another call.
     row, draft = candidates[0]
+    from .review_diagnostics import diagnose, require_request_sources
+    try:
+        if repo.workspace.identity["mode"] == "live":
+            require_request_sources(repo, package, row)
+        diagnostics = diagnose(repo, db, task, package, draft)
+    except FrameworkError:
+        return None  # Missing delivery or unauthorized references are not declaration correction.
+    if not diagnostics:
+        return None
     documents = [DocumentRevision.model_validate_json(r[0]) for r in db.execute(
         "SELECT data FROM documents WHERE run_id=?", (repo.run_id,))]
     spans = {s.span_id: s for d in documents if d.document_id in package.document_ids for s in d.spans}
     bindings, uncertain = [], {}
-    for item in draft.reviews:
+    by_id = {item.artifact_id: item for item in draft.reviews}
+    for identity in sorted(package.review_artifact_ids):
+        item = by_id.get(identity)
         artifact = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
-                              (repo.run_id, item.artifact_id)).fetchone()
+                              (repo.run_id, identity)).fetchone()
         if artifact is None:
             return None
-        cited = repo._artifact_spans(db, item.artifact_id)
+        cited = repo._artifact_spans(db, identity)
         if not cited <= spans.keys():
             return None
-        affected = sorted(key for key in cited if spans[key].uncertain) if item.verdict == "accepted" else []
+        affected = sorted(key for key in cited if spans[key].uncertain) if item and item.verdict == "accepted" else []
         uncertain.update((key, spans[key]) for key in affected)
-        bindings.append(SourceReviewArtifactBinding(artifact_id=item.artifact_id,
+        bindings.append(SourceReviewArtifactBinding(artifact_id=identity,
             content_sha256=digest(json.loads(artifact[0])), uncertain_span_ids=tuple(affected)))
-    if not uncertain:
-        return None
-    return SourceReviewSubmissionFeedback(original_task_id=task_id, original_operation_id=row["operation_id"],
+    parent = package.submission_feedback
+    ancestors = (*parent.ancestor_task_ids, parent.original_task_id) if parent else ()
+    return SourceReviewSubmissionFeedback(code=diagnostics[0].code,
+        original_task_id=task_id, original_operation_id=row["operation_id"],
         original_response=ScopedBlob.model_validate_json(row["response_ref"]),
         original_package_sha256=digest(json.loads(package_row[0])), artifact_bindings=tuple(bindings),
-        uncertain_spans=tuple(uncertain[key] for key in sorted(uncertain)), message=MESSAGE)
+        uncertain_spans=tuple(uncertain[key] for key in sorted(uncertain)), message=MESSAGE,
+        diagnostics=diagnostics, ancestor_task_ids=ancestors)
 
 
 def _successors(repo, db, original_task_id):
@@ -83,14 +93,34 @@ def _successors(repo, db, original_task_id):
         (repo.run_id, original_task_id))]
 
 
-def _handled(repo, db, feedback, successors):
+def _handled(repo, db, feedback, successors, seen=()):
+    if feedback.original_task_id in seen:
+        return False
     if len(successors) != 1 or successors[0][1].submission_feedback != feedback:
         return False
     task_id, _ = successors[0]
     row = db.execute("SELECT data FROM commits WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
     reviewed = {r[0] for r in db.execute("SELECT artifact_id FROM science_reviews WHERE run_id=? AND task_id=?", (repo.run_id, task_id))}
-    return bool(row and json.loads(row[0])["status"] == "recorded"
-        and reviewed == {b.artifact_id for b in feedback.artifact_bindings})
+    if row and json.loads(row[0])["status"] == "recorded" and reviewed == {b.artifact_id for b in feedback.artifact_bindings}:
+        return True
+    child = _original(repo, db, task_id)
+    return bool(child and _handled(repo, db, child, _successors(repo, db, task_id),
+                                  (*seen, feedback.original_task_id)))
+
+
+def _defect_keys(feedback):
+    # Reasons, output order and task IDs do not grant another identical remedy.
+    return {digest((item.artifact_id, item.code, key)) for item in feedback.diagnostics
+            for key in (item.uncertain_span_ids if item.code == "uncertain_source" else
+                        item.missing_span_ids if item.code == "review_source_declaration" else (item.artifact_id,))}
+
+
+def _new_defect(repo, db, feedback):
+    for identity in feedback.ancestor_task_ids:
+        prior = _original(repo, db, identity)
+        if prior is None or _defect_keys(prior) & _defect_keys(feedback):
+            return False
+    return True
 
 
 def _remaining(repo, db, task):
@@ -139,7 +169,7 @@ def states(repo, db, target_id):
     result = []
     for row in db.execute("SELECT f.task_id,f.code FROM failures f JOIN tasks t USING(run_id,task_id) "
         "WHERE f.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY f.rowid", (repo.run_id, target_id)):
-        if row["code"] != "uncertain_source":
+        if row["code"] not in {"uncertain_source", "review_source_declaration", "review_coverage"}:
             continue
         feedback = _original(repo, db, row["task_id"])
         if feedback is None:
@@ -147,7 +177,8 @@ def states(repo, db, target_id):
         successors = _successors(repo, db, feedback.original_task_id)
         remaining = _remaining(repo, db, repo._task(db, feedback.original_task_id))
         handled = _handled(repo, db, feedback, successors)
-        status = "handled" if handled else "used" if successors else "available" if remaining and _current(repo, db, feedback) else "unavailable"
+        status = "handled" if handled else "used" if successors else "available" if (
+            remaining and _current(repo, db, feedback) and _new_defect(repo, db, feedback)) else "unavailable"
         result.append({"original_task_id": feedback.original_task_id, "status": status,
             "successor_task_ids": [t for t, _ in successors], "remaining": remaining,
             "feedback": feedback.model_dump(mode="json")})
@@ -158,7 +189,8 @@ def available(view, blocked):
     records = view.get("source_review_feedback", ())
     handled = {r["original_task_id"] for r in records if r["status"] == "handled"}
     active = set(blocked) - handled
-    eligible = [r for r in records if r["status"] == "available" and active == {r["original_task_id"]}]
+    eligible = [r for r in records if r["status"] == "available" and
+                active == {r["original_task_id"], *r["feedback"].get("ancestor_task_ids", ())}]
     return eligible[0] if len(eligible) == 1 else None
 
 
@@ -167,7 +199,8 @@ def admit(repo, db, task, offered):
     feedback = _original(repo, db, original.task_id)
     remaining = _remaining(repo, db, original)
     if (feedback is None or feedback.model_dump(mode="json") != offered["feedback"] or not remaining
-            or _successors(repo, db, original.task_id) or not _current(repo, db, feedback)):
+            or _successors(repo, db, original.task_id) or not _current(repo, db, feedback)
+            or not _new_defect(repo, db, feedback)):
         raise FrameworkError("stale_dependency", "Source-review rework no longer matches its bound original rejection")
     scope_id = task.task_id + ":source-review-rework"
     db.execute("INSERT INTO scopes VALUES (?,?,?,?,?)", (scope_id, repo._info(db)["campaign_id"],

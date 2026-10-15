@@ -236,6 +236,7 @@ class ProposalTaskPackage(TaskPackage):
     problem: ProblemAnchor
     evidence_view: EvidenceView
     stage_obligations: tuple[str, ...]
+    rubrics: dict
     finding_ids: tuple[str, ...] = ()
     historical_artifact_ids: tuple[str, ...] = ()
     dependency_findings: tuple[ReviewFinding, ...] = ()

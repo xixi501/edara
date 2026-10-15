@@ -23,6 +23,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             "WHERE h.run_id=? AND json_extract(a.data,'$.target_id')=? ORDER BY a.rowid", (self.run_id, target_id))]
 
     def _view(self, db, row):
+        from ..design.rules import rubric_context
         view = super()._view(db, row)
         goal = self._goal(db, row["target_id"])
         records = self._head_records(db, row["target_id"])
@@ -52,6 +53,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         selections = [r for r in current if r["kind"] == "selection"]
         manifests = [r for r in current if r["kind"] == "manifest"]
         view["proposal"] = {"problem": goal["problem"], "anchor_id": goal["anchor_id"],
+            "rubrics": rubric_context("review_proposal"),
             "evidence_view": self._evidence_view(db, row["target_id"]).model_dump(mode="json"),
             "subjects": subjects, "artifacts": records, "candidate_revision_used": "candidate" in used,
             "proposal_revision_used": "proposal" in used, "selection": selections[-1] if selections else None,

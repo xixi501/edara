@@ -161,7 +161,8 @@ def test_actual_requests_carry_each_required_set_but_gate_still_checks_each_decl
         assert set(relation["required_source_span_ids"]) - set(item.span_ids) == {document.spans[2].span_id}
         with pytest.raises(FrameworkError) as failure:
             repo.submit(reviewer, result)
-        assert failure.value.code == "unread_source" and str(failure.value) == "Review lacks actual source coverage"
+        assert failure.value.code == "review_source_declaration"
+        assert document.spans[2].span_id in str(failure.value)
         assert not repo.inspect("review") and repo.receipt(reviewer.task_id) is None
     else:
         assert repo.submit(reviewer, result).status == "recorded"

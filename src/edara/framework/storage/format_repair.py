@@ -82,8 +82,8 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
             raise FrameworkError("outcome_unknown", "Format correction requires a saved original response")
         if task.work_kind == "review":
             feedback = calls.repository._package(db, task).submission_feedback
-            if feedback is not None and db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND task_id=?",
-                    (task.run_id, feedback.original_task_id)).fetchone():
+            if feedback is not None and any(db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND task_id=?",
+                    (task.run_id, identity)).fetchone() for identity in (*feedback.ancestor_task_ids, feedback.original_task_id)):
                 raise FrameworkError("format_repair_exhausted", "The original source-review task already used the lineage format correction")
         response = messages_from_dict([calls.repository.blobs.get(ScopedBlob.model_validate_json(original_row["response_ref"]))])[0]
         original_request_data = calls.repository.blobs.get(ScopedBlob.model_validate_json(original_row["request_ref"]))

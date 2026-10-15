@@ -7,6 +7,9 @@ artifacts retain it. They cannot establish whether a scientific reason is true.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
+import hashlib
+import json
 import re
 
 from ..domain.contracts import FrameworkError
@@ -25,6 +28,18 @@ _STAGES = {
     "method": ("bas-01", "bas-02", "att-01", "att-02", "dat-01", "dat-02", "res-01", "res-02"),
     "plan": ("bas-02", "dat-02", "ana-01", "ana-02", "res-02", "val-01", "val-02"),
 }
+
+
+def rubric_context(work_kind):
+    """Complete immutable standard, including anchors and stage responsibility."""
+    obligations = stage_obligations(work_kind)
+    encoded = json.dumps(SPEC, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode()
+    return {"schema_version": "edara.framework-rubric-context/v1", "version": SPEC["version"],
+            "content_sha256": hashlib.sha256(encoded).hexdigest(), "specification": deepcopy(SPEC),
+            "work_kind": work_kind, "applicable_criterion_ids": [x.split(":", 1)[0] for x in obligations],
+            "instruction": "Apply the complete stage-relative anchors. Ratings do not waive blockers. "
+                "Identify inspected content, evidence, remaining duties and the minimum resolution of each objection. "
+                "A planned experiment is not an observed result. A justified negative study is not a failed design."}
 
 
 def _require(condition, code, message):

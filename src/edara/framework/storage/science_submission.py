@@ -116,7 +116,10 @@ class ScienceSubmission:
             reads = self._science_reads(db, task.task_id)
             if result.read_set != reads:
                 raise FrameworkError("unbound_source", "Submitted dependencies differ from the actual delivered spans")
-            self._bind_response(db, task.task_id, result.call_ids, draft)
+            response_row = self._bind_response(db, task.task_id, result.call_ids, draft)
+            if draft.kind == "review" and self.workspace.identity["mode"] == "live":
+                from .review_diagnostics import require_request_sources
+                require_request_sources(self, package, response_row)
             if hasattr(self, "_validate_science_context"):
                 self._validate_science_context(db, task, result.call_ids)
             cancelled = bool(db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0])
@@ -157,6 +160,8 @@ class ScienceSubmission:
                     for doc_id in {r.document_id for r in reads}:
                         db.execute("INSERT OR IGNORE INTO extraction_documents VALUES (?,?,?,?)", (self.run_id, doc_id, task.task_id, task.target_id))
                 elif draft.kind == "review":
+                    from .review_diagnostics import require_valid
+                    require_valid(self, db, task, package, draft)
                     expected = set(package.review_artifact_ids)
                     if len(draft.reviews) != len(expected) or {r.artifact_id for r in draft.reviews} != expected:
                         raise FrameworkError("review_coverage", "Review must explicitly cover every assigned object")

@@ -250,11 +250,13 @@ def _prepare_user_materials(repo, manifest, parser, fault):
                 raise FrameworkError("corrupt_state", "The saved material intent differs from its run or fingerprint")
             binaries = {row["reference_id"]: repo.binary.get(BinaryBlob.model_validate(row["raw"])) for row in intent["papers"]}
             _register(repo, rows, binaries, fault)
+    with repo.workspace.connection() as db:
+        pending = [dict(row) for row in db.execute("SELECT * FROM user_material_imports WHERE run_id=? AND document_id IS NULL ORDER BY reference_id", (repo.run_id,))]
+    if not any(item["error"] is None for item in pending):
+        return _receipt(repo)
     if parser is None:
         from ..literature.parser import DoclingParser
         parser = DoclingParser(**repo.runtime_settings()["parser"], workspace=repo.root, workspace_lock=repo.workspace.root)
-    with repo.workspace.connection() as db:
-        pending = [dict(row) for row in db.execute("SELECT * FROM user_material_imports WHERE run_id=? AND document_id IS NULL ORDER BY reference_id", (repo.run_id,))]
     for item in pending:
         identity = item["import_id"]
         # A saved deterministic preparation failure remains explicit; restarting

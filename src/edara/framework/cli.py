@@ -282,6 +282,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             if repository.workspace.identity["mode"] == "live" and args.provider != "live":
                 raise ArgumentError("Resuming a live run requires explicit --provider live")
             repository.verify_source_version()
+            configuration = repository.live_config()
+            if configuration is not None and configuration.material_protocol.initial_materials == "user_provided":
+                from .storage.user_materials import prepare_user_materials
+                materials = prepare_user_materials(repository)
+                if materials["status"] != "ready":
+                    _print({"run_id": repository.run_id, "user_materials": materials,
+                            "status": "not_ready", "model_started": False})
+                    return 3
             repository.pause(False)
         from .experiments.service import JobService
         from .runtime.host import run

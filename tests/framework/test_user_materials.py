@@ -287,3 +287,13 @@ def test_old_fulltext_statistics_remain_read_only_without_import_table(tmp_path)
     with repo.workspace.connection() as db:
         assert usage(db, "papers")["completed_unique"] == 0
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='imported_fulltext_facts'").fetchone()
+
+
+def test_complete_import_resumes_without_original_paths_or_parser_initialization(tmp_path, monkeypatch):
+    from edara.framework.literature import parser as parser_module
+    repo, manifest, parser = setup(tmp_path, 2)
+    original = prepare_user_materials(repo, manifest, parser)
+    for paper in manifest["documents"]:
+        Path(paper["path"]).unlink()
+    monkeypatch.setattr(parser_module, "DoclingParser", lambda **kwargs: pytest.fail("A complete import must reuse its saved documents"))
+    assert prepare_user_materials(repo) == original

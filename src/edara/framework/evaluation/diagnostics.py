@@ -83,6 +83,7 @@ def diagnose(repo):
     """Inspect a single run, retaining exact versions without reading model bodies."""
     if not getattr(repo, "scientific", False):
         raise FrameworkError("invalid_inspection", "Diagnostics require a literature or Proposal run")
+    from ..version import source_version
     with repo.workspace.connection() as db:
         db.execute("BEGIN")
         info = repo._info(db)
@@ -109,6 +110,7 @@ def diagnose(repo):
             "initial_materials": "synthetic", "supplemental_search": False, "required_reference_ids": []}
         result = {"schema_version": "edara.proposal-diagnostic/v1", "run_id": repo.run_id,
             "campaign_id": info["campaign_id"], "source_version": info["source_version"],
+            "diagnostic_implementation_version": source_version(),
             "profile": info["profile"], "case_id": config.case_id if config else None,
             "setting": config.setting if config else "engineering-fixture", "material_protocol": protocol,
             "comparison_group": {"case_id": config.case_id if config else None,
@@ -154,5 +156,10 @@ def diagnose(repo):
         if config is not None and config.material_protocol.initial_materials == "user_provided":
             from ..storage.user_materials import public_material_state
             result["user_materials"] = public_material_state(repo, db)
+            has_imports = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_material_batches'").fetchone()
+            saved = db.execute("SELECT fingerprint FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone() if has_imports else None
+            result["comparison_group"]["initial_materials_fingerprint"] = saved[0] if saved else None
+        result["comparison_group"]["actual_document_inputs_sha256"] = digest(sorted(
+            (row["raw"]["sha256"], digest(row["parser"])) for row in documents))
         result["diagnostic_sha256"] = digest(result)
         return result

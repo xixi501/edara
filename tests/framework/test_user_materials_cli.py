@@ -125,3 +125,38 @@ def test_fixed_material_settings_disable_search_without_changing_public_case():
     assert result["config"]["public_case"] == public
     assert result["config"]["public_case_sha256"] == digest(public)
     assert result["authorization"]["launch_authorized"] is False
+
+
+@pytest.mark.parametrize("prepared", ["ready", "not_ready"])
+def test_resume_prepares_original_imports_before_unpause_or_model(setup, monkeypatch, capsys, tmp_path, prepared):
+    from edara.framework.storage import workspace, async_calls
+    from edara.framework.runtime import host
+    from edara.framework.experiments import service
+    fake_workspace = SimpleNamespace(identity={"mode": "live"})
+    repo = SimpleNamespace(workspace=fake_workspace, run_id="existing-provided",
+        live_config=lambda: setup.config,
+        verify_source_version=lambda: setup.events.append("version_checked"),
+        pause=lambda value: setup.events.append("unpaused"))
+    class Workspace:
+        def __init__(self, path): pass
+        def run(self, identity):
+            assert identity == repo.run_id
+            return repo
+    monkeypatch.setattr(workspace, "Workspace", Workspace)
+    def prepare(actual, manifest=None):
+        assert actual is repo and manifest is None
+        setup.events.append("original_imports_prepared")
+        return {"status": prepared, "items": [], "missing": []}
+    setup.module.prepare_user_materials = prepare
+    async def run(*args, **kwargs):
+        assert setup.events[-1] == "unpaused"
+        setup.events.append("model_started")
+        return {"calls": [], "run_id": repo.run_id}
+    monkeypatch.setattr(host, "run", run)
+    monkeypatch.setattr(async_calls, "AsyncCalls", lambda actual: object())
+    monkeypatch.setattr(service, "JobService", lambda actual: SimpleNamespace(backend=None))
+    result = cli.main(["resume", "--workspace", str(tmp_path / "workspace"), "--run-id", repo.run_id, "--provider", "live"])
+    assert result == (0 if prepared == "ready" else 3)
+    assert ("model_started" in setup.events) == (prepared == "ready")
+    assert ("unpaused" in setup.events) == (prepared == "ready")
+    assert json.loads(capsys.readouterr().out)["run_id"] == repo.run_id

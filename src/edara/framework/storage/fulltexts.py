@@ -164,11 +164,13 @@ def backfill_saved(workspace, campaign_id):
     """Explicitly classify historical saved fetches; never send or import materials."""
     with workspace.connection() as db:
         usage(db, campaign_id)  # Require the explicit original campaign limits.
-        operations = [tuple(row) for row in db.execute("SELECT run_id,operation_id,response_ref FROM operations "
-            "WHERE campaign_id=? AND kind='fetch' AND response_ref IS NOT NULL ORDER BY rowid", (campaign_id,))]
+        operations = [tuple(row) for row in db.execute("SELECT o.run_id,o.operation_id,o.response_ref FROM operations o "
+            "LEFT JOIN fulltext_facts f USING(operation_id) WHERE o.campaign_id=? AND o.kind='fetch' "
+            "AND o.response_ref IS NOT NULL AND f.operation_id IS NULL ORDER BY o.rowid", (campaign_id,))]
     for run_id, operation_id, reference in operations:
         repo = RunRepository(workspace, run_id)
         response = repo.blobs.get(ScopedBlob.model_validate_json(reference))
         record(repo, operation_id, response)
     with workspace.connection() as db:
-        return {"classified": len(operations), "usage": usage(db, campaign_id)}
+        classified = db.execute("SELECT COUNT(*) FROM fulltext_facts WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
+        return {"classified": classified, "usage": usage(db, campaign_id)}

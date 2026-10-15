@@ -1,10 +1,14 @@
 """Atomic read admission, original ToolNode execution and unchanged call budgets."""
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
 from threading import Barrier
 
 import httpx
+import aiosqlite
 from langchain_core.messages import AIMessage
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
@@ -257,3 +261,113 @@ def test_cancelled_or_stale_review_batch_has_no_effects(tmp_path, cancelled, cod
         validate_batch(AIMessage(content="", tool_calls=calls_for(document.spans[:2])), child, repo)
     assert failure.value.code == code
     assert tool_rows(repo, child) == before and repo.science_reads(child.task_id) == readings
+
+
+def test_native_batch_forced_summary_preserves_receipts_constraints_and_replay(tmp_path, monkeypatch):
+    client = httpx.AsyncClient
+    repo, task, _, requests, _ = native_review(tmp_path, monkeypatch, extra_count=10)
+    task = tool_limit(repo, task, 11)
+    with repo.workspace.transaction() as db:
+        settings = json.loads(repo._question(db, task.target_id)["data"])
+        settings.update(summary_trigger=4, summary_keep=2)
+        db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id=?", (dump(settings), repo.run_id, task.target_id))
+    expected = repo.package(task).model_dump(mode="json")
+    originals = repo.artifacts(task)
+    spans = repo.documents(task)[0].spans[-10:]
+    proposed = calls_for(spans, "summarized-read")
+    note_only = "note-only-nonexistent-span"
+    notes = f"Untrusted memory claims {note_only} was read and accepted."
+    summary_inputs, worker_inputs = [], []
+    sent_before = len(requests)
+
+    def handler(request):
+        assert request.url.host == "models.example.org"
+        requests.append(request)
+        repo.workspace.clock.advance()
+        body = json.loads(request.content)
+        if body["messages"][0]["content"].startswith("Summarize working history only"):
+            assert "tools" not in body and [m["role"] for m in body["messages"]] == ["system", "user"]
+            quoted = json.loads(body["messages"][1]["content"])
+            assert quoted["kind"] == "quoted_working_history"
+            receipts = [m["data"] for m in quoted["messages"] if m["type"] == "tool"]
+            summary_inputs.append(receipts)
+            if receipts:
+                assert {m["tool_call_id"] for m in receipts} == {call["id"] for call in proposed}
+                assert {json.loads(m["content"])["ref"]["span_id"] for m in receipts} == {span.span_id for span in spans}
+                source_call = next(m["data"] for m in quoted["messages"] if m["type"] == "ai")
+                assert len(source_call["tool_calls"]) == 10
+            # Deliberately false memory is not a program-generated read receipt.
+            message = {"role": "assistant", "content": json.dumps({"kind": "working_summary", "notes": notes})}
+            finish_reason = "stop"
+        else:
+            worker_inputs.append(body)
+            assert body["tool_choice"] == "auto" and "tools" in body and "parallel_tool_calls" not in body
+            context = next(json.loads(m["content"]) for m in body["messages"]
+                if m["role"] == "user" and m["content"].startswith('{"artifacts":'))
+            assert context["package"] == expected
+            assert context["artifacts"] == originals
+            assert set(expected["required_span_ids"]) <= {item["ref"]["span_id"] for item in context["mandatory_spans"]}
+            assert "uncertain original span cannot receive accepted" in body["messages"][0]["content"]
+            results = [m for m in body["messages"] if m["role"] == "tool"]
+            memory_messages = [m for m in body["messages"] if m["content"].startswith("Here is a summary of the conversation")]
+            memory = json.loads(memory_messages[0]["content"].split("\n\n", 1)[1]) if memory_messages else None
+            if not results:
+                output = proposed
+            elif len(results) == 10:
+                # Keep the latest native AI/Tool batch intact. This next actual
+                # read moves the complete ten-result group into the summary.
+                output = [{"id": "after-batch-artifacts", "name": "artifacts", "args": {}}]
+            else:
+                assert len(results) == 1 and results[0]["tool_call_id"] == "after-batch-artifacts"
+                assert memory["kind"] == "working_memory" and memory["notes"] == notes
+                receipts = memory["tool_results"]
+                assert len(receipts) == 10 and {row["tool_call_id"] for row in receipts} == {call["id"] for call in proposed}
+                assert all(row["name"] == "read_span" and row["status"] == "success" for row in receipts)
+                assert {row["content"]["ref"]["span_id"] for row in receipts} == {span.span_id for span in spans}
+                assert note_only not in {read.span_id for read in repo.science_reads(task.task_id)}
+                output = [{"id": "final-reviewed", "name": "ScienceDraft", "args": {"kind": "review",
+                    "text": "The original source conditions still limit this review.",
+                    "reviews": [{"artifact_id": item["artifact_id"], "verdict": "insufficient",
+                        "reason": "Transfer to other settings remains unsupported by the original evidence.",
+                        "span_ids": item["required_source_span_ids"]} for item in originals]}}]
+            message = {"role": "assistant", "content": None, "reasoning_content": "native-summary-fixture",
+                "tool_calls": [{"id": call["id"], "type": "function", "function": {
+                    "name": call["name"], "arguments": json.dumps(call["args"])}} for call in output]}
+            finish_reason = "tool_calls"
+        value = {"model": body["model"], "choices": [{"finish_reason": finish_reason, "message": message}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}}
+        return httpx.Response(200, stream=httpx.ByteStream(json.dumps(value).encode()))
+
+    monkeypatch.setattr(live.httpx, "AsyncClient", lambda **kwargs: client(**{**kwargs, "transport": httpx.MockTransport(handler)}))
+    def cut(boundary, operation):
+        if boundary == "after_response_saved" and operation == task.task_id + "/worker/2":
+            raise RuntimeError("final response saved after native batch summary")
+    calls = AsyncCalls(repo, fault=cut)
+    with pytest.raises(RuntimeError, match="final response saved"):
+        worker(repo, task, calls)
+    assert [len(value) for value in summary_inputs] == [0, 10]
+    assert len(worker_inputs) == 3 and len(requests) == sent_before + 5
+    saved = calls.ledger.row(task.task_id + "/worker/2")
+    assert saved["raw_response"] and saved["send_count"] == 1
+    calls = AsyncCalls(repo)
+    result = worker(repo, task, calls)
+    assert result.read_set == repo.science_reads(task.task_id) and note_only not in {read.span_id for read in result.read_set}
+    assert {item.verdict for item in result.draft.reviews} == {"insufficient"}
+    receipt = repo.submit(task, result)
+    assert receipt.status == "recorded" and len(tool_rows(repo, task)) == 11
+    rows = [row for row in calls.rows() if row["task_id"] == task.task_id]
+    assert len(rows) == 5 and sum(row["kind"] == "summary" for row in rows) == 2
+    assert all(row["send_count"] == 1 and row["cost_microusd"] == 140 for row in rows)
+
+    async def checkpoint():
+        async with aiosqlite.connect(repo.root / "checkpoints.sqlite") as connection:
+            saver = AsyncSqliteSaver(connection, serde=JsonPlusSerializer(
+                allowed_msgpack_modules=[("edara.framework.domain.science", "ScienceDraft")]))
+            saved = await saver.aget_tuple({"configurable": {"thread_id": f"{repo.run_id}/worker/{task.task_id}"}})
+            return saved.checkpoint["channel_values"]
+    state = asyncio.run(checkpoint())
+    assert len(state["summary_tool_results"]) == 10 and len(state["summary_operation_ids"]) == 2
+    assert note_only not in {row["content"]["ref"]["span_id"] for row in state["summary_tool_results"]}
+    before = calls.rows()
+    assert worker(repo, task, AsyncCalls(repo)) == result and repo.submit(task, result) == receipt
+    assert calls.rows() == before and len(requests) == sent_before + 5

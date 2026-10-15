@@ -37,8 +37,15 @@ def pending_extractions(repo, db, target_id):
         gaps = [g for g in package.gaps if g.gap_id in open_ids and (g.affected_ids or g.original_review_ids)]
         if not gaps:
             continue
+        # ContextBuilder also records mandatory input in science_reads. Only
+        # an explicit tool request that actually delivered this span establishes
+        # targeted rereading; startup context and unsuccessful tool intents do not.
+        requested = {json.loads(tool[0]).get("span_id") for tool in db.execute(
+            "SELECT args FROM tools WHERE run_id=? AND task_id=? AND name='read_span'",
+            (repo.run_id, row["task_id"]))}
         reads = repo._science_reads(db, row["task_id"])
-        spans = sorted(r.span_id for r in reads if current_spans.get(r.span_id) == r.text_sha256)
+        spans = sorted(r.span_id for r in reads if r.span_id in requested
+                       and current_spans.get(r.span_id) == r.text_sha256)
         if not spans:
             continue
         # Freeze the qualified evidence seen by this acquisition. Later review

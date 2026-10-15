@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from edara.framework.context import ContextBuilder
 from edara.framework.domain.science import AtomDraft, ScienceDraft
 from edara.framework.domain.workspace import DecisionDraft
@@ -35,6 +37,7 @@ def rejected_evidence(tmp_path, strict=True):
 def reread(repo, doc, *, read=True):
     task = authorize(repo, "acquire")
     if read:
+        repo.record_tool_use(task, task.task_id + "/reread-original", "read_span", {"span_id": doc.spans[0].span_id})
         repo.read_span(task, doc.spans[0].span_id)
     receipt, result = finish(repo, task)
     return task, receipt, result
@@ -87,6 +90,7 @@ def test_empty_same_obligation_does_not_reopen_after_restart(tmp_path):
 def test_only_committed_actual_rereads_produce_obligations(tmp_path):
     repo, doc = rejected_evidence(tmp_path)
     task = authorize(repo, "acquire")
+    repo.record_tool_use(task, task.task_id + "/reread-original", "read_span", {"span_id": doc.spans[0].span_id})
     repo.read_span(task, doc.spans[0].span_id)
     assert repo.observe().research[0]["pending_extract_span_ids"] == []
     finish(repo, task)
@@ -161,3 +165,31 @@ def test_all_provided_sources_excluded_permits_one_bounded_supplement(tmp_path):
     finish(repo, acquire)
     assert not repo.observe().research[0]["excluded_initial_supplement_due"]
     assert not [a for a in repo.legal_actions(repo.observe()) if a.get("work_kind") == "acquire"]
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_mandatory_context_is_not_targeted_rereading_but_explicit_same_span_is(tmp_path, explicit):
+    repo, doc = rejected_evidence(tmp_path)
+    task = authorize(repo, "acquire")
+    ContextBuilder(repo).build(task)
+    span_id = doc.spans[0].span_id
+    automatic_reads = repo.science_reads(task.task_id)
+    assert span_id in {r.span_id for r in automatic_reads}
+    if explicit:
+        repo.record_tool_use(task, task.task_id + "/explicit-same-paragraph", "read_span", {"span_id": span_id})
+        repo.read_span(task, span_id)
+        assert repo.science_reads(task.task_id) == automatic_reads
+    finish(repo, task)
+    view = repo.observe().research[0]
+    assert view["pending_extract_span_ids"] == ([span_id] if explicit else [])
+    assert view["no_progress"] == 1
+    assert bool([a for a in repo.legal_actions(repo.observe()) if a.get("work_kind") == "extract"]) is explicit
+
+
+def test_tool_request_without_successful_delivery_does_not_create_reread_work(tmp_path):
+    repo, doc = rejected_evidence(tmp_path)
+    task = authorize(repo, "acquire")
+    repo.record_tool_use(task, task.task_id + "/unexecuted-read", "read_span", {"span_id": doc.spans[0].span_id})
+    assert repo.science_reads(task.task_id) == ()
+    finish(repo, task)
+    assert repo.observe().research[0]["pending_extract_span_ids"] == []

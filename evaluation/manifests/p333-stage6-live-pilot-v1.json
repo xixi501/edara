@@ -512,6 +512,110 @@
       ],
       "received_raw_model_responses": 6,
       "unmetered_error_responses": 1
+    },
+    {
+      "attempt": 11,
+      "run_id": "2c2e90e470fd43848649881493993bbb",
+      "source_commit": "a9e4ed3bd23fc12be64ad7862d5752242ca3f796",
+      "execution_fingerprint": "11ec02fdd2c3e4d36a8711bf77f434fa8af4cfe20c2d4c91170ca634d143b1bb",
+      "wheel_sha256": "3b75292d4b2c4d8acdeb7b6d5adab8f66a82fc7c6e4c259d7a522a99b30df989",
+      "config_sha256": "34ab492ed3e72f834b216c9139c8e311c3406519a7004e3f7199b0f233638e49",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "user-provided-initial-papers-with-supplemental-search-development",
+      "generation_family": "glm",
+      "reviewer_family": "glm",
+      "reviewer_calls": 0,
+      "source_count": 5,
+      "parsed_documents": 5,
+      "read_position_records": 12,
+      "science_artifacts": 0,
+      "source_reviews": 0,
+      "candidate_count": 0,
+      "proposal_status": "not_created",
+      "external_evaluation_status": "not_eligible",
+      "experiments": "not_run",
+      "stopped": true,
+      "paused": false,
+      "usage_cost_microusd": 8312,
+      "reserved_microusd": 0,
+      "model_send_count": 9,
+      "received_model_responses": 9,
+      "summary_dispatch_claims": 2,
+      "received_summary_responses": 1,
+      "outcome_unknown_count": 0,
+      "format_repair_requests": 0,
+      "retrieval_operation_counts": {
+        "search": 0,
+        "fetch": 0
+      },
+      "imported_pdfs": 5,
+      "zero_new_send_resume_verified": false,
+      "terminal_replay_status": "not_run_at_user_pause; original stopped graph was not reopened",
+      "diagnosis": "A non-summary JSON tool action was accepted as working memory. A subsequent locate call supplied document identity under forbidden span_id; pre-dispatch schema rejection was masked as format_repair_ineligible. This is an engineering stop, not scientific rejection; no causal relation between the two model outputs is established.",
+      "explicit_continuations": [
+        {
+          "sequence": 1,
+          "reason": "confirmed connect-before-HTTP summary not_sent",
+          "same_run_and_operation": true,
+          "summary_received": true
+        }
+      ],
+      "evidence": [
+        {
+          "locator": "runs/stage7-provided-20261015/run-identity.json",
+          "sha256": "c4fc62ff8b1a60c99c0b3847d5739b06444bfef23acf53dd75948c25b8b7bfb0"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/release-ready.json",
+          "sha256": "ba6e2e9c67cd1fd3b82f4946a28636965bce8418eae62df3492f96456b64f28c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/installed-package.json",
+          "sha256": "a8c2488b53488f12b11181819c0068db2f1063865df8299e823d89a41ffa173d"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/materials-preparation.json",
+          "sha256": "3ce45a4a87c3cad1e23ecec95d1c47c24e5aa79c601800e9f848721038befbea"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/setup-verification.json",
+          "sha256": "34aa8d6fb62bcbea21dea88deb677ff4b991a0461c3b3f7c47bc8ed979ba1195"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/generation-result.json",
+          "sha256": "d5ede31c2eed383fdcedece93f50eaf563fffd8ddcf96a0d8b1f00e946159b38"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/resume-1-intent.json",
+          "sha256": "f7a7dec779a1cd3d7674145317fadf2489932fca0a8c80c3dd66c2da3c713dc1"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/resume-1-stdout.jsonl",
+          "sha256": "411f09595d16f9b1d1e8083d20e4122050775566002199d555a80deafd083d80"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/analysis-failure.json",
+          "sha256": "94be9c460b5f9bdd1dddc536d4a14e5e439caf08070e12b9e89e00c3d568f97c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/pause-close-status.json",
+          "sha256": "6cca0a8d341a41998d4505485060aff749ce5c1ff14081483ee78c3e69ad60dd"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015/pause-close-materials.json",
+          "sha256": "039e0ee33ee046c9e8387443f45a1d2aebb5fe833dc22d480c61e93b2b6ab13e"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -528,26 +632,28 @@
     "real_autodl_called": true,
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
-    "zero_new_send_recovery": true
+    "zero_new_send_recovery": false,
+    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; latest attempt 11 terminal replay not yet performed."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 10,
-    "campaign_spent_microusd": 709659,
+    "attempt": 11,
+    "run_id": "2c2e90e470fd43848649881493993bbb",
+    "campaign_spent_microusd": 717971,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_on_deepseek_http503_during_reported_provider_outage",
-    "scope": "completed_attempts_1_through_10; no active real run",
-    "parsed_documents_in_latest_run": 0,
+    "generation_status": "engineering_stopped_then_user_requested_pause",
+    "scope": "attempts_1_through_11; no active research controller",
+    "parsed_documents_in_latest_run": 5,
     "science_artifacts_in_latest_run": 0,
     "source_reviews_in_latest_run": 0,
-    "arxiv_unknown_account_slot_released_with_approval": true,
-    "scientific_experiments_run": false
+    "scientific_experiments_run": false,
+    "deepseek_current_status": "not_rechecked_during_user_pause"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -660,9 +766,9 @@
   },
   "continuation": {
     "automation_id": "6-proposal",
-    "status": "ACTIVE",
-    "interval_minutes": 15,
-    "condition": "Confirm official DeepSeek recovery before a new paid trial; unchanged outage checks remain quiet",
+    "status": "PAUSED",
+    "reason": "Explicit user request to close and hand off current work",
+    "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true
   },
@@ -672,5 +778,18 @@
     "affected_component": "DeepSeek V4.1 Flash API",
     "incident_started_utc": "2026-10-15T00:11:00Z",
     "relation_to_run": "Consistent with the saved HTTP503; not proof of the cause of every prior connection failure"
+  },
+  "model_configuration_amendment": {
+    "generation_family": "glm",
+    "internal_reviewer_family": "glm",
+    "independent_tasks": true,
+    "external_judge_families": [
+      "deepseek",
+      "glm"
+    ],
+    "authorization_receipt": {
+      "locator": "config/stage7-provided-20261015-glm/user-authorization.json",
+      "sha256": "5efa1c07dfe5a2703be35dd09c46d5a0bc95267d9a598c02145b2a7494e427fd"
+    }
   }
 }

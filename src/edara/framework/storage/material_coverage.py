@@ -79,7 +79,8 @@ def material_state(repo, db, target_id):
                 "SELECT DISTINCT r.task_id FROM science_reviews r JOIN tasks t ON r.run_id=t.run_id AND r.task_id=t.task_id "
                 "WHERE r.run_id=? AND json_extract(t.data,'$.target_id')=?", (repo.run_id, target_id))})},
         "rules": ("Independently screen every listed source as relevant or excluded with a reason. Relevant needs actual "
-                  "source spans; excluded may cite catalogue screening. Review all six dimensions with adequate/gap/deferred. "
+                  "source spans; excluded may cite catalogue screening. A catalogue-relevant source with unavailable fulltext must "
+                  "remain an explicit gap and is not read evidence. Review all six dimensions with adequate/gap/deferred. "
                   "Adequate requires current reviewed evidence. A gap identifies a concrete needed_fact and prevents selection. "
                   "Deferred is only a testable scientific unknown with a complete candidate validation obligation; unread "
                   "mechanisms, baselines and related work cannot be deferred. Source faithfulness is not design sufficiency.")}
@@ -107,6 +108,53 @@ def review_checklist(inputs, evidence_ids, work_kind):
                              "criterion IDs and evidence artifact IDs are distinct namespaces. Do not substitute between them.")}
 
 
+
+def scoped_source_state(repo, db, assessment):
+    """Apply an independent review only to the exact candidate source scope.
+
+    New source relevance is never inferred from a title or global target count.
+    A grant's explicit affected objects identify which candidate must screen it.
+    """
+    settings = json.loads(repo._question(db, assessment["target_id"])["data"])
+    if not enabled(settings):
+        return {"required": False, "current": True, "selectable": True, "source_ids": [],
+                "unreviewed_source_ids": [], "changed_source_ids": [], "unavailable_source_ids": []}
+    candidate = repo._proposal_record(db, assessment["data"]["candidate_id"])
+    affected = {candidate["artifact_id"], *(u["atom_id"] for u in candidate["data"]["material_uses"]),
+                *(key for u in candidate["data"]["material_uses"] for key in u["evidence_ids"])}
+    sources = set()
+    for row in db.execute(
+        "SELECT ts.source_id,p.data FROM task_sources ts JOIN tasks t ON ts.run_id=t.run_id AND ts.task_id=t.task_id "
+        "JOIN packages p ON p.run_id=t.run_id AND p.task_id=t.task_id WHERE ts.run_id=? "
+        "AND json_extract(t.data,'$.target_id')=? AND json_extract(t.data,'$.work_kind')='acquire'",
+        (repo.run_id, assessment["target_id"])):
+        if any(affected.intersection(g.get("affected_ids", ())) for g in json.loads(row[1]).get("gaps", ())):
+            sources.add(row[0])
+    row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, assessment["task_id"])).fetchone()
+    frozen = {s["source_id"]: s["document_id"] for s in (json.loads(row[0]).get("material_coverage") or {}).get("sources", ())} if row else {}
+    screenings = {s["source_id"]: s for s in (assessment["data"].get("material_coverage") or {}).get("sources", ())}
+    screened = set(screenings)
+    actual = {identity: None for identity in sources}
+    for identity in sources:
+        head = db.execute("SELECT document_id FROM document_heads WHERE run_id=? AND source_id=?", (repo.run_id, identity)).fetchone()
+        if head:
+            actual[identity] = head[0]
+    missing = sorted(sources - (screened & frozen.keys()))
+    changed = sorted(identity for identity in sources & frozen.keys() if actual[identity] != frozen[identity])
+    unavailable = sorted(identity for identity in sources if actual[identity] is None)
+    excluded_unavailable = sorted(identity for identity in unavailable if identity in screenings
+        and screenings[identity]["judgment"] == "excluded" and screenings[identity]["basis"] == "catalog"
+        and screenings[identity]["reason"].strip())
+    pending_unavailable = sorted(set(unavailable) - set(excluded_unavailable))
+    current = not missing and not changed
+    return {"required": True, "current": current, "selectable": current and not pending_unavailable,
+        "source_ids": sorted(sources), "unreviewed_source_ids": missing,
+        "changed_source_ids": changed, "unavailable_source_ids": unavailable,
+        "independently_excluded_unavailable_ids": excluded_unavailable,
+        "pending_unavailable_source_ids": pending_unavailable,
+        "unavailable_meaning": "Required scoped material is unavailable; this is not scientific counterevidence."}
+
+
 def validate_coverage(repo, db, task, package, assessment, records, reads):
     state = package.material_coverage
     if not state:
@@ -114,6 +162,10 @@ def validate_coverage(repo, db, task, package, assessment, records, reads):
     if assessment.material_coverage is None:
         raise FrameworkError("material_coverage", "An independent material coverage review is required")
     coverage = MaterialCoverageReview.model_validate(assessment.material_coverage)
+    scope = scoped_source_state(repo, db, {"target_id": task.target_id, "task_id": task.task_id,
+                                          "data": assessment.model_dump(mode="json")})
+    if not scope["current"]:
+        raise FrameworkError("stale_dependency", "Candidate-scoped new material needs an independent review on its current input snapshot")
     expected = {s["source_id"]: s for s in state["sources"]}
     screens = {s.source_id: s for s in coverage.sources}
     if len(screens) != len(coverage.sources) or screens.keys() != expected.keys():
@@ -128,6 +180,10 @@ def validate_coverage(repo, db, task, package, assessment, records, reads):
         if screening.span_ids and any(read_docs.get(key) != expected[identity]["document_id"] for key in screening.span_ids):
             raise FrameworkError("unread_source", "Screening spans must actually be read from that exact source")
         if screening.judgment == "relevant":
+            if expected[identity]["document_id"] is None and screening.basis == "catalog" and not screening.span_ids:
+                if not any(d.judgment == "gap" and d.needed_fact and d.needed_fact.strip() for d in coverage.dimensions):
+                    raise FrameworkError("missing_evidence_gap", "A relevant unavailable source must remain an explicit material gap, not adequate evidence")
+                continue
             relevant.add(identity)
             if screening.basis != "read_spans" or not screening.span_ids:
                 raise FrameworkError("unread_source", "Relevant sources require actual original spans")
@@ -203,6 +259,8 @@ def supplement_gaps(repo, db, target_id):
 
 
 def reassessment_due(repo, db, assessment):
+    if not scoped_source_state(repo, db, assessment)["current"]:
+        return True
     if selectable(assessment["data"]):
         return False
     review_row = db.execute("SELECT rowid FROM tasks WHERE run_id=? AND task_id=?", (repo.run_id, assessment["task_id"])).fetchone()

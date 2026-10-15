@@ -92,6 +92,10 @@ class ProposalFacts:
             return False
         if not self._reads_current(db, record.get("source_reads", ())):
             return False
+        if record["kind"] == "assessment":
+            from .material_coverage import scoped_source_state
+            if not scoped_source_state(self, db, record)["current"]:
+                return False
         visited = set() if visited is None else set(visited)
         if identity in visited:
             raise FrameworkError("corrupt_state", "Proposal dependencies contain a cycle")

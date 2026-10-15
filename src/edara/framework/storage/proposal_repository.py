@@ -44,6 +44,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             subjects.append(dict(subject, candidate_id=candidate["artifact_id"] if candidate else None,
                 assessment_id=assessments[-1]["artifact_id"] if assessments else None, blocked=blocked,
                 stale_candidate_id=previous[-1]["artifact_id"] if candidate is None and previous else None))
+            if view.get("material_coverage") and assessments:
+                from .material_coverage import scoped_source_state
+                subjects[-1]["material_scope"] = scoped_source_state(self, db, assessments[-1])
         used = {r[0] for r in db.execute("SELECT kind FROM proposal_revisions WHERE run_id=? AND lineage_id=?",
                                        (self.run_id, goal["lineage_id"]))}
         selections = [r for r in current if r["kind"] == "selection"]
@@ -146,7 +149,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 for candidate, assessment in zip(candidates, assessments):
                     blocked_by_comparison = any(f["blocking"] and f["artifact_id"] == candidate["artifact_id"] for f in comparison["data"]["findings"])
                     from .material_coverage import selectable
-                    material_ready = not view.get("material_coverage") or selectable(assessment["data"])
+                    scope = next(s.get("material_scope", {}) for s in p["subjects"] if s["subject_id"] == candidate["subject_id"])
+                    material_ready = not view.get("material_coverage") or (selectable(assessment["data"]) and scope.get("selectable", False))
                     if material_ready and assessment_selectable(assessment["data"]) and not blocked_by_comparison:
                         actions.append({"action": "select", "comparison_id": comparison["artifact_id"],
                                         "selected_candidate_id": candidate["artifact_id"]})

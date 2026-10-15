@@ -17778,6 +17778,98 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X3-W1",
+      "title": "Conservative digital provenance refinement within mixed PDF pages",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Page-wide OCR flags mark independently located digital captions uncertain when unrelated OCR cells exist elsewhere on the page. Parser cache identity does not bind wrapper source bytes.",
+      "expected_behavior": "Preserve existing all-digital page and table handling. Refine only uncertain text spans whose complete provenance and text are proved by digital cells without overlapping OCR or unknown cells. Bind new parser caches to wrapper bytes; preserve real OCR uncertainty and all prior runs and caches.",
+      "baseline": {
+        "branch": "codex/p333-span-origin-20261015",
+        "commit": "3d3a906dddab3e19afca50809080b470067abc6d",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/literature/docling_child.py",
+            "sha256": "18f87b9065462567c1cd9d93195a59208a17822f969ad2174a5d2d11446bc141"
+          },
+          {
+            "path": "src/edara/framework/literature/parser.py",
+            "sha256": "b87f8c51902e4e4775410689559a79918868ee017a7c0e4f11f3531a23e1df18"
+          }
+        ],
+        "input_bundle_sha256": "ec22073b478e7aa44bcb48d788e4ad88cb3f48f70831a955e1337089d6e5bab4",
+        "observation": "Attempt 13 saved structure proves a digital caption was marked mixed by unrelated page OCR, while a separate figure label actually came from OCR."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/literature/docling_child.py",
+          "src/edara/framework/literature/parser.py",
+          "tests/framework/test_span_origin.py"
+        ],
+        "boundary": "Conservative parser provenance only; not a new implementation stage, scientific Gate change, Policy rework substitute, or historical-run migration."
+      },
+      "consumers": [
+        "Source readers and independent scientific reviewers",
+        "Docling parser cache"
+      ],
+      "dependencies": {
+        "components": [
+          "docling"
+        ],
+        "feature_ids": [
+          "P333-X3"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_span_origin.py::test_digital_caption_on_mixed_page_is_proved_without_mutating_sources",
+          "tests/framework/test_span_origin.py::test_incomplete_or_nondigital_provenance_cannot_refine_uncertainty",
+          "tests/framework/test_span_origin.py::test_cross_page_provenance_uses_each_own_height_and_all_text_coverage",
+          "tests/framework/test_span_origin.py::test_existing_all_digital_page_behavior_is_preserved",
+          "tests/framework/test_span_origin.py::test_wrapper_identity_and_old_cache_are_kept_separate",
+          "tests/framework/test_span_origin.py::test_child_refuses_an_identity_not_bound_to_its_actual_bytes"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs and cached outputs remain immutable; saved structure is inspected read-only without PDF conversion."
+        },
+        "metrics": [
+          {
+            "metric_id": "conservative_span_origin",
+            "evidence_field": "checks.conservative_span_origin",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "wrapper_bound_cache",
+            "evidence_field": "checks.wrapper_bound_cache",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "CHANGELOG.md"
+      ],
+      "non_goals": [
+        "No scientific Gate relaxation, Policy changes, table-proof expansion, live run, model call or PDF reparse."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

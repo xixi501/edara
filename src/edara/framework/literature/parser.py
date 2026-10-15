@@ -98,9 +98,12 @@ class DoclingParser:
         self.identity = ParserIdentity(name="docling", version=DOCLING_VERSION,
             config={"ocr": "rapidocr-onnxruntime", "languages": ["english"], "table_mode": "accurate",
                     "device": "cpu", "threads": 4, "complete_document": True, "generate_parsed_pages": True,
-                    "bbox_coordinate_system": "top-left-points", "adapter": "positions/v2"}, resources_sha256=resources_sha256)
+                    "bbox_coordinate_system": "top-left-points", "adapter": "positions/v3",
+                    "wrapper_sha256": _digest(Path(__file__).with_name("docling_child.py").read_bytes())}, resources_sha256=resources_sha256)
 
     def parse(self, raw):
+        if _digest(Path(__file__).with_name("docling_child.py").read_bytes()) != self.identity.config["wrapper_sha256"]:
+            raise FrameworkError("parser_environment_invalid", "Parser wrapper changed after identity preparation")
         manifest = self.resources / "resource-manifest.json"
         if not manifest.is_file() or _digest(manifest.read_bytes()) != self.resources_sha256:
             raise FrameworkError("parser_resources_invalid", "Resource manifest differs from the configured identity")

@@ -37,13 +37,13 @@ def view(repo):
                 "candidate_revision_used": False, "proposal_revision_used": False}
 
 
-def task(repo, inputs, suffix):
+def task(repo, inputs, suffix, *, kind="revise_candidate"):
     with repo.workspace.transaction() as db:
         goal = repo._goal(db, "method")
         result = repo.root_task().model_copy(update={"task_id": repo.run_id + ":revision:" + suffix,
             "package_id": repo.run_id + ":revision:" + suffix + ":package",
             "target_id": "method", "subject_id": repo.run_id + ":candidate:0", "role": "design",
-            "work_kind": "revise_candidate", "goal_lineage_id": goal["lineage_id"],
+            "work_kind": kind, "goal_lineage_id": goal["lineage_id"],
             "input_artifact_ids": inputs})
         db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (repo.run_id, result.task_id, dump(result)))
     return result
@@ -273,3 +273,73 @@ def test_policy_admits_two_distinct_linked_repairs_and_reviewer_closes_both(tmp_
         assert len(history) == 2
         assert len({row[0] for row in db.execute("SELECT fingerprint FROM research_revisions")}) == 2
         assert db.execute("SELECT COUNT(*) FROM proposal_revisions").fetchone()[0] == 0
+
+
+def reviewed_material(repo, condition, label):
+    """Accepted storage fixtures exercise projection; no model/transport runs."""
+    root = repo.root_task().model_copy(update={"target_id": "method"})
+    with repo.workspace.transaction() as db:
+        atom = repo._put_artifact(db, root, "atom", {"key": label, "mechanism": label,
+            "conditions": [condition], "effect": "observed", "limitations": [], "span_ids": []}, ())
+        statement = repo._put_artifact(db, root, "statement", {"key": label, "statement": label,
+            "conditions": [condition], "limitations": [], "span_ids": []}, ())
+        relation = repo._put_artifact(db, root, "relation", {"atom_id": atom, "statement_id": statement,
+            "relation": "supports", "reason": label, "conditions": [condition],
+            "target_id": "method", "question_revision": 1}, ())
+        for identity in (atom, statement, relation):
+            review_id = "accepted:" + identity
+            db.execute("INSERT INTO science_reviews VALUES (?,?,?,?,?)", (repo.run_id, review_id,
+                identity, root.task_id, dump({"review_id": review_id, "verdict": "accepted"})))
+    return atom, statement, relation
+
+
+def linked_repair_inputs(repo):
+    candidate, _ = seed(repo)
+    related = reviewed_material(repo, "C", "related evidence A")
+    unrelated = reviewed_material(repo, "D", "unrelated evidence B")
+    root = repo.root_task().model_copy(update={"target_id": "method", "subject_id": "method:proposal"})
+    with repo.workspace.transaction() as db:
+        method = repo._put_proposal(db, root, "method", {"candidate_id": candidate,
+            "definition": "Fixed comparison", "preparation": ["Missing calibration detail"]})
+        plan = repo._put_proposal(db, root, "plan", {"candidate_id": candidate, "method_id": method,
+            "parameters": ["fixed"], "data_uses": ["training data"]})
+        review = repo._put_proposal(db, root, "proposal_review", {"candidate_id": candidate,
+            "method_id": method, "plan_id": plan, "findings": [{"key": "calibration", "artifact_id": method,
+            "criterion_id": "res-02", "locations": ["preparation"], "blocking": True,
+            "reason": "Specify calibration", "required_change": "Record calibration before testing"}]})
+    return (candidate, method, plan, review), related, unrelated
+
+
+@pytest.mark.parametrize("history_kind", ["legacy", "current"])
+def test_linked_repair_reuses_actual_evidence_projection_across_runs(tmp_path, history_kind):
+    repo = proposal_run(tmp_path)
+    inputs, related, unrelated = linked_repair_inputs(repo)
+    old_task = task(repo, inputs, "old-linked", kind="revise_proposal")
+    with repo.workspace.transaction() as db:
+        package = repo._make_proposal_package(db, old_task)
+        assert set(related) <= set(package.evidence_view.artifact_ids)
+        assert not set(unrelated) & set(package.evidence_view.artifact_ids)
+        assert set(unrelated) <= set(repo._evidence_view(db, "method").artifact_ids)
+        db.execute("INSERT INTO packages VALUES (?,?,?,?)", (repo.run_id, old_task.package_id, old_task.task_id, dump(package)))
+        if history_kind == "legacy":
+            db.execute("INSERT INTO proposal_revisions VALUES (?,?,?,?,?)", (repo.run_id,
+                old_task.goal_lineage_id, "proposal", old_task.task_id, dump({"status": "authorized"})))
+        else:
+            reserve(repo, db, old_task, view(repo))
+        db.execute("UPDATE runs SET stopped=1 WHERE run_id=?", (repo.run_id,))
+    current = repo.workspace.create_run("proposal_supported", "proposal")
+    current_inputs, _, _ = linked_repair_inputs(current)
+    reviewed_material(current, "E", "yet another unrelated report")
+    progress = view(current)
+    _, fingerprint = action_binding(progress["revision_progress"], "revise_proposal", current_inputs)
+    assert fingerprint == progress["revision_progress"]["attempts"][0]["fingerprint"]
+    assert not revision_allowed(progress, "revise_proposal", current_inputs)
+    repeated = task(current, current_inputs, "repeated-linked", kind="revise_proposal")
+    with pytest.raises(FrameworkError) as denied:
+        with current.workspace.transaction() as db:
+            reserve(current, db, repeated, progress)
+    assert denied.value.code == "revision_no_progress"
+    reviewed_material(current, "C", "new relevant independent evidence")
+    assert revision_allowed(view(current), "revise_proposal", current_inputs)
+    with current.workspace.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == 0

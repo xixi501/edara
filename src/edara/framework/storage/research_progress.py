@@ -160,11 +160,20 @@ def _materials(db, run_id):
     return records, bindings, obligations
 
 
-def action_binding(progress, kind, inputs):
+def action_binding(progress, kind, inputs, *, frozen_evidence=None):
     originals = sorted({progress["materials"][key] for key in inputs
         if progress["kinds"].get(key) in ({"candidate"} if kind == "revise_candidate" else {"method", "plan"})})
     obligations = {digest(finding): finding for key in inputs for finding in progress["obligations"].get(key, ())}
-    value = {"kind": kind, "originals": originals, "evidence": progress["evidence"],
+    if frozen_evidence is not None:
+        evidence = frozen_evidence
+    elif kind == "revise_proposal":
+        candidates = [key for key in inputs if progress["kinds"].get(key) == "candidate"]
+        if len(candidates) != 1:
+            raise FrameworkError("revision_scope", "Linked revision progress requires its one authorized candidate")
+        evidence = progress["candidate_evidence"][candidates[0]]
+    else:
+        evidence = progress["evidence"]
+    value = {"kind": kind, "originals": originals, "evidence": evidence,
              "obligations": [obligations[key] for key in sorted(obligations)]}
     return value, digest(value)
 
@@ -177,7 +186,17 @@ def progress_view(repo, db, target_id, evidence_view):
     evidence_ids = set(evidence_view.artifact_ids) | set(evidence_view.counterevidence_ids)
     value = {"version": VERSION, "lineage_id": lineage, "materials": bindings,
         "kinds": {key: record["kind"] for key, record in records.items()}, "obligations": obligations,
-        "evidence": sorted({bindings[key] for key in evidence_ids}), "attempts": []}
+        "evidence": sorted({bindings[key] for key in evidence_ids}), "candidate_evidence": {}, "attempts": []}
+    # Match ProposalContext._make_proposal_package: candidate revision may
+    # consider all current evidence, whereas Method/Plan repair receives the
+    # projection for the exact selected candidate's material uses.
+    for key, candidate in records.items():
+        if candidate["kind"] != "candidate":
+            continue
+        atoms = {use["atom_id"] for use in candidate["data"]["material_uses"]}
+        projected = repo._evidence_view(db, target_id, atoms)
+        value["candidate_evidence"][key] = sorted({bindings[identity] for identity in
+            (*projected.artifact_ids, *projected.counterevidence_ids)})
     for row in db.execute("SELECT * FROM research_revisions WHERE lineage_id=? ORDER BY rowid", (lineage,)):
         value["attempts"].append({"run_id": row["run_id"], "task_id": row["task_id"],
             "kind": row["kind"], "fingerprint": row["fingerprint"],
@@ -199,9 +218,10 @@ def progress_view(repo, db, target_id, evidence_view):
             raise FrameworkError("corrupt_state", "Historical scientific revision package is not bound to its saved owner")
         old_records, old_bindings, old_obligations = _materials(db, row["run_id"])
         old = {"materials": old_bindings, "kinds": {key: r["kind"] for key, r in old_records.items()},
-            "obligations": old_obligations, "evidence": sorted({old_bindings[key] for key in
-                (*package["evidence_view"]["artifact_ids"], *package["evidence_view"].get("counterevidence_ids", ()))})}
-        _, fingerprint = action_binding(old, task["work_kind"], task["input_artifact_ids"])
+               "obligations": old_obligations}
+        frozen_evidence = sorted({old_bindings[key] for key in
+            (*package["evidence_view"]["artifact_ids"], *package["evidence_view"].get("counterevidence_ids", ()))})
+        _, fingerprint = action_binding(old, task["work_kind"], task["input_artifact_ids"], frozen_evidence=frozen_evidence)
         value["attempts"].append({"run_id": row["run_id"], "task_id": row["task_id"], "kind": row["kind"],
                                   "fingerprint": fingerprint, "status": "legacy"})
     return value

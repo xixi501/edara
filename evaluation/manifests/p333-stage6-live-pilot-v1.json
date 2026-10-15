@@ -444,6 +444,74 @@
         "candidates_per_response": 20,
         "historical_records_changed": false
       }
+    },
+    {
+      "attempt": 10,
+      "run_id": "c563f3a5a9f543f39fffec30cd9209ed",
+      "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
+      "execution_fingerprint": "aa1ed1c07f5c5908d5c56da3245faad057df7815ac236dbe4d9729e25513958a",
+      "config_sha256": "3109681928979821ecd540a9bd37ccf989bd87fadc6e6736269a1b8f12194bb8",
+      "wheel_sha256": "11e00bb7435f2ba0737f527989d3989aeb94aadc725a3a887c9b3331365e2699",
+      "diagnosis": "After two explicitly resumed confirmed-not-sent model operations, DeepSeek returned a captured HTTP503 service_unavailable_error. Its absent usage retains 46813 microUSD. Official status reports a Flash API partial outage. The frozen run stopped; its original requests, failure and fees remain unchanged. No Proposal or external evaluation was produced.",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "paused": false,
+      "stopped": true,
+      "proposal_status": "not_created",
+      "model_send_count": 8,
+      "received_model_responses": 5,
+      "outcome_unknown_count": 0,
+      "reserved_microusd": 46813,
+      "usage_cost_microusd": 4545,
+      "retrieval_operation_counts": {
+        "search": 1,
+        "fetch": 1
+      },
+      "zero_new_send_resume_verified": true,
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "0b711689588972a85f9738504a68ecb22b1ce5f71aeacd356d93db940be5168f"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "48471de74df169f7d8f615a83be3af3965dd8f4edb8b804a7d65dfdc7b302bee"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "25221e0fdca0ea317307d312f27337aebe18cc72473a15fef0f1dfd452e8c630"
+        },
+        {
+          "file": "terminal-zero-send-verification.json",
+          "sha256": "a0cec888d64a8a29658121035bd1e6dd5af1ba96f751444d3805a4898fed3fa1"
+        },
+        {
+          "file": "slot-reconciliation.json",
+          "sha256": "ebb8dc3c2b2e4de9fd6f8ee87ce35fa891b5f2df1387c701e728282cffcda69f"
+        },
+        {
+          "file": "slot-reconciliation-evidence.json",
+          "sha256": "bc67a0a380e7f82ca6de56ee9fbd108034ea8e7a09fa6c3c341bd1b572ded708"
+        },
+        {
+          "file": "user-authorization.json",
+          "sha256": "f8f866706ce77c3612a51365b6c278996054a8cd6ea0e090f8c11b7b2c23be21"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "78cf5d8c0cbc5db0445c9e7f1c4b840d1b3211fa05632fea8cca3d9e66f26339"
+        },
+        {
+          "file": "resume-2-intent.json",
+          "sha256": "d2dbcbd0b930d38c23d1a08a3c598aecadd32fe74069f4894bbe835dd0f204ac"
+        },
+        {
+          "file": "resume-2-result.json",
+          "sha256": "25221e0fdca0ea317307d312f27337aebe18cc72473a15fef0f1dfd452e8c630"
+        }
+      ],
+      "received_raw_model_responses": 6,
+      "unmetered_error_responses": 1
     }
   ],
   "budget_microusd": {
@@ -466,19 +534,20 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 9,
-    "campaign_spent_microusd": 705114,
-    "campaign_reserved_microusd": 8342,
-    "search_operations": 17,
-    "fetch_operations": 14,
-    "generation_status": "stopped_at_arxiv_transport_outcome_unknown",
-    "scope": "completed_attempts_1_through_9; attempt_10_starting_after_authorized_public_GET_reconciliation",
+    "attempt": 10,
+    "campaign_spent_microusd": 709659,
+    "campaign_reserved_microusd": 55155,
+    "model_outcome_unknown_reserved_microusd": 8342,
+    "model_received_missing_usage_reserved_microusd": 46813,
+    "search_operations": 18,
+    "fetch_operations": 15,
+    "generation_status": "stopped_on_deepseek_http503_during_reported_provider_outage",
+    "scope": "completed_attempts_1_through_10; no active real run",
+    "parsed_documents_in_latest_run": 0,
     "science_artifacts_in_latest_run": 0,
     "source_reviews_in_latest_run": 0,
-    "parsed_documents_in_latest_run": 0,
-    "sole_problem_anchor_is_not_a_proposal": true,
-    "campaign_unknown_operations": 2,
-    "arxiv_account_slot_occupied": false
+    "arxiv_unknown_account_slot_released_with_approval": true,
+    "scientific_experiments_run": false
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -569,15 +638,15 @@
     "preview_sha256": "62a32c971c27077bced8b601c62161514977a3643d1a476bb837d08f869f9da6"
   },
   "prepared_repair_release": {
-    "source_commit": "d3a5facf7254b4912b037164308cdec3951012a4",
-    "execution_fingerprint": "9df82b38835d16f727ba15a539f92970889a575b7792db446905b4c1caaecdf9",
-    "wheel_sha256": "ce52d98e72b15dd14b92425a58c7e55f6e144f413b9234e9867b74f32d23ace6",
-    "source_files_checked": 141,
-    "clean_install_and_entrypoint_passed": true,
+    "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
+    "execution_fingerprint": "aa1ed1c07f5c5908d5c56da3245faad057df7815ac236dbe4d9729e25513958a",
+    "wheel_sha256": "11e00bb7435f2ba0737f527989d3989aeb94aadc725a3a887c9b3331365e2699",
+    "source_files_checked": 142,
+    "clean_install_verified": true,
     "persistent_d_drive_paths_verified": true,
-    "real_run_started_with_this_release": false,
-    "evidence_file": "verification/p333-stage6-literature-repair-installed.json",
-    "evidence_sha256": "32e26dd4d9d004a8ba84903d471ad3954d872f972b172dc882605a761804f41b"
+    "real_run_started_with_this_release": true,
+    "evidence_file": "runs/stage6-live-20261015-attempt10/installed-package.json",
+    "evidence_sha256": "8b71d575917e0d39f411a0d205c8544d8c6b0556e77f833b70fd107ec2233c5c"
   },
   "public_get_reconciliation": {
     "receipt_file": "runs/stage6-live-20261015-attempt10/slot-reconciliation.json",
@@ -589,14 +658,19 @@
     "campaign_reserved_microusd": 8342,
     "model_unknown_unchanged": true
   },
-  "active_attempt": {
-    "attempt": 10,
-    "run_id": "c563f3a5a9f543f39fffec30cd9209ed",
-    "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
-    "execution_fingerprint": "aa1ed1c07f5c5908d5c56da3245faad057df7815ac236dbe4d9729e25513958a",
-    "wheel_sha256": "11e00bb7435f2ba0737f527989d3989aeb94aadc725a3a887c9b3331365e2699",
-    "config_sha256": "3109681928979821ecd540a9bd37ccf989bd87fadc6e6736269a1b8f12194bb8",
-    "status": "running",
-    "free_get_exception_explicitly_enabled": true
+  "continuation": {
+    "automation_id": "6-proposal",
+    "status": "ACTIVE",
+    "interval_minutes": 15,
+    "condition": "Confirm official DeepSeek recovery before a new paid trial; unchanged outage checks remain quiet",
+    "campaign_limits_unchanged": true,
+    "original_stopped_runs_not_reopened": true
+  },
+  "provider_incident": {
+    "url": "https://status.deepseek.com/incidents/7116348214287",
+    "observed_status": "Investigating / Partial Outage",
+    "affected_component": "DeepSeek V4.1 Flash API",
+    "incident_started_utc": "2026-10-15T00:11:00Z",
+    "relation_to_run": "Consistent with the saved HTTP503; not proof of the cause of every prior connection failure"
   }
 }

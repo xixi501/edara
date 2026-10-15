@@ -465,7 +465,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         return result
 
 
-def create_science_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None):
+def create_science_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None, initialize=None):
     from ..profiles.literature import profile
     settings = profile(profile_name) if settings is None else settings
     run_id = uuid.uuid4().hex
@@ -492,4 +492,6 @@ def create_science_run(workspace, profile_name, campaign_id, account_id="fake", 
         db.execute("INSERT INTO questions(run_id,target_id,data) VALUES (?,?,?)", (run_id, "method", dump(config)))
         gap = EvidenceGap(gap_id=run_id + ":gap:method", target_id="method", description="Applicability requires source-bound evidence and independent review", needed_fact=settings["question"])
         db.execute("INSERT INTO science_gaps VALUES (?,?,?,?)", (run_id, gap.gap_id, "method", dump(gap)))
+        if initialize is not None:
+            initialize(ScienceRepository(workspace, run_id, verify=False), db)
     return ScienceRepository(workspace, run_id)

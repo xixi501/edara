@@ -214,7 +214,9 @@ def test_reparsed_source_allows_one_lineage_revision_with_separate_historical_re
     assert current.document_id in {r.document_id for r in live_reads}
     reopened = Workspace(repo.workspace.root).run(repo.run_id)
     assert reopened.observe().research[0]["proposal"]["candidate_revision_used"]
-    assert not any(a["work_kind"] in {"candidate", "revise_candidate"}
+    # A different candidate may independently need revision; this exact
+    # already-admitted candidate cannot receive a duplicate revision task.
+    assert not any(a["work_kind"] == "candidate" or a["work_kind"] == "revise_candidate" and original_id in a["input_ids"]
         for action in reopened.legal_actions(reopened.observe()) for a in action.get("assignments", ()))
     assert {c["artifact_id"] for c in reopened.inspect("candidate")} == set(candidates_before)
     rows = {row["operation_id"]: row for row in calls.rows()}

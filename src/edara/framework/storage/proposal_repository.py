@@ -12,6 +12,7 @@ from .proposal_context import ProposalContext
 from .proposal_facts import ProposalFacts
 from .proposal_submission import ProposalSubmission
 from .evaluation_repository import EvaluationMixin
+from .research_progress import progress_view, revision_history, revision_allowed, reserve
 
 
 class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, ProposalSubmission, ScienceRepository):
@@ -48,17 +49,18 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if view.get("material_coverage") and assessments:
                 from .material_coverage import scoped_source_state
                 subjects[-1]["material_scope"] = scoped_source_state(self, db, assessments[-1])
-        used = {r[0] for r in db.execute("SELECT kind FROM proposal_revisions WHERE run_id=? AND lineage_id=?",
-                                       (self.run_id, goal["lineage_id"]))}
+        used = {r["kind"] for r in revision_history(self, db, goal["lineage_id"])}
         selections = [r for r in current if r["kind"] == "selection"]
         manifests = [r for r in current if r["kind"] == "manifest"]
+        evidence_view = self._evidence_view(db, row["target_id"])
         view["proposal"] = {"problem": goal["problem"], "anchor_id": goal["anchor_id"],
             "rubrics": rubric_context("review_proposal"),
-            "evidence_view": self._evidence_view(db, row["target_id"]).model_dump(mode="json"),
+            "evidence_view": evidence_view.model_dump(mode="json"),
             "subjects": subjects, "artifacts": records, "candidate_revision_used": "candidate" in used,
             "proposal_revision_used": "proposal" in used, "selection": selections[-1] if selections else None,
             "manifest": manifests[-1]["data"] if manifests else None,
-            "no_progress": goal.get("no_progress", 0)}
+            "no_progress": goal.get("no_progress", 0),
+            "revision_progress": progress_view(self, db, row["target_id"], evidence_view)}
         return view
 
     def _tasks(self, db):
@@ -77,6 +79,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
 
         def offer(target, subject, kind, inputs=()):
             if (target, subject, kind) in busy | failed: return
+            if kind in {"revise_candidate", "revise_proposal"} and not revision_allowed(p, kind, inputs): return
             role = "reviewer" if kind in {"check_candidate", "compare_candidates", "review_proposal"} else "design"
             assignment = Assignment(target_id=target, subject_id=subject, role=role, work_kind=kind, input_ids=tuple(inputs))
             actions.append({"action": "dispatch", "assignments": [assignment.model_dump(mode="json")]})
@@ -100,7 +103,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if view["review_pending"] or view["unextracted_document_ids"] or view.get("pending_extract_span_ids"):
                 actions.extend(a for a in literature_actions if a.get("work_kind") in {"review", "extract"})
                 continue
-            if p["no_progress"] >= 2: continue
+            if p["no_progress"] >= 2 and p.get("revision_progress") is None: continue
             records = {r["artifact_id"]: r for r in p["artifacts"] if r["current"]}
             candidates, assessments = [], []
             initial = []
@@ -114,7 +117,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                         before = len(actions)
                         offer(target, sid, "candidate", (p["anchor_id"],))
                         if len(actions) > before: initial.append(actions.pop())
-                    elif subject.get("stale_candidate_id") and not p["candidate_revision_used"]:
+                    elif subject.get("stale_candidate_id"):
                         original = subject["stale_candidate_id"]
                         feedback = [a["artifact_id"] for a in p["artifacts"] if (
                             a["kind"] == "assessment" and a["data"]["candidate_id"] == original or
@@ -139,7 +142,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 continue
             comparison = comparisons[-1]
             recommendation = comparison["data"]["recommendation"]
-            if recommendation == "revise" and not p["candidate_revision_used"]:
+            if recommendation == "revise":
                 chosen = comparison["data"].get("preferred_candidate_id")
                 candidate = records.get(chosen)
                 if candidate is not None:
@@ -185,11 +188,10 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                     actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
                 affects_candidate = any(f["artifact_id"] == chosen or any(loc.startswith("candidate.") for loc in f["locations"]) for f in blocking)
                 if affects_candidate and not supplement:
-                    if not p["candidate_revision_used"]:
-                        candidate = records[chosen]
-                        offer(target, candidate["subject_id"], "revise_candidate",
-                              (chosen, selected_assessment["artifact_id"], comparison["artifact_id"], reviews[-1]["artifact_id"]))
-                elif blocking and not supplement and not p["proposal_revision_used"]:
+                    candidate = records[chosen]
+                    offer(target, candidate["subject_id"], "revise_candidate",
+                          (chosen, selected_assessment["artifact_id"], comparison["artifact_id"], reviews[-1]["artifact_id"]))
+                elif blocking and not supplement:
                     offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], reviews[-1]["artifact_id"]))
         if observation.pending_task_ids:
             actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))
@@ -290,10 +292,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     historical = []
                     if assignment.work_kind in {"revise_candidate", "revise_proposal"}:
-                        quota = "candidate" if assignment.work_kind == "revise_candidate" else "proposal"
-                        if db.execute("SELECT 1 FROM proposal_revisions WHERE run_id=? AND lineage_id=? AND kind=?", (self.run_id, goal["lineage_id"], quota)).fetchone():
-                            raise FrameworkError("revision_exhausted", "Research lineage has already used its scientific revision")
-                        db.execute("INSERT INTO proposal_revisions VALUES (?,?,?,?,?)", (self.run_id, goal["lineage_id"], quota, task_id, dump({"status": "authorized"})))
+                        current_view = next(v for v in actual.research if v["target_id"] == assignment.target_id)
+                        reserve(self, db, task, current_view["proposal"])
                     if assignment.work_kind in {"check_candidate", "review_proposal"}:
                         kinds = ("assessment", "comparison", "proposal_review") if assignment.work_kind == "check_candidate" else ("proposal_review",)
                         rows = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND kind IN (" + ",".join("?" for _ in kinds) + ") ORDER BY rowid", (self.run_id, *kinds)).fetchall()
@@ -401,7 +401,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         return result
 
 
-def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None):
+def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None, predecessor_run_id=None):
     from ..profiles.proposal import profile
     settings = profile(profile_name) if settings is None else settings
     if scope_limit is None and settings.get("scope_limit_microusd") is not None:
@@ -409,9 +409,8 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
             campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
             if campaign is None: raise FrameworkError("invalid_budget", "Proposal requires an existing campaign")
             scope_limit = min(settings["scope_limit_microusd"], campaign[0])
-    initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id, account_id, scope_limit, rate_group, settings=settings)
-    repo = ProposalRepository(workspace, initial.run_id)
-    with workspace.transaction() as db:
+    def initialize(initial, db):
+        repo = ProposalRepository(workspace, initial.run_id, verify=False)
         root = repo._task(db, repo.run_id + ":policy")
         problem = ProblemAnchor.model_validate(settings["problem"])
         lineage = repo.run_id + ":goal:method"
@@ -430,4 +429,9 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
         db.execute("UPDATE runs SET profile=?,goal=? WHERE run_id=?", (profile_name, settings["goal"], repo.run_id))
         root = root.model_copy(update={"goal": settings["goal"], "allowed_capabilities": ("dispatch", "select", "wait", "cancel", "stop")})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
-    return repo
+        from .research_progress import bind
+        bind(repo, db, "method", goal["problem"], predecessor_run_id=predecessor_run_id)
+
+    initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id,
+        account_id, scope_limit, rate_group, settings=settings, initialize=initialize)
+    return ProposalRepository(workspace, initial.run_id)

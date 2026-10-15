@@ -232,14 +232,11 @@ class ProposalSubmission:
                 "resolution_evidence": list(review.resolution_evidence)}, dependencies=(review_id,))
 
     def _record_revision(self, db, task, revision, created, findings):
-        kind = "candidate" if task.work_kind == "revise_candidate" else "proposal"
-        row = db.execute("SELECT task_id FROM proposal_revisions WHERE run_id=? AND lineage_id=? AND kind=?", (self.run_id, task.goal_lineage_id, kind)).fetchone()
-        if row is None or row[0] != task.task_id:
-            raise FrameworkError("revision_exhausted", "This task does not own the reserved scientific revision")
+        from .research_progress import record
         data = revision.model_dump(mode="json") | {"new_ids": list(created), "resolution_status": "awaiting_independent_review",
             "findings": findings}
+        record(self, db, task, data)
         self._put_proposal(db, task, "revision", data, dependencies=())
-        db.execute("UPDATE proposal_revisions SET record=? WHERE run_id=? AND lineage_id=? AND kind=?", (dump(data), self.run_id, task.goal_lineage_id, kind))
 
     def _record_evidence_gaps(self, db, task, review_id, findings):
         for finding in findings:

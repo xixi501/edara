@@ -1,0 +1,241 @@
+"""Append-only scientific work admission alongside the unchanged v6 base tables.
+
+Only explicit new Proposal creation installs this extension. Identity and progress
+do not depend on run IDs, artifact labels, review prose or the number of revisions.
+Money, model/tool allowances and uncertain requests remain owned by their ledgers.
+"""
+from __future__ import annotations
+
+import json
+
+from ..domain.contracts import FrameworkError
+from .science_sources import digest
+from .workspace import dump
+
+
+VERSION = "edara.research-progress/v1"
+KEY = "extension:research-progress"
+DDL = (
+    "CREATE TABLE IF NOT EXISTS research_lineages(lineage_id TEXT PRIMARY KEY, "
+    "campaign_id TEXT NOT NULL REFERENCES campaigns,target_id TEXT NOT NULL,problem_hash TEXT NOT NULL,"
+    "version TEXT NOT NULL,UNIQUE(campaign_id,target_id))",
+    "CREATE TABLE IF NOT EXISTS research_run_bindings(run_id TEXT NOT NULL REFERENCES runs,target_id TEXT NOT NULL,"
+    "lineage_id TEXT NOT NULL REFERENCES research_lineages,binding_kind TEXT NOT NULL "
+    "CHECK(binding_kind IN ('historical','current')),predecessor_run_id TEXT REFERENCES runs,PRIMARY KEY(run_id,target_id))",
+    "CREATE TABLE IF NOT EXISTS research_revisions(run_id TEXT NOT NULL,task_id TEXT NOT NULL,"
+    "lineage_id TEXT NOT NULL REFERENCES research_lineages,kind TEXT NOT NULL,fingerprint TEXT NOT NULL,"
+    "admission TEXT NOT NULL,result TEXT,PRIMARY KEY(run_id,task_id),UNIQUE(lineage_id,fingerprint),"
+    "FOREIGN KEY(run_id,task_id) REFERENCES tasks)",
+)
+
+
+def installed(db):
+    row = db.execute("SELECT value FROM metadata WHERE key=?", (KEY,)).fetchone()
+    if row is not None and row[0] != VERSION:
+        raise FrameworkError("unsupported_progress", "Research progress extension version differs")
+    return row is not None
+
+
+def install(db):
+    """Called in the explicit new-run transaction; never by read/status paths."""
+    installed(db)
+    for statement in DDL:
+        db.execute(statement)
+    db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (KEY, VERSION))
+
+
+def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
+    install(db)
+    campaign = repo._info(db)["campaign_id"]
+    problem_hash = digest(problem)
+    lineage = "research-" + digest([campaign, target_id])
+    previous = db.execute("SELECT problem_hash,version FROM research_lineages WHERE lineage_id=?", (lineage,)).fetchone()
+    if previous and tuple(previous) != (problem_hash, VERSION):
+        raise FrameworkError("research_identity_conflict", "A campaign research problem cannot be replaced by a new run")
+    # Existing immutable runs join by their original problem, without editing
+    # their goals, tasks, judgments or accounting. Active runs cannot overlap.
+    rows = db.execute("SELECT g.run_id,g.data,r.paused,r.stopped FROM proposal_goals g JOIN runs r USING(run_id) "
+        "WHERE r.campaign_id=? AND g.target_id=?", (campaign, target_id)).fetchall()
+    compatible = [row for row in rows if digest(json.loads(row["data"])["problem"]) == problem_hash]
+    bindings = {row["run_id"]: row["binding_kind"] for row in db.execute(
+        "SELECT run_id,binding_kind FROM research_run_bindings WHERE lineage_id=?", (lineage,))}
+    historical = [row for row in compatible if row["run_id"] != repo.run_id and row["run_id"] not in bindings]
+    if historical and not any(row["run_id"] == predecessor_run_id and row["stopped"] for row in compatible):
+        raise FrameworkError("research_predecessor_required", "Importing historical scientific work requires an explicit stopped predecessor of this problem")
+    if predecessor_run_id is not None and not any(row["run_id"] == predecessor_run_id and row["stopped"] for row in compatible):
+        raise FrameworkError("research_identity_conflict", "The predecessor is not a stopped run of this campaign problem")
+    if (any(not row["paused"] and not row["stopped"] for row in historical)
+            or any(row["run_id"] != repo.run_id and bindings.get(row["run_id"]) == "current" and not row["stopped"] for row in compatible)):
+        raise FrameworkError("research_lineage_active", "The same campaign research problem already has an active run")
+    db.execute("INSERT OR IGNORE INTO research_lineages VALUES (?,?,?,?,?)",
+               (lineage, campaign, target_id, problem_hash, VERSION))
+    for row in historical:
+        db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'historical',?)",
+                   (row["run_id"], target_id, lineage, predecessor_run_id))
+    db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'current',?)", (repo.run_id, target_id, lineage, predecessor_run_id))
+    return lineage
+
+
+def lineage_for(repo, db, target_id):
+    if not installed(db):
+        return None
+    row = db.execute("SELECT lineage_id FROM research_run_bindings WHERE run_id=? AND target_id=?",
+                     (repo.run_id, target_id)).fetchone()
+    return row[0] if row else None
+
+
+def revision_history(repo, db, goal_lineage_id):
+    """Run-local scientific revision history for Proposal and Study consumers."""
+    result = [dict(row) for row in db.execute("SELECT run_id,task_id,kind,record FROM proposal_revisions "
+        "WHERE run_id=? AND lineage_id=? ORDER BY rowid", (repo.run_id, goal_lineage_id))]
+    if installed(db):
+        result.extend({"run_id": row["run_id"], "task_id": row["task_id"], "kind": row["kind"],
+                       "record": row["result"] or dump({"status": "authorized"})}
+            for row in db.execute("SELECT r.* FROM research_revisions r JOIN tasks t USING(run_id,task_id) "
+                "WHERE r.run_id=? AND json_extract(t.data,'$.goal_lineage_id')=? ORDER BY r.rowid",
+                (repo.run_id, goal_lineage_id)))
+    return result
+
+
+def _materials(db, run_id):
+    """Content bindings ignore storage identities; source bytes/positions remain."""
+    records = {row["artifact_id"]: json.loads(row["data"]) for table in ("science_artifacts", "proposal_artifacts")
+        for row in db.execute(f"SELECT artifact_id,data FROM {table} WHERE run_id=?", (run_id,))}
+    references = {}
+    for row in db.execute("SELECT data FROM documents WHERE run_id=?", (run_id,)):
+        doc = json.loads(row[0])
+        document = {"raw_sha256": doc["raw"]["sha256"], "parser": doc["parser"]}
+        references[doc["document_id"]] = digest(document)
+        for span in doc["spans"]:
+            references[span["span_id"]] = digest({"document": document, "span": {
+                key: value for key, value in span.items() if key not in {"run_id", "document_id", "span_id"}}})
+    for row in db.execute("SELECT source_id,work_key FROM sources WHERE run_id=?", (run_id,)):
+        references[row["source_id"]] = digest({"source": row["work_key"]})
+    visiting = set()
+    excluded = {"title", "key", "atom_key", "statement_key", "target_id", "question_revision", "evidence_revision"}
+    unordered = {"span_ids", "evidence_ids", "material_uses", "conditions", "limitations", "scope", "target_context"}
+
+    def normalize(value, key=""):
+        if isinstance(value, dict):
+            return {name: normalize(child, name) for name, child in value.items() if name not in excluded}
+        if isinstance(value, (tuple, list)):
+            values = [normalize(child, key) for child in value]
+            return sorted(values, key=digest) if key in unordered else values
+        if isinstance(value, str):
+            if value in records:
+                return content(value)
+            return references.get(value, value)
+        return value
+
+    def content(identity):
+        if identity in references:
+            return references[identity]
+        if identity in visiting:
+            raise FrameworkError("corrupt_state", "Scientific progress material references contain a cycle")
+        visiting.add(identity)
+        record = records[identity]
+        references[identity] = digest({"kind": record["kind"], "data": normalize(record["data"])})
+        visiting.remove(identity)
+        return references[identity]
+
+    # Review prose is not scientific material. Only original design and source
+    # content are hashed; findings get their own obligation projection below.
+    bindings = {key: content(key) for key, record in records.items()
+                if record["kind"] in {"candidate", "method", "plan", "atom", "statement", "relation"}}
+    obligations = {}
+    from ..design.rules import _path
+    for key, record in records.items():
+        obligations[key] = [{"affected": bindings.get(f["artifact_id"], f["artifact_id"]),
+            "criterion_id": f.get("criterion_id"), "locations": sorted({_path(location) for location in f["locations"]}),
+            "required_action": f.get("required_action", "revise")}
+            for f in record["data"].get("findings", ()) if f.get("blocking", True)]
+    return records, bindings, obligations
+
+
+def action_binding(progress, kind, inputs):
+    originals = sorted({progress["materials"][key] for key in inputs
+        if progress["kinds"].get(key) in ({"candidate"} if kind == "revise_candidate" else {"method", "plan"})})
+    obligations = {digest(finding): finding for key in inputs for finding in progress["obligations"].get(key, ())}
+    value = {"kind": kind, "originals": originals, "evidence": progress["evidence"],
+             "obligations": [obligations[key] for key in sorted(obligations)]}
+    return value, digest(value)
+
+
+def progress_view(repo, db, target_id, evidence_view):
+    lineage = lineage_for(repo, db, target_id)
+    if lineage is None:
+        return None
+    records, bindings, obligations = _materials(db, repo.run_id)
+    evidence_ids = set(evidence_view.artifact_ids) | set(evidence_view.counterevidence_ids)
+    value = {"version": VERSION, "lineage_id": lineage, "materials": bindings,
+        "kinds": {key: record["kind"] for key, record in records.items()}, "obligations": obligations,
+        "evidence": sorted({bindings[key] for key in evidence_ids}), "attempts": []}
+    for row in db.execute("SELECT * FROM research_revisions WHERE lineage_id=? ORDER BY rowid", (lineage,)):
+        value["attempts"].append({"run_id": row["run_id"], "task_id": row["task_id"],
+            "kind": row["kind"], "fingerprint": row["fingerprint"],
+            "status": "awaiting_independent_review" if row["result"] else "authorized"})
+    # Bind old fixed-quota admissions to their original saved inputs. Merely
+    # joining a new run cannot erase a legacy scientific attempt.
+    for row in db.execute("SELECT r.* FROM proposal_revisions r JOIN proposal_goals g USING(run_id,lineage_id) "
+        "JOIN research_run_bindings b ON b.run_id=g.run_id AND b.target_id=g.target_id WHERE b.lineage_id=?",
+        (lineage,)):
+        saved_task = db.execute("SELECT data FROM tasks WHERE run_id=? AND task_id=?", (row["run_id"], row["task_id"])).fetchone()
+        saved_package = db.execute("SELECT package_id,data FROM packages WHERE run_id=? AND task_id=?", (row["run_id"], row["task_id"])).fetchone()
+        if saved_task is None or saved_package is None:
+            raise FrameworkError("corrupt_state", "Historical scientific revision lacks its frozen task/package")
+        task, package = json.loads(saved_task[0]), json.loads(saved_package["data"])
+        if (task.get("run_id") != row["run_id"] or task.get("task_id") != row["task_id"]
+                or package.get("run_id") != row["run_id"] or package.get("task_id") != row["task_id"]
+                or package.get("package_id") != saved_package["package_id"] or task.get("package_id") != saved_package["package_id"]
+                or task.get("work_kind") != ("revise_candidate" if row["kind"] == "candidate" else "revise_proposal")):
+            raise FrameworkError("corrupt_state", "Historical scientific revision package is not bound to its saved owner")
+        old_records, old_bindings, old_obligations = _materials(db, row["run_id"])
+        old = {"materials": old_bindings, "kinds": {key: r["kind"] for key, r in old_records.items()},
+            "obligations": old_obligations, "evidence": sorted({old_bindings[key] for key in
+                (*package["evidence_view"]["artifact_ids"], *package["evidence_view"].get("counterevidence_ids", ()))})}
+        _, fingerprint = action_binding(old, task["work_kind"], task["input_artifact_ids"])
+        value["attempts"].append({"run_id": row["run_id"], "task_id": row["task_id"], "kind": row["kind"],
+                                  "fingerprint": fingerprint, "status": "legacy"})
+    return value
+
+
+def revision_allowed(proposal, kind, inputs):
+    progress = proposal.get("revision_progress")
+    if progress is None:
+        return not proposal["candidate_revision_used" if kind == "revise_candidate" else "proposal_revision_used"]
+    value, fingerprint = action_binding(progress, kind, inputs)
+    return bool(value["originals"]) and not any(row["fingerprint"] == fingerprint for row in progress["attempts"])
+
+
+def reserve(repo, db, task, proposal):
+    if not revision_allowed(proposal, task.work_kind, task.input_artifact_ids):
+        raise FrameworkError("revision_no_progress", "The same scientific content, obligations and evidence already authorized this action")
+    kind = "candidate" if task.work_kind == "revise_candidate" else "proposal"
+    progress = proposal.get("revision_progress")
+    if progress is None:
+        db.execute("INSERT INTO proposal_revisions VALUES (?,?,?,?,?)",
+                   (repo.run_id, task.goal_lineage_id, kind, task.task_id, dump({"status": "authorized"})))
+        return
+    binding, fingerprint = action_binding(progress, task.work_kind, task.input_artifact_ids)
+    if db.execute("SELECT 1 FROM research_revisions WHERE lineage_id=? AND fingerprint=?",
+                  (progress["lineage_id"], fingerprint)).fetchone():
+        raise FrameworkError("revision_no_progress", "This scientific action was admitted after the observed progress view")
+    db.execute("INSERT INTO research_revisions VALUES (?,?,?,?,?,?,NULL)",
+        (repo.run_id, task.task_id, progress["lineage_id"], kind, fingerprint, dump(binding)))
+
+
+def record(repo, db, task, result):
+    if installed(db):
+        row = db.execute("SELECT result FROM research_revisions WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()
+        if row is not None:
+            if row[0] is not None and row[0] != dump(result):
+                raise FrameworkError("identity_conflict", "Scientific revision outcome cannot be replaced")
+            db.execute("UPDATE research_revisions SET result=? WHERE run_id=? AND task_id=?", (dump(result), repo.run_id, task.task_id))
+            return
+    kind = "candidate" if task.work_kind == "revise_candidate" else "proposal"
+    row = db.execute("SELECT task_id FROM proposal_revisions WHERE run_id=? AND lineage_id=? AND kind=?",
+                     (repo.run_id, task.goal_lineage_id, kind)).fetchone()
+    if row is None or row[0] != task.task_id:
+        raise FrameworkError("revision_exhausted", "This task does not own a scientific revision admission")
+    db.execute("UPDATE proposal_revisions SET record=? WHERE run_id=? AND lineage_id=? AND kind=?",
+               (dump(result), repo.run_id, task.goal_lineage_id, kind))

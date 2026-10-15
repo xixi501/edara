@@ -49,7 +49,8 @@ class StudyContext:
         history.update(key for key in task.input_artifact_ids if not self._any_artifact(db, key)["current"])
         # Build the same source/condition package; only obligations differ.
         base = super()._make_proposal_package(db, task.model_copy(update={"work_kind": "method"}), historical_ids=tuple(history))
-        revised = db.execute("SELECT 1 FROM proposal_revisions WHERE run_id=? AND lineage_id=? AND kind IN ('candidate','proposal')", (self.run_id, task.goal_lineage_id)).fetchone() is not None
+        from .research_progress import revision_history
+        revised = bool(revision_history(self, db, task.goal_lineage_id))
         resources = goal["resources"]["validation" if revised else "initial"]
         requirements = dict(goal["execution_requirements"], data_resource_ids=[resources["input"]],
                             environment_id=goal.get("environment_id", "unprepared"))

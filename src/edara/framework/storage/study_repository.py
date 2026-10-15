@@ -51,6 +51,8 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
 
         def offer(target, subject, kind, inputs):
             if (subject, kind) in busy | failed: return
+            from .research_progress import revision_allowed
+            if kind in {"revise_candidate", "revise_proposal"} and not revision_allowed(p, kind, inputs): return
             role = "reviewer" if kind in {"review_implementation", "review_result"} else "experiment"
             if kind in {"revise_candidate", "revise_proposal"}: role = "design"
             item = Assignment(target_id=target, subject_id=subject, role=role, work_kind=kind, input_ids=tuple(dict.fromkeys(inputs)))
@@ -58,22 +60,22 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
 
         for view in observation.research:
             target, p = view["target_id"], view["proposal"]
-            if p["no_progress"] >= 2: continue
+            if p["no_progress"] >= 2 and p.get("revision_progress") is None: continue
             records = p["artifacts"]
             current = [a for a in records if a["current"]]
             by_id = {a["artifact_id"]: a for a in records}
             # Result feedback is bound to an original exact version. It remains
-            # visible after revision, but cannot charge a second revision quota.
+            # visible after revision; unchanged work cannot be authorized again.
             feedback = [a for a in current if a["kind"] == "result_review" and a["data"]["recommended_action"] in {"revise_candidate", "revise_proposal"}]
             active_feedback = next((a for a in reversed(feedback) if any(
                 by_id.get(f["artifact_id"], {}).get("current") and f["blocking"] for f in a["data"]["findings"])), None)
             if active_feedback:
                 action = active_feedback["data"]["recommended_action"]
                 affected = [by_id[f["artifact_id"]] for f in active_feedback["data"]["findings"] if f["artifact_id"] in by_id]
-                if action == "revise_candidate" and not p["candidate_revision_used"]:
+                if action == "revise_candidate":
                     candidate = next((a for a in affected if a["kind"] == "candidate"), None)
                     if candidate: offer(target, candidate["subject_id"], action, (candidate["artifact_id"], active_feedback["artifact_id"]))
-                elif action == "revise_proposal" and not p["proposal_revision_used"]:
+                elif action == "revise_proposal":
                     selection = p["selection"]
                     if selection:
                         ids = [a["artifact_id"] for a in current if a["kind"] in {"candidate", "assessment", "method", "plan", "selection"}

@@ -725,6 +725,113 @@
           "sha256": "3ebf75ba0d4d1d80be95dcf9df7196b17ab52a8da4245fa43a4fb36ae0b2a0bc"
         }
       ]
+    },
+    {
+      "attempt": 13,
+      "run_id": "8c0cf9431f794443bdc33611568c08da",
+      "source_commit": "3d3a906dddab3e19afca50809080b470067abc6d",
+      "execution_fingerprint": "b2e288608260fdfcfacd51ccc0e421a1c0f8f32e3fab5820ad6f7a894bd94008",
+      "wheel_sha256": "0416a247e2bb63187d13d7de5435b91ab9b282253da63bad5cb3aa6a9c09b6b0",
+      "config_sha256": "4e0c200df2e0951f8c6f0eb9779fa3b247fe99b5834d0a7112e3d1fc42bb3052",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "reviewer_calls": 1,
+      "source_count": 5,
+      "parsed_documents": 5,
+      "read_position_records": 64,
+      "science_artifacts": 20,
+      "artifact_counts": {
+        "atom": 5,
+        "relation": 5,
+        "source_screening": 5,
+        "statement": 5
+      },
+      "source_reviews": 0,
+      "candidate_count": 0,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_prepared",
+      "experiments": "not_run",
+      "stopped": true,
+      "paused": false,
+      "usage_cost_microusd": 94107,
+      "reserved_microusd": 0,
+      "model_send_count": 24,
+      "received_model_responses": 23,
+      "summary_dispatch_claims": 4,
+      "received_summary_responses": 4,
+      "outcome_unknown_count": 0,
+      "format_repair_requests": 0,
+      "retrieval_operation_counts": {
+        "search": 0,
+        "fetch": 0
+      },
+      "imported_pdfs": 5,
+      "zero_new_send_resume_verified": false,
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "diagnosis": "Extraction and explicit source-screening submission completed. Independent GLM source review returned 15 accepted judgments; three cited uncertain LERF material, including an actual OCR diagram label. The unchanged uncertain_source gate rejected the entire review submission, preserving zero committed reviews. Uncertainty flags and original text were present in the actual Reviewer request. The generic failed-task routing then removed all target actions and offered only stop; no Proposal review, candidate or external evaluation occurred.",
+      "source_quality_classification": {
+        "metadata_hidden": false,
+        "reviewer_accepts_explicit_uncertain_source": true,
+        "actual_ocr_source_present": true,
+        "ocr_text_incorrect_proven": false,
+        "page_level_origin_overmarks_digital_caption": true,
+        "scientific_gate_should_be_relaxed": false,
+        "target_wide_failure_routing_prevents_policy_rework": true
+      },
+      "required_next_step": "Policy must choose bounded independent source-review rework or stop, with original failure/response/versions and budgets preserved. Valid scientific insufficiency proceeds through existing EvidenceGap supplementation. Do not rewrite the failed verdict or relax source acceptance.",
+      "explicit_continuations": [
+        {
+          "sequence": 1,
+          "reason": "Confirmed connection-stage not_sent; original process exited; same request and operation reused"
+        }
+      ],
+      "elapsed_seconds_to_terminal_artifact": 260.7885868549347,
+      "evidence": [
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/installed-package.json",
+          "sha256": "47dd5363c491596dbab12a761f27f2bd0f198f97c7f5048a60b4190674d663a0"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/release-ready.json",
+          "sha256": "dca8b8e440a86798ad1797c2d6362371160fc3990277d4fec512fbceb77c45fc"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/run-identity.json",
+          "sha256": "9d857050918ead10140e581d48709756c6cfa62c3abaf6585ef01a4f6544e23e"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/materials-preparation.json",
+          "sha256": "a3d595ff298e64e41ba9576df8111a16fc9a875f5be48ecc239a1c0d582db650"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/generation-result.json",
+          "sha256": "4da831c2c70f635c508fef44588a945b1fc2df8a518023545e4034a798d2ea5c"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/resume-1-intent.json",
+          "sha256": "3ed72ac4edda035e5b6c6d20fe3c8b942e9a197b99cea163035530714b4af46a"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/resume-1-result.json",
+          "sha256": "c06982054a053b996aeb71f9f78c4a03faaa0f9dfa797b2fa41741db37c66467"
+        },
+        {
+          "locator": "runs/stage7-provided-20261015-attempt13/uncertain-source-diagnosis.json",
+          "sha256": "e9c76214bca43034e444cad687b6dea35c1d2a1275c44072c97fbee190d34196"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -742,24 +849,24 @@
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": false,
-    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempt12 terminal replay not performed during targeted diagnosis."
+    "zero_new_send_recovery_scope": "Prior individual verifications remain in attempts 1-10; attempt13 terminal replay not yet performed."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 12,
-    "run_id": "b1ddf33cca3c456492cc224c23b41862",
-    "campaign_spent_microusd": 785376,
+    "attempt": 13,
+    "run_id": "8c0cf9431f794443bdc33611568c08da",
+    "campaign_spent_microusd": 879483,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "engineering_stopped_source_screening_basis_default",
-    "scope": "attempts_1_through_12; stopped attempt retained; output contract repair in independent workspace",
+    "generation_status": "stopped_after_source_review_admission_rejection_without_policy_rework",
+    "scope": "attempts_1_through_13; stopped records retained; targeted Policy feedback repair under design",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 0,
+    "science_artifacts_in_latest_run": 20,
     "source_reviews_in_latest_run": 0,
     "scientific_experiments_run": false,
     "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received"

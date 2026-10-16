@@ -147,8 +147,6 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         from .source_review_feedback import available
         for view in observation.research:
             target = view["target_id"]
-            if view.get("material_coverage") and view["no_progress"] >= 2:
-                continue
             failures = self._science_failure_ids(observation, target)
             handled = {r["original_task_id"] for name in ("source_review_feedback", "author_feedback", "synthesis_feedback")
                        for r in view.get(name, ()) if r["status"] == "handled"}
@@ -165,7 +163,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if (view["unextracted_document_ids"] or view.get("pending_extract_span_ids")) and (target, "extract") not in busy: kinds.append("extract")
             if (target, "synthesize") not in busy and view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids"):
                 kinds.append("synthesize")
-            if (target, "resolve_gap") not in busy and view["synthesis_current"] and view["no_progress"] < 2 and not view["accepted_resolutions"] and not view["review_pending"] and not view.get("pending_extract_span_ids") and any(g["status"] == "open" for g in view["gaps"]):
+            assessed = {key for result in view["accepted_resolutions"] for key in result["gap_ids"]}
+            if ((target, "resolve_gap") not in busy and (view["synthesis_current"] or view["accepted_relations"])
+                    and not view["review_pending"]
+                    and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids")
+                    and any(g["status"] == "open" and g["gap_id"] not in assessed for g in view["gaps"])):
                 kinds.append("resolve_gap")
             # Several explicit approvals may supplement one gap concurrently.
             # Fake Policy waits for existing work; the storage protocol has no one-pending restriction.
@@ -185,7 +187,22 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             actions.append({"action": "cancel", "task_ids": list(observation.pending_task_ids)})
         else:
             actions.append({"action": "stop"})
+        closure = self._gap_closure_action(observation)
+        if closure:
+            actions.append(closure)
         return actions
+
+    def _gap_closure_action(self, observation):
+        if observation.paused or observation.stopped or observation.pending_task_ids:
+            return None
+        gaps = sorted({gap["gap_id"] for view in observation.research for gap in view.get("gaps", ())
+                       if gap["status"] == "open" and any(gap["gap_id"] in result["gap_ids"]
+                       for result in view.get("accepted_resolutions", ()))})
+        return {"action": "close_gaps", "resolve_gap_ids": gaps} if gaps else None
+
+    def _gap_closure_bindings(self, observation, gap_ids):
+        return {gap: tuple(sorted(result["artifact_id"] for view in observation.research
+                for result in view.get("accepted_resolutions", ()) if gap in result["gap_ids"])) for gap in gap_ids}
 
     def _make_package(self, db, task, question):
         settings = json.loads(question["data"])
@@ -333,6 +350,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
                     record_admission(self, db, task, package)
                     task_ids.append(task_id)
+            elif draft.action == "close_gaps":
+                self._continue_after_gap_closure(db, draft.resolve_gap_ids, observation, actual)
+                self._event(db, root.task_id, "control", decision_id + ":gaps-closed")
             elif draft.action == "stop":
                 if actual.pending_task_ids:
                     raise FrameworkError("illegal_action", "In-flight tasks must complete or be cancelled before stopping")
@@ -350,6 +370,17 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (decision_id, self.run_id, event.event_id))
             self._consume(db, root.task_id, (call_id,), decision_id)
             return decision
+
+    def _continue_after_gap_closure(self, db, gap_ids, original, current):
+        offered = self._gap_closure_action(original)
+        if not offered or not gap_ids or not set(gap_ids) <= set(offered["resolve_gap_ids"]):
+            raise FrameworkError("illegal_action", "Gap closure is outside the recorded Policy offer")
+        offer = self._gap_closure_action(current)
+        if not offer or not set(gap_ids) <= set(offer["resolve_gap_ids"]):
+            raise FrameworkError("unreviewed_resolution", "Continuing gap closure requires current reviewed open gaps")
+        if self._gap_closure_bindings(original, gap_ids) != self._gap_closure_bindings(current, gap_ids):
+            raise FrameworkError("stale_dependency", "The independently reviewed resolution changed before closure")
+        self._close_reviewed_gaps(db, gap_ids, current)
 
     def _close_reviewed_gaps(self, db, gap_ids, observation):
         for gap_id in gap_ids:

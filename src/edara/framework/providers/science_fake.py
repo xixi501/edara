@@ -192,6 +192,9 @@ class ScienceFakeModel(FakeResearchModel):
                             "reason": f"Recorded evidence and open obligations warrant {kind}."}
         if observation["pending_task_ids"] and any(a["action"] == "wait" for a in legal):
             return {"action": "wait", "reason": "Wait for the authorized tasks still in flight."}
+        closure = next((action for action in legal if action["action"] == "close_gaps"), None)
+        if closure:
+            return {**closure, "reason": "Close the independently reviewed obligations and continue the recorded research."}
         resolution_ids = sorted({gap_id for target in research.values()
             for resolution in target.get("accepted_resolutions", [])
             if resolution.get("conclusion") == "supported" for gap_id in resolution["gap_ids"]})

@@ -88,6 +88,8 @@ class PolicyOutputContract:
                 cancel_ids.extend(action.get("cancel_task_ids", action.get("task_ids", ())))
             elif kind == "wait":
                 variants.append(_object(kind, {}))
+            elif kind == "close_gaps":
+                variants.append(_object(kind, {"resolve_gap_ids": _array(action["resolve_gap_ids"])}))
             elif kind == "stop":
                 # Existing source-review admission checks this same evidence
                 # again transactionally. Arrival alone is never gap resolution.

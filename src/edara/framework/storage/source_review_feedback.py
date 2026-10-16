@@ -15,7 +15,8 @@ from .science_sources import digest
 
 
 MESSAGE = ("The original independent source-review submission was rejected before any verdict committed. "
-    "Inspect every exact diagnostic, including missing source declarations and uncertain-source acceptance. "
+    "Inspect every exact diagnostic, including missing objects, duplicate_indices, missing source declarations and uncertain-source acceptance. "
+    "Submit exactly one independent judgment for every assigned review_artifact_id; no duplicate judgment is selected by the program. "
     "Independently reassess the same objects and original sources; do not copy the rejected judgments. "
     "The source-quality gate remains unchanged: accepted requires reliable original citations. "
     "Only your own justified rejected/insufficient review can create a scientific evidence gap.")
@@ -63,9 +64,8 @@ def _original(repo, db, task_id):
         "SELECT data FROM documents WHERE run_id=?", (repo.run_id,))]
     spans = {s.span_id: s for d in documents if d.document_id in package.document_ids for s in d.spans}
     bindings, uncertain = [], {}
-    by_id = {item.artifact_id: item for item in draft.reviews}
     for identity in sorted(package.review_artifact_ids):
-        item = by_id.get(identity)
+        items = [item for item in draft.reviews if item.artifact_id == identity]
         artifact = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
                               (repo.run_id, identity)).fetchone()
         if artifact is None:
@@ -73,7 +73,7 @@ def _original(repo, db, task_id):
         cited = repo._artifact_spans(db, identity)
         if not cited <= spans.keys():
             return None
-        affected = sorted(key for key in cited if spans[key].uncertain) if item and item.verdict == "accepted" else []
+        affected = sorted(key for key in cited if spans[key].uncertain) if any(item.verdict == "accepted" for item in items) else []
         uncertain.update((key, spans[key]) for key in affected)
         bindings.append(SourceReviewArtifactBinding(artifact_id=identity,
             content_sha256=digest(json.loads(artifact[0])), uncertain_span_ids=tuple(affected)))

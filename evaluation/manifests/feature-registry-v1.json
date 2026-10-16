@@ -8,7 +8,7 @@
         "cross-stage"
       ],
       "problem": "The migrated live pipeline stops on incomplete source-review declarations; complete rubric anchors and stage policies are not delivered, and review/revision admission lacks the agreed feedback and challenge contracts.",
-      "expected_behavior": "Prioritize a complete genuinely reviewed live Proposal using exact submission feedback, complete frozen rubrics, Policy-selected scientific repair and independent pre-acceptance challenge. Preserve original failures, source gates and cumulative accounting; online rubric evolution follows after the critical completion path. Within the approved local-read batch boundary, lexical locate may be batched after complete document-scope, pagination and shared-tool-quota preflight; remote selectors remain single-call. Synthesis packages distinguish readable context from eligible evidence. A saved unreviewed_evidence synthesis may receive a Policy-selected author correction bound to the original draft, reviews and evidence; inherited resources and stable cross-run defect identity prevent quota refresh. Original scientific gaps stay open. The same author-correction lifecycle may handle a unique complete extract draft whose only shape errors were nonempty top-level extra fields and whose single format repair failed; raw draft/correction and original read sources are preserved, no extra field is silently removed, and renamed fields or runs do not refresh the correction. Mandatory context may share byte-identical artifact provenance dependency lists by content hash, with complete lists delivered once in dependency_sets and explicit dependencies_ref links. Scientific data, complete rules, task packages, source bodies, original reviews and stored artifacts are not shortened or changed; capacity and actual-delivery checks remain enforced. The same Policy-selected author correction may handle complete extraction drafts with only invalid enum choices, when the failed format response changed only those exact fields and is otherwise valid. Original and rejected responses plus exact field diagnostics remain visible; the program neither picks a scientific relation nor commits the rejected repair. Stable category/material/schema identity and inherited remaining resources prevent repeated chances across runs. Missing relation endpoints within that same complete author draft are reported with declared atom/statement keys for author reconsideration; neither endpoint choice nor source authority is repaired by the program. Foreign sources/artifacts and extra changes in the format response remain ineligible.",
+      "expected_behavior": "Prioritize a complete genuinely reviewed live Proposal using exact submission feedback, complete frozen rubrics, Policy-selected scientific repair and independent pre-acceptance challenge. Preserve original failures, source gates and cumulative accounting; online rubric evolution follows after the critical completion path. Within the approved local-read batch boundary, lexical locate may be batched after complete document-scope, pagination and shared-tool-quota preflight; remote selectors remain single-call. Synthesis packages distinguish readable context from eligible evidence. A saved unreviewed_evidence synthesis may receive a Policy-selected author correction bound to the original draft, reviews and evidence; inherited resources and stable cross-run defect identity prevent quota refresh. Original scientific gaps stay open. The same author-correction lifecycle may handle a unique complete extract draft whose only shape errors were nonempty top-level extra fields and whose single format repair failed; raw draft/correction and original read sources are preserved, no extra field is silently removed, and renamed fields or runs do not refresh the correction. Mandatory context may share byte-identical artifact provenance dependency lists by content hash, with complete lists delivered once in dependency_sets and explicit dependencies_ref links. Scientific data, complete rules, task packages, source bodies, original reviews and stored artifacts are not shortened or changed; capacity and actual-delivery checks remain enforced. The same Policy-selected author correction may handle complete extraction drafts with only invalid enum choices, when the failed format response changed only those exact fields and is otherwise valid. Original and rejected responses plus exact field diagnostics remain visible; the program neither picks a scientific relation nor commits the rejected repair. Stable category/material/schema identity and inherited remaining resources prevent repeated chances across runs. Missing relation endpoints within that same complete author draft are reported with declared atom/statement keys for author reconsideration; neither endpoint choice nor source authority is repaired by the program. Foreign sources/artifacts and extra changes in the format response remain ineligible. Source synthesis and gap assessment distinguish adopted citations from the complete read/objection history; uncertain original objections remain readable without becoming adopted evidence. Gap assessment with eligible evidence need not wait for synthesis, and Policy sees that open historical gaps do not forbid synthesis. Repeated assigned review IDs are exact coverage defects (with occurrence indices and missing objects), eligible for the existing bound source-review correction; truly unauthorized IDs remain fatal review_scope. No program deduplication, verdict selection or old-run reopening. Existing Policy may close a nonempty subset of currently open gaps supported by current independently accepted resolution records through close_gaps, then continue the same graph/run. It cannot close unreviewed, stale, foreign or already closed gaps; the historical stop-with-closure contract remains supported. No new controller or automatic scientific verdict is introduced.",
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "181f02c7bbe0c0659a0fabb5a9485ea2ebb8cb32",
@@ -37,6 +37,9 @@
       },
       "implementation": {
         "commits": [
+          "a579900c2bdb288f15de74fdc3a6a40d36fcb95b",
+          "79dd7bfd770a0535c27e319172bdeb4e41b6ebaf",
+          "b3204185608f30b1689306de757da6afc6889db5",
           "92ba02eadcc4ea46ccb4c3de1a98a07baacbe6db",
           "8b54d2c533e091893110ac61c432158887dfe52f",
           "270a0c966c77aa2556adb4a25f51a4d0675c0164",
@@ -53,7 +56,9 @@
         ],
         "paths": [
           "src/edara/framework/cli.py",
+          "src/edara/framework/context/builder.py",
           "src/edara/framework/design/rules.py",
+          "src/edara/framework/domain/policy_output.py",
           "src/edara/framework/domain/proposal.py",
           "src/edara/framework/domain/science.py",
           "src/edara/framework/domain/science_output.py",
@@ -61,6 +66,7 @@
           "src/edara/framework/evaluation/proposal.py",
           "src/edara/framework/providers/model_factory.py",
           "src/edara/framework/providers/proposal_fake.py",
+          "src/edara/framework/providers/science_fake.py",
           "src/edara/framework/runtime/proposal.py",
           "src/edara/framework/runtime/science.py",
           "src/edara/framework/storage/format_repair.py",
@@ -71,6 +77,7 @@
           "src/edara/framework/storage/proposal_repository.py",
           "src/edara/framework/storage/proposal_submission.py",
           "src/edara/framework/storage/readonly_tools.py",
+          "src/edara/framework/storage/report_repository.py",
           "src/edara/framework/storage/research_progress.py",
           "src/edara/framework/storage/resources.py",
           "src/edara/framework/storage/review_diagnostics.py",
@@ -82,8 +89,7 @@
           "src/edara/framework/storage/source_review_feedback.py",
           "src/edara/framework/storage/study_context.py",
           "src/edara/framework/storage/study_repository.py",
-          "src/edara/framework/storage/synthesis_feedback.py",
-          "src/edara/framework/context/builder.py"
+          "src/edara/framework/storage/synthesis_feedback.py"
         ],
         "boundary": "New source versions only. Old runs, raw responses, scientific findings and unknown accounting remain immutable. No new scientific experiment, automation, push or merge."
       },

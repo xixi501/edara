@@ -231,6 +231,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         if observation.pending_task_ids:
             actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))
         else: actions.append({"action": "stop"})
+        closure = self._gap_closure_action(observation)
+        if closure:
+            actions.append(closure)
         return list({json.dumps(a, sort_keys=True): a for a in actions}.values())
 
     def decide(self, round_index, draft, observation, call_id):
@@ -288,10 +291,14 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                             "selected_candidate_id": draft.selected_candidate_id} in actions
                 if draft.action == "cancel":
                     return any(a["action"] == "cancel" and set(draft.cancel_task_ids) <= set(a.get("task_ids", a.get("cancel_task_ids", ()))) for a in actions)
+                if draft.action == "close_gaps":
+                    return any(a["action"] == "close_gaps" and set(draft.resolve_gap_ids) <= set(a["resolve_gap_ids"]) for a in actions)
                 return any(a["action"] == draft.action for a in actions)
             if not permitted(original_legal):
                 raise FrameworkError("illegal_action", "Policy chose outside its actually observed legal actions")
             changed = not permitted(legal)
+            if draft.action == "close_gaps":
+                changed |= self._gap_closure_bindings(observation, draft.resolve_gap_ids) != self._gap_closure_bindings(actual, draft.resolve_gap_ids)
             for assignment in draft.assignments:
                 if assignment.work_kind == "candidate":
                     prior_view = next(v for v in observation.research if v["target_id"] == assignment.target_id)
@@ -362,6 +369,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                     dependencies=(draft.comparison_id, draft.selected_candidate_id, challenge(self, db, comparison)["artifact_id"]))
                 self._save_manifest(db, root, candidate["target_id"])
                 self._event(db, root.task_id, "control", selection_id)
+            elif draft.action == "close_gaps":
+                self._continue_after_gap_closure(db, draft.resolve_gap_ids, observation, actual)
+                self._event(db, root.task_id, "control", identity + ":gaps-closed")
             elif draft.action == "stop":
                 if actual.pending_task_ids: raise FrameworkError("illegal_action", "Pending tasks must finish or be cancelled before stopping")
                 self._close_reviewed_gaps(db, draft.resolve_gap_ids, actual)

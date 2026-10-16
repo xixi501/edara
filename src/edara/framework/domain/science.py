@@ -229,6 +229,7 @@ class SourceReviewDiagnostic(Contract):
     delivered_span_ids: tuple[str, ...] = ()
     missing_span_ids: tuple[str, ...] = ()
     uncertain_span_ids: tuple[str, ...] = ()
+    duplicate_indices: tuple[int, ...] = ()
 
 
 class SourceReviewSubmissionFeedback(Contract):

@@ -112,7 +112,7 @@ class Observation(Contract):
 
 
 class DecisionDraft(Contract):
-    action: Literal["dispatch", "select", "wait", "cancel", "stop"]
+    action: Literal["dispatch", "select", "wait", "cancel", "close_gaps", "stop"]
     role: Literal["evidence", "design", "experiment", "reviewer"] | None = None
     work_kind: WorkKind = "synthetic"
     targets: tuple[str, ...] = ()
@@ -141,8 +141,10 @@ class DecisionDraft(Contract):
             raise ValueError("Only selection can bind a candidate")
         if (self.action == "cancel") != bool(self.cancel_task_ids):
             raise ValueError("Cancel requires explicit task identities")
-        if self.resolve_gap_ids and self.action != "stop":
-            raise ValueError("Gap closure must be an explicit final decision")
+        if self.resolve_gap_ids and self.action not in {"stop", "close_gaps"}:
+            raise ValueError("Gap closure requires an explicit closure or final decision")
+        if self.action == "close_gaps" and (not self.resolve_gap_ids or len(set(self.resolve_gap_ids)) != len(self.resolve_gap_ids)):
+            raise ValueError("Gap closure requires nonempty unique gap identities")
         return self
 
 

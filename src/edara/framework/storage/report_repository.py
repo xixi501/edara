@@ -81,7 +81,7 @@ class ReportingMixin(ReportSubmission):
             return base
         # Scientific facts can still require scientific action. Report tasks do
         # not take over research routing or grant a fresh revision allowance.
-        if any(a["action"] in {"select", "dispatch"} for a in base):
+        if any(a["action"] in {"select", "dispatch", "close_gaps"} for a in base):
             return base
         actions = []
         for view in observation.research:

@@ -1097,3 +1097,13 @@ edara-agent research batch resume --manifest <batch.json>
 ### 无效枚举的作者纠正
 
 `invalid_choice` 复用现有 `author_feedback` 和原任务剩余资源：唯一完整提取稿只含非空字符串的枚举校验错误，已失败的格式修复只改变这些精确字段且通过完整输出校验，才可提供作者纠正动作。严格 canonical JSON 对比拒绝其他字段或类型变化。反馈包含原稿、失败修复、`field_errors`、原来源和独立意见；同稿中未定义的关系端点同时列明及提供已声明键集合，不由程序选取端点。跨 run、改拼写或下标不刷新该类别的缺陷身份。作者必须新提交，旧失败保持未消费，后续科学来源审查仍独立执行。外部来源、制品越权或原文未送达不走此路径。
+
+### 来源缺口评估与继续运行
+
+当前 Policy 可在已有合格关系证据、没有待审或待提取材料时选择 `resolve_gap`，不必先生成 synthesis。旧 gap 仍开放不等于必须继续 acquire；应按具体缺失事实选择补证、综合或缺口评估。旧来源 `no_progress` 计数不再全局阻止已授权的审查纠正及新缺口评估，检索自身的旧无进展边界仍保留；这不宣称源侧已经完成全部内容级进展机制。
+
+新 `anchor`／`gap_resolution.span_ids` 保存所选合格 `evidence_artifact_ids` 的实际引用闭包，完整回读仍保存在 `dependencies`。原负评和 uncertain 原文继续实际送达，但不因回应旧意见就自动成为采用证据；真实采用 uncertain 证据仍拒绝。
+
+`close_gaps` 是现有 Policy 决策的一种动作，接受当前已独立审查通过的解决记录所覆盖的 open gap 非空子集。事务同时验证原观察的授权集合、当前有效性及同一解决记录身份；变化时拒绝或记为 stale，不能改用 Policy 未见的解决版本。关闭后发出原控制图事件，继续同一 run；原 `stop` 附带关闭的历史契约仍支持。旧 gap 的已通过解决记录不会挡住后来新增且尚未评估的 gap。Study／报告既有消费者保留这一科学动作；不开放真实实验或报告模型。
+
+Reviewer 重复提交已指派对象时返回 `review_coverage`：`duplicate_indices` 给出重复位置，漏项单独列明；原响应不去重，不选择其中一份判断，仍需 Reviewer 在原余量内完整重交。任何未指派对象仍是 `review_scope`，不因此获得纠正权限。

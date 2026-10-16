@@ -1833,6 +1833,126 @@
           "sha256": "5d50128ebbe8a4230419041baeec2cb23f8e0aa2e0e443f7d433661178e59955"
         }
       ]
+    },
+    {
+      "attempt": 23,
+      "run_id": "658dc7cad7db4ffa931b425aed02aaf2",
+      "source_commit": "79dd7bfd770a0535c27e319172bdeb4e41b6ebaf",
+      "execution_fingerprint": "7a3b431c41c729368a571e239e9432fbc5b620f88ddc2ea9dd5a5c36f38e744e",
+      "wheel_sha256": "48f33b5b571adca14ceaf39637abd8fb8ee386cde5922b6e1d0141b0828a0257",
+      "config_sha256": "dcc7978ca8fcf82841f533f41a2a6d8335fbb9a5eb95f61c07a224cdb30f3c51",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "native",
+      "diagnosis": "Multiple source supplementation/extraction/review cycles completed; shared provenance was delivered on actual Reviewer wire with all original bodies. Original uncertain_source review received bound correction and committed. Formal source reviews total 75 accepted, 30 insufficient, 29 rejected. Last review returned 30 entries for 30 assigned objects but duplicated one authorized ID and omitted another, causing review_scope before atomic commit. No foreign artifact was declared. Historical open source gaps repeatedly prompted acquisition even when synthesize was offered; source closure interfaces are being corrected. No complete Proposal.",
+      "failures": [
+        {
+          "task_id": "658dc7cad7db4ffa931b425aed02aaf2:decision:11:method:review",
+          "code": "review_scope"
+        },
+        {
+          "task_id": "658dc7cad7db4ffa931b425aed02aaf2:decision:1:method:review",
+          "code": "uncertain_source"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 1025,
+        "science_artifacts": 199,
+        "science_reviews": 134,
+        "proposal_artifacts": 1
+      },
+      "review_verdicts": {
+        "accepted": 75,
+        "insufficient": 30,
+        "rejected": 29
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 42,
+          "sends": 44,
+          "cost": 855851,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "count": 13,
+          "sends": 14,
+          "cost": 54176,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 910027,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 1664.433,
+      "elapsed_wall_boundary": "Launch intent through final result, including preparation and three explicit same-operation confirmed-not-sent connection recoveries.",
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "014ca50ff52f95dc65bd22dc6ceeee409337cafc2420b163cdcd285ed56f4bdb"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "bd876345776be33cf0068ca7626a806dd44a83b0fa20d29cb2841d758db26d42"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "db8f9f4be8d1c2b5c8e49d7beac66f89f674ed3119577835b39292098b3295d2"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "c205d8132c479cedc86911039bdef6c04ffa406be58bfc9d3a096d9b5dd511d6"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "3517384e21388383469db63cd8388ce95d251044ff233bb3005b369622bdd1b0"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "a850adfa0413b4869f737001dbae71abf4b1bf62deab2329295b18bf0a504769"
+        },
+        {
+          "file": "resume-2-intent.json",
+          "sha256": "8f4b2a32597f8781bfa3a28f713a96e5574f416f9b19e1d6c1a2f7a334e0c5d2"
+        },
+        {
+          "file": "resume-2-result.json",
+          "sha256": "938b5c44c49a7e530e54c87b1181326426aeb4f9f8b7160bc096a64daa3eed9c"
+        },
+        {
+          "file": "resume-3-intent.json",
+          "sha256": "da0fa98456f34b151d902128e308a4646656c4ae20762540f15b64204b8cb422"
+        },
+        {
+          "file": "resume-3-result.json",
+          "sha256": "6bfae09949caccd8a5d2404cf727060d57708f748167aefbbd1a50d747997937"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -1856,19 +1976,19 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 22,
-    "run_id": "e9a88df421654d4397f84ad8c09bdcaf",
-    "campaign_spent_microusd": 2546100,
+    "attempt": 23,
+    "run_id": "658dc7cad7db4ffa931b425aed02aaf2",
+    "campaign_spent_microusd": 3456127,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_after_invalid_choice_format_repair_rejection",
-    "scope": "attempts_1_through_22; targeted diagnosis of latest stop, no complete Proposal; engineering correction under existing authorization",
+    "generation_status": "stopped_after_duplicate_assigned_review_object",
+    "scope": "attempts_1_through_23; latest source closed-loop defects isolated by targeted diagnosis; complete Proposal still pending",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 0,
-    "source_reviews_in_latest_run": 0,
+    "science_artifacts_in_latest_run": 199,
+    "source_reviews_in_latest_run": 134,
     "scientific_experiments_run": false,
     "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received",
     "proposal_status": "not_generated"

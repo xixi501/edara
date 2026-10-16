@@ -88,8 +88,8 @@ def require_request_sources(repo, package, response_row):
 def diagnose(repo, db, task, package, draft):
     expected = set(package.review_artifact_ids)
     declared = [item.artifact_id for item in draft.reviews]
-    if len(set(declared)) != len(declared) or not set(declared) <= expected:
-        raise FrameworkError("review_scope", "Review duplicates objects or declares unauthorized objects")
+    if not set(declared) <= expected:
+        raise FrameworkError("review_scope", "Review declares unauthorized objects")
     reads = {r.span_id for r in repo._science_reads(db, task.task_id)}
     if not set(package.required_span_ids) <= reads:
         raise FrameworkError("unread_source", "Required source context was not actually delivered")
@@ -98,6 +98,14 @@ def diagnose(repo, db, task, package, draft):
         required_span_ids=tuple(sorted(repo._artifact_spans(db, key))),
         delivered_span_ids=tuple(sorted(repo._artifact_spans(db, key) & reads)))
         for key in sorted(expected - set(declared))]
+    for key in sorted(set(declared)):
+        positions = tuple(index for index, value in enumerate(declared) if value == key)
+        if len(positions) > 1:
+            result.append(SourceReviewDiagnostic(artifact_id=key,
+                path=f"reviews.{positions[1]}.artifact_id", code="review_coverage",
+                required_span_ids=tuple(sorted(repo._artifact_spans(db, key))),
+                delivered_span_ids=tuple(sorted(repo._artifact_spans(db, key) & reads)),
+                duplicate_indices=positions))
     for index, item in enumerate(draft.reviews):
         required = repo._artifact_spans(db, item.artifact_id)
         cited = set(item.span_ids)

@@ -68,6 +68,65 @@ def has_rework(repo):
     return any(a.get("work_kind") == "review" for a in repo.legal_actions(repo.observe()))
 
 
+def test_duplicate_assigned_review_is_exact_feedback_not_program_deduplication(tmp_path):
+    repo = proposal_run(tmp_path)
+    acquire = authorize(repo, "acquire")
+    add_document(repo, acquire)
+    finish(repo, acquire)
+    extract(repo)
+    original, complete = review(repo)
+    first = complete.reviews[0]
+    broken = complete.model_copy(update={"reviews": (first, first, *complete.reviews[2:])})
+    with pytest.raises(FrameworkError) as rejected:
+        finish(repo, original, broken, "duplicate-review")
+    assert rejected.value.code == "review_coverage"
+    repo.report_failure(original.task_id, rejected.value.code, str(rejected.value))
+    assert repo.inspect("review") == []
+    feedback = repo.observe().research[0]["source_review_feedback"][0]["feedback"]
+    assert any(d["duplicate_indices"] == [0, 1] and d["artifact_id"] == first.artifact_id for d in feedback["diagnostics"])
+    assert any(d["artifact_id"] == complete.reviews[1].artifact_id and not d["duplicate_indices"] for d in feedback["diagnostics"])
+    child = choose(repo, "review")
+    result = worker(repo, child, AsyncCalls(repo))
+    repo.submit(child, result)
+    assert len(repo.inspect("review")) == len(complete.reviews)
+    assert all(r["task_id"] == child.task_id for r in repo.inspect("review"))
+    assert repo.observe().research[0]["source_review_feedback"][0]["status"] == "handled"
+    assert original.task_id in repo.observe().blocked_task_ids
+
+
+def test_foreign_review_object_is_not_coverage_correction(tmp_path):
+    repo = proposal_run(tmp_path)
+    acquire = authorize(repo, "acquire")
+    add_document(repo, acquire)
+    finish(repo, acquire)
+    extract(repo)
+    original, complete = review(repo)
+    broken = complete.model_copy(update={"reviews": (complete.reviews[0].model_copy(update={"artifact_id": "foreign"}), *complete.reviews[1:])})
+    with pytest.raises(FrameworkError) as rejected:
+        finish(repo, original, broken)
+    assert rejected.value.code == "review_scope"
+    repo.report_failure(original.task_id, rejected.value.code, str(rejected.value))
+    assert not repo.observe().research[0].get("source_review_feedback")
+    assert repo.legal_actions(repo.observe()) == [{"action": "stop"}]
+
+
+def test_gap_assessment_can_precede_synthesis_but_requires_reviewed_evidence(tmp_path):
+    repo = proposal_run(tmp_path)
+    acquire = authorize(repo, "acquire")
+    add_document(repo, acquire)
+    finish(repo, acquire)
+    extract(repo)
+    assert not any(a.get("work_kind") == "resolve_gap" for a in repo.legal_actions(repo.observe()))
+    reviewer, draft = review(repo)
+    finish(repo, reviewer, draft)
+    observed = repo.observe()
+    assert not observed.research[0]["synthesis_current"]
+    assert {"synthesize", "resolve_gap"} <= {a.get("work_kind") for a in repo.legal_actions(observed)}
+    assessment = authorize(repo, "resolve_gap")
+    assert repo.package(assessment).eligible_evidence_ids
+    assert all(gap["status"] == "open" for gap in repo.inspect("gap"))
+
+
 @pytest.mark.parametrize("action", ["review", "stop"])
 @pytest.mark.parametrize("proposal", [False, True])
 def test_policy_can_choose_rework_or_stop(tmp_path, monkeypatch, action, proposal):
@@ -152,7 +211,7 @@ def test_cancel_and_reopen_keep_the_one_persisted_rework_opportunity_consumed(tm
     assert original.task_id in reopened.observe().blocked_task_ids
 
 
-@pytest.mark.parametrize("change", ["cancel_original", "question_revision", "artifact_version", "different_failure", "unknown_call", "stop_threshold"])
+@pytest.mark.parametrize("change", ["cancel_original", "question_revision", "artifact_version", "different_failure", "unknown_call"])
 def test_unavailable_original_or_other_engineering_failure_never_gains_rework(tmp_path, change):
     repo, original, _, _ = failed_review(tmp_path)
     with repo.workspace.transaction() as db:
@@ -166,11 +225,18 @@ def test_unavailable_original_or_other_engineering_failure_never_gains_rework(tm
             db.execute("UPDATE failures SET code='invalid_model_output' WHERE run_id=? AND task_id=?", (repo.run_id, original.task_id))
         elif change == "unknown_call":
             db.execute("UPDATE operations SET phase='outcome_unknown',cost=NULL,hold=60 WHERE run_id=? AND task_id=?", (repo.run_id, original.task_id))
-        else:
-            settings = json.loads(repo._question(db, "method")["data"])
-            settings["material_coverage_required"] = True
-            db.execute("UPDATE questions SET no_progress=2,data=? WHERE run_id=?", (dump(settings), repo.run_id))
     assert not has_rework(repo)
+
+
+def test_old_no_progress_count_does_not_block_bound_submission_correction(tmp_path):
+    repo, original, _, _ = failed_review(tmp_path)
+    with repo.workspace.transaction() as db:
+        settings = json.loads(repo._question(db, "method")["data"])
+        settings["material_coverage_required"] = True
+        db.execute("UPDATE questions SET no_progress=9,data=? WHERE run_id=?", (dump(settings), repo.run_id))
+    assert has_rework(repo)
+    child = choose(repo, "review")
+    assert child.resources.max_model_calls < original.resources.max_model_calls
 
 
 @pytest.mark.parametrize("field", ["original_operation_id", "original_response", "artifact_bindings"])

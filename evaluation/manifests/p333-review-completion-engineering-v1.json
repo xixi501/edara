@@ -347,5 +347,79 @@
       "admission_performed": false
     },
     "boundary": "No scientific relation or endpoint selected by program. Original stopped run22 not reopened. Real Proposal still pending."
+  },
+  "source_gap_loop": {
+    "status": "targeted_checks_passed",
+    "batches": [
+      {
+        "file": "p333-source-loop-01.xml",
+        "sha256": "dab9d253ef4de9f3d1a2a6b9a97fe3980eac63a4503cd443b6d2f84dcfc0c0bc",
+        "passed": 24,
+        "failed": 0
+      },
+      {
+        "file": "p333-source-loop-02.xml",
+        "sha256": "00cbb326ce9002e7080a814d1497a8ef3d538333ab19dd3895d2bcda4a4f7269",
+        "passed": 16,
+        "failed": 2
+      },
+      {
+        "file": "p333-source-loop-03.xml",
+        "sha256": "87b8f255b60cb2c10e47cdd8368e5d18469db984173efff0fae43596ac839758",
+        "passed": 27,
+        "failed": 2
+      },
+      {
+        "file": "p333-source-loop-04.xml",
+        "sha256": "5c8c30fc36d7c1ba5edb8fa06a1a10e1371c3d9f6c88e75f63830497c7cfab6a",
+        "passed": 9,
+        "failed": 0
+      }
+    ],
+    "test_executions": 80,
+    "distinct_tests_finally_passed": 50,
+    "retired_assertions": [
+      [
+        "tests.framework.test_source_review_rework",
+        "test_unavailable_original_or_other_engineering_failure_never_gains_rework[stop_threshold]"
+      ]
+    ],
+    "retained_failures": {
+      "02": "Two new assertions expected an exception/code where Proposal uses illegal_action or a saved stale Decision; fixed to verify actual refusal/no mutation.",
+      "03": "Retired fixed stop_threshold assertion conflicts with approved new admission. Full Proposal generated successfully but zero-call replay rejected a source hash changed by a concurrent Report consumer edit; protection was correct. Final 04 ran with source unchanged and replay passed."
+    },
+    "adopted_evidence_component": {
+      "integrated_commit": "a579900c2bdb288f15de74fdc3a6a40d36fcb95b",
+      "isolated_commit": "7249bc8a1f6de7452492e246dceac70a1fb47d2e",
+      "before_fix": {
+        "file": "p333-gap-evidence-01.xml",
+        "sha256": "4f0ca7136be3090ec26d14630bfb1544077705f2167a18b6d67e17e759dd941a",
+        "failed": 2,
+        "purpose": "Reproduce context/read-set pollution of adopted citations."
+      },
+      "after_fix": {
+        "file": "p333-gap-evidence-02.xml",
+        "sha256": "89f4ab327ebb1fa920fa0b809883bf40ba3d23f7c9cc47634371724824c66f26",
+        "passed": 12
+      },
+      "main_tree_adopted_span_tests_rechecked_in": "p333-source-loop-04.xml"
+    },
+    "real_review_coverage_diagnostic": {
+      "file": "p333-source-coverage-diagnostic.json",
+      "sha256": "34f8044c0f6162f3cbaa185130b7aad85b2c195025c0c4562791d0bd8cd813ca",
+      "required": 30,
+      "declared": 30,
+      "unique": 29,
+      "duplicate_indices": [
+        2,
+        19
+      ],
+      "missing_objects": 1,
+      "foreign_objects": 0,
+      "model_calls": 0,
+      "database_writes": 0
+    },
+    "scope": "Adopted source closure distinct from full reads; early gap assessment; bounded duplicate assigned-object feedback; Policy close_gaps bound to original and current resolution identity, unchanged old reviews, no stop; new gaps not blocked by old accepted resolutions; complete fake Proposal/replay and existing fake report consumer.",
+    "boundary": "No live experiment/report entry enabled. Source acquisition still has its earlier coarse no-progress guard; full content-level work history and online Rubrics evolution remain pending. No real Proposal is claimed."
   }
 }

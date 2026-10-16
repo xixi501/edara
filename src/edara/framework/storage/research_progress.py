@@ -6,6 +6,8 @@ Money, model/tool allowances and uncertain requests remain owned by their ledger
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 
 from ..domain.contracts import FrameworkError
@@ -49,6 +51,110 @@ def install(db):
     db.execute("INSERT OR IGNORE INTO metadata VALUES ('extension:author-correction','edara.author-correction/v1')")
 
 
+def failed_control_predecessor(workspace, db, run_id):
+    """Read-only proof for the observed, settled root-Policy truncation case.
+
+    No run state, response, bill or checkpoint is changed. The explicit bind
+    separately checks that the old controller no longer owns its run lock.
+    """
+    from .proposal_repository import ProposalRepository
+    from ..domain.live import PreparedModelCall, RawModelResponse, Metering
+    from ..domain.workspace import ScopedBlob
+    from ..providers.live import parse_response, _canonical, _json
+    from .live_binding import config_for
+    from .source_review_feedback import states as source_states
+    from .synthesis_feedback import states as author_states
+
+    if not installed(db) or not db.execute(
+            "SELECT 1 FROM research_run_bindings WHERE run_id=? AND binding_kind='current'", (run_id,)).fetchone():
+        return None
+    prior = ProposalRepository(workspace, run_id, verify=False)
+    info = prior._info(db)
+    if not info["paused"] or info["stopped"]:
+        return None
+    root = prior._task(db, run_id + ":policy")
+    if root.role != "policy" or root.parent_task_id is not None:
+        return None
+    failures = {row["task_id"]: row["code"] for row in db.execute("SELECT task_id,code FROM failures WHERE run_id=?", (run_id,))}
+    if failures.get(root.task_id) != "model_output_truncated":
+        return None
+    handled = set()
+    for row in db.execute("SELECT target_id FROM questions WHERE run_id=?", (run_id,)):
+        for state in (*source_states(prior, db, row[0]), *author_states(prior, db, row[0])):
+            if state["status"] == "handled":
+                handled.add(state["original_task_id"])
+    if set(failures) - handled != {root.task_id}:
+        return None
+    tasks = [json.loads(row[0]) for row in db.execute("SELECT data FROM tasks WHERE run_id=?", (run_id,))]
+    completed = {row[0] for row in db.execute("SELECT task_id FROM commits WHERE run_id=?", (run_id,))}
+    if any(task["task_id"] != root.task_id and (task["role"] == "policy" or task["task_id"] not in completed | handled) for task in tasks):
+        return None
+    if db.execute("SELECT 1 FROM operations WHERE run_id=? AND (phase NOT IN ('received','not_sent') "
+            "OR hold<>0 OR slot_active<>0 OR (phase='received' AND cost IS NULL))", (run_id,)).fetchone():
+        return None
+    if db.execute("SELECT 1 FROM attempts a JOIN operations o USING(operation_id) WHERE o.run_id=? "
+                  "AND a.phase NOT IN ('received','not_sent')", (run_id,)).fetchone():
+        return None
+    for table in ("jobs", "study_jobs"):
+        if any(json.loads(row[0]).get("status") not in {"succeeded", "failed", "cancelled"}
+               for row in db.execute(f"SELECT observation FROM {table} WHERE run_id=?", (run_id,))):
+            return None
+    operation = db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' ORDER BY rowid DESC LIMIT 1",
+                            (run_id, root.task_id)).fetchone()
+    if (operation is None or operation["phase"] != "received" or operation["response_ref"] is not None
+            or operation["send_count"] < 1 or operation["campaign_id"] != info["campaign_id"]
+            or db.execute("SELECT 1 FROM consumption WHERE operation_id=?", (operation["operation_id"],)).fetchone()):
+        return None
+    raw_row = db.execute("SELECT reference FROM operation_raw_responses WHERE operation_id=?", (operation["operation_id"],)).fetchone()
+    meter_row = db.execute("SELECT data FROM operation_metering WHERE operation_id=?", (operation["operation_id"],)).fetchone()
+    if raw_row is None or meter_row is None:
+        return None
+    try:
+        request = prior.blobs.get(ScopedBlob.model_validate_json(operation["request_ref"]))
+        raw = RawModelResponse.model_validate(prior.blobs.get(ScopedBlob.model_validate_json(raw_row[0])))
+        prepared = PreparedModelCall.model_validate(request["prepared_call"])
+        meter = Metering.model_validate_json(meter_row[0])
+        humans = [message["data"]["content"] for message in request.get("messages", ()) if message.get("type") == "human"]
+        observation = _json(humans[0]) if len(humans) == 1 else {}
+        wire = base64.b64decode(prepared.wire_base64, validate=True)
+        if (not isinstance(observation, dict) or not isinstance(observation.get("observation"), dict)
+                or observation.get("role") != "policy" or observation.get("goal") != root.goal
+                or observation.get("observation", {}).get("run_id") != run_id
+                or prepared.account_id != operation["account_id"] or prepared.rate_group != operation["rate_group"]
+                or operation["account_id"] != root.account_id or operation["rate_group"] != root.rate_group
+                or prepared.quote.model_dump(mode="json") != json.loads(operation["quote"])
+                or raw.request_fingerprint != prepared.request_fingerprint or wire != _canonical(prepared.body)
+                or meter.status != "metered" or meter.cost_microusd != operation["cost"]
+                or meter.pricing_version != prepared.quote.pricing_version):
+            return None
+        config = config_for(prior, db)
+        if workspace.identity["mode"] == "live" and config is None:
+            return None
+        if config is not None:
+            profile = config.models["policy"]
+            expected = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": prepared.endpoint,
+                "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": prepared.token_estimator,
+                "response_protocol": prepared.response_protocol})).hexdigest()
+            if (prepared.request_fingerprint != expected or prepared.profile_id != profile.profile_id
+                    or request.get("model_identity") != f"edara-live:{profile.profile_id}:{profile.model}"):
+                return None
+    except (KeyError, TypeError, ValueError, AttributeError, FrameworkError):
+        return None
+    try:
+        parse_response(raw, prepared=prepared)
+    except FrameworkError as error:
+        if error.code != "model_output_truncated":
+            return None
+    else:
+        return None
+    return {"schema_version": "edara.failed-control-predecessor/v1", "predecessor_run_id": run_id,
+        "source_version": info["source_version"], "root_task_id": root.task_id, "failure_code": failures[root.task_id],
+        "failed_operation_id": operation["operation_id"], "request_ref": json.loads(operation["request_ref"]),
+        "raw_response_ref": json.loads(raw_row[0]), "request_fingerprint": prepared.request_fingerprint,
+        "metering": json.loads(meter_row[0]), "cost_microusd": operation["cost"], "send_count": operation["send_count"],
+        "handled_failure_task_ids": sorted(set(failures) & handled), "completed_child_task_ids": sorted(completed - {root.task_id})}
+
+
 def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
     install(db)
     campaign = repo._info(db)["campaign_id"]
@@ -65,18 +171,35 @@ def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
     bindings = {row["run_id"]: row["binding_kind"] for row in db.execute(
         "SELECT run_id,binding_kind FROM research_run_bindings WHERE lineage_id=?", (lineage,))}
     historical = [row for row in compatible if row["run_id"] != repo.run_id and row["run_id"] not in bindings]
-    if historical and not any(row["run_id"] == predecessor_run_id and row["stopped"] for row in compatible):
+    candidate = next((row for row in compatible if row["run_id"] == predecessor_run_id), None)
+    failed_control = (failed_control_predecessor(repo.workspace, db, predecessor_run_id)
+                      if candidate is not None and not candidate["stopped"] else None)
+    eligible_predecessor = candidate is not None and (candidate["stopped"] or failed_control is not None)
+    if historical and not eligible_predecessor:
         raise FrameworkError("research_predecessor_required", "Importing historical scientific work requires an explicit stopped predecessor of this problem")
-    if predecessor_run_id is not None and not any(row["run_id"] == predecessor_run_id and row["stopped"] for row in compatible):
-        raise FrameworkError("research_identity_conflict", "The predecessor is not a stopped run of this campaign problem")
+    if predecessor_run_id is not None and not eligible_predecessor:
+        raise FrameworkError("research_identity_conflict", "The predecessor is not stopped or a qualified paused failed-control run of this campaign problem")
     if (any(not row["paused"] and not row["stopped"] for row in historical)
-            or any(row["run_id"] != repo.run_id and bindings.get(row["run_id"]) == "current" and not row["stopped"] for row in compatible)):
+            or any(row["run_id"] != repo.run_id and bindings.get(row["run_id"]) == "current" and not row["stopped"]
+                   and not (failed_control is not None and row["run_id"] == predecessor_run_id) for row in compatible)):
         raise FrameworkError("research_lineage_active", "The same campaign research problem already has an active run")
     db.execute("INSERT OR IGNORE INTO research_lineages VALUES (?,?,?,?,?)",
                (lineage, campaign, target_id, problem_hash, VERSION))
     for row in historical:
         db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'historical',?)",
                    (row["run_id"], target_id, lineage, predecessor_run_id))
+    if failed_control is not None:
+        from ..runtime.ownership import own_run
+        prior_root = repo.workspace.root / "runs" / predecessor_run_id
+        # A real controller created this lock before sending. Never create or
+        # rewrite its ownership record merely to qualify a paused predecessor.
+        lock = prior_root / "owner.lock"
+        if not lock.is_file() or lock.stat().st_size == 0:
+            raise FrameworkError("research_predecessor_unavailable", "The failed predecessor lacks its original controller lock")
+        with own_run(prior_root):
+            db.execute("UPDATE research_run_bindings SET binding_kind='historical' WHERE run_id=? AND lineage_id=? AND binding_kind='current'",
+                       (predecessor_run_id, lineage))
+            db.execute("INSERT INTO metadata VALUES (?,?)", ("failed-control-predecessor:" + repo.run_id, dump(failed_control)))
     db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'current',?)", (repo.run_id, target_id, lineage, predecessor_run_id))
     return lineage
 

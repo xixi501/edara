@@ -1,10 +1,12 @@
 """One atomic authority for money, account windows and dispatch claims."""
 from __future__ import annotations
 
+import hashlib
 import json
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import Quote, Claim, AccountLimits, ScopedBlob
 from .run_repository import dump
+from .blobs import canonical
 
 
 class ResourceLedger:
@@ -16,7 +18,6 @@ class ResourceLedger:
         quote=Quote.model_validate((quote or Quote()).model_dump(mode="json"))
         if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job","subject","search","fetch","decisions","summary"}:
             raise FrameworkError("invalid_operation","Explicit operation identity and kind are required.")
-        ref=self.repo.blobs.put(request)
         with self.workspace.transaction() as db:
             self.repo._check_task(db,task)
             info=self.repo._info(db)
@@ -24,11 +25,15 @@ class ResourceLedger:
             account_id, rate_group = operation_account(self.repo, db, task, request, quote, kind)
             row=db.execute("SELECT * FROM operations WHERE operation_id=?",(operation_id,)).fetchone()
             if row:
+                encoded = canonical(request)
+                ref = ScopedBlob(run_id=self.repo.run_id, sha256=hashlib.sha256(encoded).hexdigest(), size_bytes=len(encoded))
                 if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
                     raise FrameworkError("identity_conflict","Operation identity differs from its original request or owner.")
+                self.repo.blobs.get(ref)
                 return
             from .research_progress import require_current_execution
             require_current_execution(self.repo, db)
+            ref=self.repo.blobs.put(request)
             if hasattr(self.repo, "authorize_operation"):
                 self.repo.authorize_operation(task, kind, request, db=db)
             if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")

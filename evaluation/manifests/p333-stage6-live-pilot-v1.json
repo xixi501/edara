@@ -2128,6 +2128,149 @@
           "sha256": "e796135bae8875508ec81493d25522b6dffd2d2b6ff37d809a12bbc480fe6a2d"
         }
       ]
+    },
+    {
+      "attempt": 26,
+      "run_id": "8d8c404568b14d018456e7012501a9d0",
+      "source_commit": "46dfac37be79b3b3020beadcfbf7ebb3346f23f1",
+      "execution_fingerprint": "2c292e5228df6c5a0bb7885589aff495cc2d71cf7b43662845e301045d8c6e7b",
+      "wheel_sha256": "f93bea12138da439a229af8a13d311fb60e4cc491a1ca7e7eab7ff53fcfaacbe",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "diagnosis": "Source correction formally committed15 accepted/10 rejected judgments; synthesis, two independent candidates and a gap-resolution draft were produced. Both candidate review submissions were malformed and their format repairs changed semantic_form; no candidate assessments committed. Actual schema matches validators. Policy chose legal stop while a new gap_resolution review remained offered; its stop narrative is not proof that no executable action existed.",
+      "failures": [
+        {
+          "task_id": "8d8c404568b14d018456e7012501a9d0:decision:1:method:review",
+          "code": "uncertain_source",
+          "handled_by": "8d8c404568b14d018456e7012501a9d0:decision:2:method:review"
+        },
+        {
+          "task_id": "8d8c404568b14d018456e7012501a9d0:decision:5:09c27054818e322b",
+          "code": "scientific_change_in_format_repair"
+        },
+        {
+          "task_id": "8d8c404568b14d018456e7012501a9d0:decision:6:75f8621d312c1fab",
+          "code": "scientific_change_in_format_repair"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 755,
+        "science_artifacts": 32,
+        "science_reviews": 25,
+        "proposal_artifacts": 3,
+        "candidates": 2,
+        "candidate_assessments": 0,
+        "method": 0,
+        "plan": 0
+      },
+      "review_verdicts": {
+        "accepted": 15,
+        "rejected": 10
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 32,
+          "sends": 34,
+          "cost": 489753,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "count": 5,
+          "sends": 5,
+          "cost": 80602,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 570355,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 1250.58,
+      "elapsed_wall_boundary": "Launch intent through last returned result, including explicit operator resumptions.",
+      "stopped": true,
+      "paused": false,
+      "explicit_not_sent_resumptions": 2,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "passed; one combined terminal consistency and zero-send replay",
+      "terminal_audit": {
+        "file": "terminal-consistency-zero-send.json",
+        "sha256": "86f22d1af73695abdefbc4f67df23bd93eed7211d8aa332b57bb245acd043d68",
+        "replay_invocations": 1,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0
+      },
+      "known_delivery_gap": "The source correction received exact diagnostics and original source text, but not the complete failed Review draft; reference alone was not readable through Reviewer tools.",
+      "independent_readonly_evidence": [
+        {
+          "file": "evidence-index.json",
+          "sha256": "17a1069ce7f2d0f0064ec1fb0977de9e8a6950f540af5a42febba19c7993239d"
+        },
+        {
+          "file": "extraction-review-stage-verified.json",
+          "sha256": "3ca7c7a1fb67e58b474d73ee6d2d3446dd36c1fda69c65e42115ff305ebda1fa"
+        },
+        {
+          "file": "candidate-stage.json",
+          "sha256": "dac46bc21d5068f4e92557c9ffbe9adeb09905d4219dca0fd13d83f06693463b"
+        },
+        {
+          "file": "candidate-schema-failures.json",
+          "sha256": "1d845743c414be4354b860b05017b44e6b6e880cf328e6d62cab2a42f438dbaf"
+        },
+        {
+          "file": "terminal-menu-check.json",
+          "sha256": "edaed61bf427a4c5220bdd83f5ba6ae53a9cd6a8793485edc81208e44793d5eb"
+        }
+      ],
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "8c0d1137ede6c4884188a39069aebf6158bebff81e3f2fbfe32d3b7f2fd50e20"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "504ddb42add92cb038dacf2764006ffed91414f9cfedfab6f1d2be392ced0c25"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "11fea783b480aaa934e5ade1ddb2ebbc6d389a7971fc7aad7852c3eca8ce6e2c"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "6d4495fa6c73ed1ecb96432ceeccacb35044a14e30b5fd6e95f68985deba7d94"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "5c8c7050e6545b44ca8e713d67c0840d83b92c8503f0a1a5bbb3805f772f3814"
+        },
+        {
+          "file": "resume-2-result.json",
+          "sha256": "42eb719882170d55000e0499cbf4efacbc2dde47df6dad90092dd8a5acb8a104"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -2151,13 +2294,15 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 25,
-    "run_id": "53f601b4a803420a95507583c41588e6",
+    "attempt": 26,
+    "run_id": "8d8c404568b14d018456e7012501a9d0",
     "stopped": true,
-    "spent_microusd": 3934488,
+    "spent_microusd": 4504843,
     "held_microusd": 55155,
     "proposal_status": "not_generated",
-    "next_action": "Targeted local-read feedback repair, then independently frozen next attempt under existing authorization."
+    "current_attempt_cost_microusd": 570355,
+    "external_evaluation_status": "not_eligible_no_complete_proposal",
+    "next_action": "Discuss a bounded candidate-review resubmission contract; do not open a new run merely to refresh malformed review attempts."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -2241,11 +2386,8 @@
     }
   ],
   "pending_decision": {
-    "kind": "public_readonly_get_unknown_slot_exception",
-    "status": "authorized_and_applied_to_confirmed_closed_free_arxiv_get",
-    "applied": true,
-    "preview_file": "verification/p333-stage6-public-get-slot-exception-preview.json",
-    "preview_sha256": "62a32c971c27077bced8b601c62161514977a3643d1a476bb837d08f869f9da6"
+    "status": "discussion_needed",
+    "topic": "Bounded candidate-review resubmission and complete original-review delivery; no new run started."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -2271,11 +2413,11 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "User explicitly authorized active concentrated launch and direct engineering blocker repair; automatic continuation remains paused.",
-    "requires_explicit_user_resume": false,
+    "reason": "Current authorized execution reached a Policy stop with invalid candidate review submissions. New resubmission behavior is not implemented; automatic continuation remains paused.",
+    "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
-    "current_thread_execution_authorized": true,
+    "current_thread_execution_authorized": false,
     "automation_resume_authorized": false
   },
   "provider_incident": {

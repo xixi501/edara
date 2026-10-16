@@ -1435,6 +1435,103 @@
           "sha256": "559e957d39115ca70243ae5f4eed18a025928850ef07403ae5e089725d5b81ed"
         }
       ]
+    },
+    {
+      "attempt": 19,
+      "run_id": "6589f74523484a37a345ac4994fc7104",
+      "source_commit": "605762b4340c2f43efcd0754b19276b42aecf977",
+      "execution_fingerprint": "bc778c4943046206e0e26b574f730a1a420e6046bad38f207f504c3eb8359ed9",
+      "wheel_sha256": "a932f00c9db05508630873b9b7fd7c31576eb8fc8f4da562a0f2cea379f1f2ea",
+      "config_sha256": "dcc7978ca8fcf82841f533f41a2a6d8335fbb9a5eb95f61c07a224cdb30f3c51",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "native",
+      "diagnosis": "Local lexical batches executed and source review committed 14 accepted/9 insufficient judgments. The author listed all23 readable objects as synthesis evidence, including the9 insufficient objects; unreviewed_evidence rejected the draft. Policy then had only stop. Raw draft, negative reviews and gaps retained; no programmatic evidence removal or verdict override.",
+      "failures": [
+        {
+          "task_id": "6589f74523484a37a345ac4994fc7104:decision:2:method:synthesize",
+          "code": "unreviewed_evidence",
+          "message": "Synthesis requires current independently reviewed evidence"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 261,
+        "science_artifacts": 28,
+        "science_reviews": 23,
+        "proposal_artifacts": 1
+      },
+      "review_verdicts": {
+        "accepted": 14,
+        "insufficient": 9
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 15,
+          "sends": 16,
+          "cost": 179846
+        },
+        {
+          "kind": "summary",
+          "count": 5,
+          "sends": 5,
+          "cost": 59232
+        }
+      ],
+      "usage_cost_microusd": 239078,
+      "reserved_microusd": 0,
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "974cb1e84e7d3be2340ffa166328ee4593b842f30f642c64014dca47af3b32e8"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "55f62e2495e57dfb48b7516084c7ebb78bdc932fcb305d345664dfd29fdd12d7"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "91eed0158f0bc9b7effc260b368fd38d6d527fbc8cac3cf78c539df19291a512"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "88ebf0c58c76a5797cdf3b6733855a1d06af6c076bf12f8760e543a10a7449b8"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "a4bcb4a44956f1cab2caa53fbf2d1f7b54a0e9e965f45dbd055e66cb24d83967"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "43ba22df3eea934f4ee25de67fd55980a3d987efdd8f07aad055ae03c33c0169"
+        }
+      ]
     }
   ],
   "budget_microusd": {

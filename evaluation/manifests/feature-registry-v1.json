@@ -18518,7 +18518,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-maximum-capacity-engineering-v1.json",
         "schema_version": "edara.maximum-capacity-engineering/v1",
-        "sha256": "f7187a3d5bda45570d28da7903bd5088f4f38cd32e55b280cf701f25b0afabbc",
+        "sha256": "59a412df24f646f36c03b7682e4d3b0d855b02e40655c1fc8175d531e5578acc",
         "verdict": "passed",
         "verdict_field": "verdict"
       },
@@ -18534,7 +18534,7 @@
     {
       "feature_id": "P333-X10-W1",
       "title": "Explicit operator-authorized upstream capability basis",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -18563,7 +18563,9 @@
         "observation": "User explicitly selects GLM official fallback and requests zero-send preview only."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "03695389e0098d7f3389a44fb9d2ca6efc09768f"
+        ],
         "paths": [
           "src/edara/framework/domain/live.py",
           "src/edara/framework/providers/capacity.py",
@@ -18598,13 +18600,13 @@
         "metrics": [
           {
             "metric_id": "explicit_basis",
-            "evidence_field": "checks.explicit_basis",
+            "evidence_field": "upstream_authorization_followup.checks.explicit_basis",
             "operator": "eq",
             "target": true
           },
           {
             "metric_id": "zero_send",
-            "evidence_field": "checks.zero_send",
+            "evidence_field": "upstream_authorization_followup.checks.zero_send",
             "operator": "eq",
             "target": true
           }
@@ -18620,9 +18622,19 @@
         "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
         "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "03695389e0098d7f3389a44fb9d2ca6efc09768f",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-maximum-capacity-engineering-v1.json",
+        "schema_version": "edara.maximum-capacity-engineering/v1",
+        "sha256": "59a412df24f646f36c03b7682e4d3b0d855b02e40655c1fc8175d531e5578acc",
+        "verdict": "passed",
+        "verdict_field": "upstream_authorization_followup.verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "03695389e0098d7f3389a44fb9d2ca6efc09768f"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

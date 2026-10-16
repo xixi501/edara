@@ -173,5 +173,232 @@
     "file": "installed-package.json",
     "sha256": "e9632283074e278be530394eaa9cbd6fcfe6be35f157e615910c8f2bb4250064"
   },
-  "test_source_boundary": "Final functional source tested in batch03. Afterwards only live_ports.py interface docstring changed; final wheel byte/source identity and installed CLI preview verified against d73ed59."
+  "test_source_boundary": "Final functional source tested in batch03. Afterwards only live_ports.py interface docstring changed; final wheel byte/source identity and installed CLI preview verified against d73ed59.",
+  "upstream_authorization_followup": {
+    "verdict": "passed",
+    "source_commit": "03695389e0098d7f3389a44fb9d2ca6efc09768f",
+    "source_version": "3c89257bd682b3f018294bdae57f0cc2fce55b5a5427082fd3005bca1e3dedc9",
+    "feature_id": "P333-X10-W1",
+    "checks": {
+      "explicit_basis": true,
+      "zero_send": true
+    },
+    "capability_facts": {
+      "checked_on": "2026-10-16",
+      "autodl": {
+        "url": "https://www.autodl.art/large-model/market/82/GLM-5.3-flash",
+        "inspection": "Public browser UI, no login or model request",
+        "context_label": "1000K",
+        "max_output_published": false,
+        "separate_reasoning_budget_published": false,
+        "prices_cny_per_million": {
+          "input": "0.800",
+          "cached_input": "0.230",
+          "output": "2.800"
+        }
+      },
+      "official_sources": [
+        "https://docs.z.ai/guides/vlm/glm-5.3-flash",
+        "https://docs.z.ai/api-reference/llm/chat-completion",
+        "https://docs.z.ai/guides/capabilities/thinking",
+        "https://docs.z.ai/guides/capabilities/thinking-mode"
+      ],
+      "adopted": {
+        "context_window": 1000000,
+        "max_output_tokens": 131072,
+        "context_margin": 4096,
+        "thinking": {
+          "type": "enabled",
+          "clear_thinking": false
+        },
+        "reasoning_effort": "low",
+        "allowed_reasoning_efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "official_default_effort": "max",
+        "separate_reasoning_budget_tokens": null,
+        "reasoning_in_output": true
+      },
+      "reasoning_boundary": "Official docs specify effort categories and consumption but no fixed per-effort token allocation or independent budget_tokens. Retain existing combined reasoning/final-output accounting; no guaranteed final-answer quota and no fabricated effort-token mapping.",
+      "legacy": {
+        "file": "development-loop-20261003/unified-capacity-08/capacity-profile.json",
+        "sha256": "377b608bec11fbf4ba0ce7ba7ecd22add0ed2577e394c9e9016f968da7f2633c",
+        "context_window": 1048576,
+        "max_output_tokens": 131072,
+        "reasoning_in_output": true,
+        "verification": "documented_pending_endpoint",
+        "use": "Historical clue only; current official 1M interpretation is 1000000, not old binary expansion."
+      },
+      "authorization": "User explicitly authorized GLM official fallback when AutoDL lacks complete details; zero-send preview only.",
+      "capability_basis": "upstream_documented_authorized",
+      "endpoint_empirically_verified": false,
+      "new_model_calls": 0
+    },
+    "configuration": {
+      "file": "proposed-config.json",
+      "sha256": "4b8ec97fceb2133132eae7d82cd28b2fb186e1410cf3427c9a212e56c23c1fe3",
+      "roles": [
+        "reviewer",
+        "judge_b"
+      ]
+    },
+    "test_batches": [
+      {
+        "file": "p333-glm-official-capacity-01.xml",
+        "sha256": "8784da56c723ca07d88cd8bd67d563380d75db2e0c02b3ac5ae282ac3db23b74",
+        "tests": 77,
+        "failures": [
+          "test_authorized_upstream_capacity_is_bound_and_not_endpoint_verified"
+        ]
+      },
+      {
+        "file": "p333-glm-official-capacity-02.xml",
+        "sha256": "c0ed71c09bb578da31b666b569e7b97686354907aaca8355d544a73f7a6ed804",
+        "tests": 1,
+        "failures": []
+      }
+    ],
+    "test_executions": 78,
+    "distinct_tests_finally_passed": 77,
+    "retained_failure": "First batch76pass/1failed: new assertion incorrectly matched exception text instead of identity_conflict code; assertion corrected and one targeted case passed. Production behavior correctly rejected changed authorization.",
+    "zero_send_preview": {
+      "status": "ready",
+      "evidence_file": "zero-send-evidence.json",
+      "sha256": "8b7d71bf38b9255ba8e2cdb54a8c0b9de43dfc5298f72a7ed06bb14fd79ba131",
+      "before_sha256": "8da8ac3161b7b28b3bf752b33391caf392e0bcc30f70819002beee59472b018c",
+      "after_sha256": "8da8ac3161b7b28b3bf752b33391caf392e0bcc30f70819002beee59472b018c",
+      "model_readiness": {
+        "design": {
+          "capability_basis": "endpoint",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": true,
+          "output_limit": 393216,
+          "quote_microusd": 472235,
+          "status": "ready",
+          "timeout_seconds": 5400,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        },
+        "evidence": {
+          "capability_basis": "endpoint",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": true,
+          "output_limit": 393216,
+          "quote_microusd": 472235,
+          "status": "ready",
+          "timeout_seconds": 5400,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        },
+        "judge_a": {
+          "capability_basis": "endpoint",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": true,
+          "output_limit": 393216,
+          "quote_microusd": 472247,
+          "status": "ready",
+          "timeout_seconds": 5400,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        },
+        "judge_b": {
+          "capability_basis": "upstream_documented_authorized",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": false,
+          "output_limit": 131072,
+          "quote_microusd": 54730,
+          "status": "ready",
+          "timeout_seconds": 1800,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        },
+        "policy": {
+          "capability_basis": "endpoint",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": true,
+          "output_limit": 393216,
+          "quote_microusd": 472247,
+          "status": "ready",
+          "timeout_seconds": 5400,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        },
+        "reviewer": {
+          "capability_basis": "upstream_documented_authorized",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": false,
+          "output_limit": 131072,
+          "quote_microusd": 54725,
+          "status": "ready",
+          "timeout_seconds": 1800,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        },
+        "summary": {
+          "capability_basis": "endpoint",
+          "capacity_policy": "max_available/v1",
+          "configuration_only": true,
+          "endpoint_capabilities_verified": true,
+          "output_limit": 393216,
+          "quote_microusd": 472235,
+          "status": "ready",
+          "timeout_seconds": 5400,
+          "token_estimator": "canonical-request-utf8-bytes-plus-1024/v1"
+        }
+      },
+      "saved_request_capacity": [
+        {
+          "purpose": "policy",
+          "status": "ready",
+          "input_bound": 131911,
+          "output_limit": 393216,
+          "quote_microusd": 511433,
+          "timeout_seconds": 5400
+        },
+        {
+          "purpose": "evidence",
+          "status": "ready",
+          "input_bound": 421567,
+          "output_limit": 393216,
+          "quote_microusd": 598330,
+          "timeout_seconds": 5400
+        },
+        {
+          "purpose": "summary",
+          "status": "ready",
+          "input_bound": 2112,
+          "output_limit": 393216,
+          "quote_microusd": 472493,
+          "timeout_seconds": 5400
+        },
+        {
+          "purpose": "reviewer",
+          "status": "ready",
+          "input_bound": 356681,
+          "output_limit": 131072,
+          "quote_microusd": 97005,
+          "timeout_seconds": 1800
+        }
+      ]
+    },
+    "budget": {
+      "spent_microusd": 3871744,
+      "held_microusd": 55155,
+      "limits_microusd": [
+        24000000,
+        6000000,
+        30000000
+      ]
+    },
+    "remaining_launch_conditions": [
+      "Freeze/install this new source before execution; the previously prepared installed environment is still d73ed59.",
+      "At actual authorized launch, verify current provider availability, explicit credential availability and provider account balance. Zero-send preview performs none of these authenticated/live checks.",
+      "User requested stop before next run; no new run or automatic continuation authorized this turn."
+    ],
+    "not_blocking_under_user_authorization": "AutoDL unpublished maximum is transparently replaced by authorized official upstream rules, not an empirical endpoint verification.",
+    "new_real_calls": 0,
+    "new_real_runs": 0
+  }
 }

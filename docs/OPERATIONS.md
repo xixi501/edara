@@ -28,7 +28,7 @@ edara-framework live-preview --config PROPOSED_CONFIG --parser-config PARSER_CON
 
 Policy 可按绑定反馈选择纠正或停止；不同缺陷的后继仍共享原模型、工具和费用剩余，祖先已用的格式修复资格不刷新。再次保留已获得纠正机会的同一缺陷不开放新调用。成功后所有祖先失败仍保留，后续普通补证审核不继承过期纠正包。旧 stopped run 不使用新源码重新打开。
 
-新建同一 campaign 的后继 Proposal 时，`live-run --predecessor-run-id STOPPED_RUN_ID` 显式绑定已停止的前驱。首次安装科研进展附加结构前使用 SQLite backup API 保存一致性快照；`status`、`diagnose` 不安装或升级结构。兼容旧运行只作为历史工作导入，新代码拒绝对其重新派发、解暂停或发送；旧冻结环境仍可查看原 run。
+新建同一 campaign 的后继 Proposal 时，`live-run --predecessor-run-id PREDECESSOR_RUN_ID` 显式绑定已停止的前驱。也支持严格核实的暂停 Policy 截断前驱：原 owner 已退出，唯一未处理失败为 root Policy 的已收到且已结算截断，子任务均已提交或有正式处理记录，无未决调用或运行实验。该检查只读，不重发截断请求、不把暂停改成科学停止。首次安装科研进展附加结构前使用 SQLite backup API 保存一致性快照；`status`、`diagnose` 不安装或升级结构。兼容旧运行只作为历史工作导入，新代码拒绝对其重新派发、解暂停或发送；旧冻结环境仍可查看原 run。
 
 科研修订按原材料、问题、动作和实际证据的稳定指纹准入，不再把 `candidate_revision_used`／`proposal_revision_used` 当作新协议的一次总额度。它们仅是历史事实；模型、工具、调用及共享资金额度仍在发送前检查。来源侧既有无进展门槛尚未替换，不能声称全部进展协议完成。
 

@@ -12,7 +12,7 @@
 
 `P333-X6-W1` 是独立的真实 Proposal 开发诊断：真实文献和模型、扩展检索、共享 24/6/30 USD 预算，实验保持 `not_run`。其冻结环境与工程开发隔离；失败、未知预留、实际费用和产物单独记在 [试跑记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)，不因工程验收通过而宣称真实方案或外评完成。
 
-本轮继续使用五篇启发论文，DeepSeek 生成／摘要与独立 GLM Reviewer，沿用共享账本。第 16 次实际走通来源绑定重审和 9 个本地读取的原生批次；模型仍漏声明两项关系的完整来源覆盖，Policy 按现有限制停止。尚无完整真实 Proposal，六项外评未执行；不补填引用或用新 run 刷新已用返工。自动接续继续暂停。
+本轮继续使用五篇启发论文，DeepSeek 生成／摘要与独立 GLM Reviewer，沿用共享账本。最新第 24 次完成 41 项来源审查和综合，随后 Policy 的 4096 输出额度全部用于推理、正文为空，已工程暂停。来源独立负评和未知仍保留；尚无完整真实 Proposal，六项外评未执行。容量修复后的下一次 run 尚未开始，自动接续继续暂停。
 
 当前 CLI 使用新的 `edara.framework-workspace/v6`。核心与实验依赖仍分别由 `requirements/framework-stage0.lock`、`requirements/framework-experiments.lock` 锁定；原 v1—v5 工作区只由各自冻结环境读取和恢复，不自动迁移。准备好显式离线编译环境后，可运行：
 

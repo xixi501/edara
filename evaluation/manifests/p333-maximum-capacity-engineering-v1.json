@@ -4,9 +4,10 @@
   "source_version": "b0c63164b667f72eb187603bc271be86f80b705700e70bd265c518c08cbcffdc",
   "branch": "codex/framework-migration",
   "implementation_commits": [
-    "1d484f9"
+    "1d484f90e427bf69474558c3edb759198b762e47",
+    "d73ed595b1fc8be604afdebebeefdbe379a7f770"
   ],
-  "status": "offline_tests_passed_installation_pending",
+  "status": "passed",
   "test_batches": [
     {
       "file": "p333-maximum-integrated-01.xml",
@@ -76,7 +77,7 @@
     "after_sha256": "8da8ac3161b7b28b3bf752b33391caf392e0bcc30f70819002beee59472b018c",
     "config_file": "proposed-config.json",
     "evidence_file": "zero-send-evidence.json",
-    "sha256": "1d85578f89cc9ba5aa5289cb03ad8a0da1d640a308f58ee5db5d32bff3cbf3f8",
+    "sha256": "78e8d56373f95f0c92687b47dc88fe8a5494902d41251d04d055522e8fc9625e",
     "requests": [
       {
         "purpose": "policy",
@@ -115,7 +116,9 @@
         "timeout_seconds": null
       }
     ],
-    "input_bound_is_actual_token_count": false
+    "input_bound_is_actual_token_count": false,
+    "source_version": "b0c63164b667f72eb187603bc271be86f80b705700e70bd265c518c08cbcffdc",
+    "installed_environment": true
   },
   "remaining_live_readiness": [
     "AutoDL GLM-5.3-flash endpoint exact context/output and reasoning/tool capability evidence is incomplete; upstream_documented remains not_ready.",
@@ -147,5 +150,28 @@
   "real_proposal_complete": false,
   "external_evaluation_completed": 0,
   "external_evaluation_denominator": 6,
-  "boundary": "Stop before next real run. No model/service probe, private answer read, real experiment, auto-continuation, push or merge. Existing historical74 tests and old full terminal audits not repeated."
+  "boundary": "Stop before next real run. No model/service probe, private answer read, real experiment, auto-continuation, push or merge. Existing historical74 tests and old full terminal audits not repeated.",
+  "verdict": "passed",
+  "installed_package": {
+    "schema_version": "edara.installed-package/v2",
+    "status": "verified",
+    "git_commit": "d73ed595b1fc8be604afdebebeefdbe379a7f770",
+    "source_version": "b0c63164b667f72eb187603bc271be86f80b705700e70bd265c518c08cbcffdc",
+    "wheel_sha256": "7d1c8fcfb0535c86fd497e747dacee4c1e2c90bcdb2f4c48bd9884a70298a8ce",
+    "all_source_bytes_match": true,
+    "compared_all_package_python_files": 422,
+    "same_source_identity_as_build": true,
+    "dependency_check_passed": true,
+    "dependency_package_count": 57,
+    "cli_help_passed": true,
+    "installed_zero_send_preview_status": "not_ready",
+    "new_real_calls": 0,
+    "new_real_runs": 0,
+    "boundary": "Reused previously prepared dependency environment only. Fixed-capacity launch scripts remain disabled. No run was created or started."
+  },
+  "installation_evidence": {
+    "file": "installed-package.json",
+    "sha256": "e9632283074e278be530394eaa9cbd6fcfe6be35f157e615910c8f2bb4250064"
+  },
+  "test_source_boundary": "Final functional source tested in batch03. Afterwards only live_ports.py interface docstring changed; final wheel byte/source identity and installed CLI preview verified against d73ed59."
 }

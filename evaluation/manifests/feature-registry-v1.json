@@ -18370,7 +18370,7 @@
     {
       "feature_id": "P333-X10",
       "title": "Unified maximum available capacity at the recorded live send boundary",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -18407,11 +18407,14 @@
             "sha256": "0c2d4905991f6ae50a65d73f161b707b0666aa5b193d6c90f56a231acfd7d01d"
           }
         ],
-        "input_bundle_sha256": "b2c8eb3a534676d550d1286e8b108bed2d8ef2021a48e3614e49cbf18097be78",
+        "input_bundle_sha256": "afbcc1e949a38fdacafb3420bc13bcedc30c8cb68a23f109f9e3de7fcff7016f",
         "observation": "Attempt24 is paused after received/settled Policy truncation; its original response and bill remain unchanged. User superseded the fixed 16384 plan and requires zero-send verification and a stop before the next real run."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "1d484f90e427bf69474558c3edb759198b762e47",
+          "d73ed595b1fc8be604afdebebeefdbe379a7f770"
+        ],
         "paths": [
           "src/edara/framework/domain/live.py",
           "src/edara/framework/providers/live.py",
@@ -18420,7 +18423,13 @@
           "src/edara/framework/context/middleware.py",
           "src/edara/framework/context/recorded.py",
           "src/edara/framework/profiles/live.py",
-          "src/edara/framework/storage/format_repair.py"
+          "src/edara/framework/storage/format_repair.py",
+          "src/edara/framework/providers/capacity.py",
+          "src/edara/framework/storage/capacity.py",
+          "src/edara/framework/storage/live_binding.py",
+          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/providers/model_factory.py",
+          "src/edara/framework/cli.py"
         ],
         "boundary": "New explicitly maximum-capacity configurations only. Legacy fixed configurations and archived requests retain their frozen semantics. No new real run, model request, private-reference read, auto-continuation, push or merge in this repair turn."
       },
@@ -18440,7 +18449,15 @@
         ]
       },
       "acceptance": {
-        "fixed_tests": [],
+        "fixed_tests": [
+          "tests/framework/test_maximum_provider_capacity.py::test_maximum_is_the_largest_feasible_integer_in_the_complete_wire",
+          "tests/framework/test_maximum_provider_capacity.py::test_mock_sender_uses_the_bound_large_timeout_and_exact_wire",
+          "tests/framework/test_maximum_live_capacity.py::test_original_capacity_replays_with_saved_budget_after_other_spending",
+          "tests/framework/test_maximum_live_capacity.py::test_parallel_full_hold_waits_then_replans_without_publishing",
+          "tests/framework/test_maximum_live_capacity.py::test_settled_unknown_usage_is_not_a_temporarily_releasable_hold",
+          "tests/framework/test_maximum_live_capacity.py::test_summary_has_its_own_capacity_not_worker_caps",
+          "tests/framework/test_maximum_live_capacity.py::test_six_judge_requests_use_maximum_with_separate_tasks_and_private_previews_denied"
+        ],
         "historical_backtest": {
           "applicable": false,
           "cases": [],
@@ -18496,9 +18513,20 @@
         "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
         "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "d73ed595b1fc8be604afdebebeefdbe379a7f770",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-maximum-capacity-engineering-v1.json",
+        "schema_version": "edara.maximum-capacity-engineering/v1",
+        "sha256": "f7187a3d5bda45570d28da7903bd5088f4f38cd32e55b280cf701f25b0afabbc",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "1d484f90e427bf69474558c3edb759198b762e47",
+          "d73ed595b1fc8be604afdebebeefdbe379a7f770"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

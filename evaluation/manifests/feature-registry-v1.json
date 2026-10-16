@@ -18947,7 +18947,8 @@
       },
       "implementation": {
         "commits": [
-          "0ff84ad78388ee9f283fcca7ca55afa7338ed765"
+          "0ff84ad78388ee9f283fcca7ca55afa7338ed765",
+          "e8fa1e80ee74719973eb02da83c4bcff33a1daf4"
         ],
         "paths": [
           "src/edara/framework/context/builder.py",
@@ -18997,7 +18998,10 @@
           "tests/framework/test_evidence_acquisition.py::test_policy_graph_binds_purpose_through_summary_restore_and_actual_requests",
           "tests/framework/test_evidence_acquisition.py::test_failed_review_scope_survives_new_run_ids_but_reliable_source_view_is_distinct",
           "tests/framework/test_evidence_acquisition.py::test_host_checkpoints_bound_acquisition_and_replays_without_calls",
-          "tests/framework/test_evidence_scope_changes.py::test_mapped_new_necessary_citation_does_not_inherit_unrelated_subset_failure"
+          "tests/framework/test_evidence_scope_changes.py::test_mapped_new_necessary_citation_does_not_inherit_unrelated_subset_failure",
+          "tests/framework/test_shared_read_sets.py::test_nested_reviews_and_artifact_dependencies_share_one_complete_list_without_losing_fields",
+          "tests/framework/test_shared_read_sets.py::test_real_prepared_package_check_restores_nested_history_and_still_rejects_omissions",
+          "tests/framework/test_evidence_scope_changes.py::test_deduplicated_object_can_use_a_later_actual_authors_frozen_evidence_map"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -19044,17 +19048,18 @@
         "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
       ],
       "result": {
-        "bound_commit": "0ff84ad78388ee9f283fcca7ca55afa7338ed765",
+        "bound_commit": "e8fa1e80ee74719973eb02da83c4bcff33a1daf4",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-evidence-work-engineering-v1.json",
         "schema_version": "edara.evidence-work-engineering/v1",
-        "sha256": "fb96ddfffd0d5c9dac3b96dc7b11a2436c66943772a669c0c63114f1459d7b4f",
+        "sha256": "b30884a4fb7df4110cf8e9d34e736dbeb624a898cc91e064c08eef05c1db99da",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
-          "0ff84ad78388ee9f283fcca7ca55afa7338ed765"
+          "0ff84ad78388ee9f283fcca7ca55afa7338ed765",
+          "e8fa1e80ee74719973eb02da83c4bcff33a1daf4"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

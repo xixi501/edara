@@ -18755,7 +18755,7 @@
     {
       "feature_id": "P333-X11",
       "title": "Policy-selected review resubmission and actionable scientific repair loop",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -18792,20 +18792,43 @@
         "observation": "Attempt26 stopped with two invalid candidate assessments; source correction omitted original draft delivery and a new gap resolution was still offered for review."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "c941820c71fc5f93c11b09a0c9b45195f2d23b3b"
+        ],
         "paths": [
-          "src/edara/framework/storage/proposal_repository.py",
-          "src/edara/framework/storage/proposal_context.py",
-          "src/edara/framework/storage/review_pairs.py",
+          "src/edara/framework/context/builder.py",
+          "src/edara/framework/context/recorded.py",
           "src/edara/framework/design/rules.py",
-          "src/edara/framework/runtime/control.py"
+          "src/edara/framework/domain/proposal.py",
+          "src/edara/framework/domain/workspace.py",
+          "src/edara/framework/evaluation/proposal.py",
+          "src/edara/framework/profiles/live.py",
+          "src/edara/framework/providers/model_factory.py",
+          "src/edara/framework/providers/proposal_fake.py",
+          "src/edara/framework/runtime/control.py",
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/storage/format_repair.py",
+          "src/edara/framework/storage/material_coverage.py",
+          "src/edara/framework/storage/policy_feedback.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/proposal_submission.py",
+          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "src/edara/framework/storage/review_pairs.py",
+          "src/edara/framework/storage/review_workflow.py",
+          "src/edara/framework/storage/run_repository.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/source_review_feedback.py"
         ],
         "boundary": "Only Proposal review/correction/repair and inherited supplementation/control paths. No experiments, online rule evolution, new retrieval engine, automatic continuation or old-run mutation."
       },
       "consumers": [
-        "All recorded live model roles",
-        "Shared generation/evaluation/campaign ledger",
-        "Zero-send configuration and complete-request previews"
+        "Proposal Policy legal menu and recorded control graph",
+        "Independent candidate, comparison and final review tasks and blind challenges",
+        "Candidate and linked Method/Plan revision admission",
+        "Source-review correction context and shared resource ledger",
+        "Current Proposal qualification and external evaluation"
       ],
       "dependencies": {
         "components": [
@@ -18819,13 +18842,19 @@
       },
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_review_loop.py::test_negative_candidate_offers_direct_revision"
+          "tests/framework/test_review_loop.py::test_negative_candidate_offers_direct_revision",
+          "tests/framework/test_review_loop.py::test_failed_review_reenters_same_opportunity_and_blind_challenge",
+          "tests/framework/test_review_loop.py::test_two_substantive_revisions_of_one_candidate_then_independent_resolution",
+          "tests/framework/test_review_loop.py::test_comparison_and_final_review_resubmission_share_the_same_graph",
+          "tests/framework/test_review_loop.py::test_illegal_policy_stop_is_corrected_with_original_allowance_and_replays",
+          "tests/framework/test_provided_proposal_integration.py::test_five_provided_pdfs_resume_preparation_and_finish_proposal_without_initial_search",
+          "tests/framework/test_proposal_backtracking.py::test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_candidate"
         ],
         "historical_backtest": {
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "Saved requests are read-only inputs to new prospective zero-send previews, never reissued or relabeled."
+          "reason": "Run26 invalid replies are read-only diagnostic inputs; this is not a scientific-quality historical backtest."
         },
         "metrics": [
           {
@@ -18864,9 +18893,19 @@
         "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
         "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "c941820c71fc5f93c11b09a0c9b45195f2d23b3b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-review-loop-engineering-v1.json",
+        "schema_version": "edara.proposal-review-loop-engineering/v1",
+        "sha256": "305d5af4a931300ec498c1bb06b1e42fb44d0df82db1ed45fc001d2dec628727",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "c941820c71fc5f93c11b09a0c9b45195f2d23b3b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

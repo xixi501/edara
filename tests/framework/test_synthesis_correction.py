@@ -219,3 +219,37 @@ def test_correction_inherits_calls_tools_money_and_consumed_format_repair(tmp_pa
                 AIMessage(content="{}"), FrameworkError("invalid_model_output", "invalid fixture"),
                 model_identity="unused", output_limit=128, parameters={}))
     assert error.value.code == "format_repair_exhausted" and calls.rows() == before
+
+
+@pytest.mark.parametrize("other_failure", [False, True])
+def test_handled_synthesis_does_not_block_later_source_review_correction(tmp_path, other_failure):
+    from test_source_review_rework import prior_failed_task
+    repo, original, _, _ = failed_synthesis(tmp_path)
+    child = decide(repo, "synthesize")
+    ContextBuilder(repo).build(child)
+    finish(repo, child, ScienceDraft(kind="synthesize", text="Only the independently accepted evidence supports this bounded anchor; source gaps remain.",
+        artifact_ids=repo.package(child).eligible_evidence_ids, conclusion="unknown"))
+    # A new source version starts later source work, leaving the successful
+    # correction and its old failed draft unchanged as historical records.
+    with repo.workspace.transaction() as db:
+        db.execute("UPDATE questions SET evidence_revision=evidence_revision+1 WHERE run_id=?", (repo.run_id,))
+    acquisition = authorize(repo, "acquire")
+    _, document, _, _ = add_document(repo, acquisition, candidate("later"), label="later", parse=parsed(uncertain=True))
+    finish(repo, acquisition)
+    extract(repo, document=document)
+    reviewer, draft = review(repo)
+    with pytest.raises(FrameworkError) as rejected:
+        finish(repo, reviewer, draft)
+    repo.report_failure(reviewer.task_id, rejected.value.code, str(rejected.value))
+    assert rejected.value.code == "uncertain_source"
+    if other_failure:
+        prior_failed_task(repo, reviewer, "extract")
+    menu = repo.legal_actions(repo.observe())
+    assert any(item.get("work_kind") == "review" for item in menu) is (not other_failure)
+    assert repo.observe().research[0]["synthesis_feedback"][0]["status"] == "handled"
+    if not other_failure:
+        successor = authorize(repo, "review")
+        assert repo.package(successor).submission_feedback.original_task_id == reviewer.task_id
+        assert repo.package(successor).synthesis_feedback is None
+    else:
+        assert menu == [{"action": "stop"}]

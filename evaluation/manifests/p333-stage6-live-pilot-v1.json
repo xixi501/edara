@@ -2606,6 +2606,132 @@
           "sha256": "4febc54faaf180b49d4c1e39b90889743fda38e462a29d5f6772c7ec4b82f6ed"
         }
       ]
+    },
+    {
+      "attempt": 29,
+      "run_id": "b9247f4bb37544519b98f42b03d4b5c3",
+      "wheel_sha256": "48e8344cb4ffc96e5bd1f50060e91d060f628de195b12beca98218777c7a0240",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "stopped": true,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "explicit_not_sent_resumptions": 0,
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 126,
+        "science_artifacts": 31,
+        "science_reviews": 0,
+        "proposal_artifacts": 1,
+        "candidate": 0,
+        "assessment": 0,
+        "method": 0,
+        "plan": 0,
+        "proposal_review": 0,
+        "proposal_review_challenge": 0
+      },
+      "review_verdicts": {},
+      "operation_groups": [
+        {
+          "kind": "model",
+          "phase": "received",
+          "count": 14,
+          "sends": 14,
+          "cost": 352220,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "count": 5,
+          "sends": 5,
+          "cost": 84724,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 436944,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 352.74,
+      "source_views": {
+        "reliable_views": 250,
+        "scientific_objects": 26,
+        "screenings": 5,
+        "scientific_objects_adopting_views": 12,
+        "necessary_uncertain_objects": 3,
+        "admissible_source_review_objects": 13,
+        "dino_atom_admitted_to_actual_review": true
+      },
+      "prepared_context": {
+        "protocol": "sha256-canonical-list/v2",
+        "author_bytes_before": 399244,
+        "author_bytes_after": 159827,
+        "reviewer_bytes_before": 806964,
+        "reviewer_bytes_after": 482173,
+        "complete_restore_equals_frozen_package": true,
+        "context_capacity_failure": false
+      },
+      "failures": [
+        {
+          "task_id": "b9247f4bb37544519b98f42b03d4b5c3:decision:1:method:review",
+          "code": "scientific_change_in_format_repair",
+          "message": "Format correction changed substantive scientific content"
+        }
+      ],
+      "diagnosis": "The original GLM ScienceDraft tool arguments contained narrative text only, without kind or reviews. Pure format repair added a kind and 13 substantive judgments; the scientific-content guard correctly rejected it. The saved raw shape cannot enter the current source-review correction lane, which only recognizes three source submission codes and requires a parsable ScienceDraft. No formal scientific review was committed; no new attempt is launched.",
+      "scientific_boundary": "Text and failed correction are unsubmitted data, not 11 accepted / 2 insufficient formal judgments. The final stop explanation borrows run28 acquisition history; run29 had no acquisition task.",
+      "next_required_work": "Bind raw malformed review plus failed format reply and precise field diagnostics to the existing Policy-selected full source-review resubmission, preserving object/version/material scope, reviewer identity, remaining allowance and all fees. Never fill scientific judgments from narrative by program.",
+      "terminal_audit": {
+        "file": "terminal-consistency-zero-send.json",
+        "sha256": "e65bee6fffbe904d14a3fbdfca5172e8964adbd7137ee093d95deb35b2b7eb83",
+        "verifier_file": "terminal-x12-v2-candidate.py",
+        "verifier_sha256": "89b1709e3c5c9f270b4b7583cd4221c62131986fe7b55ab6835d351bbb492a3e",
+        "status": "passed",
+        "replay_invocations": 1,
+        "application_facts_unchanged": true,
+        "immutable_blobs_unchanged": true,
+        "checkpoint_facts_unchanged": true,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0
+      },
+      "retrieval": {
+        "actual_searches": 0,
+        "fetch_attempts": 0,
+        "new_documents": 0
+      },
+      "source_commit": "a963461e0b2da1cb63600ac9753bd1fe5ee071e2",
+      "execution_fingerprint": "0a809bd312aebd794b332f35b7c19a1371cb31ca913357686c9fea5ee89d1589",
+      "evidence": [
+        {
+          "file": "summary.json",
+          "sha256": "ad42e77d8caf507bc694e18a38b3bc5bf6d49da969f532d9b5c8863c20248f68"
+        },
+        {
+          "file": "terminal-consistency-zero-send.json",
+          "sha256": "e65bee6fffbe904d14a3fbdfca5172e8964adbd7137ee093d95deb35b2b7eb83"
+        }
+      ],
+      "preparation_boundary": "One installation and zero-send preview completed. The operator script retained old expected run-count/balance assertions; corrected only the remaining unpublished readiness/backup phase without rebuild/reinstall. No paid request was sent before readiness."
     }
   ],
   "budget_microusd": {
@@ -2629,11 +2755,11 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 28,
-    "run_id": "30cd502329424827bfa7a19115a775ed",
+    "attempt": 29,
+    "run_id": "b9247f4bb37544519b98f42b03d4b5c3",
     "proposal_status": "not_generated",
     "stopped": true,
-    "campaign_spent_microusd": 7730489,
+    "campaign_spent_microusd": 8167433,
     "campaign_held_microusd": 55155,
     "external_evaluation_status": "not_eligible_no_complete_proposal"
   },
@@ -2719,8 +2845,9 @@
     }
   ],
   "pending_decision": {
-    "status": "discussion_needed",
-    "topic": "Resolve source-evidence and review-submission stability before another real attempt; the Proposal review-loop engineering is implemented."
+    "action": "discuss_raw_source_review_resubmission_gap_before_another_real_attempt",
+    "reason": "Bind raw malformed review plus failed format reply and precise field diagnostics to the existing Policy-selected full source-review resubmission, preserving object/version/material scope, reviewer identity, remaining allowance and all fees. Never fill scientific judgments from narrative by program.",
+    "automatic_continuation": false
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",

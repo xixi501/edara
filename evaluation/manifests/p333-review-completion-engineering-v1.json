@@ -311,5 +311,41 @@
       "model_calls": 0
     },
     "boundary": "Raw artifacts, rules, packages, source bodies and actual capacity checks unchanged. Does not prove scientific acceptance."
+  },
+  "invalid_choice_author_correction": {
+    "status": "targeted_checks_passed",
+    "batches": [
+      {
+        "file": "p333-author-choice-01.xml",
+        "sha256": "35db22f78226adb08069ad7331a1707afc66f7d77e406d0da28de01bac1485d0",
+        "passed": 33,
+        "failed": 0
+      },
+      {
+        "file": "p333-author-choice-02.xml",
+        "sha256": "a6908d2d933efabee875924f078496d77e481c204dc5e221635e32f1648a7f0b",
+        "passed": 35,
+        "failed": 0
+      }
+    ],
+    "test_executions": 68,
+    "distinct_tests_finally_passed": 35,
+    "first_batch_boundary": "Before final strict JSON equivalence and missing internal endpoint diagnostic additions; final batch covers the final implementation.",
+    "scope": "Policy author correction of complete invalid-choice drafts; original/failed response binding; strict other-field/type equality; explicit same-draft missing endpoint feedback; original reads; inherited resource and format allowance; cross-run defect dedup; independent source review; complete fake five-PDF Proposal.",
+    "warning": "Existing xunit2/record_property warning in full integration.",
+    "real_request_diagnostic": {
+      "file": "p333-author-choice-diagnostic.json",
+      "sha256": "aa2a8154c81518de02e05cbfb8937660ca50a1d37cb2b60665ca80e6c2c673a5",
+      "original_read_count": 66,
+      "documents": 5,
+      "field_errors": [
+        "relations.7.relation invalid enum",
+        "relations.3.statement_key undefined in original draft"
+      ],
+      "model_calls": 0,
+      "database_writes": 0,
+      "admission_performed": false
+    },
+    "boundary": "No scientific relation or endpoint selected by program. Original stopped run22 not reopened. Real Proposal still pending."
   }
 }

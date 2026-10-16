@@ -1,4 +1,4 @@
-"""Bound author resubmissions for two observed defects, using one lifecycle.
+"""Bound author resubmissions for observed submission defects, using one lifecycle.
 
 The module and defect table retain their original names for frozen history.
 New packages write author_feedback; synthesis_feedback is read-only legacy data.
@@ -6,6 +6,7 @@ New packages write author_feedback; synthesis_feedback is read-only legacy data.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pydantic import ValidationError
 
 from ..domain.contracts import FrameworkError
@@ -187,20 +188,39 @@ def _extract_original(repo, db, task_id):
         errors = error.errors(include_input=False, include_context=False, include_url=False)
     else:
         return None
-    if not errors or any(item["type"] != "extra_forbidden" or len(item["loc"]) != 1 for item in errors):
+    extra, field_errors = (), ()
+    if errors and all(item["type"] == "extra_forbidden" and len(item["loc"]) == 1 for item in errors):
+        category = "extra_shape"
+        extra = tuple(sorted(item["loc"][0] for item in errors))
+        if any(payload[key] in (None, "", [], {}) for key in extra):
+            return None
+        known = {key: value for key, value in payload.items() if key not in extra}
+    elif errors and all(item["type"] == "literal_error" for item in errors):
+        category = "invalid_choice"
+        # Only identify an author-owned correction. Never guess an enum value,
+        # treat the failed format response as submitted science, or alter it.
+        known = deepcopy(payload)
+        for item in errors:
+            left, right = known, fixed
+            try:
+                for key in item["loc"][:-1]:
+                    left, right = left[key], right[key]
+                key = item["loc"][-1]
+                if not isinstance(left[key], str) or not left[key].strip():
+                    return None
+                left[key] = right[key]
+            except (KeyError, IndexError, TypeError):
+                return None
+        field_errors = tuple({**item, "loc": list(item["loc"])} for item in errors)
+    else:
         return None
-    extra = tuple(sorted(item["loc"][0] for item in errors))
-    if any(payload[key] in (None, "", [], {}) for key in extra):
+    # Strict JSON equality also rejects bool/number and integer/float changes.
+    if digest(fixed) != digest(known):
         return None
-    known = {key: value for key, value in payload.items() if key not in extra}
     from ..domain.science_output import validate_draft
     try:
-        known_draft = validate_draft(known, task, material_coverage=bool(package.material_coverage))
+        known_draft = validate_draft(fixed, task, material_coverage=bool(package.material_coverage))
     except FrameworkError:
-        return None
-    # This observed class only removed the extra fields; altered scientific
-    # fields in a failed repair do not gain an additional automatic pathway.
-    if fixed != known:
         return None
     from .format_repair import semantic_form
     repair_data = json.loads(repair["data"])
@@ -215,12 +235,21 @@ def _extract_original(repo, db, task_id):
         declared.update(item.span_ids)
     atoms = {item.key for item in known_draft.atoms}
     statements = {item.key for item in known_draft.statements}
+    missing_endpoints = tuple({"type": "draft_reference", "loc": ["relations", index, field],
+        "msg": "Relation endpoint is not defined in this author's draft; reconsider the source and submit a complete bound draft.",
+        "declared_keys": sorted(keys)}
+        for index, item in enumerate(known_draft.relations)
+        for field, keys in (("atom_key", atoms), ("statement_key", statements)) if getattr(item, field) not in keys)
     if (not declared <= {read.span_id for read in reads} or not set(known_draft.artifact_ids) <= set(package.artifact_ids)
             or len(atoms) != len(known_draft.atoms) or len(statements) != len(known_draft.statements)
             or len({item.key for item in known_draft.relations}) != len(known_draft.relations)
-            or any(item.atom_key not in atoms or item.statement_key not in statements for item in known_draft.relations)
+            or category == "extra_shape" and missing_endpoints
             or any(item.source_id not in package.source_ids for item in known_draft.source_screenings)):
         return None
+    # A missing key inside this author's complete draft is returned as a defect,
+    # never rebound to another statement by the program. External artifact and
+    # source permissions above remain strict. Submission still validates keys.
+    field_errors = (*field_errors, *missing_endpoints)
     from .review_diagnostics import require_request_sources
     try:
         # The original extract grant often has no mandatory spans. The actual
@@ -246,14 +275,16 @@ def _extract_original(repo, db, task_id):
     # A different note name, wording, local reread set or execution/source label
     # cannot reopen the same extra-shape defect on the same authorized corpus.
     stable_documents = sorted({(item["raw_sha256"], item["text_sha256"]) for item in documents_bound})
-    defect = digest(["extract-extra-shape", stable_documents, _structural_contract(schemas[0])])
+    defect = digest(["extract-extra-shape" if category == "extra_shape" else "extract-invalid-choice",
+                     stable_documents, _structural_contract(schemas[0])])
     parent = feedback_for(package)
     ancestors = (*parent.ancestor_task_ids, parent.original_task_id) if parent else ()
     saved_package = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
-    return AuthorSubmissionFeedback(category="extra_shape", work_kind="extract", code="scientific_change_in_format_repair",
+    return AuthorSubmissionFeedback(category=category, work_kind="extract", code="scientific_change_in_format_repair",
         original_task_id=task_id, original_operation_id=row["operation_id"], original_response=ScopedBlob.model_validate_json(row["response_ref"]),
         original_package_sha256=digest(json.loads(saved_package[0])), original_payload=payload,
         original_read_set=reads, document_bindings=documents_bound, artifact_bindings=tuple(state[0]), original_reviews=tuple(state[1]), extra_fields=extra,
+        field_errors=field_errors,
         failed_format_operation_id=fixed_row["operation_id"], failed_format_response=ScopedBlob.model_validate_json(fixed_row["response_ref"]),
         failed_format_payload=fixed, state_fingerprint=digest([documents_bound, state[0], [read.model_dump(mode="json") for read in reads]]),
         defect_keys=(defect,), ancestor_task_ids=ancestors)

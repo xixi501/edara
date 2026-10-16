@@ -28,7 +28,7 @@ from test_synthesis_correction import decide, failed_synthesis
 PREFIX = "Here is a summary of the conversation to date:\n\n"
 
 
-def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="Preserve source conditions.", more_reads=False, invalid=None, screening=False):
+def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="Preserve source conditions.", more_reads=False, invalid=None, screening=False, invalid_choice=False, missing_endpoint=False):
     repo = repo or proposal_run(tmp_path)
     if screening or invalid in {"screening_source", "screening_span"}:
         with repo.workspace.transaction() as db:
@@ -65,7 +65,18 @@ def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="P
         known["source_screenings"] = [{"source_id": "foreign-source" if invalid == "screening_source" else
             other_document.source_id if invalid == "screening_span" else document.source_id,
             "judgment": "relevant", "reason": "Explicit source scope fixture", "basis": "read_spans", "span_ids": [span_id]}]
+    if missing_endpoint:
+        known["relations"][0]["statement_key"] = "undefined-statement"
     payload = {**known, name: "" if invalid == "empty_extra" else "This explanatory material must be considered by the author."}
+    if invalid_choice:
+        if invalid == "type_shift":
+            known["gap_resolved"] = False
+        payload = deepcopy(known)
+        payload["relations"][0]["relation"] = "boounds"
+        if invalid == "changed_other_field":
+            known["relations"][0]["reason"] = "Unrelated scientific rewrite in the failed format response."
+        if invalid == "type_shift":
+            known["gap_resolved"] = 0
     memory = {"kind": "working_memory", "tool_results": deepcopy(receipts), "notes": "Preserve unresolved obligations."}
     if invalid == "notes":
         memory["tool_results"] = []; memory["notes"] = dump(receipts)
@@ -111,29 +122,41 @@ def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="P
 
 
 @pytest.mark.parametrize("screening", [False, True])
-def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review(tmp_path, monkeypatch, screening):
+@pytest.mark.parametrize("invalid_choice", [False, True])
+def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review(tmp_path, monkeypatch, screening, invalid_choice):
     from edara.framework.providers.proposal_fake import ProposalFakeModel
     from edara.framework.providers.science_fake import visible, _outputs
     original_worker = ProposalFakeModel._science_worker
     def author(messages):
         _, context, tools = visible(messages)
         feedback = context.get("package", {}).get("author_feedback")
-        if feedback and feedback["category"] == "extra_shape":
+        if feedback and feedback["category"] in {"extra_shape", "invalid_choice"}:
             if not _outputs(tools, "read_span"):
                 return "read_span", {"span_id": feedback["original_read_set"][0]["span_id"]}
             # Explicit fake author response; production does not perform this rewrite.
             draft = {key: value for key, value in feedback["original_payload"].items() if key in ScienceDraft.model_fields}
+            if feedback["category"] == "invalid_choice":
+                draft = deepcopy(draft)
+                draft["relations"][0]["relation"] = "bounds"
+                draft["relations"][0]["statement_key"] = "s"
             draft["text"] = "Author reconsidered the original source and preserved its explanatory qualification."
             return "ScienceDraft", draft
         return original_worker(messages)
     monkeypatch.setattr(ProposalFakeModel, "_science_worker", staticmethod(author))
-    repo, original, payload, rejected_format = extra_failure(tmp_path, screening=screening)
+    repo, original, payload, rejected_format = extra_failure(tmp_path, screening=screening,
+        invalid_choice=invalid_choice, missing_endpoint=invalid_choice)
     parent_reads = repo.science_reads(original.task_id)
     assert repo.inspect("artifact") == []
     child = authorize(repo, "extract")
     package = repo.package(child)
     feedback = package.author_feedback
-    assert feedback.category == "extra_shape" and feedback.original_payload == payload
+    assert feedback.category == ("invalid_choice" if invalid_choice else "extra_shape") and feedback.original_payload == payload
+    if invalid_choice:
+        assert feedback.field_errors[0]["loc"] == ["relations", 0, "relation"]
+        assert "supports" in feedback.field_errors[0]["msg"]
+        assert feedback.field_errors[1]["loc"] == ["relations", 0, "statement_key"]
+        assert feedback.field_errors[1]["declared_keys"] == ["s"]
+        assert feedback.original_payload["relations"][0]["statement_key"] == "undefined-statement"
     assert feedback.failed_format_payload == rejected_format and package.synthesis_feedback is None
     assert set(package.required_span_ids) == {read.span_id for read in parent_reads}
     assert repo.science_reads(child.task_id) == ()
@@ -183,6 +206,26 @@ def test_extra_defect_identity_survives_renaming_wording_more_reads_and_a_new_ru
     decide(repo, "stop")
     later = repo.workspace.create_run("proposal_supported", "proposal")
     extra_failure(repo=later, name="another_note_name", wording="Entirely different author wording", more_reads=True)
+    state = later.observe().research[0]["author_feedback"][0]
+    assert tuple(state["feedback"]["defect_keys"]) == first_key
+    assert state["status"] == "unavailable" and later.legal_actions(later.observe()) == [{"action": "stop"}]
+
+
+@pytest.mark.parametrize("invalid", ["changed_other_field", "type_shift", "foreign_span", "other_error", "mixed", "truncated", "unknown", "notes", "missing_wire"])
+def test_invalid_choice_correction_does_not_admit_other_changes_or_missing_bindings(tmp_path, invalid):
+    repo, _, _, _ = extra_failure(tmp_path, invalid_choice=True, invalid=invalid)
+    assert repo.legal_actions(repo.observe()) == [{"action": "stop"}]
+    assert repo.inspect("artifact") == []
+
+
+def test_invalid_choice_defect_cannot_reset_across_runs(tmp_path):
+    repo, _, _, _ = extra_failure(tmp_path, invalid_choice=True)
+    child = authorize(repo, "extract")
+    first_key = repo.package(child).author_feedback.defect_keys
+    decide(repo, "cancel", child)
+    decide(repo, "stop")
+    later = repo.workspace.create_run("proposal_supported", "proposal")
+    extra_failure(repo=later, invalid_choice=True, wording="Reworded draft", more_reads=True)
     state = later.observe().research[0]["author_feedback"][0]
     assert tuple(state["feedback"]["defect_keys"]) == first_key
     assert state["status"] == "unavailable" and later.legal_actions(later.observe()) == [{"action": "stop"}]

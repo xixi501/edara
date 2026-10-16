@@ -1093,3 +1093,7 @@ edara-agent research batch resume --manifest <batch.json>
 `ContextBuilder` 对 `artifacts`／`related_artifacts` 中字节完全相同的 `dependencies` 列表，以 `dependency_sets` 保存一次，各制品的 `dependencies_ref` 指向该完整列表的 canonical SHA-256。展开后必须与原列表逐项一致，包含原 run、task、document、span 和文本哈希；不同任务的依赖不合并。只改变准备输入的表示，存储制品和读取工具仍返回原表示。完整科学字段、规则、任务包、原文和原审查意见不裁剪，实际请求容量检查继续执行。
 
 第 21 次停止说明中的“修正后审查被阻塞”是 Policy 叙述错误；应以记录的失败、处理状态和实际菜单为准。原 review 错误已由新 Reviewer 提交处理，后续停止来自补证提取容量错误。
+
+### 无效枚举的作者纠正
+
+`invalid_choice` 复用现有 `author_feedback` 和原任务剩余资源：唯一完整提取稿只含非空字符串的枚举校验错误，已失败的格式修复只改变这些精确字段且通过完整输出校验，才可提供作者纠正动作。严格 canonical JSON 对比拒绝其他字段或类型变化。反馈包含原稿、失败修复、`field_errors`、原来源和独立意见；同稿中未定义的关系端点同时列明及提供已声明键集合，不由程序选取端点。跨 run、改拼写或下标不刷新该类别的缺陷身份。作者必须新提交，旧失败保持未消费，后续科学来源审查仍独立执行。外部来源、制品越权或原文未送达不走此路径。

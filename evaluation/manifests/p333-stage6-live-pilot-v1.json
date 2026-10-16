@@ -1745,6 +1745,94 @@
           "sha256": "dd8715918fc6c3b2b7da56025bc8f379b39bb52db307010362c8f2e05212f10f"
         }
       ]
+    },
+    {
+      "attempt": 22,
+      "run_id": "e9a88df421654d4397f84ad8c09bdcaf",
+      "source_commit": "b3204185608f30b1689306de757da6afc6889db5",
+      "execution_fingerprint": "d479c737438d75de8c96f7d3eb41a5edcea80f702106c40621e9835fbee51b9e",
+      "wheel_sha256": "fa2b6fd44df41e2cac86da11abda7942cea818c39ef616353b913e4bf90bcccd",
+      "config_sha256": "dcc7978ca8fcf82841f533f41a2a6d8335fbb9a5eb95f61c07a224cdb30f3c51",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "native",
+      "diagnosis": "Original extract draft contained relation value suuports and a separate relation endpoint st-lerf-field absent from its statement keys. Format repair changed only suuports to supports; content preservation rejected that semantic-field change. Existing extra-shape author correction did not cover invalid enum choices. No scientific artifact committed; the context-sharing repair was not exercised in a downstream task.",
+      "failures": [
+        {
+          "code": "scientific_change_in_format_repair",
+          "message": "Format correction changed substantive scientific content",
+          "task_id": "e9a88df421654d4397f84ad8c09bdcaf:decision:0:method:extract"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 66,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 11,
+          "sends": 11,
+          "cost": 85072,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "count": 4,
+          "sends": 4,
+          "cost": 51597,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 136669,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 159.698,
+      "elapsed_wall_boundary": "Launch intent through saved terminal result; includes preparation.",
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "6b79cab0451d50d59d34da6a6a037c4742e95358998a2c185a5ea16c3113c479"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "5551c8abf9c88209b55669417b212010ca792708ceb3f6b372e92877efabc456"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "8fede97dd561e150adcabfeef6fb2132a6a977f47be76106b49e26763c8eebb4"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "5d50128ebbe8a4230419041baeec2cb23f8e0aa2e0e443f7d433661178e59955"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -1768,19 +1856,19 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 21,
-    "run_id": "a4e44da0987a4f43adfd6fcbe2e247ac",
-    "campaign_spent_microusd": 2409431,
+    "attempt": 22,
+    "run_id": "e9a88df421654d4397f84ad8c09bdcaf",
+    "campaign_spent_microusd": 2546100,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_after_supplement_extract_context_capacity",
-    "scope": "attempts_1_through_21; latest run targeted diagnosis only, no complete Proposal; user-authorized engineering repair continues",
+    "generation_status": "stopped_after_invalid_choice_format_repair_rejection",
+    "scope": "attempts_1_through_22; targeted diagnosis of latest stop, no complete Proposal; engineering correction under existing authorization",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 46,
-    "source_reviews_in_latest_run": 36,
+    "science_artifacts_in_latest_run": 0,
+    "source_reviews_in_latest_run": 0,
     "scientific_experiments_run": false,
     "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received",
     "proposal_status": "not_generated"

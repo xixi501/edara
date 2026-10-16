@@ -261,7 +261,7 @@ class SynthesisSubmissionFeedback(Contract):
 
 
 class AuthorSubmissionFeedback(Contract):
-    category: Literal["ineligible_evidence", "extra_shape"]
+    category: Literal["ineligible_evidence", "extra_shape", "invalid_choice"]
     work_kind: Literal["synthesize", "extract"]
     code: Literal["unreviewed_evidence", "scientific_change_in_format_repair"]
     original_task_id: str
@@ -276,6 +276,7 @@ class AuthorSubmissionFeedback(Contract):
     original_read_set: tuple[ReadRecord, ...] = ()
     document_bindings: tuple[dict, ...] = ()
     extra_fields: tuple[str, ...] = ()
+    field_errors: tuple[dict, ...] = ()
     failed_format_operation_id: str | None = None
     failed_format_response: ScopedBlob | None = None
     failed_format_payload: dict | None = None

@@ -1,5 +1,71 @@
 {
   "actual_paid_cost_microusd": 0,
+  "author_submission_correction": {
+    "actual_attempt20_readonly_diagnostics": [
+      {
+        "file": "source-delivery-wrapper-diagnosis.json",
+        "sha256": "2934f0029fa8c2e22754ad4ce44e5d6381a7df6c47f28d36dfb92b1bec8ad777"
+      },
+      {
+        "file": "author-submission-diagnostic-new-contract.json",
+        "sha256": "fb63d4162b32d2de0290debf7e35a944e170b4540ff1393d436192a0b1b877ba"
+      }
+    ],
+    "boundary": "No old task execution, note deletion, weakened semantic_form, new tool authority or reset allowance. This adds only the observed complete extract extra-field class to the existing author lifecycle. Source-quality judgments still require an independent Reviewer.",
+    "distinct_tests_finally_passed": 43,
+    "main_batches": [
+      {
+        "failures": 1,
+        "file": "p333-author-screening-01.xml",
+        "sha256": "081c83efa06db57e5cd99ac3e2ed6dd632b051a04d16ae697659e51ea6120e70",
+        "tests": 4
+      },
+      {
+        "failures": 0,
+        "file": "p333-author-integration-01.xml",
+        "sha256": "aa4691a108344916ac6c1f6d7dbeaa163c6d4685c6ffc61b011706b9d3191a1d",
+        "tests": 2
+      }
+    ],
+    "retained_failures": "01 had a fixture assertion reading derived review_status from raw inspect artifacts.02 selected a nonexistent test name and executed zero tests;03/04 passed. Main real-response read-only diagnosis then exposed SourceScreening output lacking document_id;92ba02e uses span/document/source binding. Main screening01 had3 passed/1 new assertion failure because author screening is not a source-review object; corrected and verified in author-integration01. All original XML retained.",
+    "source_commits": [
+      "8b54d2c",
+      "92ba02e"
+    ],
+    "test_batches": [
+      {
+        "failures": [
+          "tests.framework.test_author_correction::test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review"
+        ],
+        "file": "p333-author-correction-01.xml",
+        "seconds": 95.988,
+        "sha256": "d7b707c0b4f5f56c18f2889a160a170956ba91bd2dfef9d165eaa3326b8e5286",
+        "tests": 28
+      },
+      {
+        "failures": [],
+        "file": "p333-author-correction-02.xml",
+        "seconds": 0,
+        "sha256": "f4611375c7ca21d7f6cab2ac57467d31fa709b74d42f54829c1566b7ef218539",
+        "tests": 0
+      },
+      {
+        "failures": [],
+        "file": "p333-author-correction-03.xml",
+        "seconds": 46.132,
+        "sha256": "e2a5d6a90dc538b7741817f673538d96bf4457c9bce6b2559d81e7807289fdfe",
+        "tests": 21
+      },
+      {
+        "failures": [],
+        "file": "p333-author-correction-04.xml",
+        "seconds": 31.506999999999998,
+        "sha256": "30183696c19eaa50924147fd395f5e57efaaa926d0217823d557e1b33678366c",
+        "tests": 10
+      }
+    ],
+    "test_executions": 59
+  },
   "checks": {
     "ancestor_resource_and_format_allowances": true,
     "complete_author_and_policy_rubrics_in_requests": true,

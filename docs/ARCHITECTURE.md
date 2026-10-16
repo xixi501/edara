@@ -8,7 +8,7 @@
 
 `research_progress/v1` 是 v6 的显式附加结构，记录 campaign 级研究身份、历史/当前run绑定及动作准入和结果。指纹绑定实质内容、原问题及实际候选证据；换 run、标题、ID 或无关候选证据不能刷新动作。Proposal 与 Study 统一读取新旧修订记录，已有操作账本继续负责调用、工具、费用及未知预留。来源任务侧旧无进展门槛尚未全面替换。
 
-`synthesis_feedback` 将作者错误采纳来源的提交问题交回 Policy。新任务包区分 readable context 和 eligible evidence；原稿、原意见和版本绑定完整保留。纠正沿用 `synthesize` 工种与图入口，新增版本化附加结构只保存稳定缺陷准入，不另建执行循环。原科学缺口不因综合稿成功而关闭。
+`storage.synthesis_feedback` 保留历史模块名，共用作者纠正生命周期；新包写 `author_feedback`，旧综合反馈只读解释。当前仅覆盖综合误采纳证据和完整提取稿的顶层额外字段两类已观察问题。新任务包区分 readable context 和 eligible evidence；原稿、原意见和版本绑定完整保留。纠正沿用 `synthesize` 工种与图入口，新增版本化附加结构只保存稳定缺陷准入，不另建执行循环。原科学缺口不因综合稿成功而关闭。
 
 本轮验收分组件与主树集成记录于 [Proposal 完成路径记录](../evaluation/manifests/p333-review-completion-engineering-v1.json)。通用逐问题讨论裁决和在线 Rubrics 升级尚未完成。fake 闭环、真实过审结果和六项外评分别报告；标准演化和扩展效果评测排在真实 Proposal 主路径之后。
 

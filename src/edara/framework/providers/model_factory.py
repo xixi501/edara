@@ -67,8 +67,9 @@ def worker_instructions(task):
         "candidate", "check_candidate", "compare_candidates", "method", "plan", "review_proposal",
         "revise_candidate", "revise_proposal"}
     call_rule = ("Use one tool call at a time, except a native response may batch authorized local reads named read_span, "
-        "read_artifact, catalog or artifacts within the remaining tool allowance. Never mix reads with a final draft, "
-        "locate, rank_evidence, search, acquire or other tools. An explicit single-action JSON transport still permits exactly one action. "
+        "read_artifact, catalog, artifacts or lexical locate within the remaining tool allowance. Only the local lexical "
+        "selector may batch locate; remote selection remains single-call. Never mix reads with a final draft, "
+        "rank_evidence, search, acquire or other tools. An explicit single-action JSON transport still permits exactly one action. "
         if read_batches else "Return exactly one tool call per response. ")
     common = (
         "You are an independent scientific agent working on the exact supplied task package. "

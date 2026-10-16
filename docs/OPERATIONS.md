@@ -94,7 +94,7 @@ Policy 的实际请求携带从当前合法行动生成的 `oneOf` 契约；客�
 
 若文本动作后附带模型自写的工具结果，完整响应必须拒绝；不能截取首个 JSON 或把 `RESULT` 文字记成工具回执。已有 `tool_protocol=native` 使用原生 `tools/tool_calls` 和真实 tool-role 回执，保留参数、读集、预算和科学提交检查。GLM 的框架绑定将 `any/required` 选择转换为 `auto` 并移除未声明的 parallel 控制；供应商能力依据和转接端实测状态分开记录。协议调整进入新的冻结配置和独立尝试，原响应、失败及费用不变，不在旧 run 内自动回退。
 
-经明确授权，新的科学／Proposal worker 可批量调用当前任务实际提供的本地 `read_span`、`read_artifact`、`catalog`、`artifacts`。同一事务先核对任务未取消、原依赖有效、全部参数与实际读取权限、唯一调用 ID、历史同 ID 参数及剩余工具额度；任一项不符，整批不准入。全部通过才登记工具授权，再由原 `create_agent` ToolNode 执行并产生真实回执；授权行不能冒充实际读集。同 ID 恢复不重复扣工具额度。`locate` 可能调用 Jev，和 `rank_evidence/search/acquire`、科学 final 一样不能混入批次；单行动 JSON 仍只允许一个动作。原生批次跨工作摘要的回执、原条件和审查约束另有定向验证，摘要文字不产生阅读或科学批准事实。
+经明确授权，新的科学／Proposal worker 可批量调用当前任务实际提供的本地 `read_span`、`read_artifact`、`catalog`、`artifacts`，以及明确使用本地 lexical selector 的 `locate`。同一事务先核对任务未取消、原依赖有效、全部参数与实际读取权限、唯一调用 ID、历史同 ID 参数及剩余工具额度；任一项不符，整批不准入。全部通过才登记工具授权，再由原 `create_agent` ToolNode 执行并产生真实回执；授权行不能冒充实际读集。同 ID 恢复不重复扣工具额度。`locate` 同时预检文档作用域、分页和冻结/实际 selector，仅 lexical 可批量；Jev 定位和 `rank_evidence/search/acquire`、科学 final 仍不能混入批次。定位返回元数据，不产生原文阅读回执；单行动 JSON 仍只允许一个动作。原生批次跨工作摘要的回执、原条件和审查约束另有定向验证，摘要文字不产生阅读或科学批准事实。
 
 摘要请求仅有摘要指令和 `quoted_working_history` 数据消息，历史角色不会成为活动对话。模型只能返回 `working_summary` 与非空 `notes`，不能返回动作或工具回执字段。程序从真实工具结果及 checkpoint 索引维护回执；模型笔记不提供可信文档或片段引用。非法摘要先保存原响应和费用，再拒绝注入，不触发隐藏重试；恢复复用原操作及已保存响应。必需条件、反证、开放缺口和原审查意见继续独立注入。此修复不用于改写或重开旧冻结 run；本轮只授权工程修复及离线测试，真实 run、模型调用和自动接续保持暂停。
 

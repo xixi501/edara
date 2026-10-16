@@ -44,9 +44,10 @@ def tool_limit(repo, task, limit):
     return task
 
 
-def batch_worker(tmp_path, monkeypatch, *, invalid=None):
+def batch_worker(tmp_path, monkeypatch, *, invalid=None, locate=False):
     client = httpx.AsyncClient
-    repo, task, calls, requests, _ = native_review(tmp_path, monkeypatch, extra_count=10)
+    repo, task, calls, requests, _ = native_review(tmp_path, monkeypatch, extra_count=10,
+        family="deepseek" if locate else "glm")
     task = tool_limit(repo, task, 9 if invalid == "over_budget" else 10)
     with repo.workspace.transaction() as db:
         settings = json.loads(repo._question(db, task.target_id)["data"])
@@ -54,6 +55,10 @@ def batch_worker(tmp_path, monkeypatch, *, invalid=None):
         db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id=?", (dump(settings), repo.run_id, task.target_id))
     spans = repo.documents(task)[0].spans[-10:]
     proposals = calls_for(spans)
+    if locate:
+        proposals = [{"id": f"locate-{i}", "name": "locate", "args": {
+            "document_id": repo.documents(task)[0].document_id, "query": query, "limit": 8}}
+            for i, query in enumerate(("original condition", "transfer limitation"))]
     if invalid == "scope": proposals[-1]["args"]["span_id"] = "foreign-run:span"
     wires = []
 
@@ -69,13 +74,19 @@ def batch_worker(tmp_path, monkeypatch, *, invalid=None):
         if not results:
             output = proposals
         else:
-            assert len(results) == 10
+            assert len(results) == len(proposals)
             assert {message["tool_call_id"] for message in results} == {call["id"] for call in proposals}
-            actual = {read.span_id for read in repo.science_reads(task.task_id)}
-            assert {span.span_id for span in spans} <= actual
-            assert {json.loads(message["content"])["ref"]["span_id"] for message in results} == {span.span_id for span in spans}
+            if locate:
+                for message in results:
+                    page = json.loads(message["content"])
+                    assert page["limit"] == 8 and page["spans"]
+                    assert all("text" not in span for span in page["spans"])
+            else:
+                actual = {read.span_id for read in repo.science_reads(task.task_id)}
+                assert {span.span_id for span in spans} <= actual
+                assert {json.loads(message["content"])["ref"]["span_id"] for message in results} == {span.span_id for span in spans}
             original = next(message for message in body["messages"] if message.get("tool_calls"))
-            assert len(original["tool_calls"]) == 10 and original["reasoning_content"] == "native-batch-fixture"
+            assert len(original["tool_calls"]) == len(proposals) and original["reasoning_content"] == "native-batch-fixture"
             output = [{"id": "final-review", "name": "ScienceDraft", "args": {"kind": "review",
                 "text": "Independent source review preserves its open limitation.",
                 "reviews": [{"artifact_id": item["artifact_id"], "verdict": "insufficient",
@@ -157,7 +168,7 @@ def test_live_batch_rejection_retains_original_fee_and_zero_new_send_replay(tmp_
     ("duplicate_id", "invalid_model_output"), ("blank_id", "invalid_model_output"),
     ("changed_old_id", "identity_conflict"), ("typed_arguments", "invalid_model_output"),
     ("foreign_span", "scope_violation"), ("changed_task", "unauthorized"),
-    ("locate", "invalid_model_output"), ("rank_evidence", "invalid_model_output"),
+    ("rank_evidence", "invalid_model_output"),
     ("search", "invalid_model_output"), ("acquire", "invalid_model_output"),
     ("mixed_final", "invalid_model_output"), ("multiple_finals", "invalid_model_output"),
     ("single_action", "invalid_model_output"),
@@ -173,7 +184,7 @@ def test_invalid_batch_has_no_tool_effects(tmp_path, invalid, code):
     elif invalid == "typed_arguments": proposals[-1]["args"]["document_id"] = document.document_id
     elif invalid == "foreign_span": proposals[-1]["args"]["span_id"] = "another-run:span"
     elif invalid == "changed_task": task = task.model_copy(update={"goal": "Unapproved replacement"})
-    elif invalid in {"locate", "rank_evidence", "search", "acquire"}:
+    elif invalid in {"rank_evidence", "search", "acquire"}:
         proposals[-1].update(name=invalid, args={})
     elif invalid in {"mixed_final", "multiple_finals"}:
         proposals[-1].update(name="ScienceDraft", args={"kind": "review", "text": "Not a read"})
@@ -371,3 +382,54 @@ def test_native_batch_forced_summary_preserves_receipts_constraints_and_replay(t
     before = calls.rows()
     assert worker(repo, task, AsyncCalls(repo)) == result and repo.submit(task, result) == receipt
     assert calls.rows() == before and len(requests) == sent_before + 5
+
+
+def test_deepseek_native_locate_batch_returns_metadata_and_replays(tmp_path, monkeypatch):
+    repo, task, calls, requests, wires, spans = batch_worker(tmp_path, monkeypatch, locate=True)
+    sends = len(requests)
+    result = worker(repo, task, calls)
+    assert not {span.span_id for span in spans} & {read.span_id for read in result.read_set}
+    assert len(tool_rows(repo, task)) == 2 and len(wires) == 2
+    receipt = repo.submit(task, result)
+    rows = calls.rows()
+    assert all(row["kind"] == "model" for row in rows if row["task_id"] == task.task_id)
+    assert worker(repo, task, AsyncCalls(repo)) == result
+    assert repo.submit(task, result) == receipt and calls.rows() == rows
+    assert len(requests) == sends + 2
+
+
+@pytest.mark.parametrize("invalid,code", [("scope", "scope_violation"),
+    ("pagination", "invalid_model_output"), ("selector", "invalid_model_output"),
+    ("quota", "resource_limit")])
+def test_locate_batch_preflight_is_atomic(tmp_path, invalid, code):
+    repo, task, document = review_fixture(tmp_path)
+    proposals = [{"id": "directory-1", "name": "locate", "args": {"document_id": document.document_id}},
+                 {"id": "directory-2", "name": "locate", "args": {"document_id": document.document_id}}]
+    if invalid == "scope": proposals[-1]["args"]["document_id"] = "foreign-document"
+    elif invalid == "pagination": proposals[-1]["args"]["limit"] = 33
+    elif invalid == "quota": task = tool_limit(repo, task, 1)
+    else:
+        with repo.workspace.transaction() as db:
+            settings = json.loads(repo._question(db, task.target_id)["data"])
+            settings["selector"] = "jev"
+            db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id=?",
+                (dump(settings), repo.run_id, task.target_id))
+    before, readings = tool_rows(repo, task), repo.science_reads(task.task_id)
+    with pytest.raises(FrameworkError) as error:
+        validate_batch(AIMessage(content="", tool_calls=proposals), task, repo)
+    assert error.value.code == code
+    assert tool_rows(repo, task) == before and repo.science_reads(task.task_id) == readings
+
+
+def test_proposal_locate_batch_checks_all_document_scopes(tmp_path):
+    repo, task, _, _ = pending_candidate(tmp_path)
+    document = repo.documents(task)[0]
+    proposals = [{"id": "directory-1", "name": "locate", "args": {"document_id": document.document_id}},
+                 {"id": "directory-2", "name": "locate", "args": {"document_id": "foreign-document"}}]
+    before = tool_rows(repo, task)
+    with pytest.raises(FrameworkError) as error:
+        proposal_batch(AIMessage(content="", tool_calls=proposals), task, repo)
+    assert error.value.code == "scope_violation" and tool_rows(repo, task) == before
+    proposals[-1]["args"]["document_id"] = document.document_id
+    proposal_batch(AIMessage(content="", tool_calls=proposals), task, repo)
+    assert len(tool_rows(repo, task)) == len(before) + 2

@@ -19,7 +19,7 @@ from ..domain.contracts import Contract, FrameworkError
 from ..domain.science import ScienceResult
 from ..domain.science_output import draft_schema, validate_draft, RULES
 from ..literature.directory import document_metadata, DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
-from ..storage.readonly_tools import (EmptyInput, ReadSpanInput as ReadInput,
+from ..storage.readonly_tools import (EmptyInput, ReadSpanInput as ReadInput, LocateInput,
     LOCAL_READ_INPUTS, authorize_read, validate_read_batch)
 
 
@@ -31,13 +31,6 @@ class SearchInput(Contract):
 class AcquireInput(Contract):
     search_id: str = Field(min_length=1)
     candidate_index: int = Field(ge=0)
-
-
-class LocateInput(Contract):
-    query: str = ""
-    document_id: str | None = None
-    offset: int = Field(default=0, ge=0, strict=True)
-    limit: int = Field(default=DEFAULT_LOCATION_PAGE, ge=1, le=MAX_LOCATION_PAGE, strict=True)
 
 
 TOOL_INPUTS = {"catalog": EmptyInput, "search": SearchInput, "acquire": AcquireInput,
@@ -62,9 +55,6 @@ def authorize(task, repo, name, arguments):
     if name == "search":
         from ..literature.authorization import authorize_query
         authorize_query(package, arguments["provider"], arguments["query"])
-    if name == "locate" and arguments.get("document_id") is not None:
-        if arguments["document_id"] not in {document.document_id for document in repo.documents(task)}:
-            raise FrameworkError("scope_violation", "Location document lies outside the task authorization")
     if name == "acquire":
         rows = repo.searches(task)
         row = next((item for item in rows if arguments["search_id"] in

@@ -13,15 +13,14 @@ from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langsmith import tracing_context
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from ..domain.contracts import FrameworkError
 from ..domain.proposal import ProposalResult
 from ..domain.proposal_output import draft_schema, output_rules, validate_draft, REVIEW_KINDS
 from ..literature.directory import DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
-from ..storage.readonly_tools import (ReadArtifactInput, ReadSpanInput,
-    LOCAL_READ_INPUTS, authorize_read, validate_read_batch)
-from .science import LocateInput
+from ..storage.readonly_tools import (ReadArtifactInput, ReadSpanInput, LocateInput,
+    authorize_read, validate_read_batch)
 
 
 TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_span": ReadSpanInput}
@@ -30,20 +29,8 @@ TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_
 def authorize(task, repo, name, arguments):
     if name not in TOOL_INPUTS or name not in task.allowed_capabilities:
         raise FrameworkError("unavailable_capability", f"Task cannot use capability: {name}")
-    if name in LOCAL_READ_INPUTS:
-        with repo.workspace.connection() as db:
-            authorize_read(repo, db, task, name, arguments)
-        return
-    try:
-        TOOL_INPUTS[name].model_validate(arguments)
-    except ValidationError as exc:
-        raise FrameworkError("invalid_model_output", "Tool arguments violate the contract") from exc
-    if repo.task(task.task_id) != task:
-        raise FrameworkError("unauthorized", "Task differs from its saved authorization")
-    repo.package(task)
-    if name == "locate" and arguments.get("document_id") is not None:
-        if arguments["document_id"] not in {document.document_id for document in repo.documents(task)}:
-            raise FrameworkError("scope_violation", "Location document lies outside the task package")
+    with repo.workspace.connection() as db:
+        authorize_read(repo, db, task, name, arguments)
 
 
 def validate_batch(response: AIMessage, task, repo, *, material_ids=None):

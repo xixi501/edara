@@ -19,10 +19,10 @@ from test_science_storage import parsed
 from test_single_action_agent import worker
 
 
-def native_review(tmp_path, monkeypatch, invalid=None, *, extra_count=1):
+def native_review(tmp_path, monkeypatch, invalid=None, *, extra_count=1, family="glm"):
     frozen = config()
     models = {**frozen.models, "reviewer": frozen.models["reviewer"].model_copy(update={
-        "model_family": "glm", "tool_protocol": "native"})}
+        "model_family": family, "tool_protocol": "native"})}
     monkeypatch.setattr(test_live_execution, "config", lambda: frozen.model_copy(update={"models": models}))
     pdf = b"%PDF-1.7\nExplicit offline native-review fixture.\n%%EOF"
     source = parsed()

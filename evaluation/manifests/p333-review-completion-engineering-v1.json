@@ -79,6 +79,21 @@
     ],
     "test_executions": 30
   },
+  "local_lexical_location_batch": {
+    "deselected": 11,
+    "file": "p333-locate-batch-01.xml",
+    "scope": "Existing authorized local lexical locate only; complete atomic scope/page/tool preflight, metadata does not count as source reading, remote selector and scientific finals excluded. Native DeepSeek HTTP fixture and zero-new-call replay verified.",
+    "seconds": 57.21,
+    "sha256": "0663670691335f91ecfc4cf69af28d575fac8ddd3690b09b12f2c0eb3c6227e8",
+    "source_sha256": {
+      "src/edara/framework/providers/model_factory.py": "8e398b4658f163e323abc7a3712d391198a759b6a8324f3480093cd6a595f141",
+      "src/edara/framework/runtime/proposal.py": "8e6f8e545d495c4ae177e770303d84a6074951db44f72280bedb5d32521fd331",
+      "src/edara/framework/runtime/science.py": "fae6b1dac5f9bbd825035affd16497a1f1a3ae481a1cb900e81efc60d24db383",
+      "src/edara/framework/storage/readonly_tools.py": "4030b98b903146c30346e7300737fd3df2f3d2ed7f1e6bde3f8f740bfa5953c3"
+    },
+    "status": "passed",
+    "tests": 18
+  },
   "pending": [
     "Real complete reviewed Proposal and conditional external evaluation",
     "General per-issue discussion/adjudication",

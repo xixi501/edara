@@ -133,7 +133,6 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if view["review_pending"] or view["unextracted_document_ids"] or view.get("pending_extract_span_ids"):
                 actions.extend(a for a in literature_actions if a.get("work_kind") in {"review", "extract"})
                 continue
-            if p["no_progress"] >= 2 and p.get("revision_progress") is None: continue
             records = {r["artifact_id"]: r for r in p["artifacts"] if r["current"]}
             def reviewed(record):
                 return [records[key] for key in p["review_pairs"][record["artifact_id"]]["review_ids"]]

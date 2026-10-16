@@ -5,8 +5,26 @@ import hashlib
 import json
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import Quote, Claim, AccountLimits, ScopedBlob, AdmissionWait
+from ..domain.live import LiveRunConfig
 from .run_repository import dump
 from .blobs import canonical
+from .workspace import account_row_limits
+
+
+# One immutable release fact per operation. The slot release and its trace are
+# written in one transaction; nothing else may rewrite either of them.
+SLOT_RELEASE_SQL = """
+CREATE TABLE IF NOT EXISTS account_slot_releases(
+ operation_id TEXT PRIMARY KEY REFERENCES operations,
+ run_id TEXT NOT NULL,
+ account_id TEXT NOT NULL,
+ rate_group TEXT NOT NULL,
+ phase TEXT NOT NULL,
+ released_at REAL NOT NULL,
+ reason TEXT NOT NULL,
+ data TEXT NOT NULL)
+"""
+THROTTLE_RULE = "edara.framework-recorded-provider-throttle/v1"
 
 
 class ResourceLedger:
@@ -199,14 +217,18 @@ class ResourceLedger:
             raise FrameworkError("cancelled","Task authorization was cancelled.")
         if not self.repo._current(db,self.repo._reads(db,task.task_id)):
             raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
-        if self.workspace.identity["mode"] == "live" and row["kind"] in {"search", "fetch"}:
-            from .public_get import check
-            check(db, operation_id)
+        if self.workspace.identity["mode"] == "live" and row["kind"] in {"search", "fetch", "model", "summary"}:
+            if row["kind"] in {"search", "fetch"}:
+                from .public_get import check
+                check(db, operation_id)
             from .cooldowns import active
             cooling = active(db, row["account_id"], self.workspace.clock())
             if cooling is not None:
+                reason = ("Shared literature service is cooling down after HTTP 429."
+                          if row["kind"] in {"search", "fetch"}
+                          else "Account is cooling down after a recorded provider throttle.")
                 return Claim(status="waiting", operation_id=operation_id,
-                    reason="Shared literature service is cooling down after HTTP 429.", retry_at=cooling["until"])
+                    reason=reason, retry_at=cooling["until"])
         if row["kind"] == "fetch" and self.workspace.identity["mode"] == "live":
             from .fulltexts import check_fetch_admission
             reason = check_fetch_admission(db, row["campaign_id"], operation_id)
@@ -316,6 +338,35 @@ class ResourceLedger:
             if not prior:
                 db.execute("INSERT INTO operation_raw_responses VALUES (?,?)", (operation_id, dump(ref)))
                 db.execute("UPDATE operations SET phase='received_unsettled',slot_active=0 WHERE operation_id=?", (operation_id,))
+                self._record_account_throttle(db, operation_id, dump(ref), response)
+
+    def _record_account_throttle(self, db, operation_id, response_ref, response):
+        """Record one bounded account cooldown for a throttling model response.
+
+        The fact shares the literature `service_cooldowns` table and its
+        `active()` reader, so one account deadline governs every claimant of
+        that account. Nothing else changes: the raw response is already saved,
+        the slot is already released, and no request is ever resent.
+        """
+        if self.workspace.identity["mode"] != "live" or not isinstance(response, dict):
+            return
+        status = response.get("status_code")
+        if status not in {429, 503}:
+            return
+        row = self._row(db, operation_id)
+        if row["kind"] not in {"model", "summary"}:
+            return
+        from .live_binding import config_for
+        config = config_for(self.repo, db)
+        entry = config.account_limits.get(row["account_id"]) if config is not None else None
+        seconds = float(entry.cooldown_seconds if entry is not None else AccountLimits().cooldown_seconds)
+        observed_at = float(self.workspace.clock())
+        fact = {"rule_version": THROTTLE_RULE, "operation_id": operation_id, "run_id": row["run_id"],
+            "account_id": row["account_id"], "rate_group": row["rate_group"], "response_ref": response_ref,
+            "observed_at": observed_at, "until": observed_at + seconds, "status_code": int(status),
+            "cooldown_seconds": seconds, "basis": "recorded_provider_throttle"}
+        db.execute("INSERT INTO service_cooldowns VALUES (?,?,?,?,?,?,?)", (operation_id, row["account_id"],
+            row["rate_group"], response_ref, observed_at, observed_at + seconds, dump(fact)))
 
     def settle_raw(self, operation_id, metering):
         """Formatting failures are billed too; missing usage keeps the money hold."""
@@ -459,3 +510,68 @@ class ResourceLedger:
                 if cooling:
                     result["provider_cooldowns"] = cooling
             return result
+
+
+def account_limits_report(workspace):
+    """Read-only account limits, held send slots and configuration differences.
+
+    The accounts table is never written here: a difference between a frozen
+    configuration and a stored row is reported, never reconciled.
+    """
+    with workspace.connection() as db:
+        accounts = [{"account_id": row["account_id"], "rate_group": row["rate_group"],
+                     "limits": json.loads(row["limits"])}
+                    for row in db.execute("SELECT account_id,rate_group,limits FROM accounts "
+                                          "ORDER BY account_id,rate_group")]
+        leaked = [{"operation_id": row["operation_id"], "run_id": row["run_id"], "phase": row["phase"],
+                   "diagnostic": row["diagnostic"]}
+                  for row in db.execute("SELECT operation_id,run_id,phase,diagnostic FROM operations "
+                                        "WHERE slot_active=1 ORDER BY operation_id")]
+        differences = []
+        for row in db.execute("SELECT run_id,data FROM live_configs ORDER BY run_id"):
+            config = LiveRunConfig.model_validate_json(row["data"])
+            for account_id, limits in sorted(config.account_limits.items()):
+                stored = db.execute("SELECT limits FROM accounts WHERE account_id=? AND rate_group='*'",
+                                    (account_id,)).fetchone()
+                if stored is not None and stored[0] == account_row_limits(limits):
+                    continue
+                differences.append({"run_id": row["run_id"], "account_id": account_id,
+                    "configured": json.loads(dump(limits)),
+                    "stored": json.loads(stored[0]) if stored else None})
+    return {"status": "ok", "accounts": accounts, "leaked_slots": leaked,
+            "configured_differences": differences}
+
+
+def release_leaked_slot(workspace, *, account_id, operation_id, reason):
+    """Release exactly one confirmed leaked slot and keep an immutable trace.
+
+    Only an `outcome_unknown` operation that still holds its slot may be
+    released, and only for the account it belongs to. The money hold, the raw
+    response, the unknown outcome and the no-resend rule all stay in place.
+    """
+    if not isinstance(reason, str) or not reason.strip():
+        raise FrameworkError("invalid_reason", "An explicit non-empty release reason is required.")
+    with workspace.transaction() as db:
+        db.execute(SLOT_RELEASE_SQL)
+        row = db.execute("SELECT * FROM operations WHERE operation_id=?", (operation_id,)).fetchone()
+        if row is None:
+            raise FrameworkError("invalid_operation", "Unknown operation; no slot was released.")
+        if row["account_id"] != account_id:
+            raise FrameworkError("identity_conflict", "Operation belongs to another account.")
+        if row["phase"] != "outcome_unknown" or row["slot_active"] != 1:
+            raise FrameworkError("not_leaked", "Only an outcome_unknown operation holding its slot can be released.")
+        if db.execute("SELECT 1 FROM account_slot_releases WHERE operation_id=?", (operation_id,)).fetchone():
+            raise FrameworkError("identity_conflict", "This operation already has an immutable release fact.")
+        released_at = float(workspace.clock())
+        fact = {"rule_version": "edara.framework-account-slot-release/v1", "operation_id": operation_id,
+            "run_id": row["run_id"], "account_id": row["account_id"], "rate_group": row["rate_group"],
+            "phase_before": row["phase"], "slot_active_before": 1, "slot_active_after": 0,
+            "send_count": row["send_count"], "reserved_microusd": row["hold"],
+            "diagnostic": row["diagnostic"], "released_at": released_at, "reason": reason}
+        changed = db.execute("UPDATE operations SET slot_active=0 WHERE operation_id=? AND phase='outcome_unknown' "
+                             "AND slot_active=1", (operation_id,)).rowcount
+        if changed != 1:
+            raise FrameworkError("identity_conflict", "Operation changed while releasing its slot.")
+        db.execute("INSERT INTO account_slot_releases VALUES (?,?,?,?,?,?,?,?)", (operation_id, row["run_id"],
+            row["account_id"], row["rate_group"], row["phase"], released_at, reason, dump(fact)))
+    return fact

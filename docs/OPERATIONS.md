@@ -186,6 +186,19 @@ Proposal 的 final schema 同样按任务类型要求精确对象：作者返回
 
 Crossref 返回可以包含资助记录。来源目录保留其原始 `record_type`；合法的 grant 记录没有文章 `title` 时，按其唯一项目题名生成显示题名，不补作者、期刊或 PDF，也不将其标成论文。无法唯一解释的结构保留明确字段路径诊断，原始 HTTP 返回不改写。结构依据见 [Crossref grant 文档](https://www.crossref.org/documentation/schema-library/markup-guide-record-types/grants/)。
 
+### 账户限额、并行上限与泄漏槽位
+
+`LiveRunConfig.account_limits` 显式给出每个账户（模型账户以及 `literature:<provider>`，含 `pdf`）的并发与速率限额。键为 account_id，值沿用 `AccountLimits`：`concurrent`、`requests_per_second`、`requests_per_minute`、`tokens_per_minute`、`minimum_interval_seconds`、`cooldown_seconds`，数值边界由 pydantic 校验。留空（旧冻结配置缺少该键）等价于原固定常量：模型账户 `concurrent=2, requests_per_second=2, requests_per_minute=60, tokens_per_minute=4194304`，文献账户维持原值。配置非空时必须覆盖全部模型账户和由 `retrieval.providers` 加 `pdf` 派生的文献账户，否则 `live-preview`／`live-run` 返回 `not_ready` 并列出缺失键。`max_parallel_tasks`（默认 2，范围 1–8）是该 run 冻结配置给出的宿主 task graph 并行上限；没有冻结 live 配置的 run 继续使用原固定上限 2。
+
+本地冷却策略不写入 accounts 行：账号行只保存窗口限额，配置里的 `cooldown_seconds` 只影响准入。模型账户的冷却复用文献 429 的同一张 `service_cooldowns` 事实表与同一读取入口；仅当已保存的原始 HTTP 返回为 429 或 503 时，为该账户登记一个 `cooldown_seconds`（默认 60 秒）的截止点，使下一次 claim 等待到该时刻。这不产生自动重发：`not_sent`／`unknown` 语义、原响应和 `send_count>=3` 上限都不变。`status` 的 `provider_cooldowns` 同时显示模型与文献账户仍有效的截止点。
+
+```powershell
+edara-framework account-limits --workspace workspace-v6-live
+edara-framework account-limits --workspace workspace-v6-live --release-leaked --account model-account --operation-id OP_ID --reason "confirmed provider-side completion"
+```
+
+`account-limits` 默认只读（等价 `--show`）：打印 accounts 表每行的 account_id、rate_group 和限额数值，列出所有 `slot_active=1` 操作的 operation_id、run_id、phase、diagnostic，并把每个冻结配置 `account_limits` 与库内 `*` 行的差异列在 `configured_differences`。该命令不改写 accounts 表：差异只报告，不静默对齐，也不批量修改。`--release-leaked` 必须同时给出 `--account`、`--operation-id` 和 `--reason`，并且仅当该操作属于该账户、`phase='outcome_unknown'` 且 `slot_active=1` 时才把槽位置 0；其它情况一律报错拒绝，不能批量或静默释放。每次释放把操作身份、释放前后的 phase 与槽位、金额预留、send_count、时间及理由写入 `account_slot_releases` 不可变记录，每个 operation_id 至多一条。释放只归还账户槽位：金额预留、原响应、`outcome_unknown` 状态和不得重发的规则保持不变。
+
 ### 报告与交付入口
 
 `report_proposal`、`report_stopped`、`report_negative`、`report_exploratory` 使用 fake 科研模型；后两项需要已准备的真实 Docker 环境。报告按精确快照读取来源和数值；目录可以显示分析及单元身份，只有工具回读才进入实际读集。汇总报告可以选择聚合值，逐单元结果仍保留并可回读。

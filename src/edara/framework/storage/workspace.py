@@ -22,6 +22,15 @@ def dump(value):
     return canonical(value.model_dump(mode="json") if hasattr(value, "model_dump") else value).decode()
 
 
+def account_row_limits(limits: AccountLimits) -> str:
+    """Persisted account window fields only.
+
+    The local cooldown policy is runtime admission policy, not part of an
+    account row, so an existing row keeps its exact original limits.
+    """
+    return dump(limits.model_dump(mode="json", exclude={"cooldown_seconds"}))
+
+
 SQL = """
 CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE campaigns(campaign_id TEXT PRIMARY KEY,limit_microusd INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0);
@@ -184,12 +193,13 @@ class Workspace:
         limits = limits or AccountLimits()
         if not account_id or not rate_group or rate_group == "*":
             raise FrameworkError("invalid_account", "Explicit account and rate group names are required.")
+        row_limits = account_row_limits(limits)
         with self.transaction() as db:
             for group in ("*", rate_group):
                 row = db.execute("SELECT limits FROM accounts WHERE account_id=? AND rate_group=?", (account_id,group)).fetchone()
-                if row and row[0] != dump(limits) and not (group == "*" and rate_group != "default"):
+                if row and row[0] != row_limits and not (group == "*" and rate_group != "default"):
                     raise FrameworkError("identity_conflict", "An existing account limit cannot be silently changed.")
-                db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (account_id,group,dump(limits)))
+                db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (account_id,group,row_limits))
 
     def create_run(self, profile: str, campaign_id: str, account_id="fake", scope_limit=None, rate_group="default"):
         if profile.startswith("report_"):

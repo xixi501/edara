@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X14：按条入账、菜单不塌缩与并发配置化
+
+科学提交改成**按条判定**。`Receipt` 的 `status` 新增 `partial`，并携带逐条结果 `items`（key、status、code）。review 与 extract 提交在同一事务内逐条校验：合法条目立即入账，缺陷条目只是自己不成立，缺裁决的被指派对象进入待办；事务不再因为一条瑕疵而整体回滚。`runtime/graph.py` 把 `partial` 当作已入账继续推进，缺陷集合写入既有 failure 记录，原 Policy 纠错通道据此只对"仍无正式裁决的被指派对象"开放：`source_review_feedback` 接受 `partial` 回执，`artifact_bindings` 与后继 package 的 `review_artifact_ids` 都收缩到该集合。整批条件保持不变：角色与工作类型边界、read_set 相等、package／来源绑定、必读交付、synthesize 的证据采用、格式修复语义与账本额度仍整批拒绝；整批条目全坏时也仍按原样整批拒绝。程序从不为未指派或 uncertain 的对象写入正式结论，也不改写 verdict 或刷新重复缺陷机会。
+
+并发改为**配置驱动**。`LiveRunConfig.account_limits` 与 `max_parallel_tasks` 决定各账号限额与 host 并行任务上限，缺省等价于旧常量，旧冻结配置仍可校验；模型账号的 429/503 冷却只延迟下一次 claim，不新增自动重发。`account-limits` 子命令只读列出限额与占用中的槽，泄漏槽的释放必须显式指定账号、操作与理由并留下 before／after 记录；已存在的账号限额绝不静默改写。
+
+Policy 菜单不再因为 `no_progress` 而在某个 target 上整体塌缩：只要还存在合法的 acquire、resolve_gap 或修订动作就继续提供，回退类派发按 target 计数有界；只有当菜单确实构造不出任何可执行动作时才追加 `stop`。被阻塞或被拒的任务不会重新变成可派发，任何科学 Gate 都不因"避免停止"而放宽。
+
 ## P333-X13：缺结构的来源审查完整重提
 
 `edara.source-review-submission-feedback/v2` 将 text-only 或其他缺字段的来源审查接入原 Policy review 入口。若有格式记录，原稿只能选其 original_operation_id；失败格式稿单独保存并实际交付。没有格式记录时，要求唯一完整终稿，拒绝截断、歧义及执行工具混入。原请求须实际送达完整冻结包、对象和原文；结构错误不放宽对象、来源、权限或版本检查，已有正式结论不能重抽。

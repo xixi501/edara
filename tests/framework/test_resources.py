@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import multiprocessing
+import json
 import pytest
 from offline_guard import install_network_guard
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.workspace import AccountLimits, Quote
-from edara.framework.storage.resources import ResourceLedger
-from edara.framework.storage.workspace import RunRepository, Workspace
+from edara.framework.storage.resources import ResourceLedger, account_limits_report, release_leaked_slot
+from edara.framework.storage.workspace import RunRepository, Workspace, account_row_limits
 
 
 class Clock:
@@ -356,3 +357,49 @@ def test_two_real_processes_cannot_overspend_or_duplicate_send(tmp_path, same_op
         for reader, writer in pipes:
             reader.close()
             writer.close()
+
+
+def test_account_row_limits_exclude_the_local_cooldown_policy(tmp_path):
+    workspace = setup_workspace(tmp_path)
+    with workspace.connection() as db:
+        stored = db.execute("SELECT limits FROM accounts WHERE account_id='fake' AND rate_group='*'").fetchone()[0]
+    assert "cooldown_seconds" not in json.loads(stored)
+    assert stored == account_row_limits(AccountLimits())
+    # A different local cooldown changes admission policy, not the stored window limits.
+    workspace.configure_account("fake", AccountLimits(cooldown_seconds=5))
+    with workspace.connection() as db:
+        after = db.execute("SELECT limits FROM accounts WHERE account_id='fake' AND rate_group='*'").fetchone()[0]
+    assert after == stored
+    with pytest.raises(FrameworkError) as conflict:
+        workspace.configure_account("fake", AccountLimits(concurrent=3))
+    assert conflict.value.code == "identity_conflict"
+    with workspace.connection() as db:
+        assert db.execute("SELECT limits FROM accounts WHERE account_id='fake' AND rate_group='*'").fetchone()[0] == stored
+
+
+def test_released_leaked_slot_frees_the_account_without_resending_the_unknown_call(tmp_path):
+    workspace = setup_workspace(tmp_path, limits=AccountLimits(concurrent=1))
+    first = workspace.create_run("supported", "campaign")
+    second = workspace.create_run("supported", "campaign")
+    a, b = prepare(first, "leaked"), prepare(second, "b")
+    assert a.claim("leaked").status == "granted"
+    a.unknown("leaked", "transport outcome unavailable")
+    assert b.claim("b").status == "waiting"
+    assert {"operation_id": "leaked", "run_id": first.run_id, "phase": "outcome_unknown",
+            "diagnostic": "transport outcome unavailable"} in account_limits_report(workspace)["leaked_slots"]
+    with pytest.raises(FrameworkError) as wrong_account:
+        release_leaked_slot(workspace, account_id="separate", operation_id="leaked", reason="x")
+    assert wrong_account.value.code == "identity_conflict"
+    with pytest.raises(FrameworkError) as wrong_phase:
+        release_leaked_slot(workspace, account_id="fake", operation_id="b", reason="x")
+    assert wrong_phase.value.code == "not_leaked"
+    fact = release_leaked_slot(workspace, account_id="fake", operation_id="leaked",
+                               reason="operator confirmed the original sender stopped")
+    assert (fact["phase_before"], fact["slot_active_after"], fact["send_count"]) == ("outcome_unknown", 0, 1)
+    assert b.claim("b").status == "granted"
+    # The released operation keeps its money hold, its unknown phase and its single send.
+    assert a.claim("leaked").status == "unknown"
+    assert a.rows()[0]["send_count"] == 1
+    # The campaign keeps that reservation and now also holds the operation whose
+    # admission was previously blocked by the leaked slot.
+    assert a.summary()["held_microusd"] == 120

@@ -19217,6 +19217,355 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_source_review_rework.py::test_duplicate_assigned_review_keeps_sound_items_and_reworks_only_the_missing_object",
+          "tests/framework/test_source_review_assignment.py::test_readable_extra_is_recorded_without_gaining_review_authority",
+          "tests/framework/test_science_storage.py::test_review_commits_covered_objects_and_leaves_only_the_missing_one",
+          "tests/framework/test_science_storage.py::test_uncertain_ocr_is_never_adopted_as_accepted",
+          "tests/framework/test_science_storage.py::test_insufficient_uncertain_review_is_recorded_with_its_gap",
+          "tests/framework/test_adopted_source_spans.py::test_source_gate_still_rejects_accepting_truly_uncertain_citations"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Read-only engineering diagnosis produced outside the repository by tools/framework_submission_replay.py, not a scientific-quality backtest."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.sound_items_committed",
+            "metric_id": "sound_items_committed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.outstanding_defects_only",
+            "metric_id": "outstanding_defects_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.whole_batch_conditions_preserved",
+            "metric_id": "whole_batch_conditions_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.no_verdict_rewritten",
+            "metric_id": "no_verdict_rewritten",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e62ab00693eb3a04d29132dbf450ab6419a41d79",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "8292a129712d2aa6678f1c6a03e128338d637532c688e96be7a71c063eea54c6",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "0bbd62387800efcf32f7e423b4c9e3a70a6ab2cbfa0ef9ed931c2ce7baadbb40"
+          },
+          {
+            "path": "src/edara/framework/runtime/graph.py",
+            "sha256": "66715cdeaff7bab6b64148c2108d085db7e668ba506d8d4536d9ef5a8ca8483f"
+          },
+          {
+            "path": "src/edara/framework/storage/science_submission.py",
+            "sha256": "e3d0a444bb0dc96e367095dfd1dde868c03a9c6f73ad89145fbbe9335f9cf75b"
+          }
+        ],
+        "observation": "Attempt31 stopped with zero committed source reviews after one defective batch; the recorded attempt13/16/23/27/30/31 rejections are the historical evidence for this change."
+      },
+      "consumers": [
+        "Policy observation and existing source-review correction lane",
+        "Frozen reviewer package and defect diagnostics",
+        "Extraction, review and synthesis submission gates and their receipts"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X11",
+          "P333-X13"
+        ]
+      },
+      "expected_behavior": "Validate review and extraction submissions item by item inside the existing single transaction: commit every sound item, record only the outstanding defects, expose per-item outcomes on the receipt as status partial plus items, and leave assigned objects without a verdict as the only rework scope of the existing correction lane. Keep whole-batch rejection for whole-batch conditions (role and kind boundary, read-set equality, package or source binding, required delivery, synthesis evidence adoption, format-repair semantics, ledger limits) and for a submission whose every item is defective. Never adopt a judgment for an unassigned or uncertain object, never rewrite a verdict and never refresh a repeated defect opportunity.",
+      "feature_id": "P333-X14",
+      "implementation": {
+        "boundary": "Extend existing submission, correction, capacity and menu mechanisms only. Preserve whole-batch conditions, the pure-format semantic guard, the scientific source Gate, frozen runs, fees and the 24/6/30 USD campaign limits.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/workspace.py",
+          "src/edara/framework/runtime/graph.py",
+          "src/edara/framework/storage/science_submission.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "tests/framework/test_source_review_rework.py",
+          "tests/framework/test_source_review_assignment.py",
+          "tests/framework/test_science_storage.py",
+          "tests/framework/test_review_completion.py",
+          "tests/framework/test_adopted_source_spans.py"
+        ]
+      },
+      "non_goals": [
+        "Do not admit a judgment for an unassigned, uncertain or unread object.",
+        "Do not trim synthesis evidence ids, change verdicts, rewrite old runs or resend unknown requests.",
+        "Do not refresh a repeated defect opportunity or add a parallel retry controller."
+      ],
+      "problem": "A single defective item rejected an entire batch submission, so sound review judgments, atoms, statements and relations were discarded and the run stopped with nothing committed; nine of thirty-one live attempts ended this way.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Per-item admission of sound scientific items with outstanding-defect rework"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_resources.py::test_concurrent_request_limit_is_shared_across_a_campaign"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Read-only engineering diagnosis produced outside the repository by tools/framework_submission_replay.py, not a scientific-quality backtest."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.configured_limits_frozen",
+            "metric_id": "configured_limits_frozen",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.legacy_default_unchanged",
+            "metric_id": "legacy_default_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.leaked_slot_release_audited",
+            "metric_id": "leaked_slot_release_audited",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.no_silent_limit_change",
+            "metric_id": "no_silent_limit_change",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e62ab00693eb3a04d29132dbf450ab6419a41d79",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "8292a129712d2aa6678f1c6a03e128338d637532c688e96be7a71c063eea54c6",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "0bbd62387800efcf32f7e423b4c9e3a70a6ab2cbfa0ef9ed931c2ce7baadbb40"
+          },
+          {
+            "path": "src/edara/framework/runtime/graph.py",
+            "sha256": "66715cdeaff7bab6b64148c2108d085db7e668ba506d8d4536d9ef5a8ca8483f"
+          },
+          {
+            "path": "src/edara/framework/storage/science_submission.py",
+            "sha256": "e3d0a444bb0dc96e367095dfd1dde868c03a9c6f73ad89145fbbe9335f9cf75b"
+          }
+        ],
+        "observation": "The attempt31 workspace stores concurrent=2 for deepseek and autodl-glm and one abandoned outcome_unknown slot owned that account from attempt3 onward."
+      },
+      "consumers": [
+        "Live run preparation and frozen configuration",
+        "Resource ledger admission for model and literature accounts",
+        "Operator limits inspection and leaked-slot release"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X14"
+        ]
+      },
+      "expected_behavior": "Read per-account limits and the parallel task-graph bound from the frozen live configuration, keep the previous constants as defaults for existing runs, add a configurable 429/503 cooldown for model accounts without any automatic resend, and add an explicit account-limits command that only reports limits and occupied slots or records an audited release of an outcome_unknown slot. Never silently rewrite a stored account limit, never batch-edit accounts and never release a slot that is not an abandoned outcome_unknown operation.",
+      "feature_id": "P333-X15",
+      "implementation": {
+        "boundary": "Extend existing submission, correction, capacity and menu mechanisms only. Preserve whole-batch conditions, the pure-format semantic guard, the scientific source Gate, frozen runs, fees and the 24/6/30 USD campaign limits.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/storage/live_repository.py",
+          "src/edara/framework/storage/resources.py",
+          "src/edara/framework/storage/workspace.py",
+          "src/edara/framework/runtime/host.py",
+          "src/edara/framework/cli.py",
+          "src/edara/framework/profiles/live.py",
+          "tests/framework/test_resources.py"
+        ]
+      },
+      "non_goals": [
+        "Do not change scientific gates, ownership or accounting semantics.",
+        "Do not add automatic resend, silent retry or implicit limit migration.",
+        "Do not touch the paused runs or rewrite historical fees."
+      ],
+      "problem": "Account limits were hardcoded at two concurrent requests, the host limited parallel task graphs to two, and one abandoned outcome_unknown operation permanently occupied half of the generation account's slots, so every later run executed at half throughput.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Config-driven account concurrency with explicit leaked-slot release"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_review_loop.py::test_negative_candidate_offers_direct_revision"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Read-only engineering diagnosis produced outside the repository by tools/framework_submission_replay.py, not a scientific-quality backtest."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.fallback_offered_before_stop",
+            "metric_id": "fallback_offered_before_stop",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stop_only_when_nothing_else",
+            "metric_id": "stop_only_when_nothing_else",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.fallback_bounded",
+            "metric_id": "fallback_bounded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.no_gate_relaxed",
+            "metric_id": "no_gate_relaxed",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e62ab00693eb3a04d29132dbf450ab6419a41d79",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "8292a129712d2aa6678f1c6a03e128338d637532c688e96be7a71c063eea54c6",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "0bbd62387800efcf32f7e423b4c9e3a70a6ab2cbfa0ef9ed931c2ce7baadbb40"
+          },
+          {
+            "path": "src/edara/framework/runtime/graph.py",
+            "sha256": "66715cdeaff7bab6b64148c2108d085db7e668ba506d8d4536d9ef5a8ca8483f"
+          },
+          {
+            "path": "src/edara/framework/storage/science_submission.py",
+            "sha256": "e3d0a444bb0dc96e367095dfd1dde868c03a9c6f73ad89145fbbe9335f9cf75b"
+          }
+        ],
+        "observation": "Attempt27 and attempt31 both recorded stop-only menus; proposal_repository withdrew every action for a target once no_progress reached two."
+      },
+      "consumers": [
+        "Policy legal-action menu for science and proposal runs",
+        "Fallback dispatch and revision admission",
+        "Runs that previously ended with a stop-only menu"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X14"
+        ]
+      },
+      "expected_behavior": "Remove the whole-menu withdrawal that a proposal target with two unproductive rounds triggered, so acquisition, gap resolution, review, extraction, synthesis and revision actions stay available whenever the existing per-target rules admit them; the established no_progress gates remain the only bound on retreat work and the stop action stays available exactly as before. No scientific gate is relaxed to keep a run alive. Making a bare stop inadmissible while actionable work remains needs a dedicated fixture pass and is not part of this change.",
+      "feature_id": "P333-X16",
+      "implementation": {
+        "boundary": "Extend existing submission, correction, capacity and menu mechanisms only. Preserve whole-batch conditions, the pure-format semantic guard, the scientific source Gate, frozen runs, fees and the 24/6/30 USD campaign limits.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/research_progress.py",
+          "tests/framework/test_review_loop.py",
+          "tests/framework/test_research_progress.py"
+        ]
+      },
+      "non_goals": [
+        "Do not make a blocked or rejected task dispatchable again.",
+        "Do not close gaps, fabricate progress or rewrite historical decisions.",
+        "Do not relax scientific gates to keep a run alive."
+      ],
+      "problem": "A proposal target with two unproductive rounds had every action withdrawn, so the only legal action left was stop even though acquisition, gap resolution or revision actions were still available; attempt31 stopped for exactly this reason.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Menu keeps a legal fallback action instead of collapsing to stop"
     }
   ],
   "registry_id": "edara-public-features",

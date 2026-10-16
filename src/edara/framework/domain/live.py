@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import Field, model_validator
 from .contracts import Contract
-from .workspace import Quote
+from .workspace import AccountLimits, Quote
 from .materials import MaterialProtocol
 
 
@@ -72,6 +72,10 @@ class LiveRunConfig(Contract):
     evaluation_limit_microusd: int = Field(default=6_000_000, ge=0)
     max_format_repairs_per_task: Literal[1] = 1
     setting: Literal["augmented-development-proposal"] = "augmented-development-proposal"
+    account_limits: dict[str, AccountLimits] = Field(default_factory=dict,
+        description="Explicit concurrency and rate limits per account, including literature:<provider>; empty uses the legacy constants.")
+    max_parallel_tasks: int = Field(default=2, ge=1, le=8,
+        description="Host task graph parallelism for this run; the legacy fixed limit is 2.")
 
     @model_validator(mode="after")
     def isolated_limits(self):

@@ -34,6 +34,15 @@ def _inspection(snapshot):
                       for task in snapshot.tasks]}
 
 
+def parallel_task_limit(repository):
+    """Task graph parallelism comes from this run's frozen configuration.
+
+    A run without a frozen live configuration keeps the legacy fixed limit.
+    """
+    configuration = repository.live_config() if hasattr(repository, "live_config") else None
+    return configuration.max_parallel_tasks if configuration is not None else 2
+
+
 async def run(repository, calls, jobs=None, *, resume: bool = False,
               hooks: Callable[[str, str], Awaitable[None]] | None = None) -> dict:
     """Run until terminal, paused, externally waiting, or unrecoverably blocked.
@@ -81,6 +90,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     graphs = {}
     waits = {}
     cancelled_jobs = set()
+    max_parallel = await asyncio.to_thread(parallel_task_limit, repo)
 
     async def graph_for(task):
         if task.task_id not in graphs:
@@ -156,7 +166,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                         continue
                 elif receipt is None and (observation.paused or observation.stopped):
                     continue
-                if len(active) >= 2:
+                if len(active) >= max_parallel:
                     break
                 waits.pop(task.task_id, None)
                 # Context isolation is required even for independent top-level

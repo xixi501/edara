@@ -13,11 +13,50 @@ from .proposal_repository import create_proposal_run
 from .workspace import dump
 
 
+# Legacy fixed limits. An empty account_limits stays byte-identical to these
+# constants, so existing account rows are never silently rewritten.
+DEFAULT_MODEL_ACCOUNT_LIMITS = AccountLimits(concurrent=2, requests_per_second=2,
+    requests_per_minute=60, tokens_per_minute=4_194_304)
+DEFAULT_LITERATURE_ACCOUNT_LIMITS = {
+    "arxiv": AccountLimits(concurrent=1, requests_per_second=1, requests_per_minute=20, minimum_interval_seconds=3),
+    "crossref": AccountLimits(concurrent=1, requests_per_second=1, requests_per_minute=60, minimum_interval_seconds=1),
+    "pdf": AccountLimits(concurrent=1, requests_per_second=1, requests_per_minute=20, minimum_interval_seconds=3),
+}
+
+
+def literature_account_ids(config):
+    return tuple("literature:" + provider for provider in (*config.retrieval.providers, "pdf"))
+
+
+def missing_account_limits(config):
+    """Every configured account must state its own limits; there is no partial defaulting."""
+    if not config.account_limits:
+        return []
+    required = {model.account_id for model in config.models.values()} | set(literature_account_ids(config))
+    return [{"field": "account_limits." + account_id,
+             "reason": "An explicit concurrency and rate limit entry is required for every configured account"}
+            for account_id in sorted(required - set(config.account_limits))]
+
+
+def configure_live_accounts(workspace, config):
+    for profile in config.models.values():
+        workspace.configure_account(profile.account_id,
+            config.account_limits.get(profile.account_id, DEFAULT_MODEL_ACCOUNT_LIMITS), rate_group=profile.rate_group)
+    for provider in (*config.retrieval.providers, "pdf"):
+        account_id = "literature:" + provider
+        workspace.configure_account(account_id,
+            config.account_limits.get(account_id, DEFAULT_LITERATURE_ACCOUNT_LIMITS[provider]))
+
+
 def validate_live_configuration(config, parser_config):
     config = LiveRunConfig.model_validate(config)
     missing, models = _model_missing(config)
     if missing:
         return {"status": "not_ready", "missing": missing, "models": models, "config": config.model_dump(mode="json")}
+    account_missing = missing_account_limits(config)
+    if account_missing:
+        return {"status": "not_ready", "missing": account_missing, "models": models,
+                "config": config.model_dump(mode="json")}
     research_settings = settings(config, parser_config)
     # Use a short-lived data-drive directory for the parser's cache/slot setup.
     # Only pinned resource and installed-package checks run, never conversion.
@@ -51,13 +90,7 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
         db.executescript(public_get_sql)
     configure(workspace, campaign_id, config.retrieval.max_searches, config.retrieval.max_sources)
     backfill_saved(workspace, campaign_id)
-    for profile in config.models.values():
-        workspace.configure_account(profile.account_id, AccountLimits(concurrent=2, requests_per_second=2,
-            requests_per_minute=60, tokens_per_minute=4_194_304), rate_group=profile.rate_group)
-    for provider in (*config.retrieval.providers, "pdf"):
-        workspace.configure_account("literature:" + provider, AccountLimits(concurrent=1, requests_per_second=1,
-            requests_per_minute=20 if provider in {"arxiv", "pdf"} else 60,
-            minimum_interval_seconds=3 if provider in {"arxiv", "pdf"} else 1))
+    configure_live_accounts(workspace, config)
     policy = config.models["policy"]
     # All public research content is explicit. No synthetic profile is consulted.
     run_settings = dict(ready["settings"])

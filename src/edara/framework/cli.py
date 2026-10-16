@@ -99,6 +99,15 @@ def _parser() -> Parser:
     verify.add_argument("--directory", type=Path, required=True)
     compiler = commands.add_parser("compiler-check", help="Check the pinned local PDF compiler resources.")
     compiler.add_argument("--environment", type=Path, required=True)
+    limits = commands.add_parser("account-limits",
+        help="Read account limits and held send slots; release exactly one confirmed leaked slot.")
+    limits.add_argument("--workspace", type=Path, required=True)
+    limits.add_argument("--show", action="store_true", help="Read-only report of limits, held slots and differences.")
+    limits.add_argument("--release-leaked", action="store_true",
+        help="Release one outcome_unknown slot that still holds its account slot, with an immutable reason.")
+    limits.add_argument("--account", help="Account that owns the released operation.")
+    limits.add_argument("--operation-id", dest="operation_id", help="Exact operation whose leaked slot is released.")
+    limits.add_argument("--reason", help="Operator reason recorded with the release.")
     for name in ("live-preview", "live-run"):
         live = commands.add_parser(name, help="Prepare or start one explicitly configured live Proposal.")
         live.add_argument("--config", type=Path, required=True)
@@ -147,6 +156,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "compiler-check":
             from .reporting.compiler import check_compiler_environment
             _print(check_compiler_environment(json.loads(args.environment.read_bytes())))
+            return 0
+        if args.command == "account-limits":
+            from .storage.resources import account_limits_report, release_leaked_slot
+            if args.show and args.release_leaked:
+                raise ArgumentError("--show and --release-leaked cannot be combined")
+            workspace = Workspace(args.workspace)
+            if args.release_leaked:
+                if not (args.account and args.operation_id and args.reason):
+                    raise ArgumentError("Releasing a leaked slot requires --account, --operation-id and --reason")
+                _print(release_leaked_slot(workspace, account_id=args.account,
+                                           operation_id=args.operation_id, reason=args.reason))
+                return 0
+            if args.account or args.operation_id or args.reason:
+                raise ArgumentError("--account, --operation-id and --reason require --release-leaked")
+            _print(account_limits_report(workspace))
             return 0
         if args.command in {"live-preview", "live-run"}:
             from .domain.live import LiveRunConfig

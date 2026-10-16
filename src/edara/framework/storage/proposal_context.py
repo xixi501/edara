@@ -207,6 +207,9 @@ class ProposalContext:
 
         def scan(value):
             if isinstance(value, dict):
+                if value.get("kind") == "task_package":
+                    from ..context.builder import restore_dependencies
+                    value = restore_dependencies(value)
                 if value.get("artifact_id") and value.get("content_hash") and "data" in value:
                     identity = value["artifact_id"]
                     if identity in set(package.artifact_ids) | set(package.context_artifact_ids):

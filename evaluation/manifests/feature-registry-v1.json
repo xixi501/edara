@@ -18918,7 +18918,7 @@
         "cross-stage"
       ],
       "problem": "Page-level mixed flags survive Docling character loss; acquisition lacks explicit Policy intent and per-gap verified outcomes; unrelated failed submissions block new evidence work.",
-      "expected_behavior": "Preserve original text and uncertainty while exposing separately proved literal digital-cell views. Freeze Policy gap/method/expected-change intent; return verified execution and explicit gap-to-evidence results. Admit meaningful evidence changes without refreshing failed review opportunities or manufacturing scientific acceptance.",
+      "expected_behavior": "Preserve original text and uncertainty while exposing separately proved literal digital-cell views. Freeze Policy gap/method/expected-change intent; return verified execution and explicit gap-to-evidence results. Admit meaningful evidence changes without refreshing failed review opportunities or manufacturing scientific acceptance. Preserve full acquisition/review context with reversible shared read sets. A new necessary citation earned by gap-bound work and frozen in the author package distinguishes real source change from a historical subset failure; arbitrary added citations do not.",
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "c759247b4be5ce6e197407ff01a829e7f5179222",
@@ -18969,9 +18969,12 @@
           "src/edara/framework/storage/source_review_feedback.py",
           "src/edara/framework/storage/evidence_work.py",
           "tests/framework/test_evidence_acquisition.py",
-          "tests/framework/test_digital_source_view.py"
+          "tests/framework/test_digital_source_view.py",
+          "src/edara/framework/providers/science_fake.py",
+          "tests/framework/test_evidence_scope_changes.py",
+          "tests/framework/test_shared_read_sets.py"
         ],
-        "boundary": "Source views, existing acquire intent/outcome, extraction and review admission. No direct accepted-endpoint relation API, dependency refactor, experiments or online rubric evolution."
+        "boundary": "Source views, existing acquire intent/outcome, extraction and review admission; reversible prepared-context encoding only, without changing stored dependencies. No direct accepted-endpoint relation API, experiments or online rubric evolution."
       },
       "consumers": [
         "Policy current-action schema and legal menu",
@@ -18993,7 +18996,8 @@
           "tests/framework/test_digital_source_view.py::test_keeps_cell_characters_hyphens_minus_and_proven_line_breaks",
           "tests/framework/test_evidence_acquisition.py::test_policy_graph_binds_purpose_through_summary_restore_and_actual_requests",
           "tests/framework/test_evidence_acquisition.py::test_failed_review_scope_survives_new_run_ids_but_reliable_source_view_is_distinct",
-          "tests/framework/test_evidence_acquisition.py::test_host_checkpoints_bound_acquisition_and_replays_without_calls"
+          "tests/framework/test_evidence_acquisition.py::test_host_checkpoints_bound_acquisition_and_replays_without_calls",
+          "tests/framework/test_evidence_scope_changes.py::test_mapped_new_necessary_citation_does_not_inherit_unrelated_subset_failure"
         ],
         "historical_backtest": {
           "applicable": false,

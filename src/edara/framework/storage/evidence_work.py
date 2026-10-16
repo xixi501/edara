@@ -156,5 +156,26 @@ def reviewable(repo, db, target, artifacts):
                     continue  # A valid successor resolved this submission failure.
                 cited = source_scope(run,key)
                 failed.append((bundles[run][0][key]["kind"],cited))
-    return [a for a in artifacts if not any(a["kind"] == kind and (old <= source_scope(repo.run_id,a["artifact_id"])
-        or source_scope(repo.run_id,a["artifact_id"]) <= old) for kind,old in failed)]
+    mapped = {}
+    def adopted_change(artifact, old, current):
+        # Only evidence earned by explicit gap-bound acquisition and delivered
+        # in this author's frozen package can distinguish a genuine new source
+        # scope. A new ID, rewrite or arbitrary extra citation cannot do so.
+        identity = artifact["artifact_id"]
+        if identity not in mapped:
+            # Identical objects keep their first task_id; artifact_tasks records
+            # every author who actually resubmitted that same immutable object.
+            packages = [json.loads(row[0]) for row in db.execute(
+                "SELECT p.data FROM artifact_tasks a JOIN packages p USING(run_id,task_id) "
+                "WHERE a.run_id=? AND a.artifact_id=?", (repo.run_id,identity))]
+            mapped[identity] = {binding for package in packages for work in package.get("acquisition_outcomes", ())
+                if work.get("schema_version") == VERSION
+                for item in work["gap_results"] for binding in item.get("evidence_bindings", ())}
+        return bool((current - old) & mapped[identity])
+    result = []
+    for artifact in artifacts:
+        current = source_scope(repo.run_id, artifact["artifact_id"])
+        if not any(artifact["kind"] == kind and (current <= old
+                or old <= current and not adopted_change(artifact, old, current)) for kind,old in failed):
+            result.append(artifact)
+    return result

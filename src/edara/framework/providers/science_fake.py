@@ -36,6 +36,8 @@ def visible(messages):
     payloads = [_json(message.content) for message in messages]
     package = next((p for p in payloads if isinstance(p, dict)
                     and p.get("kind") == "task_package"), {})
+    from ..context.builder import restore_dependencies
+    package = restore_dependencies(package)
     prompt = next((p for p in payloads if isinstance(p, dict)
                    and p.get("kind") == "science_worker"), {})
     tools = []

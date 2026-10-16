@@ -30,40 +30,113 @@ def check_capacity(messages, tools, input_limit: int) -> int:
     return estimate
 
 
-def share_dependencies(context):
-    """Factor identical provenance lists, without changing scientific records.
+_SHARED_FIELDS = {"dependencies", "read_set"}
+_DEPENDENCY_ENCODING = (
+    "sha256-canonical-list/v2: Recursively, each dependencies_ref or read_set_ref names the complete "
+    "original list in dependency_sets. Expand at its original field; all entries and their order apply. "
+    "Shared lists may themselves contain these references. Each SHA256 binds the fully restored canonical "
+    "list. This changes no source, review, citation, task binding or authority.")
 
-    Stored artifacts and read tools retain their original representation. Only
-    this prepared context uses references to complete lists delivered alongside
-    it; no provenance is inferred from a model summary or omitted.
-    """
-    records = [record for field in ("artifacts", "related_artifacts")
-               for record in context.get(field, ())]
-    groups = {}
-    for record in records:
-        dependencies = record.get("dependencies")
-        if isinstance(dependencies, list) and dependencies:
-            raw = canonical(dependencies)
-            groups.setdefault(raw, []).append(record)
-    shared, replacements = {}, {}
-    for raw, identical in groups.items():
-        if len(identical) < 2 or len(raw) < 512:
-            continue
-        key = hashlib.sha256(raw).hexdigest()
-        shared[key] = identical[0]["dependencies"]
-        for record in identical:
-            if "dependencies_ref" in record:
-                raise FrameworkError("context_coverage", "Artifact already has a provenance reference")
-            replacements[id(record)] = {**{k: v for k, v in record.items() if k != "dependencies"},
-                                         "dependencies_ref": key}
-    if not shared:
+
+def restore_dependencies(context):
+    """Restore the complete prepared context, checking old v1 and recursive v2."""
+    encoding, shared = context.get("dependency_encoding"), context.get("dependency_sets")
+    if encoding is None and shared is None:
         return context
-    return {**context,
-            **{field: [replacements.get(id(record), record) for record in context[field]]
-               for field in ("artifacts", "related_artifacts") if field in context},
-            "dependency_sets": shared,
-            "dependency_encoding": "sha256-canonical-list/v1: each dependencies_ref names the complete "
-                                   "original dependencies list in dependency_sets; all entries apply."}
+    if (not isinstance(encoding, str) or not isinstance(shared, dict) or not shared
+            or not encoding.startswith(("sha256-canonical-list/v1:", "sha256-canonical-list/v2:"))):
+        raise FrameworkError("context_coverage", "Invalid shared provenance encoding")
+    fields = {"dependencies"} if encoding.startswith("sha256-canonical-list/v1:") else _SHARED_FIELDS
+    references = {field + "_ref": field for field in fields}
+    restored, active, used = {}, set(), set()
+
+    def expand(key):
+        if (not isinstance(key, str) or len(key) != 64 or any(c not in "0123456789abcdef" for c in key)
+                or key not in shared or not isinstance(shared[key], list) or not shared[key]):
+            raise FrameworkError("context_coverage", "A complete shared provenance list is missing")
+        if key in active:
+            raise FrameworkError("context_coverage", "Shared provenance references form a cycle")
+        used.add(key)
+        if key not in restored:
+            active.add(key)
+            value = walk(shared[key])
+            if hashlib.sha256(canonical(value)).hexdigest() != key:
+                raise FrameworkError("context_coverage", "Shared provenance failed its complete-list hash")
+            restored[key] = value
+            active.remove(key)
+        return restored[key]
+
+    def walk(value):
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if isinstance(value, dict):
+            result = {}
+            for key, item in value.items():
+                if key in references:
+                    field = references[key]
+                    if field in value:
+                        raise FrameworkError("context_coverage", "Shared provenance conflicts with an inline list")
+                    result[field] = expand(item)
+                else:
+                    result[key] = walk(item)
+            return result
+        return value
+
+    result = walk({key: value for key, value in context.items()
+                   if key not in {"dependency_sets", "dependency_encoding"}})
+    if used != set(shared):
+        raise FrameworkError("context_coverage", "A shared provenance list has no reference")
+    return result
+
+
+def share_dependencies(context):
+    """Deliver repeated complete provenance lists once, including nested reviews.
+
+    Only prepared input uses references. Stored records, actual reads and source
+    bodies stay unchanged; restoring this encoding recovers every original field.
+    """
+    context = restore_dependencies(context)
+    groups = {}
+
+    def collect(value):
+        if isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, dict):
+            if any(field + "_ref" in value for field in _SHARED_FIELDS):
+                raise FrameworkError("context_coverage", "Context already has an unbound provenance reference")
+            for key, item in value.items():
+                if key in _SHARED_FIELDS and isinstance(item, list) and item:
+                    raw = canonical(item)
+                    group = groups.setdefault(raw, [item, 0])
+                    group[1] += 1
+                collect(item)
+
+    collect(context)
+    selected = {raw: hashlib.sha256(raw).hexdigest() for raw, (_, count) in groups.items()
+                if count >= 2 and len(raw) >= 512}
+    if not selected:
+        return context
+
+    def encode(value):
+        if isinstance(value, list):
+            return [encode(item) for item in value]
+        if isinstance(value, dict):
+            result = {}
+            for key, item in value.items():
+                raw = canonical(item) if key in _SHARED_FIELDS and isinstance(item, list) and item else None
+                if raw in selected:
+                    result[key + "_ref"] = selected[raw]
+                else:
+                    result[key] = encode(item)
+            return result
+        return value
+
+    shared = {key: encode(groups[raw][0]) for raw, key in sorted(selected.items())}
+    result = {**encode(context), "dependency_sets": shared, "dependency_encoding": _DEPENDENCY_ENCODING}
+    if restore_dependencies(result) != context:
+        raise FrameworkError("context_coverage", "Shared provenance did not preserve the complete context")
+    return result if len(canonical(result)) < len(canonical(context)) else context
 
 
 class ContextBuilder:

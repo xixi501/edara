@@ -2483,6 +2483,129 @@
         }
       ],
       "capability_boundary": "Candidate revision, comparison and fourteen-criterion final review loops passed offline graphs but were not reached in this real attempt. No claim of a completed Proposal or improved scientific quality."
+    },
+    {
+      "attempt": 28,
+      "run_id": "30cd502329424827bfa7a19115a775ed",
+      "wheel_sha256": "932562f638fc7bd634e3a0409c1ac53f19a5b439b3a98bf249dc2568bc07a9a0",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "stopped": true,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_scores": null,
+      "experiments": "not_run",
+      "explicit_not_sent_resumptions": 3,
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 1182,
+        "science_artifacts": 90,
+        "science_reviews": 21,
+        "proposal_artifacts": 1
+      },
+      "review_verdicts": {
+        "accepted": 14,
+        "insufficient": 7
+      },
+      "operation_groups": [
+        {
+          "kind": "fetch",
+          "phase": "received",
+          "count": 1,
+          "sends": 1,
+          "cost": 0,
+          "held": 0
+        },
+        {
+          "kind": "model",
+          "phase": "received",
+          "count": 68,
+          "sends": 71,
+          "cost": 1803516,
+          "held": 0
+        },
+        {
+          "kind": "search",
+          "phase": "received",
+          "count": 4,
+          "sends": 4,
+          "cost": 0,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "count": 20,
+          "sends": 20,
+          "cost": 391114,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 2194630,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 4031.64,
+      "terminal_audit": {
+        "status": "passed",
+        "file": "terminal-consistency-zero-send-completion.json",
+        "sha256": "4febc54faaf180b49d4c1e39b90889743fda38e462a29d5f6772c7ec4b82f6ed",
+        "verifier_file": "terminal-x12-compat-candidate.py",
+        "verifier_sha256": "78964bd5441b40d02d3688ff52a14945ad87207f4fb058aac9ab1cdf28af56ce",
+        "replay_invocations": 1,
+        "application_facts_unchanged": true,
+        "immutable_blobs_unchanged": true,
+        "checkpoint_facts_unchanged": true,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0,
+        "retained_initial_verifier_failure": "terminal-consistency-zero-send.json",
+        "initial_failure_was_verifier_legacy_assignment_type_check": true
+      },
+      "source_views": {
+        "reliable_views": 250,
+        "latest_extraction_distinct_adopted_views": 12,
+        "latest_source_review_accepted": 8,
+        "unproved_formula_spans_retained": true
+      },
+      "retrieval": {
+        "actual_searches": 4,
+        "fetch_attempts": 1,
+        "new_documents": 0,
+        "reason": "External search executed; no reliable external full text acquired. Original PDF digital views were separately proved and actually adopted."
+      },
+      "engineering_stops": [
+        "context_capacity_before_third_request",
+        "historical_subset_scope_blocked_mapped_new_atom"
+      ],
+      "source_commit": "e0441f2a307ca95231101e27e65334829beb3d2e",
+      "execution_fingerprint": "c5ce4af426ef6fbc506413577d0b2e1ea77ffbf34ef9f4d15a3976b40f79d6b7",
+      "diagnosis": "Reliable digital views were actually adopted, and the third source review committed eight accepted judgments. No usable relation or Proposal was obtained: a genuinely expanded DINO source scope inherited a historical subset submission lock; later acquire input exceeded the conservative byte capacity after tools. Preserve the stopped run, raw replies and all fees.",
+      "evidence": [
+        {
+          "file": "summary.json",
+          "sha256": "ad962aa7990af30b12ef786ef9b61123983a2fcf7e4d079e32020ee0ad310182"
+        },
+        {
+          "file": "terminal-consistency-zero-send.json",
+          "sha256": "bfb46030b5d1cc7e5734df585334cf3d6fb062ed298397b7b14976f4549f27fd"
+        },
+        {
+          "file": "terminal-consistency-zero-send-completion.json",
+          "sha256": "4febc54faaf180b49d4c1e39b90889743fda38e462a29d5f6772c7ec4b82f6ed"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -2506,15 +2629,13 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 27,
-    "run_id": "304eeaaf704a476cb8c5249efd0252ed",
-    "stopped": true,
-    "spent_microusd": 5535859,
-    "held_microusd": 55155,
+    "attempt": 28,
+    "run_id": "30cd502329424827bfa7a19115a775ed",
     "proposal_status": "not_generated",
-    "current_attempt_cost_microusd": 1031016,
-    "external_evaluation_status": "not_eligible_no_complete_proposal",
-    "next_action": "Discuss reliable source acquisition and Reviewer correction regression. Search was authorized but not used; do not reopen stopped run27 or start another run to bypass recurrence admission."
+    "stopped": true,
+    "campaign_spent_microusd": 7730489,
+    "campaign_held_microusd": 55155,
+    "external_evaluation_status": "not_eligible_no_complete_proposal"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

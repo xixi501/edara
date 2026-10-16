@@ -594,6 +594,9 @@ def test_formal_successor_review_releases_old_invalid_submission_scope(tmp_path)
     report(repo, supplement, {gap_id: (extra.spans[0].span_id,)})
     author = authorize(repo, "extract")
     ContextBuilder(repo).build(author)
+    # The selected reviewed gap may belong to another object; this revision
+    # deliberately adopts the original atom's citation and must read it too.
+    repo.read_span(author, doc.spans[0].span_id)
     revision = AtomDraft(key="old-source-limited-revision", mechanism="Method M uses adaptive selection",
         conditions=("condition C",), effect="The original report describes a conditional effect only",
         limitations=("The original source quality remains insufficient; no stronger claim is justified.",),

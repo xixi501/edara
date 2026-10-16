@@ -18642,7 +18642,7 @@
     {
       "feature_id": "P333-X7-W3",
       "title": "Return precise nonexistent local span feedback without executing the batch",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -18675,7 +18675,9 @@
         "observation": "Attempt25 stopped with exact scope_violation; nonexistent LERF texts/277 was neither present nor delivered. No scientific reviews or drafts committed."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "46dfac37be79b3b3020beadcfbf7ebb3346f23f1"
+        ],
         "paths": [
           "src/edara/framework/storage/readonly_tools.py",
           "src/edara/framework/context/recorded.py",
@@ -18733,9 +18735,19 @@
         "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
         "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "46dfac37be79b3b3020beadcfbf7ebb3346f23f1",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-local-span-feedback-engineering-v1.json",
+        "schema_version": "edara.local-span-feedback-engineering/v1",
+        "sha256": "9f5549e3a22471dd64a9202c8dd030c3d14636880392bee2cb713e3395135fb7",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "46dfac37be79b3b3020beadcfbf7ebb3346f23f1"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

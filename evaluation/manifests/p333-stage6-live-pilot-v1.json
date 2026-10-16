@@ -1263,6 +1263,178 @@
           "sha256": "80ba71d2d60312c18e6f37730ee4fc9ad91b4cd976009266fd782ffc8f0ed974"
         }
       ]
+    },
+    {
+      "attempt": 17,
+      "run_id": "5641329dcd6346faa46b7283777db516",
+      "source_commit": "b306c021191c03eccd90c3bcd834acdece93a2ce",
+      "execution_fingerprint": "993a57decfbc569d55d171cf6e3923fcdc2e9f930e74bdb7a23fcf5562198b96",
+      "wheel_sha256": "8f942a1cdb7ac5866c9f759c39c58921c5c9f7af644e6ca866e9c13ee903d014",
+      "config_sha256": "f0c0eaf679e44f49580002af06fca22a18b8cfc5d9df61b941e08fa92aa37486",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "single_action_json/v1",
+      "diagnosis": "DeepSeek single-action JSON returned two locate objects separated by prose; ambiguous output correctly rejected before tool execution.",
+      "failures": [
+        {
+          "task_id": "5641329dcd6346faa46b7283777db516:decision:0:method:extract",
+          "code": "single_action_protocol_error",
+          "message": "Single-action output must be one complete unambiguous JSON object"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 0,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 3,
+          "sends": 3,
+          "cost": 11776
+        }
+      ],
+      "usage_cost_microusd": 11776,
+      "reserved_microusd": 0,
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "cfe43bfac4884640dff52197b4669d6bca89f13161f162d5f102d6ce27995d13"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "fd17ba325200392de5d37c5d877116ea1225f35a8f615d7638ab6643e73fac26"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "1459b96712e0865c9c1804d451a4593ed748a6f5fa9eb7ad651037f3736835ca"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "d1d47042074daa2aadf5bd5cb7a44c90096cca470032cd97840c8e01c349b88a"
+        }
+      ]
+    },
+    {
+      "attempt": 18,
+      "run_id": "0d46b22093084fdc980b9d9d8a3b362d",
+      "source_commit": "0840e8198bbd3effb5782e5efa74ece74fe70257",
+      "execution_fingerprint": "993a57decfbc569d55d171cf6e3923fcdc2e9f930e74bdb7a23fcf5562198b96",
+      "wheel_sha256": "8f942a1cdb7ac5866c9f759c39c58921c5c9f7af644e6ca866e9c13ee903d014",
+      "config_sha256": "dcc7978ca8fcf82841f533f41a2a6d8335fbb9a5eb95f61c07a224cdb30f3c51",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "native",
+      "diagnosis": "Native tool transport and 34 source-read records worked. A batch of four local lexical locate calls was refused by the existing read-only allowlist; no scientific draft committed.",
+      "failures": [
+        {
+          "task_id": "0d46b22093084fdc980b9d9d8a3b362d:decision:0:method:extract",
+          "code": "invalid_model_output",
+          "message": "Only local reads may be batched; every other tool requires exactly one call"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 34,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 6,
+          "sends": 7,
+          "cost": 28275
+        },
+        {
+          "kind": "summary",
+          "count": 2,
+          "sends": 2,
+          "cost": 10856
+        }
+      ],
+      "usage_cost_microusd": 39131,
+      "reserved_microusd": 0,
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "be623b90c1e0552b3f4a200578aee000ae6b69ee38286e1ddafcbe5e95467370"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "4206bf96539fd4347179d16b27c46e788589e529e791ab91737ced15816de1b5"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "2ff2f89246a5ee933a9c4d85029ba6d05ede6a9391546b81ca74617d0710c941"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "75a599e3b5b0271f95b68e89f030cf858d6c005d3448d50f891f98ff86b02969"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "45a67ba177137fec0e68c11a0a464e5063da76ba29cbfdceb4f87d36289d9014"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "559e957d39115ca70243ae5f4eed18a025928850ef07403ae5e089725d5b81ed"
+        }
+      ]
     }
   ],
   "budget_microusd": {

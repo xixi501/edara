@@ -4,7 +4,11 @@
 
 首个组件已补齐 Proposal 作者、Reviewer 和 Policy 的完整 Rubrics 输入：任务包包含冻结规范全文、评分锚点、阶段规则和内容哈希；实际请求继续由 MandatoryContext 重注入，不能用摘要替代。源审查保持原质量 Gate 和整批原子提交，精确区分未送达原文、声明漏项及 uncertain 引用的非法接受。来源纠正只对已经保存且有明确诊断的响应开放，继承祖先剩余额度；同一实际缺陷不能靠增加其他错误、重排输出或新建任务获得另一次机会。
 
-本轮验收分组件记录于 [Proposal 完成路径记录](../evaluation/manifests/p333-review-completion-engineering-v1.json)。独立挑战、科研修订准入及真实过审结果按后续集成证据分别报告，当前组件通过不代表整体闭环完成。跨运行 Rubrics 演化和扩展效果评测排在真实 Proposal 主路径之后。
+`review_pairs` 在现有任务类型内绑定初审及一次盲挑战，任务包、制品版本、来源读集和完整规范均进入资格检查；挑战看原始依据和历史问题，不看同轮初审结论。当前选择、修订、Method／Plan、manifest 与外评共用配对资格，不增加递归审核节点。各Reviewer同名问题和未知义务经带来源的投影交给作者，原判断不改写。补证使受影响依赖失效，未受影响候选保留。
+
+`research_progress/v1` 是 v6 的显式附加结构，记录 campaign 级研究身份、历史/当前run绑定及动作准入和结果。指纹绑定实质内容、原问题及实际候选证据；换 run、标题、ID 或无关候选证据不能刷新动作。Proposal 与 Study 统一读取新旧修订记录，已有操作账本继续负责调用、工具、费用及未知预留。来源任务侧旧无进展门槛尚未全面替换。
+
+本轮验收分组件与主树集成记录于 [Proposal 完成路径记录](../evaluation/manifests/p333-review-completion-engineering-v1.json)。通用逐问题讨论裁决和在线 Rubrics 升级尚未完成。fake 闭环、真实过审结果和六项外评分别报告；标准演化和扩展效果评测排在真实 Proposal 主路径之后。
 
 ## plan333 阶段 8：工程职责与当前能力边界
 

@@ -19,6 +19,17 @@
       "final_batch_passed": 18,
       "seconds": 447.49,
       "source_commit": "b68fbbfb1382573f37a4329e2666cd66ba104a27"
+    },
+    "progress": {
+      "component_executions": 24,
+      "distinct_tests_finally_passed": 16,
+      "evidence": "Tool receipts only; no XML generated. Initial batches 5 passed/2 fixture failures and 4 passed/1 obsolete quota assertion failure retained. Final component supplement 11 passed/1 deselected (session88901/chunk7d9c31,127.83s); two-revision full path1 passed (82542/db7469,142.04s); projectionfix4 passed/9 deselected (67611/7001d9,29.66s). Main integration independently saves XML.",
+      "projection_followup_executions": 4,
+      "source_boundary": "Not 16 cases in one final-source batch.",
+      "source_commits": [
+        "3bc2a24",
+        "9fe586c"
+      ]
     }
   },
   "integration": {

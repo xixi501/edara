@@ -124,17 +124,20 @@ def require_request_sources(repo, package, response_row):
 def diagnose(repo, db, task, package, draft):
     expected = set(package.review_artifact_ids)
     declared = [item.artifact_id for item in draft.reviews]
-    if not set(declared) <= expected:
+    if not set(declared) <= set(package.artifact_ids):
         raise FrameworkError("review_scope", "Review declares unauthorized objects")
     reads = {r.span_id for r in repo._science_reads(db, task.task_id)}
     if not set(package.required_span_ids) <= reads:
         raise FrameworkError("unread_source", "Required source context was not actually delivered")
     spans = {s.span_id: s for d in repo._documents(db, task) for s in d.spans}
-    result = [SourceReviewDiagnostic(artifact_id=key, path="reviews", code="review_coverage",
+    result = [SourceReviewDiagnostic(artifact_id=item.artifact_id, path=f"reviews.{index}.artifact_id",
+        code="review_coverage", error_type="not_assigned", declared_span_ids=item.span_ids)
+        for index,item in enumerate(draft.reviews) if item.artifact_id not in expected]
+    result.extend(SourceReviewDiagnostic(artifact_id=key, path="reviews", code="review_coverage",
         required_span_ids=tuple(sorted(repo._artifact_spans(db, key))),
         delivered_span_ids=tuple(sorted(repo._artifact_spans(db, key) & reads)))
-        for key in sorted(expected - set(declared))]
-    for key in sorted(set(declared)):
+        for key in sorted(expected - set(declared)))
+    for key in sorted(set(declared) & expected):
         positions = tuple(index for index, value in enumerate(declared) if value == key)
         if len(positions) > 1:
             result.append(SourceReviewDiagnostic(artifact_id=key,
@@ -143,6 +146,10 @@ def diagnose(repo, db, task, package, draft):
                 delivered_span_ids=tuple(sorted(repo._artifact_spans(db, key) & reads)),
                 duplicate_indices=positions))
     for index, item in enumerate(draft.reviews):
+        if item.artifact_id not in expected:
+            if not set(item.span_ids) <= reads:
+                raise FrameworkError("unread_source", "An unassigned judgment also declares undelivered sources")
+            continue  # Diagnose the extra entry; never review or adopt it.
         required = repo._artifact_spans(db, item.artifact_id)
         cited = set(item.span_ids)
         if not required <= reads or not cited <= reads or not required <= spans.keys():

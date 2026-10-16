@@ -207,6 +207,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     package = repo.package(task)
     output_schema = draft_schema(task.work_kind, material_coverage=bool(package.material_coverage),
         eligible_evidence_ids=package.eligible_evidence_ids,
+        review_artifact_ids=package.review_artifact_ids if task.work_kind == "review" else None,
         acquisition_gap_ids=package.acquisition_intent["request"]["gap_ids"] if package.acquisition_intent else None)
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt, sort_keys=True),

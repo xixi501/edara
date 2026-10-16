@@ -22,7 +22,7 @@ MESSAGE = ("The original independent source-review submission was rejected befor
     "The source-quality gate remains unchanged: accepted requires reliable original citations. "
     "Only your own justified rejected/insufficient review can create a scientific evidence gap.")
 
-SOURCE_CODES = {"uncertain_source", "review_source_declaration", "review_coverage"}
+SOURCE_CODES = {"uncertain_source", "review_source_declaration", "review_coverage", "review_scope"}
 SHAPE_CODES = {"invalid_model_output", "scientific_change_in_format_repair", "format_repair_ineligible", "format_repair_exhausted"}
 
 
@@ -64,7 +64,7 @@ def _shape(repo, db, task, package, payload):
         for item in items:
             if not isinstance(item, dict):
                 continue
-            if isinstance(item.get("artifact_id"), str) and item["artifact_id"] not in package.review_artifact_ids:
+            if isinstance(item.get("artifact_id"), str) and item["artifact_id"] not in package.artifact_ids:
                 return None
             spans = item.get("span_ids")
             declared = (spans,) if isinstance(spans, str) else spans if isinstance(spans, list) else ()
@@ -138,7 +138,7 @@ def _original(repo, db, task_id):
     row, value = candidates[0]
     from .review_diagnostics import diagnose, require_request_sources, require_request_package
     try:
-        if raw:
+        if raw or failure[0] == "review_scope":
             require_request_package(repo, db, task, package, row)
         if raw or repo.workspace.identity["mode"] == "live":
             require_request_sources(repo, package, row)
@@ -161,6 +161,9 @@ def _original(repo, db, task_id):
             if draft.kind != "review":
                 return None
             diagnostics = diagnose(repo, db, task, package, draft)
+            if any(item.error_type == "not_assigned" for item in diagnostics):
+                require_request_package(repo, db, task, package, row)
+                require_request_sources(repo, package, row)
     except (FrameworkError, ValueError):
         return None  # Missing delivery or unauthorized references are not declaration correction.
     if not diagnostics:
@@ -185,7 +188,7 @@ def _original(repo, db, task_id):
     parent = package.submission_feedback
     ancestors = (*parent.ancestor_task_ids, parent.original_task_id) if parent else ()
     extra = {}
-    if raw:
+    if raw or any(item.error_type == "not_assigned" for item in diagnostics):
         extra["schema_version"] = "edara.source-review-submission-feedback/v2"
     if fixed and fixed["phase"] == "received" and fixed["response_ref"]:
         extra.update(schema_version="edara.source-review-submission-feedback/v2", failed_format_operation_id=fixed["operation_id"],
@@ -195,6 +198,9 @@ def _original(repo, db, task_id):
         original_response=ScopedBlob.model_validate_json(row["response_ref"]),
         original_package_sha256=digest(json.loads(package_row[0])), artifact_bindings=tuple(bindings),
         uncertain_spans=tuple(uncertain[key] for key in sorted(uncertain)), message=MESSAGE + (
+            " not_assigned means readable context, not a review target: submit judgments ONLY for the unchanged "
+            "package.review_artifact_ids. The program neither removes an extra judgment nor approves its object."
+            if any(item.error_type == "not_assigned" for item in diagnostics) else "") + (
             " This is a full resubmission, NOT pure format repair. Complete kind/reviews and all required judgments yourself; "
             "quoted prose and failed format judgments are not scientific evidence or committed verdicts." if raw else ""),
         diagnostics=diagnostics, ancestor_task_ids=ancestors)

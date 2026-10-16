@@ -44,7 +44,7 @@ def forbidden_fields(kind, *, material_coverage=False):
     return tuple(fields)
 
 
-def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, acquisition_gap_ids=None):
+def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, acquisition_gap_ids=None, review_artifact_ids=None):
     """Express Python's separate_duties validator in the actual tool schema.
 
     Empty defaults remain legal, so old fake model dictionaries need no content
@@ -58,6 +58,8 @@ def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, a
         schema["required"].append("reviews")
         schema["properties"]["reviews"]["description"] = (
             "Required structured judgments for every assigned review_artifact_id; narrative text alone is not a submission.")
+        if review_artifact_ids is not None:
+            schema["$defs"]["ReviewItem"]["properties"]["artifact_id"] = {"type": "string", "enum": list(review_artifact_ids)}
     if kind == "acquire" and acquisition_gap_ids is not None:
         schema["required"].append("gap_results")
         schema["properties"]["gap_results"].update(minItems=len(acquisition_gap_ids), maxItems=len(acquisition_gap_ids))

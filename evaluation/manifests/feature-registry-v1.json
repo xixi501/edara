@@ -19073,7 +19073,7 @@
         "cross-stage"
       ],
       "problem": "Attempt29 returned source-review narrative text without kind/reviews. Pure format correction correctly rejected newly added scientific judgments, but raw incomplete reviews had no Policy resubmission entry.",
-      "expected_behavior": "Bind the unique original raw response, failed format reply, exact structural diagnostics, frozen objects and source material to the existing Policy-selected complete source-review rework. Preserve all originals and fees; inherit remaining model/tool/money and consumed format opportunity. Never extract or fill scientific judgments from prose, reinterpret failed drafts as formal verdicts, or refresh repeated defects.",
+      "expected_behavior": "Bind the unique original raw response, failed format reply, exact structural diagnostics, frozen objects and source material to the existing Policy-selected complete source-review rework. Preserve all originals and fees; inherit remaining model/tool/money and consumed format opportunity. Never extract or fill scientific judgments from prose, reinterpret failed drafts as formal verdicts, or refresh repeated defects. Classify judgments for readable but unassigned source objects as submission coverage defects, never as granted review authority. Rework still covers only the original assigned set; true foreign objects/spans remain ineligible. Expose that exact assigned set in the tool schema.",
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "58e5b8d53b65f8a21afde9b0faa5045e55ae40f6",
@@ -19117,7 +19117,9 @@
           "src/edara/framework/storage/review_diagnostics.py",
           "tests/framework/test_source_review_rework.py",
           "tests/framework/test_science_output_contract.py",
-          "tests/framework/test_single_action_agent.py"
+          "tests/framework/test_single_action_agent.py",
+          "src/edara/framework/runtime/science.py",
+          "tests/framework/test_source_review_assignment.py"
         ],
         "boundary": "Extend the existing source-review feedback, delivery and admission only. Keep pure-format semantic guard, scientific source Gate, maximum capacity, original campaign and 24/6/30 USD limits."
       },
@@ -19139,7 +19141,8 @@
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_raw_source_review_rework.py::test_policy_graph_resubmits_raw_review_with_original_limits_and_full_delivery",
-          "tests/framework/test_raw_source_review_rework.py::test_repeated_raw_defect_does_not_refresh_opportunity"
+          "tests/framework/test_raw_source_review_rework.py::test_repeated_raw_defect_does_not_refresh_opportunity",
+          "tests/framework/test_source_review_assignment.py::test_readable_extra_gets_policy_rework_without_reviewing_that_endpoint"
         ],
         "historical_backtest": {
           "applicable": false,

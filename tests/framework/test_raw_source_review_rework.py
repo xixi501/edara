@@ -41,7 +41,8 @@ def review_request(repo, task):
     messages = [HumanMessage(content=canonical(context).decode())]
     return {"task": task.model_dump(mode="json"), "model_identity": "raw-source-review-offline-fixture",
         "messages": messages_to_dict(messages), "tools": [{"type": "function", "function": {
-            "name": "ScienceDraft", "parameters": draft_schema("review", material_coverage=bool(repo.package(task).material_coverage))}}],
+            "name": "ScienceDraft", "parameters": draft_schema("review", material_coverage=bool(repo.package(task).material_coverage),
+                review_artifact_ids=repo.package(task).review_artifact_ids)}}],
         "prepared_call": {"body": {"messages": [{"role": "user", "content": message.content} for message in messages]}}}
 
 
@@ -230,7 +231,8 @@ def test_policy_graph_resubmits_raw_review_with_original_limits_and_full_deliver
         delivered = packet["original_source_review_submission"]
         assert delivered["reply"] == original_reply
         assert delivered["failed_format"]["reply"] == failed_format
-        assert delivered["expected_output_contract"] == draft_schema("review", material_coverage=bool(package.material_coverage))
+        assert delivered["expected_output_contract"] == draft_schema("review", material_coverage=bool(package.material_coverage),
+            review_artifact_ids=package.review_artifact_ids)
         assert delivered["status"] == delivered["failed_format"]["status"] == "uncommitted_prior_review_not_scientific_evidence"
         assert {item["ref"]["span_id"] for item in delivered["readings"]} == required_sources
         assert all(item["text"] for item in delivered["readings"])

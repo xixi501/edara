@@ -263,7 +263,8 @@ def deliver_source_original(repo, package):
         "reply":reply, "reply_sha256":digest(reply), "status":"uncommitted_prior_review_not_scientific_evidence"}
     if feedback.schema_version:
         from ..domain.science_output import draft_schema
-        value["expected_output_contract"] = draft_schema("review", material_coverage=bool(package.material_coverage))
+        value["expected_output_contract"] = draft_schema("review", material_coverage=bool(package.material_coverage),
+            review_artifact_ids=package.review_artifact_ids)
     if feedback.failed_format_response is not None:
         fixed = repo.blobs.get(feedback.failed_format_response)
         value["failed_format"] = {"operation_id":feedback.failed_format_operation_id,

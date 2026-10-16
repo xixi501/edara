@@ -37,6 +37,7 @@ class ModelProfile(Contract):
     timeout_seconds: float = Field(default=900, gt=0, le=3600)
     model_family: str
     tool_protocol: Literal["native", "single_action_json/v1"] = "native"
+    capacity_policy: Literal["max_available/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RetrievalPolicy(Contract):
@@ -93,6 +94,7 @@ class PreparedModelCall(Contract):
     output_limit: int
     token_estimator: str
     response_protocol: Literal["native", "single_action_json/v1"] = "native"
+    capacity_decision: dict | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RawModelResponse(Contract):

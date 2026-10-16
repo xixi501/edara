@@ -13,7 +13,6 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile, PreparedModelCall, RawModelResponse, Metering
-from ..domain.workspace import Quote
 
 
 PARAMETERS = frozenset({"max_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
@@ -97,18 +96,42 @@ def _ready(profile):
         raise FrameworkError("invalid_provider", "Credential reference must name one explicit environment variable")
 
 
-def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, parameters=None):
+def _fingerprint(profile, endpoint, wire, protocol, capacity_decision=None):
+    value = {"profile": profile.model_dump(mode="json"), "endpoint": endpoint,
+        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": ESTIMATOR,
+        "response_protocol": protocol}
+    if capacity_decision is not None:
+        value["capacity_decision"] = capacity_decision
+    return hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, parameters=None, capacity_budget=None):
+    """Prepare fixed legacy allocation or maximum capacity using a caller snapshot.
+
+    Maximum mode requires ``edara.framework-capacity-budget/v1`` and forbids
+    caller max_tokens/output_limit overrides. It never reads the ledger itself.
+    Existing operation replay must reuse the saved decision's budget snapshot.
+    """
     profile = ModelProfile.model_validate(profile)
     _ready(profile)
+    if profile.capacity_policy not in {None, "max_available/v1"}:
+        raise FrameworkError("unsupported_capacity_policy", "Unknown frozen capacity policy")
+    maximum = profile.capacity_policy == "max_available/v1"
     endpoint = _endpoint(profile.base_url)
     options = dict(profile.parameters)
     options.update(parameters or {})
     if set(options) - PARAMETERS:
         raise FrameworkError("unsupported_model_parameter", "Model parameters contain unsupported or transport-owned fields")
-    limit = output_limit if output_limit is not None else options.get("max_tokens")
-    if type(limit) is not int or not 1 <= limit <= profile.max_output_tokens:
-        raise FrameworkError("model_capacity", "An explicit output allocation must fit the verified endpoint maximum")
-    options["max_tokens"] = limit
+    if maximum:
+        if output_limit is not None or "max_tokens" in options:
+            raise FrameworkError("capacity_override", "Maximum capacity does not accept a fixed output_limit or max_tokens")
+    else:
+        if capacity_budget is not None:
+            raise FrameworkError("invalid_capacity_budget", "A budget snapshot requires the explicit maximum-capacity policy")
+        limit = output_limit if output_limit is not None else options.get("max_tokens")
+        if type(limit) is not int or not 1 <= limit <= profile.max_output_tokens:
+            raise FrameworkError("model_capacity", "An explicit output allocation must fit the verified endpoint maximum")
+        options["max_tokens"] = limit
     converted = list(tools)
     if converted and any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in converted):
         raise FrameworkError("unsupported_model_tool", "Only typed function tools may cross this model boundary")
@@ -143,45 +166,127 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
     body = {"model": profile.model, "messages": wire_messages, "stream": False, **options}
     if converted and protocol == "native":
         body["tools"] = converted
-    wire = _canonical(body)
-    input_bound = len(wire) + 1024
-    if input_bound + limit + profile.context_margin > profile.context_window:
-        raise FrameworkError("context_capacity", "Complete actual request and output allocation exceed the verified context; split the task without dropping mandatory material")
-    price = profile.pricing
-    input_rate = max(price.input_microusd_per_million, price.cached_input_microusd_per_million or 0)
-    bound = (input_bound * input_rate + limit * price.output_microusd_per_million + 999999) // 1000000
-    fingerprint = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": endpoint,
-        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": ESTIMATOR,
-        "response_protocol": protocol})).hexdigest()
+    from .capacity import plan_maximum, quote_for
+    decision = None
+    if maximum:
+        body, wire, input_bound, quote, decision = plan_maximum(profile, body, capacity_budget,
+            estimator=ESTIMATOR, max_response_bytes=MAX_RESPONSE_BYTES)
+        limit = decision["output_limit"]
+    else:
+        wire = _canonical(body)
+        input_bound = len(wire) + 1024
+        if input_bound + limit + profile.context_margin > profile.context_window:
+            raise FrameworkError("context_capacity", "Complete actual request and output allocation exceed the verified context; split the task without dropping mandatory material")
+        quote = quote_for(profile, input_bound, limit)
+    fingerprint = _fingerprint(profile, endpoint, wire, protocol, decision)
     return PreparedModelCall(profile_id=profile.profile_id, account_id=profile.account_id,
         rate_group=profile.rate_group, endpoint=endpoint, credential_env=profile.credential_env,
         body=body, wire_base64=base64.b64encode(wire).decode("ascii"),
-        quote=Quote(pricing_version=price.version, mode="live", cost_bound_microusd=bound,
-                    token_bound=input_bound + limit), request_fingerprint=fingerprint,
-        input_bound=input_bound, output_limit=limit, token_estimator=ESTIMATOR, response_protocol=protocol)
+        quote=quote, request_fingerprint=fingerprint,
+        input_bound=input_bound, output_limit=limit, token_estimator=ESTIMATOR, response_protocol=protocol,
+        capacity_decision=decision)
+
+
+def verify_prepared_call(profile: ModelProfile, prepared: PreparedModelCall, *, messages=None, tools=None, parameters=None):
+    """Verify immutable wire, allocation and quote without today's budget state.
+
+    Maximum decisions are recomputed solely from their saved budget_snapshot.
+    If messages/tools are supplied, verify their complete protocol projection as
+    well. Omitted parameters retain the options already bound in the wire;
+    supplied parameters must reproduce it exactly. This never sends or writes.
+    """
+    from .capacity import plan_maximum, quote_for
+    try:
+        profile = ModelProfile.model_validate(profile)
+        prepared = PreparedModelCall.model_validate(prepared)
+        _ready(profile)
+        body = prepared.body
+        if (body.get("model") != profile.model or body.get("stream") is not False
+                or not isinstance(body.get("messages"), list) or not body["messages"]
+                or set(body) - ({"model", "messages", "stream", "tools"} | PARAMETERS)):
+            raise ValueError("Invalid prepared wire structure")
+        protocol = prepared.response_protocol
+        if protocol not in {"native", profile.tool_protocol} or (body.get("tools") and profile.tool_protocol != "native"):
+            raise ValueError("Prepared protocol differs from the frozen profile")
+        decision = None
+        if profile.capacity_policy == "max_available/v1":
+            saved = prepared.capacity_decision
+            if not isinstance(saved, dict):
+                raise ValueError("Maximum decision missing")
+            body, wire, inputs, quote, decision = plan_maximum(profile,
+                {key:value for key,value in body.items() if key != "max_tokens"}, saved["budget_snapshot"],
+                estimator=ESTIMATOR, max_response_bytes=MAX_RESPONSE_BYTES)
+            output = decision["output_limit"]
+        elif profile.capacity_policy is None:
+            if prepared.capacity_decision is not None:
+                raise ValueError("Fixed request contains a maximum decision")
+            output = body.get("max_tokens")
+            if type(output) is not int or not 1 <= output <= profile.max_output_tokens:
+                raise ValueError("Invalid fixed output allocation")
+            wire = _canonical(body)
+            inputs = len(wire) + 1024
+            if inputs + output + profile.context_margin > profile.context_window:
+                raise ValueError("Fixed request exceeds its frozen context")
+            quote = quote_for(profile, inputs, output)
+        else:
+            raise ValueError("Unsupported frozen capacity policy")
+        endpoint = _endpoint(profile.base_url)
+        expected = PreparedModelCall(profile_id=profile.profile_id, account_id=profile.account_id,
+            rate_group=profile.rate_group, endpoint=endpoint, credential_env=profile.credential_env,
+            body=body, wire_base64=base64.b64encode(wire).decode("ascii"), quote=quote,
+            request_fingerprint=_fingerprint(profile, endpoint, wire, protocol, decision),
+            input_bound=inputs, output_limit=output, token_estimator=ESTIMATOR,
+            response_protocol=protocol, capacity_decision=decision)
+        if _canonical(prepared.model_dump(mode="json")) != _canonical(expected.model_dump(mode="json")):
+            raise ValueError("Prepared request or decision changed")
+        if (messages is None) != (tools is None) or (messages is None and parameters is not None):
+            raise ValueError("Logical verification requires both messages and tools")
+        if messages is not None:
+            options = ({key:value for key,value in body.items() if key in PARAMETERS and key != "max_tokens"}
+                       if parameters is None else parameters)
+            logical = prepare_call(profile, messages, tools, parameters=options,
+                output_limit=output if decision is None else None,
+                capacity_budget=decision["budget_snapshot"] if decision is not None else None)
+            if _canonical(logical.model_dump(mode="json")) != _canonical(expected.model_dump(mode="json")):
+                raise ValueError("Prepared request differs from its complete logical inputs")
+    except (FrameworkError, ValueError, TypeError, KeyError, OverflowError) as error:
+        raise FrameworkError("identity_conflict", "Prepared model call differs from its frozen wire, profile or capacity decision") from error
+
+
+def request_timeout(profile: ModelProfile, prepared: PreparedModelCall) -> float:
+    """Use the saved maximum decision's timeout, never a fixed-profile ceiling.
+
+    Full stored-request verification belongs to verify_prepared_call and is also
+    performed by send_raw before credentials or transport are accessed.
+    """
+    if profile.capacity_policy is None and prepared.capacity_decision is None:
+        return profile.timeout_seconds
+    from .capacity import maximum_timeout
+    decision = prepared.capacity_decision
+    expected = maximum_timeout(prepared.output_limit)
+    if (profile.capacity_policy != "max_available/v1" or not isinstance(decision, dict)
+            or decision.get("policy") != profile.capacity_policy
+            or decision.get("output_limit") != prepared.output_limit or decision.get("timeout_seconds") != expected):
+        raise FrameworkError("identity_conflict", "Request timeout differs from its saved maximum-capacity decision")
+    return expected
 
 
 async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
     """The caller has already durably claimed the operation before this method."""
     _ready(profile)
-    if (prepared.profile_id, prepared.account_id, prepared.endpoint, prepared.credential_env) != (
-            profile.profile_id, profile.account_id, _endpoint(profile.base_url), profile.credential_env):
-        raise FrameworkError("not_sent", "Prepared model call differs from its frozen endpoint binding")
+    try:
+        verify_prepared_call(profile, prepared)
+        timeout = request_timeout(profile, prepared)
+    except FrameworkError as error:
+        raise FrameworkError("not_sent", "Prepared model call differs from its frozen request binding") from error
     wire = base64.b64decode(prepared.wire_base64, validate=True)
-    if wire != _canonical(prepared.body) or prepared.body.get("model") != profile.model:
-        raise FrameworkError("not_sent", "Prepared model bytes differ from their bound request")
-    expected = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": prepared.endpoint,
-        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": prepared.token_estimator,
-        "response_protocol": prepared.response_protocol})).hexdigest()
-    if expected != prepared.request_fingerprint:
-        raise FrameworkError("not_sent", "Frozen model profile changed after request preparation")
     credential = os.environ.get(profile.credential_env)
     if not credential:
         raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
     transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
     try:
         async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False,
-                                     timeout=profile.timeout_seconds) as client:
+                                     timeout=timeout) as client:
             async with client.stream("POST", prepared.endpoint, content=wire,
                     headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json", "Accept": "application/json", "Accept-Encoding": "identity"}) as response:
                 chunks, length = [], 0

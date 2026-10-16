@@ -130,6 +130,77 @@
   },
   "source_version": "633666385e1d26772f56052d065fa1225aa56482fcc17a37e0f5f43fba4c9a0b",
   "status": "in_progress",
+  "synthesis_correction": {
+    "actual_attempt19_readonly_diagnostic": {
+      "database_writes": 0,
+      "eligible": 14,
+      "file": "synthesis-submission-diagnostic-new-contract.json",
+      "ineligible": 9,
+      "model_calls": 0,
+      "readable": 23,
+      "sha256": "3a22b3b5a1b179235b78dce95533dc1a3fca42ea013da69c80300bd167cd7938"
+    },
+    "boundary": "Author chooses new science under Policy admission; original insufficient judgments and gaps remain. Failed-synthesis and supplementary-evidence concurrency is not implemented.",
+    "distinct_tests_finally_passed": 25,
+    "main_integration": {
+      "file": "p333-synthesis-integration-01.xml",
+      "passed": 2,
+      "scope": "Five provided PDFs to full reviewed Proposal and supplementary-evidence backtracking/reselection/final review, fake providers.",
+      "seconds": 196.51,
+      "sha256": "1bcfdc4cc8efeb50a81de8dbb86c9ecdb313cb8a7822b03442937aca1670a34f",
+      "source_commit": "270a0c9",
+      "warning": "Existing record_property/xunit2 compatibility warning; no test failure."
+    },
+    "retained_failures": "01 did not trigger a summary. 02 actually had one summary and03 two summaries, but fake classifies these as kind=model; the kind=summary assertion was wrong.04 verifies summary operation identity, actual original context and zero-call replay.05 verifies handled synthesis does not block later source correction while other failures still block. Production summary and ledger classification unchanged.",
+    "source_commits": [
+      "a6448b5",
+      "270a0c9"
+    ],
+    "test_batches": [
+      {
+        "failures": [
+          "tests.framework.test_synthesis_correction::test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summary_and_replay"
+        ],
+        "file": "p333-synthesis-correction-01.xml",
+        "seconds": 49.422,
+        "sha256": "e071f07ed5c0cc7ae090586a7a75e424fb49eef559fe6f373f079147418bc214",
+        "tests": 10
+      },
+      {
+        "failures": [
+          "tests.framework.test_synthesis_correction::test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summary_and_replay"
+        ],
+        "file": "p333-synthesis-correction-02.xml",
+        "seconds": 25.126,
+        "sha256": "b9ce0fceb486d455ac85dab2c0b3197d7be0992ba4a0e209fefedd9fb150ca6f",
+        "tests": 15
+      },
+      {
+        "failures": [
+          "tests.framework.test_synthesis_correction::test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summary_and_replay"
+        ],
+        "file": "p333-synthesis-correction-03.xml",
+        "seconds": 6.818,
+        "sha256": "15affbb5d09dc60975f8c13119139d1870361f6117ea02b3f7339fe3002a705d",
+        "tests": 1
+      },
+      {
+        "failures": [],
+        "file": "p333-synthesis-correction-04.xml",
+        "seconds": 10.035,
+        "sha256": "f96506589c2ac4f437e93ff8472a40cd6bb729d5659bbe2f902e4a47785a03ad",
+        "tests": 1
+      },
+      {
+        "failures": [],
+        "file": "p333-synthesis-correction-05.xml",
+        "seconds": 15.457,
+        "sha256": "e98c3651d7dd0133102baa7fe0766b41f2f7725b00c1e062b4126b2f51fe5102",
+        "tests": 2
+      }
+    ],
+    "test_executions": 29
+  },
   "test_batches": [
     {
       "failures": [

@@ -1341,7 +1341,9 @@
           "file": "generation-result.json",
           "sha256": "d1d47042074daa2aadf5bd5cb7a44c90096cca470032cd97840c8e01c349b88a"
         }
-      ]
+      ],
+      "elapsed_wall_seconds": 25.632,
+      "elapsed_wall_boundary": "From saved launch intent to final return artifact, including material preparation and explicit connection recovery wait."
     },
     {
       "attempt": 18,
@@ -1434,7 +1436,9 @@
           "file": "resume-1-result.json",
           "sha256": "559e957d39115ca70243ae5f4eed18a025928850ef07403ae5e089725d5b81ed"
         }
-      ]
+      ],
+      "elapsed_wall_seconds": 205.697,
+      "elapsed_wall_boundary": "From saved launch intent to final return artifact, including material preparation and explicit connection recovery wait."
     },
     {
       "attempt": 19,
@@ -1531,7 +1535,9 @@
           "file": "resume-1-result.json",
           "sha256": "43ba22df3eea934f4ee25de67fd55980a3d987efdd8f07aad055ae03c33c0169"
         }
-      ]
+      ],
+      "elapsed_wall_seconds": 370.24,
+      "elapsed_wall_boundary": "From saved launch intent to final return artifact, including material preparation and explicit connection recovery wait."
     }
   ],
   "budget_microusd": {

@@ -22,7 +22,8 @@ from test_live_policy_runtime import turn
 from test_live_provider import config
 
 
-def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=False, repair=False, fetch_failure=False):
+def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=False, repair=False, fetch_failure=False,
+                bound_acquisition=False):
     frozen = config()
     if fetch_failure:
         # Exercise the real size-bound transport with a small explicit fixture
@@ -75,6 +76,12 @@ def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=
         elif first.get("protocol") != PROTOCOL:
             content = {"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": ["method"],
                        "reason": "The question needs source evidence."}
+            if bound_acquisition:
+                packet = next(json.loads(message["content"]) for message in body["messages"]
+                    if message["role"] == "user" and json.loads(message["content"]).get("role") == "policy")
+                offer = next(action for action in packet["legal_actions"] if action.get("work_kind") == "acquire")
+                content["acquisition"] = {"gap_ids": offer["acquisition_scope"]["gap_ids"], "method": "external_search",
+                    "target_ids": [], "expected_change": "Obtain source evidence for the assigned gap."}
         else:
             assert not {"tools", "tool_choice", "parallel_tool_calls"} & body.keys()
             results = []

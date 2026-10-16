@@ -8,6 +8,42 @@ from ..domain.workspace import ScopedBlob
 from .run_repository import dump
 
 
+def require_request_package(repo, db, task, package, response_row):
+    """An opaque review cannot declare its scope; verify the actual task input."""
+    from ..context.builder import restore_dependencies
+    request = repo.blobs.get(ScopedBlob.model_validate_json(response_row["request_ref"]))
+    def contexts(messages):
+        result = []
+        for message in messages:
+            data = message.get("data", {})
+            content = (data.get("content") if message.get("type") == "human" else
+                message.get("content") if message.get("role") == "user" else None)
+            if not isinstance(content, str):
+                continue
+            try:
+                value = json.loads(content)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and value.get("kind") == "task_package":
+                result.append(restore_dependencies(value))
+        return result
+    packets = contexts(request.get("messages", ()))
+    wire = request.get("prepared_call", {}).get("body", {}).get("messages")
+    if wire is not None:
+        packets.extend(contexts(wire))
+    expected_count = 2 if wire is not None else 1
+    if len(packets) != expected_count or any(value.get("package") != package.model_dump(mode="json") for value in packets):
+        raise FrameworkError("unbound_package", "Original source-review request differs from its frozen package")
+    for packet in packets:
+        records = {a["artifact_id"]: a for a in packet.get("artifacts", ())}
+        for identity in package.review_artifact_ids:
+            row = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?", (repo.run_id,identity)).fetchone()
+            original = json.loads(row[0]) if row else {}
+            supplied = records.get(identity, {})
+            if not original or any(supplied.get(key) != value for key,value in original.items()):
+                raise FrameworkError("unread_artifact", "Original review object was not delivered unchanged")
+
+
 def require_request_sources(repo, package, response_row):
     """The saved request must contain literal source bodies, not just read IDs."""
     request = repo.blobs.get(ScopedBlob.model_validate_json(response_row["request_ref"]))

@@ -46,8 +46,12 @@ def test_task_final_schema_and_validator_preserve_legal_scientific_outputs(kind,
     for field in ("atoms", "statements", "relations", "reviews"):
         permitted = (kind == "extract" and field != "reviews") or (kind == "review" and field == "reviews")
         assert ("const" not in schema["properties"][field]) == permitted
-    if kind not in {"extract", "review"}:
+    if kind == "acquire":
+        assert set(schema.get("$defs", {})) == {"GapAcquisitionResult"}
+    elif kind not in {"extract", "review"}:
         assert "$defs" not in schema
+    if kind == "review":
+        assert "reviews" in schema["required"]
     if kind != "resolve_gap":
         assert schema["properties"]["gap_resolved"]["const"] is False
 
@@ -79,7 +83,7 @@ def test_wrong_kind_and_invalid_fields_report_exact_task_constraints():
 
 def test_live_acquisition_draft_overreach_is_not_repaired_or_submitted(tmp_path, monkeypatch):
     repo, authorized, _, requests = setup_agent(tmp_path, monkeypatch,
-        invalid={"tool": "ScienceDraft", "arguments": deepcopy(MIXED)})
+        invalid={"tool": "ScienceDraft", "arguments": deepcopy(MIXED)}, bound_acquisition=True)
     calls = AsyncCalls(repo)
     with pytest.raises(FrameworkError) as failure:
         worker(repo, authorized, calls)
@@ -94,7 +98,9 @@ def test_live_acquisition_draft_overreach_is_not_repaired_or_submitted(tmp_path,
                  if branch["properties"]["tool"]["const"] == "ScienceDraft")
     assert draft["properties"]["kind"]["const"] == "acquire"
     assert all(draft["properties"][field]["const"] == [] for field in ("atoms", "statements", "relations"))
-    assert "$defs" not in draft
+    assert "$defs" not in draft  # LangChain inlines the actual wire tool schema.
+    assert "gap_results" in draft["required"]
+    assert draft["properties"]["gap_results"]["minItems"] == len(repo.package(authorized).gaps)
     assert any("separately authorized extraction" in message["content"] for message in body["messages"])
     with repo.workspace.connection() as db:
         assert db.execute("SELECT COUNT(*) FROM format_repairs WHERE task_id=?", (authorized.task_id,)).fetchone()[0] == 0

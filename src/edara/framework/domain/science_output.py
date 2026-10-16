@@ -54,6 +54,10 @@ def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, a
     bind_screening_schema(schema)
     schema["description"] = RULES.get(kind, "")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
+    if kind == "review":
+        schema["required"].append("reviews")
+        schema["properties"]["reviews"]["description"] = (
+            "Required structured judgments for every assigned review_artifact_id; narrative text alone is not a submission.")
     if kind == "acquire" and acquisition_gap_ids is not None:
         schema["required"].append("gap_results")
         schema["properties"]["gap_results"].update(minItems=len(acquisition_gap_ids), maxItems=len(acquisition_gap_ids))

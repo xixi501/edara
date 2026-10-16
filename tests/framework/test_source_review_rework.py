@@ -280,7 +280,7 @@ def test_original_format_repair_remains_consumed_for_rework(tmp_path, monkeypatc
     repo, original, _, _ = failed_review(tmp_path)
     with repo.workspace.transaction() as db:
         db.execute("INSERT INTO format_repairs VALUES (?,?,?,?,?)", (repo.run_id, original.task_id,
-            original.task_id + "/old-repair", original.task_id + "/old-invalid", "{}"))
+            original.task_id + "/old-repair", original.task_id + "/original-review", "{}"))
     child = choose(repo, "review")
     response_id = saved(repo, child, "invalid-output", ScienceDraft(kind="review", text="Complete fixture response"))
     calls = AsyncCalls(repo); before = calls.rows()

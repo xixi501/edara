@@ -19064,6 +19064,137 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X13",
+      "title": "Policy-bound full resubmission of structurally incomplete source reviews",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Attempt29 returned source-review narrative text without kind/reviews. Pure format correction correctly rejected newly added scientific judgments, but raw incomplete reviews had no Policy resubmission entry.",
+      "expected_behavior": "Bind the unique original raw response, failed format reply, exact structural diagnostics, frozen objects and source material to the existing Policy-selected complete source-review rework. Preserve all originals and fees; inherit remaining model/tool/money and consumed format opportunity. Never extract or fill scientific judgments from prose, reinterpret failed drafts as formal verdicts, or refresh repeated defects.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "58e5b8d53b65f8a21afde9b0faa5045e55ae40f6",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/science.py",
+            "sha256": "7c9e6eccda0d62ad2f330b279e4886b87fe98c2e8894bb6a609f5897d08dd3d5"
+          },
+          {
+            "path": "src/edara/framework/domain/science_output.py",
+            "sha256": "77c3fecdf636d0bd53066e4fa3c6026b6a5226b1371181842830f118ba4f2e61"
+          },
+          {
+            "path": "src/edara/framework/storage/review_corrections.py",
+            "sha256": "16dc50dfb4ba7cffa0f4414604ba4057d8a49c92a04b94e87afb84c891f582bb"
+          },
+          {
+            "path": "src/edara/framework/storage/review_diagnostics.py",
+            "sha256": "faac842d6bced22a5a1a1021fcaa94ed0d6b4d0b38422b6073abfe5b8bd91850"
+          },
+          {
+            "path": "src/edara/framework/storage/source_review_feedback.py",
+            "sha256": "1b6b8b75f8a06e4a998627956ec62ac3d97e97973323aaf0d70b59e1d66a68d0"
+          }
+        ],
+        "input_bundle_sha256": "380f27b8a8e783c3332c9d37af144bd80e7b9454ad534a5954ab72da768eb11e",
+        "observation": "Attempt29 stopped before any source verdict committed. Its completed terminal audit is retained and not repeated."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/science.py",
+          "src/edara/framework/domain/science_output.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "tests/framework/test_raw_source_review_rework.py",
+          "src/edara/framework/storage/review_diagnostics.py",
+          "tests/framework/test_source_review_rework.py",
+          "tests/framework/test_science_output_contract.py",
+          "tests/framework/test_single_action_agent.py"
+        ],
+        "boundary": "Extend the existing source-review feedback, delivery and admission only. Keep pure-format semantic guard, scientific source Gate, maximum capacity, original campaign and 24/6/30 USD limits."
+      },
+      "consumers": [
+        "Policy observation and existing review menu",
+        "Source Reviewer frozen package and complete original/failed-format delivery",
+        "Existing defect progress, task-resource inheritance and formal source submission"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X11",
+          "P333-X12"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_raw_source_review_rework.py::test_policy_graph_resubmits_raw_review_with_original_limits_and_full_delivery",
+          "tests/framework/test_raw_source_review_rework.py::test_repeated_raw_defect_does_not_refresh_opportunity"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt29 saved response is read-only engineering diagnosis, not a scientific-quality backtest."
+        },
+        "metrics": [
+          {
+            "metric_id": "policy_raw_review_rework",
+            "evidence_field": "checks.policy_raw_review_rework",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "originals_and_fees_preserved",
+            "evidence_field": "checks.originals_and_fees_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "remaining_allowance_inherited",
+            "evidence_field": "checks.remaining_allowance_inherited",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "no_program_scientific_fill",
+            "evidence_field": "checks.no_program_scientific_fill",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "duplicate_defect_blocked",
+            "evidence_field": "checks.duplicate_defect_blocked",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "non_goals": [
+        "Do not change scientific verdicts, rewrite old runs or resend unknown requests.",
+        "Do not add experiments, online rubric evolution, automatic continuation or a parallel retry controller."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

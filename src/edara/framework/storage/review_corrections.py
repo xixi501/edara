@@ -258,6 +258,15 @@ def deliver_source_original(repo, package):
     if feedback is None:
         return None
     reply = repo.blobs.get(feedback.original_response)
-    return {"schema_version":"edara.source-review-original-delivery/v1", "original_task_id":feedback.original_task_id,
+    value = {"schema_version":"edara.source-review-original-delivery/v1", "original_task_id":feedback.original_task_id,
         "original_operation_id":feedback.original_operation_id, "original_response":feedback.original_response.model_dump(mode="json"),
         "reply":reply, "reply_sha256":digest(reply), "status":"uncommitted_prior_review_not_scientific_evidence"}
+    if feedback.schema_version:
+        from ..domain.science_output import draft_schema
+        value["expected_output_contract"] = draft_schema("review", material_coverage=bool(package.material_coverage))
+    if feedback.failed_format_response is not None:
+        fixed = repo.blobs.get(feedback.failed_format_response)
+        value["failed_format"] = {"operation_id":feedback.failed_format_operation_id,
+            "response":feedback.failed_format_response.model_dump(mode="json"), "reply":fixed,
+            "reply_sha256":digest(fixed), "status":"uncommitted_prior_review_not_scientific_evidence"}
+    return value

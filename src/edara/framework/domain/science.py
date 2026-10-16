@@ -234,7 +234,8 @@ class SourceReviewArtifactBinding(Contract):
 class SourceReviewDiagnostic(Contract):
     artifact_id: str
     path: str
-    code: Literal["review_coverage", "review_source_declaration", "uncertain_source"]
+    code: Literal["review_coverage", "review_source_declaration", "uncertain_source", "review_shape"]
+    error_type: str | None = Field(default=None, exclude_if=lambda value: value is None)
     required_span_ids: tuple[str, ...] = ()
     declared_span_ids: tuple[str, ...] = ()
     delivered_span_ids: tuple[str, ...] = ()
@@ -244,7 +245,10 @@ class SourceReviewDiagnostic(Contract):
 
 
 class SourceReviewSubmissionFeedback(Contract):
-    code: Literal["uncertain_source", "review_source_declaration", "review_coverage"] = "uncertain_source"
+    code: Literal["uncertain_source", "review_source_declaration", "review_coverage", "review_shape"] = "uncertain_source"
+    schema_version: Literal["edara.source-review-submission-feedback/v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    failed_format_operation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    failed_format_response: ScopedBlob | None = Field(default=None, exclude_if=lambda value: value is None)
     original_task_id: str
     original_operation_id: str
     original_response: ScopedBlob

@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from decimal import Decimal
 import json
+from pydantic import ValidationError
 
 from ..domain.contracts import FrameworkError
-from ..domain.science import ScienceDraft, TaskPackage, DocumentRevision, SourceReviewSubmissionFeedback, SourceReviewArtifactBinding
+from ..domain.science import ScienceDraft, TaskPackage, DocumentRevision, SourceReviewSubmissionFeedback, SourceReviewArtifactBinding, SourceReviewDiagnostic
 from ..domain.workspace import ScopedBlob
 from .science_sources import digest
 
@@ -21,42 +22,146 @@ MESSAGE = ("The original independent source-review submission was rejected befor
     "The source-quality gate remains unchanged: accepted requires reliable original citations. "
     "Only your own justified rejected/insufficient review can create a scientific evidence gap.")
 
+SOURCE_CODES = {"uncertain_source", "review_source_declaration", "review_coverage"}
+SHAPE_CODES = {"invalid_model_output", "scientific_change_in_format_repair", "format_repair_ineligible", "format_repair_exhausted"}
+
+
+def _reply(repo, row):
+    if row["phase"] != "received" or not row["response_ref"]:
+        return None
+    response = repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
+    data = response.get("data", response)
+    finish = data.get("response_metadata", {}).get("finish_reason")
+    if (finish not in {"stop", "tool_calls"} and not (finish is None and repo.workspace.identity["mode"] == "simulation")) or data.get("invalid_tool_calls"):
+        return None
+    calls = data.get("tool_calls", ())
+    if calls:
+        return calls[0].get("args") if len(calls) == 1 and calls[0].get("name") == "ScienceDraft" and isinstance(calls[0].get("args"), dict) else None
+    content = data.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return None
+    text = content.strip()
+    if text.startswith("```json\n") and text.endswith("\n```"):
+        text = text[8:-4]
+    elif text.startswith("```\n") and text.endswith("\n```"):
+        text = text[4:-4]
+    from ..providers.live import _json
+    try:
+        value = _json(text)
+    except ValueError:
+        value = content  # Opaque prose/expressions are quoted, never interpreted.
+    return value if finish == "stop" or isinstance(value, dict) and value.get("kind") == "review" else None
+
+
+def _shape(repo, db, task, package, payload):
+    """Diagnose structure without filling, interpreting or closing judgments."""
+    from ..domain.science_output import validate_draft
+    reads = {r.span_id for r in repo._science_reads(db, task.task_id)}
+    if isinstance(payload, dict):
+        # Even partial structured declarations must stay inside the old grant.
+        reviews = payload.get("reviews", ())
+        items = (reviews,) if isinstance(reviews, dict) else reviews if isinstance(reviews, list) else ()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if isinstance(item.get("artifact_id"), str) and item["artifact_id"] not in package.review_artifact_ids:
+                return None
+            spans = item.get("span_ids")
+            declared = (spans,) if isinstance(spans, str) else spans if isinstance(spans, list) else ()
+            if any(isinstance(key, str) and key not in reads for key in declared):
+                return None
+    try:
+        validate_draft(payload, task, material_coverage=bool(package.material_coverage))
+    except FrameworkError as error:
+        if error.code != "invalid_model_output":
+            return None  # Role/scope violations are not structural rework.
+        errors = (error.__cause__.errors(include_input=False, include_context=False, include_url=False)
+            if isinstance(error.__cause__, ValidationError) else [])
+    else:
+        errors = []
+    if isinstance(payload, dict) and "reviews" not in payload:
+        errors.append({"loc": ("reviews",), "type": "missing"})
+    result = []
+    for item in errors:
+        location = item["loc"]
+        identity = "[submission]"
+        if len(location) > 1 and location[0] == "reviews" and isinstance(location[1], int) and isinstance(payload, dict):
+            review = payload["reviews"][location[1]]
+            if isinstance(review, dict) and review.get("artifact_id") in package.review_artifact_ids:
+                identity = review["artifact_id"]
+        result.append(SourceReviewDiagnostic(artifact_id=identity, code="review_shape",
+            path=".".join(map(str, location)) or "response", error_type=item["type"]))
+    return tuple(result)
+
 
 def _original(repo, db, task_id):
     task = repo._task(db, task_id)
     package_row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
     if task.role != "reviewer" or task.work_kind != "review" or package_row is None:
         return None
+    if repo._receipt(db, task_id) is not None or db.execute(
+            "SELECT 1 FROM science_reviews WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone():
+        return None  # A valid scientific review cannot gain another draw.
     package = TaskPackage.model_validate_json(package_row[0])
+    failure = db.execute("SELECT code FROM failures WHERE run_id=? AND task_id=?", (repo.run_id,task_id)).fetchone()
+    if failure is None:
+        return None
+    raw = failure[0] in SHAPE_CODES
+    from .review_corrections import enabled
+    if failure[0] not in SOURCE_CODES and not (raw and enabled(repo, db, task.target_id)):
+        return None
+    repair = db.execute("SELECT * FROM format_repairs WHERE run_id=? AND task_id=?", (repo.run_id,task_id)).fetchone()
+    fixed = (db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND operation_id=?",
+        (repo.run_id,task_id,repair["operation_id"])).fetchone() if repair else None)
     candidates = []
     for row in db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' AND response_ref IS NOT NULL ORDER BY rowid",
                           (repo.run_id, task_id)):
-        if row["phase"] != "received":
+        if repair and row["operation_id"] != repair["original_operation_id"]:
             continue
-        response = repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
-        data = response.get("data", response)
-        values = [c["args"] for c in data.get("tool_calls", ()) if c["name"] == "ScienceDraft"]
-        if not data.get("tool_calls"):
-            try:
-                values.append(json.loads(data.get("content", "")))
-            except (ValueError, TypeError):
-                pass
-        for value in values:
+        if db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND operation_id=?", (repo.run_id,row["operation_id"])).fetchone():
+            continue
+        value = _reply(repo, row)
+        if value is None:
+            continue
+        if not raw:
             try:
                 draft = ScienceDraft.model_validate(value)
             except ValueError:
-                continue
-            if draft.kind == "review":
-                candidates.append((row, draft))
+                if repair is None:
+                    continue
+            else:
+                if draft.kind != "review":
+                    continue
+        candidates.append((row, value))
     if len(candidates) != 1:
         return None  # Ambiguous original responses never authorize another call.
-    row, draft = candidates[0]
-    from .review_diagnostics import diagnose, require_request_sources
+    row, value = candidates[0]
+    from .review_diagnostics import diagnose, require_request_sources, require_request_package
     try:
-        if repo.workspace.identity["mode"] == "live":
+        if raw:
+            require_request_package(repo, db, task, package, row)
+        if raw or repo.workspace.identity["mode"] == "live":
             require_request_sources(repo, package, row)
-        diagnostics = diagnose(repo, db, task, package, draft)
-    except FrameworkError:
+        diagnostics = _shape(repo, db, task, package, value) if raw else ()
+        if diagnostics is None:
+            return None
+        draft = None
+        if not diagnostics:
+            try:
+                draft = ScienceDraft.model_validate(value)
+            except ValueError:
+                # Keep the old legitimate pure-format -> source-defect path.
+                # The root remains the original; only a proven equivalent
+                # saved format result supplies its typed representation.
+                from .format_repair import semantic_form
+                formatted = _reply(repo, fixed) if fixed else None
+                if formatted is None or semantic_form(formatted) != semantic_form(value):
+                    return None
+                draft = ScienceDraft.model_validate(formatted)
+            if draft.kind != "review":
+                return None
+            diagnostics = diagnose(repo, db, task, package, draft)
+    except (FrameworkError, ValueError):
         return None  # Missing delivery or unauthorized references are not declaration correction.
     if not diagnostics:
         return None
@@ -65,7 +170,7 @@ def _original(repo, db, task_id):
     spans = {s.span_id: s for d in documents if d.document_id in package.document_ids for s in d.spans}
     bindings, uncertain = [], {}
     for identity in sorted(package.review_artifact_ids):
-        items = [item for item in draft.reviews if item.artifact_id == identity]
+        items = [item for item in draft.reviews if item.artifact_id == identity] if draft else []
         artifact = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
                               (repo.run_id, identity)).fetchone()
         if artifact is None:
@@ -73,17 +178,25 @@ def _original(repo, db, task_id):
         cited = repo._artifact_spans(db, identity)
         if not cited <= spans.keys():
             return None
-        affected = sorted(key for key in cited if spans[key].uncertain) if any(item.verdict == "accepted" for item in items) else []
+        affected = sorted(key for key in cited if spans[key].uncertain) if draft is None or any(item.verdict == "accepted" for item in items) else []
         uncertain.update((key, spans[key]) for key in affected)
         bindings.append(SourceReviewArtifactBinding(artifact_id=identity,
             content_sha256=digest(json.loads(artifact[0])), uncertain_span_ids=tuple(affected)))
     parent = package.submission_feedback
     ancestors = (*parent.ancestor_task_ids, parent.original_task_id) if parent else ()
-    return SourceReviewSubmissionFeedback(code=diagnostics[0].code,
+    extra = {}
+    if raw:
+        extra["schema_version"] = "edara.source-review-submission-feedback/v2"
+    if fixed and fixed["phase"] == "received" and fixed["response_ref"]:
+        extra.update(schema_version="edara.source-review-submission-feedback/v2", failed_format_operation_id=fixed["operation_id"],
+            failed_format_response=ScopedBlob.model_validate_json(fixed["response_ref"]))
+    return SourceReviewSubmissionFeedback(code=diagnostics[0].code, **extra,
         original_task_id=task_id, original_operation_id=row["operation_id"],
         original_response=ScopedBlob.model_validate_json(row["response_ref"]),
         original_package_sha256=digest(json.loads(package_row[0])), artifact_bindings=tuple(bindings),
-        uncertain_spans=tuple(uncertain[key] for key in sorted(uncertain)), message=MESSAGE,
+        uncertain_spans=tuple(uncertain[key] for key in sorted(uncertain)), message=MESSAGE + (
+            " This is a full resubmission, NOT pure format repair. Complete kind/reviews and all required judgments yourself; "
+            "quoted prose and failed format judgments are not scientific evidence or committed verdicts." if raw else ""),
         diagnostics=diagnostics, ancestor_task_ids=ancestors)
 
 
@@ -112,7 +225,9 @@ def _defect_keys(feedback):
     # Reasons, output order and task IDs do not grant another identical remedy.
     return {digest((item.artifact_id, item.code, key)) for item in feedback.diagnostics
             for key in (item.uncertain_span_ids if item.code == "uncertain_source" else
-                        item.missing_span_ids if item.code == "review_source_declaration" else (item.artifact_id,))}
+                        item.missing_span_ids if item.code == "review_source_declaration" else
+                        ((".".join("*" if part.isdigit() else part for part in item.path.split(".")), item.error_type),)
+                        if item.code == "review_shape" else (item.artifact_id,))}
 
 
 def _new_defect(repo, db, feedback):
@@ -176,7 +291,7 @@ def states(repo, db, target_id):
     result = []
     for row in db.execute("SELECT f.task_id,f.code FROM failures f JOIN tasks t USING(run_id,task_id) "
         "WHERE f.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY f.rowid", (repo.run_id, target_id)):
-        if row["code"] not in {"uncertain_source", "review_source_declaration", "review_coverage"}:
+        if row["code"] not in SOURCE_CODES | SHAPE_CODES:
             continue
         feedback = _original(repo, db, row["task_id"])
         if feedback is None:

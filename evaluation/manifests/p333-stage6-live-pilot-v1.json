@@ -1538,6 +1538,117 @@
       ],
       "elapsed_wall_seconds": 370.24,
       "elapsed_wall_boundary": "From saved launch intent to final return artifact, including material preparation and explicit connection recovery wait."
+    },
+    {
+      "attempt": 20,
+      "run_id": "9993ad58de9f478ba463b618e7ce999f",
+      "source_commit": "1fd365bb83f26e9db2e3dc28d61616ae1574a681",
+      "execution_fingerprint": "304378dd332e8d0c9da4d93bcb51fd5f7f176f4db3434b2f6ee172d68932cd53",
+      "wheel_sha256": "34ab2e40c4948ed299a257654227a38ca82aa05ba22b32a76c76b67341472dae",
+      "config_sha256": "dcc7978ca8fcf82841f533f41a2a6d8335fbb9a5eb95f61c07a224cdb30f3c51",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "setting": "augmented-development-proposal",
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "native",
+      "diagnosis": "The extraction draft added a nonempty undeclared relations_note. Its one format correction removed only that field; all declared fields stayed unchanged. The content-preservation guard correctly rejected the loss. No scientific extraction or review committed; synthesis correction was not reached.",
+      "format_repairs": [
+        {
+          "content_fingerprint": "f2b754bf303bd9fdd47600478dd2252004123d0388fae8787ba7ea2dfe9869a7",
+          "diagnostic": "ScienceDraft for extract failed validation: relations_note: Extra inputs are not permitted",
+          "operation_id": "9993ad58de9f478ba463b618e7ce999f:decision:0:method:extract/worker/4/format-repair",
+          "original_operation_id": "9993ad58de9f478ba463b618e7ce999f:decision:0:method:extract/worker/4"
+        }
+      ],
+      "failures": [
+        {
+          "task_id": "9993ad58de9f478ba463b618e7ce999f:decision:0:method:extract",
+          "code": "scientific_change_in_format_repair",
+          "message": "Format correction changed substantive scientific content"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 45,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 8,
+          "sends": 9,
+          "cost": 92396
+        },
+        {
+          "kind": "summary",
+          "count": 3,
+          "sends": 4,
+          "cost": 48650
+        }
+      ],
+      "usage_cost_microusd": 141046,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 315.567,
+      "elapsed_wall_boundary": "Includes preparation and two explicit same-operation not_sent connection recoveries.",
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "f773dee0daceb7ebc9b5b6f32eccc6b3474ec4af2c583b2b1756ab94b2dd9398"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "e0506fc258b8af61023d617a01687b65d37cd5d911f08565f21bbe48888f9dd9"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "f1c87cd727d04ff015d9c55e49094230232db79cea0030684727226d93442c92"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "14b79b1c3cb56f112c8988084b9ab9aa256e0cbe6c5c375cba65d8925cbf53b8"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "2a0d817c574f0984b7313a76d9781be4338a535b84d6eb896ffcb643084adf03"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "4ebdab11cebe15a80ff80ee528df819354b82d85d7dac532702cc51d24471d28"
+        },
+        {
+          "file": "resume-2-intent.json",
+          "sha256": "a645c452729c71ab88e3b7272a788ff9b933b2f825b6e3a2463972f543fd416e"
+        },
+        {
+          "file": "resume-2-result.json",
+          "sha256": "665375041bace8d9d534140ece443aeea2197584ab2febb2407842a0d99c3682"
+        }
+      ]
     }
   ],
   "budget_microusd": {

@@ -113,6 +113,14 @@ class Observation(Contract):
     research: tuple[dict, ...] = ()
 
 
+class AcquisitionRequest(Contract):
+    """Policy's scientific purpose; never an expansion of tool authority."""
+    gap_ids: tuple[str, ...] = Field(min_length=1)
+    method: Literal["reread", "external_search", "reliable_view"]
+    target_ids: tuple[str, ...] = ()
+    expected_change: str = Field(min_length=1)
+
+
 class DecisionDraft(Contract):
     action: Literal["dispatch", "select", "wait", "cancel", "close_gaps", "stop"]
     role: Literal["evidence", "design", "experiment", "reviewer"] | None = None
@@ -123,10 +131,13 @@ class DecisionDraft(Contract):
     selected_candidate_id: str | None = None
     cancel_task_ids: tuple[str, ...] = ()
     resolve_gap_ids: tuple[str, ...] = ()
+    acquisition: AcquisitionRequest | None = Field(default=None, exclude_if=lambda value: value is None)
     reason: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def coherent(self):
+        if self.acquisition is not None and (self.action != "dispatch" or self.assignments or self.work_kind != "acquire" or len(self.targets) != 1):
+            raise ValueError("Acquisition intent binds exactly one acquire target")
         if self.action == "dispatch":
             if self.assignments:
                 subjects = [(a.target_id, a.subject_id, a.work_kind) for a in self.assignments]

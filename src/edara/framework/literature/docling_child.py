@@ -1,6 +1,7 @@
 """Fixed standalone child executed only by DoclingParser in its isolated env."""
 from __future__ import annotations
 
+import difflib
 import hashlib
 import importlib.metadata
 import json
@@ -94,6 +95,109 @@ def span_origin(text, provenance, pages, page_cells, *, kind):
     if origin != "digital" and kind != "table" and _digital_text(text, provenance, pages, page_cells):
         return "digital"
     return origin
+
+
+def digital_source_view(text, provenance, pages, page_cells, *, key, kind):
+    """Keep located cell characters, never infer words from Docling dehyphenation.
+
+    This deliberately excludes ambiguous line layouts, including overlapping
+    formula glyphs and columns inside one provenance box. Separate positioned
+    provenance regions retain their recorded character order.
+    """
+    if kind not in {"text", "caption", "footnote"} or not text.strip():
+        return None
+    chunks, cells, mappings, differences, used = [], [], [], [], set()
+    cursor, offset = 0, 0
+    try:
+        for prov in sorted(provenance, key=lambda item: item["charspan"]):
+            start, end = prov["charspan"]
+            if (type(start) is not int or type(end) is not int or not cursor <= start < end <= len(text)
+                    or text[cursor:start].strip()):
+                return None
+            page = str(prov["page_no"])
+            size = pages[page]["size"]
+            box = _bounds(prov["bbox"], size)
+            if box is None:
+                return None
+            selected = []
+            for index, cell in enumerate(page_cells[page]):
+                bounds = _bounds(cell["rect"], size, rectangle=True)
+                if bounds is None:
+                    return None
+                if min(box[2], bounds[2]) <= max(box[0], bounds[0]) or min(box[3], bounds[3]) <= max(box[1], bounds[1]):
+                    continue
+                confidence = cell["confidence"]
+                if (cell["from_ocr"] is not False or type(confidence) not in (int, float)
+                        or not math.isfinite(confidence) or confidence != 1
+                        or not isinstance(cell["text"], str) or not cell["text"].strip()
+                        or any(bounds[i] < box[i] - 1e-6 for i in (0, 1))
+                        or any(bounds[i] > box[i] + 1e-6 for i in (2, 3))
+                        or (page, index) in used):
+                    return None
+                rect = cell["rect"]
+                if len({(rect[f"r_x{i}"], rect[f"r_y{i}"]) for i in range(4)}) != 4:
+                    return None
+                # A rotated quadrilateral does not prove a horizontal text line.
+                if len({rect[f"r_x{i}"] for i in range(4)}) != 2 or len({rect[f"r_y{i}"] for i in range(4)}) != 2:
+                    return None
+                selected.append((index, cell["text"], bounds))
+                used.add((page, index))
+            if not selected:
+                return None
+            selected.sort(key=lambda cell: (cell[2][1], cell[2][0]))
+            # Require one positioned cell per line and a shared column. Do not
+            # flatten formula fragments, tables or two side-by-side columns.
+            if (any(right[2][1] < left[2][3] - 1e-6 for left, right in zip(selected, selected[1:]))
+                    or max(cell[2][0] for cell in selected) >= min(cell[2][2] for cell in selected)):
+                return None
+            region = "\n".join(cell[1] for cell in selected)
+            original = text[start:end]
+            original_chars = "".join(original.split())
+            digital_chars, removable, local = [], set(), 0
+            for index, (_, line, _) in enumerate(selected):
+                chars = "".join(line.split())
+                digital_chars.extend(chars)
+                if index < len(selected) - 1 and chars.endswith("-"):
+                    removable.add(local + len(chars) - 1)
+                local += len(chars)
+            i = j = 0
+            while i < len(digital_chars):
+                if j < len(original_chars) and digital_chars[i] == original_chars[j]:
+                    i, j = i + 1, j + 1
+                elif i in removable:
+                    i += 1
+                else:
+                    return None
+            if j != len(original_chars):
+                return None
+            if chunks:
+                offset += 2
+            region_start = offset
+            for index, line, bounds in selected:
+                cells.append({"page": int(page), "cell_index": index, "bbox": list(bounds),
+                    "view_start": offset, "view_end": offset + len(line)})
+                offset += len(line) + 1
+            offset -= 1
+            # Exact interval mapping includes whitespace and removed characters;
+            # equal ranges map one-to-one, all other ranges retain both strings.
+            for operation, a, b, c, d in difflib.SequenceMatcher(None, original, region, autojunk=False).get_opcodes():
+                entry = {"operation": operation, "original_start": start + a, "original_end": start + b,
+                    "view_start": region_start + c, "view_end": region_start + d}
+                mappings.append(entry)
+                if operation != "equal":
+                    differences.append({**entry, "original_text": original[a:b], "view_text": region[c:d]})
+            chunks.append(region)
+            cursor = end
+        if not provenance or text[cursor:].strip():
+            return None
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    value = "\n\n".join(chunks)
+    return {"text": value, "source_view": {"kind": "verified_digital_cells", "version": 1,
+        "original_key": key, "original_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "digital_sha256": hashlib.sha256(value.encode("utf-8")).hexdigest(),
+        "cells": cells, "character_mapping": mappings, "differences": differences,
+        "line_breaks": "Position-proved cell lines; original cell characters and hyphens preserved."}}
 
 
 @contextmanager
@@ -193,7 +297,7 @@ def convert(work):
             seen.add(item.self_ref)
             items.append(item)
     chunks, spans, cursor = [], [], 0
-    contexts = {}
+    contexts, source_views = {}, []
     for item in items:
         label = str(getattr(item, "label", "")).split(".")[-1].lower()
         cells = []
@@ -220,7 +324,21 @@ def convert(work):
             "context_keys": [], "origin": origin, "uncertain": origin != "digital"})
         contexts[item.self_ref] = [ref.cref for field in ("captions", "footnotes", "references")
                                   for ref in getattr(item, field, [])]
+        view = digital_source_view(text, [p.model_dump(mode="json") for p in prov],
+            structure["document"]["pages"], structure["page_cells"], key=item.self_ref,
+            kind=label if label == "formula" else kind)
+        if view is not None and (origin != "digital" or "".join(text.split()) != "".join(view["text"].split())):
+            source_views.append((spans[-1], view))
         cursor += len(text) + 2
+    structure["digital_source_views"] = {}
+    for original, view in source_views:
+        key = original["key"] + "/digital-cells-v1"
+        chunks.append(view["text"])
+        spans.append({**original, "key": key, "start": cursor, "end": cursor + len(view["text"]),
+            "origin": "digital", "uncertain": False, "source_view": view["source_view"]})
+        structure["digital_source_views"][key] = view
+        contexts[key] = [original["key"], *contexts[original["key"]]]
+        cursor += len(view["text"]) + 2
     keys = {span["key"] for span in spans}
     for index, span in enumerate(spans):
         neighbors = [item["key"] for item in spans[max(0, index-1):index+2] if item["key"] != span["key"]]

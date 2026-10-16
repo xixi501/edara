@@ -197,6 +197,12 @@ def available(view, blocked):
     handled = {r["original_task_id"] for name in ("source_review_feedback", "author_feedback", "synthesis_feedback")
                for r in view.get(name, ()) if r["status"] == "handled"}
     active = set(blocked) - handled
+    if view.get("evidence_work_contract"):
+        # Independent new source scopes retain their own correction lineage;
+        # an exhausted historical batch cannot absorb this opportunity.
+        scoped = [r for r in records if r["status"] == "available" and r["original_task_id"] in active
+            and not any(child in active for child in r["successor_task_ids"])]
+        return scoped[0] if scoped else None
     eligible = [r for r in records if r["status"] == "available" and
                 active == {r["original_task_id"], *r["feedback"].get("ancestor_task_ids", ())}]
     return eligible[0] if len(eligible) == 1 else None

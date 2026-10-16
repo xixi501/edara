@@ -132,6 +132,7 @@ def settings(config, parser_config):
     proposal_limit = min(limits[role]["input_token_limit"] for role in ("design", "reviewer", "summary"))
     return {"live": True, "setting": config.setting, "case_id": config.case_id,
         "review_loop_contract": "edara.proposal-review-loop/v1",
+        "evidence_work_contract": "edara.evidence-work/v1",
         "public_case_sha256": config.public_case_sha256, "input_case_setting": public["setting"],
         "goal": "Produce and independently review a research Proposal addressing the public topic: " + public["topic"],
         "question": public["topic"], "conditions": [], "problem": problem, "design_briefs": briefs,

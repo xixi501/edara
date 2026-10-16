@@ -34,6 +34,25 @@ def pending_extractions(repo, db, target_id):
         package = TaskPackage.model_validate_json(row["data"])
         if not package.material_coverage or package.question_revision != question["revision"]:
             continue
+        from .evidence_work import VERSION
+        if json.loads(question["data"]).get("evidence_work_contract") == VERSION:
+            saved = db.execute("SELECT value FROM metadata WHERE key=?", ("evidence-outcome:" + row["task_id"],)).fetchone()
+            if saved is None:
+                continue
+            outcome = json.loads(saved[0])
+            for item in outcome["gap_results"]:
+                spans = sorted(key for key in item["eligible_extract_span_ids"] if key in current_spans)
+                if item["gap_id"] not in open_ids or not spans:
+                    continue
+                gap = next(g for g in package.gaps if g.gap_id == item["gap_id"])
+                obligation = {"gap": gap.model_dump(mode="json"), "span_ids": spans,
+                    "question_revision": package.question_revision,
+                    "evidence_fingerprint": digest([(key, current_spans[key]) for key in spans])}
+                fingerprint = digest(obligation)
+                if fingerprint not in attempted:
+                    result[fingerprint] = {**obligation, "fingerprint": fingerprint,
+                        "context_artifact_ids": list(package.context_artifact_ids)}
+            continue
         gaps = [g for g in package.gaps if g.gap_id in open_ids and (g.affected_ids or g.original_review_ids)]
         if not gaps:
             continue

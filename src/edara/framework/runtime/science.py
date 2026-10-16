@@ -13,10 +13,10 @@ from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langsmith import tracing_context
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from ..domain.contracts import Contract, FrameworkError
-from ..domain.science import ScienceResult
+from ..domain.science import ScienceResult, ScienceDraft, GapAcquisitionResult
 from ..domain.science_output import draft_schema, validate_draft, RULES
 from ..literature.directory import document_metadata, DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
 from ..storage.readonly_tools import (EmptyInput, ReadSpanInput as ReadInput, LocateInput,
@@ -36,6 +36,41 @@ class AcquireInput(Contract):
 TOOL_INPUTS = {"catalog": EmptyInput, "search": SearchInput, "acquire": AcquireInput,
                "locate": LocateInput, "read_span": ReadInput, "artifacts": EmptyInput,
                "rank_evidence": EmptyInput}
+
+
+def acquisition_output(task, repo, schema):
+    """Incomplete work reports get tool feedback inside the original Agent loop.
+
+    This is not format repair or an independent scientific resampling. Native
+    LangChain validation preserves the original reply and task call allowance.
+    """
+    package = repo.package(task)
+    if package.acquisition_intent is None:
+        return ToolStrategy(schema, handle_errors=False)
+    expected = set(package.acquisition_intent["request"]["gap_ids"])
+
+    class BoundReport(ScienceDraft):
+        gap_results: tuple[GapAcquisitionResult, ...]
+
+        @classmethod
+        def model_json_schema(cls, *args, **kwargs):
+            return schema
+
+        @model_validator(mode="after")
+        def complete_report(self):
+            if len(self.gap_results) != len(expected) or {item.gap_id for item in self.gap_results} != expected:
+                raise ValueError("gap_results must cover exactly once every assigned gap_id: " + repr(sorted(expected)))
+            with repo.workspace.connection() as db:
+                requested = {json.loads(row[0]).get("span_id") for row in db.execute(
+                    "SELECT args FROM tools WHERE run_id=? AND task_id=? AND name='read_span'", (repo.run_id,task.task_id))}
+                delivered = requested & {r.span_id for r in repo._science_reads(db,task.task_id)}
+            if any(not set(item.span_ids) <= delivered for item in self.gap_results):
+                raise ValueError("gap_results.span_ids must be explicitly requested and actually delivered; use [] when unable/unresolved without new evidence")
+            return self
+
+    BoundReport.__name__ = "ScienceDraft"
+    BoundReport.__module__ = ScienceDraft.__module__  # Checkpoints revive the stable public contract.
+    return ToolStrategy(BoundReport, handle_errors=lambda error: "This work report was not submitted. Complete the same bound acquisition report within the original task allowance; do not change its Policy method or claim a gap resolved. " + str(error))
 
 
 def authorize(task, repo, name, arguments):
@@ -76,8 +111,16 @@ def validate_batch(response: AIMessage, task, repo):
         authorize(task, repo, call["name"], call["args"])
         return
     package = repo.package(task) if repo is not None else None
-    validate_draft(call["args"], task, material_coverage=bool(package.material_coverage) if package else False,
-                   eligible_evidence_ids=package.eligible_evidence_ids if package else None)
+    try:
+        validate_draft(call["args"], task, material_coverage=bool(package.material_coverage) if package else False,
+                       eligible_evidence_ids=package.eligible_evidence_ids if package else None)
+    except FrameworkError as error:
+        if error.code == "invalid_model_output" and package is not None and package.acquisition_intent is not None:
+            # BoundReport supplies a recorded ToolMessage for incomplete report
+            # content. Scope/duty violations still fail above; no format call
+            # is allowed to invent the missing scientific explanation.
+            return
+        raise
 
 
 class ToolAuthorization(AgentMiddleware):
@@ -161,11 +204,14 @@ async def execute_science_worker(task, repo, calls, checkpointer):
               "final_output_rules": RULES[task.work_kind]}
     if isinstance(backend, LiveModelDescriptor):
         prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
+    package = repo.package(task)
+    output_schema = draft_schema(task.work_kind, material_coverage=bool(package.material_coverage),
+        eligible_evidence_ids=package.eligible_evidence_ids,
+        acquisition_gap_ids=package.acquisition_intent["request"]["gap_ids"] if package.acquisition_intent else None)
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt, sort_keys=True),
         middleware=[*middleware, ToolAuthorization(task, repo)],
-        response_format=ToolStrategy(draft_schema(task.work_kind, material_coverage=bool(repo.package(task).material_coverage),
-            eligible_evidence_ids=repo.package(task).eligible_evidence_ids), handle_errors=False), checkpointer=checkpointer,
+        response_format=acquisition_output(task, repo, output_schema), checkpointer=checkpointer,
         name=f"science_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": 8 * task.resources.max_model_calls + 8}

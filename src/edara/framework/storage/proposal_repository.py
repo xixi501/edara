@@ -205,7 +205,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 continue
             if recommendation == "supplement":
                 if (p.get("review_loop_contract") and view.get("source_work_available",{}).get("acquire") or not p.get("review_loop_contract") and view["no_progress"] < 2) and (target, None, "acquire") not in busy | failed and (not view.get("material_coverage") or view["supplement_gap_ids"]):
-                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
+                    actions.extend([a for a in literature_actions if a.get("work_kind") == "acquire"] if view.get("evidence_work_contract") else
+                        [{"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]}])
                 continue
             selection = p["selection"]
             if selection is None and recommendation == "select":
@@ -251,7 +252,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                 blocking = [f for r in final_pair for f in r["data"]["findings"] if f["blocking"]]
                 supplement = any(f.get("required_action") == "supplement" for f in blocking)
                 if supplement and (p.get("review_loop_contract") and view.get("source_work_available",{}).get("acquire") or not p.get("review_loop_contract") and view["no_progress"] < 2) and (target, None, "acquire") not in busy | failed and (not view.get("material_coverage") or view["supplement_gap_ids"]):
-                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
+                    actions.extend([a for a in literature_actions if a.get("work_kind") == "acquire"] if view.get("evidence_work_contract") else
+                        [{"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]}])
                 affects_candidate = any(f["artifact_id"] == chosen or any(loc.startswith("candidate.") for loc in f["locations"]) for f in blocking)
                 if affects_candidate and not supplement:
                     candidate = records[chosen]

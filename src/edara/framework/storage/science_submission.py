@@ -90,6 +90,13 @@ class ScienceSubmission:
         artifacts = self._target_artifacts(db, target_id)
         # Source metadata, requests, summaries and query wording do not count as evidence progress.
         settings = json.loads(self._question(db, target_id)["data"])
+        if settings.get("evidence_work_contract"):
+            from .research_progress import _materials
+            _, bindings, _ = _materials(db, self.run_id)
+            qualified = sorted({(bindings[a["artifact_id"]], a["review_status"]) for a in artifacts
+                if a["artifact_id"] in bindings and a["review_ids"] and self._artifact_current(db, a)})
+            return digest([sorted((d.raw.sha256, d.text.sha256) for d in self._target_documents(db,target_id)),
+                qualified, sorted((g.gap_id,g.status,g.resolution_id) for g in self._gaps(db,target_id) if g.status == "resolved")])
         if settings.get("material_coverage_required") is True:
             scientific = [(a["artifact_id"], a["review_status"]) for a in artifacts if a["kind"] != "source_screening"]
             choices = sorted({(a["data"]["source_id"], a["data"]["document_id"], a["data"]["judgment"])
@@ -141,6 +148,9 @@ class ScienceSubmission:
                     record_screenings(self, db, task, package, draft.source_screenings, reads)
                 if draft.kind != "acquire" and not set(package.required_span_ids) <= read_ids:
                     raise FrameworkError("unread_source", "Required source context was not actually delivered")
+                if draft.kind == "acquire":
+                    from .evidence_work import record_outcome
+                    record_outcome(self, db, task, package, draft, reads)
                 if not set(draft.span_ids) <= read_ids:
                     raise FrameworkError("unread_source", "A draft cites an unread span")
                 if draft.kind == "extract":

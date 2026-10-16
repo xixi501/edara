@@ -39,10 +39,12 @@ def forbidden_fields(kind, *, material_coverage=False):
         fields.append("source_screenings")
     if kind != "review":
         fields.append("reviews")
+    if kind != "acquire":
+        fields.append("gap_results")
     return tuple(fields)
 
 
-def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None):
+def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, acquisition_gap_ids=None):
     """Express Python's separate_duties validator in the actual tool schema.
 
     Empty defaults remain legal, so old fake model dictionaries need no content
@@ -52,6 +54,10 @@ def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None):
     bind_screening_schema(schema)
     schema["description"] = RULES.get(kind, "")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
+    if kind == "acquire" and acquisition_gap_ids is not None:
+        schema["required"].append("gap_results")
+        schema["properties"]["gap_results"].update(minItems=len(acquisition_gap_ids), maxItems=len(acquisition_gap_ids))
+        schema["$defs"]["GapAcquisitionResult"]["properties"]["gap_id"] = {"type": "string", "enum": list(acquisition_gap_ids)}
     if kind in {"synthesize", "resolve_gap"} and eligible_evidence_ids is not None:
         schema["properties"]["artifact_ids"]["items"] = {"type": "string", "enum": list(eligible_evidence_ids)}
     for name in forbidden_fields(kind, material_coverage=material_coverage):

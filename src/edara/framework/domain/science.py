@@ -55,6 +55,7 @@ class ParsedSpan(Contract):
     context_keys: tuple[str, ...] = ()
     origin: Literal["digital", "ocr", "mixed", "fixture"] = "digital"
     uncertain: bool = False
+    source_view: dict | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def nonempty(self):
@@ -141,6 +142,13 @@ class ReviewItem(Contract):
     span_ids: tuple[str, ...] = Field(min_length=1)
 
 
+class GapAcquisitionResult(Contract):
+    gap_id: str
+    span_ids: tuple[str, ...] = ()
+    status: Literal["evidence_found", "unresolved", "unable"]
+    explanation: str = Field(min_length=1)
+
+
 class ScienceDraft(Contract):
     kind: Literal["acquire", "extract", "review", "synthesize", "resolve_gap"]
     text: str = Field(min_length=1)
@@ -153,9 +161,12 @@ class ScienceDraft(Contract):
     span_ids: tuple[str, ...] = ()
     conclusion: Literal["supported", "contradicted", "unknown"] = "unknown"
     gap_resolved: bool = False
+    gap_results: tuple[GapAcquisitionResult, ...] = Field(default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def separate_duties(self):
+        if self.kind != "acquire" and self.gap_results:
+            raise ValueError("Only acquisition reports gap-specific execution outcomes")
         if self.kind not in {"acquire", "extract"} and self.source_screenings:
             raise ValueError("Only material acquisition or extraction may propose source relevance screening")
         if self.kind != "extract" and (self.atoms or self.statements or self.relations):
@@ -309,6 +320,8 @@ class TaskPackage(Contract):
     submission_feedback: SourceReviewSubmissionFeedback | None = None
     synthesis_feedback: SynthesisSubmissionFeedback | None = None
     author_feedback: AuthorSubmissionFeedback | None = None
+    acquisition_intent: dict | None = Field(default=None, exclude_if=lambda value: value is None)
+    acquisition_outcomes: tuple[dict, ...] = Field(default=(), exclude_if=lambda value: not value)
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
     query_terms: tuple[str, ...] = ()
     query_scope: Literal["exact", "goal"] = "exact"

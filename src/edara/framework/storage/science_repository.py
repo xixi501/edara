@@ -81,6 +81,13 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         extracted = {r[0] for r in db.execute("SELECT document_id FROM extraction_documents WHERE run_id=? AND target_id=?", (self.run_id, target_id))}
         artifacts = self._target_artifacts(db, target_id)
         pending = [a["artifact_id"] for a in artifacts if a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and a["review_status"] == "not_reviewed" and self._artifact_current(db, a)]
+        from .evidence_work import enabled as evidence_enabled, outcomes, reviewable
+        work_contract = evidence_enabled(self, db, target_id)
+        blocked_objects = []
+        if work_contract:
+            admissible = {a["artifact_id"] for a in reviewable(self, db, target_id, [a for a in artifacts if a["artifact_id"] in pending])}
+            blocked_objects = sorted(set(pending) - admissible)
+            pending = [key for key in pending if key in admissible]
         relations = [dict(artifact_id=a["artifact_id"], **a["data"]) for a in artifacts
                      if a["kind"] == "relation" and a["review_status"] == "accepted"
                      and a["data"]["question_revision"] == row["revision"] and self._artifact_usable(db, a)]
@@ -97,7 +104,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 "pending_materials": [s for s in sources if s not in {d.source_id for d in docs}],
                 "last_search_status": statuses[-1] if statuses else None,
                 "accepted_resolutions": [{"artifact_id": a["artifact_id"], "gap_ids": a["data"]["gap_ids"], "conclusion": a["data"]["conclusion"]} for a in artifacts if a["kind"] == "gap_resolution" and a["review_status"] == "accepted" and a["data"]["resolved"] and self._artifact_current(db, a)]}
-        if question.get("review_loop_contract"):
+        if work_contract:
+            result.update(evidence_work_contract="edara.evidence-work/v1", acquisition_outcomes=outcomes(self, db, target_id),
+                unavailable_review_object_ids=blocked_objects)
+        if question.get("review_loop_contract") or work_contract:
             from .review_workflow import source_available
             result["source_work_available"] = {kind:source_available(self,db,target_id,kind) for kind in ("acquire","resolve_gap")}
             result["review_pending_objects"] = [{"artifact_id":a["artifact_id"],"kind":a["kind"],
@@ -162,7 +172,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 author_rework = synthesis_available(view, failures)
                 if author_rework and (target, author_rework["feedback"]["work_kind"]) not in busy:
                     actions.append({"action": "dispatch", "role": "evidence", "work_kind": author_rework["feedback"]["work_kind"], "targets": [target]})
-                continue
+                scoped = view.get("evidence_work_contract") and failures - handled <= {
+                    r["original_task_id"] for r in view.get("source_review_feedback", ())}
+                if not scoped:
+                    continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
             if (view["unextracted_document_ids"] or view.get("pending_extract_span_ids")) and (target, "extract") not in busy: kinds.append("extract")
@@ -183,11 +196,20 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 # scientific gaps can reopen acquisition at any research stage.
                 acquire = bool(view["supplement_gap_ids"]) or view.get("excluded_initial_supplement_due", False) or (acquire and not any(
                     s["origin"] == "user_import" for s in view["material_coverage"]["sources"]))
-                acquire &= view["supplemental_search"] and not view["unextracted_document_ids"] and not view["review_pending"] and not view.get("pending_extract_span_ids")
+                acquire |= bool(view.get("unavailable_review_object_ids"))
+                acquire &= (view["supplemental_search"] or bool(view.get("evidence_work_contract"))) and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids")
+                if not view.get("evidence_work_contract"):
+                    acquire &= not view["review_pending"]
             if view.get("source_work_available",{}).get("acquire",view["no_progress"] < 2) and acquire and (not view.get("material_coverage") or (target, "acquire") not in busy):
                 kinds.append("acquire")
             for kind in kinds:
-                actions.append({"action": "dispatch", "role": "reviewer" if kind == "review" else "evidence", "work_kind": kind, "targets": [target]})
+                action = {"action": "dispatch", "role": "reviewer" if kind == "review" else "evidence", "work_kind": kind, "targets": [target]}
+                if kind == "acquire" and view.get("evidence_work_contract"):
+                    from .review_workflow import acquisition_scopes
+                    with self.workspace.connection() as db:
+                        actions.extend({**action, "acquisition_scope": grant} for grant in acquisition_scopes(self, db, view))
+                elif action not in actions:
+                    actions.append(action)
         if observation.pending_task_ids:
             actions.append({"action": "wait"})
             actions.append({"action": "cancel", "task_ids": list(observation.pending_task_ids)})
@@ -215,8 +237,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         role_limits = settings.get("role_limits", {}).get(task.role, {})
         docs = self._target_documents(db, task.target_id)
         artifacts = self._target_artifacts(db, task.target_id)
+        from .evidence_work import outcomes
         if task.work_kind == "review":
             selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and self._artifact_current(db, a)]
+            from .evidence_work import reviewable
+            selected = reviewable(self, db, task.target_id, selected)
         else:
             selected = [a for a in artifacts if self._artifact_usable(db, a)]
         counter = [a for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"} and self._artifact_current(db, a)]
@@ -230,6 +255,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         rereads = []
         context_ids = ()
         if coverage is not None:
+            if task.work_kind == "acquire":
+                coverage = {**coverage, "rules": "Address only the frozen acquisition_intent gaps and method. Existing fulltext does not prove gap sufficiency. Report per-gap actual evidence and unresolved limitations; do not repeat global screening or claim rereading reparsed/OCR-corrected text."}
+            elif task.work_kind == "review":
+                coverage = {**coverage, "rules": "This is source-faithfulness review of exact review_artifact_ids. Use the per-object source_review_checklist, complete necessary citations and known quality constraints. Do not substitute catalogue screening or a six-dimension design assessment for these item-level judgments."}
+            elif task.work_kind == "extract":
+                coverage = {**coverage, "rules": "Screen unprocessed sources as relevant or excluded with exact read citations or a specific catalogue exclusion reason. Extract source-bound objects against assigned gaps and explicit evidence maps. Source screening does not approve scientific quality; the independent design coverage review comes later."}
             from .reread_evidence import evidence_fingerprint, pending_extractions
             coverage = {**coverage, "reread_evidence_fingerprint": evidence_fingerprint(self, db, task.target_id)}
             if task.work_kind == "extract":
@@ -270,6 +301,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
             gaps=gaps, material_coverage=coverage, context_artifact_ids=context_ids, source_ids=tuple(sorted({d.source_id for d in docs})),
+            acquisition_outcomes=tuple(outcomes(self, db, task.target_id)),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
             eligible_evidence_ids=tuple(sorted(a["artifact_id"] for a in artifacts if a["artifact_id"] in allowed_ids
@@ -346,20 +378,32 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     rework = available(current, failures) if draft.work_kind == "review" else None
                     handled = {r["original_task_id"] for name in ("source_review_feedback", "author_feedback", "synthesis_feedback")
                                for r in current.get(name, ()) if r["status"] == "handled"}
-                    if draft.work_kind == "review" and failures - handled and rework is None:
+                    from .evidence_work import enabled as evidence_enabled
+                    scoped = evidence_enabled(self, db, target_id)
+                    if draft.work_kind == "review" and failures - handled and rework is None and not scoped:
                         raise FrameworkError("illegal_action", "A blocked source review requires its exact authorized rework binding")
                     package = None
                     if rework:
                         task, package = admit(self, db, task, rework)
                     from .synthesis_feedback import available as synthesis_available, admit as admit_synthesis, record_admission
                     synthesis_rework = synthesis_available(current, failures) if draft.work_kind in {"synthesize", "extract"} else None
-                    if draft.work_kind in {"synthesize", "extract"} and failures - handled and synthesis_rework is None:
+                    if draft.work_kind in {"synthesize", "extract"} and failures - handled and synthesis_rework is None and not scoped:
                         raise FrameworkError("illegal_action", "A blocked author task requires its exact correction binding")
                     if synthesis_rework:
                         task, package = admit_synthesis(self, db, task, synthesis_rework)
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     if package is None:
                         package = self._make_package(db, task, self._question(db, target_id))
+                    from .evidence_work import bind
+                    package = bind(self, db, task, package, draft, decision_id)
+                    if package.acquisition_intent and package.acquisition_intent["request"]["method"] != "external_search":
+                        task = task.model_copy(update={"allowed_capabilities": tuple(key for key in task.allowed_capabilities
+                            if key not in {"search", "acquire"})})
+                        db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(task),self.run_id,task.task_id))
+                    if draft.work_kind == "review" and rework is None and not package.review_artifact_ids:
+                        raise FrameworkError("illegal_action", "No new source-review scope is admissible")
+                    from .review_workflow import reserve_source
+                    reserve_source(self, db, task, package)
                     db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
                     record_admission(self, db, task, package)
                     task_ids.append(task_id)

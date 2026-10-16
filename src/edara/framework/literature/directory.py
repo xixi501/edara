@@ -19,7 +19,11 @@ DOCUMENT_FIELDS = frozenset({"run_id", "document_id", "source_id", "source_revis
 
 
 def span_metadata(span: SpanRef) -> dict:
-    return span.model_dump(mode="json", include=SPAN_FIELDS)
+    value = span.model_dump(mode="json", include=SPAN_FIELDS)
+    if span.source_view:
+        value["source_view"] = {"kind": "verified_digital_cells", "original_key": span.source_view.get("original_key"),
+            "meaning": "Alternate literal cell view; original parser text and flags are preserved. Read the view to inspect its exact characters and proof."}
+    return value
 
 
 def document_metadata(document: DocumentRevision) -> dict:

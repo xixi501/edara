@@ -1,0 +1,160 @@
+"""Policy-bound evidence work; execution records never become scientific evidence."""
+import json
+
+from ..domain.contracts import FrameworkError
+from ..domain.science import DocumentRevision
+from ..domain.workspace import AcquisitionRequest
+from .science_sources import digest
+from .run_repository import dump
+
+VERSION = "edara.evidence-work/v1"
+
+
+def span_binding(document, span):
+    return digest({"raw": document.raw.sha256, "text": span.text_sha256, "page": span.page,
+        "end_page": span.end_page, "bbox": span.bbox, "kind": span.kind,
+        "origin": span.origin, "uncertain": span.uncertain})
+
+
+def enabled(repo, db, target):
+    return json.loads(repo._question(db, target)["data"]).get("evidence_work_contract") == VERSION
+
+
+def outcomes(repo, db, target):
+    return [json.loads(row[0]) for row in db.execute(
+        "SELECT m.value FROM tasks t JOIN metadata m ON m.key='evidence-outcome:'||t.task_id "
+        "JOIN runs r ON r.run_id=t.run_id WHERE r.campaign_id=? AND json_extract(t.data,'$.target_id')=? "
+        "ORDER BY t.rowid", (repo._info(db)["campaign_id"], target))]
+
+
+def scope(view):
+    return {"gap_ids": [g["gap_id"] for g in view["gaps"] if g["status"] == "open"],
+        "methods": ["reread", "external_search", "reliable_view"] if view.get("supplemental_search", True)
+            else ["reread", "reliable_view"],
+        "meaning": "Policy must specify exact gaps, method, target sources/objects and expected evidence change. Local fulltext availability is not gap sufficiency."}
+
+
+def bind(repo, db, task, package, draft, decision_id):
+    if task.work_kind != "acquire" or not enabled(repo, db, task.target_id):
+        return package
+    request = draft.acquisition
+    gaps = {g.gap_id: g for g in repo._gaps(db, task.target_id) if g.status == "open"}
+    if request is None or len(set(request.gap_ids)) != len(request.gap_ids) or not set(request.gap_ids) <= gaps.keys():
+        raise FrameworkError("illegal_action", "Acquisition requires an explicit current gap-bound Policy request")
+    settings = json.loads(repo._question(db, task.target_id)["data"])
+    if request.method == "external_search" and (not package.allowed_providers or not settings.get("material_protocol", {}).get("supplemental_search", True)):
+        raise FrameworkError("illegal_action", "External search is not authorized")
+    allowed = {*package.source_ids, *package.document_ids, *package.artifact_ids, *package.context_artifact_ids,
+        *(s.span_id for d in repo._target_documents(db, task.target_id) for s in d.spans)}
+    if not set(request.target_ids) <= allowed:
+        raise FrameworkError("illegal_action", "Acquisition targets exceed the frozen material scope")
+    intent = {"schema_version": VERSION, "decision_id": decision_id, "reason": draft.reason,
+        "request": request.model_dump(mode="json"), "gaps": [gaps[key].model_dump(mode="json") for key in request.gap_ids],
+        "previous_attempts": [{"task_id":item["task_id"], "request":item["intent"]["request"],
+            "method_fulfilled":item["method_fulfilled"], "complete_record":"package.acquisition_outcomes by task_id"}
+            for item in outcomes(repo, db, task.target_id)]}
+    review_ids = {identity for key in request.gap_ids for identity in gaps[key].original_review_ids}
+    originals = []
+    for identity in sorted(review_ids):
+        row = db.execute("SELECT data FROM science_reviews WHERE run_id=? AND review_id=?", (repo.run_id, identity)).fetchone()
+        if row:
+            originals.append(json.loads(row[0]))
+        elif getattr(repo, "proposal", False):
+            originals.append(repo._any_artifact(db, identity))
+    intent["original_reviews"] = originals
+    from .source_review_feedback import states
+    intent["submission_failures"] = [{"task_id": item["original_task_id"], "status": item["status"],
+        "diagnostics": item["feedback"]["diagnostics"]} for item in states(repo, db, task.target_id) if item["status"] != "handled"]
+    return package.model_copy(update={"gaps": tuple(gaps[key] for key in request.gap_ids),
+        "acquisition_intent": intent})
+
+
+def record_outcome(repo, db, task, package, draft, reads):
+    intent = package.acquisition_intent
+    if intent is None:
+        return
+    request = AcquisitionRequest.model_validate(intent["request"])
+    results = {item.gap_id: item for item in draft.gap_results}
+    if len(results) != len(draft.gap_results) or set(results) != set(request.gap_ids):
+        raise FrameworkError("acquisition_coverage", "Report exactly one gap_result for every assigned gap")
+    documents = repo._target_documents(db, task.target_id)
+    by_id = {s.span_id: s for d in documents for s in d.spans}
+    bindings = {s.span_id: span_binding(d,s) for d in documents for s in d.spans}
+    explicit = {json.loads(row[0]).get("span_id") for row in db.execute(
+        "SELECT args FROM tools WHERE run_id=? AND task_id=? AND name='read_span'", (repo.run_id, task.task_id))}
+    delivered = {r.span_id for r in reads} & explicit & by_id.keys()
+    searches = [json.loads(row[0]) for row in db.execute("SELECT data FROM searches WHERE run_id=? AND task_id=? ORDER BY rowid", (repo.run_id, task.task_id))]
+    operations = [dict(row) for row in db.execute(
+        "SELECT operation_id,kind,phase,send_count FROM operations WHERE run_id=? AND task_id=? AND kind IN ('search','fetch') ORDER BY rowid", (repo.run_id, task.task_id))]
+    new_docs = [d.document_id for d in documents if d.document_id not in package.document_ids]
+    acquired = {row[0] for row in db.execute("SELECT source_id FROM task_sources WHERE run_id=? AND task_id=?", (repo.run_id,task.task_id))}
+    acquired_spans = {s.span_id for d in documents if d.source_id in acquired for s in d.spans}
+    previous = outcomes(repo, db, task.target_id)
+    reliable_views = sorted(key for key in delivered if by_id[key].source_view and not by_id[key].uncertain)
+    fulfilled = bool(searches) if request.method == "external_search" else bool(reliable_views) if request.method == "reliable_view" else bool(delivered)
+    mapped = []
+    snapshot = {}
+    for key in request.gap_ids:
+        result = results[key]
+        if not set(result.span_ids) <= delivered:
+            raise FrameworkError("unread_source", "Gap results must cite explicitly read, actually delivered current spans")
+        gap = next(g for g in package.gaps if g.gap_id == key)
+        affected = {s for identity in gap.affected_ids if db.execute(
+            "SELECT 1 FROM science_artifacts WHERE run_id=? AND artifact_id=?", (repo.run_id, identity)).fetchone()
+            for s in repo._artifact_spans(db, identity)}
+        unreliable = any(by_id[s].uncertain for s in affected if s in by_id)
+        from .review_workflow import source_work
+        _, state = source_work(repo,db,task.target_id,"acquire", {"gap_ids":[key],"method":request.method}, _snapshot=snapshot)
+        gap_binding = digest(state["gaps"])
+        consumed = {value for work in previous for item in work["gap_results"]
+            if item.get("gap_binding") == gap_binding or item["gap_id"] == key
+            for value in item.get("evidence_bindings", ())}
+        eligible = sorted(s for s in result.span_ids if fulfilled and result.status == "evidence_found"
+            and not by_id[s].uncertain and bindings[s] not in consumed
+            and (request.method != "external_search" or s in acquired_spans))
+        mapped.append({**result.model_dump(mode="json"), "eligible_extract_span_ids": eligible,
+            "gap_binding": gap_binding,
+            "evidence_bindings": sorted({bindings[s] for s in eligible}),
+            "evidence_change": bool(eligible), "source_quality_improved": bool(unreliable and eligible)})
+    outcome = {"schema_version": VERSION, "run_id":repo.run_id, "target_id":task.target_id,
+        "task_id": task.task_id, "decision_id": intent["decision_id"],
+        "intent": {key: value for key, value in intent.items() if key != "previous_attempts"},
+        "report": draft.text, "searches": searches, "operations": operations,
+        "explicit_read_span_ids": sorted(delivered), "reliable_view_span_ids": reliable_views,
+        "new_document_ids": new_docs, "method_fulfilled": fulfilled, "gap_results": mapped,
+        "meaning": "Verified work record plus author explanation; not scientific evidence, approval or gap closure."}
+    db.execute("INSERT INTO metadata VALUES (?,?)", ("evidence-outcome:" + task.task_id, dump(outcome)))
+
+
+def reviewable(repo, db, target, artifacts):
+    """A failed submission locks its adopted source scope, not the whole topic."""
+    if not artifacts or not enabled(repo, db, target):
+        return artifacts
+    from .research_progress import lineage_for
+    lineage = lineage_for(repo,db,target)
+    runs = ({row[0] for row in db.execute("SELECT run_id FROM research_run_bindings WHERE lineage_id=?",(lineage,))}
+        if lineage else {row[0] for row in db.execute("SELECT run_id FROM runs WHERE campaign_id=?",(repo._info(db)["campaign_id"],))})
+    bundles = {}
+    def source_scope(run, identity):
+        if run not in bundles:
+            records = {row["artifact_id"]:json.loads(row["data"]) for row in db.execute(
+                "SELECT artifact_id,data FROM science_artifacts WHERE run_id=?",(run,))}
+            documents = [DocumentRevision.model_validate_json(row[0]) for row in db.execute("SELECT data FROM documents WHERE run_id=?",(run,))]
+            bundles[run] = records, {s.span_id:span_binding(d,s) for d in documents for s in d.spans}
+        records, spans = bundles[run]
+        artifact = records[identity]
+        if artifact["kind"] == "relation":
+            return source_scope(run,artifact["data"]["atom_id"]) | source_scope(run,artifact["data"]["statement_id"])
+        return {spans[key] for key in artifact["data"].get("span_ids", ())}
+    failed = []
+    for run in sorted(runs):
+        for row in db.execute("SELECT p.data FROM packages p JOIN failures f USING(run_id,task_id) "
+                "JOIN tasks t USING(run_id,task_id) WHERE p.run_id=? AND json_extract(t.data,'$.target_id')=? "
+                "AND json_extract(t.data,'$.work_kind')='review'", (run,target)):
+            for key in json.loads(row[0]).get("review_artifact_ids", ()):
+                if db.execute("SELECT 1 FROM science_reviews WHERE run_id=? AND artifact_id=?",(run,key)).fetchone():
+                    continue  # A valid successor resolved this submission failure.
+                cited = source_scope(run,key)
+                failed.append((bundles[run][0][key]["kind"],cited))
+    return [a for a in artifacts if not any(a["kind"] == kind and (old <= source_scope(repo.run_id,a["artifact_id"])
+        or source_scope(repo.run_id,a["artifact_id"]) <= old) for kind,old in failed)]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 
 from langchain_core.messages import messages_to_dict
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -96,6 +97,25 @@ class ContextBuilder:
         context = {"kind": "task_package", "package": package.model_dump(mode="json"),
                 "mandatory_spans": complete, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
                 "catalog": self.repo.catalog(task)}
+        if task.work_kind == "review":
+            refs = {s.span_id: s for doc in self.repo.documents(task) for s in doc.spans}
+            context["source_review_checklist"] = [{"artifact_id": artifact["artifact_id"],
+                "required_source_span_ids": artifact["required_source_span_ids"],
+                "source_constraints": [{"span_id": key, "origin": refs[key].origin, "uncertain": refs[key].uncertain,
+                    "source_view": refs[key].source_view} for key in artifact["required_source_span_ids"]],
+                "rule": "Exactly one verdict covering every required citation. Accepted requires all adopted original citations reliable; adding another reliable citation does not cancel an unreliable necessary citation."}
+                for artifact in context["artifacts"] if artifact["artifact_id"] in package.review_artifact_ids]
+            if package.acquisition_outcomes:
+                from ..domain.workspace import ScopedBlob
+                reports = []
+                with self.repo.workspace.connection() as db:
+                    for identity in sorted({a["task_id"] for a in context["artifacts"] if a["artifact_id"] in package.review_artifact_ids}):
+                        row = db.execute("SELECT data FROM commits WHERE run_id=? AND task_id=?", (task.run_id,identity)).fetchone()
+                        if row:
+                            body = self.repo.blobs.get(ScopedBlob.model_validate(json.loads(row[0])["content"]))
+                            reports.append({"task_id":identity,"report":body["text"],
+                                "meaning":"Author work explanation, not independent evidence or resolution."})
+                context["source_author_reports"] = reports
         if package.context_artifact_ids:
             context["related_artifacts"] = self.repo.context_artifacts(task)
         if package.submission_feedback is not None:

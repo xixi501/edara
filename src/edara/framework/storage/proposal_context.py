@@ -30,8 +30,6 @@ class ProposalContext:
 
     def _make_package(self, db, task, question):
         package = super()._make_package(db, task, question)
-        from .review_workflow import reserve_source
-        reserve_source(self, db, task)
         if task.work_kind != "acquire": return package
         feedback = [a for a in self._head_records(db, task.target_id) if a["current"] and (
             a["kind"] in {"comparison", "comparison_challenge"} and a["data"]["recommendation"] == "supplement" or
@@ -172,6 +170,7 @@ class ProposalContext:
         subject = next((s for s in goal["subjects"] if s["subject_id"] == task.subject_id), None)
         brief = subject["brief"] if subject else "Develop and independently review the selected exact research design."
         review_findings, finding_sources = finding_projection([self._any_artifact(db, key) for key in ids])
+        from .evidence_work import outcomes
         return ProposalTaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
             target_id=task.target_id, subject_id=task.subject_id, goal_lineage_id=goal["lineage_id"],
             question=settings["question"], question_revision=question["revision"], evidence_revision=question["evidence_revision"],
@@ -180,6 +179,7 @@ class ProposalContext:
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(self._any_artifact(db, k)["data"].get("reason", "") for k in view.counterevidence_ids),
             gaps=self._gaps(db, task.target_id), material_coverage=coverage, source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),
+            acquisition_outcomes=tuple(outcomes(self, db, task.target_id)),
             required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
             allowed_providers=(), query_terms=(),

@@ -18909,6 +18909,137 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X12",
+      "title": "Traceable digital source views and Policy-bound evidence acquisition outcomes",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Page-level mixed flags survive Docling character loss; acquisition lacks explicit Policy intent and per-gap verified outcomes; unrelated failed submissions block new evidence work.",
+      "expected_behavior": "Preserve original text and uncertainty while exposing separately proved literal digital-cell views. Freeze Policy gap/method/expected-change intent; return verified execution and explicit gap-to-evidence results. Admit meaningful evidence changes without refreshing failed review opportunities or manufacturing scientific acceptance.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "c759247b4be5ce6e197407ff01a829e7f5179222",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/literature/docling_child.py",
+            "sha256": "1588ba566ff93aba7af2109670933b33b2d3dbc526b0381614a1714563fcfc55"
+          },
+          {
+            "path": "src/edara/framework/storage/science_repository.py",
+            "sha256": "79b7cf55845a0b3f3b4bc6a4f86a023fc90f16e7ffdfb99ebead8120cb86040d"
+          },
+          {
+            "path": "src/edara/framework/storage/reread_evidence.py",
+            "sha256": "199bf21f017c47c0953dcc94580b969dfe16358d82ef3a3638fa7cac15c2951f"
+          },
+          {
+            "path": "src/edara/framework/storage/source_review_feedback.py",
+            "sha256": "0c2969276a3212d45fef6afb9bdacb34c8dc0d559d978cea252cfe60ed470b84"
+          }
+        ],
+        "input_bundle_sha256": "1fca926ad6105e205ece91a2c6732c83debc23c26951f7a3772bb76ffb3faf61",
+        "observation": "Attempt27 stopped with zero accepted relations, repeated old-source rereads and an unavailable correction; preserve its original terminal records."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/context/builder.py",
+          "src/edara/framework/domain/policy_output.py",
+          "src/edara/framework/domain/science.py",
+          "src/edara/framework/domain/science_output.py",
+          "src/edara/framework/domain/workspace.py",
+          "src/edara/framework/literature/directory.py",
+          "src/edara/framework/literature/docling_child.py",
+          "src/edara/framework/profiles/live.py",
+          "src/edara/framework/providers/model_factory.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/reread_evidence.py",
+          "src/edara/framework/storage/review_workflow.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/science_submission.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "src/edara/framework/storage/evidence_work.py",
+          "tests/framework/test_evidence_acquisition.py",
+          "tests/framework/test_digital_source_view.py"
+        ],
+        "boundary": "Source views, existing acquire intent/outcome, extraction and review admission. No direct accepted-endpoint relation API, dependency refactor, experiments or online rubric evolution."
+      },
+      "consumers": [
+        "Policy current-action schema and legal menu",
+        "Science acquisition/extraction actual requests and mandatory context",
+        "Source review submission coverage and quality Gate",
+        "New parser cache identity and current Proposal qualification"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X11"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_digital_source_view.py",
+          "tests/framework/test_evidence_acquisition.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Saved attempt27 structures are read-only source-proof inputs, not scientific backtest results."
+        },
+        "metrics": [
+          {
+            "metric_id": "traceable_digital_views",
+            "evidence_field": "checks.traceable_digital_views",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "intent_and_outcome_delivery",
+            "evidence_field": "checks.intent_and_outcome_delivery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "gap_specific_admission",
+            "evidence_field": "checks.gap_specific_admission",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "failure_scope_isolation",
+            "evidence_field": "checks.failure_scope_isolation",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "non_goals": [
+        "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
+        "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

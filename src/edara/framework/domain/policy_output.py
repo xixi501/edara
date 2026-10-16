@@ -78,6 +78,16 @@ class PolicyOutputContract:
             if kind == "dispatch":
                 if action.get("assignments"):
                     scoped.extend(action["assignments"])
+                elif action.get("acquisition_scope"):
+                    grant = action["acquisition_scope"]
+                    acquisition = {"type": "object", "properties": {
+                        "gap_ids": _array(grant["gap_ids"]),
+                        "method": {"enum": grant["methods"]},
+                        "target_ids": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 0, "uniqueItems": True},
+                        "expected_change": {"type": "string", "minLength": 1}},
+                        "required": ["gap_ids", "method", "expected_change"], "additionalProperties": False}
+                    variants.append(_object("dispatch", {"role": {"const": action["role"]},
+                        "work_kind": {"const": "acquire"}, "targets": _array(action["targets"]), "acquisition": acquisition}))
                 else:
                     key = (action["role"], action.get("work_kind"))
                     target_groups.setdefault(key, []).extend(action["targets"])

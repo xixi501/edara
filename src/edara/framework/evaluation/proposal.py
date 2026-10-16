@@ -112,6 +112,9 @@ def project_proposal(repo, manifest_id, public_case):
         manifest = ProposalManifest.model_validate(manifest_record["data"])
         if manifest.status not in {"accepted", "open_issues"}:
             _fail("Incomplete review cannot become an externally scored Proposal")
+        from ..storage.review_corrections import enabled
+        if enabled(repo, db, manifest_record["target_id"]) and manifest.status != "accepted":
+            _fail("This review-loop run requires all current-stage blockers resolved before external evaluation")
         anchor = _current(repo, db, manifest.anchor_id, "problem_anchor")
         candidate = _current(repo, db, manifest.candidate_id, "candidate")
         comparison = _current(repo, db, manifest.comparison_id, "comparison")

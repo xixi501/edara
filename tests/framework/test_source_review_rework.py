@@ -171,6 +171,11 @@ def test_real_worker_receives_feedback_and_insufficient_review_opens_existing_ga
     packets = [json.loads(m["data"]["content"]) for row in rows for m in row["request"]["messages"]
                if m["type"] == "human" and m["data"]["content"].startswith('{"artifacts"')]
     assert packets and all(p["package"]["submission_feedback"] == package.submission_feedback.model_dump(mode="json") for p in packets)
+    original_reply = repo.blobs.get(package.submission_feedback.original_response)
+    assert all(p["original_source_review_submission"]["reply"] == original_reply for p in packets)
+    assert all(p["original_source_review_submission"]["status"] == "uncommitted_prior_review_not_scientific_evidence" for p in packets)
+    expected_spans = {read.span_id for read in repo.science_reads(original.task_id)}
+    assert all({r["ref"]["span_id"] for r in p["original_source_review_submission"]["readings"]} == expected_spans for p in packets)
     assert all(row["send_count"] == 1 for row in rows)
     assert [r for r in calls.rows() if r["task_id"] == original.task_id] == old_calls
     assert original.task_id in repo.observe().blocked_task_ids

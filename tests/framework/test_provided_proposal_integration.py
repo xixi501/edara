@@ -29,11 +29,14 @@ from test_fulltexts import pdf
 from test_material_coverage import fixture_reviewer
 
 
-def supplied_run(tmp_path):
+def supplied_run(tmp_path, *, review_loop=False):
     workspace = Workspace.create(tmp_path / "workspace")
     workspace.create_campaign("provided-loop", 100000)
     workspace.configure_account("fake")
     settings = profile("proposal_supported")
+    if review_loop:
+        from edara.framework.storage.review_corrections import VERSION
+        settings["review_loop_contract"] = VERSION
     settings.update(material_coverage_required=True,
         material_protocol={"initial_materials": "user_provided", "supplemental_search": True,
                            "required_reference_ids": [f"paper-{i}" for i in range(5)]})
@@ -83,9 +86,10 @@ def reading_and_review_model(monkeypatch):
     monkeypatch.setattr(ProposalFakeModel, "_science_worker", staticmethod(reply))
 
 
-def test_five_provided_pdfs_resume_preparation_and_finish_proposal_without_initial_search(tmp_path, monkeypatch, record_property):
+@pytest.mark.parametrize("review_loop", [False, True])
+def test_five_provided_pdfs_resume_preparation_and_finish_proposal_without_initial_search(tmp_path, monkeypatch, record_property, review_loop):
     reading_and_review_model(monkeypatch)
-    repo, manifest, parser = supplied_run(tmp_path)
+    repo, manifest, parser = supplied_run(tmp_path, review_loop=review_loop)
     original_run_id = repo.run_id
     boundaries = []
 

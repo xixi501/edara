@@ -283,7 +283,8 @@ def _materials(db, run_id):
     from ..design.rules import _path
     for key, record in records.items():
         obligations[key] = [{"affected": bindings.get(f["artifact_id"], f["artifact_id"]),
-            "criterion_id": f.get("criterion_id"), "locations": [list(path) for path in sorted({_path(location) for location in f["locations"]})],
+            "criterion_id": f.get("criterion_id"), "locations": [list(path) for path in sorted({_path(location,
+                root_kind=records.get(f["artifact_id"], {}).get("kind")) for location in f["locations"]})],
             "required_action": f.get("required_action", "revise")}
             for f in record["data"].get("findings", ()) if f.get("blocking", True)]
     return records, bindings, obligations
@@ -305,6 +306,16 @@ def action_binding(progress, kind, inputs, *, frozen_evidence=None):
     value = {"kind": kind, "originals": originals, "evidence": evidence,
              "obligations": [obligations[key] for key in sorted(obligations)]}
     return value, digest(value)
+
+
+def canonical_admission(value):
+    """Interpret historical qualified paths without rewriting saved admissions."""
+    findings = []
+    for finding in value["obligations"]:
+        locations = [path[1:] if path and path[0] in {"candidate", "method", "plan"} else path
+                     for path in finding["locations"]]
+        findings.append({**finding, "locations": sorted({tuple(path) for path in locations})})
+    return {**value, "obligations": sorted({digest(f):f for f in findings}.values(), key=digest)}
 
 
 def progress_view(repo, db, target_id, evidence_view):
@@ -330,6 +341,9 @@ def progress_view(repo, db, target_id, evidence_view):
         value["attempts"].append({"run_id": row["run_id"], "task_id": row["task_id"],
             "kind": row["kind"], "fingerprint": row["fingerprint"],
             "status": "awaiting_independent_review" if row["result"] else "authorized"})
+        canonical = digest(canonical_admission(json.loads(row["admission"])))
+        if canonical != row["fingerprint"]:
+            value["attempts"][-1]["canonical_fingerprint"] = canonical
     # Bind old fixed-quota admissions to their original saved inputs. Merely
     # joining a new run cannot erase a legacy scientific attempt.
     for row in db.execute("SELECT r.* FROM proposal_revisions r JOIN proposal_goals g USING(run_id,lineage_id) "
@@ -361,7 +375,7 @@ def revision_allowed(proposal, kind, inputs):
     if progress is None:
         return not proposal["candidate_revision_used" if kind == "revise_candidate" else "proposal_revision_used"]
     value, fingerprint = action_binding(progress, kind, inputs)
-    return bool(value["originals"]) and not any(row["fingerprint"] == fingerprint for row in progress["attempts"])
+    return bool(value["originals"]) and not any(fingerprint in {row["fingerprint"], row.get("canonical_fingerprint")} for row in progress["attempts"])
 
 
 def reserve(repo, db, task, proposal):
@@ -377,6 +391,9 @@ def reserve(repo, db, task, proposal):
     if db.execute("SELECT 1 FROM research_revisions WHERE lineage_id=? AND fingerprint=?",
                   (progress["lineage_id"], fingerprint)).fetchone():
         raise FrameworkError("revision_no_progress", "This scientific action was admitted after the observed progress view")
+    if any(digest(canonical_admission(json.loads(row[0]))) == fingerprint for row in db.execute(
+            "SELECT admission FROM research_revisions WHERE lineage_id=?", (progress["lineage_id"],))):
+        raise FrameworkError("revision_no_progress", "An equivalent historical field-path spelling already authorized this work")
     db.execute("INSERT INTO research_revisions VALUES (?,?,?,?,?,?,NULL)",
         (repo.run_id, task.task_id, progress["lineage_id"], kind, fingerprint, dump(binding)))
 

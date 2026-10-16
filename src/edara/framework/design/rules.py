@@ -212,6 +212,53 @@ def validate_comparison(comparison, candidate_records, assessment_records):
     _validate_findings(comparison.findings, set(candidates))
 
 
+def require_actionable_review(draft):
+    """New-loop submission completeness; the reviewer supplies every remedy."""
+    if draft.kind == "check_candidate":
+        assessment = draft.assessment
+        judgments = {"condition:" + item.material_key: item for item in assessment.conditions}
+        judgments.update({"interaction:" + item.from_key + "->" + item.to_key: item for item in assessment.interactions})
+        linked = set()
+        for finding in assessment.findings:
+            _require(set(finding.judgment_keys) <= judgments.keys(), "unactionable_review", "Finding judgment_keys must name exact supplied condition/interaction keys")
+            if finding.blocking and finding.artifact_id == assessment.candidate_id:
+                linked.update(finding.judgment_keys)
+        missing = [key for key, item in judgments.items() if item.critical and item.judgment == "contradicted" and key not in linked]
+        _require(not missing, "unactionable_review", "Critical contradictions require located blocking findings, a minimum remedy and judgment_keys: " + ", ".join(missing))
+    elif draft.kind == "compare_candidates":
+        comparison = draft.comparison
+        if comparison.recommendation in {"revise", "supplement"}:
+            findings = [f for f in comparison.findings if f.blocking and f.artifact_id in comparison.candidate_ids]
+            _require(bool(findings), "unactionable_review", "Revision/supplement advice requires blocking findings identifying the affected candidate, location and minimum remedy")
+            if comparison.recommendation == "supplement":
+                _require(any(f.required_action == "supplement" for f in findings), "unactionable_review", "Supplement advice requires an explicit missing-evidence finding")
+    elif draft.kind == "review_proposal":
+        for judgment in draft.review.rubrics:
+            if judgment.applicability == "applicable" and judgment.rating in {"not_met", "major_gap"}:
+                _require(any(f.blocking and f.criterion_id == judgment.criterion_id for f in draft.review.findings),
+                    "unactionable_review", "Unmet current-stage criteria require blocking, located findings: " + judgment.criterion_id)
+
+
+def validate_finding_locations(findings, records):
+    """Check exact field paths only; the reviewer supplies the scientific claim."""
+    for finding in findings:
+        record = records.get(finding.artifact_id)
+        _require(record is not None, "unactionable_review", "Finding must identify an actually delivered object: " + finding.key)
+        for location in finding.locations:
+            parts = _path(location, root_kind=record["kind"])
+            value = record["data"]
+            valid = bool(parts)
+            for part in parts:
+                if isinstance(value, dict) and part in value:
+                    value = value[part]
+                elif isinstance(value, (tuple, list)) and part.isdecimal() and int(part) < len(value):
+                    value = value[int(part)]
+                else:
+                    valid = False
+                    break
+            _require(valid, "unactionable_review", "Finding " + finding.key + " names a missing field path: " + location)
+
+
 def validate_method(candidate_record, method):
     method = MethodDesign.model_validate(method)
     uses = _bound_materials(candidate_record)
@@ -304,19 +351,21 @@ def _differences(old, new, prefix=()):
     return {prefix} if _normal(old) != _normal(new) else set()
 
 
-def _path(value):
+def _path(value, *, root_kind=None):
     # Public locations accept dotted fields, bracket indices, or JSON pointers.
     value = value.strip()
     if value.startswith("/"):
-        return tuple(part.replace("~1", "/").replace("~0", "~") for part in value[1:].split("/"))
-    return tuple(part for part in re.sub(r"\[(\d+)\]", r".\1", value).split(".") if part)
+        parts = tuple(part.replace("~1", "/").replace("~0", "~") for part in value[1:].split("/"))
+    else:
+        parts = tuple(part for part in re.sub(r"\[(\d+)\]", r".\1", value).split(".") if part)
+    return parts[1:] if parts and parts[0] == root_kind else parts
 
 
 def _overlap(left, right):
     return left[:len(right)] == right or right[:len(left)] == left
 
 
-def validate_revision(old_payload, new_payload, revision, findings):
+def validate_revision(old_payload, new_payload, revision, findings, *, root_kind=None):
     """Check changed locations and original objections; reviewer decides resolution."""
     revision = RevisionRecord.model_validate(revision)
     findings = _validate_findings(findings, set(revision.original_ids))
@@ -329,13 +378,13 @@ def validate_revision(old_payload, new_payload, revision, findings):
     _require(_text(revision.expected_resolution), "revision_binding", "Revision must explain how the actual change addresses the original finding")
     changes = _differences(old_payload, new_payload)
     _require(changes, "ineffective_revision", "Labels, IDs, titles and formatting alone cannot resolve a scientific finding")
-    declared = tuple(_path(value) for value in revision.changed_locations)
+    declared = tuple(_path(value, root_kind=root_kind) for value in revision.changed_locations)
     _require(all(path and any(_overlap(path, changed) for changed in changes) for path in declared),
              "revision_binding", "A declared changed location does not contain a scientific change")
     _require(all(any(_overlap(path, changed) for path in declared) for changed in changes),
              "revision_binding", "Revision omitted a scientific change from its declared locations")
     for key in revision.finding_keys:
-        locations = tuple(_path(value) for value in by_key[key].locations)
+        locations = tuple(_path(value, root_kind=root_kind) for value in by_key[key].locations)
         _require(any(_overlap(location, changed) for location in locations for changed in changes),
                  "ineffective_revision", "The actual change does not address the original finding's affected location")
 

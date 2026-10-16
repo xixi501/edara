@@ -97,6 +97,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 "pending_materials": [s for s in sources if s not in {d.source_id for d in docs}],
                 "last_search_status": statuses[-1] if statuses else None,
                 "accepted_resolutions": [{"artifact_id": a["artifact_id"], "gap_ids": a["data"]["gap_ids"], "conclusion": a["data"]["conclusion"]} for a in artifacts if a["kind"] == "gap_resolution" and a["review_status"] == "accepted" and a["data"]["resolved"] and self._artifact_current(db, a)]}
+        if question.get("review_loop_contract"):
+            from .review_workflow import source_available
+            result["source_work_available"] = {kind:source_available(self,db,target_id,kind) for kind in ("acquire","resolve_gap")}
+            result["review_pending_objects"] = [{"artifact_id":a["artifact_id"],"kind":a["kind"],
+                "purpose":"Independently review this newly submitted object; it has no committed verdict."} for a in artifacts if a["artifact_id"] in pending]
 
         from .material_coverage import material_state, supplement_gaps
         from .source_review_feedback import states
@@ -167,6 +172,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if ((target, "resolve_gap") not in busy and (view["synthesis_current"] or view["accepted_relations"])
                     and not view["review_pending"]
                     and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids")
+                    and view.get("source_work_available",{}).get("resolve_gap",True)
                     and any(g["status"] == "open" and g["gap_id"] not in assessed for g in view["gaps"])):
                 kinds.append("resolve_gap")
             # Several explicit approvals may supplement one gap concurrently.
@@ -178,7 +184,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 acquire = bool(view["supplement_gap_ids"]) or view.get("excluded_initial_supplement_due", False) or (acquire and not any(
                     s["origin"] == "user_import" for s in view["material_coverage"]["sources"]))
                 acquire &= view["supplemental_search"] and not view["unextracted_document_ids"] and not view["review_pending"] and not view.get("pending_extract_span_ids")
-            if view["no_progress"] < 2 and acquire and (not view.get("material_coverage") or (target, "acquire") not in busy):
+            if view.get("source_work_available",{}).get("acquire",view["no_progress"] < 2) and acquire and (not view.get("material_coverage") or (target, "acquire") not in busy):
                 kinds.append("acquire")
             for kind in kinds:
                 actions.append({"action": "dispatch", "role": "reviewer" if kind == "review" else "evidence", "work_kind": kind, "targets": [target]})
@@ -311,7 +317,14 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                         raise FrameworkError("illegal_action", "Scientific task is not currently legal")
                     before = next((v for v in observation.research if v["target_id"] == target_id), None)
                     current = next(v for v in actual.research if v["target_id"] == target_id)
-                    if before != current:
+                    # Paying for this Policy response changes the available
+                    # money, not the scientific snapshot. Admission and send
+                    # still check the current resource limits independently.
+                    def scientific_view(value):
+                        if value is None or not value.get("proposal", {}).get("review_loop_contract"):
+                            return value
+                        return {**value, "proposal": {k:v for k,v in value["proposal"].items() if k != "resources"}}
+                    if scientific_view(before) != scientific_view(current):
                         raise FrameworkError("stale_dependency", "Question changed before task admission")
                     task_id = f"{decision_id}:{target_id}:{draft.work_kind}"
                     config = self._live_retrieval(db)

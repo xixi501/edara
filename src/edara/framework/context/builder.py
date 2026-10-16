@@ -98,4 +98,11 @@ class ContextBuilder:
                 "catalog": self.repo.catalog(task)}
         if package.context_artifact_ids:
             context["related_artifacts"] = self.repo.context_artifacts(task)
+        if package.submission_feedback is not None:
+            from ..storage.review_corrections import deliver_source_original
+            context["original_source_review_submission"] = deliver_source_original(self.repo, package)
+            original_reads = self.repo.science_reads(package.submission_feedback.original_task_id)
+            if any(read.document_id not in package.document_ids for read in original_reads):
+                raise FrameworkError("scope_violation", "Original review sources exceed the frozen correction authority")
+            context["original_source_review_submission"]["readings"] = [self.repo.read_span(task, read.span_id) for read in original_reads]
         return share_dependencies(context)

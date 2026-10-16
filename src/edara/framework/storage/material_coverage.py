@@ -94,9 +94,9 @@ def review_checklist(inputs, evidence_ids, work_kind):
             continue
         uses = item["bound_materials"]
         candidates.append({"candidate_id": item["artifact_id"], "material_keys": [u["key"] for u in uses],
-            "conditions": [{"material_key": u["key"], "original_conditions": u["original_conditions"],
+            "conditions": [{"material_key": u["key"], "judgment_key":"condition:"+u["key"], "original_conditions": u["original_conditions"],
                             "original_limitations": u["original_limitations"]} for u in uses],
-            "ordered_pairs": [{"from_key": left["key"], "to_key": right["key"],
+            "ordered_pairs": [{"from_key": left["key"], "to_key": right["key"], "judgment_key":"interaction:"+left["key"]+"->"+right["key"],
                                "receiver_original_conditions": right["original_conditions"]}
                               for left in uses for right in uses if left["key"] != right["key"]]})
     obligations = {o["key"] for a in inputs for o in a["data"].get("obligations", ())}

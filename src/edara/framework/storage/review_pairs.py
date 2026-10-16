@@ -105,12 +105,15 @@ def challenge_package(repo, db, task, *, check_current=False):
         raise FrameworkError("review_scope", "Challenge must bind an exact current positive initial review")
     if check_current and not repo._proposal_current(db, primary):
         raise FrameworkError("stale_dependency", "The initial review changed before its blind challenge")
-    siblings = [t.task_id for t in repo._tasks(db) if t.challenge_of == primary["artifact_id"]]
-    if siblings and siblings != [task.task_id]:
+    from .review_corrections import opportunity_root
+    siblings = {opportunity_root(repo, db, t).task_id for t in repo._tasks(db) if t.challenge_of == primary["artifact_id"]}
+    if siblings and siblings != {opportunity_root(repo, db, task).task_id}:
         raise FrameworkError("review_conflict", "The single challenge opportunity has already been assigned")
     # The original frozen package predates the initial response. Reusing its
     # scientific material preserves old objections without leaking that response.
-    package = repo._package(db, original)
+    # A corrected primary may contain its own rejected judgments. They must
+    # never leak into a blind challenge of that primary's successful result.
+    package = repo._package(db, opportunity_root(repo, db, original))
     if primary["artifact_id"] in (*package.artifact_ids, *package.context_artifact_ids):
         raise FrameworkError("review_conflict", "Initial review leaked into the blind input snapshot")
     if any(read["document_id"] not in package.document_ids for read in primary["source_reads"]):

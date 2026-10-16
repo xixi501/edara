@@ -18751,6 +18751,125 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X11",
+      "title": "Policy-selected review resubmission and actionable scientific repair loop",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Invalid Proposal reviews permanently block their subjects, negative candidate assessments wait for comparison before repair, blocking judgments may lack actionable findings, and Policy may stop despite admissible work.",
+      "expected_behavior": "Explicitly versioned new Proposal runs support Policy-selected resubmission bound to invalid reviews and original remaining resources; complete original responses are delivered. Formal negative findings directly offer revision/supplement and independent rereview. Positive results require one blind challenge. Admissible work prevents ordinary stop; invalid Policy choices receive bounded recorded feedback. Existing scientific authority, version, budget, unknown-send and private-evaluation boundaries remain.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e910de26334b2a4ef69ab9fd4250a08e677084ab",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/proposal_repository.py",
+            "sha256": "6d7985db61d0520e97552b4aefa62527ce7542964e8e93f58553ed5918f7f69b"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_context.py",
+            "sha256": "0ffdabb3264d4ebf6f99518ae489c1edadb7439a5b4bd6dc66ab349f6f9eea61"
+          },
+          {
+            "path": "src/edara/framework/storage/review_pairs.py",
+            "sha256": "f856f76254c6b799cb519cf84539e794cd822f92d50191d061dd06bdd55de530"
+          },
+          {
+            "path": "src/edara/framework/design/rules.py",
+            "sha256": "d5de38ea10150b321b4b7d5d1f32a5f46d3575d19a77f823e1a6a2bc71fb8dd5"
+          },
+          {
+            "path": "src/edara/framework/runtime/control.py",
+            "sha256": "08d887b39147c0f8ab708c6d9ae0f8fe6a38ad09060115be215486dcd918b3ac"
+          }
+        ],
+        "input_bundle_sha256": "c8b2c3d29a9becc84bbae45d62b2dfebf231236e7385cb6668b081d7711b6db5",
+        "observation": "Attempt26 stopped with two invalid candidate assessments; source correction omitted original draft delivery and a new gap resolution was still offered for review."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/review_pairs.py",
+          "src/edara/framework/design/rules.py",
+          "src/edara/framework/runtime/control.py"
+        ],
+        "boundary": "Only Proposal review/correction/repair and inherited supplementation/control paths. No experiments, online rule evolution, new retrieval engine, automatic continuation or old-run mutation."
+      },
+      "consumers": [
+        "All recorded live model roles",
+        "Shared generation/evaluation/campaign ledger",
+        "Zero-send configuration and complete-request previews"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X9",
+          "P333-X10"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_review_loop.py::test_negative_candidate_offers_direct_revision"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Saved requests are read-only inputs to new prospective zero-send previews, never reissued or relabeled."
+        },
+        "metrics": [
+          {
+            "metric_id": "review_resubmission",
+            "evidence_field": "checks.review_resubmission",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "scientific_revision_loop",
+            "evidence_field": "checks.scientific_revision_loop",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "complete_feedback",
+            "evidence_field": "checks.complete_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "stop_requires_no_admissible_work",
+            "evidence_field": "checks.stop_requires_no_admissible_work",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "non_goals": [
+        "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
+        "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

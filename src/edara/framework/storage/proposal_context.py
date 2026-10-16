@@ -30,25 +30,28 @@ class ProposalContext:
 
     def _make_package(self, db, task, question):
         package = super()._make_package(db, task, question)
+        from .review_workflow import reserve_source
+        reserve_source(self, db, task)
         if task.work_kind != "acquire": return package
         feedback = [a for a in self._head_records(db, task.target_id) if a["current"] and (
             a["kind"] in {"comparison", "comparison_challenge"} and a["data"]["recommendation"] == "supplement" or
-            a["kind"] in {"proposal_review", "proposal_review_challenge"} and any(f.get("required_action") == "supplement" for f in a["data"]["findings"]))]
+            a["kind"] in {"assessment", "assessment_challenge", "proposal_review", "proposal_review_challenge"} and any(f.get("required_action") == "supplement" for f in a["data"]["findings"]))]
         if package.material_coverage:
             scoped_ids = {key for gap in package.gaps for key in (*gap.original_review_ids, *gap.affected_ids)}
             feedback.extend(a for a in self._head_records(db, task.target_id)
                             if a["artifact_id"] in scoped_ids and a not in feedback)
         if not feedback: return package
-        review = feedback[-1]
-        if review["kind"] in {"comparison", "comparison_challenge"}:
-            references = (review["artifact_id"], *review["data"]["candidate_ids"], *review["data"]["assessment_ids"])
-        elif review["kind"] in {"proposal_review", "proposal_review_challenge"}:
-            references = (review["artifact_id"], review["data"]["candidate_id"], review["data"]["method_id"], review["data"]["plan_id"])
-        else:
-            references = tuple(sorted(scoped_ids))
+        references = set()
+        for review in feedback:
+            references.add(review["artifact_id"])
+            if review.get("challenge_of"): references.add(review["challenge_of"])
+            for key in ("candidate_id", "method_id", "plan_id"):
+                if review["data"].get(key): references.add(review["data"][key])
+            for key in ("candidate_ids", "assessment_ids"):
+                references.update(review["data"].get(key, ()))
         settings = json.loads(question["data"])
         queries = tuple(settings.get("supplement_query_terms", package.query_terms))
-        return package.model_copy(update={"context_artifact_ids": tuple(references), "query_terms": queries})
+        return package.model_copy(update={"context_artifact_ids": tuple(sorted(references)), "query_terms": queries})
 
     def context_artifacts(self, task):
         with self.workspace.transaction() as db:
@@ -83,7 +86,10 @@ class ProposalContext:
         from ..design.rules import rubric_context
         if package.rubrics != rubric_context(task.work_kind):
             raise FrameworkError("rubric_binding", "Task package changed its complete frozen Rubrics")
-        if task.challenge_of:
+        if task.correction_of:
+            from .review_corrections import require_binding
+            require_binding(self, db, task, package)
+        elif task.challenge_of:
             from .review_pairs import challenge_package
             if package != challenge_package(self, db, task):
                 raise FrameworkError("review_conflict", "Blind challenge package differs from the original scientific snapshot")
@@ -251,6 +257,10 @@ class ProposalContext:
         from .research_progress import require_current_execution
         require_current_execution(self, db)
         package = self._package(db, task)
+        if task.correction_of:
+            from .review_corrections import current
+            if not current(self, db, task, package.review_submission_feedback):
+                raise FrameworkError("stale_dependency", "Review correction lost its original scientific snapshot")
         if task.challenge_of and not self._any_artifact(db, task.challenge_of)["current"]:
             raise FrameworkError("stale_dependency", "The initial review changed before its blind challenge")
         if package.problem.model_dump(mode="json") != self._goal(db, task.target_id)["problem"]:

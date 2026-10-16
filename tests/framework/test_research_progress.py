@@ -26,7 +26,7 @@ def seed(repo, *, label="original", scope="condition C", location="scope"):
         candidate = repo._put_proposal(db, root, "candidate", {"title": label, "mechanism": "adaptive selection",
             "scope": [scope], "material_uses": [{"key": label, "atom_id": atom, "evidence_ids": [statement],
                 "target_context": ["C"], "adaptation": "restrict eligibility", "claim": "test improvement"}]})
-        review = repo._put_proposal(db, root, "assessment", {"candidate_id": candidate, "findings": [{
+        review = repo._put_proposal(db, root, "assessment", {"candidate_id": candidate, "obligations": [], "findings": [{
             "key": label, "artifact_id": candidate, "criterion_id": "prb-01", "locations": [location],
             "reason": label, "required_change": label, "blocking": True, "required_action": "revise"}]})
     return candidate, review
@@ -101,6 +101,37 @@ def test_admission_rechecks_a_stale_menu_and_does_not_admit_duplicate_work(tmp_p
             reserve(repo, db, second, stale)
     assert error.value.code == "revision_no_progress"
     assert len(view(repo)["revision_progress"]["attempts"]) == 1
+
+
+def test_qualified_field_paths_do_not_refresh_the_same_scientific_work(tmp_path):
+    repo = proposal_run(tmp_path)
+    first = seed(repo, location="scope")
+    work = task(repo, first, "original")
+    with repo.workspace.transaction() as db:
+        reserve(repo, db, work, view(repo))
+    qualified = seed(repo, label="renamed", location="candidate.scope")
+    assert not revision_allowed(view(repo), "revise_candidate", qualified)
+
+
+def test_historical_qualified_admission_is_read_only_and_still_blocks_repeat(tmp_path):
+    from edara.framework.storage.science_sources import digest
+    repo = proposal_run(tmp_path)
+    inputs = seed(repo)
+    first = task(repo, inputs, "old-qualified")
+    snapshot = view(repo)
+    admission, _ = action_binding(snapshot["revision_progress"], "revise_candidate", inputs)
+    admission["obligations"][0]["locations"] = [["candidate", "scope"]]
+    encoded = dump(admission)
+    with repo.workspace.transaction() as db:
+        db.execute("INSERT INTO research_revisions VALUES (?,?,?,?,?,?,NULL)",
+            (repo.run_id, first.task_id, snapshot["revision_progress"]["lineage_id"], "candidate", digest(admission), encoded))
+    assert not revision_allowed(view(repo), "revise_candidate", inputs)
+    repeat = task(repo, inputs, "stale-menu")
+    with pytest.raises(FrameworkError) as denied:
+        with repo.workspace.transaction() as db: reserve(repo, db, repeat, snapshot)
+    assert denied.value.code == "revision_no_progress"
+    with repo.workspace.connection() as db:
+        assert db.execute("SELECT admission FROM research_revisions WHERE task_id=?", (first.task_id,)).fetchone()[0] == encoded
 
 
 def test_new_run_same_original_science_inherits_attempt_and_cannot_refresh_it(tmp_path):

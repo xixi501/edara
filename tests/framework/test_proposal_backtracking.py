@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import pytest
 
 from edara.framework.domain.workspace import AccountLimits
 from edara.framework.profiles.proposal import profile
@@ -10,11 +11,29 @@ from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.workspace import Workspace
 
 
-def test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_candidate(tmp_path):
+@pytest.mark.parametrize("review_loop", [False, True])
+def test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_candidate(tmp_path, review_loop, monkeypatch):
     workspace = Workspace.create(tmp_path / "workspace")
     workspace.create_campaign("backtracking", 100000)
     workspace.configure_account("fake", AccountLimits())
-    repo = workspace.create_run("proposal_backtracking", "backtracking")
+    if review_loop:
+        from edara.framework.storage.proposal_repository import create_proposal_run
+        from edara.framework.storage.review_corrections import VERSION
+        repo = create_proposal_run(workspace, "proposal_backtracking", "backtracking",
+            settings={**profile("proposal_backtracking"), "review_loop_contract":VERSION})
+        # The new menu also permits work on the rejected alternative. This
+        # fixture Policy completes its valid selection before optional work.
+        from edara.framework.providers.proposal_fake import ProposalFakeModel
+        original_policy = ProposalFakeModel._decision
+        def selected_work(payload):
+            if any(v.get("proposal", {}).get("selection") for v in payload["observation"]["research"]):
+                for action in payload["legal_actions"]:
+                    if any(a["work_kind"] in {"method", "plan", "review_proposal"} for a in action.get("assignments", ())):
+                        return {**action, "reason":"Complete the current selected design while preserving the rejected alternative."}
+            return original_policy(payload)
+        monkeypatch.setattr(ProposalFakeModel, "_decision", staticmethod(selected_work))
+    else:
+        repo = workspace.create_run("proposal_backtracking", "backtracking")
     # This full evidence-return scenario now includes independent challenges.
     # Grant sufficient fixture Policy work before any operation is prepared;
     # production/live authorizations and cumulative money limits are unchanged.

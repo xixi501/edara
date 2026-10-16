@@ -78,6 +78,18 @@ class ScienceRecordedModel(BaseChatModel):
                         # ToolNode returns one bound error per original call;
                         # the original provider message and fee remain intact.
                         return ChatResult(generations=[ChatGeneration(message=response)])
+                if self.task.role == "reviewer" and self.task.work_kind in {"check_candidate", "compare_candidates", "review_proposal"}:
+                    from pydantic import ValidationError
+                    settings = self.calls.repository.runtime_settings()
+                    if settings.get("review_loop_contract"):
+                        # Completing a missing judgment is a new Reviewer
+                        # submission, not an allegedly content-preserving edit.
+                        errors = error.__cause__.errors() if isinstance(error.__cause__, ValidationError) else []
+                        from ..domain.proposal_output import required_fields
+                        payload = next((call["args"] for call in response.tool_calls if call["name"] == "ProposalDraft"), None)
+                        incomplete = isinstance(payload, dict) and any(payload.get(key) is None for key in required_fields(self.task.work_kind))
+                        if incomplete or error.code != "invalid_model_output" or any(item["type"] in {"missing", "model_type", "dict_type"} for item in errors):
+                            raise
                 from ..providers.model_factory import LiveModelDescriptor
                 if not isinstance(self.backend, LiveModelDescriptor): raise
                 response, _ = await self.calls.repair_format(self.operation_id, self.task, messages, self.bound_tools, response, error,

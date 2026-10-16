@@ -68,14 +68,29 @@ def control_graph(repo, calls, checkpointer, hook):
 
         response = await model.ainvoke(messages)
         decision_call_id = model.operation_id(messages)
-        try:
-            draft = parse(response)
-        except FrameworkError as error:
-            if not contract or error.code != "invalid_model_output":
-                raise
-            response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, [], response, error,
-                model_identity=backend._llm_type, output_limit=backend.model_profile.parameters.get("max_tokens"), parameters={})
-            draft = parse(response)
+        while True:
+            try:
+                draft = parse(response)
+                break
+            except FrameworkError as error:
+                if contract and error.code == "illegal_action" and repo.runtime_settings().get("review_loop_contract"):
+                    from ..storage.policy_feedback import correct
+                    response, decision_call_id, messages = await correct(calls,decision_call_id,root,messages,error,
+                        model_identity=backend._llm_type)
+                    continue
+                if not contract or error.code != "invalid_model_output":
+                    raise
+                response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, [], response, error,
+                    model_identity=backend._llm_type, output_limit=backend.model_profile.parameters.get("max_tokens"), parameters={})
+                # The corrected shape may still choose an unavailable action.
+                # Re-enter the same selection feedback path with its exact
+                # saved request prefix, without replaying the original send.
+                from langchain_core.messages import messages_from_dict
+                from ..domain.workspace import ScopedBlob
+                with repo.workspace.connection() as db:
+                    operation = repo._operation(db, decision_call_id, root.task_id)
+                    saved = repo.blobs.get(ScopedBlob.model_validate_json(operation["request_ref"]))
+                messages = messages_from_dict(saved["messages"])
         decision = await asyncio.to_thread(repo.decide, round_index, draft,
             Observation.model_validate(state["observation"]), decision_call_id)
         await hook("after_policy_decision", root.task_id)

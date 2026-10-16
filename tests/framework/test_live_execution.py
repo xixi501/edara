@@ -34,7 +34,7 @@ class Clock:
         self.value += 61
 
 
-def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=None):
+def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=None, review_loop=False):
     """Only the parser installation check is environmental; run creation is real."""
     models = config().models
     if timeout_seconds is not None:
@@ -48,8 +48,12 @@ def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=No
                 "output_microusd_per_million": 1_000_000_000}),
             "parameters": {"max_tokens": 13000}}) for role, model in models.items()}
     frozen = LiveRunConfig.model_validate(preview(public_case(), models, PARSER)["config"])
-    monkeypatch.setattr(live_repository, "validate_live_configuration", lambda cfg, parser: {
-        "status": "ready", "settings": settings(cfg, parser)})
+    def prepared_settings(cfg, parser):
+        value = settings(cfg, parser)
+        if not review_loop:
+            value.pop("review_loop_contract", None)  # Explicit frozen legacy fixture; new-loop tests opt in.
+        return {"status": "ready", "settings": value}
+    monkeypatch.setattr(live_repository, "validate_live_configuration", prepared_settings)
     clock = Clock()
     workspace = Workspace.create(tmp_path / "workspace", clock=clock, mode="live")
     repo = live_repository.create_live_run(workspace, "shared-campaign", frozen, PARSER)

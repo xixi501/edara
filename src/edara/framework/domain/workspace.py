@@ -22,6 +22,7 @@ class Assignment(Contract):
     work_kind: WorkKind
     input_ids: tuple[str, ...] = ()
     challenge_of: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    correction_of: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ScopedBlob(BlobRef):
@@ -54,6 +55,7 @@ class Task(Contract):
     input_artifact_ids: tuple[str, ...] = ()
     goal_lineage_id: str | None = None
     challenge_of: str | None = None
+    correction_of: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AccountLimits(Contract):

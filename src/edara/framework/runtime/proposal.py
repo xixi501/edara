@@ -45,7 +45,10 @@ def validate_batch(response: AIMessage, task, repo, *, material_ids=None):
     if call["name"] != "ProposalDraft":
         authorize(task, repo, call["name"], call["args"])
         return
-    validate_draft(call["args"], task, material_ids=material_ids)
+    draft = validate_draft(call["args"], task, material_ids=material_ids)
+    if repo is not None and repo.runtime_settings().get("review_loop_contract"):
+        from ..design.rules import require_actionable_review
+        require_actionable_review(draft)
 
 
 class ToolAuthorization(AgentMiddleware):

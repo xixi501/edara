@@ -29,6 +29,9 @@ class ProposalSubmission:
             reviewer = draft.kind in {"check_candidate", "compare_candidates", "review_proposal"}
             if draft.kind != task.work_kind or reviewer != (task.role == "reviewer"):
                 raise FrameworkError("unauthorized", "Proposal author and independent review responsibilities differ")
+            from .review_corrections import enabled
+            if reviewer and enabled(self, db, task.target_id):
+                rules.require_actionable_review(draft)
             reads = self._science_reads(db, task.task_id)
             artifact_reads = self._proposal_reads(db, task.task_id)
             if result.read_set != reads or result.artifact_read_set != artifact_reads:
@@ -40,6 +43,9 @@ class ProposalSubmission:
             if not set(package.artifact_ids) <= actual_ids or not set(package.required_span_ids) <= {r.span_id for r in reads}:
                 raise FrameworkError("unread_artifact", "Mandatory proposal or source input was not actually delivered")
             records = {key: self._any_artifact(db, key) for key in actual_ids}
+            if reviewer and enabled(self, db, task.target_id):
+                review = draft.assessment or draft.comparison or draft.review
+                rules.validate_finding_locations(review.findings, records)
             if draft.revision and not set(draft.revision.new_evidence_ids) <= actual_ids:
                 raise FrameworkError("unread_artifact", "Revision cites new evidence outside its actual read set")
             inputs = [records[key] for key in task.input_artifact_ids]
@@ -95,7 +101,7 @@ class ProposalSubmission:
                             raise FrameworkError("revision_scope", "Revision cannot replace the other candidate")
                         findings = self._revision_findings(inputs, {original["artifact_id"]}, package.review_findings)
                         findings.extend(f.model_dump(mode="json") for f in package.dependency_findings)
-                        rules.validate_revision(original["data"], candidate.model_dump(mode="json"), draft.revision, findings)
+                        rules.validate_revision(original["data"], candidate.model_dump(mode="json"), draft.revision, findings, root_kind="candidate")
                         family = original["family_id"]
                     identity = put("candidate", candidate.model_dump(mode="json"), dependencies=dependencies,
                                    bound_materials=[m.model_dump(mode="json") if hasattr(m, "model_dump") else m for m in bound], family_id=family)
@@ -113,6 +119,9 @@ class ProposalSubmission:
                     self._check_resolution_coverage(draft.assessment, records, history, package)
                     assessment_id = put("assessment", draft.assessment.model_dump(mode="json"), projection_atoms=tuple(atoms))
                     self._record_resolution(db, task, draft.assessment, assessment_id)
+                    if enabled(self, db, task.target_id):
+                        self._record_evidence_gaps(db, task, assessment_id,
+                            [f for f in draft.assessment.findings if f.blocking and f.required_action == "supplement"])
                     if package.material_coverage:
                         from .material_coverage import record_gaps
                         record_gaps(self, db, task, assessment_id, draft.assessment)

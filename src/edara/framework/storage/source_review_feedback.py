@@ -116,6 +116,13 @@ def _defect_keys(feedback):
 
 
 def _new_defect(repo, db, feedback):
+    task = repo._task(db, feedback.original_task_id)
+    if json.loads(repo._question(db, task.target_id)["data"]).get("review_loop_contract") and feedback.ancestor_task_ids:
+        previous = [_original(repo, db, identity) for identity in feedback.ancestor_task_ids]
+        if any(item is None for item in previous): return False
+        current = _defect_keys(feedback)
+        if current < _defect_keys(previous[-1]): return True
+        return not any(current & _defect_keys(item) for item in previous)
     for identity in feedback.ancestor_task_ids:
         prior = _original(repo, db, identity)
         if prior is None or _defect_keys(prior) & _defect_keys(feedback):

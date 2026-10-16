@@ -1,0 +1,86 @@
+"""Read-only work explanations and append-only source-work admission."""
+import json
+from ..domain.contracts import FrameworkError
+from .science_sources import digest
+from .run_repository import dump
+from .review_corrections import VERSION, enabled
+
+
+def source_work(repo, db, target_id, kind):
+    from .research_progress import _materials, lineage_for
+    records, bindings, obligations = _materials(db, repo.run_id)
+    docs = repo._target_documents(db, target_id)
+    sources = {doc.source_id: doc.raw.sha256 for doc in docs}
+    def normalize(value):
+        if isinstance(value, str): return bindings.get(value, sources.get(value, value))
+        if isinstance(value, list): return [normalize(item) for item in value]
+        if isinstance(value, dict): return {key:normalize(item) for key,item in value.items()
+            if key not in {"gap_id", "resolution_id", "original_review_ids"}}
+        return value
+    evidence = [{"content":bindings[a["artifact_id"]], "review_status":a["review_status"]}
+                for a in repo._target_artifacts(db,target_id) if a["artifact_id"] in bindings
+                and a["kind"] in {"atom","statement","relation"} and repo._artifact_current(db,a)]
+    gaps = []
+    for gap in repo._gaps(db, target_id):
+        if gap.status != "open": continue
+        bound = [item for identity in gap.original_review_ids for item in obligations.get(identity, ())
+                 if item["affected"] in {bindings.get(key, key) for key in gap.affected_ids}]
+        dimensions = [dimension["dimension"] for identity in gap.original_review_ids
+            for dimension in (records.get(identity, {}).get("data", {}).get("material_coverage") or {}).get("dimensions", ())
+            if dimension["judgment"] == "gap"]
+        # Reviewer wording and duplicate labels do not refresh the same missing
+        # evidence work. Unbound public research needs retain their actual text.
+        gaps.append({"affected":sorted(bindings.get(key,key) for key in gap.affected_ids),
+            "obligations":sorted({digest(item):item for item in bound}.values(),key=digest), "dimensions":sorted(set(dimensions))}
+            if bound or dimensions else normalize(gap.model_dump(mode="json")))
+    state = {"kind":kind, "question":json.loads(repo._question(db,target_id)["data"])["question"],
+        "documents":sorted((doc.raw.sha256,doc.text.sha256) for doc in docs),
+        "evidence":sorted({digest(item):item for item in evidence}.values(),key=digest),
+        "gaps":sorted({digest(item):item for item in gaps}.values(),key=digest)}
+    key = "proposal-source-work:" + lineage_for(repo,db,target_id) + ":" + digest(state)
+    return key,state
+
+
+def source_available(repo, db, target_id, kind):
+    key,_ = source_work(repo,db,target_id,kind)
+    return db.execute("SELECT 1 FROM metadata WHERE key=?",(key,)).fetchone() is None
+
+
+def reserve_source(repo, db, task):
+    if task.work_kind not in {"acquire","resolve_gap"} or not enabled(repo,db,task.target_id): return
+    key,state = source_work(repo,db,task.target_id,task.work_kind)
+    if db.execute("SELECT 1 FROM metadata WHERE key=?",(key,)).fetchone():
+        raise FrameworkError("revision_no_progress","The same source work, evidence and unresolved issues were already admitted")
+    db.execute("INSERT INTO metadata VALUES (?,?)",(key,dump({"run_id":repo.run_id,"task_id":task.task_id,"state":state})))
+
+
+def resources(repo, db):
+    campaign = repo._info(db)["campaign_id"]
+    row = db.execute("SELECT limit_microusd,blocked FROM campaigns WHERE campaign_id=?",(campaign,)).fetchone()
+    used = db.execute("SELECT COALESCE(SUM(cost),0)+COALESCE(SUM(hold),0) FROM operations WHERE campaign_id=?",(campaign,)).fetchone()[0]
+    available = row[0]-used
+    scope = db.execute("SELECT limit_microusd FROM scopes WHERE scope_id=?",("campaign:"+campaign+":generation",)).fetchone()
+    if scope:
+        spent = db.execute("SELECT COALESCE(SUM(o.cost),0)+COALESCE(SUM(o.hold),0) FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?",("campaign:"+campaign+":generation",)).fetchone()[0]
+        available=min(available,scope[0]-spent)
+    return {"available_microusd":max(0,available),"blocked":bool(row[1]),
+        "boundary":"All holds count; actual complete-request quote and task/ancestor allowances are checked atomically before sending."}
+
+
+def complete(view):
+    p=view["proposal"]; manifest=p.get("manifest")
+    return bool(manifest and manifest["status"]=="accepted" and manifest.get("method_id")
+        and manifest.get("plan_id") and manifest.get("challenge_id")
+        and p["review_pairs"].get(manifest.get("review_id"),{}).get("passed"))
+
+
+def filter_actions(observation, actions):
+    views=[v for v in observation.research if v["proposal"].get("review_loop_contract")==VERSION]
+    if not views: return actions
+    if all(complete(v) for v in views):
+        return ([a for a in actions if a["action"] in {"wait","cancel"}] if observation.pending_task_ids else [{"action":"stop"}])
+    resource_blocked=any(v["proposal"]["resources"]["blocked"] or v["proposal"]["resources"]["available_microusd"]<=0 for v in views)
+    if resource_blocked:
+        actions=[a for a in actions if a["action"] in {"wait","cancel","stop"}]
+    useful=[a for a in actions if a["action"]!="stop"]
+    return useful if useful else [{"action":"stop"}]

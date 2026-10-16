@@ -58,13 +58,15 @@ def semantic_form(value, field=None):
 def original_request(repo, db, operation_id, request):
     """A repaired Policy decision still binds its exact original observation."""
     row = db.execute("SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=?", (repo.run_id, operation_id)).fetchone()
-    if row is None: return request
-    original = repo._operation(db, row[0])
+    from .policy_feedback import original_operation
+    prior = row[0] if row is not None else original_operation(db, operation_id)
+    if prior is None: return request
+    original = repo._operation(db, prior)
     saved = repo.blobs.get(ScopedBlob.model_validate_json(original["request_ref"]))
     prefix = saved.get("messages", ())
     if request.get("messages", ())[:len(prefix)] != prefix or request.get("model_identity") != saved.get("model_identity"):
         raise FrameworkError("unbound_context", "Format correction changed the original request context or model")
-    return saved
+    return original_request(repo, db, prior, saved)
 
 
 async def repair(calls, operation_id, task, messages, tools, response, error, *, model_identity, output_limit, parameters):
@@ -78,6 +80,11 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
     with calls.repository.workspace.transaction() as db:
         calls.repository._check_task(db, task)
         original_row = calls.repository._operation(db, operation_id, task.task_id)
+        ancestor = task
+        while ancestor.correction_of:
+            ancestor = calls.repository._task(db, ancestor.correction_of)
+            if db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND task_id=?", (task.run_id, ancestor.task_id)).fetchone():
+                raise FrameworkError("format_repair_exhausted", "This independent review opportunity already used its format correction")
         if not original_row["response_ref"]:
             raise FrameworkError("outcome_unknown", "Format correction requires a saved original response")
         if task.work_kind in {"review", "synthesize", "extract"}:

@@ -101,12 +101,13 @@ class InteractionAssessment(Contract):
 class ReviewFinding(Contract):
     key: str
     artifact_id: str
-    locations: tuple[str, ...] = Field(min_length=1)
+    locations: tuple[str, ...] = Field(min_length=1, description="Exact existing field paths within the identified artifact's data, for example scope or material_uses.0.adaptation. Optional candidate., method. or plan. prefix must match that artifact kind. Do not use prose section names or invented fields.")
     reason: str = Field(min_length=1)
     required_change: str = Field(min_length=1)
     criterion_id: str | None = None
     blocking: bool = True
     required_action: Literal["revise", "supplement"] = "revise"
+    judgment_keys: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class CandidateAssessment(Contract):
@@ -230,6 +231,7 @@ class ProposalResult(Contract):
 
 
 class ProposalTaskPackage(TaskPackage):
+    review_submission_feedback: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     subject_id: str
     goal_lineage_id: str
     design_brief: str

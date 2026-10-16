@@ -219,6 +219,13 @@ def _assess(candidate, records=(), package=None):
         elif not any(f["key"] == key for f in findings):
             findings.append({**finding, "artifact_id": candidate["artifact_id"],
                              "reason": "The original conflict has no independently established substantive resolution: " + finding["reason"]})
+    for finding in findings:
+        for condition in conditions:
+            if finding["key"] == "condition_" + condition["material_key"]:
+                finding["judgment_keys"] = ["condition:" + condition["material_key"]]
+        for interaction in interactions:
+            if finding["key"] == "interaction_" + interaction["from_key"] + "_" + interaction["to_key"]:
+                finding["judgment_keys"] = ["interaction:" + interaction["from_key"] + "->" + interaction["to_key"]]
     return {"candidate_id": candidate["artifact_id"], "conditions": conditions, "interactions": interactions,
             "obligations": obligations, "findings": findings,
             "resolved_finding_keys": resolved, "resolution_evidence": list(dict.fromkeys(resolution_evidence)),

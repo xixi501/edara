@@ -211,10 +211,20 @@ class RunRepository:
 
     def _consume(self,db,task_id,call_ids,owner_id):
         if not call_ids: raise FrameworkError("unbound_response","Saved responses are required.")
-        originals = [r[0] for identity in call_ids for r in db.execute(
-            "SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=? AND task_id=?",
-            (self.run_id, identity, task_id))]
-        call_ids = tuple(dict.fromkeys((*call_ids, *originals)))
+        # An admitted decision also consumes the exact invalid choices it
+        # explicitly corrected; none can later serve another decision.
+        from .policy_feedback import original_operation
+        pending, ancestors = list(call_ids), []
+        while pending:
+            identity = pending.pop()
+            if identity in ancestors: continue
+            ancestors.append(identity)
+            pending.extend(r[0] for r in db.execute(
+                "SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=? AND task_id=?",
+                (self.run_id, identity, task_id)))
+            prior = original_operation(db, identity)
+            if prior: pending.append(prior)
+        call_ids = tuple(ancestors)
         for call_id in call_ids:
             row=self._operation(db,call_id,task_id)
             if not row["response_ref"] or row["phase"] not in {"received","received_unsettled"}:

@@ -219,7 +219,7 @@ def _extract_original(repo, db, task_id):
             or len(atoms) != len(known_draft.atoms) or len(statements) != len(known_draft.statements)
             or len({item.key for item in known_draft.relations}) != len(known_draft.relations)
             or any(item.atom_key not in atoms or item.statement_key not in statements for item in known_draft.relations)
-            or any(item.source_id not in package.source_ids or item.document_id not in package.document_ids for item in known_draft.source_screenings)):
+            or any(item.source_id not in package.source_ids for item in known_draft.source_screenings)):
         return None
     from .review_diagnostics import require_request_sources
     try:
@@ -233,8 +233,7 @@ def _extract_original(repo, db, task_id):
     spans = {span.span_id: span for document in documents for span in document.spans}
     if any(read.span_id not in spans or spans[read.span_id].text_sha256 != read.text_sha256 for read in reads):
         return None
-    if any(by_document[item.document_id].source_id != item.source_id or
-           any(spans[identity].document_id != item.document_id for identity in item.span_ids)
+    if any(any(by_document[spans[identity].document_id].source_id != item.source_id for identity in item.span_ids)
            for item in known_draft.source_screenings):
         return None
     request = repo.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))

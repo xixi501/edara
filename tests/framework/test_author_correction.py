@@ -28,8 +28,13 @@ from test_synthesis_correction import decide, failed_synthesis
 PREFIX = "Here is a summary of the conversation to date:\n\n"
 
 
-def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="Preserve source conditions.", more_reads=False, invalid=None):
+def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="Preserve source conditions.", more_reads=False, invalid=None, screening=False):
     repo = repo or proposal_run(tmp_path)
+    if screening or invalid in {"screening_source", "screening_span"}:
+        with repo.workspace.transaction() as db:
+            settings = json.loads(repo._question(db, "method")["data"])
+            settings["material_coverage_required"] = True
+            db.execute("UPDATE questions SET data=? WHERE run_id=?", (dump(settings), repo.run_id))
     acquisition = authorize(repo, "acquire")
     _, document, _, _ = add_document(repo, acquisition)
     other_document = None
@@ -37,11 +42,6 @@ def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="P
         _, other_document, _, _ = add_document(repo, acquisition, candidate("other"), label="other")
     finish(repo, acquisition)
     task = authorize(repo, "extract")
-    if other_document is not None:
-        with repo.workspace.transaction() as db:
-            row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()
-            authorization = json.loads(row[0]); authorization["material_coverage"] = {"fixture": True}
-            db.execute("UPDATE packages SET data=? WHERE run_id=? AND task_id=?", (dump(authorization), repo.run_id, task.task_id))
     assert not repo.package(task).required_span_ids
     receipts = []
     for index, span in enumerate(document.spans if more_reads else document.spans[:1]):
@@ -61,9 +61,9 @@ def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="P
         del known["atoms"][0]["span_ids"]
     if invalid == "foreign_span":
         known["atoms"][0]["span_ids"] = ["foreign-span"]
-    if other_document is not None:
-        known["source_screenings"] = [{"source_id": other_document.source_id,
-            "document_id": document.document_id if invalid == "screening_source" else other_document.document_id,
+    if screening or other_document is not None:
+        known["source_screenings"] = [{"source_id": "foreign-source" if invalid == "screening_source" else
+            other_document.source_id if invalid == "screening_span" else document.source_id,
             "judgment": "relevant", "reason": "Explicit source scope fixture", "basis": "read_spans", "span_ids": [span_id]}]
     payload = {**known, name: "" if invalid == "empty_extra" else "This explanatory material must be considered by the author."}
     memory = {"kind": "working_memory", "tool_results": deepcopy(receipts), "notes": "Preserve unresolved obligations."}
@@ -110,7 +110,8 @@ def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="P
     return repo, task, payload, known
 
 
-def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review(tmp_path, monkeypatch):
+@pytest.mark.parametrize("screening", [False, True])
+def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review(tmp_path, monkeypatch, screening):
     from edara.framework.providers.proposal_fake import ProposalFakeModel
     from edara.framework.providers.science_fake import visible, _outputs
     original_worker = ProposalFakeModel._science_worker
@@ -126,7 +127,7 @@ def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review
             return "ScienceDraft", draft
         return original_worker(messages)
     monkeypatch.setattr(ProposalFakeModel, "_science_worker", staticmethod(author))
-    repo, original, payload, rejected_format = extra_failure(tmp_path)
+    repo, original, payload, rejected_format = extra_failure(tmp_path, screening=screening)
     parent_reads = repo.science_reads(original.task_id)
     assert repo.inspect("artifact") == []
     child = authorize(repo, "extract")
@@ -145,7 +146,8 @@ def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review
     receipt = repo.submit(child, result)
     artifacts = repo.inspect("artifact")
     assert receipt.status == "recorded" and artifacts and repo.inspect("review") == []
-    assert {item["artifact_id"] for item in artifacts} <= set(repo.observe().research[0]["review_pending"])
+    reviewable = {item["artifact_id"] for item in artifacts if item["kind"] != "source_screening"}
+    assert reviewable <= set(repo.observe().research[0]["review_pending"])
     assert repo.observe().research[0]["author_feedback"][0]["status"] == "handled"
     assert any(action.get("work_kind") == "review" for action in repo.legal_actions(repo.observe()))
     packets = [json.loads(message["data"]["content"]) for row in calls.rows() if row["task_id"] == child.task_id
@@ -155,6 +157,14 @@ def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review
     before = calls.rows()
     assert repo.submit(child, worker(repo, child, AsyncCalls(repo))) == receipt and calls.rows() == before
     assert original.task_id in repo.observe().blocked_task_ids and repo.science_reads(original.task_id) == parent_reads
+    if screening:
+        reviewer = authorize(repo, "review")
+        repo.submit(reviewer, worker(repo, reviewer, calls))
+        reviews = repo.inspect("review")
+        assert {item["artifact_id"] for item in reviews} == reviewable
+        assert all(item["task_id"] == reviewer.task_id != child.task_id for item in reviews)
+        assert all(not item["data"]["scientific_approval"] for item in artifacts if item["kind"] == "source_screening")
+        assert repo.observe().research[0]["author_feedback"][0]["status"] == "handled"
 
 
 @pytest.mark.parametrize("invalid", ["nested", "other_error", "foreign_span", "empty_extra", "mixed", "truncated",

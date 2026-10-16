@@ -154,7 +154,7 @@ def _materials(db, run_id):
     from ..design.rules import _path
     for key, record in records.items():
         obligations[key] = [{"affected": bindings.get(f["artifact_id"], f["artifact_id"]),
-            "criterion_id": f.get("criterion_id"), "locations": sorted({_path(location) for location in f["locations"]}),
+            "criterion_id": f.get("criterion_id"), "locations": [list(path) for path in sorted({_path(location) for location in f["locations"]})],
             "required_action": f.get("required_action", "revise")}
             for f in record["data"].get("findings", ()) if f.get("blocking", True)]
     return records, bindings, obligations

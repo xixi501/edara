@@ -1,6 +1,7 @@
 """Scientific revision admission retains history without resetting accounting."""
 from copy import deepcopy
 import asyncio
+import json
 
 import pytest
 
@@ -55,6 +56,9 @@ def test_new_scientific_versions_allow_multiple_revisions_without_old_table_chan
     first = seed(repo)
     first_task = task(repo, first, "first")
     before = view(repo)
+    # Policy restores observations from JSON before admitting source tasks.
+    # An unchanged progress view must compare equal across that boundary.
+    assert json.loads(json.dumps(before)) == before
     with repo.workspace.transaction() as db:
         reserve(repo, db, first_task, before)
         record(repo, db, first_task, {"new_ids": ["fixture-first-result"], "resolution_status": "awaiting_independent_review"})

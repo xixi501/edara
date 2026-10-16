@@ -92,9 +92,16 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
         if original_request_data.get("model_identity") != model_identity:
             raise FrameworkError("identity_conflict", "Format correction must retain the original model")
         from .live_binding import config_for, select_profile
-        from ..providers.live import prepare_call
+        from ..providers.live import prepare_call, verify_prepared_call
+        from ..domain.live import PreparedModelCall
         _, profile = select_profile(config_for(calls.repository, db), task, model_identity)
-        prepared = prepare_call(profile, messages, tools, output_limit=output_limit, parameters=parameters)
+        if getattr(profile, "capacity_policy", None) == "max_available/v1":
+            if output_limit is not None or original_request_data.get("capacity_parameters") != dict(parameters or {}):
+                raise FrameworkError("identity_conflict", "Maximum format correction cannot change the original request options")
+            prepared = PreparedModelCall.model_validate(original_request_data["prepared_call"])
+            verify_prepared_call(profile, prepared, messages=messages, tools=tools, parameters=dict(parameters or {}))
+        else:
+            prepared = prepare_call(profile, messages, tools, output_limit=output_limit, parameters=parameters)
         if (original_request_data.get("messages") != messages_to_dict(messages)
                 or original_request_data.get("tools") != tools
                 or original_request_data.get("prepared_call") != prepared.model_dump(mode="json")):

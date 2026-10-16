@@ -32,9 +32,19 @@ def sha256(value):
 
 def maximum_profile(**updates):
     values = {"capacity_policy": POLICY, "parameters": {}, "max_output_tokens": 128,
-              "context_window": 100000, "context_margin": 32}
+              "context_window": 100000, "context_margin": 32, "capability_checked_on": "2026-10-16",
+              "reasoning_in_output": True}
     values.update(updates)
     return profile(**values)
+
+
+@pytest.mark.parametrize("updates", [{"capability_checked_on": None}, {"capability_checked_on": "yesterday"},
+    {"capability_source": "https://[broken"}, {"capability_source": "http://unverified.example.org"},
+    {"reasoning_in_output": None}, {"reasoning_in_output": "yes"}])
+def test_maximum_needs_dated_endpoint_and_reasoning_accounting(updates):
+    with pytest.raises(FrameworkError) as failure:
+        live.prepare_call(maximum_profile(**updates), [HumanMessage(content="Complete input")], [], capacity_budget=budget())
+    assert failure.value.code == "model_not_ready"
 
 
 def budget(**updates):

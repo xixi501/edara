@@ -8,7 +8,7 @@
         "cross-stage"
       ],
       "problem": "The migrated live pipeline stops on incomplete source-review declarations; complete rubric anchors and stage policies are not delivered, and review/revision admission lacks the agreed feedback and challenge contracts.",
-      "expected_behavior": "Prioritize a complete genuinely reviewed live Proposal using exact submission feedback, complete frozen rubrics, Policy-selected scientific repair and independent pre-acceptance challenge. Preserve original failures, source gates and cumulative accounting; online rubric evolution follows after the critical completion path. Within the approved local-read batch boundary, lexical locate may be batched after complete document-scope, pagination and shared-tool-quota preflight; remote selectors remain single-call. Synthesis packages distinguish readable context from eligible evidence. A saved unreviewed_evidence synthesis may receive a Policy-selected author correction bound to the original draft, reviews and evidence; inherited resources and stable cross-run defect identity prevent quota refresh. Original scientific gaps stay open. The same author-correction lifecycle may handle a unique complete extract draft whose only shape errors were nonempty top-level extra fields and whose single format repair failed; raw draft/correction and original read sources are preserved, no extra field is silently removed, and renamed fields or runs do not refresh the correction. Mandatory context may share byte-identical artifact provenance dependency lists by content hash, with complete lists delivered once in dependency_sets and explicit dependencies_ref links. Scientific data, complete rules, task packages, source bodies, original reviews and stored artifacts are not shortened or changed; capacity and actual-delivery checks remain enforced. The same Policy-selected author correction may handle complete extraction drafts with only invalid enum choices, when the failed format response changed only those exact fields and is otherwise valid. Original and rejected responses plus exact field diagnostics remain visible; the program neither picks a scientific relation nor commits the rejected repair. Stable category/material/schema identity and inherited remaining resources prevent repeated chances across runs. Missing relation endpoints within that same complete author draft are reported with declared atom/statement keys for author reconsideration; neither endpoint choice nor source authority is repaired by the program. Foreign sources/artifacts and extra changes in the format response remain ineligible. Source synthesis and gap assessment distinguish adopted citations from the complete read/objection history; uncertain original objections remain readable without becoming adopted evidence. Gap assessment with eligible evidence need not wait for synthesis, and Policy sees that open historical gaps do not forbid synthesis. Repeated assigned review IDs are exact coverage defects (with occurrence indices and missing objects), eligible for the existing bound source-review correction; truly unauthorized IDs remain fatal review_scope. No program deduplication, verdict selection or old-run reopening. Existing Policy may close a nonempty subset of currently open gaps supported by current independently accepted resolution records through close_gaps, then continue the same graph/run. It cannot close unreviewed, stale, foreign or already closed gaps; the historical stop-with-closure contract remains supported. No new controller or automatic scientific verdict is introduced.",
+      "expected_behavior": "Prioritize a complete genuinely reviewed live Proposal using exact submission feedback, complete frozen rubrics, Policy-selected scientific repair and independent pre-acceptance challenge. Preserve original failures, source gates and cumulative accounting; online rubric evolution follows after the critical completion path. Within the approved local-read batch boundary, lexical locate may be batched after complete document-scope, pagination and shared-tool-quota preflight; remote selectors remain single-call. Synthesis packages distinguish readable context from eligible evidence. A saved unreviewed_evidence synthesis may receive a Policy-selected author correction bound to the original draft, reviews and evidence; inherited resources and stable cross-run defect identity prevent quota refresh. Original scientific gaps stay open. The same author-correction lifecycle may handle a unique complete extract draft whose only shape errors were nonempty top-level extra fields and whose single format repair failed; raw draft/correction and original read sources are preserved, no extra field is silently removed, and renamed fields or runs do not refresh the correction. Mandatory context may share byte-identical artifact provenance dependency lists by content hash, with complete lists delivered once in dependency_sets and explicit dependencies_ref links. Scientific data, complete rules, task packages, source bodies, original reviews and stored artifacts are not shortened or changed; capacity and actual-delivery checks remain enforced. The same Policy-selected author correction may handle complete extraction drafts with only invalid enum choices, when the failed format response changed only those exact fields and is otherwise valid. Original and rejected responses plus exact field diagnostics remain visible; the program neither picks a scientific relation nor commits the rejected repair. Stable category/material/schema identity and inherited remaining resources prevent repeated chances across runs. Missing relation endpoints within that same complete author draft are reported with declared atom/statement keys for author reconsideration; neither endpoint choice nor source authority is repaired by the program. Foreign sources/artifacts and extra changes in the format response remain ineligible. Source synthesis and gap assessment distinguish adopted citations from the complete read/objection history; uncertain original objections remain readable without becoming adopted evidence. Gap assessment with eligible evidence need not wait for synthesis, and Policy sees that open historical gaps do not forbid synthesis. Repeated assigned review IDs are exact coverage defects (with occurrence indices and missing objects), eligible for the existing bound source-review correction; truly unauthorized IDs remain fatal review_scope. No program deduplication, verdict selection or old-run reopening. Existing Policy may close a nonempty subset of currently open gaps supported by current independently accepted resolution records through close_gaps, then continue the same graph/run. It cannot close unreviewed, stale, foreign or already closed gaps; the historical stop-with-closure contract remains supported. No new controller or automatic scientific verdict is introduced. An explicit paused predecessor whose root Policy ended on a durably received, settled model_output_truncated response may be superseded by a new frozen run only after no work or unresolved sends remain. Preserve original paused/failure/response/accounting; bind it as read-only historical execution. Ordinary paused runs, other failures, unknown or unsettled sends, pending work, and a non-designated current run still block new execution. Existing stopped-predecessor behavior is unchanged.",
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "181f02c7bbe0c0659a0fabb5a9485ea2ebb8cb32",
@@ -18363,6 +18363,142 @@
           "73d5674814ac646481a6eea3db790ae52c3b2989",
           "26dd6975b050aa408c859cba00730b715fad570a"
         ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
+      "feature_id": "P333-X10",
+      "title": "Unified maximum available capacity at the recorded live send boundary",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Frozen roles retain small per-request allocations, package input/output ceilings and summary clamps despite verified model capacity. Attempt24 Policy consumed its entire 4096 output allocation in reasoning and produced no final body.",
+      "expected_behavior": "After complete input and protocol/tool rendering, every live role and its format repair selects the greatest output fitting verified endpoint capacity, shared context margin and remaining ancestor/campaign budget. Quote, immutable wire, capacity decision and scaled timeout agree; selection and first claim use one atomic ledger snapshot. Existing operations retain original bytes, quote, holds and identity across replay or explicit confirmed-not-sent recovery. Unknown sends are never resent or released. No initial small output floor or truncation ladder. All roles are covered, including Policy, extraction, design, all independent reviewers/challenges, summary and both external judges; no real experiment/report entry is enabled.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "3d2b2aa5ab50cbade824315ac5a312a6f6902a83",
+        "dirty": true,
+        "dirty_patch_sha256": "8116303d147bb3722932cafadac5f4b21c5e21dbc2c81d8120d77bea7e1e106c",
+        "inputs": [
+          {
+            "path": "src/edara/agent/model_capacity.py",
+            "sha256": "cd0ace7e496ed73baed8fccf1c8832ad35ae63d9179749d24a44092550a774d9"
+          },
+          {
+            "path": "src/edara/agent/model_budget_state.py",
+            "sha256": "e3bf14f78af2ff8198f216684c2098e4cc6a88be86729605bddc70bcadc497c5"
+          },
+          {
+            "path": "src/edara/framework/providers/live.py",
+            "sha256": "6158502e1e24152c831830f634a802206922c6aa899328cc76765ad8860d1956"
+          },
+          {
+            "path": "src/edara/framework/storage/live_calls.py",
+            "sha256": "586013e3490297868bd929cec14198562d6adad3cd9943e99489b9dae7ee62b3"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "3f205150cc642664fc61af19a46d2cfe3370dd0a5cfe4f3dbf3296ba96f95442"
+          },
+          {
+            "path": "src/edara/framework/context/middleware.py",
+            "sha256": "0c2d4905991f6ae50a65d73f161b707b0666aa5b193d6c90f56a231acfd7d01d"
+          }
+        ],
+        "input_bundle_sha256": "b2c8eb3a534676d550d1286e8b108bed2d8ef2021a48e3614e49cbf18097be78",
+        "observation": "Attempt24 is paused after received/settled Policy truncation; its original response and bill remain unchanged. User superseded the fixed 16384 plan and requires zero-send verification and a stop before the next real run."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/providers/live.py",
+          "src/edara/framework/storage/live_calls.py",
+          "src/edara/framework/storage/resources.py",
+          "src/edara/framework/context/middleware.py",
+          "src/edara/framework/context/recorded.py",
+          "src/edara/framework/profiles/live.py",
+          "src/edara/framework/storage/format_repair.py"
+        ],
+        "boundary": "New explicitly maximum-capacity configurations only. Legacy fixed configurations and archived requests retain their frozen semantics. No new real run, model request, private-reference read, auto-continuation, push or merge in this repair turn."
+      },
+      "consumers": [
+        "All recorded live model roles",
+        "Shared generation/evaluation/campaign ledger",
+        "Zero-send configuration and complete-request previews"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X9",
+          "P333-X6"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Saved requests are read-only inputs to new prospective zero-send previews, never reissued or relabeled."
+        },
+        "metrics": [
+          {
+            "metric_id": "all_live_roles_connected",
+            "evidence_field": "checks.all_live_roles_connected",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "complete_wire_maximum_selected",
+            "evidence_field": "checks.complete_wire_maximum_selected",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "atomic_budget_and_unknown_preserved",
+            "evidence_field": "checks.atomic_budget_and_unknown_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "replay_identity_preserved",
+            "evidence_field": "checks.replay_identity_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "timeout_and_quote_bound",
+            "evidence_field": "checks.timeout_and_quote_bound",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "zero_new_real_calls",
+            "evidence_field": "checks.zero_new_real_calls",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "non_goals": [
+        "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
+        "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

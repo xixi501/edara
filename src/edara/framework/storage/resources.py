@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from ..domain.contracts import FrameworkError
-from ..domain.workspace import Quote, Claim, AccountLimits, ScopedBlob
+from ..domain.workspace import Quote, Claim, AccountLimits, ScopedBlob, AdmissionWait
 from .run_repository import dump
 from .blobs import canonical
 
@@ -15,162 +15,267 @@ class ResourceLedger:
         self.workspace=repository.workspace
 
     def prepare(self,operation_id,task,request,quote=None,kind="model"):
+        with self.workspace.transaction() as db:
+            self._prepare(db, operation_id, task, request, quote, kind)
+
+    def _prepare(self, db, operation_id, task, request, quote=None, kind="model", *, publish=True, capacity_admitted=False):
         quote=Quote.model_validate((quote or Quote()).model_dump(mode="json"))
         if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job","subject","search","fetch","decisions","summary"}:
             raise FrameworkError("invalid_operation","Explicit operation identity and kind are required.")
-        with self.workspace.transaction() as db:
-            self.repo._check_task(db,task)
-            info=self.repo._info(db)
-            from .live_binding import operation_account
-            account_id, rate_group = operation_account(self.repo, db, task, request, quote, kind)
-            row=db.execute("SELECT * FROM operations WHERE operation_id=?",(operation_id,)).fetchone()
-            if row:
-                encoded = canonical(request)
-                ref = ScopedBlob(run_id=self.repo.run_id, sha256=hashlib.sha256(encoded).hexdigest(), size_bytes=len(encoded))
-                if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
-                    raise FrameworkError("identity_conflict","Operation identity differs from its original request or owner.")
-                self.repo.blobs.get(ref)
-                return
-            from .research_progress import require_current_execution
-            require_current_execution(self.repo, db)
+        self.repo._check_task(db,task)
+        info=self.repo._info(db)
+        from .live_binding import operation_account
+        account_id, rate_group = operation_account(self.repo, db, task, request, quote, kind)
+        decision = request.get("prepared_call", {}).get("capacity_decision")
+        if decision is not None:
+            budget = decision["budget_snapshot"]
+            if (budget.get("operation_id"), budget.get("run_id"), budget.get("task_id")) != (operation_id, self.repo.run_id, task.task_id):
+                raise FrameworkError("identity_conflict", "Capacity decision belongs to another operation or task")
+        row=db.execute("SELECT * FROM operations WHERE operation_id=?",(operation_id,)).fetchone()
+        if row:
+            encoded = canonical(request)
+            ref = ScopedBlob(run_id=self.repo.run_id, sha256=hashlib.sha256(encoded).hexdigest(), size_bytes=len(encoded))
+            if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
+                raise FrameworkError("identity_conflict","Operation identity differs from its original request or owner.")
+            self.repo.blobs.get(ref)
+            return ref
+        from .research_progress import require_current_execution
+        require_current_execution(self.repo, db)
+        if request.get("prepared_call", {}).get("capacity_decision") is not None and not capacity_admitted:
+            raise FrameworkError("capacity_admission_required", "Maximum capacity requires atomic planning and claim")
+        if publish:
             ref=self.repo.blobs.put(request)
-            if hasattr(self.repo, "authorize_operation"):
-                self.repo.authorize_operation(task, kind, request, db=db)
-            if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")
-            from ..domain.study import STUDY_MODEL_KINDS
-            if kind in {"model", "summary"} and task.role=="experiment" and task.work_kind not in STUDY_MODEL_KINDS:
-                raise FrameworkError("unauthorized","An execution-only task cannot call a scientific model.")
-            if kind == "subject" and (task.work_kind != "execute_experiment" or "subject" not in task.allowed_capabilities):
-                raise FrameworkError("unauthorized", "Subject requests require an explicitly authorized execution task.")
-            db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
-                (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],account_id,rate_group,kind,dump(ref),dump(quote)))
-            if self.workspace.identity["mode"] == "live" and kind in {"search", "fetch"}:
-                from .public_get import register
-                register(db, operation_id, kind, request, self.repo.live_config())
-            if kind == "job":
-                resource_key = request.get("resource_key", "fake")
-                if not isinstance(resource_key, str) or not resource_key:
-                    raise FrameworkError("invalid_resource", "A job needs a stable backend resource key")
-                db.execute("INSERT INTO operation_resources VALUES (?,?)", (operation_id, resource_key))
-            scope_id=task.budget_scope_id
-            seen=set()
-            while scope_id:
-                if scope_id in seen: raise FrameworkError("invalid_budget","Budget scope ancestry is cyclic.")
-                seen.add(scope_id)
-                scope=db.execute("SELECT * FROM scopes WHERE scope_id=?",(scope_id,)).fetchone()
-                if not scope or scope["campaign_id"]!=info["campaign_id"]:
-                    raise FrameworkError("unauthorized","Budget scope is outside the run's campaign.")
-                db.execute("INSERT INTO operation_scopes VALUES (?,?)",(operation_id,scope_id))
-                scope_id=scope["parent_id"]
-            if self.workspace.identity["mode"] == "live":
-                from .live_binding import config_for
-                config = config_for(self.repo, db)
-                campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (info["campaign_id"],)).fetchone()
-                if config.generation_limit_microusd + config.evaluation_limit_microusd > campaign[0]:
-                    raise FrameworkError("invalid_budget", "Frozen live sublimits exceed the actual campaign")
-                # These shared constraints apply across every run, so creating a
-                # new run cannot spend the evaluation reserve on generation.
-                for name, limit in (("generation", config.generation_limit_microusd), ("evaluation", config.evaluation_limit_microusd)):
-                    shared = "campaign:" + info["campaign_id"] + ":" + name
-                    existing = db.execute("SELECT limit_microusd,parent_id FROM scopes WHERE scope_id=?", (shared,)).fetchone()
-                    expected_parent = "campaign:" + info["campaign_id"]
-                    if existing and tuple(existing) != (limit, expected_parent):
-                        raise FrameworkError("identity_conflict", "Live campaign sublimits cannot be reset by another run")
-                    db.execute("INSERT OR IGNORE INTO scopes VALUES (?,?,?,?,100000)", (shared, info["campaign_id"], expected_parent, limit))
-                shared = "campaign:" + info["campaign_id"] + (":evaluation" if task.work_kind == "external_evaluation" else ":generation")
-                db.execute("INSERT OR IGNORE INTO operation_scopes VALUES (?,?)", (operation_id, shared))
+        else:
+            encoded = canonical(request)
+            ref = ScopedBlob(run_id=self.repo.run_id, sha256=hashlib.sha256(encoded).hexdigest(), size_bytes=len(encoded))
+        if hasattr(self.repo, "authorize_operation"):
+            self.repo.authorize_operation(task, kind, request, db=db)
+        if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")
+        from ..domain.study import STUDY_MODEL_KINDS
+        if kind in {"model", "summary"} and task.role=="experiment" and task.work_kind not in STUDY_MODEL_KINDS:
+            raise FrameworkError("unauthorized","An execution-only task cannot call a scientific model.")
+        if kind == "subject" and (task.work_kind != "execute_experiment" or "subject" not in task.allowed_capabilities):
+            raise FrameworkError("unauthorized", "Subject requests require an explicitly authorized execution task.")
+        db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
+            (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],account_id,rate_group,kind,dump(ref),dump(quote)))
+        if self.workspace.identity["mode"] == "live" and kind in {"search", "fetch"}:
+            from .public_get import register
+            register(db, operation_id, kind, request, self.repo.live_config())
+        if kind == "job":
+            resource_key = request.get("resource_key", "fake")
+            if not isinstance(resource_key, str) or not resource_key:
+                raise FrameworkError("invalid_resource", "A job needs a stable backend resource key")
+            db.execute("INSERT INTO operation_resources VALUES (?,?)", (operation_id, resource_key))
+        scope_id=task.budget_scope_id
+        seen=set()
+        while scope_id:
+            if scope_id in seen: raise FrameworkError("invalid_budget","Budget scope ancestry is cyclic.")
+            seen.add(scope_id)
+            scope=db.execute("SELECT * FROM scopes WHERE scope_id=?",(scope_id,)).fetchone()
+            if not scope or scope["campaign_id"]!=info["campaign_id"]:
+                raise FrameworkError("unauthorized","Budget scope is outside the run's campaign.")
+            db.execute("INSERT INTO operation_scopes VALUES (?,?)",(operation_id,scope_id))
+            scope_id=scope["parent_id"]
+        if self.workspace.identity["mode"] == "live":
+            from .live_binding import config_for
+            config = config_for(self.repo, db)
+            campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (info["campaign_id"],)).fetchone()
+            if config.generation_limit_microusd + config.evaluation_limit_microusd > campaign[0]:
+                raise FrameworkError("invalid_budget", "Frozen live sublimits exceed the actual campaign")
+            # These shared constraints apply across every run, so creating a
+            # new run cannot spend the evaluation reserve on generation.
+            for name, limit in (("generation", config.generation_limit_microusd), ("evaluation", config.evaluation_limit_microusd)):
+                shared = "campaign:" + info["campaign_id"] + ":" + name
+                existing = db.execute("SELECT limit_microusd,parent_id FROM scopes WHERE scope_id=?", (shared,)).fetchone()
+                expected_parent = "campaign:" + info["campaign_id"]
+                if existing and tuple(existing) != (limit, expected_parent):
+                    raise FrameworkError("identity_conflict", "Live campaign sublimits cannot be reset by another run")
+                db.execute("INSERT OR IGNORE INTO scopes VALUES (?,?,?,?,100000)", (shared, info["campaign_id"], expected_parent, limit))
+            shared = "campaign:" + info["campaign_id"] + (":evaluation" if task.work_kind == "external_evaluation" else ":generation")
+            db.execute("INSERT OR IGNORE INTO operation_scopes VALUES (?,?)", (operation_id, shared))
+
+        return ref
 
     def _row(self,db,operation_id):
         return self.repo._operation(db,operation_id)
 
-    def claim(self,operation_id):
+    def maximum_call(self, operation_id, task, messages, tools, *, model_identity, parameters=None):
+        """Choose and claim a new maximum request in one budget transaction.
+
+        A resource wait publishes neither an operation nor a request blob. Once
+        recorded, a request is immutable and is never resized during replay.
+        """
+        from langchain_core.messages import messages_to_dict
+        from ..domain.live import PreparedModelCall
+        from ..providers.live import prepare_call, verify_prepared_call
+        from .live_binding import config_for, select_profile
+        from .capacity import budget_snapshot, model_request
+
         with self.workspace.transaction() as db:
-            row=self._row(db,operation_id)
-            if row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone():
-                return Claim(status="received",operation_id=operation_id)
-            if row["phase"] in {"dispatching","outcome_unknown"}:
-                return Claim(status="unknown",operation_id=operation_id,reason="A prior dispatch may have reached the backend.")
-            if row["phase"] not in {"prepared","not_sent"}:
-                raise FrameworkError("invalid_operation","Operation is not claimable.")
-            task=self.repo._task(db,row["task_id"])
+            self.repo._check_task(db, task)
+            config = config_for(self.repo, db)
+            if config is None:
+                raise FrameworkError("live_not_ready", "Maximum requests require frozen live roles")
+            purpose, profile = select_profile(config, task, model_identity)
+            if getattr(profile, "capacity_policy", None) != "max_available/v1":
+                raise FrameworkError("invalid_capacity_policy", "Atomic maximum admission requires its explicit policy")
+            kind = "summary" if purpose == "summary" else "model"
+            row = db.execute("SELECT * FROM operations WHERE operation_id=?", (operation_id,)).fetchone()
+            if row:
+                row = self.repo._operation(db, operation_id, task.task_id)
+                request = self.repo.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+                if (request.get("model_identity") != model_identity or request.get("purpose") != purpose
+                        or request.get("task") != task.model_dump(mode="json")
+                        or request.get("messages") != messages_to_dict(messages) or request.get("tools") != tools
+                        or request.get("capacity_parameters") != dict(parameters or {})):
+                    raise FrameworkError("identity_conflict", "Maximum request differs from its original logical input")
+                prepared = PreparedModelCall.model_validate(request["prepared_call"])
+                verify_prepared_call(profile, prepared, messages=messages, tools=tools, parameters=dict(parameters or {}))
+                self._prepare(db, operation_id, task, request, prepared.quote, kind)
+                return prepared, self._claim(db, operation_id)
             from .research_progress import require_current_execution
             require_current_execution(self.repo, db)
-            if hasattr(self.repo, "check_dispatch_dependencies"):
-                self.repo.check_dispatch_dependencies(db, task)
-            info=self.repo._info(db)
-            if info["paused"] or (info["stopped"] and task.work_kind != "external_evaluation"):
-                return Claim(status="waiting",operation_id=operation_id,reason="Run is paused or stopped.")
-            if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?",(self.repo.run_id,task.task_id)).fetchone()[0]:
-                raise FrameworkError("cancelled","Task authorization was cancelled.")
-            if not self.repo._current(db,self.repo._reads(db,task.task_id)):
-                raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
-            if self.workspace.identity["mode"] == "live" and row["kind"] in {"search", "fetch"}:
-                from .public_get import check
-                check(db, operation_id)
-                from .cooldowns import active
-                cooling = active(db, row["account_id"], self.workspace.clock())
-                if cooling is not None:
+            budget = budget_snapshot(self.repo, db, task, operation_id)
+            try:
+                prepared = prepare_call(profile, messages, tools, parameters=parameters, capacity_budget=budget)
+            except FrameworkError as error:
+                # A parallel request may currently reserve the whole remainder
+                # but settle below that bound. Wait without publishing a stale
+                # allocation. Unknown holds are never presumed releasable.
+                pending = db.execute("SELECT 1 FROM operations o WHERE campaign_id=? AND hold>0 "
+                    "AND (phase='dispatching' OR (phase='received_unsettled' AND NOT EXISTS "
+                    "(SELECT 1 FROM operation_metering m WHERE m.operation_id=o.operation_id))) LIMIT 1",
+                    (budget["campaign_id"],)).fetchone()
+                if error.code == "budget_exhausted" and pending:
+                    raise AdmissionWait("Known in-flight request holds the remaining budget", None) from error
+                raise
+            request = model_request(task, messages, tools, profile, model_identity, purpose, prepared, parameters)
+            reference = self._prepare(db, operation_id, task, request, prepared.quote, kind,
+                                      publish=False, capacity_admitted=True)
+            claim = self._claim(db, operation_id)
+            if claim.status == "waiting":
+                raise AdmissionWait(claim.reason or "Waiting for maximum request admission", claim.retry_at)
+            if claim.status != "granted":
+                raise FrameworkError("identity_conflict", "A new maximum request did not receive its first claim")
+            if self.repo.blobs.put(request) != reference:
+                raise FrameworkError("identity_conflict", "Capacity request bytes changed before publication")
+            return prepared, claim
+
+    def preview_capacity(self, operation_id, task, messages, tools, profile, *, parameters=None):
+        """Zero-write prospective planning against an existing task's ledger.
+
+        The proposed profile is explicit; this preview does not replace the
+        task's frozen role or authorize executing a changed historical request.
+        """
+        from ..providers.live import prepare_call
+        from .capacity import budget_snapshot
+
+        with self.workspace.connection() as db:
+            db.execute("BEGIN")
+            budget = budget_snapshot(self.repo, db, task, operation_id, purpose="preview")
+            return prepare_call(profile, messages, tools, parameters=parameters, capacity_budget=budget)
+
+    def claim(self,operation_id):
+        with self.workspace.transaction() as db:
+            return self._claim(db, operation_id)
+
+    def _claim(self, db, operation_id):
+        row=self._row(db,operation_id)
+        if row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone():
+            return Claim(status="received",operation_id=operation_id)
+        if row["phase"] in {"dispatching","outcome_unknown"}:
+            return Claim(status="unknown",operation_id=operation_id,reason="A prior dispatch may have reached the backend.")
+        if row["phase"] not in {"prepared","not_sent"}:
+            raise FrameworkError("invalid_operation","Operation is not claimable.")
+        task=self.repo._task(db,row["task_id"])
+        from .research_progress import require_current_execution
+        require_current_execution(self.repo, db)
+        if hasattr(self.repo, "check_dispatch_dependencies"):
+            self.repo.check_dispatch_dependencies(db, task)
+        info=self.repo._info(db)
+        if info["paused"] or (info["stopped"] and task.work_kind != "external_evaluation"):
+            return Claim(status="waiting",operation_id=operation_id,reason="Run is paused or stopped.")
+        if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?",(self.repo.run_id,task.task_id)).fetchone()[0]:
+            raise FrameworkError("cancelled","Task authorization was cancelled.")
+        if not self.repo._current(db,self.repo._reads(db,task.task_id)):
+            raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
+        if self.workspace.identity["mode"] == "live" and row["kind"] in {"search", "fetch"}:
+            from .public_get import check
+            check(db, operation_id)
+            from .cooldowns import active
+            cooling = active(db, row["account_id"], self.workspace.clock())
+            if cooling is not None:
+                return Claim(status="waiting", operation_id=operation_id,
+                    reason="Shared literature service is cooling down after HTTP 429.", retry_at=cooling["until"])
+        if row["kind"] == "fetch" and self.workspace.identity["mode"] == "live":
+            from .fulltexts import check_fetch_admission
+            reason = check_fetch_admission(db, row["campaign_id"], operation_id)
+            if reason:
+                return Claim(status="waiting", operation_id=operation_id, reason=reason)
+        quote=Quote.model_validate_json(row["quote"])
+        campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(row["campaign_id"],)).fetchone()
+        if campaign["blocked"]:
+            return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
+        attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
+        if (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
+            raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
+        if self.workspace.identity["mode"] == "live" and row["kind"] in {"model", "summary"}:
+            from .live_binding import config_for
+            from decimal import Decimal
+            config = config_for(self.repo, db)
+            if any(model.capacity_policy for model in config.models.values()) and task.resources.budget_usd > 0:
+                spent, held = db.execute("SELECT COALESCE(SUM(cost),0),COALESCE(SUM(hold),0) "
+                    "FROM operations WHERE run_id=? AND task_id=?", (self.repo.run_id, task.task_id)).fetchone()
+                if spent + held + quote.cost_bound_microusd > int(Decimal(str(task.resources.budget_usd)) * 1_000_000):
                     return Claim(status="waiting", operation_id=operation_id,
-                        reason="Shared literature service is cooling down after HTTP 429.", retry_at=cooling["until"])
-            if row["kind"] == "fetch" and self.workspace.identity["mode"] == "live":
-                from .fulltexts import check_fetch_admission
-                reason = check_fetch_admission(db, row["campaign_id"], operation_id)
-                if reason:
-                    return Claim(status="waiting", operation_id=operation_id, reason=reason)
-            quote=Quote.model_validate_json(row["quote"])
-            campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(row["campaign_id"],)).fetchone()
-            if campaign["blocked"]:
-                return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
-            attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
-            if (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
-                raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
-            scopes=db.execute("SELECT s.* FROM scopes s JOIN operation_scopes o USING(scope_id) WHERE o.operation_id=?",(operation_id,)).fetchall()
-            for scope in scopes:
-                used=db.execute("SELECT COALESCE(SUM(o.hold),0),COALESCE(SUM(o.cost),0),COALESCE(SUM(o.send_count),0) FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?",(scope["scope_id"],)).fetchone()
-                if used[0]+used[1]+quote.cost_bound_microusd>scope["limit_microusd"]:
-                    return Claim(status="waiting",operation_id=operation_id,reason="Budget reservation would exceed a cumulative scope.")
-                if used[2]>=scope["call_limit"]: raise FrameworkError("resource_limit","Ancestor operation allowance is exhausted.")
-            now=float(self.workspace.clock())
-            # Never allow a backward wall clock to reset a rate window.
-            last=db.execute("SELECT MAX(at) FROM rate_events").fetchone()[0]
-            now=max(now,last or now)
-            if row["kind"]=="job":
-                group = db.execute("SELECT resource_key FROM operation_resources WHERE operation_id=?", (operation_id,)).fetchone()
-                key = group[0] if group else "fake"
-                active=db.execute("SELECT COUNT(*) FROM operations o LEFT JOIN operation_resources r USING(operation_id) "
-                    "WHERE o.kind='job' AND o.slot_active=1 AND COALESCE(r.resource_key,'fake')=?", (key,)).fetchone()[0]
-                if active>=1: return Claim(status="waiting",operation_id=operation_id,reason="Experiment backend slot is occupied.")
-            else:
-                for group in ("*",row["rate_group"]):
-                    entry=db.execute("SELECT limits FROM accounts WHERE account_id=? AND rate_group=?",(row["account_id"],group)).fetchone()
-                    if not entry: raise FrameworkError("invalid_account","Account rate group is not configured.")
-                    limits=AccountLimits.model_validate_json(entry[0])
-                    clause="account_id=?"+(" AND rate_group=?" if group!="*" else "")
-                    args=(row["account_id"],group) if group!="*" else (row["account_id"],)
-                    if limits.minimum_interval_seconds:
-                        last_send = db.execute("SELECT MAX(at) FROM rate_events WHERE " + clause, args).fetchone()[0]
-                        if last_send is not None and now < last_send + limits.minimum_interval_seconds:
-                            return Claim(status="waiting", operation_id=operation_id, reason="Provider minimum request interval.",
-                                         retry_at=last_send + limits.minimum_interval_seconds)
-                    active=db.execute("SELECT COUNT(*) FROM operations WHERE kind!='job' AND slot_active=1 AND "+clause,args).fetchone()[0]
-                    if active>=limits.concurrent:
-                        return Claim(status="waiting",operation_id=operation_id,reason="Account concurrent request limit is occupied.")
-                    events=db.execute("SELECT at,tokens FROM rate_events WHERE "+clause+" AND at>? ORDER BY at",(*args,now-60)).fetchall()
-                    second=[event for event in events if event[0]>now-1]
-                    if len(second)>=limits.requests_per_second:
-                        return Claim(status="waiting",operation_id=operation_id,reason="Account request-per-second limit.",retry_at=second[0][0]+1)
-                    if len(events)>=limits.requests_per_minute:
-                        return Claim(status="waiting",operation_id=operation_id,reason="Account request-per-minute limit.",retry_at=events[0][0]+60)
-                    if sum(event[1] for event in events)+quote.token_bound>limits.tokens_per_minute:
-                        return Claim(status="waiting",operation_id=operation_id,reason="Account token window limit.",retry_at=events[0][0]+60 if events else None)
-            attempt=row["send_count"]+1
-            changed=db.execute("UPDATE operations SET phase='dispatching',send_count=?,hold=?,slot_active=1,diagnostic=NULL WHERE operation_id=? AND phase IN ('prepared','not_sent')",
-                               (attempt,quote.cost_bound_microusd,operation_id)).rowcount
-            if changed!=1: raise FrameworkError("identity_conflict","Operation was claimed concurrently.")
-            db.execute("INSERT INTO attempts VALUES (?,?,'dispatching',NULL)",(operation_id,attempt))
-            if row["kind"]!="job":
-                db.execute("INSERT INTO rate_events VALUES (?,?,?,?,?,?)",(operation_id,attempt,row["account_id"],row["rate_group"],quote.token_bound,now))
-            return Claim(status="granted",operation_id=operation_id)
+                                 reason="Original reservation would exceed the cumulative task budget.")
+        scopes=db.execute("SELECT s.* FROM scopes s JOIN operation_scopes o USING(scope_id) WHERE o.operation_id=?",(operation_id,)).fetchall()
+        for scope in scopes:
+            used=db.execute("SELECT COALESCE(SUM(o.hold),0),COALESCE(SUM(o.cost),0),COALESCE(SUM(o.send_count),0) FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?",(scope["scope_id"],)).fetchone()
+            if used[0]+used[1]+quote.cost_bound_microusd>scope["limit_microusd"]:
+                return Claim(status="waiting",operation_id=operation_id,reason="Budget reservation would exceed a cumulative scope.")
+            if used[2]>=scope["call_limit"]: raise FrameworkError("resource_limit","Ancestor operation allowance is exhausted.")
+        now=float(self.workspace.clock())
+        # Never allow a backward wall clock to reset a rate window.
+        last=db.execute("SELECT MAX(at) FROM rate_events").fetchone()[0]
+        now=max(now,last or now)
+        if row["kind"]=="job":
+            group = db.execute("SELECT resource_key FROM operation_resources WHERE operation_id=?", (operation_id,)).fetchone()
+            key = group[0] if group else "fake"
+            active=db.execute("SELECT COUNT(*) FROM operations o LEFT JOIN operation_resources r USING(operation_id) "
+                "WHERE o.kind='job' AND o.slot_active=1 AND COALESCE(r.resource_key,'fake')=?", (key,)).fetchone()[0]
+            if active>=1: return Claim(status="waiting",operation_id=operation_id,reason="Experiment backend slot is occupied.")
+        else:
+            for group in ("*",row["rate_group"]):
+                entry=db.execute("SELECT limits FROM accounts WHERE account_id=? AND rate_group=?",(row["account_id"],group)).fetchone()
+                if not entry: raise FrameworkError("invalid_account","Account rate group is not configured.")
+                limits=AccountLimits.model_validate_json(entry[0])
+                clause="account_id=?"+(" AND rate_group=?" if group!="*" else "")
+                args=(row["account_id"],group) if group!="*" else (row["account_id"],)
+                if limits.minimum_interval_seconds:
+                    last_send = db.execute("SELECT MAX(at) FROM rate_events WHERE " + clause, args).fetchone()[0]
+                    if last_send is not None and now < last_send + limits.minimum_interval_seconds:
+                        return Claim(status="waiting", operation_id=operation_id, reason="Provider minimum request interval.",
+                                     retry_at=last_send + limits.minimum_interval_seconds)
+                active=db.execute("SELECT COUNT(*) FROM operations WHERE kind!='job' AND slot_active=1 AND "+clause,args).fetchone()[0]
+                if active>=limits.concurrent:
+                    return Claim(status="waiting",operation_id=operation_id,reason="Account concurrent request limit is occupied.")
+                events=db.execute("SELECT at,tokens FROM rate_events WHERE "+clause+" AND at>? ORDER BY at",(*args,now-60)).fetchall()
+                second=[event for event in events if event[0]>now-1]
+                if len(second)>=limits.requests_per_second:
+                    return Claim(status="waiting",operation_id=operation_id,reason="Account request-per-second limit.",retry_at=second[0][0]+1)
+                if len(events)>=limits.requests_per_minute:
+                    return Claim(status="waiting",operation_id=operation_id,reason="Account request-per-minute limit.",retry_at=events[0][0]+60)
+                if sum(event[1] for event in events)+quote.token_bound>limits.tokens_per_minute:
+                    return Claim(status="waiting",operation_id=operation_id,reason="Account token window limit.",retry_at=events[0][0]+60 if events else None)
+        attempt=row["send_count"]+1
+        changed=db.execute("UPDATE operations SET phase='dispatching',send_count=?,hold=?,slot_active=1,diagnostic=NULL WHERE operation_id=? AND phase IN ('prepared','not_sent')",
+                           (attempt,quote.cost_bound_microusd,operation_id)).rowcount
+        if changed!=1: raise FrameworkError("identity_conflict","Operation was claimed concurrently.")
+        db.execute("INSERT INTO attempts VALUES (?,?,'dispatching',NULL)",(operation_id,attempt))
+        if row["kind"]!="job":
+            db.execute("INSERT INTO rate_events VALUES (?,?,?,?,?,?)",(operation_id,attempt,row["account_id"],row["rate_group"],quote.token_bound,now))
+        return Claim(status="granted",operation_id=operation_id)
 
     def capture(self,operation_id,response):
         ref=self.repo.blobs.put(response)

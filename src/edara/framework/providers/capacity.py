@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import date
+from urllib.parse import urlsplit
 
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import Quote
@@ -72,6 +74,14 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         raise FrameworkError("model_not_ready", "Maximum capacity requires verified endpoint context and output capabilities")
     if not profile.pricing.verified or profile.pricing.currency_basis != "USD":
         raise FrameworkError("model_not_ready", "Maximum capacity requires verified USD pricing")
+    try:
+        date.fromisoformat(profile.capability_checked_on)
+        sources = [urlsplit(source.strip()) for source in profile.capability_source.split(";")]
+    except (TypeError, ValueError) as error:
+        raise FrameworkError("model_not_ready", "Maximum endpoint capability requires its dated verification source") from error
+    if (not sources or any(source.scheme != "https" or not source.netloc or source.username or source.password for source in sources)
+            or type(profile.reasoning_in_output) is not bool):
+        raise FrameworkError("model_not_ready", "Maximum capacity requires explicit capability sources and reasoning-output accounting")
     if "max_tokens" in body:
         raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
     budget = _budget(capacity_budget)
@@ -110,7 +120,7 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         "budget_snapshot": budget, "budget_sha256": digest(budget),
         "capability": {key: getattr(profile, key) for key in (
             "profile_id", "model", "model_family", "capability_source", "capability_basis",
-            "capability_verified", "context_window", "max_output_tokens", "context_margin")},
+            "capability_verified", "capability_checked_on", "reasoning_in_output", "context_window", "max_output_tokens", "context_margin")},
         "pricing": profile.pricing.model_dump(mode="json"),
         "input_estimator": estimator, "input_bound": inputs, "input_bound_is_token_count": False,
         "output_limit": low,

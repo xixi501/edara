@@ -34,10 +34,13 @@ class ModelProfile(Contract):
     capability_basis: Literal["endpoint", "upstream_documented"] = "endpoint"
     pricing: PriceProfile
     parameters: dict = Field(default_factory=dict)
-    timeout_seconds: float = Field(default=900, gt=0, le=3600)
+    timeout_seconds: float = Field(default=900, gt=0, le=3600,
+        description="Legacy fixed-request timeout; max_available requests use their recorded capacity timeout.")
     model_family: str
     tool_protocol: Literal["native", "single_action_json/v1"] = "native"
     capacity_policy: Literal["max_available/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    capability_checked_on: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning_in_output: bool | None = Field(default=None, strict=True, exclude_if=lambda value: value is None)
 
 
 class RetrievalPolicy(Contract):
@@ -77,6 +80,9 @@ class LiveRunConfig(Contract):
             raise ValueError("Every live role requires an explicit model profile")
         if self.models["judge_a"].model_family == self.models["judge_b"].model_family:
             raise ValueError("External evaluation requires two distinct model families")
+        policies = {model.capacity_policy for model in self.models.values()}
+        if "max_available/v1" in policies and policies != {"max_available/v1"}:
+            raise ValueError("Maximum capacity must cover every configured live role, including summaries and judges")
         return self
 
 

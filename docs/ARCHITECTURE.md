@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X10：最大容量适配到统一发送与账本
+
+旧 `agent/model_capacity.py`、`model_budget_state.py` 的有效 `max_available/v1` 决策迁入 `framework/providers/capacity.py`：在完整协议投影后搜索最大可用输出，联合上下文、端点能力和整数美元预算，保存可重算的决议，并按输出空间确定超时。旧 v1/v2 的初始小额度、翻倍扩容和最低额度不迁入；旧原生 StateStore、分支授权链和编排器不接入新框架。
+
+`storage/capacity.py` 从现有累计账本读取快照，`ResourceLedger.maximum_call` 在单个事务内完成新请求规划、权限检查和费用预留；没有第二套预算数据库。`AsyncCalls` 是全部 live 角色及格式纠正的共同发送入口，摘要、作者／Reviewer 的 `ScienceRecordedModel` 和 Policy／外评的 `ConcurrentRecordedModel` 均复用它。任务包中的历史限额不能重新压低该模式的输出；单任务调用、工具、身份、私有外评隔离和科学 Gate 保留。
+
+保存请求的指纹包含容量决议，验证与重放读取原预算快照，不从新余额改变旧请求。HTTP 和总等待超时取自同一决议；计费先保存原响应再结算。已收到截断、未知发送和未知费用的处置不变。旧固定配置的新可选字段不输出，历史 wire／指纹兼容。只读容量预览不创建 run、操作、scope 或预留。具体约束及能力未核实的阻塞见 [操作说明](OPERATIONS.md#p333-x10完整请求后的统一最大容量)。
+
 ## P333-X9：真实 Proposal 完成路径
 
 首个组件已补齐 Proposal 作者、Reviewer 和 Policy 的完整 Rubrics 输入：任务包包含冻结规范全文、评分锚点、阶段规则和内容哈希；实际请求继续由 MandatoryContext 重注入，不能用摘要替代。源审查保持原质量 Gate 和整批原子提交，精确区分未送达原文、声明漏项及 uncertain 引用的非法接受。来源纠正只对已经保存且有明确诊断的响应开放，继承祖先剩余额度；同一实际缺陷不能靠增加其他错误、重排输出或新建任务获得另一次机会。

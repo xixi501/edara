@@ -59,4 +59,11 @@ def operation_account(repo, db, task, request, quote, kind):
         raise FrameworkError("identity_conflict", "Prepared request differs from its frozen model/account/price")
     if not profile.capability_verified or not profile.pricing.verified:
         raise FrameworkError("live_not_ready", "Capacity must have a verified endpoint or approved upstream source, and prices a verified billing source")
+    if getattr(profile, "capacity_policy", None) == "max_available/v1":
+        from langchain_core.messages import messages_from_dict
+        from ..providers.live import verify_prepared_call
+        if not isinstance(request.get("capacity_parameters"), dict):
+            raise FrameworkError("identity_conflict", "Maximum request lacks its exact option binding")
+        verify_prepared_call(profile, prepared, messages=messages_from_dict(request.get("messages", [])),
+                             tools=request.get("tools", []), parameters=request["capacity_parameters"])
     return profile.account_id, profile.rate_group

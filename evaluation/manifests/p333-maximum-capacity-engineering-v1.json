@@ -1,0 +1,151 @@
+{
+  "schema_version": "edara.maximum-capacity-engineering/v1",
+  "feature_id": "P333-X10",
+  "source_version": "b0c63164b667f72eb187603bc271be86f80b705700e70bd265c518c08cbcffdc",
+  "branch": "codex/framework-migration",
+  "implementation_commits": [
+    "1d484f9"
+  ],
+  "status": "offline_tests_passed_installation_pending",
+  "test_batches": [
+    {
+      "file": "p333-maximum-integrated-01.xml",
+      "sha256": "93cb15df6aa5325efa5d069ef5c8143365b5bd7e3237ccf8e64b580896ffe941",
+      "tests": 124,
+      "failures": [
+        "tests.framework.test_maximum_live_capacity::test_summary_has_its_own_capacity_not_worker_caps"
+      ]
+    },
+    {
+      "file": "p333-maximum-integrated-02.xml",
+      "sha256": "04170843b0a7482451596dd689e422e1cf5afa72b335d6f2650c3bc6806a96b6",
+      "tests": 35,
+      "failures": []
+    },
+    {
+      "file": "p333-maximum-integrated-03.xml",
+      "sha256": "db75d50d6ed4c6d48def58f9058a24fdae4f0d007ef1c30182d21358543e03da",
+      "tests": 58,
+      "failures": []
+    }
+  ],
+  "test_executions": 217,
+  "distinct_tests_finally_passed": 169,
+  "distinct_test_cases": 169,
+  "retained_failure": "Batch01: 123 passed/1 failed because the new summary fixture incorrectly used a Policy task without summary authorization. Correct worker fixture passed in batch02. Batch02:35 passed. Batch03:58 passed. No scientific permission was relaxed.",
+  "independent_review": {
+    "findings_fixed": [
+      "failed Policy predecessor must verify capacity-aware fingerprint and complete logical projection",
+      "temporarily fully held funds must wait without publishing an operation",
+      "metering-unknown holds must not be presumed releasable"
+    ],
+    "remaining_confirmed_blockers": []
+  },
+  "checks": {
+    "all_live_roles_connected": true,
+    "complete_wire_maximum_selected": true,
+    "atomic_budget_and_unknown_preserved": true,
+    "replay_identity_preserved": true,
+    "timeout_and_quote_bound": true,
+    "zero_new_real_calls": true
+  },
+  "migrated": [
+    "max_available/v1 after full messages/tools/protocol projection",
+    "joint input/output context plus original safety margin",
+    "largest feasible integer output under endpoint and cumulative money",
+    "canonical actual wire fee rounding and captured budget evidence",
+    "900 * ceil(output_limit / 65536) HTTP and total timeout",
+    "immutable capacity-bound replay",
+    "all live roles plus explicit format repair"
+  ],
+  "not_migrated_by_design": [
+    "old initial allocations/doubling ladder/output floors",
+    "old native StateStore and execution/recovery controller",
+    "removal of task call/tool allowances"
+  ],
+  "role_routes": {
+    "policy": "ConcurrentRecordedModel -> AsyncCalls -> ResourceLedger.maximum_call",
+    "extract_synthesize_candidate_compare_method_plan_review_challenge": "ScienceRecordedModel -> AsyncCalls -> ResourceLedger.maximum_call",
+    "summary": "RecordedSummarization -> AsyncCalls -> ResourceLedger.maximum_call",
+    "judge_a_judge_b": "evaluate_task / ConcurrentRecordedModel -> AsyncCalls -> ResourceLedger.maximum_call",
+    "format_repair": "original saved decision verification -> new complete correction input -> AsyncCalls"
+  },
+  "zero_send_preview": {
+    "status": "not_ready",
+    "before_sha256": "8da8ac3161b7b28b3bf752b33391caf392e0bcc30f70819002beee59472b018c",
+    "after_sha256": "8da8ac3161b7b28b3bf752b33391caf392e0bcc30f70819002beee59472b018c",
+    "config_file": "proposed-config.json",
+    "evidence_file": "zero-send-evidence.json",
+    "sha256": "1d85578f89cc9ba5aa5289cb03ad8a0da1d640a308f58ee5db5d32bff3cbf3f8",
+    "requests": [
+      {
+        "purpose": "policy",
+        "status": "ready",
+        "diagnostic": null,
+        "input_bound": 131911,
+        "output_limit": 393216,
+        "quote_microusd": 511433,
+        "timeout_seconds": 5400
+      },
+      {
+        "purpose": "evidence",
+        "status": "ready",
+        "diagnostic": null,
+        "input_bound": 421567,
+        "output_limit": 393216,
+        "quote_microusd": 598330,
+        "timeout_seconds": 5400
+      },
+      {
+        "purpose": "summary",
+        "status": "ready",
+        "diagnostic": null,
+        "input_bound": 2112,
+        "output_limit": 393216,
+        "quote_microusd": 472493,
+        "timeout_seconds": 5400
+      },
+      {
+        "purpose": "reviewer",
+        "status": "not_ready",
+        "diagnostic": "model_not_ready",
+        "input_bound": null,
+        "output_limit": null,
+        "quote_microusd": null,
+        "timeout_seconds": null
+      }
+    ],
+    "input_bound_is_actual_token_count": false
+  },
+  "remaining_live_readiness": [
+    "AutoDL GLM-5.3-flash endpoint exact context/output and reasoning/tool capability evidence is incomplete; upstream_documented remains not_ready.",
+    "No complete current Proposal exists, so actual full six-request evaluation cost cannot be previewed. Six mocked judge entry requests are engineering tests only."
+  ],
+  "transport_capture_limit_bytes": 16777216,
+  "capability_sources": [
+    "https://api-docs.deepseek.com/api/create-chat-completion/",
+    "https://www.autodl.art/large-model/market/82/GLM-5.3-flash",
+    "https://www.autodl.art/docs/"
+  ],
+  "actual_paid_cost_this_change_microusd": 0,
+  "new_real_runs": 0,
+  "new_real_calls": 0,
+  "campaign_spent_microusd": 3871744,
+  "campaign_held_microusd": 55155,
+  "limits_microusd": {
+    "generation": 24000000,
+    "evaluation": 6000000,
+    "campaign": 30000000
+  },
+  "run24_preserved": {
+    "run_id": "d04e19c90a2a464a87c03172f7b88ef3",
+    "paused": true,
+    "stopped": false,
+    "received_truncated_request_resent": false,
+    "failed_control_proof_still_valid": true
+  },
+  "real_proposal_complete": false,
+  "external_evaluation_completed": 0,
+  "external_evaluation_denominator": 6,
+  "boundary": "Stop before next real run. No model/service probe, private answer read, real experiment, auto-continuation, push or merge. Existing historical74 tests and old full terminal audits not repeated."
+}

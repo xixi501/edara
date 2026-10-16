@@ -89,7 +89,14 @@ def _model_missing(config):
         try:
             if model.pricing.currency_basis != "USD":
                 raise FrameworkError("pricing_not_ready", "Verified USD accounting basis is missing")
-            prepared = prepare_call(model, [HumanMessage(content="Configuration-only preview; no request will be sent.")], [])
+            budget = None
+            if model.capacity_policy == "max_available/v1":
+                budget = {"schema_version": "edara.framework-capacity-budget/v1", "purpose": "configuration_only",
+                    "operation_id": "configuration-preview:" + role, "run_id": "not-created", "task_id": role,
+                    "campaign_id": "not-admitted", "task_calls_remaining": 1,
+                    "available_microusd": config.evaluation_limit_microusd if role in {"judge_a", "judge_b"} else config.generation_limit_microusd,
+                    "boundary": "Configured maximum before existing ledger usage; not an actual request or spend authorization."}
+            prepared = prepare_call(model, [HumanMessage(content="Configuration-only preview; no request will be sent.")], [], capacity_budget=budget)
         except FrameworkError as error:
             previews[role] = {"status": "not_ready", "quote_microusd": None, "diagnostic": error.code}
             if not any(row["field"].startswith(prefix + ".") for row in missing):
@@ -99,6 +106,9 @@ def _model_missing(config):
                               "output_limit": prepared.output_limit, "token_estimator": prepared.token_estimator,
                               "capability_basis": model.capability_basis,
                               "endpoint_capabilities_verified": model.capability_basis == "endpoint"}
+            if prepared.capacity_decision is not None:
+                previews[role].update(capacity_policy=model.capacity_policy, configuration_only=True,
+                    capacity_decision=prepared.capacity_decision, timeout_seconds=prepared.capacity_decision["timeout_seconds"])
     return missing, previews
 
 
@@ -114,8 +124,9 @@ def settings(config, parser_config):
     limits = {}
     for role in GENERATION_ROLES:
         model = config.models[role]
-        output = model.parameters["max_tokens"]
-        limits[role] = {"input_token_limit": model.context_window - model.context_margin - output,
+        maximum = model.capacity_policy == "max_available/v1"
+        output = model.max_output_tokens if maximum else model.parameters["max_tokens"]
+        limits[role] = {"input_token_limit": model.context_window - model.context_margin - (1 if maximum else output),
                         "output_token_limit": output}
     input_limit = min(limits[role]["input_token_limit"] for role in ("evidence", "reviewer", "summary"))
     proposal_limit = min(limits[role]["input_token_limit"] for role in ("design", "reviewer", "summary"))
@@ -210,6 +221,10 @@ def execution_preview(config, ready):
             "model_family": model.model_family, "endpoint": model.base_url,
             "context_window": model.context_window, "max_output_tokens": model.max_output_tokens,
             "requested_output_tokens": model.parameters.get("max_tokens"),
+            "capacity_policy": model.capacity_policy or "legacy_fixed",
+            "allocation_timing": "after_complete_wire_and_budget_snapshot" if model.capacity_policy else "fixed_parameters",
+            "capability_checked_on": model.capability_checked_on,
+            "reasoning_in_output": model.reasoning_in_output,
             "capability_basis": model.capability_basis, "capability_source": model.capability_source,
             "pricing": model.pricing.model_dump(mode="json"), "tool_protocol": model.tool_protocol}
             for role, model in sorted(config.models.items())},

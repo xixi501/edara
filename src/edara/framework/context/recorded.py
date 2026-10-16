@@ -56,7 +56,10 @@ class ScienceRecordedModel(BaseChatModel):
         if not self.operation_id or not self.operation_id.startswith(self.operation_prefix + "/"):
             raise FrameworkError("missing_operation", "Checkpointed call identity is required")
         # This is after create_agent has bound its structured-output tool schema.
-        estimate = check_capacity(messages, self.bound_tools, self.input_limit)
+        from ..providers.model_factory import maximum_capacity
+        # Maximum live requests are measured after final protocol projection at
+        # the shared send boundary; package defaults cannot become another cap.
+        estimate = 0 if maximum_capacity(self.backend) else check_capacity(messages, self.bound_tools, self.input_limit)
         backend = self.backend.bind_tools(self.bound_tools) if self.bound_tools else self.backend
         from ..providers.model_factory import live_options
         response = await self.calls.invoke(self.operation_id, self.task, messages, self.bound_tools,
@@ -72,6 +75,7 @@ class ScienceRecordedModel(BaseChatModel):
                 from ..providers.model_factory import LiveModelDescriptor
                 if not isinstance(self.backend, LiveModelDescriptor): raise
                 response, _ = await self.calls.repair_format(self.operation_id, self.task, messages, self.bound_tools, response, error,
-                    model_identity=self.backend._llm_type, output_limit=self.output_limit, parameters=self.bound_parameters)
+                    model_identity=self.backend._llm_type,
+                    **live_options(self.backend, output_limit=self.output_limit, parameters=self.bound_parameters))
                 self.validate_response(response)
         return ChatResult(generations=[ChatGeneration(message=response)])

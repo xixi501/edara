@@ -109,7 +109,12 @@ def _parser() -> Parser:
             live.add_argument("--workspace", type=Path, required=True)
             live.add_argument("--campaign", required=True)
             live.add_argument("--predecessor-run-id",
-                help="Explicit stopped predecessor for importing this campaign's immutable research history.")
+                help="Explicit stopped or eligible paused failed-Policy predecessor; preserves immutable research history.")
+        else:
+            live.add_argument("--workspace", type=Path)
+            live.add_argument("--run-id")
+            live.add_argument("--capacity-operation-id", action="append",
+                help="Zero-send capacity preview of complete saved generation requests under the proposed configuration.")
     return parser
 
 
@@ -161,6 +166,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ready["missing"] = [*ready.get("missing", []), *materials.get("missing", [])]
             from .profiles.live import execution_preview
             ready.update(execution_preview(configuration, ready["status"] == "ready"))
+            if args.command == "live-preview":
+                supplied = (args.workspace is not None, args.run_id is not None, bool(args.capacity_operation_id))
+                if any(supplied) and not all(supplied):
+                    raise ArgumentError("Capacity preview requires workspace, run-id and capacity-operation-id together")
+                if all(supplied):
+                    from .storage.capacity import preview_saved_requests
+                    ready["saved_request_capacity"] = preview_saved_requests(
+                        Workspace(args.workspace), args.run_id, configuration, args.capacity_operation_id)
+                    if any(row["status"] != "ready" for row in ready["saved_request_capacity"]):
+                        ready["status"] = ready["technical_status"] = ready["launch_status"] = "not_ready"
             if args.command == "live-preview" or ready["status"] != "ready":
                 _print(ready)
                 return 0 if ready["status"] == "ready" else 3

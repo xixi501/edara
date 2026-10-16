@@ -56,8 +56,14 @@ def live_options(backend, *, output_limit=None, parameters=None):
     """Only live calls gain transport options; historical fake requests are unchanged."""
     if not isinstance(backend, LiveModelDescriptor):
         return {}
+    if maximum_capacity(backend):
+        return {"output_limit": None, "parameters": dict(parameters or {})}
     return {"output_limit": output_limit if output_limit is not None else backend.model_profile.parameters.get("max_tokens"),
             "parameters": dict(parameters or {})}
+
+
+def maximum_capacity(backend):
+    return isinstance(backend, LiveModelDescriptor) and getattr(backend.model_profile, "capacity_policy", None) == "max_available/v1"
 
 
 def worker_instructions(task):

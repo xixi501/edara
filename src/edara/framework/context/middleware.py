@@ -141,10 +141,11 @@ class RecordedSummarization(SummarizationMiddleware):
             HumanMessage(content=canonical({"kind": "quoted_working_history",
                                              "messages": messages_to_dict(selected)}).decode())]
         package = self.repo.package(self.task)
-        estimate = check_capacity(summary_messages, (), package.input_token_limit)
-        from ..providers.model_factory import live_options
+        from ..providers.model_factory import live_options, maximum_capacity
+        estimate = 0 if maximum_capacity(self.backend) else check_capacity(summary_messages, (), package.input_token_limit)
         summary_profile = getattr(self.backend, "model_profile", None)
-        summary_output = min(package.output_token_limit, summary_profile.parameters["max_tokens"]) if summary_profile is not None else package.output_token_limit
+        summary_output = (None if maximum_capacity(self.backend) else
+            min(package.output_token_limit, summary_profile.parameters["max_tokens"]) if summary_profile is not None else package.output_token_limit)
         response = await self.calls.invoke(operation_id, self.task, summary_messages, [],
                                            lambda: self.backend.ainvoke(summary_messages),
                                            quote=Quote(token_bound=estimate + package.output_token_limit),
@@ -186,7 +187,9 @@ class MandatoryContext(AgentMiddleware):
         messages = [mandatory, *request.messages]
         prepared = ([request.system_message] if request.system_message is not None else []) + messages
         limit = context["package"]["input_token_limit"]
-        check_capacity(prepared, request.tools, limit)
+        from ..providers.model_factory import maximum_capacity
+        if not maximum_capacity(request.model.backend):
+            check_capacity(prepared, request.tools, limit)
         model = request.model.model_copy(update={"operation_id": pending, "input_limit": limit,
                                                  "output_limit": context["package"]["output_token_limit"]})
         return await handler(request.override(model=model, messages=messages))

@@ -1,5 +1,27 @@
 # 配置、运行、恢复与审计
 
+## P333-X10：完整请求后的统一最大容量
+
+新配置的所有模型角色统一设置 `capacity_policy: "max_available/v1"`，删除 `parameters.max_tokens`；不能将部分角色留在小额度固定模式。Policy、提取、综合、候选、比较、Method／Plan、Reviewer／挑战、摘要和两家族外评均使用同一发送入口。任务包旧 `output_token_limit` 和摘要工作模型的限额不再给该模式追加小上限；单任务调用、工具权限及资金约束继续有效。旧冻结配置不添加新字段，保留原请求语义。
+
+端点档案必须提供有日期的能力依据、准确的上下文／最大输出、安全余量、推理是否计入输出，以及已核实的美元计价。`capability_basis=upstream_documented` 不能冒充代理端点已核实的能力。当前 AutoDL GLM-5.3-flash 的公开页面仅给出 `1000K` 上下文，尚不足以确认精确 token 数和最大输出；现存档案在新模式下明确 `not_ready`，不得据此启动。
+
+完整消息、工具 schema、历史推理及协议封装形成后，计算 `min(端点最大输出, 上下文减输入及余量, 实际剩余资金可承担的输出)`。输入使用最终 canonical wire 的 UTF-8 字节数加 1024 的保守上界，**不是实际 tokenizer 或账单 token 数**；输出候选本身的序列化长度也参与计算。没有起步档、翻倍阶梯或最低输出地板。不能容纳完整输入和至少一个输出 token 时，零发送并保留诊断，不裁剪必需材料。
+
+新请求在同一 SQLite 写事务中读取 campaign、生成／外评分账、任务及祖先额度，计算最大额度并预留；等待不会留下待发送操作或请求 blob。另一在途请求暂时占款时沿现有资源等待处理；结果未知及计量未知的旧预留不假定会释放。容量决议记录预算快照、完整 wire 哈希、价格、限制因素、费用上界和超时。HTTP 与外层调用共同采用 `900 × ceil(output_limit / 65536)` 秒，例如 393216 输出对应 5400 秒；这延续旧最大容量策略，不受旧固定档案的 900 秒限制。原有独立 16 MiB 响应捕获上限仍保留在决议中，超限保存失败、不静默截取或重发。
+
+收到响应后按真实 usage 结算，不按最大分配额收费。保存请求重放只核对其原预算快照、参数和哈希；不会以今天的余额重算历史请求。明确未发送的原请求仍须通过原恢复协议和当时累计余额检查；结果未知、收到的截断响应均不重发。格式纠正保持原语义边界，新纠正的完整输入单独计算容量，费用和机会累计。
+
+配置预览沿用 `live-preview`。下面的可选参数读取指定旧请求的完整输入并在拟用配置下做零发送计算，不改变旧任务、run、预算或请求，也不赋予重发资格：
+
+```powershell
+edara-framework live-preview --config PROPOSED_CONFIG --parser-config PARSER_CONFIG --papers-manifest PAPERS_MANIFEST --workspace WORKSPACE --run-id SAVED_RUN_ID --capacity-operation-id SAVED_OPERATION_ID
+```
+
+`--capacity-operation-id` 可重复。输出区分占位配置预览和 `saved_request_capacity`，后者含实际参数、费用预留上界、超时和完整容量决议，但不打印来源正文。私有外评输入不能通过此公共入口查看；外评发送仍经原资格和隔离入口。没有完整 Proposal 时不能将占位成本当成六请求或全流程费用预测。
+
+本轮完成修复和离线验证后停在下一次 run 之前。第 24 次保持工程暂停、原响应和费用不变；仅 Policy 4096→16384 的旧启动方案已废弃。当前安装、预览与测试证据见 [最大容量工程记录](../evaluation/manifests/p333-maximum-capacity-engineering-v1.json)。
+
 ## P333-X9：提交诊断与原环境边界
 
 新版本中的 `review_source_declaration` 表示原文已在真实读集但模型没有完整声明，诊断列出对象、路径、必需/声明/送达集合及差集。真实模式还核对最终保存请求及 provider-facing 消息中的原文和哈希。`unread_source` 保留给未交付或不可得的来源；不得将其当成可由程序补填的声明遗漏。有效科学负评照常形成 EvidenceGap。

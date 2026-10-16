@@ -60,7 +60,7 @@ def failed_control_predecessor(workspace, db, run_id):
     from .proposal_repository import ProposalRepository
     from ..domain.live import PreparedModelCall, RawModelResponse, Metering
     from ..domain.workspace import ScopedBlob
-    from ..providers.live import parse_response, _canonical, _json
+    from ..providers.live import parse_response, verify_prepared_call, _canonical, _json
     from .live_binding import config_for
     from .source_review_feedback import states as source_states
     from .synthesis_feedback import states as author_states
@@ -132,11 +132,12 @@ def failed_control_predecessor(workspace, db, run_id):
             return None
         if config is not None:
             profile = config.models["policy"]
-            expected = hashlib.sha256(_canonical({"profile": profile.model_dump(mode="json"), "endpoint": prepared.endpoint,
-                "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": prepared.token_estimator,
-                "response_protocol": prepared.response_protocol})).hexdigest()
-            if (prepared.request_fingerprint != expected or prepared.profile_id != profile.profile_id
-                    or request.get("model_identity") != f"edara-live:{profile.profile_id}:{profile.model}"):
+            from langchain_core.messages import messages_from_dict
+            if profile.capacity_policy and not isinstance(request.get("capacity_parameters"), dict):
+                return None
+            verify_prepared_call(profile, prepared, messages=messages_from_dict(request["messages"]),
+                tools=request.get("tools", []), parameters=request.get("capacity_parameters"))
+            if request.get("model_identity") != f"edara-live:{profile.profile_id}:{profile.model}":
                 return None
     except (KeyError, TypeError, ValueError, AttributeError, FrameworkError):
         return None

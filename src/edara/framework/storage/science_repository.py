@@ -103,6 +103,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         feedback = states(self, db, target_id)
         if feedback:
             result["source_review_feedback"] = feedback
+        from .synthesis_feedback import states as synthesis_states
+        synthesis = synthesis_states(self, db, target_id)
+        if synthesis:
+            result["synthesis_feedback"] = synthesis
         coverage = material_state(self, db, target_id)
         if coverage is not None:
             result["material_coverage"] = coverage
@@ -146,10 +150,14 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if view.get("material_coverage") and view["no_progress"] >= 2:
                 continue
             failures = self._science_failure_ids(observation, target)
-            handled = {r["original_task_id"] for r in view.get("source_review_feedback", ()) if r["status"] == "handled"}
+            handled = {r["original_task_id"] for name in ("source_review_feedback", "synthesis_feedback")
+                       for r in view.get(name, ()) if r["status"] == "handled"}
             if failures - handled:
                 if available(view, failures) and (target, "review") not in busy:
                     actions.append({"action": "dispatch", "role": "reviewer", "work_kind": "review", "targets": [target]})
+                from .synthesis_feedback import available as synthesis_available
+                if synthesis_available(view, failures) and (target, "synthesize") not in busy:
+                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": "synthesize", "targets": [target]})
                 continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
@@ -240,6 +248,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             gaps=gaps, material_coverage=coverage, context_artifact_ids=context_ids, source_ids=tuple(sorted({d.source_id for d in docs})),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
+            eligible_evidence_ids=tuple(sorted(a["artifact_id"] for a in artifacts if a["artifact_id"] in allowed_ids
+                and self._artifact_usable(db, a))) if task.work_kind in {"synthesize", "resolve_gap"} else None,
             allowed_providers=tuple(settings.get("providers", ("arxiv",))),
             query_terms=tuple(settings.get("query_terms", ("method M",))), query_scope=settings.get("query_scope", "exact"),
             max_query_chars=settings.get("max_query_chars", 2048),
@@ -303,16 +313,24 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     from .source_review_feedback import available, admit
                     failures = self._science_failure_ids(actual, target_id)
                     rework = available(current, failures) if draft.work_kind == "review" else None
-                    handled = {r["original_task_id"] for r in current.get("source_review_feedback", ()) if r["status"] == "handled"}
+                    handled = {r["original_task_id"] for name in ("source_review_feedback", "synthesis_feedback")
+                               for r in current.get(name, ()) if r["status"] == "handled"}
                     if draft.work_kind == "review" and failures - handled and rework is None:
                         raise FrameworkError("illegal_action", "A blocked source review requires its exact authorized rework binding")
                     package = None
                     if rework:
                         task, package = admit(self, db, task, rework)
+                    from .synthesis_feedback import available as synthesis_available, admit as admit_synthesis, record_admission
+                    synthesis_rework = synthesis_available(current, failures) if draft.work_kind == "synthesize" else None
+                    if draft.work_kind == "synthesize" and failures - handled and synthesis_rework is None:
+                        raise FrameworkError("illegal_action", "A blocked synthesis requires its exact author correction binding")
+                    if synthesis_rework:
+                        task, package = admit_synthesis(self, db, task, synthesis_rework)
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     if package is None:
                         package = self._make_package(db, task, self._question(db, target_id))
                     db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
+                    record_admission(self, db, task, package)
                     task_ids.append(task_id)
             elif draft.action == "stop":
                 if actual.pending_task_ids:
@@ -351,6 +369,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         package = self._package(db, task)
         from .source_review_feedback import require_current
         require_current(self, db, task, package)
+        from .synthesis_feedback import require_current as require_synthesis_current
+        require_synthesis_current(self, db, task, package)
         body = request.get("request", request)
         if kind == "search":
             if "search" not in task.allowed_capabilities:
@@ -375,6 +395,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             package = self._package(db, task)
             from .source_review_feedback import require_current
             require_current(self, db, task, package)
+            from .synthesis_feedback import require_current as require_synthesis_current
+            require_synthesis_current(self, db, task, package)
             row = self._question(db, task.target_id)
             if row["revision"] != package.question_revision:
                 raise FrameworkError("stale_dependency", "Question semantics changed")
@@ -491,6 +513,7 @@ def create_science_run(workspace, profile_name, campaign_id, account_id="fake", 
                     account_id=account_id, rate_group=rate_group, resources=ResourceScope(max_model_calls=32))
         db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (run_id, task.task_id, dump(task)))
         config = {k: v for k, v in settings.items() if k not in {"fixtures"}}
+        config["eligible_evidence_contract"] = "edara.eligible-evidence/v1"
         db.execute("INSERT INTO questions(run_id,target_id,data) VALUES (?,?,?)", (run_id, "method", dump(config)))
         gap = EvidenceGap(gap_id=run_id + ":gap:method", target_id="method", description="Applicability requires source-bound evidence and independent review", needed_fact=settings["question"])
         db.execute("INSERT INTO science_gaps VALUES (?,?,?,?)", (run_id, gap.gap_id, "method", dump(gap)))

@@ -149,7 +149,7 @@ class ScienceDraft(Contract):
     statements: tuple[StatementDraft, ...] = ()
     relations: tuple[RelationDraft, ...] = ()
     reviews: tuple[ReviewItem, ...] = ()
-    artifact_ids: tuple[str, ...] = ()
+    artifact_ids: tuple[str, ...] = Field(default=(), description="For synthesis or gap resolution, adopted evidence IDs from package.eligible_evidence_ids only; readable context is not automatically eligible evidence.")
     span_ids: tuple[str, ...] = ()
     conclusion: Literal["supported", "contradicted", "unknown"] = "unknown"
     gap_resolved: bool = False
@@ -244,6 +244,22 @@ class SourceReviewSubmissionFeedback(Contract):
     ancestor_task_ids: tuple[str, ...] = ()
 
 
+class SynthesisSubmissionFeedback(Contract):
+    code: Literal["unreviewed_evidence"] = "unreviewed_evidence"
+    original_task_id: str
+    original_operation_id: str
+    original_response: ScopedBlob
+    original_package_sha256: str
+    original_draft: ScienceDraft
+    ineligible_artifact_ids: tuple[str, ...]
+    eligible_evidence_ids: tuple[str, ...]
+    artifact_bindings: tuple[dict, ...]
+    original_reviews: tuple[dict, ...]
+    state_fingerprint: str
+    defect_keys: tuple[str, ...]
+    ancestor_task_ids: tuple[str, ...] = ()
+
+
 class TaskPackage(Contract):
     package_id: str
     run_id: str
@@ -260,10 +276,12 @@ class TaskPackage(Contract):
     document_ids: tuple[str, ...]
     required_span_ids: tuple[str, ...]
     artifact_ids: tuple[str, ...]
+    eligible_evidence_ids: tuple[str, ...] | None = None
     material_coverage: dict | None = None
     context_artifact_ids: tuple[str, ...] = ()
     review_artifact_ids: tuple[str, ...] = ()
     submission_feedback: SourceReviewSubmissionFeedback | None = None
+    synthesis_feedback: SynthesisSubmissionFeedback | None = None
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
     query_terms: tuple[str, ...] = ()
     query_scope: Literal["exact", "goal"] = "exact"

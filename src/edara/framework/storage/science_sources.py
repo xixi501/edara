@@ -70,7 +70,12 @@ class ScienceSources:
                          (self.run_id, task.task_id, task.package_id)).fetchone()
         if not row:
             raise FrameworkError("unauthorized", "Task has no scientific material authorization")
-        return TaskPackage.model_validate_json(row[0])
+        package = TaskPackage.model_validate_json(row[0])
+        if task.work_kind in {"synthesize", "resolve_gap"} and package.eligible_evidence_ids is None:
+            settings = json.loads(self._question(db, task.target_id)["data"])
+            if settings.get("eligible_evidence_contract") == "edara.eligible-evidence/v1":
+                raise FrameworkError("invalid_evidence_contract", "New synthesis packages require frozen eligible_evidence_ids")
+        return package
 
     def package(self, task):
         with self.workspace.connection() as db:

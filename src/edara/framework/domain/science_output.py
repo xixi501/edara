@@ -19,9 +19,12 @@ RULES = {
         "For a relation this required set is the union of the atom and statement source citations. Author execution dependencies "
         "and the draft's top-level span_ids are not substitutes for each item's declared coverage. This coverage rule applies to "
         "accepted, rejected and insufficient verdicts alike; it does not determine the scientific verdict or resolve an objection.",
-    "synthesize": "Produce the problem anchor from authorized reviewed artifact references, preserving conditions and gaps. "
+    "synthesize": "Produce the problem anchor using only package.eligible_evidence_ids as adopted artifact_ids. "
+        "package.artifact_ids is a readable context grant and includes insufficient/rejected evidence for objections. "
+        "Keep those objections and gaps explicit, without adopting their unqualified scientific claims. "
         "Do not create extraction objects or review judgments, and do not close a gap.",
-    "resolve_gap": "Assess the original gap using authorized reviewed artifact references. A resolution is a proposal for independent review, "
+    "resolve_gap": "Assess the original gap using only package.eligible_evidence_ids as adopted artifact_ids. "
+        "Readable insufficient/rejected objects remain objections, not adopted evidence. A resolution is a proposal for independent review, "
         "not an approval or automatic closure. Do not create extraction objects or review judgments.",
 }
 
@@ -39,7 +42,7 @@ def forbidden_fields(kind, *, material_coverage=False):
     return tuple(fields)
 
 
-def draft_schema(kind, *, material_coverage=False):
+def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None):
     """Express Python's separate_duties validator in the actual tool schema.
 
     Empty defaults remain legal, so old fake model dictionaries need no content
@@ -49,6 +52,8 @@ def draft_schema(kind, *, material_coverage=False):
     bind_screening_schema(schema)
     schema["description"] = RULES.get(kind, "")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
+    if kind in {"synthesize", "resolve_gap"} and eligible_evidence_ids is not None:
+        schema["properties"]["artifact_ids"]["items"] = {"type": "string", "enum": list(eligible_evidence_ids)}
     for name in forbidden_fields(kind, material_coverage=material_coverage):
         schema["properties"][name] = {"type": "array", "const": [], "maxItems": 0, "default": []}
     if kind != "resolve_gap":
@@ -76,7 +81,7 @@ def draft_schema(kind, *, material_coverage=False):
     return schema
 
 
-def validate_draft(value, task, *, material_coverage=False):
+def validate_draft(value, task, *, material_coverage=False, eligible_evidence_ids=None):
     if isinstance(value, ScienceDraft):
         value = value.model_dump(mode="json")
     excluded = forbidden_fields(task.work_kind, material_coverage=material_coverage)
@@ -99,4 +104,6 @@ def validate_draft(value, task, *, material_coverage=False):
         raise FrameworkError("invalid_model_output", f"ScienceDraft for {task.work_kind} failed validation: {detail}") from error
     if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
         raise FrameworkError("scope_violation", "Scientific draft exceeds its authorized role and work kind")
+    if draft.kind in {"synthesize", "resolve_gap"} and eligible_evidence_ids is not None and not set(draft.artifact_ids) <= set(eligible_evidence_ids):
+        raise FrameworkError("unreviewed_evidence", "Adopted artifact_ids must belong to the frozen eligible_evidence_ids; other readable objects remain objections or gaps")
     return draft

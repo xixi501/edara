@@ -26,6 +26,8 @@ class ScienceSubmission:
     def artifacts(self, task):
         with self.workspace.connection() as db:
             package = self._package(db, task)
+            from .synthesis_feedback import require_current as require_synthesis_current
+            require_synthesis_current(self, db, task, package)
             if "artifacts" not in task.allowed_capabilities:
                 raise FrameworkError("unauthorized", "Task cannot inspect scientific artifacts")
             assigned = set(package.review_artifact_ids) if task.work_kind == "review" else set()
@@ -111,6 +113,8 @@ class ScienceSubmission:
                 return self._receipt(db, task.task_id)
             package = self._package(db, task)
             draft = result.draft
+            from .synthesis_feedback import require_current as require_synthesis_current
+            require_synthesis_current(self, db, task, package)
             if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
                 raise FrameworkError("unauthorized", "Author/reviewer or task-kind boundary violated")
             reads = self._science_reads(db, task.task_id)
@@ -199,6 +203,8 @@ class ScienceSubmission:
                 elif draft.kind in {"synthesize", "resolve_gap"}:
                     if not draft.artifact_ids or not set(draft.artifact_ids) <= set(package.artifact_ids):
                         raise FrameworkError("unbound_source", "Synthesis requires explicitly authorized evidence")
+                    if package.eligible_evidence_ids is not None and not set(draft.artifact_ids) <= set(package.eligible_evidence_ids):
+                        raise FrameworkError("unreviewed_evidence", "Synthesis cannot adopt readable objections outside its frozen eligible_evidence_ids")
                     referenced = [self._artifact(db, key) for key in draft.artifact_ids]
                     if any(not self._artifact_usable(db, a) for a in referenced):
                         raise FrameworkError("unreviewed_evidence", "Synthesis requires current independently reviewed evidence")

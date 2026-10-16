@@ -26,6 +26,9 @@ DDL = (
     "lineage_id TEXT NOT NULL REFERENCES research_lineages,kind TEXT NOT NULL,fingerprint TEXT NOT NULL,"
     "admission TEXT NOT NULL,result TEXT,PRIMARY KEY(run_id,task_id),UNIQUE(lineage_id,fingerprint),"
     "FOREIGN KEY(run_id,task_id) REFERENCES tasks)",
+    "CREATE TABLE IF NOT EXISTS research_synthesis_corrections(lineage_id TEXT NOT NULL REFERENCES research_lineages,"
+    "defect_key TEXT NOT NULL,run_id TEXT NOT NULL,task_id TEXT NOT NULL,original_task_id TEXT NOT NULL,"
+    "PRIMARY KEY(lineage_id,defect_key),FOREIGN KEY(run_id,task_id) REFERENCES tasks)",
 )
 
 
@@ -42,6 +45,7 @@ def install(db):
     for statement in DDL:
         db.execute(statement)
     db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (KEY, VERSION))
+    db.execute("INSERT OR IGNORE INTO metadata VALUES ('extension:synthesis-correction','edara.synthesis-correction/v1')")
 
 
 def bind(repo, db, target_id, problem, *, predecessor_run_id=None):

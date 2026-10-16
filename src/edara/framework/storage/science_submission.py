@@ -208,9 +208,12 @@ class ScienceSubmission:
                     referenced = [self._artifact(db, key) for key in draft.artifact_ids]
                     if any(not self._artifact_usable(db, a) for a in referenced):
                         raise FrameworkError("unreviewed_evidence", "Synthesis requires current independently reviewed evidence")
+                    # Mandatory objections and counterevidence remain in the full
+                    # read dependencies; only the selected evidence is adopted.
+                    adopted_spans = {span for key in draft.artifact_ids for span in self._artifact_spans(db, key)}
                     data = {"target_id": task.target_id, "question": package.question, "question_revision": package.question_revision,
                         "evidence_revision": package.evidence_revision, "text": draft.text, "conclusion": draft.conclusion,
-                        "evidence_artifact_ids": list(draft.artifact_ids), "span_ids": sorted(read_ids), "document_scope_ids": list(package.document_ids)}
+                        "evidence_artifact_ids": list(draft.artifact_ids), "span_ids": sorted(adopted_spans), "document_scope_ids": list(package.document_ids)}
                     kind = "anchor"
                     if draft.kind == "resolve_gap":
                         kind = "gap_resolution"

@@ -1,0 +1,101 @@
+{
+  "checks": {
+    "campaign_work_identity": true,
+    "failure_scope_isolation": true,
+    "formal_successor_releases_failure": true,
+    "gap_specific_admission": true,
+    "host_checkpoint_zero_call_replay": true,
+    "intent_and_outcome_delivery": true,
+    "maximum_capacity_unchanged": true,
+    "same_task_report_correction": true,
+    "source_author_report_delivery": true,
+    "source_quality_gate_preserved": true,
+    "traceable_digital_views": true
+  },
+  "deferred": [
+    "Direct relation references to existing accepted endpoints",
+    "Whole-task dependency footprint in relations",
+    "Online rubric evolution and real scientific experiments"
+  ],
+  "distinct_test_nodes_finally_passed": 105,
+  "external_evaluations": 0,
+  "feature_id": "P333-X12",
+  "implementation_commit": "0ff84ad78388ee9f283fcca7ca55afa7338ed765",
+  "new_paid_requests": 0,
+  "old_attempt27_terminal_audit_repeated": false,
+  "real_proposal_complete": false,
+  "retained_failure_explanations": [
+    "Second batch selected the generic initial gap but asserted an original independent review ID; fixed the fixture to choose an actual reviewed gap.",
+    "Third batch assumed fake summary operations have live summary kind; fake invocation records model kind. Fixed assertion to verify summary operation ID, model identity and actual quoted history."
+  ],
+  "saved_source_proof": {
+    "file": "saved-lerf-digital-proof.json",
+    "model_sends": 0,
+    "old_records_unchanged": true,
+    "proved": [
+      "#/texts/22",
+      "#/texts/192",
+      "#/texts/193"
+    ],
+    "sha256": "4b2e6079b365c435055c62ac3dbeae707c3a745fad924b695e694d504524bedd",
+    "unproved": [
+      "#/texts/109",
+      "#/texts/137"
+    ],
+    "wrapper_sha256": "5ed614abca66f7d7e49c6a937bb458f1d6414eb33cc6bbb017977f60c5ca47e6"
+  },
+  "schema_version": "edara.evidence-work-engineering/v1",
+  "scientific_quality_validated": false,
+  "source_version": "c5ce4af426ef6fbc506413577d0b2e1ea77ffbf34ef9f4d15a3976b40f79d6b7",
+  "status": "passed",
+  "test_batches": [
+    {
+      "failures": [],
+      "file": "p333-evidence-work-first.xml",
+      "seconds": 173.321,
+      "sha256": "02d27393ff3b4b3a8495efb9340962c09c583a779c2a862ac6af02792674fb8f",
+      "skipped": [
+        "tests.framework.test_parser_docling::test_real_docling_text_scan_table_cache",
+        "tests.framework.test_parser_docling::test_parser_slot_is_shared_and_child_exits_when_parent_dies"
+      ],
+      "tests": 54
+    },
+    {
+      "failures": [
+        "tests.framework.test_evidence_acquisition::test_policy_graph_binds_purpose_through_summary_restore_and_actual_requests"
+      ],
+      "file": "p333-evidence-work-second.xml",
+      "seconds": 310.797,
+      "sha256": "62bb4c6c3983d24ffa7fc44cf6ebd2e471bfdfbafd60b79bd04ef2a4b0493849",
+      "skipped": [],
+      "tests": 42
+    },
+    {
+      "failures": [
+        "tests.framework.test_evidence_acquisition::test_policy_graph_binds_purpose_through_summary_restore_and_actual_requests"
+      ],
+      "file": "p333-evidence-work-third.xml",
+      "seconds": 719.517,
+      "sha256": "b2622ff0fba449aa21adf79c1e28480c3b8b6e97023bd693f5ef6d836ed21442",
+      "skipped": [],
+      "tests": 22
+    },
+    {
+      "failures": [],
+      "file": "p333-evidence-work-real-parser.xml",
+      "seconds": 111.559,
+      "sha256": "7374b89a1a59c6e99397ff5947bca64853982bda161682eff7d9710ac1847d6b",
+      "skipped": [],
+      "tests": 1
+    },
+    {
+      "failures": [],
+      "file": "p333-evidence-work-fourth.xml",
+      "seconds": 171.036,
+      "sha256": "b67261c596a055dec7438fe6607d9165ab385b19e69917ed79c56cf6c7d9df77",
+      "skipped": [],
+      "tests": 20
+    }
+  ],
+  "verification_boundary": "Incremental targeted verification. Two retained fixture assertion failures were corrected; this is not a single clean full regression. Parser ownership test was not repeated; real text/OCR/table/cache integration was explicitly run. Earlier checks were not repeated after changes outside their tested paths."
+}

@@ -18913,7 +18913,7 @@
     {
       "feature_id": "P333-X12",
       "title": "Traceable digital source views and Policy-bound evidence acquisition outcomes",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -18946,7 +18946,9 @@
         "observation": "Attempt27 stopped with zero accepted relations, repeated old-source rereads and an unavailable correction; preserve its original terminal records."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "0ff84ad78388ee9f283fcca7ca55afa7338ed765"
+        ],
         "paths": [
           "src/edara/framework/context/builder.py",
           "src/edara/framework/domain/policy_output.py",
@@ -18988,8 +18990,10 @@
       },
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_digital_source_view.py",
-          "tests/framework/test_evidence_acquisition.py"
+          "tests/framework/test_digital_source_view.py::test_keeps_cell_characters_hyphens_minus_and_proven_line_breaks",
+          "tests/framework/test_evidence_acquisition.py::test_policy_graph_binds_purpose_through_summary_restore_and_actual_requests",
+          "tests/framework/test_evidence_acquisition.py::test_failed_review_scope_survives_new_run_ids_but_reliable_source_view_is_distinct",
+          "tests/framework/test_evidence_acquisition.py::test_host_checkpoints_bound_acquisition_and_replays_without_calls"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -19025,6 +19029,7 @@
         ]
       },
       "authoritative_docs": [
+        "README.md",
         "docs/ARCHITECTURE.md",
         "docs/OPERATIONS.md",
         "docs/plan.md",
@@ -19034,9 +19039,19 @@
         "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
         "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "0ff84ad78388ee9f283fcca7ca55afa7338ed765",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-evidence-work-engineering-v1.json",
+        "schema_version": "edara.evidence-work-engineering/v1",
+        "sha256": "fb96ddfffd0d5c9dac3b96dc7b11a2436c66943772a669c0c63114f1459d7b4f",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "0ff84ad78388ee9f283fcca7ca55afa7338ed765"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

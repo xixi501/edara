@@ -1,5 +1,15 @@
 # 配置、运行、恢复与审计
 
+## P333-X12：补证派工、回报与新解析
+
+新 live run 使用 `edara.evidence-work/v1`。从当前 acquire 菜单的 `acquisition_scope` 选择方式及具体 gap IDs，提交 `acquisition` 中的 `gap_ids`、`method`、`target_ids` 和 `expected_change`。外搜可以取得同一论文的可靠版本或相关新论文；已有全文不代表缺口充分。执行者应完整报告实际做了什么、未落实什么，不能把回读称为 OCR 修复。任务包和恢复后的实际请求保留 Policy 说明、原审查及工作历史。
+
+reread／reliable_view 的实际任务不授予 search／acquire 工具，不能静默转换为网络补证。完整历史报告按 campaign 和目标保存；已消费来源的字符、位置和质量指纹不因换 run 或 ID 重计。已成功后继正式提交的旧失败解除对应提交锁，未提交的旧范围仍受同谱系约束。
+
+查看 `acquisition_outcomes` 的实际 searches/operations/explicit reads、`method_fulfilled`、逐缺口 `eligible_extract_span_ids` 和完整 report。这些不关闭缺口；换用新可靠引用后仍需作者形成新对象并由 Reviewer 独立判断。旧不可靠引用若仍是必要依据，新增一条可靠引用也不能通过来源 Gate。
+
+集中准备新冻结版本后，对原五篇 PDF 各执行一次新版解析；旧第27次不重开，原全文、失败稿、审查和费用不改。原生解析缓存必须匹配新 wrapper 身份。先完成零发送预览及定向检查，再核对服务、凭据存在性、价格、累计预算及未知预留，并保存一次一致性 SQLite backup。七角色最大容量及 24／6／30 USD 原约束不变，不启用自动接续。新终态的一致性检查与零调用重放合并一次；不重复旧第27次完整核验。
+
 ## P333-X11：提交纠正和科学返工的处置
 
 新 live run 开启 `edara.proposal-review-loop/v1`。无效审查保存为提交失败，Policy 可选择菜单中的 `correction_of` 任务，Reviewer 收到完整原稿、失败格式稿、精确诊断和原材料后重提。原失败、原费用和未知预留不得删除；有效后继只解除其对应阻塞。合法的 rejected／insufficient 或正式 finding 走原科学补证、修订及独立复审，不作为提交错误重抽。

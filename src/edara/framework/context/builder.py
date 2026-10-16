@@ -30,6 +30,24 @@ def check_capacity(messages, tools, input_limit: int) -> int:
     return estimate
 
 
+def unique_readings(readings):
+    """Keep each immutable source body once and retain ordered neighbor edges."""
+    unique, neighbors = {}, {}
+    for reading in readings:
+        identity = reading["ref"]["span_id"]
+        edges = [item["ref"]["span_id"] for item in reading.get("context", ())]
+        if identity in neighbors and neighbors[identity] != edges:
+            raise FrameworkError("context_coverage", "The same immutable span has conflicting context edges")
+        neighbors[identity] = edges
+        for item in (reading, *reading.get("context", ())):
+            key = item["ref"]["span_id"]
+            body = {"ref": item["ref"], "text": item["text"]}
+            if key in unique and unique[key] != body:
+                raise FrameworkError("context_coverage", "The same immutable span has conflicting deliveries")
+            unique[key] = body
+    return [dict(body, context_span_ids=neighbors.get(key, [])) for key, body in unique.items()]
+
+
 _SHARED_FIELDS = {"dependencies", "read_set"}
 _DEPENDENCY_ENCODING = (
     "sha256-canonical-list/v2: Recursively, each dependencies_ref or read_set_ref names the complete "
@@ -156,17 +174,7 @@ class ContextBuilder:
         # A required paragraph may also be returned as a neighbor of another.
         # Deliver each immutable body once and preserve the context edges by ID.
         # This removes duplication, not scientific content or mandatory coverage.
-        unique, neighbors = {}, {}
-        for reading in spans:
-            identity = reading["ref"]["span_id"]
-            neighbors[identity] = [item["ref"]["span_id"] for item in reading.get("context", ())]
-            for item in (reading, *reading.get("context", ())):
-                key = item["ref"]["span_id"]
-                body = {"ref": item["ref"], "text": item["text"]}
-                if key in unique and unique[key] != body:
-                    raise FrameworkError("context_coverage", "The same immutable span has conflicting deliveries")
-                unique[key] = body
-        complete = [dict(body, context_span_ids=neighbors.get(key, [])) for key, body in unique.items()]
+        complete = unique_readings(spans)
         context = {"kind": "task_package", "package": package.model_dump(mode="json"),
                 "mandatory_spans": complete, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
                 "catalog": self.repo.catalog(task)}
@@ -197,5 +205,13 @@ class ContextBuilder:
             original_reads = self.repo.science_reads(package.submission_feedback.original_task_id)
             if any(read.document_id not in package.document_ids for read in original_reads):
                 raise FrameworkError("scope_violation", "Original review sources exceed the frozen correction authority")
-            context["original_source_review_submission"]["readings"] = [self.repo.read_span(task, read.span_id) for read in original_reads]
+            original = context["original_source_review_submission"]
+            readings = [self.repo.read_span(task, read.span_id) for read in original_reads]
+            original["readings"] = unique_readings(readings)
+            original["original_reading_span_ids"] = [read.span_id for read in original_reads]
+            original["readings_encoding"] = (
+                "unique-span-bodies/v1: readings contains every complete ref/text body once. "
+                "original_reading_span_ids preserves the original reading order; each body's "
+                "context_span_ids preserves its ordered neighbors in readings. No source, "
+                "quality flag, citation or original review was changed or omitted.")
         return share_dependencies(context)

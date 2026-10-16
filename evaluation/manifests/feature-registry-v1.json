@@ -19073,7 +19073,7 @@
         "cross-stage"
       ],
       "problem": "Attempt29 returned source-review narrative text without kind/reviews. Pure format correction correctly rejected newly added scientific judgments, but raw incomplete reviews had no Policy resubmission entry.",
-      "expected_behavior": "Bind the unique original raw response, failed format reply, exact structural diagnostics, frozen objects and source material to the existing Policy-selected complete source-review rework. Preserve all originals and fees; inherit remaining model/tool/money and consumed format opportunity. Never extract or fill scientific judgments from prose, reinterpret failed drafts as formal verdicts, or refresh repeated defects. Classify judgments for readable but unassigned source objects as submission coverage defects, never as granted review authority. Rework still covers only the original assigned set; true foreign objects/spans remain ineligible. Expose that exact assigned set in the tool schema.",
+      "expected_behavior": "Bind the unique original raw response, failed format reply, exact structural diagnostics, frozen objects and source material to the existing Policy-selected complete source-review rework. Preserve all originals and fees; inherit remaining model/tool/money and consumed format opportunity. Never extract or fill scientific judgments from prose, reinterpret failed drafts as formal verdicts, or refresh repeated defects. Classify judgments for readable but unassigned source objects as submission coverage defects, never as granted review authority. Rework still covers only the original assigned set; true foreign objects/spans remain ineligible. Expose that exact assigned set in the tool schema. Deliver original readings through the existing unique span-body/context-ID representation, retaining all literal bodies, full references, neighbor edges and original reading order. No capacity limit, estimator, scientific judgment or stored history changes.",
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "58e5b8d53b65f8a21afde9b0faa5045e55ae40f6",
@@ -19120,7 +19120,9 @@
           "tests/framework/test_science_output_contract.py",
           "tests/framework/test_single_action_agent.py",
           "src/edara/framework/runtime/science.py",
-          "tests/framework/test_source_review_assignment.py"
+          "tests/framework/test_source_review_assignment.py",
+          "src/edara/framework/context/builder.py",
+          "tests/framework/test_context_science.py"
         ],
         "boundary": "Extend the existing source-review feedback, delivery and admission only. Keep pure-format semantic guard, scientific source Gate, maximum capacity, original campaign and 24/6/30 USD limits."
       },

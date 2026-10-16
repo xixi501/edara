@@ -94,6 +94,45 @@ def test_required_context_deduplicates_bodies_without_dropping_edges(tmp_path):
     assert result["package"]["gaps"][0]["status"] == "open"
 
 
+def test_unique_readings_retains_neighbor_only_bodies_and_reconstructs_original_order():
+    from copy import deepcopy
+    from edara.framework.context.builder import unique_readings
+    from edara.framework.storage.blobs import canonical
+
+    bodies = {key: {"ref": {"span_id": key, "uncertain": key == "neighbor",
+        "source_view": {"kind": "original", "character_map": list(range(200))}},
+        "text": ("Condition and counterevidence " + key) * 100} for key in ("first", "last", "neighbor")}
+    readings = [{**bodies["last"], "context": [bodies["neighbor"], bodies["first"]]},
+                {**bodies["first"], "context": [bodies["neighbor"]]}]
+    before = deepcopy(readings)
+    compact = unique_readings(readings)
+    pool = {item["ref"]["span_id"]: item for item in compact}
+    original_order = [item["ref"]["span_id"] for item in readings]
+    body = lambda key: {field: pool[key][field] for field in ("ref", "text")}
+    restored = [{**body(key), "context": [body(other) for other in pool[key]["context_span_ids"]]}
+                for key in original_order]
+    assert restored == before == readings
+    assert set(pool) == set(bodies) and original_order == ["last", "first"]
+    assert len(canonical(compact)) < len(canonical(readings))
+
+
+@pytest.mark.parametrize("conflict", ["body", "reference", "neighbors"])
+def test_unique_readings_rejects_conflicting_immutable_delivery(conflict):
+    from copy import deepcopy
+    from edara.framework.context.builder import unique_readings
+
+    first = {"ref": {"span_id": "same", "uncertain": True}, "text": "Original source", "context": []}
+    second = deepcopy(first)
+    if conflict == "body":
+        second["text"] = "Changed source"
+    elif conflict == "reference":
+        second["ref"]["uncertain"] = False
+    else:
+        second["context"] = [{"ref": {"span_id": "neighbor"}, "text": "Original neighbor"}]
+    with pytest.raises(FrameworkError, match="conflicting"):
+        unique_readings([first, second])
+
+
 def test_capacity_counts_tools_and_does_not_truncate():
     messages = [HumanMessage(content="counterevidence " * 100)]
     original = messages[0].content

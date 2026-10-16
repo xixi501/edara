@@ -234,7 +234,14 @@ def test_policy_graph_resubmits_raw_review_with_original_limits_and_full_deliver
         assert delivered["expected_output_contract"] == draft_schema("review", material_coverage=bool(package.material_coverage),
             review_artifact_ids=package.review_artifact_ids)
         assert delivered["status"] == delivered["failed_format"]["status"] == "uncommitted_prior_review_not_scientific_evidence"
-        assert {item["ref"]["span_id"] for item in delivered["readings"]} == required_sources
+        assert delivered["original_reading_span_ids"] == [read.span_id for read in repo.science_reads(original.task_id)]
+        assert delivered["readings_encoding"].startswith("unique-span-bodies/v1:")
+        assert {item["ref"]["span_id"] for item in delivered["readings"]} >= required_sources
+        pool = {item["ref"]["span_id"]: item for item in delivered["readings"]}
+        body = lambda key: {field: pool[key][field] for field in ("ref", "text")}
+        assert [{**body(key), "context": [body(other) for other in pool[key]["context_span_ids"]]}
+            for key in delivered["original_reading_span_ids"]] == [
+                repo.read_span(child, read.span_id) for read in repo.science_reads(original.task_id)]
         assert all(item["text"] for item in delivered["readings"])
         assert {item["artifact_id"] for item in packet["source_review_checklist"]} == set(package.review_artifact_ids)
     assert [row for row in calls.rows() if row["task_id"] == original.task_id] == original_calls

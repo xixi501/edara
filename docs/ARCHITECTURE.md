@@ -8,6 +8,8 @@
 
 第30次暴露的直接分类缺口也归入同一提交闭环：误审 `artifact_ids` 中可读、却不在 `review_artifact_ids` 中的来源对象，给出 `review_coverage/not_assigned` 精确诊断；完全不在可读授权内的对象仍为 `review_scope`，未送达引用仍拒绝。程序既不裁剪原稿，也不给额外对象任何正式结论，子任务范围仍为原审核清单。实际工具契约枚举该清单；原必要 uncertain 引用的质量门槛照常逐项检查。
 
+原审查回读复用必读材料已有的唯一正文与 `context_span_ids` 表示。`original_reading_span_ids` 保留原读取顺序，`readings_encoding=unique-span-bodies/v1` 说明还原方法；只作为邻居出现的正文也完整保留。完整 ref、质量标记、字符映射、原回复和诊断不变；同一不可变段落出现正文、引用或邻接冲突时拒绝交付。它只消除重提输入的重复表达，不改存储记录、来源 Gate、容量估算或端点上限。
+
 ## P333-X12：来源视图与补证任务契约
 
 `edara.evidence-work/v1` 在新 live run 显式启用。原 Docling spans、字符、位置和质量标记保留；通过完整位置覆盖、全数字 cells、置信度和行列几何证明后，追加 `verified_digital_cells` 来源视图。视图保留原 cell 字符及连字符，记录原项、cell 坐标、字符映射和差异，仍经 locate/read_span 实际读取。公式重叠、OCR、表格或位置证据不足不能通用放行。wrapper 哈希改变缓存身份；旧缓存不能充当新解析。

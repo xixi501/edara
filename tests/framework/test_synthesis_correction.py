@@ -72,15 +72,16 @@ def test_policy_can_choose_bound_author_correction_or_stop(tmp_path, action):
     if action == "synthesize":
         package = repo.package(result)
         assert result.role == "evidence" and result.work_kind == "synthesize"
-        assert package.synthesis_feedback.original_draft == draft
-        assert set(package.synthesis_feedback.ineligible_artifact_ids) == blocked
-        assert package.synthesis_feedback.original_reviews
+        assert package.author_feedback.original_payload == draft.model_dump(mode="json")
+        assert set(package.author_feedback.ineligible_artifact_ids) == blocked
+        assert package.author_feedback.original_reviews
+        assert package.synthesis_feedback is None
         assert package.submission_feedback is None
         assert set(package.eligible_evidence_ids) < set(package.artifact_ids)
         with repo.workspace.connection() as db:
             original_json = json.loads(db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?",
                 (repo.run_id, original.task_id)).fetchone()[0])
-        assert package.synthesis_feedback.original_package_sha256 == digest(original_json)
+        assert package.author_feedback.original_package_sha256 == digest(original_json)
     else:
         assert repo.observe().stopped
 
@@ -109,9 +110,9 @@ def test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summ
     original_worker = ProposalFakeModel._science_worker
     def reread_before_writing(messages):
         _, context, tools = visible(messages)
-        if context.get("package", {}).get("synthesis_feedback") and not _outputs(tools, "artifacts"):
+        if context.get("package", {}).get("author_feedback") and not _outputs(tools, "artifacts"):
             return "artifacts", {}
-        if context.get("package", {}).get("synthesis_feedback") and not _outputs(tools, "catalog"):
+        if context.get("package", {}).get("author_feedback") and not _outputs(tools, "catalog"):
             return "catalog", {}
         return original_worker(messages)
     monkeypatch.setattr(ProposalFakeModel, "_science_worker", staticmethod(reread_before_writing))
@@ -130,7 +131,7 @@ def test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summ
     receipt = repo.submit(child, result)
     assert receipt.status == "recorded"
     assert repo.inspect("review") == reviews and repo.inspect("gap") == gaps
-    assert repo.observe().research[0]["synthesis_feedback"][0]["status"] == "handled"
+    assert repo.observe().research[0]["author_feedback"][0]["status"] == "handled"
     assert original.task_id in repo.observe().blocked_task_ids
     assert any(item.get("assignments") or item.get("work_kind") in {"acquire", "resolve_gap"}
                for item in repo.legal_actions(repo.observe()))
@@ -139,7 +140,7 @@ def test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summ
     assert summaries and all(row["request"]["model_identity"] == "edara-working-memory-fake-v4" for row in summaries)
     packets = [json.loads(message["data"]["content"]) for row in rows for message in row["request"].get("messages", ())
         if message["type"] == "human" and message["data"]["content"].startswith('{"artifacts"')]
-    assert packets and all(packet["package"]["synthesis_feedback"] == repo.package(child).synthesis_feedback.model_dump(mode="json") for packet in packets)
+    assert packets and all(packet["package"]["author_feedback"] == repo.package(child).author_feedback.model_dump(mode="json") for packet in packets)
     assert all(packet["package"]["eligible_evidence_ids"] == list(repo.package(original).eligible_evidence_ids) for packet in packets)
     before = calls.rows()
     assert repo.submit(child, worker(repo, child, AsyncCalls(repo))) == receipt
@@ -148,7 +149,7 @@ def test_actual_worker_rewrites_with_original_feedback_and_keeps_gaps_after_summ
     # Historical handling survives unrelated later evidence revisions.
     with repo.workspace.transaction() as db:
         db.execute("UPDATE questions SET evidence_revision=evidence_revision+1 WHERE run_id=?", (repo.run_id,))
-    assert repo.observe().research[0]["synthesis_feedback"][0]["status"] == "handled"
+    assert repo.observe().research[0]["author_feedback"][0]["status"] == "handled"
 
 
 def test_repeated_same_defect_in_successor_and_another_run_is_not_another_draw(tmp_path):
@@ -246,7 +247,7 @@ def test_handled_synthesis_does_not_block_later_source_review_correction(tmp_pat
         prior_failed_task(repo, reviewer, "extract")
     menu = repo.legal_actions(repo.observe())
     assert any(item.get("work_kind") == "review" for item in menu) is (not other_failure)
-    assert repo.observe().research[0]["synthesis_feedback"][0]["status"] == "handled"
+    assert repo.observe().research[0]["author_feedback"][0]["status"] == "handled"
     if not other_failure:
         successor = authorize(repo, "review")
         assert repo.package(successor).submission_feedback.original_task_id == reviewer.task_id

@@ -46,6 +46,7 @@ def install(db):
         db.execute(statement)
     db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (KEY, VERSION))
     db.execute("INSERT OR IGNORE INTO metadata VALUES ('extension:synthesis-correction','edara.synthesis-correction/v1')")
+    db.execute("INSERT OR IGNORE INTO metadata VALUES ('extension:author-correction','edara.author-correction/v1')")
 
 
 def bind(repo, db, target_id, problem, *, predecessor_run_id=None):

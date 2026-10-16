@@ -260,6 +260,30 @@ class SynthesisSubmissionFeedback(Contract):
     ancestor_task_ids: tuple[str, ...] = ()
 
 
+class AuthorSubmissionFeedback(Contract):
+    category: Literal["ineligible_evidence", "extra_shape"]
+    work_kind: Literal["synthesize", "extract"]
+    code: Literal["unreviewed_evidence", "scientific_change_in_format_repair"]
+    original_task_id: str
+    original_operation_id: str
+    original_response: ScopedBlob
+    original_package_sha256: str
+    original_payload: dict
+    ineligible_artifact_ids: tuple[str, ...] = ()
+    eligible_evidence_ids: tuple[str, ...] = ()
+    artifact_bindings: tuple[dict, ...] = ()
+    original_reviews: tuple[dict, ...] = ()
+    original_read_set: tuple[ReadRecord, ...] = ()
+    document_bindings: tuple[dict, ...] = ()
+    extra_fields: tuple[str, ...] = ()
+    failed_format_operation_id: str | None = None
+    failed_format_response: ScopedBlob | None = None
+    failed_format_payload: dict | None = None
+    state_fingerprint: str
+    defect_keys: tuple[str, ...]
+    ancestor_task_ids: tuple[str, ...] = ()
+
+
 class TaskPackage(Contract):
     package_id: str
     run_id: str
@@ -282,6 +306,7 @@ class TaskPackage(Contract):
     review_artifact_ids: tuple[str, ...] = ()
     submission_feedback: SourceReviewSubmissionFeedback | None = None
     synthesis_feedback: SynthesisSubmissionFeedback | None = None
+    author_feedback: AuthorSubmissionFeedback | None = None
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
     query_terms: tuple[str, ...] = ()
     query_scope: Literal["exact", "goal"] = "exact"
@@ -291,6 +316,12 @@ class TaskPackage(Contract):
     selector: Literal["lexical", "jev"] = "lexical"
     input_token_limit: int = Field(default=12000, ge=256)
     output_token_limit: int = Field(default=2000, ge=128)
+
+    @model_validator(mode="after")
+    def one_author_feedback(self):
+        if self.author_feedback is not None and self.synthesis_feedback is not None:
+            raise ValueError("An author task cannot carry both legacy and current correction contracts")
+        return self
 
 
 class SelectionCandidate(Contract):

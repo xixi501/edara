@@ -187,7 +187,7 @@ def states(repo, db, target_id):
 
 def available(view, blocked):
     records = view.get("source_review_feedback", ())
-    handled = {r["original_task_id"] for name in ("source_review_feedback", "synthesis_feedback")
+    handled = {r["original_task_id"] for name in ("source_review_feedback", "author_feedback", "synthesis_feedback")
                for r in view.get(name, ()) if r["status"] == "handled"}
     active = set(blocked) - handled
     eligible = [r for r in records if r["status"] == "available" and

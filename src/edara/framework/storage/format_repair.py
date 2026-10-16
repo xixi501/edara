@@ -80,9 +80,10 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
         original_row = calls.repository._operation(db, operation_id, task.task_id)
         if not original_row["response_ref"]:
             raise FrameworkError("outcome_unknown", "Format correction requires a saved original response")
-        if task.work_kind in {"review", "synthesize"}:
+        if task.work_kind in {"review", "synthesize", "extract"}:
             package = calls.repository._package(db, task)
-            feedback = package.submission_feedback if task.work_kind == "review" else package.synthesis_feedback
+            from .synthesis_feedback import feedback_for
+            feedback = package.submission_feedback if task.work_kind == "review" else feedback_for(package)
             if feedback is not None and any(db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND task_id=?",
                     (task.run_id, identity)).fetchone() for identity in (*feedback.ancestor_task_ids, feedback.original_task_id)):
                 raise FrameworkError("format_repair_exhausted", "The original scientific task already used the lineage format correction")

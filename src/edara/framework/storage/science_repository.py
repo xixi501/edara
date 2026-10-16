@@ -106,7 +106,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         from .synthesis_feedback import states as synthesis_states
         synthesis = synthesis_states(self, db, target_id)
         if synthesis:
-            result["synthesis_feedback"] = synthesis
+            result["author_feedback"] = synthesis
         coverage = material_state(self, db, target_id)
         if coverage is not None:
             result["material_coverage"] = coverage
@@ -150,14 +150,15 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if view.get("material_coverage") and view["no_progress"] >= 2:
                 continue
             failures = self._science_failure_ids(observation, target)
-            handled = {r["original_task_id"] for name in ("source_review_feedback", "synthesis_feedback")
+            handled = {r["original_task_id"] for name in ("source_review_feedback", "author_feedback", "synthesis_feedback")
                        for r in view.get(name, ()) if r["status"] == "handled"}
             if failures - handled:
                 if available(view, failures) and (target, "review") not in busy:
                     actions.append({"action": "dispatch", "role": "reviewer", "work_kind": "review", "targets": [target]})
                 from .synthesis_feedback import available as synthesis_available
-                if synthesis_available(view, failures) and (target, "synthesize") not in busy:
-                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": "synthesize", "targets": [target]})
+                author_rework = synthesis_available(view, failures)
+                if author_rework and (target, author_rework["feedback"]["work_kind"]) not in busy:
+                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": author_rework["feedback"]["work_kind"], "targets": [target]})
                 continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
@@ -313,7 +314,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     from .source_review_feedback import available, admit
                     failures = self._science_failure_ids(actual, target_id)
                     rework = available(current, failures) if draft.work_kind == "review" else None
-                    handled = {r["original_task_id"] for name in ("source_review_feedback", "synthesis_feedback")
+                    handled = {r["original_task_id"] for name in ("source_review_feedback", "author_feedback", "synthesis_feedback")
                                for r in current.get(name, ()) if r["status"] == "handled"}
                     if draft.work_kind == "review" and failures - handled and rework is None:
                         raise FrameworkError("illegal_action", "A blocked source review requires its exact authorized rework binding")
@@ -321,9 +322,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     if rework:
                         task, package = admit(self, db, task, rework)
                     from .synthesis_feedback import available as synthesis_available, admit as admit_synthesis, record_admission
-                    synthesis_rework = synthesis_available(current, failures) if draft.work_kind == "synthesize" else None
-                    if draft.work_kind == "synthesize" and failures - handled and synthesis_rework is None:
-                        raise FrameworkError("illegal_action", "A blocked synthesis requires its exact author correction binding")
+                    synthesis_rework = synthesis_available(current, failures) if draft.work_kind in {"synthesize", "extract"} else None
+                    if draft.work_kind in {"synthesize", "extract"} and failures - handled and synthesis_rework is None:
+                        raise FrameworkError("illegal_action", "A blocked author task requires its exact correction binding")
                     if synthesis_rework:
                         task, package = admit_synthesis(self, db, task, synthesis_rework)
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))

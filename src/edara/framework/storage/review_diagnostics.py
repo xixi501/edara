@@ -13,8 +13,41 @@ def require_request_sources(repo, package, response_row):
     request = repo.blobs.get(ScopedBlob.model_validate_json(response_row["request_ref"]))
     found = set()
 
+    def source_body(value):
+        if not isinstance(value, dict):
+            return
+        ref, body = value.get("ref"), value.get("text")
+        if isinstance(ref, dict) and isinstance(body, str):
+            actual = hashlib.sha256(body.encode()).hexdigest()
+            if ref.get("run_id") == repo.run_id and ref.get("text_sha256") == actual:
+                found.add((ref.get("span_id"), actual))
+        neighbors = value.get("context", ())
+        for neighbor in neighbors if isinstance(neighbors, (tuple, list)) else ():
+            source_body(neighbor)
+
+    def memory_receipts(value):
+        if (not isinstance(value, dict) or set(value) != {"kind", "notes", "tool_results"}
+                or value.get("kind") != "working_memory" or not isinstance(value["tool_results"], list)):
+            return
+        for receipt in value["tool_results"]:
+            if (isinstance(receipt, dict) and receipt.get("name") == "read_span"
+                    and receipt.get("status") == "success" and receipt.get("tool_call_id")):
+                source_body(receipt.get("content"))
+
     def scan(value):
         if isinstance(value, dict):
+            data = value.get("data")
+            content = data.get("content") if value.get("type") == "human" and isinstance(data, dict) else value.get("content") if value.get("role") == "user" else None
+            if isinstance(content, str) and content.startswith("Here is a summary of the conversation to date:\n\n"):
+                try:
+                    memory_receipts(json.loads(content.removeprefix("Here is a summary of the conversation to date:\n\n")))
+                except ValueError:
+                    pass
+                return
+            if value.get("kind") == "working_memory":
+                return  # Only the controlled human/user summary envelope supplies receipts.
+            if value.get("kind") == "working_summary":
+                return
             ref, body = value.get("ref"), value.get("text")
             if isinstance(ref, dict) and isinstance(body, str):
                 actual = hashlib.sha256(body.encode()).hexdigest()
@@ -35,7 +68,11 @@ def require_request_sources(repo, package, response_row):
 
     scan(request.get("messages", ()))
     # The provider-facing prepared body is separately checked when present.
-    transport = request.get("prepared_call", {}).get("body", {}).get("messages")
+    prepared = request.get("prepared_call")
+    body = prepared.get("body") if isinstance(prepared, dict) else None
+    transport = body.get("messages") if isinstance(body, dict) else None
+    if repo.workspace.identity["mode"] == "live" and (not isinstance(transport, list) or not transport):
+        raise FrameworkError("unread_source", "The bound live request lacks its actual wire messages")
     model_sources = found.copy()
     if transport is not None:
         found.clear()

@@ -6,6 +6,12 @@
 
 Policy 可按绑定反馈选择纠正或停止；不同缺陷的后继仍共享原模型、工具和费用剩余，祖先已用的格式修复资格不刷新。再次保留已获得纠正机会的同一缺陷不开放新调用。成功后所有祖先失败仍保留，后续普通补证审核不继承过期纠正包。旧 stopped run 不使用新源码重新打开。
 
+新建同一 campaign 的后继 Proposal 时，`live-run --predecessor-run-id STOPPED_RUN_ID` 显式绑定已停止的前驱。首次安装科研进展附加结构前使用 SQLite backup API 保存一致性快照；`status`、`diagnose` 不安装或升级结构。兼容旧运行只作为历史工作导入，新代码拒绝对其重新派发、解暂停或发送；旧冻结环境仍可查看原 run。
+
+科研修订按原材料、问题、动作和实际证据的稳定指纹准入，不再把 `candidate_revision_used`／`proposal_revision_used` 当作新协议的一次总额度。它们仅是历史事实；模型、工具、调用及共享资金额度仍在发送前检查。来源侧既有无进展门槛尚未替换，不能声称全部进展协议完成。
+
+候选、共同比较和联合 Method／Plan 终审的拟通过结果需要绑定同版本的独立挑战。挑战不读取初审结论，保留原材料和历史问题；有效负评进入科研修订。只有两份审核均无有效阻断项才能形成通过资格；偏好分歧不自动否决。初审与挑战的问题和义务按来源投影给作者，不能丢失同名问题。
+
 ## plan333 阶段 8：独立环境交接
 
 真实 run 始终使用创建它的冻结安装环境，后续开发提交不替换旧环境。先以 `--help` 核对该环境入口，再按下列命令查询和控制；占位参数来自该次启动记录，不从当前开发目录猜测。
@@ -25,7 +31,7 @@ edara-framework resume --workspace WORKSPACE --run-id RUN_ID --provider live
 
 离线验收使用仓库 test runner，测试选择与证据分别见阶段 [7](../evaluation/manifests/p333-stage7-engineering-v1.json)、[8](../evaluation/manifests/p333-stage8-engineering-v1.json) 记录。新终态的一致性与零新增发送恢复合并核验一次，绑定该次冻结源码，不将旧终态回归当作新终态证据。
 
-本轮阶段 8 已完成：第 16 次原环境完成 status/diagnose/inspect 和一次原终态控制重放，新增发送、费用及预留变化为零；独立 simulation 环境验证 pause/resume/status。第 16 次保留 `stopped`：来源绑定重审漏声明两项已完整交付的原引用，未通过提交；9 次原生本地回读及真实工具回执已保存。完整 Proposal 和外评均未完成，不再次 start 或重开该 run。后续动作需先讨论来源审查的提交／返工契约，不能补填旧引用或刷新已用机会。
+本轮阶段 8 已完成：第 16 次原环境完成 status/diagnose/inspect 和一次原终态控制重放，新增发送、费用及预留变化为零；独立 simulation 环境验证 pause/resume/status。第 16 次保留 `stopped`：来源绑定重审漏声明两项已完整交付的原引用，未通过提交；9 次原生本地回读及真实工具回执已保存。完整 Proposal 和外评均未完成，不再次 start 或重开该 run。后续已获准按 P333-X9 契约建立独立新尝试，不能补填旧引用或刷新已用机会。
 
 ## plan333 阶段 7：用户论文、运行预览与只读诊断
 

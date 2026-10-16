@@ -12,11 +12,78 @@
   "distinct_tests_finally_passed": 73,
   "feature_id": "P333-X9",
   "historical_boundary": "Old attempts and the 74/95 historical test batches were not replayed. This component does not prove scientific quality or complete plan implementation.",
+  "independent_component_evidence": {
+    "challenge": {
+      "earlier_failures_retained": true,
+      "evidence": "tool receipt only: session 43334, chunk 882231; no saved XML. Main integration has independently saved XML.",
+      "final_batch_passed": 18,
+      "seconds": 447.49,
+      "source_commit": "b68fbbfb1382573f37a4329e2666cd66ba104a27"
+    }
+  },
+  "integration": {
+    "checks": [
+      "complete actual Rubrics and source feedback",
+      "blind review challenge and downstream eligibility",
+      "multiple substantive Method/Plan revisions",
+      "stable campaign identity and historical execution guard",
+      "candidate-scoped evidence admission",
+      "five provided PDFs fake Proposal",
+      "supplementary evidence invalidation, candidate reselection and final review",
+      "progress JSON recovery identity"
+    ],
+    "distinct_tests_finally_passed": 27,
+    "retained_failures": "Integration 03 and 04 exhausted fake Policy calls because tuple/list mismatch made unchanged progress observations falsely stale. Increasing fixture allowance did not fix the cause. b306c02 normalizes paths; integration 05 passes the failed end-to-end path and JSON round-trip assertion.",
+    "source_commit": "b306c021191c03eccd90c3bcd834acdece93a2ce",
+    "source_version": "993a57decfbc569d55d171cf6e3923fcdc2e9f930e74bdb7a23fcf5562198b96",
+    "test_batches": [
+      {
+        "failures": [],
+        "file": "p333-review-integration-01.xml",
+        "seconds": 39.04,
+        "sha256": "0fc02d6bb7b0cb53f6c31b37060140256449cb394e6ac654e8f6b83b34c4b577",
+        "tests": 4
+      },
+      {
+        "failures": [],
+        "file": "p333-review-integration-02.xml",
+        "seconds": 398.17,
+        "sha256": "f016a27f9c1eb2bd57871c8ff0b595b1ef8cfa606b05d2414313f0d70e0179f0",
+        "tests": 22
+      },
+      {
+        "failures": [
+          "tests.framework.test_proposal_backtracking::test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_candidate"
+        ],
+        "file": "p333-review-integration-03.xml",
+        "seconds": 288.751,
+        "sha256": "b4784240cb526e310df21578f0ff0b0cb9c091ee3eb9f447cb1918e91e25294a",
+        "tests": 1
+      },
+      {
+        "failures": [
+          "tests.framework.test_proposal_backtracking::test_reviewed_new_paper_invalidates_selected_branch_and_preserves_other_candidate"
+        ],
+        "file": "p333-review-integration-04.xml",
+        "seconds": 476.768,
+        "sha256": "1e379c7edd2f690c3bedaec2c2e9ea448f62d1783e756f5d3b6b2db130727420",
+        "tests": 1
+      },
+      {
+        "failures": [],
+        "file": "p333-review-integration-05.xml",
+        "seconds": 110.693,
+        "sha256": "2bcbe3a463a34aede3641ab13845ef2a2eb20f48eeb98b2db744a50490292024",
+        "tests": 2
+      }
+    ],
+    "test_executions": 30
+  },
   "pending": [
-    "Independent pre-acceptance challenge integration",
-    "Scientific revision progress integration",
-    "Combined path tests and new frozen installation",
-    "Real complete reviewed Proposal and conditional external evaluation"
+    "Real complete reviewed Proposal and conditional external evaluation",
+    "General per-issue discussion/adjudication",
+    "Online rubric revision and activation",
+    "Full source-side budget-and-progress admission"
   ],
   "retained_failure": "First batch: new fixture selected an atom instead of the intended relationship; corrected fixture and separately discovered per-defect duplicate admission guard were tested in the second batch. Original failed batch retained.",
   "schema_version": "edara.review-completion-engineering/v1",

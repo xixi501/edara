@@ -2732,6 +2732,121 @@
         }
       ],
       "preparation_boundary": "One installation and zero-send preview completed. The operator script retained old expected run-count/balance assertions; corrected only the remaining unpublished readiness/backup phase without rebuild/reinstall. No paid request was sent before readiness."
+    },
+    {
+      "attempt": 30,
+      "run_id": "8ed24e4a8f634c02ba6fc42b38d632f7",
+      "wheel_sha256": "c9b2210980df191837394fa28541b04a85bd57ab376a9912b0f1eef48024d2a6",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "stopped": true,
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 119,
+        "science_artifacts": 51,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "science_artifact_kinds": {
+        "atom": 11,
+        "relation": 19,
+        "source_screening": 5,
+        "statement": 16
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "phase": "received",
+          "count": 10,
+          "sends": 11,
+          "cost": 255938,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "count": 2,
+          "sends": 2,
+          "cost": 37614,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 293552,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 377.99,
+      "explicit_not_sent_resumptions": 1,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "failures": [
+        {
+          "task_id": "8ed24e4a8f634c02ba6fc42b38d632f7:decision:1:method:review",
+          "code": "review_scope",
+          "message": "Review declares unauthorized objects"
+        }
+      ],
+      "review_verdicts": {},
+      "review_submission": {
+        "assigned_objects": 25,
+        "declared_judgments": 26,
+        "all_assigned_covered": true,
+        "extra_readable_unassigned": "artifact-2c85b1690f5527d0b9834538",
+        "formal_verdicts": 0,
+        "failed_draft_uncertain_acceptances": 7,
+        "format_repairs": 0,
+        "raw_shape_resubmission_observed": false
+      },
+      "retrieval": {
+        "actual_searches": 0,
+        "fetch_attempts": 0,
+        "new_documents": 0
+      },
+      "diagnosis": "Structured review returned all assigned objects plus one readable unassigned endpoint. Frozen source rejected the whole batch as review_scope. No formal scientific verdict or Proposal was committed. The seven accepted draft judgments depending on uncertain originals remain uncommitted and cannot be excused by corroborating views.",
+      "terminal_audit": {
+        "file": "terminal-consistency-zero-send.json",
+        "sha256": "69282322dfce773e9c3f3cd7c2dba26a3c93180c14db9f06a214b68f2c313212",
+        "verifier_file": "terminal-x13-candidate.py",
+        "verifier_sha256": "8adfeae51087a8f754521d8bec36a98520e3e4586aaa758151b7c69a412146f3",
+        "status": "passed",
+        "replay_invocations": 1,
+        "application_facts_unchanged": true,
+        "immutable_blobs_unchanged": true,
+        "checkpoint_facts_unchanged": true,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0
+      },
+      "source_commit": "862d78f9fdf1ab12a5899f3917fc75006351b0b8",
+      "execution_fingerprint": "65be2948c3dded4845e703ad0ec29ba574cdefd8671227e2730ae96e8beefad4",
+      "evidence": [
+        {
+          "file": "summary.json",
+          "sha256": "04ff442d4c7e442d96e267fdefe812920e777aa44a41d4bff2878ad470b9987f"
+        },
+        {
+          "file": "terminal-consistency-zero-send.json",
+          "sha256": "69282322dfce773e9c3f3cd7c2dba26a3c93180c14db9f06a214b68f2c313212"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -2755,11 +2870,11 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 29,
-    "run_id": "b9247f4bb37544519b98f42b03d4b5c3",
-    "proposal_status": "not_generated",
+    "attempt": 30,
+    "run_id": "8ed24e4a8f634c02ba6fc42b38d632f7",
     "stopped": true,
-    "campaign_spent_microusd": 8167433,
+    "proposal_status": "not_generated",
+    "campaign_spent_microusd": 8460985,
     "campaign_held_microusd": 55155,
     "external_evaluation_status": "not_eligible_no_complete_proposal"
   },
@@ -2845,8 +2960,7 @@
     }
   ],
   "pending_decision": {
-    "action": "discuss_raw_source_review_resubmission_gap_before_another_real_attempt",
-    "reason": "Bind raw malformed review plus failed format reply and precise field diagnostics to the existing Policy-selected full source-review resubmission, preserving object/version/material scope, reviewer identity, remaining allowance and all fees. Never fill scientific judgments from narrative by program.",
+    "action": "authorized_direct_review_assignment_fix_then_new_frozen_real_run",
     "automatic_continuation": false
   },
   "prepared_repair_release": {

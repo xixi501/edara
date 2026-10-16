@@ -19106,7 +19106,8 @@
       },
       "implementation": {
         "commits": [
-          "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49"
+          "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49",
+          "ba2bf5482362dd9be38cd3cdc7989b998aa870cd"
         ],
         "paths": [
           "src/edara/framework/domain/science.py",
@@ -19195,17 +19196,18 @@
         "Do not add experiments, online rubric evolution, automatic continuation or a parallel retry controller."
       ],
       "result": {
-        "bound_commit": "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49",
+        "bound_commit": "ba2bf5482362dd9be38cd3cdc7989b998aa870cd",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-raw-source-review-engineering-v1.json",
         "schema_version": "edara.raw-source-review-engineering/v1",
-        "sha256": "dcab5fa7bcf39fd5f2756839d5fec8b7b6449d3602540ac9aa637759e4d67395",
+        "sha256": "50f25e98b80ade0116b1219a4a178c670f7cf5ea477269db9bd05eabce85b960",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
-          "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49"
+          "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49",
+          "ba2bf5482362dd9be38cd3cdc7989b998aa870cd"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

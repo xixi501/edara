@@ -31,7 +31,8 @@ class ModelProfile(Contract):
     context_margin: int = Field(default=4096, ge=0)
     capability_source: str
     capability_verified: bool = False
-    capability_basis: Literal["endpoint", "upstream_documented"] = "endpoint"
+    capability_basis: Literal["endpoint", "upstream_documented", "upstream_documented_authorized"] = "endpoint"
+    capability_authorization: str | None = Field(default=None, exclude_if=lambda value: value is None)
     pricing: PriceProfile
     parameters: dict = Field(default_factory=dict)
     timeout_seconds: float = Field(default=900, gt=0, le=3600,

@@ -226,6 +226,7 @@ def execution_preview(config, ready):
             "capability_checked_on": model.capability_checked_on,
             "reasoning_in_output": model.reasoning_in_output,
             "capability_basis": model.capability_basis, "capability_source": model.capability_source,
+            "capability_authorization": model.capability_authorization,
             "pricing": model.pricing.model_dump(mode="json"), "tool_protocol": model.tool_protocol}
             for role, model in sorted(config.models.items())},
         quote_boundary="Model quotes describe only the preview message, not a full task or run. Actual prepared requests determine reservations.")

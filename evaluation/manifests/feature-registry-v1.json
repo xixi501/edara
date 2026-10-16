@@ -18530,6 +18530,102 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X10-W1",
+      "title": "Explicit operator-authorized upstream capability basis",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "User authorizes official GLM specifications when AutoDL does not publish complete endpoint capacity; maximum admission currently rejects every upstream basis.",
+      "expected_behavior": "Explicitly authorized upstream documentation may govern maximum capacity without being mislabeled endpoint verified. Unapproved upstream profiles remain rejected; authorization and dated sources are fingerprint-bound. No real request or run is started.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "ad4e5e25d0c4f6367b1b1d376d9c04ba8e2e8c0b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "2f2bf7d185609fbeccfda22b65c755cf7967c49842187b27b597b6d12d23d874"
+          },
+          {
+            "path": "src/edara/framework/providers/capacity.py",
+            "sha256": "c792eb061c14df6e6ff6a4d30a0395764db7c1cd571109f8a7ae2fdd184d7d3c"
+          },
+          {
+            "path": "src/edara/framework/profiles/live.py",
+            "sha256": "a5c767169616675320758325e55d9ab6263195615eace3d4105a5835abafd6d1"
+          }
+        ],
+        "input_bundle_sha256": "dad57e98c9c099e4a6428a88e3f2e1c0ee9e183396c97c16ff1dd2370d622a44",
+        "observation": "User explicitly selects GLM official fallback and requests zero-send preview only."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/providers/capacity.py",
+          "src/edara/framework/profiles/live.py"
+        ],
+        "boundary": "Future configuration only; original frozen profiles and decisions remain byte-compatible. No live probes or run creation."
+      },
+      "consumers": [
+        "All recorded live model roles",
+        "Shared generation/evaluation/campaign ledger",
+        "Zero-send configuration and complete-request previews"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X10"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_maximum_provider_capacity.py::test_authorized_upstream_capacity_is_bound_and_not_endpoint_verified"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Saved requests are read-only inputs to new prospective zero-send previews, never reissued or relabeled."
+        },
+        "metrics": [
+          {
+            "metric_id": "explicit_basis",
+            "evidence_field": "checks.explicit_basis",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "zero_send",
+            "evidence_field": "checks.zero_send",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "non_goals": [
+        "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
+        "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

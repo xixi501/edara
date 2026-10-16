@@ -66,12 +66,14 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     The binary search serializes each candidate, including max_tokens itself;
     it therefore uses the same integer ceiling as the eventual wire quote.
     """
+    authorized_upstream = (profile.capability_basis == "upstream_documented_authorized"
+        and isinstance(profile.capability_authorization, str) and bool(profile.capability_authorization.strip()))
     if (profile.capacity_policy != POLICY or not profile.capability_verified
-            or profile.capability_basis != "endpoint" or not profile.capability_source
+            or not (profile.capability_basis == "endpoint" or authorized_upstream) or not profile.capability_source
             or type(profile.context_window) is not int or profile.context_window < 1
             or type(profile.max_output_tokens) is not int or profile.max_output_tokens < 1
             or type(profile.context_margin) is not int or profile.context_margin < 0):
-        raise FrameworkError("model_not_ready", "Maximum capacity requires verified endpoint context and output capabilities")
+        raise FrameworkError("model_not_ready", "Maximum capacity requires verified endpoint or explicitly authorized upstream capabilities")
     if not profile.pricing.verified or profile.pricing.currency_basis != "USD":
         raise FrameworkError("model_not_ready", "Maximum capacity requires verified USD pricing")
     try:
@@ -137,4 +139,6 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         "transport_limits": {"max_response_bytes": max_response_bytes,
             "response_byte_limit_is_independent_of_output_tokens": True, "automatic_retries": 0},
     }
+    if authorized_upstream:
+        decision["capability"]["capability_authorization"] = profile.capability_authorization
     return actual, wire, inputs, quote, decision

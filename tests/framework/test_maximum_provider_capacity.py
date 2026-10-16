@@ -221,6 +221,33 @@ def test_maximum_requires_verified_endpoint_capacity(updates):
     assert failure.value.code == "model_not_ready"
 
 
+def test_authorized_upstream_capacity_is_bound_and_not_endpoint_verified():
+    model = maximum_profile(capability_basis="upstream_documented_authorized",
+        capability_authorization="Operator explicitly authorized official upstream rules on 2026-10-16.")
+    prepared = live.prepare_call(model, [HumanMessage(content="Full reviewer input")], [], capacity_budget=budget())
+    assert prepared.output_limit == model.max_output_tokens
+    assert prepared.capacity_decision["capability"]["capability_basis"] == "upstream_documented_authorized"
+    assert prepared.capacity_decision["capability"]["capability_authorization"] == model.capability_authorization
+    live.verify_prepared_call(model, prepared)
+    with pytest.raises(FrameworkError) as changed:
+        live.verify_prepared_call(model.model_copy(update={"capability_authorization": "Changed authorization"}), prepared)
+    assert changed.value.code == "identity_conflict"
+    from types import SimpleNamespace
+    from edara.framework.profiles.live import _model_missing
+    missing, previews = _model_missing(SimpleNamespace(models={"reviewer": model},
+        generation_limit_microusd=24000000, evaluation_limit_microusd=6000000))
+    assert missing == [] and previews["reviewer"]["status"] == "ready"
+    assert previews["reviewer"]["endpoint_capabilities_verified"] is False
+
+
+@pytest.mark.parametrize("authorization", [None, "", "   "])
+def test_upstream_basis_without_explicit_authorization_still_cannot_send(authorization):
+    model = maximum_profile(capability_basis="upstream_documented_authorized", capability_authorization=authorization)
+    with pytest.raises(FrameworkError) as failure:
+        live.prepare_call(model, [HumanMessage(content="Full input")], [], capacity_budget=budget())
+    assert failure.value.code == "model_not_ready"
+
+
 @pytest.mark.parametrize("source", ["profile", "parameters", "output_limit"])
 def test_maximum_rejects_even_a_feasible_explicit_output_override(source):
     model, options = maximum_profile(), {"capacity_budget": budget()}

@@ -2,6 +2,8 @@
 
 ## P333-X10：最大容量适配到统一发送与账本
 
+`P333-X10-W1` 增加显式授权的上游依据：`upstream_documented_authorized` 及非空 `capability_authorization` 共同冻结于模型档案、请求指纹和容量决议，不能误标为endpoint已验证。未获授权的旧 `upstream_documented` 仍不准入最大容量；未设置新增字段的历史档案序列化不变。
+
 旧 `agent/model_capacity.py`、`model_budget_state.py` 的有效 `max_available/v1` 决策迁入 `framework/providers/capacity.py`：在完整协议投影后搜索最大可用输出，联合上下文、端点能力和整数美元预算，保存可重算的决议，并按输出空间确定超时。旧 v1/v2 的初始小额度、翻倍扩容和最低额度不迁入；旧原生 StateStore、分支授权链和编排器不接入新框架。
 
 `storage/capacity.py` 从现有累计账本读取快照，`ResourceLedger.maximum_call` 在单个事务内完成新请求规划、权限检查和费用预留；没有第二套预算数据库。`AsyncCalls` 是全部 live 角色及格式纠正的共同发送入口，摘要、作者／Reviewer 的 `ScienceRecordedModel` 和 Policy／外评的 `ConcurrentRecordedModel` 均复用它。任务包中的历史限额不能重新压低该模式的输出；单任务调用、工具、身份、私有外评隔离和科学 Gate 保留。

@@ -4,7 +4,9 @@
 
 新配置的所有模型角色统一设置 `capacity_policy: "max_available/v1"`，删除 `parameters.max_tokens`；不能将部分角色留在小额度固定模式。Policy、提取、综合、候选、比较、Method／Plan、Reviewer／挑战、摘要和两家族外评均使用同一发送入口。任务包旧 `output_token_limit` 和摘要工作模型的限额不再给该模式追加小上限；单任务调用、工具权限及资金约束继续有效。旧冻结配置不添加新字段，保留原请求语义。
 
-端点档案必须提供有日期的能力依据、准确的上下文／最大输出、安全余量、推理是否计入输出，以及已核实的美元计价。`capability_basis=upstream_documented` 不能冒充代理端点已核实的能力。当前 AutoDL GLM-5.3-flash 的公开页面仅给出 `1000K` 上下文，尚不足以确认精确 token 数和最大输出；现存档案在新模式下明确 `not_ready`，不得据此启动。
+端点档案必须提供有日期的能力依据、上下文／最大输出、安全余量、推理计费约定，以及已核实的美元计价。`capability_basis=upstream_documented` 不能冒充代理端点已核实的能力。2026-10-16 用户明确授权：AutoDL 查不到完整规格时采用 GLM 官网。相应新配置使用 `upstream_documented_authorized`，并写入非空 `capability_authorization`；该授权连同官网来源进入请求指纹和容量决议。预览可为 ready，但 `endpoint_capabilities_verified` 仍为 false。旧未授权配置继续拒绝，旧请求不改写。
+
+AutoDL GLM-5.3-flash 页面列 `1000K` 上下文，未列最大输出和分档推理额度。按 [GLM 官方模型页](https://docs.z.ai/guides/vlm/glm-5.3-flash) 的 1M／128K 及 [Chat Completion 参数](https://docs.z.ai/api-reference/llm/chat-completion)，本次配置采用上下文 1000000、最大输出 131072，保留4096余量；不把迁移前档案的1048576当作当前API的额外授权。GLM-5.3-Flash 必须 `thinking.type=enabled`，允许 `reasoning_effort=low/high/max`，官网默认/推荐max；本次保留原low，核对容量不改变科研推理强度。官网未给出每档固定token数或独立 `budget_tokens` 参数，因此不编造独立推理配额；延续推理与正文共用输出预算的记账约定，正文没有单独保证的预留。[保留思维规则](https://docs.z.ai/guides/capabilities/thinking-mode)要求 `clear_thinking=false` 时完整按原顺序回传历史reasoning_content，当前配置及发送实现保留此行为。
 
 完整消息、工具 schema、历史推理及协议封装形成后，计算 `min(端点最大输出, 上下文减输入及余量, 实际剩余资金可承担的输出)`。输入使用最终 canonical wire 的 UTF-8 字节数加 1024 的保守上界，**不是实际 tokenizer 或账单 token 数**；输出候选本身的序列化长度也参与计算。没有起步档、翻倍阶梯或最低输出地板。不能容纳完整输入和至少一个输出 token 时，零发送并保留诊断，不裁剪必需材料。
 

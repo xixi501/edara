@@ -19107,7 +19107,8 @@
       "implementation": {
         "commits": [
           "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49",
-          "ba2bf5482362dd9be38cd3cdc7989b998aa870cd"
+          "ba2bf5482362dd9be38cd3cdc7989b998aa870cd",
+          "4255c17e4b2f23f9f1726eaf027846dff324e3a0"
         ],
         "paths": [
           "src/edara/framework/domain/science.py",
@@ -19145,7 +19146,8 @@
         "fixed_tests": [
           "tests/framework/test_raw_source_review_rework.py::test_policy_graph_resubmits_raw_review_with_original_limits_and_full_delivery",
           "tests/framework/test_raw_source_review_rework.py::test_repeated_raw_defect_does_not_refresh_opportunity",
-          "tests/framework/test_source_review_assignment.py::test_readable_extra_gets_policy_rework_without_reviewing_that_endpoint"
+          "tests/framework/test_source_review_assignment.py::test_readable_extra_gets_policy_rework_without_reviewing_that_endpoint",
+          "tests/framework/test_context_science.py::test_unique_readings_retains_neighbor_only_bodies_and_reconstructs_original_order"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -19198,18 +19200,19 @@
         "Do not add experiments, online rubric evolution, automatic continuation or a parallel retry controller."
       ],
       "result": {
-        "bound_commit": "ba2bf5482362dd9be38cd3cdc7989b998aa870cd",
+        "bound_commit": "4255c17e4b2f23f9f1726eaf027846dff324e3a0",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-raw-source-review-engineering-v1.json",
         "schema_version": "edara.raw-source-review-engineering/v1",
-        "sha256": "50f25e98b80ade0116b1219a4a178c670f7cf5ea477269db9bd05eabce85b960",
+        "sha256": "debf4ba2425f46e823f71e0eeb0ba731a44abf503a06eedaf3cb38bc439a82fd",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
           "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49",
-          "ba2bf5482362dd9be38cd3cdc7989b998aa870cd"
+          "ba2bf5482362dd9be38cd3cdc7989b998aa870cd",
+          "4255c17e4b2f23f9f1726eaf027846dff324e3a0"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

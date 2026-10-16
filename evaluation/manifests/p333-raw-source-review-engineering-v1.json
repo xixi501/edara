@@ -2,8 +2,8 @@
   "schema_version": "edara.raw-source-review-engineering/v1",
   "feature_id": "P333-X13",
   "status": "passed",
-  "implementation_commit": "ba2bf5482362dd9be38cd3cdc7989b998aa870cd",
-  "source_version": "409d3ca567fa6a2976a5e3c21c418edf3e350889ab3cadf5d8df340d59ca7992",
+  "implementation_commit": "4255c17e4b2f23f9f1726eaf027846dff324e3a0",
+  "source_version": "43604c195ae0c99699443fe0194f4af5e4eedfb0275276b1aecba0bb92c58af8",
   "checks": {
     "policy_raw_review_rework": true,
     "originals_and_fees_preserved": true,
@@ -20,9 +20,12 @@
     "readable_unassigned_is_coverage_not_authority": true,
     "assigned_ids_in_actual_tool_schema": true,
     "extra_judgment_not_program_filtered": true,
-    "formal_endpoint_not_rereviewed": true
+    "formal_endpoint_not_rereviewed": true,
+    "original_reading_order_and_neighbor_only_bodies_preserved": true,
+    "source_reading_conflicts_rejected": true,
+    "saved_child_zero_send_capacity_preview": true
   },
-  "distinct_test_nodes_finally_passed": 65,
+  "distinct_test_nodes_finally_passed": 76,
   "new_raw_test_nodes": 19,
   "test_batches": [
     {
@@ -64,6 +67,13 @@
       "tests": 51,
       "failures": [],
       "seconds": 159.458
+    },
+    {
+      "file": "p333-review-readings-first.xml",
+      "sha256": "2546107d4c18a4b8701e2844989a23a84d8873554ac6af32d28d33131d5a67b7",
+      "tests": 34,
+      "failures": [],
+      "seconds": 94.805
     }
   ],
   "retained_failure_explanations": [
@@ -108,5 +118,45 @@
       "formal_reviews": 0,
       "model_sends": 0
     }
+  },
+  "distinct_test_nodes_basis": "Incremental union over recorded batches; only the latest 34 affected checks were rerun on source43604c. No claim of one clean full regression.",
+  "latest_source_verified_nodes": 34,
+  "test_launcher_notes": [
+    "This batch had no pytest failures. Before tests began, one default runner directory creation was sandbox-denied, then --basetemp was rejected as runner-owned. The standard runner command without --basetemp succeeded with authorized external test workspace access."
+  ],
+  "readings_capacity_followup": {
+    "trigger_attempt": 31,
+    "implementation_commit": "4255c17e4b2f23f9f1726eaf027846dff324e3a0",
+    "source_version": "43604c195ae0c99699443fe0194f4af5e4eedfb0275276b1aecba0bb92c58af8",
+    "scope": "Reuse existing unique ref/text bodies and ordered context IDs for original readings, including neighbor-only bodies and original reading order. Preserve full reply, material, quality flags, scope, costs and capacity estimator.",
+    "diagnosis": {
+      "file": "stopped-rework-capacity-index.json",
+      "sha256": "5f2c58aa976dbd53fd95e82e31892bf32afe5186dc663969bc3e340c99063811"
+    },
+    "zero_send_preview": {
+      "file": "unique-readings-zero-send-preview.json",
+      "sha256": "e3fa5db1b9a103856ccb07dcb42c9ff6d02a0e97ee0aa2c0388a5cc944438624"
+    },
+    "source_proof": {
+      "all_refs_text_quality_edges_and_order_restored_exactly": true,
+      "full_original_reply_identical": true,
+      "neighbor_edges": 207,
+      "neighbor_only_bodies": 29,
+      "new_context_bytes": 732127,
+      "new_readings_bytes": 180965,
+      "old_context_bytes": 961591,
+      "old_readings_bytes": 415115,
+      "original_reading_order": 98,
+      "other_complete_context_fields_identical": true,
+      "unique_bodies": 127
+    },
+    "input_bound": 796180,
+    "output_limit": 131072,
+    "timeout_seconds": 1800,
+    "quote_microusd": 149289,
+    "model_sends": 0,
+    "new_reservations": 0,
+    "real_reviewer_resubmission_success": false,
+    "new_run_started": false
   }
 }

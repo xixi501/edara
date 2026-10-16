@@ -2847,6 +2847,139 @@
           "sha256": "69282322dfce773e9c3f3cd7c2dba26a3c93180c14db9f06a214b68f2c313212"
         }
       ]
+    },
+    {
+      "attempt": 31,
+      "run_id": "06fdd1e08cca424b892830172a89b1e6",
+      "wheel_sha256": "e975c01f2a4848ed6bd996e3bd357810fb23079a1c1adb2e9846e976670abf18",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "stopped": true,
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 296,
+        "science_artifacts": 38,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "science_artifact_kinds": {
+        "atom": 12,
+        "relation": 12,
+        "source_screening": 5,
+        "statement": 9
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "phase": "received",
+          "count": 14,
+          "sends": 14,
+          "cost": 379777,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "count": 5,
+          "sends": 5,
+          "cost": 86757,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 466534,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 436.21,
+      "elapsed_basis": "Saved launch-intent timestamp to immutable generation-result file mtime; includes material import.",
+      "explicit_not_sent_resumptions": 0,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "failures": [
+        {
+          "task_id": "06fdd1e08cca424b892830172a89b1e6:decision:1:method:review",
+          "code": "uncertain_source",
+          "message": "Source review was not committed: [{\"artifact_id\":\"artifact-a0301c85ae039fcfa6ad9fd7\",\"code\":\"uncertain_source\",\"declared_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\",\"doc-6676165ab174f65ce0996794:#/texts/135/digital-cells-v1\"],\"delivered_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\",\"doc-6676165ab174f65ce0996794:#/texts/135/digital-cells-v1\"],\"duplicate_indices\":[],\"missing_span_ids\":[],\"path\":\"reviews.0.verdict\",\"required_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\",\"doc-6676165ab174f65ce0996794:#/texts/135/digital-cells-v1\"],\"uncertain_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\"]},{\"artifact_id\":\"artifact-d81afb4a677e89064ebacb99\",\"code\":\"uncertain_source\",\"declared_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\",\"doc-6676165ab174f65ce0996794:#/texts/149/digital-cells-v1\"],\"delivered_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\",\"doc-6676165ab174f65ce0996794:#/texts/149/digital-cells-v1\"],\"duplicate_indices\":[],\"missing_span_ids\":[],\"path\":\"reviews.1.verdict\",\"required_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\",\"doc-6676165ab174f65ce0996794:#/texts/149/digital-cells-v1\"],\"uncertain_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\"]},{\"artifact_id\":\"artifact-c749fe1ae7847e59f40b3050\",\"code\":\"uncertain_source\",\"declared_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\",\"doc-6676165ab174f65ce0996794:#/texts/135/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/181\",\"doc-6676165ab174f65ce0996794:#/texts/182\"],\"delivered_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\",\"doc-6676165ab174f65ce0996794:#/texts/135/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/181\",\"doc-6676165ab174f65ce0996794:#/texts/182\"],\"duplicate_indices\":[],\"missing_span_ids\":[],\"path\":\"reviews.7.verdict\",\"required_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\",\"doc-6676165ab174f65ce0996794:#/texts/135/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/181\",\"doc-6676165ab174f65ce0996794:#/texts/182\"],\"uncertain_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/135\"]},{\"artifact_id\":\"artifact-150596b66bf4f69d713c55b8\",\"code\":\"uncertain_source\",\"declared_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/148\",\"doc-6676165ab174f65ce0996794:#/texts/148/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/22/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/25/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/32\"],\"delivered_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/148\",\"doc-6676165ab174f65ce0996794:#/texts/148/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/22/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/25/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/32\"],\"duplicate_indices\":[],\"missing_span_ids\":[],\"path\":\"reviews.9.verdict\",\"required_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/148\",\"doc-6676165ab174f65ce0996794:#/texts/148/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/22/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/25/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/32\"],\"uncertain_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/148\"]},{\"artifact_id\":\"artifact-b25039de80a90c0ace06d813\",\"code\":\"uncertain_source\",\"declared_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\",\"doc-6676165ab174f65ce0996794:#/texts/149/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/22/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/25/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/32\"],\"delivered_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\",\"doc-6676165ab174f65ce0996794:#/texts/149/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/22/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/25/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/32\"],\"duplicate_indices\":[],\"missing_span_ids\":[],\"path\":\"reviews.10.verdict\",\"required_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\",\"doc-6676165ab174f65ce0996794:#/texts/149/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/22/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/25/digital-cells-v1\",\"doc-6676165ab174f65ce0996794:#/texts/32\"],\"uncertain_span_ids\":[\"doc-6676165ab174f65ce0996794:#/texts/149\"]}]\n"
+        },
+        {
+          "task_id": "06fdd1e08cca424b892830172a89b1e6:decision:2:method:review",
+          "code": "context_capacity",
+          "message": "Complete wire input leaves no positive output capacity; no material was trimmed"
+        }
+      ],
+      "review_verdicts": {},
+      "review_submission": {
+        "assigned_objects": 15,
+        "formal_verdicts": 0,
+        "uncertain_source_diagnostics": 5,
+        "policy_selected_complete_resubmission": true,
+        "rework_same_original_scope_and_model": true,
+        "original_model_calls": 64,
+        "inherited_model_calls": 63,
+        "inherited_tool_calls": 64,
+        "original_reply_prepared": true,
+        "rework_original_reply_actually_delivered": false,
+        "child_operations": 0,
+        "raw_shape_resubmission_observed": false,
+        "format_repairs": 0
+      },
+      "retrieval": {
+        "actual_searches": 0,
+        "fetch_attempts": 0,
+        "acquire_tasks": 0,
+        "new_documents": 0
+      },
+      "diagnosis": "The original source review attempted acceptance with five necessary uncertain citations and was never committed. Policy selected the original-scope full resubmission with inherited resources; the first child request was blocked before preparation/admission by conservative wire capacity. Complete original reply and diagnostics exist only in prepared_context, not a delivered child request. Stop prose cites older acquisition history; run31 itself did not search or acquire.",
+      "terminal_audit": {
+        "file": "terminal-consistency-zero-send.json",
+        "sha256": "79f5e50d0d065db4fea4d60c66a17d74bc0806a579365a995d01a0993f164fe7",
+        "verifier_file": "terminal-x13-assignment-candidate.py",
+        "verifier_sha256": "980f333f908ba1e1ed0bb8be86c346f7f18c38f7915d997296f06d6ed4eabdf4",
+        "status": "passed",
+        "replay_invocations": 1,
+        "application_facts_unchanged": true,
+        "immutable_blobs_unchanged": true,
+        "checkpoint_facts_unchanged": true,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0
+      },
+      "source_commit": "da62ee9d2a1c81332c2a611b661f35509db24f05",
+      "execution_fingerprint": "409d3ca567fa6a2976a5e3c21c418edf3e350889ab3cadf5d8df340d59ca7992",
+      "stop_reason_raw": "The current legal_actions menu contains only \"stop\", and no acquire, synthesize, resolve_gap, close_gaps or review dispatch is offered for this run, so no authorized action can advance the goal. The evidence record does contain concrete completed work: four proved literal verified_digital_cells views (doc-9f4e34179d66b7eda575b8df:#/texts/22, 195, 134, 135) were delivered and read for LERF spans that earlier reviews flagged as parser-uncertain, and the external route for the rendering-equation spans 103/109 failed only in acquisition (blocked prior request, empty query, metadata-only crossref DOI with no fulltext, arxiv fetch_failed/response_size_limit). However, the remaining blockers are unresolved and must be preserved rather than declared resolved: the two independent source-review rework tasks (06fdd1e08cca424b892830172a89b1e6:decision:1:method:review and :decision:2:method:review) are marked blocked after failing on context_capacity, so the required independent review of the already-acquired literal views has not been completed; the generic gap 06fdd1e08cca424b892830172a89b1e6:gap:method (\"The topic of this paper is 3D language field modeling.\") is still status=open with no accepted resolution or relation; the volume-rendering citations #/texts/103 and #/texts/109 remain parser-marked origin=mixed/uncertain=true with no reliable literal counterpart available locally; and no method hypothesis, comparison, or independently reviewed Proposal exists. Stopping therefore preserves these concrete unresolved issues without fabricating progress, closure or approval.",
+      "evidence": [
+        {
+          "file": "summary.json",
+          "sha256": "acd9d8e8392e7e235d922b000308c8cf77ecccde56e7af18bd0bdeb98b524f24"
+        },
+        {
+          "file": "terminal-consistency-zero-send.json",
+          "sha256": "79f5e50d0d065db4fea4d60c66a17d74bc0806a579365a995d01a0993f164fe7"
+        },
+        {
+          "file": "stopped-rework-capacity-index.json",
+          "sha256": "5f2c58aa976dbd53fd95e82e31892bf32afe5186dc663969bc3e340c99063811"
+        }
+      ],
+      "post_stop_boundary": "User requested direct repair, targeted validation and handoff; no further run or automatic continuation."
     }
   ],
   "budget_microusd": {
@@ -2870,11 +3003,11 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 30,
-    "run_id": "8ed24e4a8f634c02ba6fc42b38d632f7",
+    "attempt": 31,
+    "run_id": "06fdd1e08cca424b892830172a89b1e6",
     "stopped": true,
     "proposal_status": "not_generated",
-    "campaign_spent_microusd": 8460985,
+    "campaign_spent_microusd": 8927519,
     "campaign_held_microusd": 55155,
     "external_evaluation_status": "not_eligible_no_complete_proposal"
   },
@@ -3038,5 +3171,14 @@
     "engineering_manifest": "evaluation/manifests/p333-review-loop-engineering-v1.json",
     "installation_performed_once": true,
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
+  },
+  "current_stop_boundary": {
+    "reason": "User requested repair and handoff without another run.",
+    "new_runs_authorized": false,
+    "automatic_continuation": false,
+    "repair_commit": "4255c17e4b2f23f9f1726eaf027846dff324e3a0",
+    "repair_source_version": "43604c195ae0c99699443fe0194f4af5e4eedfb0275276b1aecba0bb92c58af8",
+    "old_run_reopened": false,
+    "new_frozen_environment_prepared": false
   }
 }

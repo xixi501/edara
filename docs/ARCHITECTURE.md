@@ -1,5 +1,7 @@
 # 架构与制品契约
 
+本地只读参数反馈沿用LangChain ToolNode与现有middleware：`P333-X7-W3` 在返回模型原响应前对整批作只读分类，每个工具执行前重核同一批次；只对授权文档内不存在的段落ID返回ToolMessage error，整批不执行。它不增加科研状态、独立重试循环或新的权限，原调用额度与来源资格继续有效。
+
 ## P333-X10：最大容量适配到统一发送与账本
 
 `P333-X10-W1` 增加显式授权的上游依据：`upstream_documented_authorized` 及非空 `capability_authorization` 共同冻结于模型档案、请求指纹和容量决议，不能误标为endpoint已验证。未获授权的旧 `upstream_documented` 仍不准入最大容量；未设置新增字段的历史档案序列化不变。

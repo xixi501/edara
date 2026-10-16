@@ -2055,6 +2055,79 @@
           "sha256": "09d1eb2ae39e9021ecd95170e54269675c393492ac43e9a64ca134c873f1af1f"
         }
       ]
+    },
+    {
+      "attempt": 25,
+      "run_id": "53f601b4a803420a95507583c41588e6",
+      "source_commit": "d39d499b95c106f604b6862373e9a8e9ad5bee16",
+      "execution_fingerprint": "3c89257bd682b3f018294bdae57f0cc2fce55b5a5427082fd3005bca1e3dedc9",
+      "wheel_sha256": "6f30784dddd2a59923cb133b8f543d1ba165648dca0c873736ce1b65f2aa5773",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "diagnosis": "Nonexistent LERF texts/277, neither delivered nor in document/context keys; correct scope rejection had no bounded ToolMessage feedback route.",
+      "failures": [
+        {
+          "task_id": "53f601b4a803420a95507583c41588e6:decision:0:method:extract",
+          "code": "scope_violation"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 18,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "usage_cost_microusd": 62744,
+      "reserved_microusd": 0,
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "maximum_capacity_observed": {
+        "all_model_and_summary_requests": 7,
+        "output_limit": 393216,
+        "timeout_seconds": 5400
+      },
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "711d19ff2d7316ebce567a62781e1b320f80c22fa338ce8a5d1ee98caca5d760"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "394743bee7ffb7d3fac4651b22884ef4a59597098c503f5e0a500f974ba32f86"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "98c93cf7dfac3df343a35810454a15c507fa433a0117b6d830329d7147eff1c9"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "e796135bae8875508ec81493d25522b6dffd2d2b6ff37d809a12bbc480fe6a2d"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -2078,22 +2151,13 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 24,
-    "run_id": "d04e19c90a2a464a87c03172f7b88ef3",
-    "campaign_spent_microusd": 3871744,
-    "campaign_reserved_microusd": 55155,
-    "model_outcome_unknown_reserved_microusd": 8342,
-    "model_received_missing_usage_reserved_microusd": 46813,
-    "search_operations": 18,
-    "fetch_operations": 15,
-    "generation_status": "paused_after_received_policy_output_truncation",
-    "scope": "attempts_1_through_24; source synthesis completed, next root Policy truncated; paused with original failure and received cost preserved",
-    "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 47,
-    "source_reviews_in_latest_run": 41,
-    "scientific_experiments_run": false,
-    "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received",
-    "proposal_status": "not_generated"
+    "attempt": 25,
+    "run_id": "53f601b4a803420a95507583c41588e6",
+    "stopped": true,
+    "spent_microusd": 3934488,
+    "held_microusd": 55155,
+    "proposal_status": "not_generated",
+    "next_action": "Targeted local-read feedback repair, then independently frozen next attempt under existing authorization."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -2207,11 +2271,11 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "Latest user instruction: complete maximum-capacity repair and offline verification, then stop before the next real run.",
-    "requires_explicit_user_resume": true,
+    "reason": "User explicitly authorized active concentrated launch and direct engineering blocker repair; automatic continuation remains paused.",
+    "requires_explicit_user_resume": false,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
-    "current_thread_execution_authorized": false,
+    "current_thread_execution_authorized": true,
     "automation_resume_authorized": false
   },
   "provider_incident": {

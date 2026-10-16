@@ -53,6 +53,10 @@ class ToolAuthorization(AgentMiddleware):
         self.task, self.repo = task, repo
 
     async def awrap_tool_call(self, request, handler):
+        from ..storage.readonly_tools import rejected_span_message
+        rejected = await asyncio.to_thread(rejected_span_message, request, self.task, self.repo)
+        if rejected is not None:
+            return rejected
         call = request.tool_call
         authorize(self.task, self.repo, call["name"], call["args"])
         await asyncio.to_thread(self.repo.record_tool_use, self.task,

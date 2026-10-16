@@ -18638,6 +18638,107 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X7-W3",
+      "title": "Return precise nonexistent local span feedback without executing the batch",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Attempt25 requested a nonexistent span inside an authorized document. Correct scope rejection terminated the worker before it could receive a tool error and choose an exact returned ID.",
+      "expected_behavior": "Only well-formed read_span requests for nonexistent keys inside already authorized documents receive batch-wide ToolMessage error feedback. The whole batch executes no reads and records no successful tool or source receipt. Other authority, identity, cancellation, stale-input and quota errors remain fatal. The model chooses subsequent IDs within original call and tool budgets; no scientific verdict or old response changes.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "d39d499b95c106f604b6862373e9a8e9ad5bee16",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/readonly_tools.py",
+            "sha256": "4030b98b903146c30346e7300737fd3df2f3d2ed7f1e6bde3f8f740bfa5953c3"
+          },
+          {
+            "path": "src/edara/framework/context/recorded.py",
+            "sha256": "f9b005ed6500d2ada4fbca41d7e1408c0fbbee140396cbf9db02d9c64ec78150"
+          },
+          {
+            "path": "src/edara/framework/runtime/science.py",
+            "sha256": "09853630104b3720aa8b09932ce5f69a1c5cd9921e897b3966fd81900c2be55d"
+          },
+          {
+            "path": "src/edara/framework/runtime/proposal.py",
+            "sha256": "8e6f8e545d495c4ae177e770303d84a6074951db44f72280bedb5d32521fd331"
+          }
+        ],
+        "input_bundle_sha256": "0acdd7187b6c755a740725afe44c1e707a7080a8f20d8393a1f5e00423841115",
+        "observation": "Attempt25 stopped with exact scope_violation; nonexistent LERF texts/277 was neither present nor delivered. No scientific reviews or drafts committed."
+      },
+      "implementation": {
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/readonly_tools.py",
+          "src/edara/framework/context/recorded.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/runtime/proposal.py"
+        ],
+        "boundary": "Direct observed local-read feedback repair only. No new scientific actions, permission expansion, global quotas, hidden retries or old-run reopening."
+      },
+      "consumers": [
+        "All recorded live model roles",
+        "Shared generation/evaluation/campaign ledger",
+        "Zero-send configuration and complete-request previews"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X7-W2"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_local_span_feedback.py::test_invalid_local_span_batch_returns_errors_then_model_reselects"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Saved requests are read-only inputs to new prospective zero-send previews, never reissued or relabeled."
+        },
+        "metrics": [
+          {
+            "metric_id": "atomic_feedback",
+            "evidence_field": "checks.atomic_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "authority_preserved",
+            "evidence_field": "checks.authority_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "non_goals": [
+        "Do not import the old native orchestrator, enable real experiments/report authoring, or claim unverified proxy endpoint limits.",
+        "Do not remove task call/tool permissions or the 24/6/30 USD cumulative budget."
+      ],
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

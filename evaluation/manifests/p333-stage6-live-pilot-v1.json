@@ -1649,6 +1649,102 @@
           "sha256": "665375041bace8d9d534140ece443aeea2197584ab2febb2407842a0d99c3682"
         }
       ]
+    },
+    {
+      "attempt": 21,
+      "run_id": "a4e44da0987a4f43adfd6fcbe2e247ac",
+      "source_commit": "64d9634000c9023362d71ffe37ba9489f09062a6",
+      "execution_fingerprint": "249a51b8da55c47cc567b31d35bdfa34c6a2adaaf01575f3f5db4f45d66e53c9",
+      "wheel_sha256": "aced1fb917724a8d0baf76717a06b331cbe03d0baf10c9ebc88986d87df627c0",
+      "config_sha256": "dcc7978ca8fcf82841f533f41a2a6d8335fbb9a5eb95f61c07a224cdb30f3c51",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "author_tool_protocol": "native",
+      "diagnosis": "Exact uncertain-source feedback led to a successful independent source-review resubmission: 30 accepted, 5 insufficient, 1 rejected. Policy could synthesize or acquire and chose supplementation. The subsequent extraction exceeded conservative input capacity after two calls because repeated artifact provenance inflated mandatory context. Final model stop prose misnamed the corrected review as blocked; stored failures are original review decision:1 (handled) and extract decision:4. No scientific verdict was rewritten.",
+      "failures": [
+        {
+          "task_id": "a4e44da0987a4f43adfd6fcbe2e247ac:decision:1:method:review",
+          "code": "uncertain_source"
+        },
+        {
+          "task_id": "a4e44da0987a4f43adfd6fcbe2e247ac:decision:4:method:extract",
+          "code": "context_capacity"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 689,
+        "science_artifacts": 46,
+        "science_reviews": 36,
+        "proposal_artifacts": 1
+      },
+      "review_verdicts": {
+        "accepted": 30,
+        "insufficient": 5,
+        "rejected": 1
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 22,
+          "sends": 22,
+          "cost": 558480,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "count": 8,
+          "sends": 8,
+          "cost": 99498,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 657978,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 696.113,
+      "elapsed_wall_boundary": "Launch intent through saved terminal result; includes preparation.",
+      "stopped": true,
+      "paused": false,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "not_run; targeted read-only diagnosis only",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "259611435701c5595f50a4ec02760214c9c78e73158526b54017cd7c48f632f7"
+        },
+        {
+          "file": "installed-package.json",
+          "sha256": "a7a49f07af29876ac1759983ae64875383f65ddf65a9b13c6ce07c396223149f"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "f47f99029c54c3f40cda138fefb0aeb19b2fa2d767e0d289d7467c1f05119e4f"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "dd8715918fc6c3b2b7da56025bc8f379b39bb52db307010362c8f2e05212f10f"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -1672,21 +1768,22 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 16,
-    "run_id": "d020083b04a04443be188194b3454326",
-    "campaign_spent_microusd": 1320422,
+    "attempt": 21,
+    "run_id": "a4e44da0987a4f43adfd6fcbe2e247ac",
+    "campaign_spent_microusd": 2409431,
     "campaign_reserved_microusd": 55155,
     "model_outcome_unknown_reserved_microusd": 8342,
     "model_received_missing_usage_reserved_microusd": 46813,
     "search_operations": 18,
     "fetch_operations": 15,
-    "generation_status": "stopped_after_bound_source_rework_coverage_omission",
-    "scope": "attempts_1_through_16; attempt16 terminal audit/replay passed; no additional paid attempt authorized by this closeout",
+    "generation_status": "stopped_after_supplement_extract_context_capacity",
+    "scope": "attempts_1_through_21; latest run targeted diagnosis only, no complete Proposal; user-authorized engineering repair continues",
     "parsed_documents_in_latest_run": 5,
-    "science_artifacts_in_latest_run": 25,
-    "source_reviews_in_latest_run": 0,
+    "science_artifacts_in_latest_run": 46,
+    "source_reviews_in_latest_run": 36,
     "scientific_experiments_run": false,
-    "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received"
+    "deepseek_current_status": "official_status_normal_and_actual_generation_responses_received",
+    "proposal_status": "not_generated"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

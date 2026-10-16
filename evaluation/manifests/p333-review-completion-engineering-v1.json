@@ -292,5 +292,24 @@
       "tests": 4
     }
   ],
-  "test_executions": 78
+  "test_executions": 78,
+  "shared_context_provenance": {
+    "status": "targeted_checks_passed",
+    "test_file": "p333-context-provenance-01.xml",
+    "sha256": "491435d681c3efec764773638124d22aa0a85591534b6e8a9ea40b247d4807dd",
+    "passed": 8,
+    "failed": 0,
+    "warning": "Existing record_property/xunit2 warning in five-PDF integration test.",
+    "scope": "Lossless context provenance factoring, mandatory source retention, summary/recovery, complete fake five-PDF Proposal with independent challenges.",
+    "real_request_diagnostic": {
+      "file": "p333-provenance-diagnostic.json",
+      "sha256": "b4dc39fa923bf5e8dec45d6df93997931a538581eb9f8ed56f37e12891ea971d",
+      "original_context_bytes": 816710,
+      "new_context_bytes": 291572,
+      "restored_exactly": true,
+      "database_writes": 0,
+      "model_calls": 0
+    },
+    "boundary": "Raw artifacts, rules, packages, source bodies and actual capacity checks unchanged. Does not prove scientific acceptance."
+  }
 }

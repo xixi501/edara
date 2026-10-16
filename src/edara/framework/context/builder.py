@@ -1,6 +1,8 @@
 """Complete mandatory material and an explicit conservative capacity estimate."""
 from __future__ import annotations
 
+import hashlib
+
 from langchain_core.messages import messages_to_dict
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
@@ -25,6 +27,42 @@ def check_capacity(messages, tools, input_limit: int) -> int:
                              f"UTF-8-byte/framing units; authorized input limit is {input_limit}. "
                              "Split the task or authorize greater capacity; no material was trimmed.")
     return estimate
+
+
+def share_dependencies(context):
+    """Factor identical provenance lists, without changing scientific records.
+
+    Stored artifacts and read tools retain their original representation. Only
+    this prepared context uses references to complete lists delivered alongside
+    it; no provenance is inferred from a model summary or omitted.
+    """
+    records = [record for field in ("artifacts", "related_artifacts")
+               for record in context.get(field, ())]
+    groups = {}
+    for record in records:
+        dependencies = record.get("dependencies")
+        if isinstance(dependencies, list) and dependencies:
+            raw = canonical(dependencies)
+            groups.setdefault(raw, []).append(record)
+    shared, replacements = {}, {}
+    for raw, identical in groups.items():
+        if len(identical) < 2 or len(raw) < 512:
+            continue
+        key = hashlib.sha256(raw).hexdigest()
+        shared[key] = identical[0]["dependencies"]
+        for record in identical:
+            if "dependencies_ref" in record:
+                raise FrameworkError("context_coverage", "Artifact already has a provenance reference")
+            replacements[id(record)] = {**{k: v for k, v in record.items() if k != "dependencies"},
+                                         "dependencies_ref": key}
+    if not shared:
+        return context
+    return {**context,
+            **{field: [replacements.get(id(record), record) for record in context[field]]
+               for field in ("artifacts", "related_artifacts") if field in context},
+            "dependency_sets": shared,
+            "dependency_encoding": "sha256-canonical-list/v1: each dependencies_ref names the complete "
+                                   "original dependencies list in dependency_sets; all entries apply."}
 
 
 class ContextBuilder:
@@ -60,4 +98,4 @@ class ContextBuilder:
                 "catalog": self.repo.catalog(task)}
         if package.context_artifact_ids:
             context["related_artifacts"] = self.repo.context_artifacts(task)
-        return context
+        return share_dependencies(context)

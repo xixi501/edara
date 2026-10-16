@@ -1087,3 +1087,9 @@ edara-agent research batch resume --manifest <batch.json>
 `start` 不替换已有 run；`resume` 核对原绑定的源码、topic/config 和目录，已达阶段边界的条目不再启动。Windows 子进程以 Hidden 启动，每次独立 stdout/stderr/result 文件。单个 run 使用原生 `research pause --run-dir <run>`，不会暂停另一条目；批量 pause 向清单各 run 分别提交原生暂停请求。
 
 状态分别显示每个 topic 的真实阶段、进程、等待原因、结算、未知和预留。请求等待共享账户配额或 Retry-After 冷却时，不消耗恢复次数、不新建发送尝试；进程异常只释放本地占位，未知调用保留原账本处理。默认最多两个模型请求、每 run 一个，重型本地任务串行。两个真实进程的 fake provider 测试只能证明隔离和流程契约；新付费 topic 的研究内容和额度必须另由清单明确。
+
+### 固定上下文中的共享来源依赖
+
+`ContextBuilder` 对 `artifacts`／`related_artifacts` 中字节完全相同的 `dependencies` 列表，以 `dependency_sets` 保存一次，各制品的 `dependencies_ref` 指向该完整列表的 canonical SHA-256。展开后必须与原列表逐项一致，包含原 run、task、document、span 和文本哈希；不同任务的依赖不合并。只改变准备输入的表示，存储制品和读取工具仍返回原表示。完整科学字段、规则、任务包、原文和原审查意见不裁剪，实际请求容量检查继续执行。
+
+第 21 次停止说明中的“修正后审查被阻塞”是 Policy 叙述错误；应以记录的失败、处理状态和实际菜单为准。原 review 错误已由新 Reviewer 提交处理，后续停止来自补证提取容量错误。

@@ -106,6 +106,44 @@ def test_capacity_counts_tools_and_does_not_truncate():
         check_capacity([HumanMessage(content="x")], [schema], 2000)
 
 
+def test_shared_provenance_is_lossless_and_preserves_scientific_context(tmp_path):
+    from copy import deepcopy
+    import hashlib
+    from edara.framework.storage.blobs import canonical
+
+    _, task = setup(tmp_path)
+    repo = RepositoryView(task)
+    repo.value = repo.value.model_copy(update={"artifact_ids": ("a", "b", "c"),
+                                              "context_artifact_ids": ("d",)})
+    provenance = [{"run_id": task.run_id, "task_id": "original-author", "span_id": f"span-{i}",
+                   "text_sha256": "a" * 64, "document_id": "paper"} for i in range(20)]
+    records = [{"artifact_id": key, "dependencies": deepcopy(provenance),
+                "data": {"claim": "Only under IID conditions", "counterevidence": "Shift fails"},
+                "review_status": "insufficient", "review_ids": ["original-review"]}
+               for key in ("a", "b", "c", "d")]
+    # Distinct task provenance must not be merged just because spans match.
+    records[2]["dependencies"][0]["task_id"] = "different-author"
+    original = deepcopy(records)
+    repo.artifacts = lambda _: records[:3]
+    repo.context_artifacts = lambda _: records[3:]
+    result = ContextBuilder(repo).build(task)
+    assert records == original
+    assert len(result["dependency_sets"]) == 1
+    restored = []
+    for record in [*result["artifacts"], *result["related_artifacts"]]:
+        value = deepcopy(record)
+        if "dependencies_ref" in value:
+            key = value.pop("dependencies_ref")
+            value["dependencies"] = result["dependency_sets"][key]
+            assert hashlib.sha256(canonical(value["dependencies"])).hexdigest() == key
+        restored.append(value)
+    assert restored == original
+    assert result["package"] == repo.value.model_dump(mode="json")
+    assert result["mandatory_spans"][0]["text"] == "M loses under shift."
+    assert len(canonical(result["artifacts"]) + canonical(result["related_artifacts"]) +
+               canonical(result["dependency_sets"])) < len(canonical(original))
+
+
 class ProgressFake(BaseChatModel):
     @property
     def _llm_type(self):

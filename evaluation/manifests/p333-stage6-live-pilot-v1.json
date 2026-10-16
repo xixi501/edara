@@ -2271,6 +2271,218 @@
           "sha256": "42eb719882170d55000e0499cbf4efacbc2dde47df6dad90092dd8a5acb8a104"
         }
       ]
+    },
+    {
+      "attempt": 27,
+      "run_id": "304eeaaf704a476cb8c5249efd0252ed",
+      "source_commit": "049cc0f4e14eb1ef9bd5b5431d745454ae0c7cf2",
+      "execution_fingerprint": "b3dd01a57ba0f341ff149d9065c638e4fda905150c25ac885c2da3d092a6d6d4",
+      "wheel_sha256": "f1dda0929184e3f1810a02c071e6c358e5d14c41f950f779422aed1f244d3eaf",
+      "config_sha256": "66cea82a694803074b7bafb4e426d8dbcf2bf189bbaf7e513150679cc7d1f19c",
+      "material_protocol": {
+        "initial_materials": "user_provided",
+        "required_reference_ids": [
+          "inspiration-01",
+          "inspiration-02",
+          "inspiration-03",
+          "inspiration-04",
+          "inspiration-05"
+        ],
+        "supplemental_search": true
+      },
+      "generation_family": "deepseek",
+      "reviewer_family": "glm",
+      "review_loop_contract": "edara.proposal-review-loop/v1",
+      "diagnosis": "The first source-review submission correction succeeded with complete original reply and rereads on the actual wire. Scientific insufficient judgments led to supplementation, re-extraction and independent review. No accepted relation became available. The last review correction chain narrowed five defect keys to one, then regressed to 32 uncertain-source keys, including one ancestor recurrence; it was no longer admissible despite remaining model/tool allowance. The actual final menu offered only stop.",
+      "failures": [
+        {
+          "task_id": "304eeaaf704a476cb8c5249efd0252ed:decision:10:method:review",
+          "code": "uncertain_source"
+        },
+        {
+          "task_id": "304eeaaf704a476cb8c5249efd0252ed:decision:1:method:review",
+          "code": "uncertain_source",
+          "handled_by": "304eeaaf704a476cb8c5249efd0252ed:decision:2:method:review"
+        },
+        {
+          "task_id": "304eeaaf704a476cb8c5249efd0252ed:decision:8:method:review",
+          "code": "review_coverage"
+        },
+        {
+          "task_id": "304eeaaf704a476cb8c5249efd0252ed:decision:9:method:review",
+          "code": "review_source_declaration"
+        }
+      ],
+      "counts": {
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 1065,
+        "science_artifacts": 109,
+        "science_reviews": 50,
+        "proposal_artifacts": 1,
+        "candidates": 0,
+        "candidate_assessments": 0,
+        "method": 0,
+        "plan": 0
+      },
+      "review_verdicts": {
+        "accepted": 16,
+        "insufficient": 34
+      },
+      "accepted_current_objects": {
+        "atom": 6,
+        "statement": 10,
+        "relation": 0
+      },
+      "operation_groups": [
+        {
+          "kind": "model",
+          "count": 43,
+          "sends": 45,
+          "cost": 789585,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "count": 14,
+          "sends": 14,
+          "cost": 241431,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 1031016,
+      "reserved_microusd": 0,
+      "elapsed_wall_seconds": 1417.89,
+      "elapsed_wall_boundary": "Launch intent through last returned result, including two explicit not_sent resumptions.",
+      "stopped": true,
+      "paused": false,
+      "explicit_not_sent_resumptions": 2,
+      "proposal_status": "not_generated",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "terminal_replay_status": "passed_once_zero_new_calls",
+      "terminal_audit": {
+        "file": "terminal-consistency-zero-send.json",
+        "sha256": "5c613c3983761c36fb4b65e03fd9bde604ee3381577e876cbe47cd64bb06ffc1",
+        "verifier_file": "terminal-x11-candidate.py",
+        "verifier_sha256": "e53d02f1e953b143a6ed342e202396cdbe5afb23a447628e9445378999938ec4",
+        "replay_invocations": 1,
+        "new_send_claims": 0,
+        "new_metered_microusd": 0,
+        "held_delta_microusd": 0,
+        "application_facts_unchanged": true,
+        "immutable_blobs_unchanged": true,
+        "checkpoint_facts_unchanged": true
+      },
+      "supplementation": {
+        "tasks": [
+          3,
+          6
+        ],
+        "source_count_after": 5,
+        "external_search_count": 0,
+        "external_fetch_count": 0,
+        "external_search_authorized": true,
+        "external_search_tools_on_wire": true,
+        "observed_method": "Original-five-paper rereading; no new paper was searched or fetched.",
+        "boundary": "An acquire task and changed content hashes are not proof that new external evidence was obtained or a scientific gap was solved."
+      },
+      "source_correction_terminal": {
+        "defect_key_counts": [
+          5,
+          1,
+          32
+        ],
+        "last_ancestor_recurrences": 1,
+        "remaining_model_calls": 61,
+        "remaining_tool_calls": 64,
+        "only_stop_was_offered": true,
+        "fixed_round_limit_used": false,
+        "last_chain_formal_reviews": 0
+      },
+      "independent_readonly_evidence": [
+        {
+          "file": "initial-materials-config.json",
+          "sha256": "cdf655719f3b5ac97470cc5434d266ee3ba4656cbcf0e935d76d87bb3a7c686b"
+        },
+        {
+          "file": "relation-source-samples.json",
+          "sha256": "60d1c1e01a779509a3e351c95c66ca0eea4f7eb38c7e29f02c9a45f25896f084"
+        },
+        {
+          "file": "source-progress-choice-stage.json",
+          "sha256": "24e6b049b30af76cd3b574b6751f31f61d0ef7ee579c5664f0b686a65f58f560"
+        },
+        {
+          "file": "source-review-and-supplement-stage.json",
+          "sha256": "85d3d401e379c6b4c54b5c836d4b0fb101ea5127cc581cb993a88aa8ee0af681"
+        },
+        {
+          "file": "terminal-menu-check.json",
+          "sha256": "f8b89f5a1f6148ce3dc3ac189b15d70ad4b324f149f3ed52e29e482ac6a4efd1"
+        },
+        {
+          "file": "terminal-source-defects.json",
+          "sha256": "d4652121ca4eabe193f9606fedc1f51256c5e0327fa734c8aff66f4cf6b70e24"
+        },
+        {
+          "file": "terminal-x11-static-check.json",
+          "sha256": "3b0b187bb7d448e3796aef4aca3ad4638ee21b280f58d7e5503a77587d7b616a"
+        }
+      ],
+      "evidence": [
+        {
+          "file": "artifact.json",
+          "sha256": "c79f6c90286e5370fd375bee99c36d989e2c34461c41127f3bec41eb1add3da5"
+        },
+        {
+          "file": "candidate.json",
+          "sha256": "722df3361a14f29c232490054084b7d859902f8dcbda08c57c4eb3be5af3df2a"
+        },
+        {
+          "file": "diagnose.json",
+          "sha256": "29023ab99051db4391ca1deaff1b79439c35d94655f28b1e3677b7746fb0cf22"
+        },
+        {
+          "file": "gap.json",
+          "sha256": "606ea9f2464a20ddd90ec3dae7926d24b4d57cec4189c1da3baf403e7c6787d6"
+        },
+        {
+          "file": "proposal.json",
+          "sha256": "c300bb8c852c453a9d7b2c289799d5fe18f9a9b256695509d940d442e498c4d1"
+        },
+        {
+          "file": "review.json",
+          "sha256": "1e423449c51962d3456a62f10016cebf4709cfce3b47d46314b644aadb221332"
+        },
+        {
+          "file": "source-feedback.json",
+          "sha256": "a2deca6477606da9b0af6b028ee37e3b83407b369da1b83871d5a2c91e1fcfd8"
+        },
+        {
+          "file": "source.json",
+          "sha256": "447a6e848f0edf1f406c867cff38f162a6c6d664a86f0b47805ef83abc2caa27"
+        },
+        {
+          "file": "status.json",
+          "sha256": "e7a8c0f447e9d266542e294f26634dd96358894b9f6cfc6b31e37585bd23dc7e"
+        },
+        {
+          "file": "summary.json",
+          "sha256": "3a7d305a89c3710d2745a06e8b1f74c070db3863ed554bef1f7539ca33213b62"
+        },
+        {
+          "file": "terminal-consistency-zero-send.json",
+          "sha256": "5c613c3983761c36fb4b65e03fd9bde604ee3381577e876cbe47cd64bb06ffc1"
+        }
+      ],
+      "capability_boundary": "Candidate revision, comparison and fourteen-criterion final review loops passed offline graphs but were not reached in this real attempt. No claim of a completed Proposal or improved scientific quality."
     }
   ],
   "budget_microusd": {
@@ -2288,21 +2500,21 @@
     "real_deepseek_called": true,
     "scientific_experiments_run": false,
     "zero_new_send_recovery": false,
-    "zero_new_send_recovery_scope": "Attempt16 original frozen terminal verified once with zero new sends, fees or held change. Prior individual evidence stays in attempts1-10; attempts12-15 were not retroactively audited."
+    "zero_new_send_recovery_scope": "Attempt16 original frozen terminal verified once with zero new sends, fees or held change. Prior individual evidence stays in attempts1-10; attempts12-15 were not retroactively audited. Attempt27 terminal consistency and control replay were performed once with zero new sends, fees or held changes; its two earlier explicit not_sent resumptions are separate."
   },
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 26,
-    "run_id": "8d8c404568b14d018456e7012501a9d0",
+    "attempt": 27,
+    "run_id": "304eeaaf704a476cb8c5249efd0252ed",
     "stopped": true,
-    "spent_microusd": 4504843,
+    "spent_microusd": 5535859,
     "held_microusd": 55155,
     "proposal_status": "not_generated",
-    "current_attempt_cost_microusd": 570355,
+    "current_attempt_cost_microusd": 1031016,
     "external_evaluation_status": "not_eligible_no_complete_proposal",
-    "next_action": "Discuss a bounded candidate-review resubmission contract; do not open a new run merely to refresh malformed review attempts."
+    "next_action": "Discuss reliable source acquisition and Reviewer correction regression. Search was authorized but not used; do not reopen stopped run27 or start another run to bypass recurrence admission."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -2387,7 +2599,7 @@
   ],
   "pending_decision": {
     "status": "discussion_needed",
-    "topic": "Bounded candidate-review resubmission and complete original-review delivery; no new run started."
+    "topic": "Resolve source-evidence and review-submission stability before another real attempt; the Proposal review-loop engineering is implemented."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -2413,7 +2625,7 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "Current authorized execution reached a Policy stop with invalid candidate review submissions. New resubmission behavior is not implemented; automatic continuation remains paused.",
+    "reason": "Authorized attempt27 ended at an actually stop-only menu. No automatic continuation or new attempt to refresh repeated defects is authorized.",
     "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
@@ -2454,5 +2666,15 @@
         "sha256": "5efa1c07dfe5a2703be35dd09c46d5a0bc95267d9a598c02145b2a7494e427fd"
       }
     }
-  ]
+  ],
+  "review_loop_release": {
+    "source_commit": "049cc0f4e14eb1ef9bd5b5431d745454ae0c7cf2",
+    "execution_fingerprint": "b3dd01a57ba0f341ff149d9065c638e4fda905150c25ac885c2da3d092a6d6d4",
+    "source_files_checked": 425,
+    "dependency_packages_checked": 57,
+    "max_available_roles": 7,
+    "engineering_manifest": "evaluation/manifests/p333-review-loop-engineering-v1.json",
+    "installation_performed_once": true,
+    "same_preparation_resumed_after_transient_copy_and_balance_errors": true
+  }
 }

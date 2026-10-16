@@ -26,6 +26,13 @@ SOURCE_CODES = {"uncertain_source", "review_source_declaration", "review_coverag
 SHAPE_CODES = {"invalid_model_output", "scientific_change_in_format_repair", "format_repair_ineligible", "format_repair_exhausted"}
 
 
+def outstanding(repo, db, task_id, package):
+    """Assigned review objects that still carry no committed verdict for this task."""
+    committed = {row[0] for row in db.execute(
+        "SELECT artifact_id FROM science_reviews WHERE run_id=? AND task_id=?", (repo.run_id, task_id))}
+    return tuple(identity for identity in package.review_artifact_ids if identity not in committed)
+
+
 def _reply(repo, row):
     if row["phase"] != "received" or not row["response_ref"]:
         return None
@@ -99,8 +106,8 @@ def _original(repo, db, task_id):
     package_row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
     if task.role != "reviewer" or task.work_kind != "review" or package_row is None:
         return None
-    if repo._receipt(db, task_id) is not None or db.execute(
-            "SELECT 1 FROM science_reviews WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone():
+    receipt = repo._receipt(db, task_id)
+    if receipt is not None and receipt.status != "partial":
         return None  # A valid scientific review cannot gain another draw.
     package = TaskPackage.model_validate_json(package_row[0])
     failure = db.execute("SELECT code FROM failures WHERE run_id=? AND task_id=?", (repo.run_id,task_id)).fetchone()
@@ -171,8 +178,11 @@ def _original(repo, db, task_id):
     documents = [DocumentRevision.model_validate_json(r[0]) for r in db.execute(
         "SELECT data FROM documents WHERE run_id=?", (repo.run_id,))]
     spans = {s.span_id: s for d in documents if d.document_id in package.document_ids for s in d.spans}
+    # A partially admitted review keeps only its outstanding objects here: the
+    # committed ones already carry a formal verdict and never gain another draw.
+    committed = outstanding(repo, db, task_id, package)
     bindings, uncertain = [], {}
-    for identity in sorted(package.review_artifact_ids):
+    for identity in sorted(committed):
         items = [item for item in draft.reviews if item.artifact_id == identity] if draft else []
         artifact = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
                               (repo.run_id, identity)).fetchone()
@@ -348,6 +358,7 @@ def admit(repo, db, task, offered):
         "resources": original.resources.model_copy(update={"max_model_calls": remaining["model_calls"],
             "max_tool_calls": remaining["tool_calls"], "budget_usd": display})})
     package = repo._package(db, original).model_copy(update={"task_id": task.task_id, "package_id": task.package_id,
+                                                           "review_artifact_ids": outstanding(repo, db, original.task_id, repo._package(db, original)),
                                                            "submission_feedback": feedback})
     return task, package
 

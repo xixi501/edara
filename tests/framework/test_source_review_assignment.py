@@ -3,13 +3,10 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.science import ReviewItem, ScienceResult
-from edara.framework.storage.async_calls import AsyncCalls
 
 from test_proposal_storage import proposal_run
-from test_raw_source_review_rework import (enable_loop, independent_insufficient,
-    policy_review, review_request, save_raw)
+from test_raw_source_review_rework import enable_loop, review_request, save_raw
 from test_science_storage import add_document, authorize, candidate, extract, finish, review
-from test_single_action_agent import worker
 
 
 def endpoint_context(tmp_path):
@@ -37,8 +34,7 @@ def endpoint_context(tmp_path):
     return repo, task, complete, extra, spans
 
 
-@pytest.mark.parametrize("historical_code", [False, True])
-def test_readable_extra_gets_policy_rework_without_reviewing_that_endpoint(tmp_path, monkeypatch, historical_code):
+def test_readable_extra_is_recorded_without_gaining_review_authority(tmp_path):
     repo, task, complete, extra, spans = endpoint_context(tmp_path)
     assigned = repo.package(task).review_artifact_ids
     original_formal = repo.inspect("review")
@@ -47,38 +43,19 @@ def test_readable_extra_gets_policy_rework_without_reviewing_that_endpoint(tmp_p
     operation, _ = save_raw(repo, task, "overcovered-original", broken.model_dump(mode="json"),
         request=review_request(repo, task))
     result = ScienceResult(draft=broken, read_set=repo.science_reads(task.task_id), call_ids=(operation,))
-    with pytest.raises(FrameworkError) as error:
-        repo.submit(task, result)
-    assert error.value.code == "review_coverage"
-    repo.report_failure(task.task_id, "review_scope" if historical_code else error.value.code,
-        "A readable context object was mistakenly given an unassigned judgment.")
-    assert repo.inspect("review") == original_formal and repo.receipt(task.task_id) is None
-    child = policy_review(repo, monkeypatch)
-    package = repo.package(child)
-    assert package.review_artifact_ids == assigned and extra not in package.review_artifact_ids
-    assert child.resources.max_model_calls == task.resources.max_model_calls - 1
-    assert any(d.artifact_id == extra and d.code == "review_coverage" and d.error_type == "not_assigned"
-        for d in package.submission_feedback.diagnostics)
-    before = [row for row in AsyncCalls(repo).rows() if row["task_id"] == task.task_id]
-    independent_insufficient(monkeypatch)
-    calls = AsyncCalls(repo)
-    corrected = worker(repo, child, calls)
-    assert {item.artifact_id for item in corrected.draft.reviews} == set(assigned)
-    assert repo.submit(child, corrected).status == "recorded"
+    receipt = repo.submit(task, result)
+    assert receipt.status == "recorded"
+    assert {item.key for item in receipt.items if item.status == "recorded"} == set(assigned)
+    assert {item.key for item in receipt.items if item.status == "rejected"} == {extra}
     after = repo.inspect("review")
+    # Every assigned object gains its own formal verdict from this task.
+    assert {row["artifact_id"] for row in after if row["task_id"] == task.task_id} == set(assigned)
+    # The unassigned endpoint keeps exactly its earlier verdicts; nothing new is adopted.
     assert [row for row in after if row["artifact_id"] == extra] == [row for row in original_formal if row["artifact_id"] == extra]
-    assert [row for row in calls.rows() if row["task_id"] == task.task_id] == before
-    raw = repo.blobs.get(package.submission_feedback.original_response)
-    assert len(raw["data"]["tool_calls"][0]["args"]["reviews"]) == len(assigned) + 1
-    def enums(value):
-        if isinstance(value, dict):
-            return ([value["enum"]] if "enum" in value else []) + [e for item in value.values() for e in enums(item)]
-        if isinstance(value, list):
-            return [e for item in value for e in enums(item)]
-        return []
-    actual_enums = [e for row in calls.rows() if row["task_id"] == child.task_id for e in enums(row["request"].get("tools", []))]
-    assert list(assigned) in actual_enums
-    assert not any(extra in enum for enum in actual_enums)
+    assert not any(row["task_id"] == task.task_id and row["artifact_id"] == extra for row in after)
+    # Nothing is outstanding, so no correction lane and no blocked task remains.
+    assert not repo.observe().research[0].get("source_review_feedback")
+    assert task.task_id not in repo.observe().blocked_task_ids
 
 
 def test_readable_extra_with_unread_foreign_span_is_not_a_coverage_remedy(tmp_path):

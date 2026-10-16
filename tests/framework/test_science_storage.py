@@ -287,7 +287,7 @@ def test_location_is_not_reading_and_contextual_spans_enter_actual_reads(tmp_pat
     assert {r.span_id for r in repo.science_reads(task.task_id)} == {doc.spans[1].span_id, doc.spans[2].span_id}
 
 
-def test_review_requires_all_assigned_objects_and_actual_read_coverage(tmp_path):
+def test_review_commits_covered_objects_and_leaves_only_the_missing_one(tmp_path):
     repo = setup_science(tmp_path)
     task = authorize(repo, "acquire")
     add_document(repo, task)
@@ -302,12 +302,14 @@ def test_review_requires_all_assigned_objects_and_actual_read_coverage(tmp_path)
         finish(repo, reviewer, draft, "unread")
     for span in package.required_span_ids: repo.read_span(reviewer, span)
     incomplete = draft.model_copy(update={"reviews": draft.reviews[:-1]})
-    with pytest.raises(FrameworkError, match="every assigned object"):
-        finish(repo, reviewer, incomplete, "incomplete")
-    assert repo.inspect("review") == []
-    receipt, result = finish(repo, reviewer, draft, "complete")
+    receipt, result = finish(repo, reviewer, incomplete, "incomplete")
+    assert receipt.status == "partial"
+    submitted = {item.artifact_id for item in incomplete.reviews}
+    assert {row["artifact_id"] for row in repo.inspect("review")} == submitted
+    assert [item.key for item in receipt.items if item.status == "rejected"] == [
+        item.artifact_id for item in draft.reviews if item.artifact_id not in submitted]
+    assert reviewer.task_id in repo.observe().blocked_task_ids
     assert repo.submit(reviewer, result) == receipt
-    assert len(repo.inspect("review")) == len(package.review_artifact_ids)
     assert all(g["status"] == "open" for g in repo.inspect("gap"))
 
 
@@ -322,17 +324,30 @@ def test_author_cannot_rebind_role_or_submit_review_content(tmp_path):
     assert repo.receipt(task.task_id) is None
 
 
-def test_uncertain_ocr_cannot_be_accepted_but_insufficient_review_is_recorded(tmp_path):
+def test_uncertain_ocr_is_never_adopted_as_accepted(tmp_path):
     repo = setup_science(tmp_path)
     task = authorize(repo, "acquire")
     add_document(repo, task, parse=parsed(uncertain=True))
     finish(repo, task)
     extract(repo)
     reviewer, draft = review(repo)
-    with pytest.raises(FrameworkError, match="Unreliable OCR"):
+    # With no sound item left to commit the submission is rejected whole, and
+    # nothing is ever adopted as accurate evidence.
+    with pytest.raises(FrameworkError, match="Source review was not committed") as rejected:
         finish(repo, reviewer, draft, "attempt-approval")
-    assert repo.inspect("review") == []
-    draft = draft.model_copy(update={"reviews": tuple(r.model_copy(update={"verdict": "insufficient"}) for r in draft.reviews)})
+    assert rejected.value.code == "uncertain_source"
+    assert not repo.inspect("review")
+    assert not repo.receipt(reviewer.task_id)
+    assert not repo.observe().research[0]["accepted_relations"]
+
+
+def test_insufficient_uncertain_review_is_recorded_with_its_gap(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    add_document(repo, task, parse=parsed(uncertain=True))
+    finish(repo, task)
+    extract(repo)
+    reviewer, draft = review(repo, verdict="insufficient")
     finish(repo, reviewer, draft, "uncertain")
     assert {r["verdict"] for r in repo.inspect("review")} == {"insufficient"}
     assert not repo.observe().research[0]["accepted_relations"]

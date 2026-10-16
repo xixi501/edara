@@ -68,7 +68,7 @@ def has_rework(repo):
     return any(a.get("work_kind") == "review" for a in repo.legal_actions(repo.observe()))
 
 
-def test_duplicate_assigned_review_is_exact_feedback_not_program_deduplication(tmp_path):
+def test_duplicate_assigned_review_keeps_sound_items_and_reworks_only_the_missing_object(tmp_path):
     repo = proposal_run(tmp_path)
     acquire = authorize(repo, "acquire")
     add_document(repo, acquire)
@@ -76,20 +76,24 @@ def test_duplicate_assigned_review_is_exact_feedback_not_program_deduplication(t
     extract(repo)
     original, complete = review(repo)
     first = complete.reviews[0]
+    missing = complete.reviews[1].artifact_id
     broken = complete.model_copy(update={"reviews": (first, first, *complete.reviews[2:])})
-    with pytest.raises(FrameworkError) as rejected:
-        finish(repo, original, broken, "duplicate-review")
-    assert rejected.value.code == "review_coverage"
-    repo.report_failure(original.task_id, rejected.value.code, str(rejected.value))
-    assert repo.inspect("review") == []
+    receipt, _ = finish(repo, original, broken, "duplicate-review")
+    assert receipt.status == "partial"
+    committed = repo.inspect("review")
+    assert {r["artifact_id"] for r in committed} == {item.artifact_id for item in complete.reviews} - {missing}
+    assert {r["task_id"] for r in committed} == {original.task_id}
+    assert {item.key for item in receipt.items if item.status == "rejected"} == {first.artifact_id, missing}
+    assert original.task_id in repo.observe().blocked_task_ids
     feedback = repo.observe().research[0]["source_review_feedback"][0]["feedback"]
     assert any(d["duplicate_indices"] == [0, 1] and d["artifact_id"] == first.artifact_id for d in feedback["diagnostics"])
-    assert any(d["artifact_id"] == complete.reviews[1].artifact_id and not d["duplicate_indices"] for d in feedback["diagnostics"])
+    assert any(d["artifact_id"] == missing and not d["duplicate_indices"] for d in feedback["diagnostics"])
+    assert [binding["artifact_id"] for binding in feedback["artifact_bindings"]] == [missing]
     child = choose(repo, "review")
     result = worker(repo, child, AsyncCalls(repo))
     repo.submit(child, result)
-    assert len(repo.inspect("review")) == len(complete.reviews)
-    assert all(r["task_id"] == child.task_id for r in repo.inspect("review"))
+    assert {r["artifact_id"] for r in repo.inspect("review")} == {r.artifact_id for r in complete.reviews}
+    assert [r["task_id"] for r in repo.inspect("review") if r["artifact_id"] == missing] == [child.task_id]
     assert repo.observe().research[0]["source_review_feedback"][0]["status"] == "handled"
     assert original.task_id in repo.observe().blocked_task_ids
 

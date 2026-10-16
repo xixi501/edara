@@ -25,11 +25,12 @@ def test_changed_source_defect_can_be_corrected_without_resetting_original_allow
     items = tuple(item.model_copy(update={"span_ids": item.span_ids[:1]}) if i == relation else item
                   for i, item in enumerate(items))
     incomplete = draft.model_copy(update={"reviews": items})
-    with pytest.raises(FrameworkError) as rejected:
-        finish(repo, first, incomplete)
-    assert rejected.value.code == "review_source_declaration"
-    repo.report_failure(first.task_id, rejected.value.code, str(rejected.value))
-    assert repo.inspect("review") == [] and has_rework(repo)
+    receipt, _ = finish(repo, first, incomplete)
+    assert receipt.status == "partial"
+    assert {row["artifact_id"] for row in repo.inspect("review")} == {
+        item.artifact_id for item in items} - {items[relation].artifact_id}
+    assert [item.code for item in receipt.items if item.status == "rejected"] == ["review_source_declaration"]
+    assert has_rework(repo)
     before = [r for r in AsyncCalls(repo).rows() if r["task_id"] in {original.task_id, first.task_id}]
     second = choose(repo, "review")
     feedback = repo.package(second).submission_feedback

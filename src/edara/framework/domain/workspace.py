@@ -64,6 +64,10 @@ class AccountLimits(Contract):
     requests_per_minute: int = Field(default=10000, ge=1)
     tokens_per_minute: int = Field(default=1000000000, ge=1)
     minimum_interval_seconds: float = Field(default=0, ge=0, allow_inf_nan=False)
+    # Local admission cooldown after a recorded provider 429/503 for this
+    # account. It is runtime policy next to the window limits and stays out of
+    # the persisted account row, so an old row is never rewritten.
+    cooldown_seconds: float = Field(default=60, gt=0, le=86_400, allow_inf_nan=False)
 
 
 class Quote(Contract):
@@ -177,16 +181,25 @@ class Result(Contract):
     call_ids: tuple[str, ...]
 
 
+class ReceiptItem(Contract):
+    """One model-authored item inside a partially admitted submission."""
+    key: str
+    status: Literal["recorded", "rejected"]
+    code: str | None = None
+    detail: str | None = None
+
+
 class Receipt(Contract):
     commit_id: str
     run_id: str
     task_id: str
     target_id: str
-    status: Literal["recorded", "stale", "rejected"]
+    status: Literal["recorded", "stale", "rejected", "partial"]
     content: ScopedBlob
     dependencies: tuple[Material, ...]
     reason: str | None = None
     review_status: Literal["not_reviewed"] = "not_reviewed"
+    items: tuple[ReceiptItem, ...] = ()
 
 
 class ExperimentSpec(Contract):

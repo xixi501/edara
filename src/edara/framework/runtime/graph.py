@@ -61,7 +61,10 @@ def run(repository: Repository, calls: Calls, kernel: KernelPort, *,
                 WorkerResult.model_validate(state["worker_result"]))
             if fault is not None:
                 fault("after_science_commit")
-            if receipt.status != "recorded":
+            # A partial admission already committed its sound items inside the
+            # same transaction; the outstanding defects stay in the failure
+            # record so the existing correction lane can offer them again.
+            if receipt.status not in {"recorded", "partial"}:
                 raise FrameworkError(receipt.status, receipt.reason or "Scientific submission was rejected")
             return {"round_index": state["round_index"] + 1}
 

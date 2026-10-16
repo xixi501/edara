@@ -45,10 +45,9 @@ def mixed_sources(tmp_path, *, accept_uncertain=False):
         "reason": OBJECTION if item.artifact_id in bad else "Independent source-faithfulness check of the reliable report."})
         for item in draft.reviews)})
     if accept_uncertain:
-        with pytest.raises(FrameworkError) as error:
-            submit_with_context(repo, reviewer, assessment)
-        assert error.value.code == "uncertain_source"
-        assert repo.inspect("review") == []
+        receipt, _, _ = submit_with_context(repo, reviewer, assessment)
+        assert receipt.status == "partial"
+        assert {item.code for item in receipt.items if item.status == "rejected"} == {"uncertain_source"}
     else:
         submit_with_context(repo, reviewer, assessment)
     return repo, uncertain, reliable, good_relation, bad_relation
@@ -131,4 +130,9 @@ def test_ineligible_uncertain_evidence_still_cannot_be_adopted(tmp_path):
 
 
 def test_source_gate_still_rejects_accepting_truly_uncertain_citations(tmp_path):
-    mixed_sources(tmp_path, accept_uncertain=True)
+    repo, uncertain, _, good_relation, bad_relation = mixed_sources(tmp_path, accept_uncertain=True)
+    reviews = repo.inspect("review")
+    # The uncertain citation never gains an accepted verdict, while the sound
+    # objects are still committed rather than thrown away.
+    assert not [row for row in reviews if row["artifact_id"] == bad_relation]
+    assert [row["verdict"] for row in reviews if row["artifact_id"] == good_relation] == ["accepted"]

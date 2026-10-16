@@ -19068,7 +19068,7 @@
     {
       "feature_id": "P333-X13",
       "title": "Policy-bound full resubmission of structurally incomplete source reviews",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -19105,7 +19105,9 @@
         "observation": "Attempt29 stopped before any source verdict committed. Its completed terminal audit is retained and not repeated."
       },
       "implementation": {
-        "commits": [],
+        "commits": [
+          "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49"
+        ],
         "paths": [
           "src/edara/framework/domain/science.py",
           "src/edara/framework/domain/science_output.py",
@@ -19189,9 +19191,19 @@
         "Do not change scientific verdicts, rewrite old runs or resend unknown requests.",
         "Do not add experiments, online rubric evolution, automatic continuation or a parallel retry controller."
       ],
-      "result": null,
+      "result": {
+        "bound_commit": "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-raw-source-review-engineering-v1.json",
+        "schema_version": "edara.raw-source-review-engineering/v1",
+        "sha256": "dcab5fa7bcf39fd5f2756839d5fec8b7b6449d3602540ac9aa637759e4d67395",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "929c1a0c65c92c4dc1b8044f0536fa7be0f26c49"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       }

@@ -41,6 +41,16 @@ def test_current_facts_override_saved_failures(control, expected):
     assert set(result["historical_failure_codes"]) == {"invalid_model_output", "invalid_schema", "connection_error"}
 
 
+def test_scientific_blockers_with_submission_failures_are_scientific_rejection():
+    state = observation(
+        scientific_blockers=["current-candidate"],
+        active_failures=[{"code": "revision_scope"}, {"code": "unbound_source"}],
+    )
+    result = _classify_signal(state, None, None)
+    assert result["category"] == "scientific_rejection"
+    assert result["scientific_hits"] == ["revision_scope", "unbound_source"]
+
+
 def test_historical_source_rejection_is_not_terminal_scientific_rejection():
     state = observation()
     state["review_verdicts"] = [{"verdict": "rejected"}]

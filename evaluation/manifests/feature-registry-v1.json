@@ -19847,7 +19847,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-budget-only-live-v1.json",
         "schema_version": "edara.budget-only-live-engineering/v1",
-        "sha256": "4519b05725442b332e97992dda34b87b0a418cd316e44fb7d82599097ec3c53b",
+        "sha256": "c6ecd083d431971625bb206df6aaf99922f648764cd615192d3b65ef9a711a71",
         "verdict": "passed",
         "verdict_field": "status"
       },

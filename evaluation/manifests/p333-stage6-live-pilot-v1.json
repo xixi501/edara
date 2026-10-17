@@ -2980,6 +2980,254 @@
         }
       ],
       "post_stop_boundary": "User requested direct repair, targeted validation and handoff; no further run or automatic continuation."
+    },
+    {
+      "attempt": 34,
+      "run_id": "07e3b1a9b5ea47e4a435dce70ed8af75",
+      "source_commit": "6d6a2d13c1b3abc09960aa78e65b1a9ec978015e",
+      "source_version": "aca1315c4e5ad520ea5194472699b78eb70e20fae27ee38495859f9e6a56d1d9",
+      "predecessor_run_id": "2cfe009857204e3ba221cbf745da26f2",
+      "wheel_sha256": "d8eef54abad1d209e235a51bbb98ba049c4b74c7fd2de2f0a90e3b63d7d84e9d",
+      "config_sha256": "a8c1fc714362ab36f708c433ea0ab1066fa2a88f52ab91fbe06a606199aca956",
+      "paused": false,
+      "stopped": true,
+      "counts": {
+        "decisions": 15,
+        "documents": 5,
+        "proposal_artifacts": 3,
+        "science_artifacts": 25,
+        "science_reads": 850,
+        "science_reviews": 16,
+        "sources": 5
+      },
+      "source_review_verdicts": {
+        "accepted": 15,
+        "insufficient": 1
+      },
+      "proposal_artifact_kinds": {
+        "problem_anchor": 1,
+        "candidate": 2
+      },
+      "formal_candidate_assessments": 0,
+      "operation_groups": [
+        {
+          "cost": 1481888,
+          "held": 0,
+          "kind": "model",
+          "operations": 42,
+          "phase": "received",
+          "sends": 42
+        },
+        {
+          "cost": 41710,
+          "held": 0,
+          "kind": "summary",
+          "operations": 8,
+          "phase": "received",
+          "sends": 8
+        }
+      ],
+      "usage_cost_microusd": 1523598,
+      "reserved_microusd": 0,
+      "proposal_status": "candidates_created_without_committed_assessment",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "count_policy": {
+        "all_actual_task_model_and_tool_ceilings_null": true,
+        "monetary_limits_unchanged": true,
+        "live_beyond_old_count_boundary": "not_claimed"
+      },
+      "correction_tasks": 2,
+      "classifier_category": "indeterminate",
+      "operator_diagnosis": "Recoverable review submission codes invalid_source_screening and unbound_condition are absent from review_corrections.CODES, so their current failures have no correction/superseded feedback entry and block the candidate review menu. This is not a scientific rejection.",
+      "active_protocol_defects": [
+        {
+          "candidate_id": "proposal-022a6e2730c968eb9acaef6a",
+          "code": "invalid_source_screening",
+          "listed_for_feedback": false,
+          "message": "assessment.material_coverage.sources.0.span_ids: read_spans requires nonempty actual source spans",
+          "operation_id": "07e3b1a9b5ea47e4a435dce70ed8af75:decision:9:71922bb5c82f2e96/worker/0",
+          "request_sha256": "e774a5d216d5b287bd9911d16b0da93b310613c8b93857d46e99313cb2d0e840",
+          "response_sha256": "035187c27ed404b657b33f111f75049bf851c6394449aa6a0857b376cf42e312",
+          "screening_shape": [
+            {
+              "basis": "read_spans",
+              "source_id": "source-083573b5e3cf8f984a32638e",
+              "span_count": 0
+            },
+            {
+              "basis": "read_spans",
+              "source_id": "source-1add3579055226cd58a83f0c",
+              "span_count": 0
+            },
+            {
+              "basis": "read_spans",
+              "source_id": "source-5dec8f4ff98a76c587bac8bd",
+              "span_count": 0
+            },
+            {
+              "basis": "read_spans",
+              "source_id": "source-77f9b6e0dc87a1011c62407e",
+              "span_count": 34
+            },
+            {
+              "basis": "read_spans",
+              "source_id": "source-d28df7d818c5fbeab0450ed5",
+              "span_count": 0
+            }
+          ],
+          "task_id": "07e3b1a9b5ea47e4a435dce70ed8af75:decision:9:71922bb5c82f2e96"
+        },
+        {
+          "candidate_id": "proposal-5d6affc30c1f3bc03864e23b",
+          "code": "unbound_condition",
+          "condition_binding_mismatches": [
+            {
+              "expected_conditions_sha256": "fcf5b2bd1cc0bffffd94ec74149ce4fa7cea9b4a1983c89c50a648d86cc5ed32",
+              "from_key": "scale-conditioned-querying",
+              "index": 4,
+              "to_key": "dense-multiscale-field",
+              "unmatched_count": 2
+            },
+            {
+              "expected_conditions_sha256": "d22db83130260751507d6e4707906fe71ee565467255c33e43621e13cb5eeac4",
+              "from_key": "scale-conditioned-querying",
+              "index": 6,
+              "to_key": "open-vocabulary-evaluation",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "a627b604d2a2aa63a7e49a7ff6c6a4b670ba59c92d51ab41dea1aff57186f555",
+              "from_key": "scale-conditioned-querying",
+              "index": 7,
+              "to_key": "capture-and-clip-limits",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "fcf5b2bd1cc0bffffd94ec74149ce4fa7cea9b4a1983c89c50a648d86cc5ed32",
+              "from_key": "dino-shared-bottleneck",
+              "index": 8,
+              "to_key": "dense-multiscale-field",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "04dcc31a4bac42adb2342756ee5c3d6197ac6105d18de302c52390e6fb175ef9",
+              "from_key": "dino-shared-bottleneck",
+              "index": 9,
+              "to_key": "scale-conditioned-querying",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "a627b604d2a2aa63a7e49a7ff6c6a4b670ba59c92d51ab41dea1aff57186f555",
+              "from_key": "dino-shared-bottleneck",
+              "index": 11,
+              "to_key": "capture-and-clip-limits",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "fcf5b2bd1cc0bffffd94ec74149ce4fa7cea9b4a1983c89c50a648d86cc5ed32",
+              "from_key": "open-vocabulary-evaluation",
+              "index": 12,
+              "to_key": "dense-multiscale-field",
+              "unmatched_count": 2
+            },
+            {
+              "expected_conditions_sha256": "04dcc31a4bac42adb2342756ee5c3d6197ac6105d18de302c52390e6fb175ef9",
+              "from_key": "open-vocabulary-evaluation",
+              "index": 13,
+              "to_key": "scale-conditioned-querying",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "a627b604d2a2aa63a7e49a7ff6c6a4b670ba59c92d51ab41dea1aff57186f555",
+              "from_key": "open-vocabulary-evaluation",
+              "index": 15,
+              "to_key": "capture-and-clip-limits",
+              "unmatched_count": 2
+            },
+            {
+              "expected_conditions_sha256": "fcf5b2bd1cc0bffffd94ec74149ce4fa7cea9b4a1983c89c50a648d86cc5ed32",
+              "from_key": "capture-and-clip-limits",
+              "index": 16,
+              "to_key": "dense-multiscale-field",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "04dcc31a4bac42adb2342756ee5c3d6197ac6105d18de302c52390e6fb175ef9",
+              "from_key": "capture-and-clip-limits",
+              "index": 17,
+              "to_key": "scale-conditioned-querying",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "81deee6c1781c341102c6ee440ad509d949a7f9542b9673f064478fcbf3da25f",
+              "from_key": "capture-and-clip-limits",
+              "index": 18,
+              "to_key": "dino-shared-bottleneck",
+              "unmatched_count": 1
+            },
+            {
+              "expected_conditions_sha256": "d22db83130260751507d6e4707906fe71ee565467255c33e43621e13cb5eeac4",
+              "from_key": "capture-and-clip-limits",
+              "index": 19,
+              "to_key": "open-vocabulary-evaluation",
+              "unmatched_count": 2
+            }
+          ],
+          "listed_for_feedback": false,
+          "message": "An interaction must reference the receiving use's original conditions",
+          "operation_id": "07e3b1a9b5ea47e4a435dce70ed8af75:decision:12:73cb70fa7f814b92/worker/0",
+          "request_sha256": "5f95b2fd082a46dd3063c7e0713fef38d0d1464e7a9ad7d1443d34a1eef58c03",
+          "response_sha256": "8f4783a1827ce221fc9158d04cf2f7bf1976d763d677bcaaa101bc2669a36f4b",
+          "task_id": "07e3b1a9b5ea47e4a435dce70ed8af75:decision:12:73cb70fa7f814b92"
+        }
+      ],
+      "stop_reason": "The supplied legal_actions menu contains only stop, and no authorized acquisition, review, correction, synthesis, gap-resolution, or wait action is offered. The evidence record shows the topic/applicability gap and the rendering-equation-related gap have accepted resolutions, while historical failed review submissions remain visible; however, without an offered dispatch I cannot advance review or close further work. Stopping preserves the concrete unresolved historical limitations and does not claim new scientific progress.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "cbdcfa349795d404375fda68bb3db3a0d70babb3cef2a435bfc9b567b3cbe421"
+        },
+        {
+          "file": "release-ready.json",
+          "sha256": "f636affa5d416c09fc74d5bd808b5d95816582f074b2bb43d64c0c00b172c17e"
+        },
+        {
+          "file": "generation-result.json",
+          "sha256": "a493004206d5ecce6b4e8451dc8e9343df2fe90143fb4415afd6064b1b3e6300"
+        },
+        {
+          "file": "attempt-journal.json",
+          "sha256": "6e91c5755a1e49c185dbb5afeff1e4160c6bbc4fae375c35d811d10ee3d15140"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-attempt34-stop-diagnosis.json",
+          "sha256": "ae1b06c8dad9e0c1add65622c5556ec0202fc72415771dc86a64979948295d59"
+        }
+      ],
+      "terminal_checks": {
+        "process_returncode": 0,
+        "owner_free": true,
+        "resource_waits": {},
+        "all_run_operations_received": true,
+        "full_history_audit": false,
+        "terminal_replay": false
+      },
+      "runtime_warnings": [
+        {
+          "field": "recursion_limit",
+          "expected_type": "int",
+          "value": "inf",
+          "effect": "Pydantic serialization warnings were emitted; execution continued and no recorded failure used this cause."
+        }
+      ],
+      "next_attempt_started": false
     }
   ],
   "budget_microusd": {
@@ -2999,16 +3247,18 @@
     "zero_new_send_recovery": false,
     "zero_new_send_recovery_scope": "Attempt16 original frozen terminal verified once with zero new sends, fees or held change. Prior individual evidence stays in attempts1-10; attempts12-15 were not retroactively audited. Attempt27 terminal consistency and control replay were performed once with zero new sends, fees or held changes; its two earlier explicit not_sent resumptions are separate."
   },
-  "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
+  "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted. Detailed attempt rows 32/33 are not expanded in this index; latest cumulative totals come from the shared ledger and include their costs and all historical holds.",
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 31,
-    "run_id": "06fdd1e08cca424b892830172a89b1e6",
+    "attempt": 34,
+    "run_id": "07e3b1a9b5ea47e4a435dce70ed8af75",
+    "paused": false,
     "stopped": true,
-    "proposal_status": "not_generated",
-    "campaign_spent_microusd": 8927519,
+    "proposal_status": "candidates_created_without_committed_assessment",
+    "campaign_spent_microusd": 12646478,
     "campaign_held_microusd": 55155,
+    "generation_available_microusd": 11298367,
     "external_evaluation_status": "not_eligible_no_complete_proposal"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
@@ -3093,8 +3343,9 @@
     }
   ],
   "pending_decision": {
-    "action": "authorized_direct_review_assignment_fix_then_new_frozen_real_run",
-    "automatic_continuation": false
+    "action": "Resolve the current review feedback-routing gap before any further paid attempt.",
+    "automatic_continuation": false,
+    "next_attempt_authorized": false
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -3120,7 +3371,7 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "Authorized attempt27 ended at an actually stop-only menu. No automatic continuation or new attempt to refresh repeated defects is authorized.",
+    "reason": "Attempt34 is stopped after review submission defects with no admitted successor action. No automatic continuation or attempt35 was started.",
     "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
@@ -3173,12 +3424,25 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "reason": "User requested repair and handoff without another run.",
+    "attempt": 34,
+    "reason": "Native Policy stopped when the legal menu contained only stop; two current review defects have no feedback admission route.",
     "new_runs_authorized": false,
     "automatic_continuation": false,
-    "repair_commit": "4255c17e4b2f23f9f1726eaf027846dff324e3a0",
-    "repair_source_version": "43604c195ae0c99699443fe0194f4af5e4eedfb0275276b1aecba0bb92c58af8",
-    "old_run_reopened": false,
-    "new_frozen_environment_prepared": false
-  }
+    "source_commit": "6d6a2d13c1b3abc09960aa78e65b1a9ec978015e",
+    "source_version": "aca1315c4e5ad520ea5194472699b78eb70e20fae27ee38495859f9e6a56d1d9",
+    "attempt33_additional_audit_or_replay": false,
+    "new_frozen_environment_prepared": true,
+    "new_frozen_run_executed": true
+  },
+  "historical_stop_boundaries": [
+    {
+      "reason": "User requested repair and handoff without another run.",
+      "new_runs_authorized": false,
+      "automatic_continuation": false,
+      "repair_commit": "4255c17e4b2f23f9f1726eaf027846dff324e3a0",
+      "repair_source_version": "43604c195ae0c99699443fe0194f4af5e4eedfb0275276b1aecba0bb92c58af8",
+      "old_run_reopened": false,
+      "new_frozen_environment_prepared": false
+    }
+  ]
 }

@@ -19,7 +19,19 @@
   "feature_id": "P333-X18",
   "fixed_evaluation_protocol": "Six stable task identities and immutable score records remain unchanged.",
   "implementation_commit": "27ecd22f47478130fbdee94a1aaea6666ef9f5d1",
-  "live_effect": "pending_attempt34",
+  "live_effect_at_engineering_acceptance": "pending_attempt34",
+  "live_observation": {
+    "all_actual_task_count_ceilings_null": true,
+    "attempt": 34,
+    "attempt_entry_sha256": "2b4b6bf705d46c94a337313cec51ba69d74cec2508b4f6a32779598ae312c49f",
+    "evidence": "evaluation/manifests/p333-stage6-live-pilot-v1.json",
+    "monetary_limits_unchanged": true,
+    "outcome": "stopped_on_missing_review_feedback_routes",
+    "run_id": "07e3b1a9b5ea47e4a435dce70ed8af75",
+    "scientific_proposal_complete": false,
+    "source_commit": "6d6a2d13c1b3abc09960aa78e65b1a9ec978015e",
+    "source_version": "aca1315c4e5ad520ea5194472699b78eb70e20fae27ee38495859f9e6a56d1d9"
+  },
   "registry_validation": "New entry and references checked; whole historical registry still has pre-existing ordering failure.",
   "schema_version": "edara.budget-only-live-engineering/v1",
   "scope_encoding": {

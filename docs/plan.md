@@ -2,15 +2,17 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前开发：P333-X23 review 批次容量（2026-10-18）
+## 当前开发：P333-X24 未读来源反馈（2026-10-18）
 
-P333-X23 已把 review 任务改为容量有界批次：单个 review task 默认最多 4 个独立、current、not_reviewed 对象，按 artifact_id 确定性选择；其余对象保持 pending，后续由 Policy 继续派 review，不裁剪 required spans/counterevidence/正文，不降低逐对象 Gate。36 项相关测试通过，见 [P333-X23 验收记录](../evaluation/manifests/p333-review-batch-capacity-v1.json)。下一步 prepare 第 38 次验证批次容量；不恢复第 37 次。
+P333-X24 已给 acquire/extract worker 增加一次精确未读来源反馈：未读 screening span、未授权 source 或漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才 `unread_source`。原有来源 Gate、review 和预算不变。30 项相关测试通过，见 [P333-X24 验收记录](../evaluation/manifests/p333-science-source-read-feedback-v1.json)。下一步 prepare 第 39 次验证反馈；不恢复第 38 次。
 
-## 当前停点：第 37 次因 review 上下文容量停止
+## 当前停点：第 38 次反复 extract 无进展
 
-第 37 次 run `40675f7732f84cb6851374d4a34fdc30` 使用 `1209264` 冻结源码（含 X20/X21/X22）启动，source_version `6765696a...`，predecessor 为第 36 次。原生进程返回 `stopped=true`，分类为 `engineering_capacity`：decision-8 review task 装入 13 个 not_reviewed 对象，完整上下文 661727 bytes，完整 wire input 无正输出额度；系统正确拒绝静默裁剪材料，Policy 只剩 stop。
+第 38 次 run `c86233aa8168427fb5e32bda06b03a75` 使用 `1cc825b` 冻结源码启动，source_version `47f7cc...`。连续 5 个 extract task 分别遇到格式改变、未读/未授权 screening，仍无任何 `science_artifacts`；读取达 329 个 span、模型调用 50 次。已协作 pause，`paused=true`、`stopped=false`，保留全部响应、失败、费用和 pending task；不恢复、不改写。原因为模型每次接近完成但漏一个来源读取，属于可反馈的通用缺口；X24 只让 worker 获得精确缺口反馈，不放宽来源 Gate。
 
-本轮已形成 44 个科学制品、8 条 accepted 来源审查，尚无候选或完整 Proposal。attempt 成本 $0.946515，campaign 累计 spent $14.750283，held $0.055155，生成侧可用 $9.194562。原响应、失败、费用和 run 保留，不恢复、不改写。
+## 已交付：P333-X23 review 批次容量
+
+P333-X23 已把 review 任务改为容量有界批次：单个 review task 默认最多 4 个独立、current、not_reviewed 对象，按 artifact_id 确定性选择；其余对象保持 pending，后续由 Policy 继续派 review，不裁剪 required spans/counterevidence/正文，不降低逐对象 Gate。36 项相关测试通过，见 [P333-X23 验收记录](../evaluation/manifests/p333-review-batch-capacity-v1.json)。
 
 ## 已交付：P333-X22 完整 review 重提格式纠正
 

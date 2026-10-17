@@ -20587,6 +20587,139 @@
       ],
       "status": "accepted",
       "title": "Bounded review batches preserve complete input without dropping pending objects"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_science_worker_screening_feedback.py::test_unread_screening_citations_are_returned_exactly",
+          "tests/framework/test_science_worker_screening_feedback.py::test_unauthorized_screening_source_is_reported_as_a_source_id",
+          "tests/framework/test_science_worker_screening_feedback.py::test_required_span_shortfall_is_returned_when_no_screening_problem",
+          "tests/framework/test_science_worker_screening_feedback.py::test_complete_reads_have_no_problem"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt38 is paused/read-only. Its saved screening shapes identify the defect; no old task is resumed or replayed in this evidence batch."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.exact_unread_feedback",
+            "metric_id": "exact_unread_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.required_span_feedback",
+            "metric_id": "required_span_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unauthorized_source_reported",
+            "metric_id": "unauthorized_source_reported",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.no_gate_relaxation",
+            "metric_id": "no_gate_relaxation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.single_feedback_correction",
+            "metric_id": "single_feedback_correction",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.existing_science_worker_compatible",
+            "metric_id": "existing_science_worker_compatible",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "1cc825b158a7c410420a250446b81aac5f56d2c8",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e893c4f49d23f908996c2cd8e257ebaade10a760cc5c1f033dc8fb32f35d18b8",
+        "inputs": [
+          {
+            "path": "src/edara/framework/runtime/science.py",
+            "sha256": "a6073c6d3f08bcb31ed84ecc47150cd990ba49666dafa145cb262ebfeaa2698b"
+          }
+        ],
+        "observation": "Attempt38's extract tasks repeatedly failed with one unread or malformed source-screening span, then Policy dispatched another extract task. No scientific artifacts were committed after five extract tasks."
+      },
+      "consumers": [
+        "Live science acquire/extract workers",
+        "Source screening submission Gate",
+        "Evidence task retry and Policy dispatch"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X12",
+          "P333-X13"
+        ]
+      },
+      "expected_behavior": "An acquire/extract worker whose draft cites unread screening spans or misses required source spans receives exactly one feedback turn naming those exact IDs. It can call read_span for them and resubmit; the unchanged source Gate still decides. A second miss raises unread_source. No unread source is accepted, no screening is dropped and no scientific content is invented.",
+      "feature_id": "P333-X24",
+      "implementation": {
+        "boundary": "Only the live science worker's one source-read feedback loop and its exact-problem helper. No source Gate, content, format-repair, review, budget or old-run change.",
+        "commits": [
+          "2a0906db1563ba701034a0dda7c59a6810d99ed0"
+        ],
+        "paths": [
+          "src/edara/framework/runtime/science.py",
+          "tests/framework/test_science_worker_screening_feedback.py",
+          "evaluation/manifests/p333-science-source-read-feedback-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not accept or erase an unread source-screening citation.",
+        "Do not drop a screening or required source span to make the task pass.",
+        "Do not change scientific judgments or add evidence during feedback.",
+        "Do not add an unbounded model retry loop; this is one exact feedback correction and the budget/unknown rules remain.",
+        "Do not resume attempt38 or rewrite old task state."
+      ],
+      "problem": "Attempt38's extract workers nearly completed but cited one unread or malformed screening span. The task failed wholesale and the worker never learned which exact read was missing, so Policy repeated near-identical extract tasks with no scientific artifacts.",
+      "result": {
+        "bound_commit": "2a0906db1563ba701034a0dda7c59a6810d99ed0",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-science-source-read-feedback-v1.json",
+        "schema_version": "edara.science-source-read-feedback/v1",
+        "sha256": "f770e7f3a9d6b4cb6e84a3de3d9c205d87602e9f8fe16a4687eaf75ea4d4ee5e",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "2a0906db1563ba701034a0dda7c59a6810d99ed0"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Exact source-read feedback for unread science screening citations"
     }
   ],
   "registry_id": "edara-public-features",

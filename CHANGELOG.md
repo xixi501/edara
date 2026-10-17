@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X24
+
+- acquire/extract worker 引用未读 screening span、未授权 source 或漏 required span 时，获得一次精确 ID 反馈，可在原 worker 内 read_span 后重交；第二次仍缺才 `unread_source`。
+- 不删除 screening、不接收未读来源、不新增事实；原有来源 Gate、review 和预算规则不变。
+
 ## P333-X23
 
 - review task 默认最多接收 4 个独立 not_reviewed 对象，按 artifact_id 确定性分批；其余对象保持 pending，不裁剪来源正文、required spans、counterevidence 或对象内容，不降低逐对象审查 Gate。

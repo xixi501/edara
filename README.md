@@ -2,6 +2,8 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
+P333-X24 已在开发树为 acquire/extract worker 增加一次精确未读来源反馈：screening 引用未读 span/未授权 source 或遗漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才失败，来源 Gate 不变。第 38 次曾因每任务漏一个 span 循环五次、无科学制品；30 项相关测试通过，见 [验收记录](evaluation/manifests/p333-science-source-read-feedback-v1.json)。该反馈仍需新冻结 attempt 验证。
+
 P333-X23 已在开发树把 review 任务拆成容量有界批次：单个 review task 默认最多处理 4 个独立 not_reviewed 对象，其余对象保持 pending，不裁剪正文/required spans/counterevidence，也不降低逐对象审查 Gate。第 37 次因 13 个对象的完整输入无正输出额度停止；36 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-batch-capacity-v1.json)。该批次仍需新冻结 attempt 验证。
 
 P333-X22 已在开发树修复 full review 重提的格式纠正继承：`review_shape` 的独立重提拥有自己的一个格式纠正，原任务机会不刷新，`correction_of`/中间 ancestor 仍阻断；内容保持 Gate 不变。第 36 次因此类 `format_repair_exhausted` 停止，47 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。该修复仍需新冻结 attempt 验证。

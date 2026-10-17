@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X24：科学 worker 的精确未读来源反馈
+
+`runtime/science.py` 在 acquire/extract worker 返回草稿后，先用 `_unread_screening_context()` 对照本任务实际 `science_reads`、package authorized sources 和 required spans；若存在未读 screening span、未授权 source 或缺失 required span，则在同一 worker/checkpointer 中发送一次仅含精确 ID 的反馈，要求调用 `read_span` 后重交，不添加事实、不改变判断。第二次仍不完整才 `unread_source`；原 `record_screenings` Gate、逐对象判断和预算不变。
+
+反馈不是接受未读来源，也不是删除 screening；它只让模型看到自己的具体读取缺口并完成同一任务。该修复对 acquire/extract 通用，不针对特定 topic 或字段。attempt38 的 extract 任务曾各漏一个 span，五次任务仍无科学制品；新 attempt 是真实验证。
+
 ## P333-X23：完整输入的 review 批次
 
 `storage/science_repository.py` 只把最多 `review_batch_objects`（默认 4，范围 1–20）个独立、current、not_reviewed 的 review 对象放入一个 review task，按 `artifact_id` 确定性排序；其余对象保持 not_reviewed，由后续 Policy review dispatch 处理。该限制只约束一个任务的独立对象数量，不裁剪来源正文、required spans、counterevidence、来源绑定或对象内容，也不改变 Reviewer 的逐对象判断 Gate。批次是容量适配，不是科学范围的缩减。

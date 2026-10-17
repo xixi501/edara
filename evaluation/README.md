@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X24 验证边界
+
+P333-X24 完成 science worker 的精确未读来源反馈，源码绑定见 [X24 验收记录](manifests/p333-science-source-read-feedback-v1.json)。30 个不同节点通过（新 helper 测试、science storage、source review assignment）。第 38 次连续 extract 任务各漏一个 screening span/未授权 source，五次无科学制品；新规则给 worker 一次精确 ID 反馈并要求 read_span，第二次仍缺才失败，来源 Gate 未放宽。该反馈尚未经真实模型轮次验证。
+
 ## P333-X23 验证边界
 
 P333-X23 完成 review 任务容量分批，源码绑定见 [X23 验收记录](manifests/p333-review-batch-capacity-v1.json)。36 个不同节点通过（review batch、source review assignment、science storage、live profile/config）。第 37 次 review task 8 有 13 个对象、完整上下文 661727 bytes，wire 无正输出额度；新规则每任务默认最多 4 个对象，其余保持 pending，不裁剪材料。新批次尚未在真实 attempt 中验证；另外 `test_known_other_run_ids_cannot_read_or_consume_proposal_material` 的 active-lineage 失败是既有的测试/语义不一致，不由 X23 引入，也不作为 X23 证据。

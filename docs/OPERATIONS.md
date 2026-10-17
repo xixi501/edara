@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X24：未读来源反馈
+
+acquire/extract worker 若引用未读 screening span、未授权 source 或遗漏 required span，会收到一次精确 ID 反馈，要求先 read_span 再重交；第二次仍缺才失败。不要手工接受未读 citation、删除 screening 或放宽 `record_screenings`。第 38 次因此类循环暂停；新 attempt 才是验证，不恢复旧 run。
+
 ## P333-X23：review 批次容量
 
 `review_batch_objects` 默认 4，控制单个 review task 的独立对象数。review package 只取 current、not_reviewed、按 artifact_id 排序的前 N 个；其余对象保持 pending，之后仍可由 Policy 派 review。不要为了塞进上下文而裁剪 required spans/counterevidence，也不要把一个批次当作全部对象的通过。第 37 次是完整输入无正输出额度的 capacity 停点；新 attempt 验证批次是否足够，若仍不足只调整该配置并重新冻结，不恢复旧 run。

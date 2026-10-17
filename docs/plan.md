@@ -2,13 +2,21 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前开发：P333-X24 未读来源反馈（2026-10-18）
+## 当前停点：第 39 次科学候选被独立挑战阻断（2026-10-18）
 
-P333-X24 已给 acquire/extract worker 增加一次精确未读来源反馈：未读 screening span、未授权 source 或漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才 `unread_source`。原有来源 Gate、review 和预算不变。30 项相关测试通过，见 [P333-X24 验收记录](../evaluation/manifests/p333-science-source-read-feedback-v1.json)。下一步 prepare 第 39 次验证反馈；不恢复第 38 次。
+第 39 次 run `d815bf7b48d947589f861461f538e426` 使用 `9a804bf` 冻结源码启动，source_version `09ccfcdb...`，predecessor 为工程关闭的第 38 次。它首次真实验证了 X23 review 批次（9→10 accepted 来源审查）与 X24 worker 来源反馈：形成 31 个科学制品、1 个候选、1 个 assessment、1 个 assessment_challenge，并进入候选修订。
 
-## 当前停点：第 38 次反复 extract 无进展
+候选随后被独立挑战的三项设计 finding 阻断：teacher-baseline identity、auxiliary-regularizer controls、tail-advantage precision/recall decomposition；唯一候选修订任务又因 `revision_scope`（试图替换另一候选）失败，Policy 只剩 stop。attempt 成本 $2.341287，campaign 累计 spent $18.344120，held $0.055155，生成侧可用 $5.600725。原响应、失败、费用和所有候选/审查保留；这是科学阻断，不是工程通过，也不是完整 Proposal。
 
-第 38 次 run `c86233aa8168427fb5e32bda06b03a75` 使用 `1cc825b` 冻结源码启动，source_version `47f7cc...`。连续 5 个 extract task 分别遇到格式改变、未读/未授权 screening，仍无任何 `science_artifacts`；读取达 329 个 span、模型调用 50 次。已协作 pause，`paused=true`、`stopped=false`，保留全部响应、失败、费用和 pending task；不恢复、不改写。原因为模型每次接近完成但漏一个来源读取，属于可反馈的通用缺口；X24 只让 worker 获得精确缺口反馈，不放宽来源 Gate。
+分类器将 `unbound_source`/`revision_scope` 归为 `indeterminate`，没有归入 scientific_rejection；这是下一次分类修复的输入，不改写本轮终止记录。
+
+## 已交付：P333-X24 未读来源反馈
+
+P333-X24 已给 acquire/extract worker 增加一次精确未读来源反馈：未读 screening span、未授权 source 或漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才 `unread_source`。第 39 次已真实跑过 extract 阶段（27→31 个科学制品、无 extract 循环），X24 的方向得到运行证据；30 项相关测试见 [P333-X24 验收记录](../evaluation/manifests/p333-science-source-read-feedback-v1.json)。仍不能把该次运行称为完整 Proposal 验证。
+
+## 第 38 次工程关闭
+
+第 38 次 run `c86233aa8168427fb5e32bda06b03a75` 在 X24 之前连续 5 个 extract task 失败、无科学制品；暂停后按工程关闭保留 73 个 operation、5 个 failure 和待办记录，设置为 `stopped=true`，未声称科学通过。该 run 只作为历史前置条件，不再恢复；新 attempt39 使用新冻结源码。
 
 ## 已交付：P333-X23 review 批次容量
 

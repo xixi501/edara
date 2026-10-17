@@ -2,7 +2,7 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
-P333-X24 已在开发树为 acquire/extract worker 增加一次精确未读来源反馈：screening 引用未读 span/未授权 source 或遗漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才失败，来源 Gate 不变。第 38 次曾因每任务漏一个 span 循环五次、无科学制品；30 项相关测试通过，见 [验收记录](evaluation/manifests/p333-science-source-read-feedback-v1.json)。该反馈仍需新冻结 attempt 验证。
+P333-X24 已在开发树为 acquire/extract worker 增加一次精确未读来源反馈：screening 引用未读 span/未授权 source 或遗漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才失败，来源 Gate 不变。第 39 次已真实跑过 extract 阶段并形成 31 个科学制品、候选和挑战，说明 X24 解除了第 38 次的无进展循环；候选仍被三项独立设计 finding 阻断，尚无完整 Proposal。30 项相关测试见 [验收记录](evaluation/manifests/p333-science-source-read-feedback-v1.json)。
 
 P333-X23 已在开发树把 review 任务拆成容量有界批次：单个 review task 默认最多处理 4 个独立 not_reviewed 对象，其余对象保持 pending，不裁剪正文/required spans/counterevidence，也不降低逐对象审查 Gate。第 37 次因 13 个对象的完整输入无正输出额度停止；36 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-batch-capacity-v1.json)。该批次仍需新冻结 attempt 验证。
 

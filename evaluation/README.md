@@ -4,7 +4,7 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 ## P333-X24 验证边界
 
-P333-X24 完成 science worker 的精确未读来源反馈，源码绑定见 [X24 验收记录](manifests/p333-science-source-read-feedback-v1.json)。30 个不同节点通过（新 helper 测试、science storage、source review assignment）。第 38 次连续 extract 任务各漏一个 screening span/未授权 source，五次无科学制品；新规则给 worker 一次精确 ID 反馈并要求 read_span，第二次仍缺才失败，来源 Gate 未放宽。该反馈尚未经真实模型轮次验证。
+P333-X24 完成 science worker 的精确未读来源反馈，源码绑定见 [X24 验收记录](manifests/p333-science-source-read-feedback-v1.json)。30 个不同节点通过（新 helper 测试、science storage、source review assignment）。第 38 次连续 extract 任务各漏一个 screening span/未授权 source，五次无科学制品；新规则给 worker 一次精确 ID 反馈并要求 read_span，第二次仍缺才失败，来源 Gate 未放宽。第 39 次已在真实运行中跨过 extract、形成 31 个科学制品和候选，但候选被独立挑战的三项设计 finding 阻断，尚无完整 Proposal；这说明反馈机制有效，不等于科学通过。
 
 ## P333-X23 验证边界
 

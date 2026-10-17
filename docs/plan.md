@@ -2,7 +2,15 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前停点：第 39 次科学候选被独立挑战阻断（2026-10-18）
+## 当前停点：第 42 次候选 check 容量与预算边界（2026-10-18）
+
+第 42 次 run `f166e4e3da594fa98de2ad1cd0ae18d8` 使用 `6b8bda2` 后的冻结源码启动，source_version `eb9b0e...`；config 使用 `review_batch_objects=1`、reviewer `max_output_tokens=32768`。它形成 68 个科学制品、2 个候选、13 条 accepted / 1 条 insufficient 来源审查，并进入两个候选的 `check_candidate`。
+
+两个 check_candidate 任务仍在完整 wire input 处触发 `context_capacity`；这是**候选检查**的容量，不是来源 review 批次。中间一次 SQLite `database is locked` 进程退出已通过原冻结环境 resume 结算（原始响应已保存，无重发），最终 run `stopped=true`、无 pending task、无完整 Proposal。attempt 成本 $3.166901，campaign 累计 spent $23.088150，held $0.055155，生成侧可用 **$0.856695**。
+
+当前低于“新 attempt 至少 $3.00、低于 $1.50 不再新开”的护栏，因此停止新增真实 attempt；第 42 次原响应、费用、2 个候选、审查和容量失败全部保留。下一步必须先解决候选 check 的输入范围/容量，且需要新的预算或 campaign 授权才能真实验证。
+
+## 第 39 次科学候选被独立挑战阻断（历史）
 
 第 39 次 run `d815bf7b48d947589f861461f538e426` 使用 `9a804bf` 冻结源码启动，source_version `09ccfcdb...`，predecessor 为工程关闭的第 38 次。它首次真实验证了 X23 review 批次（9→10 accepted 来源审查）与 X24 worker 来源反馈：形成 31 个科学制品、1 个候选、1 个 assessment、1 个 assessment_challenge，并进入候选修订。
 

@@ -144,6 +144,27 @@ class ToolAuthorization(AgentMiddleware):
         return result
 
 
+def _unread_screening_context(package, draft, reads):
+    """Return exact screen/required spans the worker cited without reading."""
+
+    if draft.source_screenings:
+        read_ids = {read.span_id for read in reads}
+        missing = []
+        authorized = set(package.source_ids)
+        for screening in draft.source_screenings:
+            if screening.source_id not in authorized:
+                missing.append(screening.source_id)
+                continue
+            missing.extend(span for span in screening.span_ids if span not in read_ids)
+        if missing:
+            return "Unread source-screening citations: " + ", ".join(sorted(set(missing)))
+    read_ids = {read.span_id for read in reads}
+    required = sorted(set(package.required_span_ids) - read_ids)
+    if required:
+        return "Unread required source spans: " + ", ".join(required)
+    return None
+
+
 async def execute_science_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
@@ -219,21 +240,41 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": graph_recursion_limit(task.resources, 8, 8)}
 
-    async def invoke():
+    async def invoke(initial=None):
         with tracing_context(enabled=False):
             snapshot = await agent.aget_state(config)
-            if snapshot.values and not snapshot.next:
-                return snapshot.values
-            initial = None if snapshot.values else {"messages": [HumanMessage(
-                content="Work within the supplied scientific task package.", id=f"{task.task_id}/input")]}
+            if initial is None:
+                if snapshot.values and not snapshot.next:
+                    return snapshot.values
+                if not snapshot.values:
+                    initial = {"messages": [HumanMessage(
+                        content="Work within the supplied scientific task package.", id=f"{task.task_id}/input")]}
             return await agent.ainvoke(initial, config, durability="sync")
 
-    output = await asyncio.create_task(invoke(), context=Context())
-    value = output.get("structured_response")
-    if value is None:
-        raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
-    draft = validate_draft(value, task, material_coverage=bool(repo.package(task).material_coverage),
-                           eligible_evidence_ids=repo.package(task).eligible_evidence_ids)
-    return ScienceResult(draft=draft,
-        read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
-        call_ids=await asyncio.to_thread(calls.ids, task.task_id))
+    feedback = None
+    for correction in (0, 1):
+        output = await asyncio.create_task(invoke(feedback), context=Context())
+        value = output.get("structured_response")
+        if value is None:
+            raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
+        draft = validate_draft(value, task, material_coverage=bool(repo.package(task).material_coverage),
+                               eligible_evidence_ids=repo.package(task).eligible_evidence_ids)
+        if correction == 0 and task.work_kind in {"acquire", "extract"}:
+            reads = await asyncio.to_thread(repo.science_reads, task.task_id)
+            problem = _unread_screening_context(package, draft, reads)
+            if problem is not None:
+                feedback = {"messages": [HumanMessage(
+                    content=("Your previous draft was not submitted: it cites source text that was not actually read in this task. "
+                             "Use read_span for these exact citations (correct malformed IDs if present), then resubmit the same "
+                             "scientific object without adding facts or changing judgments. " + problem),
+                    id=f"{task.task_id}/source-read-feedback")]}
+                continue
+        if correction == 1:
+            reads = await asyncio.to_thread(repo.science_reads, task.task_id)
+            problem = _unread_screening_context(package, draft, reads)
+            if problem is not None:
+                raise FrameworkError("unread_source", "Worker did not read the cited source spans after feedback: " + problem)
+        return ScienceResult(draft=draft,
+            read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
+            call_ids=await asyncio.to_thread(calls.ids, task.task_id))
+    raise AssertionError("science correction loop exhausted")

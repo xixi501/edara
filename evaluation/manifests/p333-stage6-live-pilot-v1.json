@@ -3371,11 +3371,11 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "User requested stopping after repair and offline validation. No attempt35 preparation, execution or automatic continuation.",
+    "reason": "Single attempt35 authorized in this thread; recurring automation and attempt36 remain unauthorized.",
     "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
-    "current_thread_execution_authorized": false,
+    "current_thread_execution_authorized": true,
     "automation_resume_authorized": false
   },
   "provider_incident": {
@@ -3424,18 +3424,17 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "attempt": 34,
-    "planned_successor_attempt": 35,
-    "reason": "User requested stop after offline repair and validation; no attempt35 preparation or execution.",
-    "new_runs_authorized": false,
+    "attempt": 35,
+    "predecessor_attempt": 34,
+    "reason": "User explicitly reauthorized preparation and start of one new attempt after offline delivery.",
+    "new_runs_authorized": true,
     "automatic_continuation": false,
-    "source_commit": "6d6a2d13c1b3abc09960aa78e65b1a9ec978015e",
-    "source_version": "aca1315c4e5ad520ea5194472699b78eb70e20fae27ee38495859f9e6a56d1d9",
-    "repair_commit": "855da6a7b5c7c2bb9d315c2ddec9668bd67e9141",
-    "repair_source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
-    "attempt33_additional_audit_or_replay": false,
     "new_frozen_environment_prepared": false,
-    "new_frozen_run_executed": false
+    "new_frozen_run_executed": false,
+    "attempt33_additional_audit_or_replay": false,
+    "preparation_status": "blocked_permission_review_timeout",
+    "permission_review_attempts": 2,
+    "blocked_action": "Local git commit before frozen preparation; approval reviewer timed out before either command executed."
   },
   "historical_stop_boundaries": [
     {
@@ -3457,6 +3456,20 @@
       "attempt33_additional_audit_or_replay": false,
       "new_frozen_environment_prepared": true,
       "new_frozen_run_executed": true
+    },
+    {
+      "attempt": 34,
+      "planned_successor_attempt": 35,
+      "reason": "User requested stop after offline repair and validation; no attempt35 preparation or execution.",
+      "new_runs_authorized": false,
+      "automatic_continuation": false,
+      "source_commit": "6d6a2d13c1b3abc09960aa78e65b1a9ec978015e",
+      "source_version": "aca1315c4e5ad520ea5194472699b78eb70e20fae27ee38495859f9e6a56d1d9",
+      "repair_commit": "855da6a7b5c7c2bb9d315c2ddec9668bd67e9141",
+      "repair_source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+      "attempt33_additional_audit_or_replay": false,
+      "new_frozen_environment_prepared": false,
+      "new_frozen_run_executed": false
     }
   ]
 }

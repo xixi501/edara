@@ -393,6 +393,77 @@ def test_not_sent_correction_is_not_retried_in_same_turn(tmp_path, monkeypatch):
     assert len(shape_history_rows(repo)) == 1
 
 
+def test_not_sent_correction_explicit_recovery_sends_only_correction(tmp_path, monkeypatch):
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, review_loop=True)
+    choice = acquire_choice(repo)
+    invalid = {**choice, "reason": REASON, "target_ids": ["method"]}
+    valid = {**choice, "reason": REASON}
+    sent = install_sender(monkeypatch, (json.dumps(invalid), "stop", 10),
+                          FrameworkError("not_sent", "connect failed before dispatch"))
+    space_sends(monkeypatch, clock)
+    calls = AsyncCalls(repo)
+    with pytest.raises(FrameworkError) as failure:
+        turn(repo, calls)
+    assert failure.value.code == "not_sent"
+    assert len(sent) == 2
+    root = repo.root_task().task_id
+    original = root + "/policy/0/0"
+    correction = original + "/decision-correction"
+    with repo.workspace.connection() as db:
+        original_row = db.execute(
+            "SELECT phase, send_count, cost FROM operations WHERE operation_id=?",
+            (original,)).fetchone()
+        correction_row = db.execute(
+            "SELECT phase, send_count, cost, hold FROM operations WHERE operation_id=?",
+            (correction,)).fetchone()
+        assert tuple(original_row) == ("received", 1, 140)
+        assert correction_row is not None and correction_row[0] == "not_sent"
+        assert correction_row[1] == 1 and correction_row[2] is None
+        assert calls.ledger.summary()["spent_microusd"] == 140
+        assert calls.ledger.summary()["held_microusd"] == 0
+        assert db.execute(
+            "SELECT COUNT(*) FROM metadata WHERE key LIKE 'policy-shape-history:%'").fetchone()[0] == 1
+        assert db.execute(
+            "SELECT COUNT(*) FROM metadata WHERE key LIKE 'policy-selection-correction:%'").fetchone()[0] == 1
+        assert db.execute(
+            "SELECT COUNT(*) FROM metadata WHERE key LIKE 'policy-correction-operation:%'").fetchone()[0] == 1
+
+    clock.advance()
+    recovered_sent = install_sender(monkeypatch, (json.dumps(valid), "stop", 20))
+    recovered = turn(repo, calls, resume=True)
+    assert recovered["decision"]["draft"]["action"] == "dispatch"
+    assert len(recovered_sent) == 1
+    body = json.dumps(recovered_sent[0].body)
+    assert "policy_selection_feedback" in body
+    assert "target_ids" in body
+    with repo.workspace.connection() as db:
+        original_row = db.execute(
+            "SELECT phase, send_count, cost FROM operations WHERE operation_id=?",
+            (original,)).fetchone()
+        correction_row = db.execute(
+            "SELECT phase, send_count, cost, hold FROM operations WHERE operation_id=?",
+            (correction,)).fetchone()
+        assert tuple(original_row) == ("received", 1, 140)
+        assert correction_row is not None and correction_row[0] == "received"
+        assert correction_row[1] == 2 and correction_row[2] == 180 and correction_row[3] == 0
+        assert calls.ledger.summary()["spent_microusd"] == 320
+        assert calls.ledger.summary()["held_microusd"] == 0
+        assert db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM consumption").fetchone()[0] == 2
+        assert db.execute(
+            "SELECT COUNT(*) FROM metadata WHERE key LIKE 'policy-shape-history:%'").fetchone()[0] == 1
+        assert db.execute(
+            "SELECT COUNT(*) FROM metadata WHERE key LIKE 'policy-correction-operation:%'").fetchone()[0] == 1
+
+    before = calls.rows()
+    replay = turn(repo, calls, resume=True)
+    assert replay["decision"] == recovered["decision"]
+    assert len(recovered_sent) == 1
+    assert calls.rows() == before
+    with repo.workspace.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM consumption").fetchone()[0] == 2
+
+
 def test_unknown_correction_is_not_resent(tmp_path, monkeypatch):
     repo, _, clock = live_workspace(tmp_path, monkeypatch, review_loop=True)
     choice = acquire_choice(repo)

@@ -20018,6 +20018,7 @@
           "tests/framework/test_policy_shape_feedback.py::test_after_b_malformed_correction_cannot_use_format_repair",
           "tests/framework/test_policy_shape_feedback.py::test_subprocess_multi_round_recovery_reuses_saved_responses",
           "tests/framework/test_policy_shape_feedback.py::test_not_sent_correction_is_not_retried_in_same_turn",
+          "tests/framework/test_policy_shape_feedback.py::test_not_sent_correction_explicit_recovery_sends_only_correction",
           "tests/framework/test_policy_shape_feedback.py::test_unknown_correction_is_not_resent",
           "tests/framework/test_policy_shape_feedback.py::test_correction_shares_original_task_and_budget_scope",
           "tests/framework/test_policy_shape_feedback.py::test_correction_respects_task_budget_boundary",
@@ -20058,6 +20059,12 @@
           {
             "evidence_field": "checks.persistence_and_replay",
             "metric_id": "persistence_and_replay",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.not_sent_explicit_recovery",
+            "metric_id": "not_sent_explicit_recovery",
             "operator": "eq",
             "target": true
           },
@@ -20124,7 +20131,8 @@
       "implementation": {
         "boundary": "Only the live Policy structural-error admission/diagnosis path and its recorded correction metadata. No scientific Gate, menu authority, budget scope, non-Policy lane or old-run mutation.",
         "commits": [
-          "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf"
+          "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+          "91027cfa53479096270850f059448d67b0f19874"
         ],
         "paths": [
           "src/edara/framework/domain/workspace.py",
@@ -20145,17 +20153,18 @@
       ],
       "problem": "Complete JSON Policy outputs with structural defects enter a content-preserving format repair. When the required correction removes a non-empty field, the format repair is rejected as a scientific change; alternatively, a generic unknown-key fallback would widen authority. A same-scope feedback reselection needs progress semantics that neither refresh opportunities by renaming fields nor block genuine partial corrections, including across interleaved non-B correction lanes.",
       "result": {
-        "bound_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+        "bound_commit": "91027cfa53479096270850f059448d67b0f19874",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-policy-shape-feedback-v1.json",
         "schema_version": "edara.policy-shape-feedback-engineering/v1",
-        "sha256": "b9157e85fbb4378555705e93c414bcdf8d0f38026362b509871aedfc51aa8d44",
+        "sha256": "a92817e286a97d892e0f4b3d6c9df00d40c213901e5c9c279ba2c7a594925f7f",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
-          "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf"
+          "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+          "91027cfa53479096270850f059448d67b0f19874"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

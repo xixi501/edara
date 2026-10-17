@@ -4,7 +4,7 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 ## P333-X20 验证边界
 
-P333-X20 已在开发树完成 Policy 结构错误的同范围反馈实现与离线验收，源码绑定见 [P333-X20 验收记录](manifests/p333-policy-shape-feedback-v1.json)。最终源码上的两个批次共 96 个不同测试节点通过：专项 17 项（含跨路径不刷新、部分进展、遮蔽缺陷、类型鲁棒、子进程多轮恢复、not_sent/unknown、预算边界和身份冲突）及相邻 47 项（边界、动态、金额预算、illegal_action、gap closure）；另一批 49 项覆盖 Policy 契约、格式修复、live runtime、workspace contracts 和专项。此前一个宽范围批次的超时、首批两项夹具失败和修正后补验分别记录在验收 manifest，不写成一次无失败全绿回归。
+P333-X20 已在开发树完成 Policy 结构错误的同范围反馈实现与离线验收，源码绑定见 [P333-X20 验收记录](manifests/p333-policy-shape-feedback-v1.json)。最终源码上的补验批次去重后共 97 个不同测试节点通过：batch5 的 18 项专项（含跨路径不刷新、部分进展、遮蔽缺陷、类型鲁棒、子进程多轮恢复、not_sent 的显式恢复与 unknown、预算边界和身份冲突）、batch3-final 的 47 项相邻回归（边界、动态、金额预算、illegal_action、gap closure），以及 batch4 中不重复的 32 项 Policy 契约、格式修复、live runtime 和 workspace contracts。batch4 的 49 项含 17 项当时已通过的专项；batch5 在其后补入 not_sent 显式恢复节点。此前一个宽范围批次的超时、首批两项夹具失败和修正后补验分别记录在验收 manifest，不写成一次无失败全绿回归。
 
 本轮没有真实模型调用、没有恢复第 35 次、没有启动新 run，也没有完整 Proposal 或外评。第 35 次仍受冻结源码 `f725d23` 约束，不能使用本实现直接恢复；真实效果需后续新冻结 attempt 验证。A 的别名方案未实施；调用次数上限、金额预算、unknown 和 `not_sent` 规则未放宽。
 

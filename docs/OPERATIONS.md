@@ -11,7 +11,7 @@ SELECT key, length(value) FROM metadata WHERE key LIKE 'policy-shape-history:%';
 SELECT operation_id, phase, cost, hold FROM operations WHERE run_id = :run_id ORDER BY rowid;
 ```
 
-结构签名只比较同一 action 内的严格缩小；action 缺失/未知可补为合法 action，已有合法 action 改成另一个不算进展。未知字段改名、`reason`/`expected_change` 措辞和诊断顺序不刷新机会。新尝试沿实际绑定链（含中间 `illegal_action`/格式修复）查找最近 B 基线，不因中间车道重置；断链、循环和同 operation 不同内容/签名为 `identity_conflict`。没有新增调用次数上限；金额预算、unknown 预留与 `not_sent` 显式恢复规则不变。
+结构签名只比较同一 action 内的严格缩小；action 缺失/未知可补为合法 action，已有合法 action 改成另一个不算进展。未知字段改名、`reason`/`expected_change` 措辞和诊断顺序不刷新机会。新尝试沿实际绑定链（含中间 `illegal_action`/格式修复）查找最近 B 基线，不因中间车道重置；断链、循环和同 operation 不同内容/签名为 `identity_conflict`。没有新增调用次数上限；`not_sent` 纠正只能经新的显式宿主调用重发该未发送操作，原已收到响应重放不重发；unknown 禁止盲重发，金额预算与预留规则不变。
 
 检查失败时先看 `failures`、`operations` 的 `phase`、`policy-selection-feedback` 和 `policy-shape-history` 是否一致；不要重发 unknown、不要在没有预算时绕过 `AdmissionWait`、不要把 B 用作恢复第 35 次或启动新 attempt 的入口。真实运行仍需独立冻结和启动授权。
 

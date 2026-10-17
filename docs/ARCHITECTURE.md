@@ -6,7 +6,7 @@
 
 `runtime/control.py` 对 live Policy 的完整 JSON 结构错误（`invalid_model_output`）在 `review_loop_contract` 下直接进入 `policy_feedback.correct(shape_signature=...)`，不先尝试格式修复；`illegal_action` 仍走原反馈车道，解析/截断/工具调用/非对象/授权/传输错误仍阻断或走原路径。进入 B 后，malformed 或非对象纠正不再回退到格式修复；完整合法的新稿仍由原 `PolicyOutputContract` 与 `decide` 观察绑定准入。
 
-`storage/policy_feedback.py` 在同一事务中写 `policy-selection-feedback`、`policy-correction-operation` 和 `edara.policy-shape-history/v1`（按 run + 原观察摘要）。历史只比较同一 action 内的严格结构缩小；action 缺失/未知可修复为合法 action，已有合法 action 不得换取另一个 action 来刷新；未知字段名、`reason`/`expected_change` 措辞和诊断顺序不进入签名。新尝试沿 `policy-correction-operation` 与 `format_repairs` 的实际绑定链查找最近 B 基线，跨过非法动作/格式修复等中间车道但不重置；同 operation 同内容为重放，不同内容或不同签名、断链、循环报 `identity_conflict`。无任意调用次数上限；金额预算、unknown 预留与 `not_sent` 恢复语义不变。该功能不恢复第 35 次，也不改变 A 的别名方案。
+`storage/policy_feedback.py` 在同一事务中写 `policy-selection-feedback`、`policy-correction-operation` 和 `edara.policy-shape-history/v1`（按 run + 原观察摘要）。历史只比较同一 action 内的严格结构缩小；action 缺失/未知可修复为合法 action，已有合法 action 不得换取另一个 action 来刷新；未知字段名、`reason`/`expected_change` 措辞和诊断顺序不进入签名。新尝试沿 `policy-correction-operation` 与 `format_repairs` 的实际绑定链查找最近 B 基线，跨过非法动作/格式修复等中间车道但不重置；同 operation 同内容为重放，不同内容或不同签名、断链、循环报 `identity_conflict`。无任意调用次数上限；`not_sent` 纠正只经新的显式宿主调用重发该未发送操作，已收到原响应重放不重发；unknown 禁止盲重发，金额预算与预留语义不变。该功能不恢复第 35 次，也不改变 A 的别名方案。
 
 ## P333-X19：评审提交错误的反馈分类
 

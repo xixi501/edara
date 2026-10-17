@@ -4,15 +4,18 @@
   "status": "passed",
   "date": "2026-10-18",
   "implementation_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+  "verification_commit": "91027cfa53479096270850f059448d67b0f19874",
   "checks": {
     "shape_feedback_routes": true,
     "cross_path_no_refresh": true,
     "partial_progress": true,
     "type_safe_diagnosis": true,
     "persistence_and_replay": true,
+    "not_sent_explicit_recovery": true,
     "budget_and_unknown_protection": true
   },
-  "distinct_test_nodes_finally_passed": 96,
+  "distinct_test_nodes_finally_passed": 97,
+  "distinct_count_basis": "batch4 (49) includes 17 P333-X20 nodes; batch5 (18) repeats all 17 and adds the not_sent explicit-recovery node; batch3-final (47) is disjoint. Distinct = 49 + 18 + 47 - 17 = 97.",
   "test_batches": [
     {
       "file": "E-DARA-framework-data/tmp/user/p333-x20-batch4.xml",
@@ -33,12 +36,23 @@
       "seconds": 94.90,
       "source_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
       "scope": "Generic control graph boundaries/dynamics, budget-only calls, illegal_action Policy correction and gap closure."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x20-batch5.xml",
+      "sha256": "9304382e9c9a862d1548120cdf3a04f6f65956e8cbd77ba509f1e01887027f09",
+      "tests": 18,
+      "failures": [],
+      "errors": 0,
+      "seconds": 23.71,
+      "source_commit": "91027cfa53479096270850f059448d67b0f19874",
+      "scope": "All P333-X20 production-path tests, including not_sent explicit recovery. Production source is unchanged from 62d2137; this commit adds the verification test only."
     }
   ],
   "failure_history": [
     "The first production-path batch had two failures: the subprocess fixture wrote answer objects instead of JSON strings, and the budget-boundary fixture mutated the persisted task row, which correctly triggered the task-authorization check. The subprocess fixture now writes JSON strings and advances its child clock; the budget fixture lowers a budget scope limit instead of the task row. Both retests passed, and the full 17-test production suite then passed.",
     "A broad six-file adjacent batch ran for more than ten minutes and was interrupted without being used as acceptance evidence. It was replaced by the targeted final-source batches above; this report does not claim one uninterrupted all-green regression.",
-    "An earlier source revision had already passed the production suite before the shared action guard was tightened to the known Policy action set. The final source was rerun in batch4 and batch3-final; the earlier runs are not acceptance evidence."
+    "An earlier source revision had already passed the production suite before the shared action guard was tightened to the known Policy action set. The final source was rerun in batch4 and batch3-final; the earlier runs are not acceptance evidence.",
+    "The follow-up not_sent explicit-recovery test passed on its first run in batch5. No production logic was changed; only the verification test and this acceptance record were updated."
   ],
   "verified_boundaries": [
     "Complete JSON Policy structural errors enter one same-scope feedback reselection; illegal_action, parse, truncation, tool-call, non-object, input-integrity and transport defects keep their existing paths.",
@@ -49,6 +63,7 @@
     "New attempts follow policy-correction-operation and format_repairs bindings across intermediate illegal_action/format corrections; the nearest B baseline is used without resetting. Broken bindings, cycles, same-operation different content/signature are identity_conflict.",
     "Subprocess exit after the second saved correction response recovers to a decision with zero new sends and three consumed operations.",
     "not_sent correction responses remain not_sent without same-turn retry; outcome_unknown responses are not resent and resume raises outcome_unknown.",
+    "Explicit recovery of a not_sent B correction sends only that correction: the already-received original response is replayed without a send, the correction identity and single history/binding record are retained, and fees/reservations settle once (140 -> 320 microusd, held 0). After the decision, a further recovery makes zero sends and consumes no response again.",
     "The correction shares the original task, campaign and budget scopes; a lowered scope limit produces AdmissionWait before a paid correction send.",
     "A fully valid new draft is admitted through the existing PolicyOutputContract and decide observation/menu checks; no call-count ceiling or budget refresh is added."
   ],
@@ -66,7 +81,7 @@
   "not_covered": [
     "No real provider request was sent, so actual model behavior under the new feedback route is not validated.",
     "No complete Proposal, external evaluation or scientific experiment was produced or replayed.",
-    "The not_sent path was checked only for same-turn non-retry; explicit recovery of a B correction after not_sent was not exercised.",
+    "The not_sent explicit recovery uses a new control-graph turn on an isolated fake workspace, not a real host restart or a real provider. It proves ledger/control behavior only.",
     "The budget boundary was checked by lowering a budget scope after the original response; it is not a real provider-budget incident.",
     "No full historical suite, old-run replay or complete audit was run; A was not implemented.",
     "The global Feature Registry ordering issue and X14/X15/X16 evidence gaps are unchanged."
@@ -76,7 +91,7 @@
     "src/edara/framework/domain/policy_output.py": "22dd85828b1e5d1bde826343e42e0ddfd69de5864752a1b2553e6cab7fbfd8d6",
     "src/edara/framework/storage/policy_feedback.py": "89d4dc035d617d2f1862b0335365db305f5148dfeb10665b21616b531e10a01b",
     "src/edara/framework/runtime/control.py": "ec66e165921652e00d2657efcc80cc1c2505f9028e044af799f68ae63750aa41",
-    "tests/framework/test_policy_shape_feedback.py": "1a731979b10431a9b3acc68db82c309f30a3d09c55787afc691e239577baabe0"
+    "tests/framework/test_policy_shape_feedback.py": "6478bea7e03275805d32739cff7584a983271a7c7b08ba4640b37fcac5bd51f8"
   },
   "registry_validation": "P333-X20 appended without cleaning historical entries. Baseline input hashes refer to the pre-implementation commit 9de3721; implementation and acceptance evidence bind commit 62d2137. Existing Registry ordering failure and X14/X15/X16 result gaps are unchanged."
 }

@@ -2,15 +2,21 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
+## 当前开发：P333-X20 Policy 结构错误反馈（2026-10-18）
+
+P333-X20 已在开发树实现并完成离线验收：`DecisionDraft.coherent` 与 Policy 结构诊断共享 `decision_conflicts`；`control.py` 对完整 JSON 的 Policy 结构错误直接进入同范围反馈重提；B 历史与纠正绑定同事务写入，并沿实际绑定链跨中间车道比较严格结构缩小。专项与相邻批次结果见 [P333-X20 验收记录](../evaluation/manifests/p333-policy-shape-feedback-v1.json)。
+
+本轮没有恢复第 35 次、没有启动新 attempt、没有付费调用。第 35 次仍停在原冻结源码 `f725d23` 的格式边界；该修复只能由后续新的冻结 attempt 验证。真实完整 Proposal、外评和实验仍未完成。
+
 ## 当前停点：第 35 次因 Policy 格式修复边界暂停
 
 第 35 次 run `775fdaef53a648b38e0cea70d3a96361` 使用冻结提交 `f725d23` 和 P333-X19 修复源码启动，全部准备检查通过。现原生进程已退出，按用户“遇到工程阻断就停”的要求协作暂停；账本为 `paused=true`、`stopped=false`，不是 Policy 正式 stop 或完整成功。监测 `35` 与旧自动接续 `6-proposal` 均暂停，不恢复本轮、不启动第 36 次。
 
-阻点在 Policy 第 3 轮：原输出在合法 `targets` 外重复添加 `target_ids`，二者均为 `["method"]`。格式纠正仅删除多余字段，其余共享字段完全相同，却被内容保持校验拒绝为 `scientific_change_in_format_repair`。具体绑定原响应、诊断和费用见 [真实运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。尚未修改校验器或执行恢复。
+阻点在 Policy 第 3 轮：原输出在合法 `targets` 外重复添加 `target_ids`，二者均为 `["method"]`。格式纠正仅删除多余字段，其余共享字段完全相同，却被内容保持校验拒绝为 `scientific_change_in_format_repair`。具体绑定原响应、诊断和费用见 [真实运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。P333-X20 已在开发树离线实现替代反馈路径；第 35 次冻结源码 `f725d23` 不包含该修复，本轮未恢复或启动新 attempt。
 
 已提交 8 条来源审查（7 accepted、1 insufficient），尚无候选、正式候选评估或完整 Proposal。本轮结算 $0.427117、在途预留 0；累计 spent $13.073595，历史 held $0.055155，生成侧可用 $10.871250，外评 $6 未动。暂停后无待办与资源等待，原响应和账本保留。
 
-P333-X19 离线仍有 190 个不同节点最终通过，但本轮在候选创建前退出，不能据此声称候选评审反馈修复已获真实验证。后续需先审查 Policy 多余字段与格式保持边界，再决定修复或恢复方案；没有新的付费执行授权。以下为历史边界。
+P333-X19 离线仍有 190 个不同节点最终通过，但本轮在候选创建前退出，不能据此声称候选评审反馈修复已获真实验证。P333-X20 已完成 Policy 结构错误的离线实现与专项验证；后续应通过新的冻结 attempt 验证，不恢复第 35 次；没有新的付费执行授权。以下为历史边界。
 
 ## 已交付：候选评审与单轮分类（2026-10-17）
 

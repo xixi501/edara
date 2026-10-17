@@ -1,0 +1,82 @@
+{
+  "schema_version": "edara.policy-shape-feedback-engineering/v1",
+  "feature_id": "P333-X20",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+  "checks": {
+    "shape_feedback_routes": true,
+    "cross_path_no_refresh": true,
+    "partial_progress": true,
+    "type_safe_diagnosis": true,
+    "persistence_and_replay": true,
+    "budget_and_unknown_protection": true
+  },
+  "distinct_test_nodes_finally_passed": 96,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x20-batch4.xml",
+      "sha256": "d061ef228f787e542634d7a3581520499b6c5dd638ec5736d8de3ca442038ac6",
+      "tests": 49,
+      "failures": [],
+      "errors": 0,
+      "seconds": 53.70,
+      "source_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+      "scope": "Policy output contract, format repair, live policy runtime, workspace contracts and all 17 P333-X20 production-path tests."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x20-batch3-final.xml",
+      "sha256": "a56c001afeb1d7fe43dcb32293e5a4278020855f6bdc71d80c042a44c132aa21",
+      "tests": 47,
+      "failures": [],
+      "errors": 0,
+      "seconds": 94.90,
+      "source_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+      "scope": "Generic control graph boundaries/dynamics, budget-only calls, illegal_action Policy correction and gap closure."
+    }
+  ],
+  "failure_history": [
+    "The first production-path batch had two failures: the subprocess fixture wrote answer objects instead of JSON strings, and the budget-boundary fixture mutated the persisted task row, which correctly triggered the task-authorization check. The subprocess fixture now writes JSON strings and advances its child clock; the budget fixture lowers a budget scope limit instead of the task row. Both retests passed, and the full 17-test production suite then passed.",
+    "A broad six-file adjacent batch ran for more than ten minutes and was interrupted without being used as acceptance evidence. It was replaced by the targeted final-source batches above; this report does not claim one uninterrupted all-green regression.",
+    "An earlier source revision had already passed the production suite before the shared action guard was tightened to the known Policy action set. The final source was rerun in batch4 and batch3-final; the earlier runs are not acceptance evidence."
+  ],
+  "verified_boundaries": [
+    "Complete JSON Policy structural errors enter one same-scope feedback reselection; illegal_action, parse, truncation, tool-call, non-object, input-integrity and transport defects keep their existing paths.",
+    "Unknown-field renames and reason/expected_change wording do not refresh opportunities; strict structural reduction within one action does.",
+    "The duplicate-target defect masked by an extra field is counted in the original signature; removing the extra field is progress, not a newly introduced defect.",
+    "A missing/unknown action may be repaired to a valid action; changing an already-valid action is not progress.",
+    "B history, correction metadata and the operation binding are written in one transaction; malformed follow-ups cannot fall back to format repair.",
+    "New attempts follow policy-correction-operation and format_repairs bindings across intermediate illegal_action/format corrections; the nearest B baseline is used without resetting. Broken bindings, cycles, same-operation different content/signature are identity_conflict.",
+    "Subprocess exit after the second saved correction response recovers to a decision with zero new sends and three consumed operations.",
+    "not_sent correction responses remain not_sent without same-turn retry; outcome_unknown responses are not resent and resume raises outcome_unknown.",
+    "The correction shares the original task, campaign and budget scopes; a lowered scope limit produces AdmissionWait before a paid correction send.",
+    "A fully valid new draft is admitted through the existing PolicyOutputContract and decide observation/menu checks; no call-count ceiling or budget refresh is added."
+  ],
+  "external_actions": {
+    "live_model_calls": 0,
+    "external_evaluation_calls": 0,
+    "historical_run_mutations": 0,
+    "attempt35_prepared": false,
+    "attempt35_started": false,
+    "attempt35_resumed": false,
+    "frozen_environment_modified": false,
+    "real_ledger_modified": false
+  },
+  "live_effect": "No live run used this implementation. Attempt35 remains paused on its frozen source f725d23; its saved responses, fees and ledger are unchanged. A future frozen attempt is required to test the new path against a real provider.",
+  "not_covered": [
+    "No real provider request was sent, so actual model behavior under the new feedback route is not validated.",
+    "No complete Proposal, external evaluation or scientific experiment was produced or replayed.",
+    "The not_sent path was checked only for same-turn non-retry; explicit recovery of a B correction after not_sent was not exercised.",
+    "The budget boundary was checked by lowering a budget scope after the original response; it is not a real provider-budget incident.",
+    "No full historical suite, old-run replay or complete audit was run; A was not implemented.",
+    "The global Feature Registry ordering issue and X14/X15/X16 evidence gaps are unchanged."
+  ],
+  "source_files": {
+    "src/edara/framework/domain/workspace.py": "0bb392e6703710361223b37842ca4b06fa7a1179db3d897199915c4b96f33682",
+    "src/edara/framework/domain/policy_output.py": "22dd85828b1e5d1bde826343e42e0ddfd69de5864752a1b2553e6cab7fbfd8d6",
+    "src/edara/framework/storage/policy_feedback.py": "89d4dc035d617d2f1862b0335365db305f5148dfeb10665b21616b531e10a01b",
+    "src/edara/framework/runtime/control.py": "ec66e165921652e00d2657efcc80cc1c2505f9028e044af799f68ae63750aa41",
+    "tests/framework/test_policy_shape_feedback.py": "1a731979b10431a9b3acc68db82c309f30a3d09c55787afc691e239577baabe0"
+  },
+  "registry_validation": "P333-X20 appended without cleaning historical entries. Baseline input hashes refer to the pre-implementation commit 9de3721; implementation and acceptance evidence bind commit 62d2137. Existing Registry ordering failure and X14/X15/X16 result gaps are unchanged."
+}

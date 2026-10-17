@@ -1,5 +1,20 @@
 # 配置、运行、恢复与审计
 
+## P333-X20：Policy 结构错误的反馈重提
+
+新 live Proposal 运行在 `review_loop_contract` 开启时，Policy 返回完整 JSON 但动作结构不合法（`invalid_model_output`）会进入一次同范围反馈重提，而不是先做内容保持格式修复。`illegal_action`、解析失败、截断、工具调用、非对象、实际输入完整性、权限和传输错误仍走原路径；进入 B 后 malformed 纠正不会回退到格式修复。完整合法的新稿仍按原 `PolicyOutputContract` 和 `decide` 的观察/菜单绑定准入。
+
+B 历史在 `metadata` 的 `policy-shape-history:<run_id>:<observation-digest>` 下，schema 为 `edara.policy-shape-history/v1`；每项含输入 `operation_id`、响应内容指纹和结构签名。`policy-correction-operation:<identity>` 绑定纠正前后操作。不要手工改这些行来“修复”或刷新机会。只读检查可用：
+
+```sql
+SELECT key, length(value) FROM metadata WHERE key LIKE 'policy-shape-history:%';
+SELECT operation_id, phase, cost, hold FROM operations WHERE run_id = :run_id ORDER BY rowid;
+```
+
+结构签名只比较同一 action 内的严格缩小；action 缺失/未知可补为合法 action，已有合法 action 改成另一个不算进展。未知字段改名、`reason`/`expected_change` 措辞和诊断顺序不刷新机会。新尝试沿实际绑定链（含中间 `illegal_action`/格式修复）查找最近 B 基线，不因中间车道重置；断链、循环和同 operation 不同内容/签名为 `identity_conflict`。没有新增调用次数上限；金额预算、unknown 预留与 `not_sent` 显式恢复规则不变。
+
+检查失败时先看 `failures`、`operations` 的 `phase`、`policy-selection-feedback` 和 `policy-shape-history` 是否一致；不要重发 unknown、不要在没有预算时绕过 `AdmissionWait`、不要把 B 用作恢复第 35 次或启动新 attempt 的入口。真实运行仍需独立冻结和启动授权。
+
 ## 第 35 次暂停与当前执行边界
 
 第 35 次已于 2026-10-18 从冻结提交 `f725d23` 启动，run `775fdaef53a648b38e0cea70d3a96361`。本轮在 Policy 格式修复处发生工程阻断后原生进程返回；已用冻结入口协作暂停，`paused=true`、`stopped=false`，没有在途请求。监测 `35` 已暂停，旧 `6-proposal` 仍暂停；不自动修复、恢复或启动第 36 次。

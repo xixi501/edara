@@ -2,6 +2,12 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X20 验证边界
+
+P333-X20 已在开发树完成 Policy 结构错误的同范围反馈实现与离线验收，源码绑定见 [P333-X20 验收记录](manifests/p333-policy-shape-feedback-v1.json)。最终源码上的两个批次共 96 个不同测试节点通过：专项 17 项（含跨路径不刷新、部分进展、遮蔽缺陷、类型鲁棒、子进程多轮恢复、not_sent/unknown、预算边界和身份冲突）及相邻 47 项（边界、动态、金额预算、illegal_action、gap closure）；另一批 49 项覆盖 Policy 契约、格式修复、live runtime、workspace contracts 和专项。此前一个宽范围批次的超时、首批两项夹具失败和修正后补验分别记录在验收 manifest，不写成一次无失败全绿回归。
+
+本轮没有真实模型调用、没有恢复第 35 次、没有启动新 run，也没有完整 Proposal 或外评。第 35 次仍受冻结源码 `f725d23` 约束，不能使用本实现直接恢复；真实效果需后续新冻结 attempt 验证。A 的别名方案未实施；调用次数上限、金额预算、unknown 和 `not_sent` 规则未放宽。
+
 ## P333-X19 验证边界
 
 第 35 次已使用修复版本运行，但在 Policy 格式修复边界暂停：原稿重复的 target_ids 被纠正稿删除，其余共享字段未变，内容保持 Gate 仍拒绝。来源审查 7 accepted／1 insufficient，尚未创建候选；本轮不证明候选评审反馈的真实效果。失败与两份原响应哈希保存在既有 live pilot，未自动恢复或追加运行。

@@ -20123,7 +20123,9 @@
       "feature_id": "P333-X20",
       "implementation": {
         "boundary": "Only the live Policy structural-error admission/diagnosis path and its recorded correction metadata. No scientific Gate, menu authority, budget scope, non-Policy lane or old-run mutation.",
-        "commits": [],
+        "commits": [
+          "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf"
+        ],
         "paths": [
           "src/edara/framework/domain/workspace.py",
           "src/edara/framework/domain/policy_output.py",
@@ -20142,16 +20144,26 @@
         "Do not promise that every structural error is automatically resolved."
       ],
       "problem": "Complete JSON Policy outputs with structural defects enter a content-preserving format repair. When the required correction removes a non-empty field, the format repair is rejected as a scientific change; alternatively, a generic unknown-key fallback would widen authority. A same-scope feedback reselection needs progress semantics that neither refresh opportunities by renaming fields nor block genuine partial corrections, including across interleaved non-B correction lanes.",
-      "result": null,
+      "result": {
+        "bound_commit": "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-policy-shape-feedback-v1.json",
+        "schema_version": "edara.policy-shape-feedback-engineering/v1",
+        "sha256": "b9157e85fbb4378555705e93c414bcdf8d0f38026362b509871aedfc51aa8d44",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "62d21378c1a97aef94873e3bd0e9df3cd1d6cedf"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Bounded Policy structural-error feedback with cross-path progress history"
     }
   ],

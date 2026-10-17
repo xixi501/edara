@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X20：Policy 结构错误的同范围反馈与进展历史
+
+`domain.workspace.decision_conflicts()` 是 `DecisionDraft.coherent` 的唯一结构化约束来源；`coherent` 仍按原顺序抛出首条 `ValueError`，字段类型校验、`PolicyOutputContract` 的动态菜单形状与授权不变。`PolicyOutputContract.structural_defects()` 汇总 Pydantic 字段错误、合同形状错误与同一 `decision_conflicts`，供 Policy 结构诊断和进展签名使用；它不参与准入。
+
+`runtime/control.py` 对 live Policy 的完整 JSON 结构错误（`invalid_model_output`）在 `review_loop_contract` 下直接进入 `policy_feedback.correct(shape_signature=...)`，不先尝试格式修复；`illegal_action` 仍走原反馈车道，解析/截断/工具调用/非对象/授权/传输错误仍阻断或走原路径。进入 B 后，malformed 或非对象纠正不再回退到格式修复；完整合法的新稿仍由原 `PolicyOutputContract` 与 `decide` 观察绑定准入。
+
+`storage/policy_feedback.py` 在同一事务中写 `policy-selection-feedback`、`policy-correction-operation` 和 `edara.policy-shape-history/v1`（按 run + 原观察摘要）。历史只比较同一 action 内的严格结构缩小；action 缺失/未知可修复为合法 action，已有合法 action 不得换取另一个 action 来刷新；未知字段名、`reason`/`expected_change` 措辞和诊断顺序不进入签名。新尝试沿 `policy-correction-operation` 与 `format_repairs` 的实际绑定链查找最近 B 基线，跨过非法动作/格式修复等中间车道但不重置；同 operation 同内容为重放，不同内容或不同签名、断链、循环报 `identity_conflict`。无任意调用次数上限；金额预算、unknown 预留与 `not_sent` 恢复语义不变。该功能不恢复第 35 次，也不改变 A 的别名方案。
+
 ## P333-X19：评审提交错误的反馈分类
 
 `domain.review_failures` 统一登记可重提的未提交评审错误及不可重提原因。除 schema、覆盖和 finding 路径外，也涵盖来源 screening 声明、接收材料条件引用、无交互声明冲突、比较绑定、证据实际读取与处置冲突。校验器错误清单测试要求新增错误码明确归类；只读收集器从运行冻结版本导出同一清单供单轮分类消费。

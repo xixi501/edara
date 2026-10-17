@@ -39,7 +39,7 @@ class ConcurrentRecordedModel(BaseChatModel):
     async def _agenerate(self, messages: list[BaseMessage], stop=None,
                          run_manager=None, **kwargs: Any) -> ChatResult:
         step = sum(isinstance(message, AIMessage) for message in messages)
-        if step >= self.task.resources.max_model_calls:
+        if self.task.resources.max_model_calls is not None and step >= self.task.resources.max_model_calls:
             raise FrameworkError("resource_limit", "Task model-call limit reached")
         model = self.backend.bind_tools(self.bound_tools) if self.bound_tools else self.backend
         from .model_factory import live_options

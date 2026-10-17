@@ -108,7 +108,7 @@ class ResourceLedger:
                 expected_parent = "campaign:" + info["campaign_id"]
                 if existing and tuple(existing) != (limit, expected_parent):
                     raise FrameworkError("identity_conflict", "Live campaign sublimits cannot be reset by another run")
-                db.execute("INSERT OR IGNORE INTO scopes VALUES (?,?,?,?,100000)", (shared, info["campaign_id"], expected_parent, limit))
+                db.execute("INSERT OR IGNORE INTO scopes VALUES (?,?,?,?,0)", (shared, info["campaign_id"], expected_parent, limit))
             shared = "campaign:" + info["campaign_id"] + (":evaluation" if task.work_kind == "external_evaluation" else ":generation")
             db.execute("INSERT OR IGNORE INTO operation_scopes VALUES (?,?)", (operation_id, shared))
 
@@ -239,7 +239,8 @@ class ResourceLedger:
         if campaign["blocked"]:
             return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
         attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
-        if (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
+        if task.resources.max_model_calls is not None and (
+                (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls) or row["send_count"]>=3):
             raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
         if self.workspace.identity["mode"] == "live" and row["kind"] in {"model", "summary"}:
             from .live_binding import config_for
@@ -256,7 +257,8 @@ class ResourceLedger:
             used=db.execute("SELECT COALESCE(SUM(o.hold),0),COALESCE(SUM(o.cost),0),COALESCE(SUM(o.send_count),0) FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?",(scope["scope_id"],)).fetchone()
             if used[0]+used[1]+quote.cost_bound_microusd>scope["limit_microusd"]:
                 return Claim(status="waiting",operation_id=operation_id,reason="Budget reservation would exceed a cumulative scope.")
-            if used[2]>=scope["call_limit"]: raise FrameworkError("resource_limit","Ancestor operation allowance is exhausted.")
+            if task.resources.max_model_calls is not None and scope["call_limit"] > 0 and used[2]>=scope["call_limit"]:
+                raise FrameworkError("resource_limit","Ancestor operation allowance is exhausted.")
         now=float(self.workspace.clock())
         # Never allow a backward wall clock to reset a rate window.
         last=db.execute("SELECT MAX(at) FROM rate_events").fetchone()[0]

@@ -150,7 +150,7 @@ class ReportingMixin(ReportSubmission):
                 original_report_id=original_report, original_review_id=original_review)
         snapshot = get_snapshot(self, db, package.snapshot_id)
         if not snapshot_current(self, db, snapshot): raise FrameworkError("stale_dependency", "Report snapshot changed before authorization")
-        if len(snapshot.basis) + 1 > task.resources.max_tool_calls:
+        if task.resources.max_tool_calls is not None and len(snapshot.basis) + 1 > task.resources.max_tool_calls:
             raise FrameworkError("context_capacity", "Report scope exceeds its explicit read allowance; split the report task")
         return package
 

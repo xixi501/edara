@@ -33,11 +33,17 @@ def turn(repo, calls, *, resume=False, hook=no_hook):
 
 def test_first_live_dispatch_uses_exact_wire_contract_and_kernel_admission(tmp_path, monkeypatch):
     repo, _, _ = live_workspace(tmp_path, monkeypatch)
-    sent = install_sender(monkeypatch, (json.dumps({**FIRST_OFFERS[0], "reason": REASON}), "stop", 10))
+    offer = next(a for a in repo.legal_actions(repo.observe()) if a.get("work_kind") == "acquire")
+    choice = {key: value for key, value in offer.items() if key != "acquisition_scope"}
+    if grant := offer.get("acquisition_scope"):
+        choice["acquisition"] = {"gap_ids": list(grant["gap_ids"]), "method": grant["methods"][0],
+            "target_ids": [], "expected_change": "Resolve the authorized source gap."}
+    sent = install_sender(monkeypatch, (json.dumps({**choice, "reason": REASON}), "stop", 10))
     result = turn(repo, AsyncCalls(repo))
     workers = [t for t in repo.tasks() if t.role != "policy"]
     assert len(workers) == 1 and workers[0].target_id == "method" and workers[0].work_kind == "acquire"
     assert workers[0].subject_id is None
+    assert workers[0].resources.max_model_calls is None and workers[0].resources.max_tool_calls is None
     assert result["decision"]["admission_status"] == "admitted"
     schema = json.loads(sent[0].body["messages"][0]["content"].split("\nCurrent action output schema: ")[1])
     assert all("assignments" not in branch["properties"] for branch in schema["oneOf"])

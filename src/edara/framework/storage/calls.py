@@ -35,7 +35,7 @@ class CallJournal:
                     unknown = False
             else:
                 count = store.db.execute("SELECT COUNT(*) FROM calls WHERE task_id=?", (task.task_id,)).fetchone()[0]
-                if count >= task.resources.max_model_calls:
+                if task.resources.max_model_calls is not None and count >= task.resources.max_model_calls:
                     raise FrameworkError("resource_limit", "Task model-call limit is exhausted.")
                 store.db.execute("INSERT INTO calls(operation_id,task_id,request_ref,phase) VALUES (?,?,?,'prepared')",
                                  (operation_id, task.task_id, encoded(request_ref)))

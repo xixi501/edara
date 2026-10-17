@@ -269,8 +269,8 @@ def _remaining(repo, db, task):
     if any(r["phase"] in {"dispatching", "outcome_unknown", "received_unsettled"} or
            (r["send_count"] and r["cost"] is None and not (r["phase"] == "not_sent" and r["hold"] == 0)) for r in rows):
         return None
-    calls = task.resources.max_model_calls - sum(r["send_count"] for r in rows if r["kind"] in {"model", "summary", "decisions"})
-    tools = task.resources.max_tool_calls - db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",
+    calls = None if task.resources.max_model_calls is None else task.resources.max_model_calls - sum(r["send_count"] for r in rows if r["kind"] in {"model", "summary", "decisions"})
+    tools = None if task.resources.max_tool_calls is None else task.resources.max_tool_calls - db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",
                                                        (repo.run_id, task.task_id)).fetchone()[0]
     scope = db.execute("SELECT * FROM scopes WHERE scope_id=?", (task.budget_scope_id,)).fetchone()
     if scope is None or scope["campaign_id"] != repo._info(db)["campaign_id"]:
@@ -281,8 +281,9 @@ def _remaining(repo, db, task):
     if task.resources.budget_usd > 0:
         money = min(money, int(Decimal(str(task.resources.budget_usd)) * 1_000_000)
             - sum((r["cost"] or 0) + r["hold"] for r in rows))
-    calls = min(calls, scope["call_limit"] - used[1])
-    if min(calls, tools, money) <= 0:
+    if calls is not None and scope["call_limit"] > 0:
+        calls = min(calls, scope["call_limit"] - used[1])
+    if money <= 0 or any(value is not None and value <= 0 for value in (calls, tools)):
         return None
     return {"model_calls": calls, "tool_calls": tools, "microusd": money}
 
@@ -349,7 +350,7 @@ def admit(repo, db, task, offered):
         raise FrameworkError("stale_dependency", "Source-review rework no longer matches its bound original rejection")
     scope_id = task.task_id + ":source-review-rework"
     db.execute("INSERT INTO scopes VALUES (?,?,?,?,?)", (scope_id, repo._info(db)["campaign_id"],
-        original.budget_scope_id, remaining["microusd"], remaining["model_calls"]))
+        original.budget_scope_id, remaining["microusd"], remaining["model_calls"] if remaining["model_calls"] is not None else 0))
     display = original.resources.budget_usd
     if display > 0:
         display = min(display, remaining["microusd"] / 1_000_000)

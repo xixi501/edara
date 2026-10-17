@@ -1,6 +1,8 @@
 """Report agents reuse the recorded boundary and framework execution identity."""
 from __future__ import annotations
 
+from ..domain.contracts import graph_recursion_limit
+
 import asyncio
 from contextvars import Context
 from copy import deepcopy
@@ -164,7 +166,7 @@ async def execute_report_worker(task, repo, calls, checkpointer):
     # nodes. Graph steps are not model calls; the ledger still enforces the
     # unchanged task allowance and no automatic response retry is enabled.
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
-              "recursion_limit": 12 * task.resources.max_model_calls + 32}
+              "recursion_limit": graph_recursion_limit(task.resources, 12, 32)}
 
     async def invoke():
         with tracing_context(enabled=False):

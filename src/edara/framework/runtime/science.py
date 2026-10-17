@@ -1,6 +1,8 @@
 """Task-local scientific agents with pre-dispatch authorization and saved drafts."""
 from __future__ import annotations
 
+from ..domain.contracts import graph_recursion_limit
+
 import asyncio
 from contextvars import Context
 import json
@@ -215,7 +217,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         response_format=acquisition_output(task, repo, output_schema), checkpointer=checkpointer,
         name=f"science_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
-              "recursion_limit": 8 * task.resources.max_model_calls + 8}
+              "recursion_limit": graph_recursion_limit(task.resources, 8, 8)}
 
     async def invoke():
         with tracing_context(enabled=False):

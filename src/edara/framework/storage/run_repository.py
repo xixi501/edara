@@ -146,7 +146,7 @@ class RunRepository:
                 if tuple(row)!=value: raise FrameworkError("identity_conflict","Tool operation identity has changed.")
                 return
             count=db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",(self.run_id,task.task_id)).fetchone()[0]
-            if count>=task.resources.max_tool_calls: raise FrameworkError("resource_limit","Tool allowance exhausted.")
+            if task.resources.max_tool_calls is not None and count >= task.resources.max_tool_calls: raise FrameworkError("resource_limit","Tool allowance exhausted.")
             db.execute("INSERT INTO tools VALUES (?,?,?,?,?)",(self.run_id,operation_id,*value))
 
     def _observe(self,db):

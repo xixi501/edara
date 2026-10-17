@@ -1,6 +1,8 @@
 """Independent, checkpointed task execution; scientific writes happen at submit."""
 from __future__ import annotations
 
+from ..domain.contracts import graph_recursion_limit
+
 import asyncio
 from contextvars import Context
 import json
@@ -105,7 +107,7 @@ async def execute_worker(task, repo, calls, checkpointer):
         response_format=ToolStrategy(WorkerDraft, handle_errors=False),
         checkpointer=checkpointer, name=f"{task.role}_worker")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
-              "recursion_limit": 4 * task.resources.max_model_calls + 4}
+              "recursion_limit": graph_recursion_limit(task.resources, 4, 4)}
 
     async def invoke():
         # Neither tracing nor a caller's LangGraph checkpoint namespace may leak

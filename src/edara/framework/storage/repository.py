@@ -210,7 +210,7 @@ class ResearchStore:
                     raise FrameworkError("identity_conflict", "Tool identity was reused with different arguments.")
                 return
             count = self.db.execute("SELECT COUNT(*) FROM tool_uses WHERE task_id=?", (task.task_id,)).fetchone()[0]
-            if count >= task.resources.max_tool_calls:
+            if task.resources.max_tool_calls is not None and count >= task.resources.max_tool_calls:
                 raise FrameworkError("resource_limit", "Task tool limit is exhausted.")
             self.db.execute("INSERT INTO tool_uses VALUES (?,?,?,?)", (operation_id, task.task_id, capability, encoded(arguments)))
 

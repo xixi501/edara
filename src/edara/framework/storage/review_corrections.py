@@ -236,7 +236,7 @@ def admit(repo, db, task, offer):
         raise FrameworkError("review_no_progress", "The same scientific inputs and submission defect already used this correction")
     scope = task.task_id + ":review-correction"
     db.execute("INSERT INTO scopes VALUES (?,?,?,?,?)", (scope, repo._info(db)["campaign_id"],
-        parent.budget_scope_id, remaining["microusd"], remaining["model_calls"]))
+        parent.budget_scope_id, remaining["microusd"], remaining["model_calls"] if remaining["model_calls"] is not None else 0))
     task = task.model_copy(update={"account_id":parent.account_id, "rate_group":parent.rate_group,
         "allowed_capabilities":parent.allowed_capabilities, "budget_scope_id":scope,
         "resources":parent.resources.model_copy(update={"max_model_calls":remaining["model_calls"],

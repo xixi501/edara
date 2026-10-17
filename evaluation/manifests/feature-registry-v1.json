@@ -19703,6 +19703,154 @@
       ],
       "status": "accepted",
       "title": "Exact candidate review guidance and current-state attempt classification"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_budget_only_calls.py::test_live_tasks_have_no_count_ceiling",
+          "tests/framework/test_budget_only_calls.py::test_more_than_128_calls_still_obey_money_and_unknown_protection",
+          "tests/framework/test_budget_only_calls.py::test_correction_inherits_no_count_ceiling_and_remaining_money",
+          "tests/framework/test_budget_only_calls.py::test_native_graph_and_middleware_have_no_hidden_step_ceiling",
+          "tests/framework/test_maximum_live_capacity.py::test_task_call_limit_is_not_refreshed_by_new_operation_id",
+          "tests/framework/test_budget_only_calls.py::test_proposal_correction_keeps_unbounded_resources_in_native_graph",
+          "tests/framework/test_live_policy_runtime.py::test_first_live_dispatch_uses_exact_wire_contract_and_kernel_admission"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline budget and correction fixtures; original live source and responses remain immutable."
+        },
+        "metrics": [
+          {
+            "metric_id": "live_counts_unbounded",
+            "evidence_field": "checks.live_counts_unbounded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "monetary_budgets_preserved",
+            "evidence_field": "checks.monetary_budgets_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "correction_inheritance",
+            "evidence_field": "checks.correction_inheritance",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "legacy_bound_scopes_preserved",
+            "evidence_field": "checks.legacy_bound_scopes_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "2d15502f606c5688628b64d61831f53f24aff157",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "f5178b6890b83144cf745915a7a470b3923ec06fae682dc451b4a7cd12175314",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/contracts.py",
+            "sha256": "3f76dc5c818f6455a3a57eec1e40d8c4b16f161811c5fc1a807a25998d29e1fe"
+          },
+          {
+            "path": "src/edara/framework/storage/capacity.py",
+            "sha256": "caa7c567b1f090d9a334036896b5c10cbba370655c74031e2c3b3e190d7a6c71"
+          },
+          {
+            "path": "src/edara/framework/storage/live_repository.py",
+            "sha256": "6cd4b2bff6e6e30cee5e574740deda81c9fde05703a659f4b652b984a7962ad9"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "88fd91c539fc8398f87bc097fa91fcff70baf384f9affda427dd105504927786"
+          }
+        ],
+        "observation": "User rejected the inherited 64-call allowance while attempt33 was running in its original frozen environment; new policy applies before attempt34."
+      },
+      "consumers": [
+        "New live Policy, workers, summaries and evaluation tasks",
+        "Shared resource/capacity admission and bound correction chains",
+        "Native LangGraph and tool admission"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X17"
+        ]
+      },
+      "expected_behavior": "New live tasks have explicit null model/tool call ceilings; paid requests remain bounded by existing cumulative monetary scopes, complete-request capacity, account rates and unknown-send protection. Corrections inherit unlimited-by-count status without refreshing money or defect opportunities. Frozen historical runs remain unchanged.",
+      "feature_id": "P333-X18",
+      "implementation": {
+        "boundary": "Only remove arbitrary call-count ceilings for new live execution. No automatic transport retry, defect-grant refresh, account-limit change, budget increase or mutation of frozen runs.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/context/middleware.py",
+          "src/edara/framework/domain/contracts.py",
+          "src/edara/framework/providers/capacity.py",
+          "src/edara/framework/providers/concurrent_recorded.py",
+          "src/edara/framework/providers/recorded.py",
+          "src/edara/framework/runtime/graph.py",
+          "src/edara/framework/runtime/host.py",
+          "src/edara/framework/runtime/policy.py",
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/runtime/reporting.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/runtime/study.py",
+          "src/edara/framework/runtime/task_graph.py",
+          "src/edara/framework/runtime/workers.py",
+          "src/edara/framework/storage/calls.py",
+          "src/edara/framework/storage/capacity.py",
+          "src/edara/framework/storage/evaluation_repository.py",
+          "src/edara/framework/storage/live_repository.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/readonly_tools.py",
+          "src/edara/framework/storage/report_repository.py",
+          "src/edara/framework/storage/repository.py",
+          "src/edara/framework/storage/resources.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "src/edara/framework/storage/run_repository.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "src/edara/framework/storage/synthesis_feedback.py",
+          "tests/framework/test_budget_only_calls.py",
+          "tests/framework/test_live_policy_runtime.py"
+        ]
+      },
+      "non_goals": [
+        "No budget increase, private evaluation leakage or automatic retry.",
+        "No reset of scientific revision or repeated-defect opportunities.",
+        "No modification to attempt33 frozen environment or historical ledgers."
+      ],
+      "problem": "Live tasks still impose fixed model/tool counts and ancestor/graph limits despite the user requiring original monetary budgets and progress constraints.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Live execution governed by monetary budgets instead of arbitrary call counts"
     }
   ],
   "registry_id": "edara-public-features",

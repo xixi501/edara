@@ -367,7 +367,7 @@ def admit(repo, db, task, offered):
         raise FrameworkError("illegal_action", "Author resubmission cannot change its original role or work kind")
     scope_id = task.task_id + ":author-correction"
     db.execute("INSERT INTO scopes VALUES (?,?,?,?,?)", (scope_id, repo._info(db)["campaign_id"],
-        original.budget_scope_id, remaining["microusd"], remaining["model_calls"]))
+        original.budget_scope_id, remaining["microusd"], remaining["model_calls"] if remaining["model_calls"] is not None else 0))
     task = task.model_copy(update={"account_id": original.account_id, "rate_group": original.rate_group,
         "allowed_capabilities": original.allowed_capabilities, "budget_scope_id": scope_id,
         "resources": original.resources.model_copy(update={"max_model_calls": remaining["model_calls"],

@@ -68,9 +68,9 @@ class EvaluationMixin:
                     role="reviewer", work_kind="external_evaluation", subject_id=packet["judge_role"],
                     allowed_capabilities=(), materials=(), budget_scope_id=task_id,
                     account_id=profile.account_id, rate_group=profile.rate_group, input_artifact_ids=(manifest_id,),
-                    resources=ResourceScope(max_model_calls=1, max_tool_calls=1, provider_mode="live",
+                    resources=ResourceScope(max_model_calls=None, max_tool_calls=None, provider_mode="live",
                         budget_usd=config.evaluation_limit_microusd / 1_000_000))
-                db.execute("INSERT INTO scopes VALUES (?,?,?,?,1)",
+                db.execute("INSERT INTO scopes VALUES (?,?,?,?,0)",
                     (task_id, info["campaign_id"], self.run_id + ":evaluation", config.evaluation_limit_microusd))
                 db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                 db.execute("INSERT INTO evaluation_tasks VALUES (?,?,?)", (self.run_id, task_id, dump(reference)))

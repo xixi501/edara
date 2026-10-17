@@ -78,7 +78,7 @@ def admit_batch(repo, task, calls):
                 pending.append((repo.run_id, identity, *value))
         count = db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",
                            (repo.run_id, task.task_id)).fetchone()[0]
-        if count + len(pending) > task.resources.max_tool_calls:
+        if task.resources.max_tool_calls is not None and count + len(pending) > task.resources.max_tool_calls:
             raise FrameworkError("resource_limit", "Entire read batch exceeds the remaining tool allowance")
         db.executemany("INSERT INTO tools VALUES (?,?,?,?,?)", pending)
 
@@ -137,7 +137,7 @@ def missing_span_feedback(response, task, repo):
             pending += old is None
         count = db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",
                            (repo.run_id, task.task_id)).fetchone()[0]
-        if count + pending > task.resources.max_tool_calls:
+        if task.resources.max_tool_calls is not None and count + pending > task.resources.max_tool_calls:
             raise FrameworkError("resource_limit", "Entire rejected read batch exceeds the remaining tool allowance")
         if not missing:
             return None

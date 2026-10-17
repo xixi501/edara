@@ -38,7 +38,7 @@ class DurableCallIdentity(AgentMiddleware):
         pending = state.get("pending_operation_id")
         if pending is not None and pending != expected:
             raise FrameworkError("operation_conflict", "Pending model operation differs from its sequence")
-        if ordinal >= self.task.resources.max_model_calls:
+        if self.task.resources.max_model_calls is not None and ordinal >= self.task.resources.max_model_calls:
             raise FrameworkError("resource_limit", "Task model-call limit reached")
         return {"call_sequence": ordinal, "pending_operation_id": expected}
 

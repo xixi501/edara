@@ -101,15 +101,15 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
     with workspace.transaction() as db:
         db.execute("INSERT INTO live_configs VALUES (?,?)", (repo.run_id, dump(config)))
         generation, evaluation = repo.run_id + ":generation", repo.run_id + ":evaluation"
-        db.execute("INSERT INTO scopes VALUES (?,?,?,?,1024)", (generation, campaign_id, repo.run_id, config.generation_limit_microusd))
-        db.execute("INSERT INTO scopes VALUES (?,?,?,?,32)", (evaluation, campaign_id, repo.run_id, config.evaluation_limit_microusd))
-        db.execute("UPDATE scopes SET call_limit=1056 WHERE scope_id=?", (repo.run_id,))
-        db.execute("UPDATE scopes SET parent_id=?,limit_microusd=?,call_limit=128 WHERE scope_id=?",
+        db.execute("INSERT INTO scopes VALUES (?,?,?,?,0)", (generation, campaign_id, repo.run_id, config.generation_limit_microusd))
+        db.execute("INSERT INTO scopes VALUES (?,?,?,?,0)", (evaluation, campaign_id, repo.run_id, config.evaluation_limit_microusd))
+        db.execute("UPDATE scopes SET call_limit=0 WHERE scope_id=?", (repo.run_id,))
+        db.execute("UPDATE scopes SET parent_id=?,limit_microusd=?,call_limit=0 WHERE scope_id=?",
             (generation, config.generation_limit_microusd, repo.run_id + ":policy"))
-        db.execute("UPDATE scopes SET parent_id=?,limit_microusd=?,call_limit=896 WHERE scope_id=?",
+        db.execute("UPDATE scopes SET parent_id=?,limit_microusd=?,call_limit=0 WHERE scope_id=?",
             (generation, config.generation_limit_microusd, repo.run_id + ":target:method"))
         root = repo._task(db, repo.run_id + ":policy")
-        root = root.model_copy(update={"resources": ResourceScope(max_model_calls=128, max_tool_calls=1,
+        root = root.model_copy(update={"resources": ResourceScope(max_model_calls=None, max_tool_calls=None,
             provider_mode="live", budget_usd=config.generation_limit_microusd / 1_000_000)})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
     return repo

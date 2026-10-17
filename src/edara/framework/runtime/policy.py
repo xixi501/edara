@@ -13,7 +13,7 @@ from ..providers.recorded import RecordedChatModel
 
 def choose(task: ResearchTask, observation: Observation, legal_actions: tuple[str, ...],
            round_index: int, calls: Calls) -> tuple[DecisionDraft, tuple[str, ...]]:
-    if round_index >= task.resources.max_model_calls:
+    if task.resources.max_model_calls is not None and round_index >= task.resources.max_model_calls:
         raise FrameworkError("resource_limit", "Policy model-call limit reached")
     messages = [
         SystemMessage(content="Choose one legal research action and explain it. Return JSON only.",

@@ -1,6 +1,8 @@
 """Recorded implementation and interpretation workers; execution is a separate graph."""
 from __future__ import annotations
 
+from ..domain.contracts import graph_recursion_limit
+
 import asyncio
 from contextvars import Context
 import json
@@ -78,7 +80,7 @@ async def execute_study_worker(task, repo, calls, checkpointer):
         response_format=ToolStrategy(StudyDraft, handle_errors=False),
         checkpointer=checkpointer, name=f"study_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
-              "recursion_limit": 12 * task.resources.max_model_calls + 32}
+              "recursion_limit": graph_recursion_limit(task.resources, 12, 32)}
 
     async def invoke():
         with tracing_context(enabled=False):

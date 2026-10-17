@@ -367,7 +367,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                         config = config_for(self, db)
                         profile = config.models[task.role]
                         task = task.model_copy(update={"account_id": profile.account_id, "rate_group": profile.rate_group,
-                            "resources": ResourceScope(max_model_calls=64, max_tool_calls=64, provider_mode="live",
+                            "resources": ResourceScope(max_model_calls=None, max_tool_calls=None, provider_mode="live",
                                 budget_usd=config.generation_limit_microusd / 1_000_000)})
                     correction_package = None
                     if assignment.correction_of:

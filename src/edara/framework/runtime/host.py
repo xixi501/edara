@@ -6,6 +6,7 @@ the application repository owns authorization, results and completion events.
 from __future__ import annotations
 
 import asyncio
+import math
 from contextvars import Context
 from typing import Awaitable, Callable
 
@@ -22,8 +23,9 @@ from .ownership import own_run
 from .task_graph import task_graph
 
 
-def _config(thread_id):
-    return {"configurable": {"thread_id": thread_id}, "recursion_limit": 256}
+def _config(thread_id, resources=None):
+    limit = math.inf if resources is not None and resources.max_model_calls is None else 256
+    return {"configurable": {"thread_id": thread_id}, "recursion_limit": limit}
 
 
 def _inspection(snapshot):
@@ -71,7 +73,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
             await hooks(boundary, task_id)
 
     control = control_graph(repo, calls, saver, hook)
-    control_config = _config(f"{repo.run_id}/control")
+    control_config = _config(f"{repo.run_id}/control", repo.root_task().resources)
     initial = await control.aget_state(control_config)
     if (initial.values or initial.next) and not resume:
         raise FrameworkError("existing_checkpoint", "Use resume for an existing workspace execution")
@@ -155,7 +157,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 if wait is not None and (wait.retry_at is None or now < wait.retry_at):
                     continue
                 app = await graph_for(task)
-                config = _config(f"{repo.run_id}/task/{task.task_id}")
+                config = _config(f"{repo.run_id}/task/{task.task_id}", task.resources)
                 snapshot = await app.aget_state(config)
                 if snapshot.values and not snapshot.next:
                     continue
@@ -239,7 +241,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
             continue
         app = await graph_for(task)
         thread_id = f"{repo.run_id}/task/{task.task_id}"
-        execution[thread_id] = _inspection(await app.aget_state(_config(thread_id)))
+        execution[thread_id] = _inspection(await app.aget_state(_config(thread_id, task.resources)))
     output["execution"] = execution
     output["resource_waits"] = {task_id: {"reason": str(wait), "retry_at": wait.retry_at}
                                 for task_id, wait in waits.items()}

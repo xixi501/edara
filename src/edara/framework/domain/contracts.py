@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Literal
+import math
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,11 +23,18 @@ class MaterialRef(Contract):
 
 
 class ResourceScope(Contract):
-    max_model_calls: int = Field(default=8, ge=1, le=128)
-    max_tool_calls: int = Field(default=6, ge=1, le=128)
+    max_model_calls: int | None = Field(default=8, ge=1, le=128,
+        description="Null means no call-count ceiling; monetary scopes still apply.")
+    max_tool_calls: int | None = Field(default=6, ge=1, le=128,
+        description="Null means no tool-count ceiling; permissions and budgets still apply.")
     provider_mode: Literal["fake", "live"] = "fake"
     budget_usd: float = Field(default=0, ge=0, allow_inf_nan=False,
                               description="Authorization display; integer budget scopes remain the spending authority")
+
+
+def graph_recursion_limit(resources, multiplier=1, extra=0):
+    """Native graphs stay budget/progress governed when the call ceiling is null."""
+    return math.inf if resources.max_model_calls is None else multiplier * resources.max_model_calls + extra
 
 
 class ResearchTask(Contract):

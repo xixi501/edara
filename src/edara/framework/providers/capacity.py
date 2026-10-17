@@ -34,13 +34,14 @@ def _budget(value):
             or any(not isinstance(value.get(key), str) or not value[key].strip()
                    for key in ("operation_id", "run_id", "task_id", "campaign_id"))
             or type(value.get("available_microusd")) is not int or value["available_microusd"] < 0
-            or type(value.get("task_calls_remaining")) is not int):
+            or "task_calls_remaining" not in value
+            or (value["task_calls_remaining"] is not None and type(value["task_calls_remaining"]) is not int)):
         raise FrameworkError("invalid_capacity_budget", "Maximum capacity requires an explicit versioned integer budget snapshot")
     try:
         snapshot = json.loads(canonical(value))
     except (TypeError, ValueError, OverflowError) as error:
         raise FrameworkError("invalid_capacity_budget", "Capacity budget evidence must be complete finite JSON") from error
-    if snapshot["task_calls_remaining"] <= 0:
+    if snapshot["task_calls_remaining"] is not None and snapshot["task_calls_remaining"] <= 0:
         raise FrameworkError("resource_limit", "Maximum capacity cannot refresh an exhausted task call allowance")
     return snapshot
 

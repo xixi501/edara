@@ -23,7 +23,7 @@ def budget_snapshot(repo, db, task, operation_id, *, purpose="admission"):
     own = db.execute("SELECT COALESCE(SUM(cost),0),COALESCE(SUM(hold),0),"
         "COALESCE(SUM(CASE WHEN kind IN ('model','summary','decisions') THEN send_count ELSE 0 END),0) "
         "FROM operations WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()
-    calls = task.resources.max_model_calls - own[2]
+    calls = None if task.resources.max_model_calls is None else task.resources.max_model_calls - own[2]
     task_money = None
     if task.resources.budget_usd > 0:
         task_money = int(Decimal(str(task.resources.budget_usd)) * 1_000_000) - own[0] - own[1]
@@ -52,19 +52,20 @@ def budget_snapshot(repo, db, task, operation_id, *, purpose="admission"):
         raise FrameworkError("identity_conflict", "Shared sublimits cannot change in a new run")
     if shared not in seen:
         scopes.append(dict(row) if row else {"scope_id": shared, "campaign_id": campaign_id,
-            "parent_id": parent, "limit_microusd": limit, "call_limit": 100000})
+            "parent_id": parent, "limit_microusd": limit, "call_limit": 0})
     evidence = []
     for scope in scopes:
         used = db.execute("SELECT COALESCE(SUM(o.cost),0),COALESCE(SUM(o.hold),0),COALESCE(SUM(o.send_count),0) "
             "FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?",
             (scope["scope_id"],)).fetchone()
         available = min(available, scope["limit_microusd"] - used[0] - used[1])
-        calls = min(calls, scope["call_limit"] - used[2])
+        if calls is not None and scope["call_limit"] > 0:
+            calls = min(calls, scope["call_limit"] - used[2])
         evidence.append({key: scope[key] for key in ("scope_id", "parent_id", "limit_microusd", "call_limit")} |
             {"spent_microusd": used[0], "held_microusd": used[1], "attempts": used[2]})
     return {"schema_version": "edara.framework-capacity-budget/v1", "purpose": purpose,
         "operation_id": operation_id, "run_id": repo.run_id, "task_id": task.task_id, "campaign_id": campaign_id,
-        "available_microusd": max(0, available), "task_calls_remaining": max(0, calls),
+        "available_microusd": max(0, available), "task_calls_remaining": None if calls is None else max(0, calls),
         "campaign": campaign_state, "scopes": sorted(evidence, key=lambda item: item["scope_id"]),
         "task_budget_remaining_microusd": None if task_money is None else max(0, task_money)}
 

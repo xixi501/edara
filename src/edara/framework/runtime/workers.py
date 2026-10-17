@@ -1,6 +1,8 @@
 """Task-local create_agent loops with batch authorization before tool dispatch."""
 from __future__ import annotations
 
+from ..domain.contracts import graph_recursion_limit
+
 from contextvars import Context
 import json
 
@@ -103,7 +105,7 @@ def execute(task: ResearchTask, repository: Repository, calls: Calls,
         response_format=ToolStrategy(WorkerDraft, handle_errors=False),
         checkpointer=checkpointer, name=f"{task.role}_worker")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
-              "recursion_limit": 4 * task.resources.max_model_calls + 4}
+              "recursion_limit": graph_recursion_limit(task.resources, 4, 4)}
     prompt = HumanMessage(content=json.dumps({
         "role": task.role, "goal": task.goal,
         "completion_condition": task.completion_condition,

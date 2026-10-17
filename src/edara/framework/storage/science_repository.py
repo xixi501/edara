@@ -375,7 +375,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                         if profile is None:
                             raise FrameworkError("live_not_ready", "Scientific role has no explicitly frozen model account")
                         account_id, rate_group = profile.account_id, profile.rate_group
-                        resources = ResourceScope(max_model_calls=64, max_tool_calls=64, provider_mode="live",
+                        resources = ResourceScope(max_model_calls=None, max_tool_calls=None, provider_mode="live",
                             budget_usd=config.generation_limit_microusd / 1_000_000)
                     task = Task(task_id=task_id, run_id=self.run_id, parent_task_id=root.task_id, target_id=target_id,
                         goal=current["question"], role=draft.role, work_kind=draft.work_kind, package_id=task_id + ":package",
@@ -513,7 +513,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 if tuple(old) != value: raise FrameworkError("identity_conflict", "Tool identity changed")
                 return
             count = db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
-            if count >= task.resources.max_tool_calls:
+            if task.resources.max_tool_calls is not None and count >= task.resources.max_tool_calls:
                 raise FrameworkError("resource_limit", "Tool allowance exhausted")
             db.execute("INSERT INTO tools VALUES (?,?,?,?,?)", (self.run_id, operation_id, *value))
 

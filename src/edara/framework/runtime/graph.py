@@ -1,6 +1,8 @@
 """Generic research control graph; observations, not stage order, select actions."""
 from __future__ import annotations
 
+from ..domain.contracts import graph_recursion_limit
+
 import sqlite3
 from typing import Callable, TypedDict
 
@@ -80,7 +82,7 @@ def run(repository: Repository, calls: Calls, kernel: KernelPort, *,
         graph.add_edge("submit", "observe")
         app = graph.compile(checkpointer=checkpointer, name="research_control")
         config = {"configurable": {"thread_id": f"{repository.run_id}/control"},
-                  "recursion_limit": 6 * root_task.resources.max_model_calls + 4}
+                  "recursion_limit": graph_recursion_limit(root_task.resources, 6, 4)}
         with tracing_context(enabled=False):
             snapshot = app.get_state(config)
             if resume and not snapshot.values:

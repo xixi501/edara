@@ -1,0 +1,89 @@
+{
+  "schema_version": "edara.review-feedback-routing-engineering/v1",
+  "feature_id": "P333-X19",
+  "status": "passed",
+  "date": "2026-10-17",
+  "implementation_commit": "855da6a7b5c7c2bb9d315c2ddec9668bd67e9141",
+  "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+  "checks": {
+    "feedback_routes": true,
+    "error_inventory": true,
+    "gates_and_budgets_preserved": true
+  },
+  "distinct_test_nodes_finally_passed": 190,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x19-final.xml",
+      "sha256": "282aea878c9473e8bdba9a6c2437d0edd18ffe902edd36452b64683adab483df",
+      "tests": 57,
+      "failures": [
+        "tests.framework.test_review_loop::test_failed_review_reenters_same_opportunity_and_blind_challenge[condition]"
+      ],
+      "errors": 0,
+      "seconds": 400.213,
+      "source_version": "e5d3c8c0f07d5bea44a39c1776f672164ec9e530819b596cd07b7f0a389b5854"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x19-routes.xml",
+      "sha256": "65797581af77995ca4706c549becd4043f58006b84dcd429578a0253ceab6510",
+      "tests": 66,
+      "failures": [],
+      "errors": 0,
+      "seconds": 226.301,
+      "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x19-delivery.xml",
+      "sha256": "0e61962f7b8feb21819663a71e87404e9475d6166bc29835fc5c2da86ac897f4",
+      "tests": 1,
+      "failures": [],
+      "errors": 0,
+      "seconds": 6.248,
+      "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x19-regression.xml",
+      "sha256": "a4f4359407bf93c23ab65dad28af0165546791fc8345dd63f1bde83f86d6b9e6",
+      "tests": 113,
+      "failures": [],
+      "errors": 0,
+      "seconds": 566.556,
+      "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220"
+    }
+  ],
+  "failure_history": [
+    "An initial batch was interrupted after source changes during execution triggered frozen-source mismatch. Its partial output is not acceptance evidence.",
+    "The first recorded batch passed 56 tests and failed one new fixture: it indexed an interaction on a single-material candidate. The fixture now uses the two-material composition case; both condition and interaction routes pass without changing production gates."
+  ],
+  "verified_boundaries": [
+    "invalid_source_screening, unbound_condition, interaction_conflict, comparison_scope and unread_source complete native same-scope feedback and zero-call resume.",
+    "All seven audited validator modules require explicit error dispositions; the frozen classifier consumes the same taxonomy.",
+    "artifact_delivery, source_delivery, unbound_package and corrupted material provenance remain engineering stops; authorization and unknown-send errors do not acquire correction.",
+    "The original failed payload, scientific judgments, exact inputs, monetary scope and repeated-defect identity are retained; supplemental diagnosis never refreshes a grant.",
+    "Existing comparison/final review, source coverage, scientific gates, current-state classification, explicit null call ceilings and money/unknown protections pass regression."
+  ],
+  "external_actions": {
+    "live_model_calls": 0,
+    "external_evaluation_calls": 0,
+    "historical_run_mutations": 0,
+    "attempt35_prepared": false,
+    "attempt35_started": false
+  },
+  "live_effect": "Not verified in a new frozen run; user explicitly requested stopping after offline repair. Attempt34 remains stopped on its original version.",
+  "registry_validation": "X19 record, baseline and repository references checked; historical Registry ordering failure and X14/X15/X16 evidence gaps are unchanged.",
+  "source_files": {
+    "src/edara/framework/design/review_structure.py": "68e80db486f96ad7133c25d81e72c5936d1986b654c415e36e46460e9b9f54b8",
+    "src/edara/framework/domain/review_failures.py": "ee2deab087bc841bb0535d657a0d10ace54c07935df28cc0859efe7f1635ee03",
+    "src/edara/framework/domain/screening_output.py": "d3abd2498511b589304f1d8621b65a39a5d727acd3cd4dc6cf1b2ff0706e3a46",
+    "src/edara/framework/storage/material_coverage.py": "dc22bda01140026d3d182d12473945d8acfa2cb2187365c74f8a735b1cd7f5c9",
+    "src/edara/framework/storage/proposal_context.py": "b48f738b219da5000a444839c05189e5245d060a3cdc654c21db8e7417d2a859",
+    "src/edara/framework/storage/proposal_submission.py": "ee5814b01260c14ae5d49f6db172f84ddb6eea00525425de50bdcd75fea6e3d2",
+    "src/edara/framework/storage/review_corrections.py": "8df8c4d377e073b5b89ddaf049bce8183c84194a55f2df95805d776ffe60e0d1",
+    "tests/framework/test_candidate_review_diagnostics.py": "0f62700937adc48ac70581a9b29895a398aba4036938886a779ca1c35a4b4e01",
+    "tests/framework/test_review_delivery_integrity.py": "5422e643a9281af1fd85c3e10dac176daf7f6b929bfd759649905edfd529fa37",
+    "tests/framework/test_review_failure_routes.py": "964bc8b188a71bb4e3a338bfc91fdf4aba981964576c72947291db1643a17b08",
+    "tests/framework/test_review_loop.py": "927d7e2ca7705a430e2ca6302b38d3ded53b998d7ccd65820b1d127018719df2",
+    "tools/framework_live_attempt.py": "205eb64decae30d5b3581075b7664396cb0bd26677cbf4705ab5a9ba4c6f2297",
+    "tools/framework_live_snapshot.py": "21faf6d6ccbc5c389606af15f0d8bec961173e4852e9674cded110c5d3e2283d"
+  }
+}

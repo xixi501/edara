@@ -19956,7 +19956,9 @@
       "feature_id": "P333-X19",
       "implementation": {
         "boundary": "No relaxed gates, automatic attempt loop, resampling of committed negative reviews or new budget. Preserve stopped predecessors.",
-        "commits": [],
+        "commits": [
+          "855da6a7b5c7c2bb9d315c2ddec9668bd67e9141"
+        ],
         "paths": [
           "src/edara/framework/design/review_structure.py",
           "src/edara/framework/domain/review_failures.py",
@@ -19979,16 +19981,26 @@
         "No replacement of scientific decisions with program-generated judgments."
       ],
       "problem": "Attempt34 stopped on invalid_source_screening and unbound_condition because correctable uncommitted reviews were absent from feedback admission.",
-      "result": null,
+      "result": {
+        "bound_commit": "855da6a7b5c7c2bb9d315c2ddec9668bd67e9141",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-review-feedback-routing-v1.json",
+        "schema_version": "edara.review-feedback-routing-engineering/v1",
+        "sha256": "0856993d051088b943f0cc2082d3cffc5ee212a79ed539661e704154677e1814",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "855da6a7b5c7c2bb9d315c2ddec9668bd67e9141"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Complete same-scope review submission feedback routing"
     }
   ],

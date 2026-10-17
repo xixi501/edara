@@ -132,7 +132,23 @@ def test_synthesis_and_candidate_keep_concrete_supplementation_open_but_not_repe
             attempts[key] = attempts.get(key, 0) + 1
     assert all(n == 1 for n in attempts.values())
     assert not [a for a in repo.legal_actions(repo.observe()) if a.get("work_kind") == "acquire"]
-    assert all(g["status"] == "open" for g in repo.inspect("gap") if g["gap_id"].startswith("gap-coverage-"))
+    # Acquisition alone cannot close a gap. The existing close_gaps route may
+    # close it only after a current, independently accepted resolution.
+    with repo.workspace.connection() as db:
+        closures = [json.loads(row[0])["draft"] for row in db.execute(
+            "SELECT data FROM decisions WHERE run_id=?", (repo.run_id,))
+            if json.loads(row[0])["draft"]["action"] == "close_gaps"]
+        for gap in repo.inspect("gap"):
+            if not gap["gap_id"].startswith("gap-coverage-"):
+                continue
+            assert gap["status"] in {"open", "resolved"}
+            if gap["status"] == "resolved":
+                resolution = repo._artifact(db, gap["resolution_id"])
+                assert resolution["kind"] == "gap_resolution"
+                assert resolution["review_status"] == "accepted" and resolution["review_ids"]
+                assert repo._artifact_usable(db, resolution)
+                assert gap["gap_id"] in resolution["data"]["gap_ids"]
+                assert any(gap["gap_id"] in d["resolve_gap_ids"] for d in closures)
 
 
 def test_explicit_protocol_disables_literature_supplementation(tmp_path):

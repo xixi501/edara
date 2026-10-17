@@ -1,0 +1,179 @@
+{
+  "bound_commit": "bd5582e8d9027a85fbe472c44ac1393b88bd6f62",
+  "checks": {
+    "current_state_classification": true,
+    "diagnostics_preserve_grants": true,
+    "exact_review_guidance": true,
+    "zero_live_calls": true
+  },
+  "claims": {
+    "complete_live_proposal": false,
+    "engineering_validation": "passed",
+    "external_evaluation_calls": 0,
+    "live_repair_effect": "not_run",
+    "scientific_validity": "not_evaluated"
+  },
+  "date": "2026-10-17",
+  "distinct_test_nodes_finally_passed": 296,
+  "expanded_suite_source_snapshot": {
+    "file": "E-DARA-framework-data/tmp/user/p333-x17-full-suite-source.json",
+    "later_changed_tools": [
+      "tools/framework_live_attempt.py",
+      "tools/framework_live_snapshot.py"
+    ],
+    "sha256": "8296eb8902bc1da7a29c9a7b3a790fd3322627795b0fe19607b53f163703fbdc",
+    "source_files": {
+      "src/edara/framework/design/review_structure.py": "35da7da2a5070f55ccba920ff378ca6159c7da1f26f5535b21c5121112cbaee4",
+      "src/edara/framework/storage/material_coverage.py": "fcf1099b9d022fe7cbdd6e4faa0edd6c7ee6629d5b5de3b0c726acf347c2c706",
+      "src/edara/framework/storage/proposal_context.py": "8f5e909c19d34f24f13c4476ca1a0385c350f070f21905f68ffa8bb5404e6acb",
+      "src/edara/framework/storage/review_corrections.py": "c868b57352b8add7f81e7577c02a190209a1d6b356fc7ed8e477e7d13afd5b2a",
+      "tools/framework_live_attempt.py": "4f027e9841ace80e6e6af934da83b085da8ed207f343ce91f388d2d326de8db1",
+      "tools/framework_live_loop.py": "9f59cf8b453c20943eeb1caf13afeb87570fb96de5c518251343361243dca2c8",
+      "tools/framework_live_snapshot.py": "b585f6e367b29d2c51311840776efcc9ea85efd2ed46a66b3f87d599db9957d5"
+    }
+  },
+  "feature_id": "P333-X17",
+  "final_source_files": {
+    "src/edara/framework/design/review_structure.py": {
+      "git_blob_sha256": "35da7da2a5070f55ccba920ff378ca6159c7da1f26f5535b21c5121112cbaee4",
+      "working_bytes_sha256": "35da7da2a5070f55ccba920ff378ca6159c7da1f26f5535b21c5121112cbaee4"
+    },
+    "src/edara/framework/storage/material_coverage.py": {
+      "git_blob_sha256": "fcf1099b9d022fe7cbdd6e4faa0edd6c7ee6629d5b5de3b0c726acf347c2c706",
+      "working_bytes_sha256": "fcf1099b9d022fe7cbdd6e4faa0edd6c7ee6629d5b5de3b0c726acf347c2c706"
+    },
+    "src/edara/framework/storage/proposal_context.py": {
+      "git_blob_sha256": "0ac70e82f716f1a8e54118402f24786c246c41a01c1add920fc9e799915aa4a6",
+      "working_bytes_sha256": "8f5e909c19d34f24f13c4476ca1a0385c350f070f21905f68ffa8bb5404e6acb"
+    },
+    "src/edara/framework/storage/review_corrections.py": {
+      "git_blob_sha256": "c868b57352b8add7f81e7577c02a190209a1d6b356fc7ed8e477e7d13afd5b2a",
+      "working_bytes_sha256": "c868b57352b8add7f81e7577c02a190209a1d6b356fc7ed8e477e7d13afd5b2a"
+    },
+    "tests/framework/test_candidate_review_diagnostics.py": {
+      "git_blob_sha256": "91f767d08e9001c1442fc2fc723e087720a39a798755b479e937e595c1a2b5e8",
+      "working_bytes_sha256": "91f767d08e9001c1442fc2fc723e087720a39a798755b479e937e595c1a2b5e8"
+    },
+    "tests/framework/test_live_attempt_classification.py": {
+      "git_blob_sha256": "09e328c69e400cb0308eb0dbdc546a74290254f6099bd19bc716a53159289773",
+      "working_bytes_sha256": "09e328c69e400cb0308eb0dbdc546a74290254f6099bd19bc716a53159289773"
+    },
+    "tests/framework/test_material_coverage.py": {
+      "git_blob_sha256": "c44c17f2ac0b9a9c67bb99d61f000ba781820ed1e312206a3058bfbbb4aa8931",
+      "working_bytes_sha256": "c44c17f2ac0b9a9c67bb99d61f000ba781820ed1e312206a3058bfbbb4aa8931"
+    },
+    "tests/framework/test_review_loop.py": {
+      "git_blob_sha256": "cc7084a661f62f759c3b75e9d3f87932272fd21ec6ca6b73cdda025a1b2e8749",
+      "working_bytes_sha256": "cc7084a661f62f759c3b75e9d3f87932272fd21ec6ca6b73cdda025a1b2e8749"
+    },
+    "tools/framework_live_attempt.py": {
+      "git_blob_sha256": "d7467e706732bed6f0efb74f7031d5ab5fa558a08218d16662ae385463758ede",
+      "working_bytes_sha256": "2eebddbff22a1bb8e6f81e8c54fb99f1a19c1fd3e3e37ebb8ff66d5bb83f4b1e"
+    },
+    "tools/framework_live_loop.py": {
+      "git_blob_sha256": "9f59cf8b453c20943eeb1caf13afeb87570fb96de5c518251343361243dca2c8",
+      "working_bytes_sha256": "9f59cf8b453c20943eeb1caf13afeb87570fb96de5c518251343361243dca2c8"
+    },
+    "tools/framework_live_snapshot.py": {
+      "git_blob_sha256": "c7a12d49e447372144465ee6e3c8bc436719ac2906bd940b97e35ecb40f66cf5",
+      "working_bytes_sha256": "c7a12d49e447372144465ee6e3c8bc436719ac2906bd940b97e35ecb40f66cf5"
+    }
+  },
+  "implementation_commits": [
+    "4969b54bcef1876de17b830314a446e40c34046b",
+    "bd5582e8d9027a85fbe472c44ac1393b88bd6f62"
+  ],
+  "not_run": [
+    "Paid model validation",
+    "Attempt33 resume",
+    "New attempt",
+    "Private-reference evaluation",
+    "Wheel rebuild or dependency changes",
+    "Unrelated full-history audit",
+    "Push or merge"
+  ],
+  "readonly_live_evidence": {
+    "classification": "engineering_provider",
+    "cost_microusd_delta": 0,
+    "database_unchanged": true,
+    "file": "E-DARA-framework-data/tmp/user/p333-x17-live-readonly-final.json",
+    "frozen_source_version": "f5a4643c4e996c03d350b162f3c2de2961e6fa178f4ddd893f2a784b3e184fed",
+    "held_microusd_delta": 0,
+    "live_sends_delta": 0,
+    "new_live_run_started": false,
+    "run_id": "2cfe009857204e3ba221cbf745da26f2",
+    "run_resumed": false,
+    "sha256": "24dda1a0702af933e505a25b153809e71fd4cb7239ee5e3ddbdf093af41a1025"
+  },
+  "registry_validation": {
+    "feature_record_and_references": "passed",
+    "unchanged_features": [
+      "P333-X14",
+      "P333-X15",
+      "P333-X16"
+    ],
+    "whole_registry": "blocked_by_preexisting_feature_id_sorting"
+  },
+  "required_13_file_suite": {
+    "count_note": "The current science-storage suite includes one additional menu regression from the handoff HEAD.",
+    "errors": 0,
+    "failures": 0,
+    "historical_count": 181,
+    "tests": 182
+  },
+  "schema_version": "edara.candidate-review-classification-engineering/v1",
+  "source_version": "b9ebc2eec9080f7b7f178ac463187bdeeb3941624eba67a77158cc0ca7474f06",
+  "status": "passed",
+  "test_batches": [
+    {
+      "errors": 0,
+      "failed_nodes": [],
+      "file": "E-DARA-framework-data/tmp/user/p333-x17-targeted.xml",
+      "seconds": 55.575,
+      "sha256": "7f52dc1d20b7ab9355442655127e8748ca1f6a3cc8a2d22557c7c34172f9c149",
+      "tests": 23
+    },
+    {
+      "errors": 0,
+      "failed_nodes": [
+        "tests.framework.test_material_coverage::test_checklist_covers_six_ordered_pairs_without_assigning_judgments"
+      ],
+      "file": "E-DARA-framework-data/tmp/user/p333-x17-targeted-2.xml",
+      "seconds": 57.394,
+      "sha256": "78d61f00058a56988d4ef2556c99df510538c48ef941cbd7592d27c72f889183",
+      "tests": 24
+    },
+    {
+      "errors": 0,
+      "failed_nodes": [
+        "tests.framework.test_material_coverage::test_synthesis_and_candidate_keep_concrete_supplementation_open_but_not_repeat_success"
+      ],
+      "file": "E-DARA-framework-data/tmp/user/p333-x17-final.xml",
+      "seconds": 1568.495,
+      "sha256": "357c5d3032af95c685aab1ad9a0c156c4cbcffec082fb4a742afb4e954e8ee51",
+      "tests": 295
+    },
+    {
+      "errors": 0,
+      "failed_nodes": [],
+      "file": "E-DARA-framework-data/tmp/user/p333-x17-classifier-final.xml",
+      "seconds": 60.313,
+      "sha256": "aac7fe17c80b4bc614252975e5897a794c600c7c11491f31b53b2f63e8b8ca3b",
+      "tests": 19
+    },
+    {
+      "errors": 0,
+      "failed_nodes": [],
+      "file": "E-DARA-framework-data/tmp/user/p333-x17-coverage-final.xml",
+      "seconds": 40.589,
+      "sha256": "ae90300594c4b031b21aa837648150aaee1fa0ea5e08b3ba1ea052a94952d576",
+      "tests": 1
+    }
+  ],
+  "test_history": {
+    "expanded_suite_failure": "The fixture required coverage gaps to remain open despite an accepted independent gap resolution and an admitted close_gaps decision. Production gap logic was unchanged. The corrected fixture verifies current review/resolution and formal closure; its directed rerun passed.",
+    "final_tool_guards": "After expanded-suite collection, two classifier guards were tightened for cancelled successors and ID-independent defect signatures. All 19 classifier tests then passed; framework package source was unchanged during the expanded suite.",
+    "first_assertion_failure": "A substring assertion treated guidance and judgment_key names as authored judgments. Replaced with recursive checks for actual judgment fields; the expanded suite passed that node.",
+    "pre_pytest_permission_failure": "Default external test-session directory was denied; pytest did not start. Subsequent runs used an authorized external test root."
+  }
+}

@@ -19657,7 +19657,10 @@
       "feature_id": "P333-X17",
       "implementation": {
         "boundary": "Offline reviewer guidance/diagnostics and one-attempt classification only; no live calls, old-run resume or automatic continuation changes.",
-        "commits": [],
+        "commits": [
+          "4969b54bcef1876de17b830314a446e40c34046b",
+          "bd5582e8d9027a85fbe472c44ac1393b88bd6f62"
+        ],
         "paths": [
           "src/edara/framework/design/review_structure.py",
           "src/edara/framework/storage/material_coverage.py",
@@ -19678,16 +19681,27 @@
         "No historical registry cleanup or change to X14/X15/X16 completion."
       ],
       "problem": "Attempt33 repeatedly submitted self interactions and invalid finding locations; the launcher treats historical failures as current blockers and has no complete or in-progress outcome.",
-      "result": null,
+      "result": {
+        "bound_commit": "bd5582e8d9027a85fbe472c44ac1393b88bd6f62",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-candidate-review-classification-v1.json",
+        "schema_version": "edara.candidate-review-classification-engineering/v1",
+        "sha256": "0079023b8c0d24ce76987d386f398e183f208bb2b4a934163469a949b08bf1b6",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "4969b54bcef1876de17b830314a446e40c34046b",
+          "bd5582e8d9027a85fbe472c44ac1393b88bd6f62"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Exact candidate review guidance and current-state attempt classification"
     }
   ],

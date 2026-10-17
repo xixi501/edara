@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X21 验证边界
+
+P333-X21 已在开发树完成 settled 工程暂停前驱交接，源码绑定见 [P333-X21 验收记录](manifests/p333-settled-engineering-predecessor-v1.json)。最终 55 个不同节点通过：21 项 predecessor 定向测试（含格式/`invalid_model_output` 交接、旧事实只读、pending/hold/unknown/未结算/科学失败拒绝、截断强证明和 prepare 同源证明）及 34 项 attempt classification/research lineage 相邻回归。第 35 次已通过只读资格检查：root 失败为 `scientific_change_in_format_repair`，无 pending、hold、unknown，旧 run 保持 paused。没有准备或启动第 36 次，没有真实模型调用；旧响应、费用、审查和科学制品未改写。`menu_collapse` 作为控制分类尚未持久化到共享账本，因此本次不证明其自动前驱资格。A、预算和科学 Gate 未改变。
+
 ## P333-X20 验证边界
 
 P333-X20 已在开发树完成 Policy 结构错误的同范围反馈实现与离线验收，源码绑定见 [P333-X20 验收记录](manifests/p333-policy-shape-feedback-v1.json)。最终源码上的补验批次去重后共 97 个不同测试节点通过：batch5 的 18 项专项（含跨路径不刷新、部分进展、遮蔽缺陷、类型鲁棒、子进程多轮恢复、not_sent 的显式恢复与 unknown、预算边界和身份冲突）、batch3-final 的 47 项相邻回归（边界、动态、金额预算、illegal_action、gap closure），以及 batch4 中不重复的 32 项 Policy 契约、格式修复、live runtime 和 workspace contracts。batch4 的 49 项含 17 项当时已通过的专项；batch5 在其后补入 not_sent 显式恢复节点。此前一个宽范围批次的超时、首批两项夹具失败和修正后补验分别记录在验收 manifest，不写成一次无失败全绿回归。

@@ -2,9 +2,11 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
+P333-X21 已在开发树实现 settled 工程暂停的显式前驱交接：`prepare` 与 `bind` 使用同一只读资格证明，格式/结构工程失败可在旧 run 保持 paused、原响应/费用/审查不变的前提下交给新 attempt；科学拒绝、unknown、未结算、pending task 和 active owner 不获得交接，截断仍走原强证明。第 35 次已通过只读资格检查；55 个不同测试节点通过，见 [验收记录](evaluation/manifests/p333-settled-engineering-predecessor-v1.json)。第 36 次仍需新的冻结环境和零发送检查，本轮尚未启动真实模型调用。
+
 P333-X20 已在开发树实现 Policy 结构错误的同范围反馈：完整 JSON 但结构不合法的 Policy 输出获得一次有界重提，进展只认同一 action 内严格结构缩小；跨非法动作/格式修复的纠正链沿实际绑定查找基线，断链/循环/身份冲突拒绝。补验还覆盖 `not_sent` 纠正的显式恢复：新调用只重发未发送的纠正，原已收到响应不重发，恢复提交决策后再次恢复零发送。去重后 97 个不同测试节点通过，分批失败与补验见 [验收记录](evaluation/manifests/p333-policy-shape-feedback-v1.json)。本轮没有真实模型调用，第 35 次仍暂停在冻结源码 `f725d23`；该实现不能直接恢复原 run，真实效果需新冻结 attempt。
 
-第 35 次已因 Policy 格式修复的内容保持校验阻断而协作暂停：7 条 accepted 来源审查、1 条 insufficient，尚无候选或完整 Proposal；本轮费用 $0.427117。原稿多余的 target_ids 被纠正稿删除，其余字段相同，但校验未放行。监测与自动接续均暂停，不自动恢复或启动第 36 次。版本、费用和证据见 [当前计划](docs/plan.md) 与 [真实运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。P333-X19 离线验收保持通过，真实候选反馈效果本轮尚未验证。下述为此前历史。
+第 35 次已因 Policy 格式修复的内容保持校验阻断而协作暂停：7 条 accepted 来源审查、1 条 insufficient，尚无候选或完整 Proposal；本轮费用 $0.427117。原稿多余的 target_ids 被纠正稿删除，其余字段相同，但校验未放行。监测与自动接续均暂停；不恢复第 35 次，第 36 次必须重新冻结、准备并检查后再启动。版本、费用和证据见 [当前计划](docs/plan.md) 与 [真实运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。P333-X19 离线验收保持通过，真实候选反馈效果本轮尚未验证。下述为此前历史。
 
 当前工作已推进到第 33 次：7 条正式来源审查、2 个候选、尚无正式候选评估或完整 Proposal，运行等待一次显式恢复。P333-X17 已完成评审输入／诊断和单轮分类的离线交付，未新增付费调用；分批测试及修正记录见 [验收证据](evaluation/manifests/p333-candidate-review-classification-v1.json)。新分类区分当前阻断、完整成功、未结束和证据不足；测试与真实效果分别验收。当前计划见 [后续工作](docs/plan.md)，下述第 31 次数据保留为历史记录。
 

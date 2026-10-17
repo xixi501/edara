@@ -20174,6 +20174,151 @@
       ],
       "status": "accepted",
       "title": "Bounded Policy structural-error feedback with cross-path progress history"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_failed_policy_predecessor.py::test_settled_engineering_pause_can_handoff_once[scientific_change_in_format_repair]",
+          "tests/framework/test_failed_policy_predecessor.py::test_settled_engineering_pause_can_handoff_once[invalid_model_output]",
+          "tests/framework/test_failed_policy_predecessor.py::test_prepare_qualification_uses_the_same_read_only_proof",
+          "tests/framework/test_failed_policy_predecessor.py::test_explicit_settled_failed_control_handoff_preserves_all_original_facts[False]",
+          "tests/framework/test_failed_policy_predecessor.py::test_explicit_settled_failed_control_handoff_preserves_all_original_facts[True]",
+          "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[scientific_root_failure]",
+          "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[unknown]",
+          "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[unsettled]",
+          "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[held]",
+          "tests/framework/test_failed_policy_predecessor.py::test_failure_requires_explicit_predecessor_and_cannot_overlap_an_owner",
+          "tests/framework/test_failed_policy_predecessor.py::test_nondesignated_current_binding_still_blocks_overlap"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt35 is qualified read-only; no old run is resumed, rewritten or replayed. The handoff is exercised with fake paused-run fixtures only."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.paused_engineering_handoff",
+            "metric_id": "paused_engineering_handoff",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.settled_ledger_required",
+            "metric_id": "settled_ledger_required",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.scientific_failures_excluded",
+            "metric_id": "scientific_failures_excluded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.truncation_strict_path_preserved",
+            "metric_id": "truncation_strict_path_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.read_only_qualification",
+            "metric_id": "read_only_qualification",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.prepare_bind_shared_proof",
+            "metric_id": "prepare_bind_shared_proof",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "a65805c582b2c937d43214f747e1b45d031daab5",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "a6964377d6a9a31be4e0da69c2220d064daf319bd6792839b94bcb6f02e843c8",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/research_progress.py",
+            "sha256": "372db02cffcd8528be4c29a66f8051e7a5841ce69e10b51dcb291b42d738b66d"
+          },
+          {
+            "path": "tools/framework_live_attempt.py",
+            "sha256": "870b97321f6077a40021a92f60079aa34395a73cb241adc38057da7cd6e78502"
+          },
+          {
+            "path": "tests/framework/test_failed_policy_predecessor.py",
+            "sha256": "2bd9b85ab77792f2be92bb616039e63ac15066be9c3132c99a3e5ae228491767"
+          }
+        ],
+        "observation": "Attempt35 was paused after a settled root Policy format failure. Prepare accepted only stopped predecessors while bind accepted the narrow truncation case, so a legitimate new attempt could not be prepared or bound."
+      },
+      "consumers": [
+        "tools/framework_live_attempt.py prepare predecessor eligibility",
+        "research_progress.bind historical/current lineage handoff",
+        "Live attempt classification and engineering failure categories"
+      ],
+      "dependencies": {
+        "components": [],
+        "feature_ids": []
+      },
+      "expected_behavior": "A settled paused run whose root Policy failure is classified as engineering_protocol, engineering_capacity or engineering_provider may be named as the explicit predecessor of a new Proposal run. The old run remains paused and keeps every raw response, fee, failure, review and artifact; the successor marks it historical and itself current. Scientific/no-action/indeterminate failures, pending work, holds, unknown outcomes, unbilled operations and active ownership are rejected. The truncation case continues to require its stronger raw-response proof. Prepare and bind share one read-only qualification function.",
+      "feature_id": "P333-X21",
+      "implementation": {
+        "boundary": "Only explicit Proposal predecessor qualification and lineage handoff. No run-state rewrite, no science artifact import, no budget/Gate/menu change, and no activation of the generic settled path for the truncation case.",
+        "commits": [
+          "bb7b3cbb561449c11cfa16cb30e05ca267f3d561"
+        ],
+        "paths": [
+          "src/edara/framework/domain/failures.py",
+          "src/edara/framework/storage/research_progress.py",
+          "tools/framework_live_attempt.py",
+          "tests/framework/test_failed_policy_predecessor.py",
+          "evaluation/manifests/p333-settled-engineering-predecessor-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not rewrite, stop, resume or relabel attempt35 or any frozen run.",
+        "Do not import old science artifacts as current evidence in the successor.",
+        "Do not treat scientific rejection, no-action, unknown outcomes or indeterminate state as engineering pauses.",
+        "Do not let the broader settled path bypass the truncation raw-response proof.",
+        "Do not change budgets, scientific Gates, menus, unknown/not_sent rules or the campaign.",
+        "Do not add a topic-specific predecessor rule."
+      ],
+      "problem": "Attempt35 is paused with a settled root Policy format failure, but prepare only accepted stopped predecessors and bind only accepted the observed truncation failure. The lineage could not legally hand off to a new frozen attempt without rewriting old state or bypassing the proof.",
+      "result": {
+        "bound_commit": "bb7b3cbb561449c11cfa16cb30e05ca267f3d561",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-settled-engineering-predecessor-v1.json",
+        "schema_version": "edara.policy-predecessor-engineering/v1",
+        "sha256": "8804b3977ba7710b4c6f7304283300d3b19b53dfdf9211019ecb622cbcbfba88",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "bb7b3cbb561449c11cfa16cb30e05ca267f3d561"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Settled engineering pause as an explicit historical predecessor"
     }
   ],
   "registry_id": "edara-public-features",

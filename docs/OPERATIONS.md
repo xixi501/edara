@@ -1,5 +1,11 @@
 # 配置、运行、恢复与审计
 
+## P333-X21：settled 工程暂停前驱
+
+第 35 次这类 paused 工程失败现在可由新的冻结 attempt 显式交接，但仍不能恢复原 run。`research_progress.settled_engineering_predecessor()` 只读核验 root Policy 工程失败、paused 非 stopped、无 pending task/hold/slot/unknown、operation/attempt 已结算、job 终态、无未处理 child failure；`prepare` 与 `bind` 使用同一证明。截断仍必须走原强证明；科学拒绝、no-action、indeterminate 和 active owner 不获得交接。成功交接只在新 run 事务中把旧 run 标 historical、新 run 标 current，并写 `settled-control-predecessor:<new_run>`；旧 run 仍保持 paused，原响应/费用/审查/制品不变，也不把旧科学制品当作新 run 的 current 证据。
+
+只读核对某 paused 工程暂停是否可作为前驱时，先看 `research_run_bindings`、`failures` 和 `operations`；不要手工把 paused 改成 stopped，不要删除 failure 或重建 owner lock。第 35 次已通过该项只读资格检查；第 36 次仍必须走完整 `prepare` 零发送检查和新的冻结环境。
+
 ## P333-X20：Policy 结构错误的反馈重提
 
 新 live Proposal 运行在 `review_loop_contract` 开启时，Policy 返回完整 JSON 但动作结构不合法（`invalid_model_output`）会进入一次同范围反馈重提，而不是先做内容保持格式修复。`illegal_action`、解析失败、截断、工具调用、非对象、实际输入完整性、权限和传输错误仍走原路径；进入 B 后 malformed 纠正不会回退到格式修复。完整合法的新稿仍按原 `PolicyOutputContract` 和 `decide` 的观察/菜单绑定准入。
@@ -17,7 +23,7 @@ SELECT operation_id, phase, cost, hold FROM operations WHERE run_id = :run_id OR
 
 ## 第 35 次暂停与当前执行边界
 
-第 35 次已于 2026-10-18 从冻结提交 `f725d23` 启动，run `775fdaef53a648b38e0cea70d3a96361`。本轮在 Policy 格式修复处发生工程阻断后原生进程返回；已用冻结入口协作暂停，`paused=true`、`stopped=false`，没有在途请求。监测 `35` 已暂停，旧 `6-proposal` 仍暂停；不自动修复、恢复或启动第 36 次。
+第 35 次已于 2026-10-18 从冻结提交 `f725d23` 启动，run `775fdaef53a648b38e0cea70d3a96361`。本轮在 Policy 格式修复处发生工程阻断后原生进程返回；已用冻结入口协作暂停，`paused=true`、`stopped=false`，没有在途请求。监测 `35` 已暂停，旧 `6-proposal` 仍暂停；不自动修复或恢复第 35 次。P333-X21 已提供显式工程暂停前驱交接，第 36 次必须重新 prepare、冻结并以零发送检查通过后启动，不能复用第 35 次的冻结环境。
 
 原稿重复给出与 targets 相同的 target_ids；纠正稿仅删除该额外字段，仍触发 scientific_change_in_format_repair。原始响应、失败、费用和校验标准保持，定向诊断见 [真实运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。本轮费用 $0.427117，生成侧可用 $10.871250，历史预留 $0.055155、外评 $6 均保留。只做本轮定向检查，没有重复全历史审计或旧 run 重放。
 

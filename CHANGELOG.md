@@ -1,5 +1,11 @@
 # 变更记录
 
+## P333-X21
+
+- paused 的 settled root Policy 工程失败可作为新 Proposal attempt 的显式 historical predecessor；`prepare` 与 `bind` 使用同一只读资格证明，不再分别只接受 stopped 与特定截断失败。
+- 旧 run 保持 paused、原响应/费用/审查/制品不变；成功交接只在新 run 事务中标记 historical/current。科学拒绝、no-action、unknown、未结算操作、pending task 和 active owner 不获得交接；截断仍必须走原强证明。
+- 不导入旧科学制品、不刷新预算、不改变科学 Gate；第 36 次仍需完整冻结和零发送检查。
+
 ## P333-X20
 
 - 完整 JSON 的 Policy 结构错误在 live Proposal 运行中获得一次同范围反馈重提；解析、截断、工具调用、授权、实际输入完整性和传输缺陷保持原路径，合法新稿仍按原契约准入。

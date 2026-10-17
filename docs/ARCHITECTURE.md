@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X21：settled 工程暂停的显式前驱交接
+
+`domain/failures.py` 统一 attempt 分类与 predecessor 资格使用的工程失败集合：`engineering_protocol`、`engineering_capacity`、`engineering_provider`，并保留 `engineering_menu_collapse` 分类。`storage/research_progress.py` 的 `settled_engineering_predecessor()` 只读核验 paused 非 stopped、root Policy 工程失败、无 pending task、无 hold/slot/unknown、operation/attempt 已结算、job 已终态、无未处理 child failure；旧 run 的响应、费用、审查和科学制品不变。`bind` 用它和原截断证明共同构成唯一资格入口；`tools/framework_live_attempt.py::prepare` 调用同一证明，不再只接受 stopped 前驱。
+
+截断 `model_output_truncated` 仍走更强的原始响应/metering 证明，不能被通用 settled 分支绕过。科学拒绝、`scientific_no_action`、`indeterminate`、未结算操作、active owner 和 `outcome_unknown` 不获得交接。成功交接只在新 run 的事务中把旧 run 绑定标为 historical、把新 run 标为 current，并写入 `settled-control-predecessor:<new_run>`；不把旧 run 改成 stopped，也不把旧科学制品导入新 run。
+
 ## P333-X20：Policy 结构错误的同范围反馈与进展历史
 
 `domain.workspace.decision_conflicts()` 是 `DecisionDraft.coherent` 的唯一结构化约束来源；`coherent` 仍按原顺序抛出首条 `ValueError`，字段类型校验、`PolicyOutputContract` 的动态菜单形状与授权不变。`PolicyOutputContract.structural_defects()` 汇总 Pydantic 字段错误、合同形状错误与同一 `decision_conflicts`，供 Policy 结构诊断和进展签名使用；它不参与准入。

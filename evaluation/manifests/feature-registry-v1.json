@@ -19800,7 +19800,9 @@
       "feature_id": "P333-X18",
       "implementation": {
         "boundary": "Only remove arbitrary call-count ceilings for new live execution. No automatic transport retry, defect-grant refresh, account-limit change, budget increase or mutation of frozen runs.",
-        "commits": [],
+        "commits": [
+          "27ecd22f47478130fbdee94a1aaea6666ef9f5d1"
+        ],
         "paths": [
           "src/edara/framework/context/middleware.py",
           "src/edara/framework/domain/contracts.py",
@@ -19840,16 +19842,26 @@
         "No modification to attempt33 frozen environment or historical ledgers."
       ],
       "problem": "Live tasks still impose fixed model/tool counts and ancestor/graph limits despite the user requiring original monetary budgets and progress constraints.",
-      "result": null,
+      "result": {
+        "bound_commit": "27ecd22f47478130fbdee94a1aaea6666ef9f5d1",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-budget-only-live-v1.json",
+        "schema_version": "edara.budget-only-live-engineering/v1",
+        "sha256": "4519b05725442b332e97992dda34b87b0a418cd316e44fb7d82599097ec3c53b",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "27ecd22f47478130fbdee94a1aaea6666ef9f5d1"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Live execution governed by monetary budgets instead of arbitrary call counts"
     }
   ],

@@ -1,0 +1,119 @@
+{
+  "checks": {
+    "correction_inheritance": true,
+    "legacy_bound_scopes_preserved": true,
+    "live_counts_unbounded": true,
+    "monetary_budgets_preserved": true
+  },
+  "date": "2026-10-17",
+  "distinct_test_nodes_finally_passed": 223,
+  "external_actions_during_tests": {
+    "external_evaluation_calls": 0,
+    "historical_run_mutations": 0,
+    "live_model_calls": 0
+  },
+  "failure_history": [
+    "Initial unknown-send test incorrectly expected an exception instead of Claim(status=unknown); fixed assertion, production unknown protection unchanged.",
+    "An older live Policy fixture omitted required scoped acquisition; updated from actual authorized menu and separately verified worker null limits."
+  ],
+  "feature_id": "P333-X18",
+  "fixed_evaluation_protocol": "Six stable task identities and immutable score records remain unchanged.",
+  "implementation_commit": "27ecd22f47478130fbdee94a1aaea6666ef9f5d1",
+  "live_effect": "pending_attempt34",
+  "registry_validation": "New entry and references checked; whole historical registry still has pre-existing ordering failure.",
+  "schema_version": "edara.budget-only-live-engineering/v1",
+  "scope_encoding": {
+    "historical_shared_rows": "unchanged; new null-count tasks ignore historical counter ceilings",
+    "new_live_scope_zero": "no count ceiling; monetary limit remains finite",
+    "task_null": "no arbitrary model/tool count ceiling"
+  },
+  "source_files": {
+    "src/edara/framework/context/middleware.py": "9d99b935a437f9390428df9793142b7cf9218cdc526539d5b2704ca4ac487e75",
+    "src/edara/framework/domain/contracts.py": "dfc2ee6ff15f4ea7ab7d0ca197b62e50c94f015b5db025ae9824e8ee8a400082",
+    "src/edara/framework/providers/capacity.py": "4a395b985dadd45e937251d992c0ecf46139f60bdef182d1185b65f70f4bbff3",
+    "src/edara/framework/providers/concurrent_recorded.py": "83c0d4b17e26a5e617cd801078c6c00ce5d0bd3f9cbb36d956dbe686278a72db",
+    "src/edara/framework/providers/recorded.py": "d3eeaeebc5ff401b329ab73507fc51671105bd8985f762af575ae21c56bfbd36",
+    "src/edara/framework/runtime/graph.py": "bd876cf0daef6141edc2817e2ec48d10c8dd4130a86d6f27c7e6bacc44e8a6aa",
+    "src/edara/framework/runtime/host.py": "06ffa31cf4b1ac96b0b07945fa3380ad2b1d2b6429c158392d00a8fc90d92c84",
+    "src/edara/framework/runtime/policy.py": "608d50c8fb85463e1ba29ac69148e6bb4641ed692996ae1573e1431a84371f23",
+    "src/edara/framework/runtime/proposal.py": "fa48778a28baf3221d2dececb2fe89606b2114bda7db1d72d9779df0f60849ef",
+    "src/edara/framework/runtime/reporting.py": "ae22a824700a7e4cb184efaa45985e38721716fb47373ff8bbc3d51a9731983f",
+    "src/edara/framework/runtime/science.py": "a6073c6d3f08bcb31ed84ecc47150cd990ba49666dafa145cb262ebfeaa2698b",
+    "src/edara/framework/runtime/study.py": "4042228633531a1f7c851bda6a01e1bd7dfa7e02a323f428b0c16969ac117d45",
+    "src/edara/framework/runtime/task_graph.py": "1d764fc3de48598ad99611eb42cfad1d4bad4e37c1bb737ec2a4194e899ea796",
+    "src/edara/framework/runtime/workers.py": "ac463f321c57b55598c852bc2aea0f81f3e9eea740f9118c3abaea74947e60ee",
+    "src/edara/framework/storage/calls.py": "d1662952f4dc487ac236913528cb70070fd7f636fb325cae7edfe9d1e3507709",
+    "src/edara/framework/storage/capacity.py": "d19a0de9d7545cdf7751625eb5db09d22609ba78b29f4db417aab9d142573357",
+    "src/edara/framework/storage/evaluation_repository.py": "59d22fe8d04cbbb0e6bb95cd3b6c526c068848cb7fac4feff0e28fb48e8a3e55",
+    "src/edara/framework/storage/live_repository.py": "fbbec211b5c4eb1835cea079ce796b6bad29bc462a6c8c8befebb53c60bbf9e6",
+    "src/edara/framework/storage/proposal_repository.py": "46abcdcb235ed940de3d9d50e7d3f474774459a59e90fe909d61845f0f9d0b8f",
+    "src/edara/framework/storage/readonly_tools.py": "51dd8e3b90a65aa4ff604bb3accf6bee3a797f69e122e399b1e57fbca6452fc1",
+    "src/edara/framework/storage/report_repository.py": "39e8207aa3f5d368eeeb07c7c9cc7910783df618c747aba4ea3f53497a204688",
+    "src/edara/framework/storage/repository.py": "bdfc89a08762cf3755d737b01a838959e0433440d77d2adf13675b42d3a8913b",
+    "src/edara/framework/storage/resources.py": "de20beaf135cb2303189d7651e7bb6a4f3503b249003f417a4f6060efd202247",
+    "src/edara/framework/storage/review_corrections.py": "505abca34e3799ca9933a29eaa7d8a8c5c21a82137dac08bd52741e6d88fbb88",
+    "src/edara/framework/storage/run_repository.py": "1fe365464c74eb82531609342eaddb24595518640295a6f2a590104f23dac273",
+    "src/edara/framework/storage/science_repository.py": "08582f99e08e5cd0d9dbc34d4c559a7529af27e473758593d7c1fb317157f009",
+    "src/edara/framework/storage/source_review_feedback.py": "c18939400f6eefc3fd0bcaa11ce39eaf69e6cf0e571406ad7aa34bbf3a4d34ae",
+    "src/edara/framework/storage/synthesis_feedback.py": "bde000750a64dcf2d760ffeee4d19502e3141857191d9a0617ac8c29e172dbce",
+    "tests/framework/test_budget_only_calls.py": "6dacf07477c79bebb25d4576bfda7c78b9f1047a1fcd79ab7ed7e7bccfee8579",
+    "tests/framework/test_live_policy_runtime.py": "043a68c726833ceb20ae67ee54e4d42d91c72d4fb82491851801cf6a015da84b"
+  },
+  "source_version": "aca1315c4e5ad520ea5194472699b78eb70e20fae27ee38495859f9e6a56d1d9",
+  "status": "passed",
+  "test_batches": [
+    {
+      "errors": 0,
+      "failures": [
+        "tests.framework.test_budget_only_calls::test_more_than_128_calls_still_obey_money_and_unknown_protection"
+      ],
+      "file": "E-DARA-framework-data/tmp/user/p333-x18-targeted.xml",
+      "seconds": 21.411,
+      "sha256": "f18e42a216ebbf7de81b0c75586a53dce108184212fac02d925ab63ef01d6351",
+      "tests": 6
+    },
+    {
+      "errors": 0,
+      "failures": [
+        "tests.framework.test_live_policy_runtime::test_first_live_dispatch_uses_exact_wire_contract_and_kernel_admission"
+      ],
+      "file": "E-DARA-framework-data/tmp/user/p333-x18-final.xml",
+      "seconds": 843.311,
+      "sha256": "4db122582450d84c875758431519e002ed2b017b7a53322187f7fd501882a1ce",
+      "tests": 222
+    },
+    {
+      "errors": 0,
+      "failures": [
+        "tests.framework.test_live_policy_runtime::test_first_live_dispatch_uses_exact_wire_contract_and_kernel_admission"
+      ],
+      "file": "E-DARA-framework-data/tmp/user/p333-x18-policy-diagnosis.xml",
+      "seconds": 5.516,
+      "sha256": "33ac2767192fe21a8f1159e5407b845750c5e96988b9492ccfa746cc013681fa",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": [],
+      "file": "E-DARA-framework-data/tmp/user/p333-x18-policy-final.xml",
+      "seconds": 3.19,
+      "sha256": "7ced553ecb0d38812b30190717e9a55b5f01127b5f8ab34a0d21f73f9adca506",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": [],
+      "file": "E-DARA-framework-data/tmp/user/p333-x18-native-final.xml",
+      "seconds": 58.528,
+      "sha256": "ddbc661ae7829dfa3c78695ab62df85ba64a63950816746073ed2d52b967047f",
+      "tests": 1
+    }
+  ],
+  "verified_boundaries": [
+    "130 real ledger claims under null count ceilings still stop at the monetary boundary",
+    "400 native graph steps and middleware ordinal 10000 do not hit count ceilings",
+    "Unknown dispatch remains non-resendable and account rate limits remain effective",
+    "Source and Proposal correction children inherit null counters and original remaining monetary scopes",
+    "Existing finite-count fixtures and all generation/evaluation sublimits remain enforced where applicable"
+  ]
+}

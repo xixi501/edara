@@ -238,11 +238,11 @@ class ProposalContext:
             scan(self.blobs.get(ScopedBlob.model_validate_json(row["request_ref"])))
         missing = {(r.artifact_id, r.content_hash) for r in reads} - found
         if missing:
-            raise FrameworkError("unread_artifact", "A claimed artifact read was never delivered in an actual prepared model request")
+            raise FrameworkError("artifact_delivery", "A claimed artifact read was never delivered in an actual prepared model request")
         if not packages or any(p != package.model_dump(mode="json") for p in packages):
             raise FrameworkError("unbound_package", "Prepared proposal requests must contain their complete frozen task package")
         if {(r.span_id, r.text_sha256) for r in self._science_reads(db, task.task_id)} - spans:
-            raise FrameworkError("unread_source", "Actual proposal requests lack the immutable source text in the claimed read set")
+            raise FrameworkError("source_delivery", "Actual proposal requests lack the immutable source text in the claimed read set")
 
     def authorize_operation(self, task, kind, request, db=None):
         if task.work_kind not in PROPOSAL_KINDS:

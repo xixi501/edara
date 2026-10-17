@@ -2,7 +2,7 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
-第 34 次已正式停止：15 条 accepted 来源审查、1 条 insufficient、两个候选，尚无正式候选评估或完整 Proposal。实际 live 任务的调用次数上限均为 null。停点是两类评审校验错误未接入反馈重提；结果和预算见 [当前计划](docs/plan.md) 与 [真实运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。未启动第 35 次。下述 P333-X17 与更早结果保留为历史。
+第 34 次已正式停止：15 条 accepted 来源审查、1 条 insufficient、两个候选，尚无正式候选评估或完整 Proposal。实际 live 任务的调用次数上限均为 null。停点是两类评审校验错误未接入反馈重提；结果和预算见 [当前计划](docs/plan.md) 与 [真实运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。当前按用户授权补齐反馈路由并验证，通过后直接运行第 35 次，不启自动连续运行。下述 P333-X17 与更早结果保留为历史。
 
 当前工作已推进到第 33 次：7 条正式来源审查、2 个候选、尚无正式候选评估或完整 Proposal，运行等待一次显式恢复。P333-X17 已完成评审输入／诊断和单轮分类的离线交付，未新增付费调用；分批测试及修正记录见 [验收证据](evaluation/manifests/p333-candidate-review-classification-v1.json)。新分类区分当前阻断、完整成功、未结束和证据不足；测试与真实效果分别验收。当前计划见 [后续工作](docs/plan.md)，下述第 31 次数据保留为历史记录。
 

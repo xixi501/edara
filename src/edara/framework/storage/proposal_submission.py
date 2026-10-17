@@ -255,7 +255,7 @@ class ProposalSubmission:
         if not known <= covered or not set(review.resolved_finding_keys) <= known:
             raise FrameworkError("review_coverage", "Rereview must resolve or retain every original blocking finding")
         if set(review.resolved_finding_keys) & {f.key for f in review.findings if f.blocking}:
-            raise FrameworkError("review_conflict", "A finding cannot be both resolved and blocking")
+            raise FrameworkError("review_resolution_conflict", "A finding cannot be both resolved and blocking")
         if review.resolved_finding_keys and not review.resolution_evidence:
             raise FrameworkError("unreviewed_resolution", "Resolved findings require independent resolution reasons")
 

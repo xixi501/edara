@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X19：评审提交错误的反馈分类
+
+`domain.review_failures` 统一登记可重提的未提交评审错误及不可重提原因。除 schema、覆盖和 finding 路径外，也涵盖来源 screening 声明、接收材料条件引用、无交互声明冲突、比较绑定、证据实际读取与处置冲突。校验器错误清单测试要求新增错误码明确归类；只读收集器从运行冻结版本导出同一清单供单轮分类消费。
+
+重提仍须满足 Reviewer 身份、原任务对象、已收到原响应、未产生正式回执、原包与源读集、原纠错机会及剩余金额。共享的 `unbound_condition` 在候选来源绑定本身损坏时不授予重提；历史版本的当前性仍由既有 current/superseded 判断处理。评审自己的处置冲突使用 `review_resolution_conflict`，与存储或盲挑战完整性的 `review_conflict` 分开。合法负评、越权、响应绑定损坏、过期依赖和未知发送不因此获得新抽样。 `artifact_delivery`／`source_delivery` 专门表示程序未将已登记的制品或原文完整送入模型请求，保留原拒绝检查并作为工程阻断；模型自己引用未读材料的 `unread_artifact`／`unread_source` 才进入原范围重提。
+
+补充诊断逐项列出 screening 声明和接收材料条件引用错误，保持原首个准入错误、原稿、科学判断及 `_grant_key`。来源正文与完整 schema 保留，正式重提仍经过全部原 Gate。
+
 ## P333-X18：新 live 运行按金额预算控制调用
 
 新 live Policy、科学任务、摘要及外评任务的 `ResourceScope.max_model_calls`／`max_tool_calls` 为 `null`，表示没有任意次数硬上限。计数仍完整入账；模型适配器、工具准入、容量预检、祖先作用域和纠错继承不再按这些计数拒绝新 live 工作。新建 live run 专属作用域用 `call_limit=0` 表示不设计数上限；历史共享行不改写，其旧计数上限不约束新 unlimited-by-count 任务。

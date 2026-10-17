@@ -1985,7 +1985,8 @@ def _classify_signal(
     failure_codes = sorted({str(f["code"]) for f in active} |
         {str(w["code"]) for w in control.get("resource_waits", [])})
     capacity_hits = sorted(c for c in failure_codes if c in CAPACITY_CODES or "capacity" in c or "truncated" in c)
-    protocol_hits = sorted(c for c in failure_codes if c in PROTOCOL_CODES or
+    review_codes = set(control.get("review_submission_codes", ())) | set(control.get("review_input_integrity_codes", ()))
+    protocol_hits = sorted(c for c in failure_codes if c in PROTOCOL_CODES or c in review_codes or
         any(t in c for t in ("protocol", "format", "schema", "invalid_model")))
     provider_hits = sorted(c for c in failure_codes if c in PROVIDER_CODES or
         any(t in c for t in ("provider", "http", "connection", "timeout", "rate_limit", "not_sent")))

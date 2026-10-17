@@ -16,11 +16,11 @@ from edara.framework.storage.workspace import Workspace
 from test_proposal_storage import BoundaryReached
 
 
-def loop_run(tmp_path, name="proposal_supported"):
+def loop_run(tmp_path, name="proposal_supported", **overrides):
     workspace = Workspace.create(tmp_path / "workspace")
     workspace.create_campaign("proposal", 100000)
     workspace.configure_account("fake")
-    settings = {**profile(name), "review_loop_contract": VERSION}
+    settings = {**profile(name), "review_loop_contract": VERSION, **overrides}
     return create_proposal_run(workspace, name, "proposal", settings=settings)
 
 
@@ -45,6 +45,9 @@ def test_negative_candidate_offers_direct_revision(tmp_path):
                 assert len(repairs) == 1 and repairs[0]["subject_id"] == task.subject_id
                 assert not any(a["action"] == "stop" for a in actions)
                 assert not any(r["kind"] == "comparison" for r in proposal["artifacts"])
+                from edara.framework.storage.review_corrections import original
+                with repo.workspace.connection() as db:
+                    assert original(repo, db, task_id) is None
                 raise BoundaryReached()
         with pytest.raises(BoundaryReached): await run(repo, calls, hooks=hook)
     asyncio.run(exercise())
@@ -82,9 +85,13 @@ def test_source_work_identity_survives_run_renaming(tmp_path):
         assert not source_available(successor, db, "method", "acquire")
 
 
-@pytest.mark.parametrize("bad", ["missing", "expression", "unactionable", "challenge", "partial"])
+@pytest.mark.parametrize("bad", ["missing", "expression", "unactionable", "challenge", "partial",
+    "screening", "condition", "interaction", "comparison", "unread_source"])
 def test_failed_review_reenters_same_opportunity_and_blind_challenge(tmp_path, monkeypatch, bad):
-    repo = loop_run(tmp_path, "proposal_candidate_revision" if bad == "unactionable" else "proposal_supported")
+    fixture = ("proposal_candidate_revision" if bad == "unactionable" else
+        "proposal_composition_conflict" if bad in {"condition", "interaction"} else "proposal_supported")
+    repo = loop_run(tmp_path, fixture,
+        material_coverage_required=bad in {"screening", "unread_source"})
     calls = AsyncCalls(repo)
     worker = ProposalFakeModel._science_worker
     failures = []
@@ -94,7 +101,10 @@ def test_failed_review_reenters_same_opportunity_and_blind_challenge(tmp_path, m
         if name != "ProposalDraft": return name, draft
         prompt, context, _ = visible(messages)
         package = context["package"]
-        if prompt["work_kind"] == "check_candidate":
+        if prompt["work_kind"] == "check_candidate" and bad in {"screening", "unread_source"}:
+            from test_material_coverage import coverage_response
+            draft["assessment"]["material_coverage"] = coverage_response(context, visible(messages)[2])
+        if prompt["work_kind"] == ("compare_candidates" if bad == "comparison" else "check_candidate"):
             feedback = package.get("review_submission_feedback")
             if feedback:
                 assert feedback["original_payload"] and feedback["diagnostics"]
@@ -105,13 +115,28 @@ def test_failed_review_reenters_same_opportunity_and_blind_challenge(tmp_path, m
                     del draft["assessment"]["reason"]
             elif package["review_phase"] == "challenge":
                 assert "UNCOMMITTED_MARKER" not in repr(context)
-            if not feedback and not failures and (package["review_phase"] == "challenge") == (bad == "challenge"):
+            if (not feedback and not failures and (package["review_phase"] == "challenge") == (bad == "challenge")
+                    and (bad not in {"condition", "interaction"} or draft["assessment"]["interactions"])):
                 failures.append(package["task_id"])
-                draft["assessment"]["reason"] += " UNCOMMITTED_MARKER"
+                if bad != "comparison": draft["assessment"]["reason"] += " UNCOMMITTED_MARKER"
                 if bad in {"missing", "challenge", "partial"}:
                     del draft["assessment"]["candidate_id"]
                     if bad == "partial": del draft["assessment"]["reason"]
                 elif bad == "expression": draft["assessment"] = '{"candidate_id": "x"} if False else UNCOMMITTED_MARKER'
+                elif bad == "screening":
+                    draft["assessment"]["material_coverage"]["sources"][0]["span_ids"] = []
+                elif bad == "unread_source":
+                    draft["assessment"]["material_coverage"]["sources"][0]["span_ids"] = ["not-actually-read"]
+                elif bad == "condition":
+                    draft["assessment"]["interactions"][0]["affected_conditions"] = ["Invented receiver condition"]
+                elif bad == "interaction":
+                    item = draft["assessment"]["interactions"][0]
+                    item["judgment"] = "no_interaction"
+                    assert item["affected_conditions"] or item["obligation_keys"]
+                elif bad == "comparison":
+                    draft["comparison"]["candidate_ids"] = list(reversed(draft["comparison"]["candidate_ids"]))
+                    # Both entries must name distinct, exact candidates.
+                    draft["comparison"]["candidate_ids"][1] = draft["comparison"]["candidate_ids"][0]
                 else:
                     assert any(c["judgment"] == "contradicted" for c in draft["assessment"]["conditions"])
                     draft["assessment"]["findings"] = []
@@ -131,6 +156,10 @@ def test_failed_review_reenters_same_opportunity_and_blind_challenge(tmp_path, m
     assert all(s["status"] == "handled" for s in view["review_submission_feedback"])
     assert view["manifest"]["status"] == "accepted", output.get("failures")
     assert failures[0] in repo.observe().blocked_task_ids  # immutable history remains visible
+    expected_code = {"screening": "invalid_source_screening", "condition": "unbound_condition",
+        "interaction": "interaction_conflict", "comparison": "comparison_scope", "unread_source": "unread_source"}.get(bad)
+    if expected_code:
+        assert next(f["code"] for f in output["failures"] if f["task_id"] == failures[0]) == expected_code
     parent, child = repo.task(failures[0]), repo.task(corrected[0])
     assert child.correction_of == parent.task_id
     assert child.input_artifact_ids == parent.input_artifact_ids
@@ -142,12 +171,34 @@ def test_failed_review_reenters_same_opportunity_and_blind_challenge(tmp_path, m
     before = calls.rows()
     asyncio.run(run(repo, calls, resume=True))
     assert calls.rows() == before
+    if bad == "condition":
+        # The same error code on broken frozen input is not model-correctable.
+        from copy import deepcopy
+        from edara.framework.storage.review_corrections import original
+        with repo.workspace.transaction() as db:
+            assert original(repo, db, failures[0]) is not None
+            for code in ("unauthorized", "scope_violation", "unbound_source", "review_conflict", "outcome_unknown"):
+                db.execute("UPDATE failures SET code=? WHERE run_id=? AND task_id=?", (code, repo.run_id, failures[0]))
+                assert original(repo, db, failures[0]) is None
+            db.execute("UPDATE failures SET code='unbound_condition' WHERE run_id=? AND task_id=?", (repo.run_id, failures[0]))
+        get = repo._any_artifact
+        def corrupt(db, key):
+            record = deepcopy(get(db, key))
+            if record["kind"] == "candidate": record["bound_materials"] = []
+            return record
+        monkeypatch.setattr(repo, "_any_artifact", corrupt)
+        with repo.workspace.connection() as db:
+            assert original(repo, db, failures[0]) is None
     if bad == "missing":
         # History stays readable when a later source or design invalidates it.
         packages = {t.task_id:repo.package(t) for t in repo.tasks() if t.correction_of or t.challenge_of}
         with repo.workspace.transaction() as db:
             repo._invalidate(db, parent.input_artifact_ids[0], "later-source-fixture", "A later scientific dependency changed")
         assert all(repo.package(repo.task(identity)) == package for identity,package in packages.items())
+        from edara.framework.storage.review_corrections import original, current
+        with repo.workspace.connection() as db:
+            feedback = original(repo, db, failures[0])
+            assert feedback is not None and not current(repo, db, parent, feedback)
 
 
 @pytest.mark.parametrize("format_first", [False, True])

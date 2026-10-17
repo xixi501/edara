@@ -78,3 +78,22 @@ def test_missing_directed_pair_remains_rejected():
 def test_opaque_payload_remains_opaque():
     payload = "unparseable model text"
     assert structural_diagnostics(payload, [one_material()])[0]["code"] == "model_type"
+
+
+def test_screenings_and_receiving_conditions_report_all_independent_defects():
+    record = candidate()
+    body = assessment(record, interaction="supported").model_dump(mode="json")
+    body["material_coverage"] = {"sources": [
+        {"source_id": "one", "basis": "read_spans", "span_ids": []},
+        {"source_id": "two", "basis": "read_spans", "span_ids": []},
+        {"source_id": "three", "basis": "catalog", "span_ids": ["wrong"]}]}
+    for item in body["interactions"]:
+        item.update(affected_conditions=["Not the receiver's original condition"], judgment="no_interaction")
+    payload = {"kind": "check_candidate", "text": "Review", "assessment": body}
+    before = deepcopy(payload)
+    errors = structural_diagnostics(payload, [record])
+    screens = [e for e in errors if e["code"] == "invalid_source_screening"]
+    assert [e["path"] for e in screens] == [["assessment", "material_coverage", "sources", i, "span_ids"] for i in range(3)]
+    assert len([e for e in errors if e["code"] == "unbound_condition"]) == 2
+    assert len([e for e in errors if e["code"] == "interaction_conflict"]) == 2
+    assert payload == before

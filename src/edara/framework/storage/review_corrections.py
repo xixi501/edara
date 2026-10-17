@@ -6,18 +6,12 @@ from pydantic import ValidationError
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import ScopedBlob
 from ..domain.proposal_output import REVIEW_KINDS, validate_draft
+from ..domain.review_failures import CORRECTABLE as CODES, INPUT_INTEGRITY
 from .science_sources import digest
 from .run_repository import dump
 
 VERSION = "edara.proposal-review-loop/v1"
 FEEDBACK = "edara.proposal-review-submission-feedback/v1"
-CODES = {"invalid_model_output", "scientific_change_in_format_repair", "unactionable_review",
-    "format_repair_ineligible", "format_repair_exhausted",
-    "review_scope", "version_mismatch",
-    "condition_coverage", "interaction_coverage", "review_coverage", "incomplete_assessment",
-    "incomplete_comparison", "rubric_coverage", "finding_binding", "missing_obligation",
-    "incomplete_obligation", "unbound_obligation", "validation_obligation",
-    "material_coverage", "missing_evidence_gap", "candidate_blocked", "unreviewed_resolution"}
 
 
 def enabled(repo, db, target_id):
@@ -64,6 +58,21 @@ def original(repo, db, task_id):
     failure = db.execute("SELECT code,message FROM failures WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
     package = _package(repo, db, task)
     if failure is None or failure["code"] not in CODES or package is None:
+        return None
+    # unbound_condition also names broken stored provenance. A Reviewer cannot
+    # repair those inputs; only its own declarations may acquire feedback.
+    from ..design.rules import _bound_materials, validate_assessment
+    inputs = [repo._any_artifact(db, key) for key in task.input_artifact_ids]
+    # Currency is evaluated by current() so old failures can become superseded.
+    # Here validate the immutable version's structure, even after invalidation.
+    candidates = {r["artifact_id"]: {**r, "current": True} for r in inputs if r["kind"] == "candidate"}
+    try:
+        for record in candidates.values():
+            _bound_materials(record)
+        for record in inputs:
+            if record["kind"] == "assessment":
+                validate_assessment(candidates[record["data"]["candidate_id"]], record["data"])
+    except (FrameworkError, ValueError, KeyError):
         return None
     repair = db.execute("SELECT * FROM format_repairs WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
     row = (db.execute("SELECT * FROM operations WHERE operation_id=?", (repair["original_operation_id"],)).fetchone()

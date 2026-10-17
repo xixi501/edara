@@ -145,7 +145,10 @@ def collect(repo, expected_source):
                     eligibility["error"] = str(error)
         if watch.execute("PRAGMA data_version").fetchone()[0] != version or stamps() != before:
             return {"verified": False, "reason": "snapshot_changed"}
+        from edara.framework.storage import review_corrections
         return {"verified": True, "run_id": repo.run_id, "source_version": expected_source,
+            "review_submission_codes": sorted(review_corrections.CODES),
+            "review_input_integrity_codes": sorted(getattr(review_corrections, "INPUT_INTEGRITY", ())),
             "run": {k: info[k] for k in ("run_id", "campaign_id", "paused", "stopped", "stop_reason")},
             "historical_failures": history, "inactive_failures": ignored, "active_failures": active,
             "resource_waits": waits, "pending_task_ids": list(observation.pending_task_ids),

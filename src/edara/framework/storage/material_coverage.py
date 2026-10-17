@@ -98,7 +98,9 @@ def review_checklist(inputs, evidence_ids, work_kind):
             "interaction_count": len(uses) * (len(uses) - 1),
             "interaction_rule": ("Copy exactly ordered_pairs. When material_count is one, interactions must be []. "
                 "Never add a self pair or split one material into invented uses. Assess internal components in that "
-                "material's condition judgment, located findings and validation obligations."),
+                "material's condition judgment, located findings and validation obligations. affected_conditions must be "
+                "an exact subset of the receiver_original_conditions for that pair, not new or paraphrased conditions. "
+                "no_interaction requires both affected_conditions=[] and obligation_keys=[]."),
             "finding_data_paths": data_paths(item["data"]),
             "finding_location_root": "artifact.data; bound_materials is external provenance, not a finding location",
             "material_keys": [u["key"] for u in uses],

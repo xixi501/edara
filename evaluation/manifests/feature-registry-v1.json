@@ -19863,6 +19863,133 @@
       ],
       "status": "accepted",
       "title": "Live execution governed by monetary budgets instead of arbitrary call counts"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_review_loop.py::test_failed_review_reenters_same_opportunity_and_blind_challenge",
+          "tests/framework/test_candidate_review_diagnostics.py::test_collects_independent_errors_without_changing_payload",
+          "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition",
+          "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy",
+          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact",
+          "tests/framework/test_candidate_review_diagnostics.py::test_screenings_and_receiving_conditions_report_all_independent_defects",
+          "tests/framework/test_budget_only_calls.py::test_proposal_correction_keeps_unbounded_resources_in_native_graph",
+          "tests/framework/test_shared_read_sets.py::test_real_prepared_package_check_restores_nested_history_and_still_rejects_omissions"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline fixed fixtures and fake provider; stopped live runs, original model responses and scientific conclusions remain immutable."
+        },
+        "metrics": [
+          {
+            "metric_id": "feedback_routes",
+            "evidence_field": "checks.feedback_routes",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "error_inventory",
+            "evidence_field": "checks.error_inventory",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "gates_and_budgets_preserved",
+            "evidence_field": "checks.gates_and_budgets_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "147219e240ebaa84a9027c7ac2ebaeb8763b90e9",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "c459bb87d789068a786be208d96d35770b55b5e7ccb5e628de45b4950017bb1b",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/review_corrections.py",
+            "sha256": "505abca34e3799ca9933a29eaa7d8a8c5c21a82137dac08bd52741e6d88fbb88"
+          },
+          {
+            "path": "src/edara/framework/design/rules.py",
+            "sha256": "587eb7147d6333a8fcdd4fb13b05ed8cbe89a950af557cd05b6ae83b6a38625f"
+          },
+          {
+            "path": "src/edara/framework/domain/screening_output.py",
+            "sha256": "ddc7f1ddea2958ebeb52bb1e7fafccc560cea2f5e99bec809f48f1ce5cc96c5f"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_submission.py",
+            "sha256": "481334f20f5a9d365feac0416f46716b5ae61340ad9cdcc9e1ccd7931d4d22b4"
+          }
+        ],
+        "observation": "Attempt34 terminal feedback gap; user authorizes fix, offline verification and one attempt35 on original cumulative budget."
+      },
+      "consumers": [
+        "Candidate, comparison and final Proposal Reviewer resubmission and Policy menus",
+        "Frozen read-only attempt classifier",
+        "Validator error inventory and actual prepared-request delivery checks"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X17",
+          "P333-X18"
+        ]
+      },
+      "expected_behavior": "Audited shared error taxonomy routes invalid reviewer submissions into existing same-scope correction; immutable input integrity, scientific gates, monetary budgets and repeated-defect identity remain unchanged. New validator codes require an explicit tested disposition.",
+      "feature_id": "P333-X19",
+      "implementation": {
+        "boundary": "No relaxed gates, automatic attempt loop, resampling of committed negative reviews or new budget. Preserve stopped predecessors.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/design/review_structure.py",
+          "src/edara/framework/domain/review_failures.py",
+          "src/edara/framework/domain/screening_output.py",
+          "src/edara/framework/storage/material_coverage.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/proposal_submission.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "tests/framework/test_candidate_review_diagnostics.py",
+          "tests/framework/test_review_delivery_integrity.py",
+          "tests/framework/test_review_failure_routes.py",
+          "tests/framework/test_review_loop.py",
+          "tools/framework_live_attempt.py",
+          "tools/framework_live_snapshot.py"
+        ]
+      },
+      "non_goals": [
+        "No replay or mutation of attempt33/34.",
+        "No budget increase, new call ceiling or automatic next attempt.",
+        "No replacement of scientific decisions with program-generated judgments."
+      ],
+      "problem": "Attempt34 stopped on invalid_source_screening and unbound_condition because correctable uncommitted reviews were absent from feedback admission.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Complete same-scope review submission feedback routing"
     }
   ],
   "registry_id": "edara-public-features",

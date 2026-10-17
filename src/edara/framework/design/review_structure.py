@@ -54,6 +54,12 @@ def structural_diagnostics(payload, inputs):
         errors.append(dict(code=code, path=path, message=message, **detail))
 
     assessment = payload.get("assessment")
+    if isinstance(assessment, dict):
+        coverage = assessment.get("material_coverage")
+        if isinstance(coverage, dict):
+            from ..domain.screening_output import screening_errors
+            errors.extend(screening_errors(coverage.get("sources"),
+                "assessment.material_coverage.sources", reviewer=True))
     if isinstance(assessment, dict) and len(candidates) == 1:
         record = candidates[0]
         if isinstance(assessment.get("candidate_id"), str) and assessment["candidate_id"] != record["artifact_id"]:
@@ -76,6 +82,21 @@ def structural_diagnostics(payload, inputs):
             if extra or duplicates or missing:
                 report(code, ["assessment", field], "Cover the exact assigned keys once; self interactions are not directed pairs.",
                     expected=[list(v) for v in expected], extra_indices=extra, duplicates=duplicates, missing=missing)
+        receivers = {u["key"]: u["original_conditions"] for u in record["bound_materials"]}
+        interactions = assessment.get("interactions")
+        for i, item in enumerate(interactions if isinstance(interactions, list) else ()):
+            if not isinstance(item, dict) or not isinstance(item.get("to_key"), str):
+                continue
+            conditions = item.get("affected_conditions")
+            if item["to_key"] in receivers and isinstance(conditions, list) and all(isinstance(v, str) for v in conditions):
+                invalid = [v for v in conditions if v not in receivers[item["to_key"]]]
+                if invalid:
+                    report("unbound_condition", ["assessment", "interactions", i, "affected_conditions"],
+                        "Reference only the receiving material's exact original conditions; other concerns belong in findings or obligations.",
+                        invalid=invalid, receiver_original_conditions=receivers[item["to_key"]])
+            if item.get("judgment") == "no_interaction" and (conditions or item.get("obligation_keys")):
+                report("interaction_conflict", ["assessment", "interactions", i],
+                    "No-interaction cannot also declare affected conditions or unresolved obligations.")
     for field in ("assessment", "comparison", "review"):
         body = payload.get(field)
         findings = body.get("findings") if isinstance(body, dict) else None

@@ -34,7 +34,8 @@ def bind_screening_schema(schema, *, reviewer=False):
     ]
 
 
-def validate_screenings(value, path, *, reviewer=False):
+def screening_errors(value, path, *, reviewer=False):
+    """Yield independent declaration defects without inventing a basis or spans."""
     if not isinstance(value, (list, tuple)):
         return  # The original domain model handles unrelated container errors.
     for index, item in enumerate(value):
@@ -54,6 +55,13 @@ def validate_screenings(value, path, *, reviewer=False):
             detail = f"{location}.judgment: author catalogue screening only permits excluded"
         else:
             continue
-        # The basis is a substantive declaration. The existing format repair
-        # boundary handles only invalid_model_output, so it cannot invent this.
-        raise FrameworkError("invalid_source_screening", detail)
+        location = detail.split(":", 1)[0]
+        yield {"code": "invalid_source_screening", "message": detail,
+               "path": [int(p) if p.isdecimal() else p for p in location.split(".")]}
+
+
+def validate_screenings(value, path, *, reviewer=False):
+    for error in screening_errors(value, path, reviewer=reviewer):
+        # Preserve the first admission error and correction identity. Additional
+        # errors belong only in supplemental feedback, never format repair.
+        raise FrameworkError(error["code"], error["message"])

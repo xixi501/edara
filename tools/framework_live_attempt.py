@@ -334,6 +334,10 @@ def read_ledger_snapshot(
                 (campaign,),
             ).fetchone()
         )
+        # start.py compares exactly these two keys against the live ledger.
+        campaign_before = {"spent_microusd": totals["spent_microusd"],
+                           "held_microusd": totals["held_microusd"]}
+        unmetered_costs = int(totals["unmetered_costs"])
         accounts = []
         for row in connection.execute(
             "SELECT account_id,rate_group,limits FROM accounts "
@@ -393,7 +397,8 @@ def read_ledger_snapshot(
         "campaign_runs": campaign_runs,
         "prior_run_ids": [row["run_id"] for row in campaign_runs],
         "all_unknown_preserved": unknown,
-        "campaign_before": totals,
+        "campaign_before": campaign_before,
+        "campaign_unmetered_costs": unmetered_costs,
         "accounts": accounts,
         "predecessor": _normalise_run(predecessor) if predecessor is not None else None,
         "predecessor_failures": failures,
@@ -1958,6 +1963,20 @@ def _classify_signal(
         )
     if isinstance(error_payload, dict) and error_payload.get("code"):
         failure_codes = sorted(set(failure_codes) | {str(error_payload["code"])})
+    # A confirmed pre-send failure leaves the run waiting for an explicit resume
+    # instead of writing a failure row. It is still an engineering/provider
+    # condition, never a scientific dead end.
+    waits = observation.get("resource_waits") or {}
+    if isinstance(waits, dict):
+        for wait in waits.values():
+            if not isinstance(wait, dict):
+                continue
+            if wait.get("code"):
+                failure_codes = sorted(set(failure_codes) | {str(wait["code"])})
+            detail = str(wait.get("reason") or "")
+            if any(token in detail.casefold() for token in
+                   ("connecterror", "connection", "timeout", "http", "not_sent")):
+                failure_codes = sorted(set(failure_codes) | {"connection_error"})
     verdicts = sorted(
         {
             str(item.get("verdict"))
@@ -2005,6 +2024,7 @@ def _classify_signal(
         and (
             "legal_actions" in lower_reason
             or "legal-actions" in lower_reason
+            or "only legal action" in lower_reason
             or "only stop" in lower_reason
             or "only 'stop'" in lower_reason
             or "only \"stop\"" in lower_reason

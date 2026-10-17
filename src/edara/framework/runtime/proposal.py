@@ -72,6 +72,25 @@ class ToolAuthorization(AgentMiddleware):
         return result
 
 
+def _revision_scope_problem(task, draft, repo):
+    """Return the exact authorized candidate set when a revision misses it."""
+
+    if task.work_kind != "revise_candidate":
+        return None
+    candidates = [
+        item for item in repo.inspect("candidate")
+        if item.get("artifact_id") in task.input_artifact_ids
+    ]
+    if len(candidates) != 1:
+        return "Candidate revision scope could not be resolved to one authorized candidate"
+    allowed = candidates[0]["artifact_id"]
+    actual = tuple(draft.revision.original_ids) if draft.revision is not None else ()
+    if set(actual) != {allowed}:
+        return ("Candidate revision must target exactly the authorized original candidate "
+                f"{allowed}; received original_ids={list(actual)}. Do not revise or replace another candidate.")
+    return None
+
+
 async def execute_proposal_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
@@ -135,22 +154,37 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": graph_recursion_limit(task.resources, 12, 32)}
 
-    async def invoke():
+    async def invoke(initial=None):
         with tracing_context(enabled=False):
             snapshot = await agent.aget_state(config)
-            if snapshot.values and not snapshot.next:
-                return snapshot.values
-            initial = None if snapshot.values else {"messages": [HumanMessage(
-                content="Use the supplied proposal task package and return only your assigned scientific content.",
-                id=f"{task.task_id}/input")]}
+            if initial is None:
+                if snapshot.values and not snapshot.next:
+                    return snapshot.values
+                if not snapshot.values:
+                    initial = {"messages": [HumanMessage(
+                        content="Use the supplied proposal task package and return only your assigned scientific content.",
+                        id=f"{task.task_id}/input")]}
             return await agent.ainvoke(initial, config, durability="sync")
 
-    output = await asyncio.create_task(invoke(), context=Context())
-    value = output.get("structured_response")
-    if value is None:
-        raise FrameworkError("invalid_model_output", "Worker ended without a structured proposal draft")
-    draft = validate_draft(value, task, material_ids=material_ids)
-    return ProposalResult(draft=draft,
-        read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
-        artifact_read_set=await asyncio.to_thread(repo.proposal_reads, task.task_id),
-        call_ids=await asyncio.to_thread(calls.ids, task.task_id))
+    feedback = None
+    for correction in (0, 1):
+        output = await asyncio.create_task(invoke(feedback), context=Context())
+        value = output.get("structured_response")
+        if value is None:
+            raise FrameworkError("invalid_model_output", "Worker ended without a structured proposal draft")
+        draft = validate_draft(value, task, material_ids=material_ids)
+        problem = _revision_scope_problem(task, draft, repo)
+        if correction == 0 and problem is not None:
+            feedback = {"messages": [HumanMessage(
+                content=("Your previous proposal draft was not submitted because its revision scope was invalid. "
+                         + problem + " Resubmit the same scientific revision with the exact authorized original_ids; "
+                         "do not add facts or change the review findings."),
+                id=f"{task.task_id}/revision-scope-feedback")]}
+            continue
+        if correction == 1 and problem is not None:
+            raise FrameworkError("revision_scope", problem)
+        return ProposalResult(draft=draft,
+            read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
+            artifact_read_set=await asyncio.to_thread(repo.proposal_reads, task.task_id),
+            call_ids=await asyncio.to_thread(calls.ids, task.task_id))
+    raise AssertionError("proposal correction loop exhausted")

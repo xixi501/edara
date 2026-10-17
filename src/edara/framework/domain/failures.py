@@ -78,6 +78,15 @@ ENGINEERING_CATEGORIES = frozenset(
         "engineering_menu_collapse",
     }
 )
+SCIENTIFIC_SUBMISSION_CODES = frozenset(
+    {
+        "revision_scope",
+        "unbound_source",
+        "unreviewed_evidence",
+        "unreviewed_resolution",
+        "review_scope",
+    }
+)
 
 
 def engineering_failure_category(code: object) -> str | None:

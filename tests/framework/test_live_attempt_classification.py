@@ -28,6 +28,9 @@ def observation(**overrides):
     ({"verified": False, "reason": "snapshot_changed"}, "indeterminate"),
     ({"eligibility": {"complete": False, "error": "stale manifest"}}, "indeterminate"),
     ({"scientific_blockers": ["current-negative-review"]}, "scientific_rejection"),
+    ({"scientific_blockers": ["current-candidate"],
+      "active_failures": [{"code": "revision_scope"}, {"code": "unbound_source"}]},
+     "scientific_rejection"),
     ({"run": {"stopped": True, "stop_reason": "only legal action is stop"}}, "scientific_no_action"),
     ({"menu_collapse": True}, "engineering_menu_collapse"),
 ])

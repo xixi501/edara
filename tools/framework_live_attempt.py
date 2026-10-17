@@ -17,7 +17,12 @@ import tempfile
 import time
 from typing import Any, Iterable, Sequence
 
-from edara.framework.domain.failures import CAPACITY_CODES, PROTOCOL_CODES, PROVIDER_CODES
+from edara.framework.domain.failures import (
+    CAPACITY_CODES,
+    PROTOCOL_CODES,
+    PROVIDER_CODES,
+    SCIENTIFIC_SUBMISSION_CODES,
+)
 
 
 RELEASE_SCHEMA = "edara.stage7-execution-release/v3"
@@ -1965,6 +1970,7 @@ def _classify_signal(
         {str(w["code"]) for w in control.get("resource_waits", [])})
     capacity_hits = sorted(c for c in failure_codes if c in CAPACITY_CODES or "capacity" in c or "truncated" in c)
     review_codes = set(control.get("review_submission_codes", ())) | set(control.get("review_input_integrity_codes", ()))
+    scientific_hits = sorted(c for c in failure_codes if c in SCIENTIFIC_SUBMISSION_CODES)
     protocol_hits = sorted(c for c in failure_codes if c in PROTOCOL_CODES or c in review_codes or
         any(t in c for t in ("protocol", "format", "schema", "invalid_model")))
     provider_hits = sorted(c for c in failure_codes if c in PROVIDER_CODES or
@@ -1982,6 +1988,9 @@ def _classify_signal(
         category, reason = "engineering_capacity", "Current unresolved capacity or resource failure"
     elif protocol_hits:
         category, reason = "engineering_protocol", "Current unresolved submission or protocol failure"
+    elif (failure_codes and control.get("scientific_blockers")
+          and set(failure_codes) <= SCIENTIFIC_SUBMISSION_CODES):
+        category, reason = "scientific_rejection", "Current scientific blockers with only submission-scope failures"
     elif failure_codes:
         category, reason = "indeterminate", "Unclassified current failure requires inspection"
     elif eligibility.get("error"):
@@ -2002,6 +2011,7 @@ def _classify_signal(
     return {"category": category, "reason": reason, "failure_codes": failure_codes,
         "historical_failure_codes": sorted(history | {f["code"] for f in control.get("historical_failures", [])}),
         "capacity_hits": capacity_hits, "protocol_hits": protocol_hits, "provider_hits": provider_hits,
+        "scientific_hits": scientific_hits,
         "rejected_verdicts": [], "menu_collapse": menu_collapse, "control": control,
         "defect_signature": hashlib.sha256(_canonical(signature)).hexdigest(),
         "stop_reason_sha256": hashlib.sha256(stop_reason.encode("utf-8")).hexdigest(),

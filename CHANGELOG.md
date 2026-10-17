@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X25
+
+- 候选修订错指其他候选时，worker 获得一次精确原候选 ID 反馈；第二次仍错才 `revision_scope`，不改变候选内容或审查。
+- attempt 分类在科学 blockers 与 `unbound_source`/`revision_scope` 等提交级失败共存时归为 `scientific_rejection`，不再误报 indeterminate。
+
 ## P333-X24
 
 - acquire/extract worker 引用未读 screening span、未授权 source 或漏 required span 时，获得一次精确 ID 反馈，可在原 worker 内 read_span 后重交；第二次仍缺才 `unread_source`。

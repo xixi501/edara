@@ -20720,6 +20720,157 @@
       ],
       "status": "accepted",
       "title": "Exact source-read feedback for unread science screening citations"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_candidate_revision_feedback.py::test_revision_must_target_the_one_authorized_candidate",
+          "tests/framework/test_candidate_revision_feedback.py::test_revision_with_exact_authorized_candidate_is_accepted",
+          "tests/framework/test_candidate_revision_feedback.py::test_non_revision_and_extra_original_ids",
+          "tests/framework/test_candidate_revision_feedback.py::test_unresolvable_candidate_input_is_reported",
+          "tests/framework/test_live_attempt_classification.py::test_scientific_blockers_with_submission_failures_are_scientific_rejection"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt39 is a read-only stopped scientific run. The classifier is checked with its saved scientific blockers/failures; no old task is resumed or replayed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.revision_scope_feedback",
+            "metric_id": "revision_scope_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.exact_original_candidate",
+            "metric_id": "exact_original_candidate",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.scientific_blocker_classification",
+            "metric_id": "scientific_blocker_classification",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.no_scientific_gate_change",
+            "metric_id": "no_scientific_gate_change",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.single_feedback_correction",
+            "metric_id": "single_feedback_correction",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.existing_proposal_paths_compatible",
+            "metric_id": "existing_proposal_paths_compatible",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "0f61f3957b727d2e894ff08f63ca6d5bab477ef0",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "960848f899823deeb6f5e68651973b6276c87120783a76deda2ff992eaa616ea",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/failures.py",
+            "sha256": "82cf7173a8b9fb4b9a2458cc650e6e7d32c6b128c562ba9458ca596ce85c3047"
+          },
+          {
+            "path": "tools/framework_live_attempt.py",
+            "sha256": "846874bf544d8cac27360fa7240d05ce54cbbe6b36d0314e3c41619c6c6ede25"
+          },
+          {
+            "path": "src/edara/framework/runtime/proposal.py",
+            "sha256": "fa48778a28baf3221d2dececb2fe89606b2114bda7db1d72d9779df0f60849ef"
+          },
+          {
+            "path": "tests/framework/test_live_attempt_classification.py",
+            "sha256": "09e328c69e400cb0308eb0dbdc546a74290254f6099bd19bc716a53159289773"
+          }
+        ],
+        "observation": "Attempt39 formed a candidate, assessment and challenge but stopped with scientific blockers and active unbound_source/revision_scope failures; the classifier returned indeterminate and the revision task could not be retried."
+      },
+      "consumers": [
+        "Candidate revision design worker",
+        "Live attempt classification and scientific stop diagnosis",
+        "Proposal revision admission"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X17",
+          "P333-X19"
+        ]
+      },
+      "expected_behavior": "When all current failures are declared scientific submission codes and scientific blockers are present, the attempt is classified scientific_rejection rather than indeterminate. A revise_candidate worker whose revision.original_ids do not equal the one authorized candidate receives one exact feedback turn and can resubmit the same revision; a second violation raises revision_scope. No candidate content, evidence, finding or Gate is changed.",
+      "feature_id": "P333-X25",
+      "implementation": {
+        "boundary": "Only attempt classification and candidate revision scope feedback. No scientific finding resolution, candidate content change, gate relaxation, budget change or old-run mutation.",
+        "commits": [
+          "55162d5cf5c611adfa1b6115fdc22f4aaa30512e",
+          "7fe6a50d6ae41262ea55806d816146caf345b6a2"
+        ],
+        "paths": [
+          "src/edara/framework/domain/failures.py",
+          "tools/framework_live_attempt.py",
+          "src/edara/framework/runtime/proposal.py",
+          "tests/framework/test_candidate_revision_feedback.py",
+          "tests/framework/test_live_attempt_classification.py",
+          "evaluation/manifests/p333-candidate-revision-scientific-classification-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not resolve or suppress the three scientific candidate findings.",
+        "Do not allow a revision to replace another candidate.",
+        "Do not change candidate content or review findings during scope feedback.",
+        "Do not resume attempt39 or rewrite its stop.",
+        "Do not relax proposal review or budget rules."
+      ],
+      "problem": "Attempt39's candidate revision was blocked because its revision.original_ids selected another candidate, and the run's unbound_source/revision_scope failures made the classifier return indeterminate despite current scientific blockers. The model never saw the exact authorized original candidate.",
+      "result": {
+        "bound_commit": "7fe6a50d6ae41262ea55806d816146caf345b6a2",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-candidate-revision-scientific-classification-v1.json",
+        "schema_version": "edara.candidate-revision-scientific-classification/v1",
+        "sha256": "0f56359a99b932d97c5b34a168c856a58637bf2e4b5a6845269fc8d78d2b53c5",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "55162d5cf5c611adfa1b6115fdc22f4aaa30512e",
+          "7fe6a50d6ae41262ea55806d816146caf345b6a2"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Exact candidate revision scope feedback and scientific-blocker classification"
     }
   ],
   "registry_id": "edara-public-features",

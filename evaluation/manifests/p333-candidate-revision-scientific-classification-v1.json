@@ -1,0 +1,60 @@
+{
+  "schema_version": "edara.candidate-revision-scientific-classification/v1",
+  "feature_id": "P333-X25",
+  "title": "Exact candidate revision scope feedback and scientific-blocker classification",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "55162d5cf5c611adfa1b6115fdc22f4aaa30512e",
+  "checks": {
+    "revision_scope_feedback": true,
+    "exact_original_candidate": true,
+    "scientific_blocker_classification": true,
+    "no_scientific_gate_change": true,
+    "single_feedback_correction": true,
+    "existing_proposal_paths_compatible": true
+  },
+  "distinct_test_nodes_finally_passed": 41,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x25-final2.xml",
+      "sha256": "25e9630d2e7d6ab8ba6c7fdc0f81073cdfc9e11d87b9ec961a8f02b45c9f72fb",
+      "tests": 41,
+      "failures": [],
+      "errors": 0,
+      "seconds": 329.34,
+      "source_commit": "7fe6a50d6ae41262ea55806d816146caf345b6a2",
+      "scope": "Candidate revision scope feedback, dedicated scientific-blocker classification regression, attempt classification and proposal storage. The pre-existing active-lineage test was explicitly deselected."
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/domain/failures.py": "507116088450057755051fbc961504878ff5b3f4ff2ce27f9b319e1afe05be68",
+    "tools/framework_live_attempt.py": "10a4a02f3dd715dd9496537a0c6079f84a6e4efb949d6336a26e8c1849d32cda",
+    "src/edara/framework/runtime/proposal.py": "27976789e098cb3e9d9c5524f705d1f58d706c0c45fb6dccdf4a98db0e542799",
+    "tests/framework/test_candidate_revision_feedback.py": "3aa8285569c97291dbe1d48299f3b9b2e70d91fba69f2136c826f80c484f976f",
+    "tests/framework/test_live_attempt_classification.py": "604b8183f5a29115fbc0b8f1577df979952eee799006ebf517929077d5dcf64e"
+  },
+  "verified_boundaries": [
+    "Attempt39 stopped with scientific blockers plus active unbound_source/revision_scope failures and was misclassified as indeterminate; it is now scientific_rejection when all current failures are declared scientific submission codes and scientific blockers exist.",
+    "A revise_candidate worker that selects any original_ids other than the one authorized candidate receives one feedback turn listing the exact allowed candidate; a second violation raises revision_scope.",
+    "The feedback only changes the revision scope, not the scientific candidate content, evidence, findings or Gate.",
+    "The pre-existing test_known_other_run_ids_cannot_read_or_consume_proposal_material failure is an active-lineage test/semantic mismatch and was excluded from this evidence batch, not treated as X25 success."
+  ],
+  "failure_history": [
+    "No production test failed in the final X25 batch. The excluded pre-existing test still fails when run alone; the failure is unrelated to X25 and remains unresolved.",
+    "The earlier X25 batch used a parameterized classifier case with an unstable node id; a dedicated named regression was added, the 41-test batch passed, and the manifest now binds the final test file."
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "No post-X25 frozen attempt was prepared or started in this evidence batch.",
+    "The three candidate design findings from attempt39 remain scientific blockers; this feature does not resolve them.",
+    "The excluded active-lineage test mismatch is not repaired.",
+    "No full historical suite or old-run replay was run."
+  ],
+  "verification_commit": "7fe6a50d6ae41262ea55806d816146caf345b6a2"
+}

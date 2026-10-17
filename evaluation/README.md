@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X25 验证边界
+
+P333-X25 完成候选修订范围反馈与科学阻断分类，源码绑定见 [X25 验收记录](manifests/p333-candidate-revision-scientific-classification-v1.json)。41 个不同节点通过（新修订范围测试、科学分类回归、proposal storage/attempt classification）；一个既有的 active-lineage 测试被明确排除，仍单独失败且不属于 X25。第 39 次的三项候选设计 finding 未被解决；X25 只避免错误修订范围并纠正分类。
+
 ## P333-X24 验证边界
 
 P333-X24 完成 science worker 的精确未读来源反馈，源码绑定见 [X24 验收记录](manifests/p333-science-source-read-feedback-v1.json)。30 个不同节点通过（新 helper 测试、science storage、source review assignment）。第 38 次连续 extract 任务各漏一个 screening span/未授权 source，五次无科学制品；新规则给 worker 一次精确 ID 反馈并要求 read_span，第二次仍缺才失败，来源 Gate 未放宽。第 39 次已在真实运行中跨过 extract、形成 31 个科学制品和候选，但候选被独立挑战的三项设计 finding 阻断，尚无完整 Proposal；这说明反馈机制有效，不等于科学通过。

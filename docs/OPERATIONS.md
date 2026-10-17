@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X25：候选修订范围与科学分类
+
+候选修订只能指向唯一授权原候选；首次错指会收到精确允许 ID 的反馈，第二次才 `revision_scope`。这不解决候选的三项科学 finding，也不放宽审查。attempt 分类在失败全部为 `unbound_source`/`revision_scope` 等科学提交码且存在 scientific blockers 时归为 `scientific_rejection`，不再误报 indeterminate。第 39 次保留科学阻断；新 attempt 需新冻结。
+
 ## P333-X24：未读来源反馈
 
 acquire/extract worker 若引用未读 screening span、未授权 source 或遗漏 required span，会收到一次精确 ID 反馈，要求先 read_span 再重交；第二次仍缺才失败。不要手工接受未读 citation、删除 screening 或放宽 `record_screenings`。第 38 次因此类循环暂停；新 attempt 才是验证，不恢复旧 run。

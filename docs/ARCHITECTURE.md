@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X25：候选修订范围反馈与科学阻断分类
+
+`domain/failures.py` 新增 `SCIENTIFIC_SUBMISSION_CODES`；attempt classifier 在当前失败全部属于该集合且存在 `scientific_blockers` 时归为 `scientific_rejection`，不再把 `unbound_source`/`revision_scope` 误报成 `indeterminate`。这不改变 run 终态或科学判断。
+
+`runtime/proposal.py` 对 `revise_candidate` 草稿预检唯一授权原候选：`revision.original_ids` 必须精确等于 package/task input 中的那一个 candidate。首次不符时，在同一 worker/checkpointer 中发送一次精确反馈，列出允许的 candidate ID 与收到的 IDs；第二次仍错才 `revision_scope`。反馈不改变候选内容、finding、证据或 Gate，只修正 revision 范围。
+
 ## P333-X24：科学 worker 的精确未读来源反馈
 
 `runtime/science.py` 在 acquire/extract worker 返回草稿后，先用 `_unread_screening_context()` 对照本任务实际 `science_reads`、package authorized sources 和 required spans；若存在未读 screening span、未授权 source 或缺失 required span，则在同一 worker/checkpointer 中发送一次仅含精确 ID 的反馈，要求调用 `read_span` 后重交，不添加事实、不改变判断。第二次仍不完整才 `unread_source`；原 `record_screenings` Gate、逐对象判断和预算不变。

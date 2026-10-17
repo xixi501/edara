@@ -8,7 +8,11 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 候选随后被独立挑战的三项设计 finding 阻断：teacher-baseline identity、auxiliary-regularizer controls、tail-advantage precision/recall decomposition；唯一候选修订任务又因 `revision_scope`（试图替换另一候选）失败，Policy 只剩 stop。attempt 成本 $2.341287，campaign 累计 spent $18.344120，held $0.055155，生成侧可用 $5.600725。原响应、失败、费用和所有候选/审查保留；这是科学阻断，不是工程通过，也不是完整 Proposal。
 
-分类器将 `unbound_source`/`revision_scope` 归为 `indeterminate`，没有归入 scientific_rejection；这是下一次分类修复的输入，不改写本轮终止记录。
+分类器当时将 `unbound_source`/`revision_scope` 归为 `indeterminate`；P333-X25 已修正为 `scientific_rejection`，并给候选修订一次精确原候选范围反馈。本轮终止记录不改写；下一步用新冻结 attempt40 验证修订反馈，科学阻断本身仍需解决。
+
+## 已交付：P333-X25 候选修订范围与科学分类
+
+P333-X25 让 `revise_candidate` 首次错指其他候选时收到精确原候选 ID 反馈，第二次才 `revision_scope`；并把科学 blockers + 提交级失败归为 `scientific_rejection`。41 项相关测试通过，见 [P333-X25 验收记录](../evaluation/manifests/p333-candidate-revision-scientific-classification-v1.json)。该反馈尚未真实运行；候选三项 finding 仍未被解决。
 
 ## 已交付：P333-X24 未读来源反馈
 

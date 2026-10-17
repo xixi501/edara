@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X26
+
+- candidate check 的模型上下文排除 acquisition_outcomes 作者工作记录；保留候选、证据、条件、反证、rubrics 和全部存储内容，其他 worker 不变。
+- 第 42 次两个 check 上下文离线重建由 611k/724k 降到 376k/489k；未发送新模型调用。
+
 ## P333-X25
 
 - 候选修订错指其他候选时，worker 获得一次精确原候选 ID 反馈；第二次仍错才 `revision_scope`，不改变候选内容或审查。

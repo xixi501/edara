@@ -8,11 +8,13 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 两个 check_candidate 任务仍在完整 wire input 处触发 `context_capacity`；这是**候选检查**的容量，不是来源 review 批次。中间一次 SQLite `database is locked` 进程退出已通过原冻结环境 resume 结算（原始响应已保存，无重发），最终 run `stopped=true`、无 pending task、无完整 Proposal。attempt 成本 $3.166901，campaign 累计 spent $23.088150，held $0.055155，生成侧可用 **$0.856695**。
 
-当前低于“新 attempt 至少 $3.00、低于 $1.50 不再新开”的护栏，因此停止新增真实 attempt；第 42 次原响应、费用、2 个候选、审查和容量失败全部保留。下一步必须先解决候选 check 的输入范围/容量，且需要新的预算或 campaign 授权才能真实验证。
+当前低于“新 attempt 至少 $3.00、低于 $1.50 不再新开”的护栏，因此停止新增真实 attempt；第 42 次原响应、费用、2 个候选、审查和容量失败全部保留。P333-X26 已离线把两个 check 的模型上下文从 611k/724k 降到 376k/489k；仍需新的预算或 campaign 授权才能真实验证。
+
+## 已交付：P333-X26 候选检查上下文投影
+
+P333-X26 只对 `check_candidate` 的模型可见 package 排除 acquisition_outcomes 作者工作记录；候选、证据、条件、反证、rubrics 和存储内容不变，其他 worker 不变。第 42 次两个 check 的离线重建上下文为 376,365／489,350 bytes，32 项相关测试通过，见 [P333-X26 验收记录](../evaluation/manifests/p333-candidate-check-context-projection-v1.json)。未发送真实模型调用。
 
 ## 第 39 次科学候选被独立挑战阻断（历史）
-
-第 39 次 run `d815bf7b48d947589f861461f538e426` 使用 `9a804bf` 冻结源码启动，source_version `09ccfcdb...`，predecessor 为工程关闭的第 38 次。它首次真实验证了 X23 review 批次（9→10 accepted 来源审查）与 X24 worker 来源反馈：形成 31 个科学制品、1 个候选、1 个 assessment、1 个 assessment_challenge，并进入候选修订。
 
 候选随后被独立挑战的三项设计 finding 阻断：teacher-baseline identity、auxiliary-regularizer controls、tail-advantage precision/recall decomposition；唯一候选修订任务又因 `revision_scope`（试图替换另一候选）失败，Policy 只剩 stop。attempt 成本 $2.341287，campaign 累计 spent $18.344120，held $0.055155，生成侧可用 $5.600725。原响应、失败、费用和所有候选/审查保留；这是科学阻断，不是工程通过，也不是完整 Proposal。
 

@@ -2,6 +2,8 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
+P333-X26 已在开发树为 candidate check 做上下文投影：模型可见 package 排除 acquisition_outcomes 作者工作记录，保留候选、证据、条件、反证、rubrics 和全部存储内容，其他 worker 不变。第 42 次两个 check 上下文离线重建由 611k/724k 降到 376k/489k；32 项相关测试通过，见 [验收记录](evaluation/manifests/p333-candidate-check-context-projection-v1.json)。当前余额不足以启动新 attempt。
+
 P333-X25 已在开发树修正候选修订范围：`revise_candidate` 错指另一个候选时，worker 获得一次精确原候选 ID 反馈，第二次才 `revision_scope`；同时把科学 blockers 与 `unbound_source`/`revision_scope` 归为 `scientific_rejection`，不再误报 indeterminate。第 39 次仍保留三项科学 design findings；41 项相关测试通过，见 [验收记录](evaluation/manifests/p333-candidate-revision-scientific-classification-v1.json)。
 
 P333-X24 已在开发树为 acquire/extract worker 增加一次精确未读来源反馈：screening 引用未读 span/未授权 source 或遗漏 required span 时，worker 收到具体 ID 并要求 read_span 后重交；第二次仍缺才失败，来源 Gate 不变。第 39 次已真实跑过 extract 阶段并形成 31 个科学制品、候选和挑战，说明 X24 解除了第 38 次的无进展循环；候选仍被三项独立设计 finding 阻断，尚无完整 Proposal。30 项相关测试见 [验收记录](evaluation/manifests/p333-science-source-read-feedback-v1.json)。

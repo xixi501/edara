@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X26：候选检查上下文的 acquisition 投影
+
+`context/builder.py` 对 `check_candidate` 的模型可见 package 做唯一投影：去掉 `acquisition_outcomes` 作者工作记录，因为它们是采集过程说明，不是候选检查所需的科学证据。存储 package、候选、证据、条件、反证、review findings、rubrics 和全部 Gate 不变；`candidate`、`review_proposal` 和 evidence worker 继续保留 acquisition 记录。
+
+第 42 次两个 check 任务原上下文 611,245／724,230 bytes，投影后在同一 saved package 上重建为 376,365／489,350 bytes。该结果只是离线容量证据；新 live attempt 仍需预算授权。
+
 ## P333-X25：候选修订范围反馈与科学阻断分类
 
 `domain/failures.py` 新增 `SCIENTIFIC_SUBMISSION_CODES`；attempt classifier 在当前失败全部属于该集合且存在 `scientific_blockers` 时归为 `scientific_rejection`，不再把 `unbound_source`/`revision_scope` 误报成 `indeterminate`。这不改变 run 终态或科学判断。

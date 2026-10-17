@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X26：候选检查上下文投影
+
+candidate check 的模型可见 package 不再包含 acquisition_outcomes 作者工作记录；仅此字段被投影掉，存储和所有科学内容不变。第 42 次两个 check 上下文由 611k/724k 降到 376k/489k（离线重建）。不要手工删除 acquisition 记录或把它当作候选证据；新 attempt 仍需要新的预算授权。
+
 ## P333-X25：候选修订范围与科学分类
 
 候选修订只能指向唯一授权原候选；首次错指会收到精确允许 ID 的反馈，第二次才 `revision_scope`。这不解决候选的三项科学 finding，也不放宽审查。attempt 分类在失败全部为 `unbound_source`/`revision_scope` 等科学提交码且存在 scientific blockers 时归为 `scientific_rejection`，不再误报 indeterminate。第 39 次保留科学阻断；新 attempt 需新冻结。

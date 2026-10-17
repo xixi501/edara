@@ -20871,6 +20871,131 @@
       ],
       "status": "accepted",
       "title": "Exact candidate revision scope feedback and scientific-blocker classification"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_context_package_projection.py::test_candidate_check_drops_acquisition_work_reports",
+          "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports",
+          "tests/framework/test_context_package_projection.py::test_empty_acquisition_reports_are_unchanged"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt42 candidate checks are read-only context inputs. The projection is measured on those saved tasks; no old run is resumed or replayed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.candidate_check_acquisition_outcomes_excluded",
+            "metric_id": "candidate_check_acquisition_outcomes_excluded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.other_workers_unchanged",
+            "metric_id": "other_workers_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.empty_projection_unchanged",
+            "metric_id": "empty_projection_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.candidate_context_reduced",
+            "metric_id": "candidate_context_reduced",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.science_content_unchanged",
+            "metric_id": "science_content_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "0a13ea68ae73481488d2573e085ed9e75a1fc4c4",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "17437abfaca2431aba9553a3979b73003799a376dab703a5dd3ed594baccca98",
+        "inputs": [
+          {
+            "path": "src/edara/framework/context/builder.py",
+            "sha256": "c1b4cffbdcd509f0e6592e022f0c45276bff9213df32e3bcb2ae13fe0052abfd"
+          }
+        ],
+        "observation": "Attempt42's two check_candidate contexts were 611245 and 724230 bytes and both failed complete-input capacity. Their stored packages contained large acquisition_outcomes work reports that are not candidate-check evidence."
+      },
+      "consumers": [
+        "Live Proposal candidate-check worker context",
+        "ContextBuilder package projection",
+        "Candidate assessment capacity and independent review"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X17",
+          "P333-X23"
+        ]
+      },
+      "expected_behavior": "For check_candidate only, the model-facing package omits author acquisition work reports while retaining candidate, evidence, conditions, counterevidence, review findings, rubrics and all stored package data. All other workers keep acquisition_outcomes. The same two attempt42 tasks rebuild to smaller contexts without candidate/evidence mutation.",
+      "feature_id": "P333-X26",
+      "implementation": {
+        "boundary": "Only ContextBuilder model-facing package projection for check_candidate. No stored package, candidate, evidence, review, budget, Gate or old-run change.",
+        "commits": [
+          "f0947b3f57ad4efc716a50a1ccf2e5b73fcb62b4"
+        ],
+        "paths": [
+          "src/edara/framework/context/builder.py",
+          "tests/framework/test_context_package_projection.py",
+          "evaluation/manifests/p333-candidate-check-context-projection-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not remove evidence, conditions, counterevidence, review findings or rubrics from candidate checks.",
+        "Do not change the stored TaskPackage or any old run.",
+        "Do not apply the projection to candidate/review_proposal or evidence workers.",
+        "Do not claim the compacted checks fit or pass until a new live attempt is authorized."
+      ],
+      "problem": "Attempt42's candidate checks each had more than 600KB of prepared context; stored acquisition_outcomes work reports dominated the package. Both check tasks failed complete-input capacity before any assessment.",
+      "result": {
+        "bound_commit": "f0947b3f57ad4efc716a50a1ccf2e5b73fcb62b4",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-candidate-check-context-projection-v1.json",
+        "schema_version": "edara.candidate-check-context-projection/v1",
+        "sha256": "d3f17440ebd8479fed9a0980908cd02dff2a0f99eb7b641a279c394e5ad68c6b",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "f0947b3f57ad4efc716a50a1ccf2e5b73fcb62b4"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Candidate-check context excludes author acquisition work reports"
     }
   ],
   "registry_id": "edara-public-features",

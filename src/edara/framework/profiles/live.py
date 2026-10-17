@@ -147,6 +147,7 @@ def settings(config, parser_config):
         "role_limits": limits, "input_token_limit": input_limit, "proposal_input_limit": proposal_limit,
         "output_token_limit": min(limits[r]["output_token_limit"] for r in ("evidence", "reviewer")),
         "proposal_output_limit": min(limits[r]["output_token_limit"] for r in ("design", "reviewer")),
+        "review_batch_objects": config.review_batch_objects,
         "summary_trigger": 12, "summary_keep": 4,
         "scope_limit_microusd": config.generation_limit_microusd,
         "experiment_status": "not_run"}
@@ -219,6 +220,7 @@ def execution_preview(config, ready):
             "campaign_distinct_complete_pdfs": config.retrieval.max_sources,
             "max_candidates_per_search": config.retrieval.max_candidates,
             "max_pdf_bytes": config.retrieval.max_pdf_bytes},
+        review_batch_objects=config.review_batch_objects,
         role_configuration={role: {"profile_id": model.profile_id, "model": model.model,
             "model_family": model.model_family, "endpoint": model.base_url,
             "context_window": model.context_window, "max_output_tokens": model.max_output_tokens,

@@ -71,6 +71,8 @@ class LiveRunConfig(Contract):
     generation_limit_microusd: int = Field(default=24_000_000, ge=0)
     evaluation_limit_microusd: int = Field(default=6_000_000, ge=0)
     max_format_repairs_per_task: Literal[1] = 1
+    review_batch_objects: int = Field(default=4, ge=1, le=20,
+        description="Maximum independent review objects in one task; remaining objects stay pending for later Policy dispatch. This bounds complete-input context without dropping required material.")
     setting: Literal["augmented-development-proposal"] = "augmented-development-proposal"
     account_limits: dict[str, AccountLimits] = Field(default_factory=dict,
         description="Explicit concurrency and rate limits per account, including literature:<provider>; empty uses the legacy constants.")

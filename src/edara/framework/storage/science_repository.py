@@ -23,6 +23,14 @@ CAPABILITIES = {
 }
 
 
+def _bounded_review_selection(selected, limit):
+    """Bound one review task without dropping the remaining pending objects."""
+
+    if not (isinstance(limit, int) and not isinstance(limit, bool) and limit > 0):
+        return selected
+    return sorted(selected, key=lambda item: item["artifact_id"])[:limit]
+
+
 class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
     scientific = True
 
@@ -250,6 +258,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and self._artifact_current(db, a)]
             from .evidence_work import reviewable
             selected = reviewable(self, db, task.target_id, selected)
+            selected = _bounded_review_selection(
+                selected, settings.get("review_batch_objects", 4)
+            )
         else:
             selected = [a for a in artifacts if self._artifact_usable(db, a)]
         counter = [a for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"} and self._artifact_current(db, a)]

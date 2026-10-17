@@ -69,6 +69,24 @@ def original_request(repo, db, operation_id, request):
     return original_request(repo, db, prior, saved)
 
 
+def _feedback_lineage_exhausted(task, feedback, used_task_ids):
+    """Whether a prior task's format correction blocks this task.
+
+    A full review resubmission (review_shape feedback, no correction_of) is a
+    new independent review opportunity.  It gets its own single correction;
+    the original task's opportunity is still consumed and is not refreshed.
+    """
+    if feedback is None:
+        return False
+    if (task.work_kind == "review" and task.correction_of is None
+            and getattr(feedback, "code", None) == "review_shape"):
+        # The rejected original submission's format chance remains consumed,
+        # but it cannot consume the full resubmission's own chance.  An
+        # intermediate ancestor correction still blocks this task.
+        return bool(set(used_task_ids) & set(feedback.ancestor_task_ids))
+    return bool(set(used_task_ids) & {*feedback.ancestor_task_ids, feedback.original_task_id})
+
+
 async def repair(calls, operation_id, task, messages, tools, response, error, *, model_identity, output_limit, parameters):
     if calls.repository.workspace.identity["mode"] != "live" or getattr(error, "code", None) != "invalid_model_output":
         raise error
@@ -91,8 +109,9 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
             package = calls.repository._package(db, task)
             from .synthesis_feedback import feedback_for
             feedback = package.submission_feedback if task.work_kind == "review" else feedback_for(package)
-            if feedback is not None and any(db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND task_id=?",
-                    (task.run_id, identity)).fetchone() for identity in (*feedback.ancestor_task_ids, feedback.original_task_id)):
+            used = {row[0] for row in db.execute(
+                "SELECT task_id FROM format_repairs WHERE run_id=?", (task.run_id,))}
+            if _feedback_lineage_exhausted(task, feedback, used):
                 raise FrameworkError("format_repair_exhausted", "The original scientific task already used the lineage format correction")
         response = messages_from_dict([calls.repository.blobs.get(ScopedBlob.model_validate_json(original_row["response_ref"]))])[0]
         original_request_data = calls.repository.blobs.get(ScopedBlob.model_validate_json(original_row["request_ref"]))

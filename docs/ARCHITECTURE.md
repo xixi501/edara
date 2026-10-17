@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X23：完整输入的 review 批次
+
+`storage/science_repository.py` 只把最多 `review_batch_objects`（默认 4，范围 1–20）个独立、current、not_reviewed 的 review 对象放入一个 review task，按 `artifact_id` 确定性排序；其余对象保持 not_reviewed，由后续 Policy review dispatch 处理。该限制只约束一个任务的独立对象数量，不裁剪来源正文、required spans、counterevidence、来源绑定或对象内容，也不改变 Reviewer 的逐对象判断 Gate。批次是容量适配，不是科学范围的缩减。
+
+`review_batch_objects` 属于 `LiveRunConfig` 并进入冻结 question settings 和 execution preview；旧配置使用默认 4。一个批次对应一次独立 Review；批次之间不能互相替代判断，未处理对象仍在 observation 中可见。第 37 次因完整 wire input 无正输出额度停止；新批次是否足够需新冻结 attempt 验证。
+
 ## P333-X22：完整 review 重提的单次格式纠正
 
 `storage/format_repair.py` 的 `_feedback_lineage_exhausted()` 区分“完整 review 重提”和原任务/纠正任务。`review_shape` 反馈、`correction_of=null` 的完整重提是新的独立 Review 机会，可对自己的**一个**保存响应使用一次格式纠正；原任务已用的格式纠正仍保持 consumed，不刷新；中间 ancestor 已用的纠正仍阻断；`correction_of`、synthesis/extract 路径保持原 lineage 规则。格式纠正仍必须通过内容保持校验，不能补写缺失的 verdict 或改变科学内容。

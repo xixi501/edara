@@ -2,17 +2,21 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前开发：P333-X22 完整 review 重提格式纠正（2026-10-18）
+## 当前开发：P333-X23 review 批次容量（2026-10-18）
+
+P333-X23 已把 review 任务改为容量有界批次：单个 review task 默认最多 4 个独立、current、not_reviewed 对象，按 artifact_id 确定性选择；其余对象保持 pending，后续由 Policy 继续派 review，不裁剪 required spans/counterevidence/正文，不降低逐对象 Gate。36 项相关测试通过，见 [P333-X23 验收记录](../evaluation/manifests/p333-review-batch-capacity-v1.json)。下一步 prepare 第 38 次验证批次容量；不恢复第 37 次。
+
+## 当前停点：第 37 次因 review 上下文容量停止
+
+第 37 次 run `40675f7732f84cb6851374d4a34fdc30` 使用 `1209264` 冻结源码（含 X20/X21/X22）启动，source_version `6765696a...`，predecessor 为第 36 次。原生进程返回 `stopped=true`，分类为 `engineering_capacity`：decision-8 review task 装入 13 个 not_reviewed 对象，完整上下文 661727 bytes，完整 wire input 无正输出额度；系统正确拒绝静默裁剪材料，Policy 只剩 stop。
+
+本轮已形成 44 个科学制品、8 条 accepted 来源审查，尚无候选或完整 Proposal。attempt 成本 $0.946515，campaign 累计 spent $14.750283，held $0.055155，生成侧可用 $9.194562。原响应、失败、费用和 run 保留，不恢复、不改写。
+
+## 已交付：P333-X22 完整 review 重提格式纠正
 
 P333-X22 已修复 full review 重提被原任务格式纠正机会错误阻断的问题：`review_shape`、`correction_of=null` 的完整重提拥有自己的一个格式纠正，原任务机会仍不刷新，`correction_of`/中间 ancestor 与 synthesis/extract 路径保持原规则，内容保持 Gate 不变。47 项相关测试通过，见 [P333-X22 验收记录](../evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。
 
-第 36 次已因该停点在 review 阶段停止；任务 6 的原始响应缺少 verdict，格式纠正是否内容保持尚未真实验证。下一步是 prepare 第 37 次，使用新冻结环境验证 X22；不恢复第 36 次。
-
-## 当前停点：第 36 次因 review 格式纠正继承停止
-
-第 36 次 run `61563a181cbf4d63a318e5193832bfa6` 使用 `7bfe5a3` 冻结源码（含 X20/X21）启动，source_version `8c2e3c...`，predecessor 为第 35 次。原生进程返回 `stopped=true`，分类为 `engineering_protocol`：任务 5 的格式纠正被 `scientific_change_in_format_repair` 拒绝后，任务 6 的 `review_shape` 完整重提被 lineage 的 `format_repair_exhausted` 挡住，Policy 只剩 stop。
-
-本轮已形成 18 个科学制品、7 条 accepted 来源审查和 1 个 `problem_anchor`，尚无候选或完整 Proposal。失败与费用：2 个历史 extract 失败、1 个 review 格式失败、1 个 review 重提 exhaustion；attempt 成本 $0.730173，campaign 累计 spent $13.803768，held $0.055155，生成侧可用 $10.141077。原响应、失败、费用和 run 保留，不恢复、不改写。
+第 36 次 run `61563a181cbf4d63a318e5193832bfa6` 已在 review 阶段停止，任务 6 的原始响应缺少 verdict；X22 只解除 lineage 误继承，是否内容保持未验证。第 36 次保留原状，不作为通过。
 
 ## 已交付：P333-X21 工程暂停前驱交接
 

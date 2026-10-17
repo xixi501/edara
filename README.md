@@ -2,6 +2,8 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
+P333-X23 已在开发树把 review 任务拆成容量有界批次：单个 review task 默认最多处理 4 个独立 not_reviewed 对象，其余对象保持 pending，不裁剪正文/required spans/counterevidence，也不降低逐对象审查 Gate。第 37 次因 13 个对象的完整输入无正输出额度停止；36 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-batch-capacity-v1.json)。该批次仍需新冻结 attempt 验证。
+
 P333-X22 已在开发树修复 full review 重提的格式纠正继承：`review_shape` 的独立重提拥有自己的一个格式纠正，原任务机会不刷新，`correction_of`/中间 ancestor 仍阻断；内容保持 Gate 不变。第 36 次因此类 `format_repair_exhausted` 停止，47 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。该修复仍需新冻结 attempt 验证。
 
 P333-X21 已在开发树实现 settled 工程暂停的显式前驱交接：`prepare` 与 `bind` 使用同一只读资格证明，格式/结构工程失败可在旧 run 保持 paused、原响应/费用/审查不变的前提下交给新 attempt；科学拒绝、unknown、未结算、pending task 和 active owner 不获得交接，截断仍走原强证明。第 35 次已通过只读资格检查；55 个不同测试节点通过，见 [验收记录](evaluation/manifests/p333-settled-engineering-predecessor-v1.json)。第 36 次仍需新的冻结环境和零发送检查，本轮尚未启动真实模型调用。

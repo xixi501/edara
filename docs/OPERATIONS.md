@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X23：review 批次容量
+
+`review_batch_objects` 默认 4，控制单个 review task 的独立对象数。review package 只取 current、not_reviewed、按 artifact_id 排序的前 N 个；其余对象保持 pending，之后仍可由 Policy 派 review。不要为了塞进上下文而裁剪 required spans/counterevidence，也不要把一个批次当作全部对象的通过。第 37 次是完整输入无正输出额度的 capacity 停点；新 attempt 验证批次是否足够，若仍不足只调整该配置并重新冻结，不恢复旧 run。
+
 ## P333-X22：完整 review 重提的格式纠正
 
 `review_shape` 的完整 review 重提（`correction_of=null`）拥有自己的一个格式纠正；原任务已用的格式纠正仍保持 consumed，`correction_of` 和中间 ancestor 已用纠正仍阻断。内容保持校验不变，不能借格式纠正补写 verdict 或改变科学内容。第 36 次任务 6 的 `format_repair_exhausted` 已通过只读 guard 复算确认可评估；是否内容保持需新 attempt。不能把该规则用于恢复旧 run；新 attempt 仍需新冻结环境。

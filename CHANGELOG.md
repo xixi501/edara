@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X23
+
+- review task 默认最多接收 4 个独立 not_reviewed 对象，按 artifact_id 确定性分批；其余对象保持 pending，不裁剪来源正文、required spans、counterevidence 或对象内容，不降低逐对象审查 Gate。
+- `review_batch_objects` 进入冻结 LiveRunConfig 和 execution preview；这是容量适配，不改变科学范围或预算。
+
 ## P333-X22
 
 - `review_shape` 的完整 review 重提（`correction_of=null`）拥有自己的一个格式纠正；原任务已用机会不刷新，`correction_of`/中间 ancestor 的已用纠正仍阻断，synthesis/extract 路径不变。

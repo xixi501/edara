@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X23 验证边界
+
+P333-X23 完成 review 任务容量分批，源码绑定见 [X23 验收记录](manifests/p333-review-batch-capacity-v1.json)。36 个不同节点通过（review batch、source review assignment、science storage、live profile/config）。第 37 次 review task 8 有 13 个对象、完整上下文 661727 bytes，wire 无正输出额度；新规则每任务默认最多 4 个对象，其余保持 pending，不裁剪材料。新批次尚未在真实 attempt 中验证；另外 `test_known_other_run_ids_cannot_read_or_consume_proposal_material` 的 active-lineage 失败是既有的测试/语义不一致，不由 X23 引入，也不作为 X23 证据。
+
 ## P333-X22 验证边界
 
 P333-X22 完成 full review 重提的格式纠正继承修复，源码绑定见 [X22 验收记录](manifests/p333-review-resubmission-format-repair-v1.json)。47 个不同节点通过（新 guard 测试及 source-review/raw-source-review 相邻回归）。第 36 次任务 6 是 `review_shape` 完整重提，旧 guard 因任务 5 已用格式纠正而拒绝；新 guard 只读复算为可评估。原始任务机会仍未刷新，`correction_of`、中间 ancestor、synthesis/extract 路径保持原规则；内容保持 Gate 未放宽。原任务 6 响应缺少 verdict，格式纠正是否内容保持尚未真实验证；未恢复第 36 次，也未在本批发送模型。

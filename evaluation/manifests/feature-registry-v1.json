@@ -20451,6 +20451,142 @@
       ],
       "status": "accepted",
       "title": "Full review resubmission gets its own single format correction"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_review_batch_capacity.py::test_review_batch_is_deterministic_and_bounded_by_config",
+          "tests/framework/test_review_batch_capacity.py::test_review_batch_can_be_one_and_does_not_drop_the_rest",
+          "tests/framework/test_review_batch_capacity.py::test_review_batch_respects_the_configured_limit_and_keeps_short_sets"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt37 is a read-only capacity stop. The batch setting is validated with fixtures; no old run is replayed or resumed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.review_batch_selection",
+            "metric_id": "review_batch_selection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.remaining_objects_pending",
+            "metric_id": "remaining_objects_pending",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.complete_input_not_trimmed",
+            "metric_id": "complete_input_not_trimmed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.configurable_batch_limit",
+            "metric_id": "configurable_batch_limit",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.science_inputs_unchanged",
+            "metric_id": "science_inputs_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "120926486233d59f09605d190aed0cb37a47e3bc",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "63800e3c3638d89c1eae520c9f69494d28b57a68a801e26dd7821328479d2c2b",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "2310a2fcd6c1155a386b1b07449847c6477adf817f9742d0acd9ac563a6d7bfa"
+          },
+          {
+            "path": "src/edara/framework/profiles/live.py",
+            "sha256": "128fc2157a5cfdf0899008ffc21694350145804e586df44c06e15079409f73d6"
+          },
+          {
+            "path": "src/edara/framework/storage/science_repository.py",
+            "sha256": "08582f99e08e5cd0d9dbc34d4c559a7529af27e473758593d7c1fb317157f009"
+          }
+        ],
+        "observation": "Attempt37's decision-8 review task received 13 not-reviewed objects; its complete context was 661727 bytes and complete wire input left no positive output capacity. The framework correctly refused to trim material, so the run stopped."
+      },
+      "consumers": [
+        "Policy review dispatch and scientific observation",
+        "Review task package construction and context capacity",
+        "LiveRunConfig and execution preview"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X13",
+          "P333-X17"
+        ]
+      },
+      "expected_behavior": "A review task receives at most review_batch_objects independent, deterministic, not-reviewed objects (default 4). All remaining objects stay pending for later Policy review dispatch; no required span, counterevidence, source binding or content is dropped. The setting is frozen in LiveRunConfig and shown in execution preview.",
+      "feature_id": "P333-X23",
+      "implementation": {
+        "boundary": "Only review task batch selection and its configuration. No review Gate, source fidelity, content trimming, format-repair, budget or old-run change.",
+        "commits": [
+          "abf20417d8e11b72e32461f2cf53a5b6e93bb865"
+        ],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/profiles/live.py",
+          "src/edara/framework/storage/science_repository.py",
+          "tests/framework/test_review_batch_capacity.py",
+          "evaluation/manifests/p333-review-batch-capacity-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not trim source text, required spans or counterevidence to fit context.",
+        "Do not lower the source-review Gate or accept fewer judgments per assigned object.",
+        "Do not hide the remaining objects; they must stay pending for explicit Policy dispatch.",
+        "Do not change format repair, budget, unknown/not_sent or old-run state.",
+        "Do not add a topic-specific batch rule."
+      ],
+      "problem": "Attempt37's single review task received 13 independent objects. The complete wire input exceeded the model context and the system correctly refused to trim materials, so the review could not be sent and the Policy had no legal next action.",
+      "result": {
+        "bound_commit": "abf20417d8e11b72e32461f2cf53a5b6e93bb865",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-review-batch-capacity-v1.json",
+        "schema_version": "edara.review-batch-capacity/v1",
+        "sha256": "d0556fff38971a97d6476276b7a330f7a9cfb7faa569b6e48553f39b8ba64760",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "abf20417d8e11b72e32461f2cf53a5b6e93bb865"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Bounded review batches preserve complete input without dropping pending objects"
     }
   ],
   "registry_id": "edara-public-features",

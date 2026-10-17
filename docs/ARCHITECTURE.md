@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X22：完整 review 重提的单次格式纠正
+
+`storage/format_repair.py` 的 `_feedback_lineage_exhausted()` 区分“完整 review 重提”和原任务/纠正任务。`review_shape` 反馈、`correction_of=null` 的完整重提是新的独立 Review 机会，可对自己的**一个**保存响应使用一次格式纠正；原任务已用的格式纠正仍保持 consumed，不刷新；中间 ancestor 已用的纠正仍阻断；`correction_of`、synthesis/extract 路径保持原 lineage 规则。格式纠正仍必须通过内容保持校验，不能补写缺失的 verdict 或改变科学内容。
+
+该规则只解除完整重提被原任务错误继承的 exhaustion；完整重提仍只有一个格式机会，不能以新任务无限刷新。第 36 次的任务 6 是 `review_shape` 完整重提，已被只读验证可从 exhausted 改为可评估；实际纠正是否内容保持仍由新冻结 attempt 验证。
+
 ## P333-X21：settled 工程暂停的显式前驱交接
 
 `domain/failures.py` 统一 attempt 分类与 predecessor 资格使用的工程失败集合：`engineering_protocol`、`engineering_capacity`、`engineering_provider`，并保留 `engineering_menu_collapse` 分类。`storage/research_progress.py` 的 `settled_engineering_predecessor()` 只读核验 paused 非 stopped、root Policy 工程失败、无 pending task、无 hold/slot/unknown、operation/attempt 已结算、job 已终态、无未处理 child failure；旧 run 的响应、费用、审查和科学制品不变。`bind` 用它和原截断证明共同构成唯一资格入口；`tools/framework_live_attempt.py::prepare` 调用同一证明，不再只接受 stopped 前驱。

@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X22：完整 review 重提的格式纠正
+
+`review_shape` 的完整 review 重提（`correction_of=null`）拥有自己的一个格式纠正；原任务已用的格式纠正仍保持 consumed，`correction_of` 和中间 ancestor 已用纠正仍阻断。内容保持校验不变，不能借格式纠正补写 verdict 或改变科学内容。第 36 次任务 6 的 `format_repair_exhausted` 已通过只读 guard 复算确认可评估；是否内容保持需新 attempt。不能把该规则用于恢复旧 run；新 attempt 仍需新冻结环境。
+
 ## P333-X21：settled 工程暂停前驱
 
 第 35 次这类 paused 工程失败现在可由新的冻结 attempt 显式交接，但仍不能恢复原 run。`research_progress.settled_engineering_predecessor()` 只读核验 root Policy 工程失败、paused 非 stopped、无 pending task/hold/slot/unknown、operation/attempt 已结算、job 终态、无未处理 child failure；`prepare` 与 `bind` 使用同一证明。截断仍必须走原强证明；科学拒绝、no-action、indeterminate 和 active owner 不获得交接。成功交接只在新 run 事务中把旧 run 标 historical、新 run 标 current，并写 `settled-control-predecessor:<new_run>`；旧 run 仍保持 paused，原响应/费用/审查/制品不变，也不把旧科学制品当作新 run 的 current 证据。

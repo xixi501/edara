@@ -20319,6 +20319,138 @@
       ],
       "status": "accepted",
       "title": "Settled engineering pause as an explicit historical predecessor"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_format_repair_review_resubmission.py::test_full_review_resubmission_is_not_blocked_by_original_task_correction",
+          "tests/framework/test_format_repair_review_resubmission.py::test_correction_task_and_non_review_submission_keep_lineage_exhaustion",
+          "tests/framework/test_format_repair_review_resubmission.py::test_ancestor_format_repair_still_blocks_the_full_resubmission",
+          "tests/framework/test_format_repair_review_resubmission.py::test_no_feedback_is_not_exhausted",
+          "tests/framework/test_source_review_rework.py::test_original_format_repair_remains_consumed_for_rework"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt36 is a read-only observed stop. The guard is evaluated against its saved task6 metadata, but no old task is resumed or rerun."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.full_review_resubmission_own_correction",
+            "metric_id": "full_review_resubmission_own_correction",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.original_task_remains_consumed",
+            "metric_id": "original_task_remains_consumed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.correction_task_still_blocked",
+            "metric_id": "correction_task_still_blocked",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.ancestor_repair_still_blocks",
+            "metric_id": "ancestor_repair_still_blocks",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.non_review_paths_unchanged",
+            "metric_id": "non_review_paths_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.attempt36_guard_read_only_verified",
+            "metric_id": "attempt36_guard_read_only_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "7bfe5a383e4a8cc8988d6a2b00899ab74284da76",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6f91fc8bbf6ab6a5ccc5d458c1c2a0f126c332e77d6e8bd2f74072e291e714e5",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/format_repair.py",
+            "sha256": "3dfaf427cdf4c382e83060cab410589d38f15c696b99f50f58f7404f071e49ac"
+          }
+        ],
+        "observation": "Attempt36 stopped after a full review resubmission (review_shape feedback, no correction_of) was denied any format repair because the rejected original review had already consumed the lineage correction. The denial happened before the resubmission's own correction could be evaluated."
+      },
+      "consumers": [
+        "Live format-repair admission for review submissions",
+        "Policy review_shape full resubmission path",
+        "Attempt classification and scientific stop diagnostics"
+      ],
+      "dependencies": {
+        "components": [],
+        "feature_ids": [
+          "P333-X13",
+          "P333-X17"
+        ]
+      },
+      "expected_behavior": "A full independent review resubmission with review_shape feedback and correction_of=null may use one format correction for its own saved response. The rejected original task's format chance remains consumed, and the full resubmission gets no second correction. correction_of tasks, synthesis/extract feedback and intermediate ancestor repairs keep the existing lineage exhaustion. Content preservation still rejects any substantive change.",
+      "feature_id": "P333-X22",
+      "implementation": {
+        "boundary": "Only format-repair lineage eligibility for a full review resubmission. No content-preservation relaxation, no new review opportunity, no budget/Gate change and no mutation of attempt36.",
+        "commits": [
+          "876360d967216f66f564e5a96727a70ce7265228"
+        ],
+        "paths": [
+          "src/edara/framework/storage/format_repair.py",
+          "tests/framework/test_format_repair_review_resubmission.py",
+          "evaluation/manifests/p333-review-resubmission-format-repair-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not refresh the rejected original task's format correction.",
+        "Do not let correction_of or synthesis/extract lineages bypass prior format corrections.",
+        "Do not allow a full resubmission more than one format correction.",
+        "Do not relax scientific content preservation.",
+        "Do not resume, rewrite or relabel attempt36.",
+        "Do not change budgets, gates or unknown/not_sent behavior."
+      ],
+      "problem": "Attempt36's full review resubmission was a new independent review opportunity, but the format-repair guard treated the rejected original task's used correction as exhausting the resubmission too. The run stopped before the resubmission could receive its own one correction.",
+      "result": {
+        "bound_commit": "876360d967216f66f564e5a96727a70ce7265228",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-review-resubmission-format-repair-v1.json",
+        "schema_version": "edara.review-resubmission-format-repair/v1",
+        "sha256": "3efd2d8272e4e6b9b2a971f7439cbf7ff975f73aabb0bcadd3a1f0441f6b2b78",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "876360d967216f66f564e5a96727a70ce7265228"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Full review resubmission gets its own single format correction"
     }
   ],
   "registry_id": "edara-public-features",

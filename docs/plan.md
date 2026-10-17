@@ -2,25 +2,35 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前开发：P333-X21 工程暂停前驱交接（2026-10-18）
+## 当前开发：P333-X22 完整 review 重提格式纠正（2026-10-18）
+
+P333-X22 已修复 full review 重提被原任务格式纠正机会错误阻断的问题：`review_shape`、`correction_of=null` 的完整重提拥有自己的一个格式纠正，原任务机会仍不刷新，`correction_of`/中间 ancestor 与 synthesis/extract 路径保持原规则，内容保持 Gate 不变。47 项相关测试通过，见 [P333-X22 验收记录](../evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。
+
+第 36 次已因该停点在 review 阶段停止；任务 6 的原始响应缺少 verdict，格式纠正是否内容保持尚未真实验证。下一步是 prepare 第 37 次，使用新冻结环境验证 X22；不恢复第 36 次。
+
+## 当前停点：第 36 次因 review 格式纠正继承停止
+
+第 36 次 run `61563a181cbf4d63a318e5193832bfa6` 使用 `7bfe5a3` 冻结源码（含 X20/X21）启动，source_version `8c2e3c...`，predecessor 为第 35 次。原生进程返回 `stopped=true`，分类为 `engineering_protocol`：任务 5 的格式纠正被 `scientific_change_in_format_repair` 拒绝后，任务 6 的 `review_shape` 完整重提被 lineage 的 `format_repair_exhausted` 挡住，Policy 只剩 stop。
+
+本轮已形成 18 个科学制品、7 条 accepted 来源审查和 1 个 `problem_anchor`，尚无候选或完整 Proposal。失败与费用：2 个历史 extract 失败、1 个 review 格式失败、1 个 review 重提 exhaustion；attempt 成本 $0.730173，campaign 累计 spent $13.803768，held $0.055155，生成侧可用 $10.141077。原响应、失败、费用和 run 保留，不恢复、不改写。
+
+## 已交付：P333-X21 工程暂停前驱交接
 
 P333-X21 已在开发树实现并完成离线验收：`domain/failures.py` 统一工程失败分类，`research_progress.settled_engineering_predecessor()` 只读核验 settled paused 前驱，`bind` 与 `prepare` 使用同一证明；第 35 次已通过只读资格检查。旧 run 仍为 paused，原响应、费用、审查和科学制品不变；新 attempt 的 lineage 只把旧绑定标 historical。截断仍走原强证明，科学拒绝、unknown、未结算和 active owner 不获得交接。专项与相邻 55 项结果见 [P333-X21 验收记录](../evaluation/manifests/p333-settled-engineering-predecessor-v1.json)。
 
-下一步是 prepare 第 36 次零发送环境并检查 release/budget；在检查通过且生成侧可用不低于 $3.00 前不启动。真实完整 Proposal、外评和实验仍未完成。
-
 ## 已交付：P333-X20 Policy 结构错误反馈（2026-10-18）
 
-P333-X20 已在开发树实现并完成离线验收：`DecisionDraft.coherent` 与 Policy 结构诊断共享 `decision_conflicts`；`control.py` 对完整 JSON 的 Policy 结构错误直接进入同范围反馈重提；B 历史与纠正绑定同事务写入，并沿实际绑定链跨中间车道比较严格结构缩小。专项与相邻批次结果见 [P333-X20 验收记录](../evaluation/manifests/p333-policy-shape-feedback-v1.json)。该实现仍未在第 35 次冻结源码中生效，不能直接恢复第 35 次。
+P333-X20 已在开发树实现并完成离线验收：`DecisionDraft.coherent` 与 Policy 结构诊断共享 `decision_conflicts`；`control.py` 对完整 JSON 的 Policy 结构错误直接进入同范围反馈重提；B 历史与纠正绑定同事务写入，并沿实际绑定链跨中间车道比较严格结构缩小。专项与相邻批次结果见 [P333-X20 验收记录](../evaluation/manifests/p333-policy-shape-feedback-v1.json)。该实现已进入第 36 次冻结源码；第 36 次未形成候选，不能据此声称真实 Proposal 路径完成。
 
-## 当前停点：第 35 次因 Policy 格式修复边界暂停
+## 第 35 次历史停点
 
-第 35 次 run `775fdaef53a648b38e0cea70d3a96361` 使用冻结提交 `f725d23` 和 P333-X19 修复源码启动，全部准备检查通过。现原生进程已退出并协作暂停；账本为 `paused=true`、`stopped=false`，不是 Policy 正式 stop 或完整成功。监测 `35` 与旧自动接续 `6-proposal` 均暂停；不恢复本轮，第 36 次必须使用新的冻结环境。
+第 35 次 run `775fdaef53a648b38e0cea70d3a96361` 使用冻结提交 `f725d23` 和 P333-X19 修复源码启动，全部准备检查通过。现原生进程已退出并协作暂停；账本为 `paused=true`、`stopped=false`，不是 Policy 正式 stop 或完整成功。监测 `35` 与旧自动接续 `6-proposal` 均暂停；不恢复本轮，第 36 次使用新的冻结环境。
 
-阻点在 Policy 第 3 轮：原输出在合法 `targets` 外重复添加 `target_ids`，二者均为 `["method"]`。格式纠正仅删除多余字段，其余共享字段完全相同，却被内容保持校验拒绝为 `scientific_change_in_format_repair`。具体绑定原响应、诊断和费用见 [真实运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。P333-X20 已离线实现替代反馈路径；P333-X21 已解除新 attempt 的前驱阻塞，但两者都必须在新冻结 attempt 中验证。
+阻点在 Policy 第 3 轮：原输出在合法 `targets` 外重复添加 `target_ids`，二者均为 `["method"]`。格式纠正仅删除多余字段，其余共享字段完全相同，却被内容保持校验拒绝为 `scientific_change_in_format_repair`。具体绑定原响应、诊断和费用见 [真实运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。P333-X20 已离线实现替代反馈路径；P333-X21 已解除新 attempt 的前驱阻塞。
 
 已提交 8 条来源审查（7 accepted、1 insufficient），尚无候选、正式候选评估或完整 Proposal。本轮结算 $0.427117、在途预留 0；累计 spent $13.073595，历史 held $0.055155，生成侧可用 $10.871250，外评 $6 未动。暂停后无待办与资源等待，原响应和账本保留。
 
-P333-X19 离线仍有 190 个不同节点最终通过，但本轮在候选创建前退出，不能据此声称候选评审反馈修复已获真实验证。P333-X20 和 X21 的离线交付不等于第 36 次真实运行；第 36 次仍须 prepare 零发送检查、预算复核和冻结环境。以下为历史边界。
+P333-X19 离线仍有 190 个不同节点最终通过，但本轮在候选创建前退出，不能据此声称候选评审反馈修复已获真实验证。以下为更早的历史边界。
 
 ## 已交付：候选评审与单轮分类（2026-10-17）
 

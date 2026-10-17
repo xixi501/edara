@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X22 验证边界
+
+P333-X22 完成 full review 重提的格式纠正继承修复，源码绑定见 [X22 验收记录](manifests/p333-review-resubmission-format-repair-v1.json)。47 个不同节点通过（新 guard 测试及 source-review/raw-source-review 相邻回归）。第 36 次任务 6 是 `review_shape` 完整重提，旧 guard 因任务 5 已用格式纠正而拒绝；新 guard 只读复算为可评估。原始任务机会仍未刷新，`correction_of`、中间 ancestor、synthesis/extract 路径保持原规则；内容保持 Gate 未放宽。原任务 6 响应缺少 verdict，格式纠正是否内容保持尚未真实验证；未恢复第 36 次，也未在本批发送模型。
+
 ## P333-X21 验证边界
 
 P333-X21 已在开发树完成 settled 工程暂停前驱交接，源码绑定见 [P333-X21 验收记录](manifests/p333-settled-engineering-predecessor-v1.json)。最终 55 个不同节点通过：21 项 predecessor 定向测试（含格式/`invalid_model_output` 交接、旧事实只读、pending/hold/unknown/未结算/科学失败拒绝、截断强证明和 prepare 同源证明）及 34 项 attempt classification/research lineage 相邻回归。第 35 次已通过只读资格检查：root 失败为 `scientific_change_in_format_repair`，无 pending、hold、unknown，旧 run 保持 paused。没有准备或启动第 36 次，没有真实模型调用；旧响应、费用、审查和科学制品未改写。`menu_collapse` 作为控制分类尚未持久化到共享账本，因此本次不证明其自动前驱资格。A、预算和科学 Gate 未改变。

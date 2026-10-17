@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X22
+
+- `review_shape` 的完整 review 重提（`correction_of=null`）拥有自己的一个格式纠正；原任务已用机会不刷新，`correction_of`/中间 ancestor 的已用纠正仍阻断，synthesis/extract 路径不变。
+- 内容保持校验不变，不能借格式纠正补写 verdict 或改变科学内容。第 36 次任务 6 的 `format_repair_exhausted` 只解除 lineage 误继承，不等同于修复其缺失 verdict 的科学问题。
+
 ## P333-X21
 
 - paused 的 settled root Policy 工程失败可作为新 Proposal attempt 的显式 historical predecessor；`prepare` 与 `bind` 使用同一只读资格证明，不再分别只接受 stopped 与特定截断失败。

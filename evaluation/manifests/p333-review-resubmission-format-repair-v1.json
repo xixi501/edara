@@ -1,0 +1,57 @@
+{
+  "schema_version": "edara.review-resubmission-format-repair/v1",
+  "feature_id": "P333-X22",
+  "title": "Full review resubmission gets its own single format correction",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "876360d967216f66f564e5a96727a70ce7265228",
+  "checks": {
+    "full_review_resubmission_own_correction": true,
+    "original_task_remains_consumed": true,
+    "correction_task_still_blocked": true,
+    "ancestor_repair_still_blocks": true,
+    "non_review_paths_unchanged": true,
+    "attempt36_guard_read_only_verified": true
+  },
+  "distinct_test_nodes_finally_passed": 47,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x22-final.xml",
+      "sha256": "99615426b7d396e9233df14bcfbbe63dcc33ead8eac8d374d990871311311a10",
+      "tests": 47,
+      "failures": [],
+      "errors": 0,
+      "seconds": 100.42,
+      "source_commit": "876360d967216f66f564e5a96727a70ce7265228",
+      "scope": "New X22 guard tests plus the existing source-review rework and raw-source-review-rework suites."
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/storage/format_repair.py": "67cbb9e8bef94b2206dcdba371ebf05518b89c1317144dfd928d603738577417",
+    "tests/framework/test_format_repair_review_resubmission.py": "445249a7d098b4ac8fa4e5584b3a80a39506162b10b5ec8339b3f4d274af23f8"
+  },
+  "verified_boundaries": [
+    "Attempt36 stopped on a full review resubmission (review_shape feedback) because the original review task had already used its format correction; the resubmission's own one correction was blocked before any send.",
+    "The same task still has only one format correction; correction_of tasks, synthesis/extract feedback and intermediate ancestor corrections remain exhausted by prior corrections.",
+    "The original task's format-correction opportunity remains consumed; this change does not refresh it and does not rewrite attempt36.",
+    "Read-only evaluation of attempt36's task6 package with the new guard returns not-exhausted; the pre-fix guard returned exhausted.",
+    "No model call, budget change, scientific Gate change, unknown/not_sent change or old-run mutation was made in this evidence batch."
+  ],
+  "failure_history": [
+    "The first version of the new test expected ancestor_task_ids to be ignored for every full resubmission. That was too broad: the helper now ignores only the original task, while an intermediate ancestor correction still blocks. The corrected test batch passed 47/47.",
+    "No production failure was observed in the final X22 batch. The real task6 format correction has not been sent; whether it is content-preserving is a remaining question."
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "Attempt36's task6 original response is missing a review verdict; a subsequent format correction may still be rejected as substantive change. X22 only removes the over-broad lineage exhaustion.",
+    "No new frozen attempt has been prepared or started after X22.",
+    "The first extract failure unsupported_model_input and the unread_source failure are retained but not attributed to X22; the run recovered by dispatching new evidence tasks.",
+    "No full historical suite or old-run replay was run."
+  ]
+}

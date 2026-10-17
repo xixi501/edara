@@ -155,11 +155,19 @@ def test_illegal_policy_stop_is_corrected_with_original_allowance_and_replays(tm
     from test_live_policy_runtime import turn
     repo, _, clock = live_workspace(tmp_path, monkeypatch, review_loop=True)
     offer = next(a for a in repo.legal_actions(repo.observe()) if a["action"] == "dispatch")
+    # A scoped acquisition menu entry only exposes the granted method and gaps;
+    # the decision itself must carry an acquisition object. Copying the menu
+    # entry verbatim is an invalid Policy draft, not an illegal science action.
+    accepted = {key: offer[key] for key in ("action", "role", "work_kind", "targets")}
+    grant = offer.get("acquisition_scope")
+    if grant:
+        accepted["acquisition"] = {"gap_ids": list(grant["gap_ids"]), "method": grant["methods"][0],
+            "target_ids": [], "expected_change": "Resolve the open gap from the authorized external source."}
     reason = "Mistook new work for an old review"
     prefix = [(json.dumps({"action":"STOP", "reason":reason}), "stop", 10)] if format_first else []
     sent = install_sender(monkeypatch, *prefix,
         (json.dumps({"action":"stop", "reason":reason}), "stop", 10),
-        (json.dumps({**offer, "reason":"Select the actual admissible new work"}), "stop", 20))
+        (json.dumps({**accepted, "reason":"Select the actual admissible new work"}), "stop", 20))
     from edara.framework.providers import live
     sender = live.send_raw
     async def spaced(prepared, profile):

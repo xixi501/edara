@@ -271,6 +271,10 @@ def run_loop(arguments: argparse.Namespace) -> int:
         )
         entry["generation_balance_after"] = current_balance
 
+        if classified["category"] in {"proposal_complete", "in_progress", "indeterminate"}:
+            entry["condition"] = classified["category"]
+            _append_journal(journal_path, journal, entry)
+            return _controlled_stop(entry, classified["category"])
         if classified["category"].startswith("engineering_"):
             entry["condition"] = "engineering_failure"
             _append_journal(journal_path, journal, entry)

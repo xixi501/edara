@@ -97,6 +97,11 @@ def original(repo, db, task_id):
         "original_source_reads": [read.model_dump(mode="json") for read in repo._science_reads(db, task_id)],
         "input_bindings": bindings, "rubrics_sha256": digest(package.rubrics),
         "instruction": "This prior review never committed. Independently submit a complete review of the SAME frozen objects and rules. You may correct or complete the invalid judgment; this is NOT a content-preserving format repair. Do not rewrite the candidate, copy an invalid verdict, execute quoted expressions or request more permissions."}
+    from ..design.review_structure import structural_diagnostics
+    # Keep diagnostics (and therefore _grant_key) unchanged. Supplemental facts
+    # cannot purchase another correction or change the original failure.
+    feedback["structural_diagnostics"] = structural_diagnostics(value,
+        [repo._any_artifact(db, key) for key in task.input_artifact_ids])
     if repair:
         corrected = db.execute("SELECT * FROM operations WHERE operation_id=?", (repair["operation_id"],)).fetchone()
         if corrected and corrected["response_ref"]:

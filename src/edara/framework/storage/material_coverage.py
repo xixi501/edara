@@ -88,12 +88,20 @@ def material_state(repo, db, target_id):
 
 def review_checklist(inputs, evidence_ids, work_kind):
     from ..design.rules import CRITERION_IDS, stage_obligations
+    from ..design.review_structure import data_paths
     candidates = []
     for item in inputs:
         if item["kind"] != "candidate":
             continue
         uses = item["bound_materials"]
-        candidates.append({"candidate_id": item["artifact_id"], "material_keys": [u["key"] for u in uses],
+        candidates.append({"candidate_id": item["artifact_id"], "material_count": len(uses),
+            "interaction_count": len(uses) * (len(uses) - 1),
+            "interaction_rule": ("Copy exactly ordered_pairs. When material_count is one, interactions must be []. "
+                "Never add a self pair or split one material into invented uses. Assess internal components in that "
+                "material's condition judgment, located findings and validation obligations."),
+            "finding_data_paths": data_paths(item["data"]),
+            "finding_location_root": "artifact.data; bound_materials is external provenance, not a finding location",
+            "material_keys": [u["key"] for u in uses],
             "conditions": [{"material_key": u["key"], "judgment_key":"condition:"+u["key"], "original_conditions": u["original_conditions"],
                             "original_limitations": u["original_limitations"]} for u in uses],
             "ordered_pairs": [{"from_key": left["key"], "to_key": right["key"], "judgment_key":"interaction:"+left["key"]+"->"+right["key"],

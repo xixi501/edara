@@ -98,6 +98,7 @@ def test_failed_review_reenters_same_opportunity_and_blind_challenge(tmp_path, m
             feedback = package.get("review_submission_feedback")
             if feedback:
                 assert feedback["original_payload"] and feedback["diagnostics"]
+                assert "structural_diagnostics" in feedback
                 assert feedback["rubrics_sha256"] and feedback["input_bindings"]
                 corrected.append(package["task_id"])
                 if bad == "partial" and len(corrected) == 1:
@@ -304,3 +305,8 @@ def test_reordered_review_wording_cannot_refresh_correction_identity(tmp_path, m
         original = review_corrections._grant_key(repo,db,task,feedback)
         renamed = task.model_copy(update={"input_artifact_ids":tuple(reversed(second))})
         assert review_corrections._grant_key(repo,db,renamed,feedback) == original
+        for supplemental in ([], [{"code":"interaction_coverage"}],
+                [{"code":"missing"}, {"code":"interaction_coverage"}],
+                [{"code":"interaction_coverage"}, {"code":"missing"}]):
+            enriched = {**feedback, "structural_diagnostics": supplemental}
+            assert review_corrections._grant_key(repo,db,task,enriched) == original

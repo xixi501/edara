@@ -191,7 +191,8 @@ class ProposalContext:
             review_obligations=obligations([self._any_artifact(db, key) for key in ids]),
             review_findings=review_findings, finding_sources=finding_sources,
             review_checklist=review_checklist(inputs, [key for key in ids if not self._is_proposal(db, key)
-                and self._artifact_usable(db, self._artifact(db, key))], task.work_kind) if coverage is not None else {})
+                and self._artifact_usable(db, self._artifact(db, key))], task.work_kind)
+                if coverage is not None or task.role == "reviewer" else {})
 
     def _live_source_reads(self, db, package, records, reads):
         historical, live = set(), set()

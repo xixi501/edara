@@ -1,12 +1,20 @@
 # 架构与制品契约
 
+## P333-X17：候选评审结构诊断与当前运行分类
+
+候选 Reviewer 的 `review_checklist` 给出材料数量、完整合法有向组合与候选 `data` 的真实 JSON pointer 路径。单材料要求 `interactions=[]`；同一材料内部组件的问题由 Reviewer 写入条件判断、finding 或验证义务。`bound_materials` 是来源绑定信息，不是 finding 的定位根。完整 schema、原文、科学对象与失败稿继续交付。
+
+`review_submission_feedback.structural_diagnostics` 是只读补充诊断：在可独立解析的部分同时指出 schema、候选版本、材料／组合覆盖及路径错误，不猜测缺失字段。原 `diagnostics`、提交准入错误及 `_grant_key` 不变，补充诊断的增删或排序不刷新纠错机会、调用次数或预算。程序不改写模型输出，正式提交仍经过原有全部 Gate。
+
+单轮分类通过对应冻结解释器执行固定只读收集器，验证运行与源码身份、当前纠错后继及制品。历史错误与当前阻断分开呈现；完整成功复用 `project_proposal` 的精确版本、独立终审与挑战资格检查。新增 `proposal_complete`、`in_progress`、`indeterminate`；缺少冻结环境、源码不匹配或读取期间状态变化不能被报告为成功或科学终止。收集器以只读 SQLite 连接运行，不加载私有外评答案。
+
 ## P333-X14：按条入账、菜单不塌缩与并发配置化
 
 科学提交改成**按条判定**。`Receipt` 的 `status` 新增 `partial`，并携带逐条结果 `items`（key、status、code）。review 与 extract 提交在同一事务内逐条校验：合法条目立即入账，缺陷条目只是自己不成立，缺裁决的被指派对象进入待办；事务不再因为一条瑕疵而整体回滚。`runtime/graph.py` 把 `partial` 当作已入账继续推进，缺陷集合写入既有 failure 记录，原 Policy 纠错通道据此只对"仍无正式裁决的被指派对象"开放：`source_review_feedback` 接受 `partial` 回执，`artifact_bindings` 与后继 package 的 `review_artifact_ids` 都收缩到该集合。整批条件保持不变：角色与工作类型边界、read_set 相等、package／来源绑定、必读交付、synthesize 的证据采用、格式修复语义与账本额度仍整批拒绝；整批条目全坏时也仍按原样整批拒绝。程序从不为未指派或 uncertain 的对象写入正式结论，也不改写 verdict 或刷新重复缺陷机会。
 
 并发改为**配置驱动**。`LiveRunConfig.account_limits` 与 `max_parallel_tasks` 决定各账号限额与 host 并行任务上限，缺省等价于旧常量，旧冻结配置仍可校验；模型账号的 429/503 冷却只延迟下一次 claim，不新增自动重发。`account-limits` 子命令只读列出限额与占用中的槽，泄漏槽的释放必须显式指定账号、操作与理由并留下 before／after 记录；已存在的账号限额绝不静默改写。
 
-Policy 菜单不再因为 `no_progress` 而在某个 target 上整体塌缩：只要还存在合法的 acquire、resolve_gap 或修订动作就继续提供，回退类派发按 target 计数有界；只有当菜单确实构造不出任何可执行动作时才追加 `stop`。被阻塞或被拒的任务不会重新变成可派发，任何科学 Gate 都不因"避免停止"而放宽。
+Policy 菜单不再因为 `no_progress` 而在某个 target 上整体塌缩：只要还存在合法的 acquire、resolve_gap 或修订动作就继续提供，回退类派发继续使用既有准入边界。启用 `edara.proposal-review-loop/v1` 的 Proposal 分支通过 `filter_actions` 在有可准入工作时移除普通 `stop`，提交时拒绝菜单外选择；基础 Science 分支保留原 stop 行为。被阻塞或被拒的任务不会重新变成可派发，任何科学 Gate 都不因"避免停止"而放宽。
 
 ## P333-X13：缺结构的来源审查完整重提
 

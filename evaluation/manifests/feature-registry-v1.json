@@ -19566,6 +19566,129 @@
       ],
       "status": "in_progress",
       "title": "Menu keeps a legal fallback action instead of collapsing to stop"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_candidate_review_diagnostics.py::test_exact_pair_checklist_and_admission",
+          "tests/framework/test_candidate_review_diagnostics.py::test_collects_independent_errors_without_changing_payload",
+          "tests/framework/test_review_loop.py::test_reordered_review_wording_cannot_refresh_correction_identity",
+          "tests/framework/test_live_attempt_classification.py::test_collection_handles_corrected_failure_and_exact_delivery",
+          "tests/framework/test_live_attempt_classification.py::test_current_facts_override_saved_failures"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline structural fixtures and frozen read-only current-state inspection; no scientific-quality backtest or new live execution."
+        },
+        "metrics": [
+          {
+            "metric_id": "exact_review_guidance",
+            "evidence_field": "checks.exact_review_guidance",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "diagnostics_preserve_grants",
+            "evidence_field": "checks.diagnostics_preserve_grants",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "current_state_classification",
+            "evidence_field": "checks.current_state_classification",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "zero_live_calls",
+            "evidence_field": "checks.zero_live_calls",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "868094e4c41e11ccd28c4b8b27f7b36990861dad",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/material_coverage.py",
+            "sha256": "c292ca7ad9c4572c7e545b8a8f119bf74d6ec1f402e41b99f3505c5adcb32861"
+          },
+          {
+            "path": "src/edara/framework/storage/review_corrections.py",
+            "sha256": "6016ed02863065598212bc623283ef7de3794f5bb86ae99839d6a5090799175a"
+          },
+          {
+            "path": "tools/framework_live_attempt.py",
+            "sha256": "b6f15d9a8b10910a08a99173b049adaf8b3020a310a269a16085302e94fe11a1"
+          }
+        ],
+        "input_bundle_sha256": "5fa291f4d06f9df5c933602f336c2266991baa54dfdaadadb5e2bcf0c1dd624b",
+        "observation": "Attempt33 has two candidates, no committed assessment, and one pre-send wait; its frozen environment remains unchanged."
+      },
+      "consumers": [
+        "Candidate reviewer task packages and correction feedback",
+        "Single-attempt classification and bounded loop consumer"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X14",
+          "P333-X16"
+        ]
+      },
+      "expected_behavior": "Expose exact single-use/pair and artifact-data location guidance, collect independent structural diagnostics without changing original admission errors or correction grants, and classify a frozen read-only current snapshot using unresolved failures and validated complete Proposal eligibility. Keep original responses, scientific gates, budget and stopped runs unchanged.",
+      "feature_id": "P333-X17",
+      "implementation": {
+        "boundary": "Offline reviewer guidance/diagnostics and one-attempt classification only; no live calls, old-run resume or automatic continuation changes.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/design/review_structure.py",
+          "src/edara/framework/storage/material_coverage.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "tests/framework/test_candidate_review_diagnostics.py",
+          "tests/framework/test_live_attempt_classification.py",
+          "tests/framework/test_material_coverage.py",
+          "tests/framework/test_review_loop.py",
+          "tools/framework_live_attempt.py",
+          "tools/framework_live_loop.py",
+          "tools/framework_live_snapshot.py"
+        ]
+      },
+      "non_goals": [
+        "No scientific judgment rewriting or gate relaxation.",
+        "No new correction opportunity, automatic retry, live run or private evaluation.",
+        "No historical registry cleanup or change to X14/X15/X16 completion."
+      ],
+      "problem": "Attempt33 repeatedly submitted self interactions and invalid finding locations; the launcher treats historical failures as current blockers and has no complete or in-progress outcome.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Exact candidate review guidance and current-state attempt classification"
     }
   ],
   "registry_id": "edara-public-features",

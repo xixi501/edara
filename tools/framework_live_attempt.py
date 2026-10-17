@@ -31,6 +31,9 @@ REQUIRED_CHECKS = (
     "predecessor_eligibility",
 )
 CATEGORIES = (
+    "proposal_complete",
+    "in_progress",
+    "indeterminate",
     "engineering_menu_collapse",
     "engineering_capacity",
     "engineering_protocol",
@@ -53,6 +56,8 @@ CAPACITY_CODES = {
     "resource_limit",
 }
 PROTOCOL_CODES = {
+    "unactionable_review", "interaction_coverage", "condition_coverage", "version_mismatch",
+    "review_coverage", "finding_binding", "rubric_coverage", "incomplete_assessment",
     "candidate_id_delivery",
     "contract_violation",
     "duplicate_id",
@@ -63,6 +68,7 @@ PROTOCOL_CODES = {
     "invalid_model_tool",
     "invalid_operation",
     "invalid_schema",
+    "invalid_summary",
     "review_scope",
     "single_action_protocol_error",
     "uncertain_source",
@@ -85,6 +91,9 @@ PROVIDER_CODES = {
     "timeout",
 }
 SUGGESTED_ACTIONS = {
+    "proposal_complete": "Stop generation; the exact current Proposal passed read-only eligibility verification.",
+    "in_progress": "Return control; this run has not reached a terminal outcome. Do not start a successor.",
+    "indeterminate": "Return control and resolve missing or inconsistent frozen-state evidence before proceeding.",
     "engineering_menu_collapse": (
         "Return control and inspect the legal-action menu construction before another paid attempt."
     ),
@@ -1806,6 +1815,26 @@ def start_run(run_dir: Path) -> dict[str, Any]:
     }
 
 
+def _read_control_snapshot(run_dir: Path, identity: dict[str, Any]) -> dict[str, Any]:
+    python = run_dir / "environment" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.is_file():
+        return {"verified": False, "reason": "frozen_interpreter_missing"}
+    try:
+        completed = subprocess.run([str(python), "-I", "-B",
+            str(Path(__file__).with_name("framework_live_snapshot.py")),
+            "--workspace", identity["workspace"], "--run-id", identity["run_id"],
+            "--source-version", identity["source_version"]], capture_output=True, text=True,
+            encoding="utf-8", timeout=60, check=True)
+        result = json.loads(completed.stdout)
+        if (not isinstance(result, dict) or result.get("run_id") != identity["run_id"]
+                or result.get("source_version") != identity["source_version"]):
+            return {"verified": False, "reason": result.get("reason", "snapshot_identity_mismatch") if isinstance(result, dict) else "invalid_snapshot"}
+        result["collector_sha256"] = hashlib.sha256(Path(__file__).with_name("framework_live_snapshot.py").read_bytes()).hexdigest()
+        return result
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        return {"verified": False, "reason": type(error).__name__ + ": " + str(error)}
+
+
 def observe_run(run_dir: Path) -> dict[str, Any]:
     run_dir = run_dir.resolve()
     identity_path = run_dir / "run-identity.json"
@@ -1937,6 +1966,7 @@ def observe_run(run_dir: Path) -> dict[str, Any]:
                 value = _read_json(returns[-1])
                 if isinstance(value, dict):
                     result["resource_waits"] = value.get("resource_waits")
+    result["control"] = _read_control_snapshot(run_dir, identity)
     return result
 
 
@@ -1945,129 +1975,57 @@ def _classify_signal(
     result_payload: dict[str, Any] | None,
     error_payload: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    failure_codes = sorted(
-        {
-            str(task.get("failure"))
-            for task in observation.get("tasks", [])
-            if task.get("failure")
-        }
-    )
-    if isinstance(result_payload, dict):
-        failure_codes = sorted(
-            set(failure_codes)
-            | {
-                str(item.get("code"))
-                for item in result_payload.get("failures", [])
-                if isinstance(item, dict) and item.get("code")
-            }
-        )
-    if isinstance(error_payload, dict) and error_payload.get("code"):
-        failure_codes = sorted(set(failure_codes) | {str(error_payload["code"])})
-    # A confirmed pre-send failure leaves the run waiting for an explicit resume
-    # instead of writing a failure row. It is still an engineering/provider
-    # condition, never a scientific dead end.
-    waits = observation.get("resource_waits") or {}
-    if isinstance(waits, dict):
-        for wait in waits.values():
-            if not isinstance(wait, dict):
-                continue
-            if wait.get("code"):
-                failure_codes = sorted(set(failure_codes) | {str(wait["code"])})
-            detail = str(wait.get("reason") or "")
-            if any(token in detail.casefold() for token in
-                   ("connecterror", "connection", "timeout", "http", "not_sent")):
-                failure_codes = sorted(set(failure_codes) | {"connection_error"})
-    verdicts = sorted(
-        {
-            str(item.get("verdict"))
-            for item in observation.get("review_verdicts", [])
-            if item.get("verdict")
-        }
-    )
-    run = observation.get("run") or {}
-    stop_reason = (
-        run.get("stop_reason")
-        or (result_payload or {}).get("stop_reason")
-        or ((result_payload or {}).get("observation") or {}).get("stop_reason")
-        or ""
-    )
-    lower_reason = stop_reason.casefold()
-    category = None
-    reason = None
-    capacity_hits = sorted(
-        code
-        for code in failure_codes
-        if code in CAPACITY_CODES or "capacity" in code or "truncated" in code
-    )
-    protocol_hits = sorted(
-        code
-        for code in failure_codes
-        if code in PROTOCOL_CODES
-        or any(token in code for token in ("protocol", "format", "schema", "invalid_model"))
-    )
-    provider_hits = sorted(
-        code
-        for code in failure_codes
-        if code in PROVIDER_CODES
-        or any(
-            token in code
-            for token in ("provider", "http", "connection", "timeout", "rate_limit", "not_sent")
-        )
-    )
-    rejected = sorted(
-        verdict
-        for verdict in verdicts
-        if verdict.casefold() in {"reject", "rejected", "unsupported", "fail", "failed"}
-    )
-    menu_collapse = bool(
-        run.get("stopped")
-        and (
-            "legal_actions" in lower_reason
-            or "legal-actions" in lower_reason
-            or "only legal action" in lower_reason
-            or "only stop" in lower_reason
-            or "only 'stop'" in lower_reason
-            or "only \"stop\"" in lower_reason
-            or "sole offered legal action is stop" in lower_reason
-        )
-    )
-    if provider_hits:
-        category = "engineering_provider"
-        reason = "Provider or transport failure codes are present"
+    # Saved returns remain evidence, never the current controller state.
+    history = {str(t["failure"]) for t in observation.get("tasks", []) if t.get("failure")}
+    history.update(str(f["code"]) for f in (result_payload or {}).get("failures", []) if f.get("code"))
+    if error_payload and error_payload.get("code"):
+        history.add(str(error_payload["code"]))
+    control = observation.get("control") or {}
+    active = control.get("active_failures", [])
+    failure_codes = sorted({str(f["code"]) for f in active} |
+        {str(w["code"]) for w in control.get("resource_waits", [])})
+    capacity_hits = sorted(c for c in failure_codes if c in CAPACITY_CODES or "capacity" in c or "truncated" in c)
+    protocol_hits = sorted(c for c in failure_codes if c in PROTOCOL_CODES or
+        any(t in c for t in ("protocol", "format", "schema", "invalid_model")))
+    provider_hits = sorted(c for c in failure_codes if c in PROVIDER_CODES or
+        any(t in c for t in ("provider", "http", "connection", "timeout", "rate_limit", "not_sent")))
+    run = control.get("run") or {}
+    eligibility = control.get("eligibility") or {}
+    stop_reason = run.get("stop_reason") or ""
+    # This flag is accepted only from frozen code with recorded-menu evidence.
+    menu_collapse = bool(control.get("menu_collapse"))
+    if not control.get("verified"):
+        category, reason = "indeterminate", control.get("reason", "No verified frozen current snapshot")
+    elif provider_hits:
+        category, reason = "engineering_provider", "Current provider operation or unresolved transport failure"
     elif capacity_hits:
-        category = "engineering_capacity"
-        reason = "Capacity, budget or truncation failure codes are present"
+        category, reason = "engineering_capacity", "Current unresolved capacity or resource failure"
     elif protocol_hits:
-        category = "engineering_protocol"
-        reason = "Protocol, schema or validation failure codes are present"
-    elif rejected:
-        category = "scientific_rejection"
-        reason = "A saved independent review recorded a rejection verdict"
+        category, reason = "engineering_protocol", "Current unresolved submission or protocol failure"
+    elif failure_codes:
+        category, reason = "indeterminate", "Unclassified current failure requires inspection"
+    elif eligibility.get("error"):
+        category, reason = "indeterminate", "Claimed delivery failed exact eligibility verification"
+    elif (run.get("stopped") and not control.get("pending_task_ids") and not control.get("resource_waits")
+            and not control.get("scientific_blockers") and eligibility.get("complete")):
+        category, reason = "proposal_complete", "Exact current Proposal passed independent final delivery verification"
+    elif not run.get("stopped") or control.get("pending_task_ids"):
+        category, reason = "in_progress", "The run has not reached a closed terminal outcome"
     elif menu_collapse:
-        category = "engineering_menu_collapse"
-        reason = "The run stopped after the legal-action menu collapsed to stop"
+        category, reason = "engineering_menu_collapse", "Recorded stop-only menu conflicts with admissible work"
+    elif control.get("scientific_blockers"):
+        category, reason = "scientific_rejection", "Current formal scientific blockers remain unresolved"
     else:
-        category = "scientific_no_action"
-        reason = "No engineering failure is recorded; the run has no authorized scientific action"
-    signature_source = {
-        "category": category,
-        "failure_codes": failure_codes,
-        "rejected_verdicts": rejected,
-        "menu_collapse": menu_collapse,
-    }
-    return {
-        "category": category,
-        "reason": reason,
-        "failure_codes": failure_codes,
-        "capacity_hits": capacity_hits,
-        "protocol_hits": protocol_hits,
-        "provider_hits": provider_hits,
-        "rejected_verdicts": rejected,
-        "menu_collapse": menu_collapse,
-        "defect_signature": hashlib.sha256(_canonical(signature_source)).hexdigest(),
+        category, reason = "scientific_no_action", "Closed run without a complete Proposal or current engineering blocker"
+    signature = {"category": category, "failure_codes": failure_codes,
+        "scientific_blocked": bool(control.get("scientific_blockers")), "menu_collapse": menu_collapse}
+    return {"category": category, "reason": reason, "failure_codes": failure_codes,
+        "historical_failure_codes": sorted(history | {f["code"] for f in control.get("historical_failures", [])}),
+        "capacity_hits": capacity_hits, "protocol_hits": protocol_hits, "provider_hits": provider_hits,
+        "rejected_verdicts": [], "menu_collapse": menu_collapse, "control": control,
+        "defect_signature": hashlib.sha256(_canonical(signature)).hexdigest(),
         "stop_reason_sha256": hashlib.sha256(stop_reason.encode("utf-8")).hexdigest(),
-        "stop_reason_excerpt": stop_reason[:2000],
-    }
+        "stop_reason_excerpt": stop_reason[:2000]}
 
 
 def classify_run(run_dir: Path, output: Path) -> dict[str, Any]:

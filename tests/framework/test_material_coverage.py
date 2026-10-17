@@ -150,7 +150,17 @@ def test_checklist_covers_six_ordered_pairs_without_assigning_judgments():
         (left, right) for left in items["material_keys"] for right in items["material_keys"] if left != right}
     bound = {u["key"]: u for u in record["bound_materials"]}
     assert all(p["receiver_original_conditions"] == bound[p["to_key"]]["original_conditions"] for p in items["ordered_pairs"])
-    assert "judgment" not in json.dumps(result)
+    # Guidance and judgment_key identifiers are allowed; scientific judgments
+    # must not be supplied by the program.
+    def assert_no_judgment(value):
+        if isinstance(value, dict):
+            assert "judgment" not in value
+            for child in value.values():
+                assert_no_judgment(child)
+        elif isinstance(value, list):
+            for child in value:
+                assert_no_judgment(child)
+    assert_no_judgment(result)
     assert set(result["rubric_criterion_ids"]) == set() or all("-" in key for key in result["rubric_criterion_ids"])
 
 

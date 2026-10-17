@@ -1,5 +1,15 @@
 # 配置、运行、恢复与审计
 
+## P333-X17：单轮状态分类与本轮执行边界
+
+本轮只修候选评审输入／诊断和单轮分类，离线验证后交付。第 33 次保留原冻结环境与等待点，不执行 resume/start，不调用付费模型或外评。2026-10-17 核对时：run `2cfe009857204e3ba221cbf745da26f2` 的 `paused=false`、`stopped=false`，一个 `not_sent` 操作要求显式恢复，hold/slot 均为零；准确状态是等待恢复，不能当作终态。
+
+`tools/framework_live_attempt.py observe --run-dir <attempt-dir>` 只读账本并用该目录的冻结解释器执行固定 `framework_live_snapshot.py`。返回的 `control` 包含验证结果、历史／当前失败、纠错后继、当前等待与完整 Proposal 资格。原 generation/resume 返回文件保留作历史证据，不再据其旧失败或等待驱动当前分类。缺少解释器、源码身份不符、读取期间变化返回 `indeterminate`，不回退到当前开发环境解释旧运行。
+
+`classify --run-dir <attempt-dir> --output <journal-path>` 会写分类日志；工程等待／未解失败仍使用原工程类别。`proposal_complete` 要求终态、无待办与当前阻断、当前完整 accepted Proposal 通过既有资格校验；未结束返回 `in_progress`，证据不足返回 `indeterminate`。历史来源拒绝不单独代表本轮科学拒绝，停止理由不单独证明菜单塌缩。既有 loop 遇到三种新增状态立即返回，不自动开始下一轮。
+
+连续运行的前驱更新、成功接续策略、无进展比较和额外启动预算门槛本轮不扩展。后续仍逐次管理 attempt。第 33 次即使恢复，也只验证旧冻结版本；新修复的真实效果须另用新冻结环境验证。
+
 ## P333-X13：原审查缺结构时的完整重提
 
 来源 Reviewer 仅返回文字或缺少结构字段时，Policy 看到 review_shape 反馈及缺失路径，经原 review 入口派发完整重提。查看 `submission_feedback` 的原 operation／response、原包哈希、对象绑定和剩余额度；`original_source_review_submission` 实际包含原回复、失败格式稿、原回读和正确输出契约。它们都标为未提交数据，不是科学证据或 verdict。

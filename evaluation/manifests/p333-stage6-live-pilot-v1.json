@@ -3237,10 +3237,10 @@
       "predecessor_run_id": "07e3b1a9b5ea47e4a435dce70ed8af75",
       "wheel_sha256": "b6bc5dba4d2a79294f39d22456457ace6efcb960251d095fbdeb2452876430ed",
       "config_sha256": "a8c1fc714362ab36f708c433ea0ab1066fa2a88f52ab91fbe06a606199aca956",
-      "paused": false,
+      "paused": true,
       "stopped": false,
-      "proposal_status": "generation_in_progress",
-      "external_evaluation_status": "not_started_generation_in_progress",
+      "proposal_status": "paused_on_policy_format_repair_before_candidate_creation",
+      "external_evaluation_status": "not_eligible_no_complete_proposal",
       "external_evaluation": {
         "expected_requests": 6,
         "executed_requests": 0,
@@ -3278,6 +3278,106 @@
           "spent_microusd": 12690959,
           "held_microusd": 564467
         }
+      },
+      "counts": {
+        "decisions": 3,
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 191,
+        "science_artifacts": 29,
+        "science_reviews": 8,
+        "proposal_artifacts": 1
+      },
+      "source_review_verdicts": {
+        "accepted": 7,
+        "insufficient": 1
+      },
+      "proposal_artifact_kinds": {
+        "problem_anchor": 1
+      },
+      "formal_candidate_assessments": 0,
+      "operation_groups": [
+        {
+          "kind": "model",
+          "phase": "received",
+          "operations": 15,
+          "attempts": 15,
+          "cost": 395100,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "operations": 4,
+          "attempts": 4,
+          "cost": 32017,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 427117,
+      "reserved_microusd": 0,
+      "classifier_category": "engineering_protocol",
+      "active_protocol_defects": [
+        {
+          "task_id": "775fdaef53a648b38e0cea70d3a96361:policy",
+          "code": "scientific_change_in_format_repair",
+          "message": "Format correction changed substantive scientific content"
+        }
+      ],
+      "operator_diagnosis": "Policy emitted redundant top-level target_ids equal to targets. Format repair removed only target_ids, with every shared field unchanged, but the content-preservation gate rejected it. Native execution returned without an admitted stop; operator then cooperatively paused the run. No automatic repair or recovery performed.",
+      "targeted_verification": {
+        "process_exited": true,
+        "native_returncode": 0,
+        "native_stopped": false,
+        "paused_after_operator_action": true,
+        "pending_tasks": [],
+        "resource_waits": [],
+        "all_run_operations_received": true,
+        "full_history_audit_or_replay": false,
+        "source_identity_verified": true
+      },
+      "diagnosis": {
+        "path": "runs/stage7-provided-20261018-attempt35/policy-format-stop-diagnosis.json",
+        "sha256": "75783954f8322a20fd08aaaeb361978d81b673cb59f980f9ecdfc7824b3b28f6",
+        "removed_fields": [
+          "target_ids"
+        ],
+        "added_fields": [],
+        "changed_shared_fields": [],
+        "responses": [
+          {
+            "operation_id": "775fdaef53a648b38e0cea70d3a96361:policy/policy/3/0",
+            "request_ref": {
+              "run_id": "775fdaef53a648b38e0cea70d3a96361",
+              "sha256": "f8627b9a237db64067b83fa585cd24ff1bcb6b8c7bad3e25407963285d80fd24",
+              "size_bytes": 1680161
+            },
+            "response_ref": {
+              "run_id": "775fdaef53a648b38e0cea70d3a96361",
+              "sha256": "d783adc876b7f04c825746a69d93d4b8b6e76474d6198694c934d1bc5c6fdcaf",
+              "size_bytes": 7865
+            },
+            "cost_microusd": 62845
+          },
+          {
+            "operation_id": "775fdaef53a648b38e0cea70d3a96361:policy/policy/3/0/format-repair",
+            "request_ref": {
+              "run_id": "775fdaef53a648b38e0cea70d3a96361",
+              "sha256": "257e92ac01413eec6f6e2dd1617a3576dd3015603f23c103300bde4e6d5f98e1",
+              "size_bytes": 1707557
+            },
+            "response_ref": {
+              "run_id": "775fdaef53a648b38e0cea70d3a96361",
+              "sha256": "e722d04f73a8c45e91ceff3a6313824f96572ea624220c129c490f07b03accd0",
+              "size_bytes": 1598
+            },
+            "cost_microusd": 1633
+          }
+        ]
+      },
+      "pause_snapshot": {
+        "path": "runs/stage7-provided-20261018-attempt35/observation-paused.json",
+        "sha256": "e52719188757bd8421828b701a48e28d344fef900761412748e885a0ed3e89da"
       }
     }
   ],
@@ -3304,15 +3404,13 @@
   "latest_observed": {
     "attempt": 35,
     "run_id": "775fdaef53a648b38e0cea70d3a96361",
-    "campaign_id": "stage6-proposal-development-20261014",
-    "paused": false,
+    "paused": true,
     "stopped": false,
-    "stop_reason": null,
-    "proposal_status": "generation_in_progress",
-    "campaign_spent_microusd": 12690959,
-    "campaign_held_microusd": 564467,
-    "external_evaluation_status": "not_started_generation_in_progress",
-    "observation": "startup snapshot; live values continue to change"
+    "proposal_status": "paused_on_policy_format_repair_before_candidate_creation",
+    "campaign_spent_microusd": 13073595,
+    "campaign_held_microusd": 55155,
+    "generation_available_microusd": 10871250,
+    "external_evaluation_status": "not_eligible_no_complete_proposal"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -3424,11 +3522,11 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "Attempt35 is running under its frozen native controller; recurring automation remains paused and attempt36 is not authorized.",
+    "reason": "Attempt35 is cooperatively paused on a Policy formatting engineering blockage; monitor35 and legacy continuation6-proposal are paused. No automatic recovery or attempt36.",
     "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
-    "current_thread_execution_authorized": true,
+    "current_thread_execution_authorized": false,
     "automation_resume_authorized": false
   },
   "provider_incident": {
@@ -3479,7 +3577,7 @@
   "current_stop_boundary": {
     "attempt": 35,
     "run_id": "775fdaef53a648b38e0cea70d3a96361",
-    "reason": "Single attempt35 prepared and started after explicit user authorization; stop on engineering blockage and do not start attempt36.",
+    "reason": "Native Policy format repair failed on removal of a redundant target_ids field; process exited and operator cooperatively paused attempt35. No resume or attempt36 authorized.",
     "new_runs_authorized": false,
     "automatic_continuation": false,
     "source_commit": "f725d23031db4de060cb739b44719fbb4755a437",
@@ -3487,7 +3585,11 @@
     "new_frozen_environment_prepared": true,
     "new_frozen_run_executed": true,
     "permission_review_timeout_resolved": true,
-    "attempt33_additional_audit_or_replay": false
+    "attempt33_additional_audit_or_replay": false,
+    "paused": true,
+    "stopped": false,
+    "monitoring_automation_id": "35",
+    "monitoring_status": "PAUSED"
   },
   "historical_stop_boundaries": [
     {

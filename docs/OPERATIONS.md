@@ -1,8 +1,10 @@
 # 配置、运行、恢复与审计
 
-## P333-X19 修复与第 35 次执行边界
+## 第 35 次暂停与当前执行边界
 
-用户已重新授权，第 35 次已于 2026-10-18 通过全部冻结检查并启动（run `775fdaef53a648b38e0cea70d3a96361`，冻结提交 `f725d23`）。使用通过离线验收的修复源码、第 34 次已停止的前驱身份及原材料配置；准备通过后启动单轮，不启用自动连续运行。沿用原 24／6／30 USD 和共享账本，保留历史 unknown 预留。第 33／34 次不重启、不追加旧运行审计。离线验证记录见 [反馈路由记录](../evaluation/manifests/p333-review-feedback-routing-v1.json)；真实效果独立记录。
+第 35 次已于 2026-10-18 从冻结提交 `f725d23` 启动，run `775fdaef53a648b38e0cea70d3a96361`。本轮在 Policy 格式修复处发生工程阻断后原生进程返回；已用冻结入口协作暂停，`paused=true`、`stopped=false`，没有在途请求。监测 `35` 已暂停，旧 `6-proposal` 仍暂停；不自动修复、恢复或启动第 36 次。
+
+原稿重复给出与 targets 相同的 target_ids；纠正稿仅删除该额外字段，仍触发 scientific_change_in_format_repair。原始响应、失败、费用和校验标准保持，定向诊断见 [真实运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。本轮费用 $0.427117，生成侧可用 $10.871250，历史预留 $0.055155、外评 $6 均保留。只做本轮定向检查，没有重复全历史审计或旧 run 重放。
 
 新 live 任务以 `max_model_calls=null`、`max_tool_calls=null` 表示不设固定次数上限；不要再把计数余额作为可运行资格或把上限改成很大的数字。新建 live run 专属 scope 的 `call_limit=0` 表示不设计数上限；既有共享行不做迁移。容量预算快照中的 `task_calls_remaining=null` 具有相同含义。金额、来源权限、用户显式授权的检索／全文额度、速率和 unknown 发送保护照常生效。
 

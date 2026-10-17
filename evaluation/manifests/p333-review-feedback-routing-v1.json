@@ -69,7 +69,7 @@
     "attempt35_prepared": false,
     "attempt35_started": false
   },
-  "live_effect": "Not verified in a new frozen run; user explicitly requested stopping after offline repair. Attempt34 remains stopped on its original version.",
+  "live_effect": "Attempt35 used the repaired frozen source but paused on a Policy format-repair boundary before candidate creation; the candidate-review routing fix was not exercised by this live run.",
   "registry_validation": "X19 record, baseline and repository references checked; historical Registry ordering failure and X14/X15/X16 evidence gaps are unchanged.",
   "source_files": {
     "src/edara/framework/design/review_structure.py": "68e80db486f96ad7133c25d81e72c5936d1986b654c415e36e46460e9b9f54b8",
@@ -85,5 +85,16 @@
     "tests/framework/test_review_loop.py": "927d7e2ca7705a430e2ca6302b38d3ded53b998d7ccd65820b1d127018719df2",
     "tools/framework_live_attempt.py": "205eb64decae30d5b3581075b7664396cb0bd26677cbf4705ab5a9ba4c6f2297",
     "tools/framework_live_snapshot.py": "21faf6d6ccbc5c389606af15f0d8bec961173e4852e9674cded110c5d3e2283d"
+  },
+  "live_observation": {
+    "attempt": 35,
+    "run_id": "775fdaef53a648b38e0cea70d3a96361",
+    "source_commit": "f725d23031db4de060cb739b44719fbb4755a437",
+    "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+    "outcome": "paused_on_policy_format_repair_before_candidate_creation",
+    "evidence": "evaluation/manifests/p333-stage6-live-pilot-v1.json",
+    "attempt_entry_sha256": "da82df4381cc4ada6f793e2290040bd2932414b3c8a0ed95a7df2a2a1d6944d9",
+    "formal_candidate_assessments": 0,
+    "scientific_proposal_complete": false
   }
 }

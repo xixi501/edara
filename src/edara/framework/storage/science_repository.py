@@ -175,7 +175,15 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 scoped = view.get("evidence_work_contract") and failures - handled <= {
                     r["original_task_id"] for r in view.get("source_review_feedback", ())}
                 if not scoped:
-                    continue
+                    # A blocked review, synthesis or gap resolution needs its bound
+                    # correction before that kind is offered again. Extraction and
+                    # acquisition keep their own independent admission and budget:
+                    # withdrawing the whole target here collapsed the menu to stop
+                    # while unextracted documents and open gaps were still workable.
+                    failed_kinds = {task.work_kind for task in observation.tasks
+                                    if task.task_id in failures - handled}
+                    if not failed_kinds or failed_kinds & {"review", "synthesize", "resolve_gap"}:
+                        continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
             if (view["unextracted_document_ids"] or view.get("pending_extract_span_ids")) and (target, "extract") not in busy: kinds.append("extract")

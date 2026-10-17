@@ -353,6 +353,24 @@ def test_insufficient_uncertain_review_is_recorded_with_its_gap(tmp_path):
     assert not repo.observe().research[0]["accepted_relations"]
 
 
+def test_failed_extraction_does_not_withdraw_unrelated_target_work(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    add_document(repo, task)
+    finish(repo, task)
+    extraction = authorize(repo, "extract")
+    repo.report_failure(extraction.task_id, "unread_source",
+        "Extraction cited a span that was not actually delivered")
+    observed = repo.observe()
+    menu = repo.legal_actions(observed)
+    # The blocked extraction keeps the target alive: its own kind and the other
+    # independently admitted work must stay visible instead of collapsing to stop.
+    assert menu != [{"action": "stop"}]
+    kinds = {item.get("work_kind") for item in menu if item["action"] == "dispatch"}
+    assert kinds & {"extract", "acquire", "resolve_gap"}
+    assert extraction.task_id in observed.blocked_task_ids
+
+
 def test_two_acquisitions_for_one_gap_preserve_both_source_members(tmp_path):
     repo = setup_science(tmp_path)
     a, b = authorize(repo, "acquire"), authorize(repo, "acquire")

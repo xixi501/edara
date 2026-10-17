@@ -12,7 +12,7 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 ## 已交付：P333-X26 候选检查上下文投影
 
-P333-X26 只对 `check_candidate` 的模型可见 package 排除 acquisition_outcomes 作者工作记录；候选、证据、条件、反证、rubrics 和存储内容不变，其他 worker 不变。第 42 次两个 check 的离线重建上下文为 376,365／489,350 bytes，32 项相关测试通过，见 [P333-X26 验收记录](../evaluation/manifests/p333-candidate-check-context-projection-v1.json)。未发送真实模型调用。
+P333-X26 只对 `check_candidate` 的模型可见 package 排除 acquisition_outcomes 作者工作记录；候选、证据、条件、反证、rubrics 和存储内容不变，其他 worker 不变。第 42 次两个 check 的离线重建上下文为 376,365／489,350 bytes；32 项定向加 41 项 fake 全链路（去重后 70 个不同节点）通过，见 [P333-X26 验收记录](../evaluation/manifests/p333-candidate-check-context-projection-v1.json)。未发送真实模型调用。
 
 ## 第 39 次科学候选被独立挑战阻断（历史）
 

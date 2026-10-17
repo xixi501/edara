@@ -12,7 +12,7 @@
     "candidate_context_reduced": true,
     "science_content_unchanged": true
   },
-  "distinct_test_nodes_finally_passed": 32,
+  "distinct_test_nodes_finally_passed": 70,
   "test_batches": [
     {
       "file": "E-DARA-framework-data/tmp/user/p333-x26-final.xml",
@@ -50,5 +50,16 @@
     "The compacted candidate checks have not been sent to a model; the byte reduction is offline evidence only.",
     "The two attempt42 candidates and their unresolved review/capacity state remain unchanged.",
     "No full historical suite or old-run replay was run."
-  ]
+  ],
+  "verification_commit": "56682fbbb0ede8e85f78e8fae37830699b7ee989",
+  "integration_batch": {
+    "file": "E-DARA-framework-data/tmp/user/p333-x26-integration.xml",
+    "sha256": "59c73acf4ed3c4ea01090d1a70ef7c3cd74d39c269e691a05e3065ac72d31e93",
+    "tests": 41,
+    "failures": [],
+    "errors": 0,
+    "seconds": 968.75,
+    "source_commit": "56682fbbb0ede8e85f78e8fae37830699b7ee989",
+    "scope": "Full fake-provider Proposal review-loop, proposal storage and context projection; one pre-existing active-lineage test deselected. The integration batch overlaps three X26 context tests with the 32-test batch; distinct nodes = 32 + 41 - 3 = 70."
+  }
 }

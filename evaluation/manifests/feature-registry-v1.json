@@ -20980,7 +20980,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-candidate-check-context-projection-v1.json",
         "schema_version": "edara.candidate-check-context-projection/v1",
-        "sha256": "d3f17440ebd8479fed9a0980908cd02dff2a0f99eb7b641a279c394e5ad68c6b",
+        "sha256": "4e454e26aae6d0e95340a391351418f1ff34223964511a497ef19605212670a9",
         "verdict": "passed",
         "verdict_field": "status"
       },

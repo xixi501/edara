@@ -3228,6 +3228,57 @@
         }
       ],
       "next_attempt_started": false
+    },
+    {
+      "attempt": 35,
+      "run_id": "775fdaef53a648b38e0cea70d3a96361",
+      "source_commit": "f725d23031db4de060cb739b44719fbb4755a437",
+      "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+      "predecessor_run_id": "07e3b1a9b5ea47e4a435dce70ed8af75",
+      "wheel_sha256": "b6bc5dba4d2a79294f39d22456457ace6efcb960251d095fbdeb2452876430ed",
+      "config_sha256": "a8c1fc714362ab36f708c433ea0ab1066fa2a88f52ab91fbe06a606199aca956",
+      "paused": false,
+      "stopped": false,
+      "proposal_status": "generation_in_progress",
+      "external_evaluation_status": "not_started_generation_in_progress",
+      "external_evaluation": {
+        "expected_requests": 6,
+        "executed_requests": 0,
+        "valid_scores": 0,
+        "scores": null
+      },
+      "experiments": "not_run",
+      "automatic_continuation": false,
+      "launch": {
+        "release_checks": {
+          "complete_zero_send_preview": true,
+          "consistent_sqlite_backup": true,
+          "installed_source": true,
+          "new_live_runs_created": true,
+          "predecessor_eligibility": true,
+          "previous_owner_exited": true,
+          "service_and_budget_checked": true,
+          "source_and_material_binding": true
+        },
+        "new_paid_requests_during_prepare": 0,
+        "generation_available_before_microusd": 11298367,
+        "historical_held_microusd": 55155,
+        "start_snapshot": "runs/stage7-provided-20261018-attempt35/observation-start.json",
+        "start_snapshot_sha256": "adce45384b47bc2fa0416ac47895b03beafea02bfa53152d186114da129bfa74",
+        "start_counts": {
+          "decisions": 1,
+          "sources": 5,
+          "documents": 5,
+          "science_reads": 21,
+          "science_artifacts": 0,
+          "science_reviews": 0,
+          "proposal_artifacts": 1
+        },
+        "start_campaign": {
+          "spent_microusd": 12690959,
+          "held_microusd": 564467
+        }
+      }
     }
   ],
   "budget_microusd": {
@@ -3251,15 +3302,17 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 34,
-    "run_id": "07e3b1a9b5ea47e4a435dce70ed8af75",
+    "attempt": 35,
+    "run_id": "775fdaef53a648b38e0cea70d3a96361",
+    "campaign_id": "stage6-proposal-development-20261014",
     "paused": false,
-    "stopped": true,
-    "proposal_status": "candidates_created_without_committed_assessment",
-    "campaign_spent_microusd": 12646478,
-    "campaign_held_microusd": 55155,
-    "generation_available_microusd": 11298367,
-    "external_evaluation_status": "not_eligible_no_complete_proposal"
+    "stopped": false,
+    "stop_reason": null,
+    "proposal_status": "generation_in_progress",
+    "campaign_spent_microusd": 12690959,
+    "campaign_held_microusd": 564467,
+    "external_evaluation_status": "not_started_generation_in_progress",
+    "observation": "startup snapshot; live values continue to change"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -3371,7 +3424,7 @@
   "continuation": {
     "automation_id": "6-proposal",
     "status": "PAUSED",
-    "reason": "Single attempt35 authorized in this thread; recurring automation and attempt36 remain unauthorized.",
+    "reason": "Attempt35 is running under its frozen native controller; recurring automation remains paused and attempt36 is not authorized.",
     "requires_explicit_user_resume": true,
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
@@ -3425,16 +3478,16 @@
   },
   "current_stop_boundary": {
     "attempt": 35,
-    "predecessor_attempt": 34,
-    "reason": "User explicitly reauthorized preparation and start of one new attempt after offline delivery.",
-    "new_runs_authorized": true,
+    "run_id": "775fdaef53a648b38e0cea70d3a96361",
+    "reason": "Single attempt35 prepared and started after explicit user authorization; stop on engineering blockage and do not start attempt36.",
+    "new_runs_authorized": false,
     "automatic_continuation": false,
-    "new_frozen_environment_prepared": false,
-    "new_frozen_run_executed": false,
-    "attempt33_additional_audit_or_replay": false,
-    "preparation_status": "blocked_permission_review_timeout",
-    "permission_review_attempts": 2,
-    "blocked_action": "Local git commit before frozen preparation; approval reviewer timed out before either command executed."
+    "source_commit": "f725d23031db4de060cb739b44719fbb4755a437",
+    "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+    "new_frozen_environment_prepared": true,
+    "new_frozen_run_executed": true,
+    "permission_review_timeout_resolved": true,
+    "attempt33_additional_audit_or_replay": false
   },
   "historical_stop_boundaries": [
     {

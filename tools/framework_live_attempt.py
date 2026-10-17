@@ -17,6 +17,8 @@ import tempfile
 import time
 from typing import Any, Iterable, Sequence
 
+from edara.framework.domain.failures import CAPACITY_CODES, PROTOCOL_CODES, PROVIDER_CODES
+
 
 RELEASE_SCHEMA = "edara.stage7-execution-release/v3"
 ATTEMPT_SCHEMA = "edara.framework-live-attempt/v1"
@@ -43,53 +45,7 @@ CATEGORIES = (
 )
 TEMPLATE_RUN_RELATIVE = Path("runs/stage7-provided-20261017-attempt31")
 
-CAPACITY_CODES = {
-    "budget_blocked",
-    "budget_exhausted",
-    "capacity_admission_required",
-    "capacity_override",
-    "context_capacity",
-    "invalid_capacity_budget",
-    "invalid_capacity_policy",
-    "model_capacity",
-    "model_output_truncated",
-    "resource_limit",
-}
-PROTOCOL_CODES = {
-    "unactionable_review", "interaction_coverage", "condition_coverage", "version_mismatch",
-    "review_coverage", "finding_binding", "rubric_coverage", "incomplete_assessment",
-    "candidate_id_delivery",
-    "contract_violation",
-    "duplicate_id",
-    "format_repair_ineligible",
-    "invalid_format",
-    "invalid_model_history",
-    "invalid_model_output",
-    "invalid_model_tool",
-    "invalid_operation",
-    "invalid_schema",
-    "invalid_summary",
-    "review_scope",
-    "single_action_protocol_error",
-    "uncertain_source",
-    "unsupported_model_input",
-    "unsupported_model_tool",
-    "unsupported_protocol",
-}
-PROVIDER_CODES = {
-    "blocked_previous_unknown",
-    "connection_error",
-    "fetch_failed",
-    "http_error",
-    "outcome_unknown",
-    "provider_error",
-    "provider_http_error",
-    "provider_unavailable",
-    "rate_limit",
-    "response_size_limit",
-    "search_failed",
-    "timeout",
-}
+
 SUGGESTED_ACTIONS = {
     "proposal_complete": "Stop generation; the exact current Proposal passed read-only eligibility verification.",
     "in_progress": "Return control; this run has not reached a terminal outcome. Do not start a successor.",
@@ -291,6 +247,18 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
 def _wal_bytes(database: Path) -> int:
     wal = Path(str(database) + "-wal")
     return wal.stat().st_size if wal.is_file() else 0
+
+
+def _settled_predecessor_proof(workspace: Path, predecessor_run_id: str):
+    """Use the same read-only proof as research_progress.bind()."""
+
+    from edara.framework.storage.research_progress import settled_engineering_predecessor
+    from edara.framework.storage.workspace import Workspace
+
+    with _readonly_connection(workspace / "application.sqlite") as db:
+        return settled_engineering_predecessor(
+            Workspace(workspace), db, predecessor_run_id
+        )
 
 
 def _normalise_run(row: sqlite3.Row) -> dict[str, Any]:
@@ -1553,16 +1521,27 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
                 }
             )
         predecessor = final.get("predecessor")
+        settled_proof = None
+        if (
+            predecessor
+            and predecessor["campaign_id"] == arguments.campaign
+            and not predecessor["stopped"]
+        ):
+            settled_proof = _settled_predecessor_proof(
+                workspace, arguments.predecessor_run_id
+            )
         predecessor_eligible = bool(
             predecessor
             and predecessor["campaign_id"] == arguments.campaign
-            and predecessor["stopped"]
+            and (predecessor["stopped"] or settled_proof is not None)
         )
+        if settled_proof is not None:
+            result["predecessor_proof"] = settled_proof
         if not predecessor_eligible:
             missing.append(
                 {
                     "check": "predecessor_eligibility",
-                    "reason": "Predecessor must be a stopped run in the same campaign",
+                    "reason": "Predecessor must be stopped or a settled engineering pause in the same campaign",
                 }
             )
         no_active = all(

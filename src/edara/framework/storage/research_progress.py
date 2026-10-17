@@ -11,6 +11,7 @@ import hashlib
 import json
 
 from ..domain.contracts import FrameworkError
+from ..domain.failures import engineering_failure_category
 from .science_sources import digest
 from .workspace import dump
 
@@ -156,6 +157,69 @@ def failed_control_predecessor(workspace, db, run_id):
         "handled_failure_task_ids": sorted(set(failures) & handled), "completed_child_task_ids": sorted(completed - {root.task_id})}
 
 
+def settled_engineering_predecessor(workspace, db, run_id):
+    """Read-only proof that a settled paused engineering failure may hand off.
+
+    This covers paused root-Policy engineering failures that are not the
+    observed truncation case.  It never changes the failed run; the successor's
+    explicit binding transaction marks the old run historical.
+    """
+
+    from .proposal_repository import ProposalRepository
+    from .source_review_feedback import states as source_states
+    from .synthesis_feedback import states as author_states
+
+    if not installed(db) or not db.execute(
+            "SELECT 1 FROM research_run_bindings WHERE run_id=? AND binding_kind='current'", (run_id,)).fetchone():
+        return None
+    prior = ProposalRepository(workspace, run_id, verify=False)
+    info = prior._info(db)
+    if not info["paused"] or info["stopped"]:
+        return None
+    root = prior._task(db, run_id + ":policy")
+    if root.role != "policy" or root.parent_task_id is not None:
+        return None
+    failures = {row["task_id"]: row["code"] for row in db.execute("SELECT task_id,code FROM failures WHERE run_id=?", (run_id,))}
+    failure_code = failures.get(root.task_id)
+    if failure_code == "model_output_truncated":
+        # The truncation case has a stronger raw-response/metering proof; never
+        # fall back to the broader settled-engineering path.
+        return None
+    category = engineering_failure_category(failure_code)
+    if category is None:
+        return None
+    handled = set()
+    for row in db.execute("SELECT target_id FROM questions WHERE run_id=?", (run_id,)):
+        for state in (*source_states(prior, db, row[0]), *author_states(prior, db, row[0])):
+            if state["status"] == "handled":
+                handled.add(state["original_task_id"])
+    if set(failures) - handled != {root.task_id}:
+        return None
+    if db.execute("SELECT 1 FROM operations WHERE run_id=? AND (phase NOT IN ('received','not_sent') "
+            "OR hold<>0 OR slot_active<>0 OR (phase='received' AND cost IS NULL))", (run_id,)).fetchone():
+        return None
+    if db.execute("SELECT 1 FROM operations WHERE run_id=? AND phase='outcome_unknown'", (run_id,)).fetchone():
+        return None
+    if db.execute("SELECT 1 FROM attempts a JOIN operations o USING(operation_id) WHERE o.run_id=? "
+            "AND a.phase NOT IN ('received','not_sent')", (run_id,)).fetchone():
+        return None
+    for table in ("jobs", "study_jobs"):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            continue
+        if any(json.loads(row[0]).get("status") not in {"succeeded", "failed", "cancelled"}
+               for row in db.execute(f"SELECT observation FROM {table} WHERE run_id=?", (run_id,))):
+            return None
+    observation = prior.observe()
+    if observation.pending_task_ids:
+        return None
+    completed = {row[0] for row in db.execute("SELECT task_id FROM commits WHERE run_id=?", (run_id,))}
+    return {"schema_version": "edara.settled-control-predecessor/v1", "kind": "engineering",
+            "predecessor_run_id": run_id, "source_version": info["source_version"], "root_task_id": root.task_id,
+            "failure_code": failure_code, "engineering_category": category,
+            "handled_failure_task_ids": sorted(set(failures) & handled),
+            "completed_child_task_ids": sorted(completed - {root.task_id}), "pending_task_ids": []}
+
+
 def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
     install(db)
     campaign = repo._info(db)["campaign_id"]
@@ -175,21 +239,24 @@ def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
     candidate = next((row for row in compatible if row["run_id"] == predecessor_run_id), None)
     failed_control = (failed_control_predecessor(repo.workspace, db, predecessor_run_id)
                       if candidate is not None and not candidate["stopped"] else None)
-    eligible_predecessor = candidate is not None and (candidate["stopped"] or failed_control is not None)
+    settled = (settled_engineering_predecessor(repo.workspace, db, predecessor_run_id)
+               if candidate is not None and not candidate["stopped"] and failed_control is None else None)
+    qualified = failed_control or settled
+    eligible_predecessor = candidate is not None and (candidate["stopped"] or qualified is not None)
     if historical and not eligible_predecessor:
         raise FrameworkError("research_predecessor_required", "Importing historical scientific work requires an explicit stopped predecessor of this problem")
     if predecessor_run_id is not None and not eligible_predecessor:
-        raise FrameworkError("research_identity_conflict", "The predecessor is not stopped or a qualified paused failed-control run of this campaign problem")
+        raise FrameworkError("research_identity_conflict", "The predecessor is not stopped or a qualified settled engineering pause of this campaign problem")
     if (any(not row["paused"] and not row["stopped"] for row in historical)
             or any(row["run_id"] != repo.run_id and bindings.get(row["run_id"]) == "current" and not row["stopped"]
-                   and not (failed_control is not None and row["run_id"] == predecessor_run_id) for row in compatible)):
+                   and not (qualified is not None and row["run_id"] == predecessor_run_id) for row in compatible)):
         raise FrameworkError("research_lineage_active", "The same campaign research problem already has an active run")
     db.execute("INSERT OR IGNORE INTO research_lineages VALUES (?,?,?,?,?)",
                (lineage, campaign, target_id, problem_hash, VERSION))
     for row in historical:
         db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'historical',?)",
                    (row["run_id"], target_id, lineage, predecessor_run_id))
-    if failed_control is not None:
+    if qualified is not None:
         from ..runtime.ownership import own_run
         prior_root = repo.workspace.root / "runs" / predecessor_run_id
         # A real controller created this lock before sending. Never create or
@@ -200,7 +267,9 @@ def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
         with own_run(prior_root):
             db.execute("UPDATE research_run_bindings SET binding_kind='historical' WHERE run_id=? AND lineage_id=? AND binding_kind='current'",
                        (predecessor_run_id, lineage))
-            db.execute("INSERT INTO metadata VALUES (?,?)", ("failed-control-predecessor:" + repo.run_id, dump(failed_control)))
+            key = ("failed-control-predecessor:" if failed_control is not None
+                   else "settled-control-predecessor:") + repo.run_id
+            db.execute("INSERT INTO metadata VALUES (?,?)", (key, dump(qualified)))
     db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'current',?)", (repo.run_id, target_id, lineage, predecessor_run_id))
     return lineage
 

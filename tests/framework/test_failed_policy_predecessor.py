@@ -10,7 +10,10 @@ from edara.framework.domain.live import RawModelResponse
 from edara.framework.providers.live import prepare_call, parse_response, meter_response
 from edara.framework.runtime.ownership import own_run
 from edara.framework.storage.proposal_repository import create_proposal_run
-from edara.framework.storage.research_progress import failed_control_predecessor
+from edara.framework.storage.research_progress import (
+    failed_control_predecessor,
+    settled_engineering_predecessor,
+)
 from edara.framework.storage.resources import ResourceLedger
 from edara.framework.storage.workspace import dump
 from test_live_provider import profile, response
@@ -61,6 +64,17 @@ def failed_control(tmp_path, *, handled_review=False):
         pass  # A finished controller leaves its existing ownership lock intact.
     repo.pause(True)
     return repo, operation
+
+
+def engineering_failed_control(tmp_path, failure_code):
+    repo = proposal_run(tmp_path)
+    finish(repo, authorize(repo, "acquire"))
+    task = repo.root_task()
+    repo.report_failure(task.task_id, failure_code, f"Retained engineering failure: {failure_code}")
+    with own_run(repo.root):
+        pass  # A finished controller leaves its existing ownership lock intact.
+    repo.pause(True)
+    return repo
 
 
 def old_facts(repo):
@@ -117,7 +131,57 @@ def test_explicit_settled_failed_control_handoff_preserves_all_original_facts(tm
         assert db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 2
 
 
-@pytest.mark.parametrize("invalid", ["not_paused", "healthy_pause", "other_root_failure", "unhandled_child_failure", "pending_child",
+@pytest.mark.parametrize(
+    "failure_code",
+    ["scientific_change_in_format_repair", "invalid_model_output"],
+)
+def test_settled_engineering_pause_can_handoff_once(tmp_path, failure_code):
+    repo = engineering_failed_control(tmp_path, failure_code)
+    original = old_facts(repo)
+    with repo.workspace.connection() as db:
+        proof = settled_engineering_predecessor(repo.workspace, db, repo.run_id)
+        assert proof is not None
+        assert proof["failure_code"] == failure_code
+        assert proof["engineering_category"] == "engineering_protocol"
+        assert proof["pending_task_ids"] == []
+    assert old_facts(repo) == original  # Qualification is read-only.
+
+    created = successor(repo)
+    assert old_facts(repo) == original
+    with repo.workspace.connection() as db:
+        assert db.execute(
+            "SELECT binding_kind FROM research_run_bindings WHERE run_id=?",
+            (repo.run_id,),
+        ).fetchone()[0] == "historical"
+        assert tuple(db.execute(
+            "SELECT binding_kind,predecessor_run_id FROM research_run_bindings WHERE run_id=?",
+            (created.run_id,),
+        ).fetchone()) == ("current", repo.run_id)
+        assert json.loads(db.execute(
+            "SELECT value FROM metadata WHERE key=?",
+            ("settled-control-predecessor:" + created.run_id,),
+        ).fetchone()[0]) == proof
+    assert repo.snapshot()["observation"]["paused"]
+    assert not repo.snapshot()["observation"]["stopped"]
+    with pytest.raises(FrameworkError) as retired:
+        repo.pause(False)
+    assert retired.value.code == "historical_run"
+    with pytest.raises(FrameworkError):
+        successor(repo)
+
+
+def test_prepare_qualification_uses_the_same_read_only_proof(tmp_path):
+    repo = engineering_failed_control(tmp_path, "scientific_change_in_format_repair")
+    from tools.framework_live_attempt import _settled_predecessor_proof
+
+    with repo.workspace.connection() as db:
+        expected = settled_engineering_predecessor(repo.workspace, db, repo.run_id)
+    original = old_facts(repo)
+    assert _settled_predecessor_proof(repo.workspace.root, repo.run_id) == expected
+    assert old_facts(repo) == original
+
+
+@pytest.mark.parametrize("invalid", ["not_paused", "healthy_pause", "scientific_root_failure", "unhandled_child_failure", "pending_child",
     "unknown", "unsettled", "unbilled", "held", "running_job", "missing_raw", "wrong_fingerprint", "wrong_raw_run", "completed_response"])
 def test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor(tmp_path, invalid):
     repo, operation = failed_control(tmp_path)
@@ -126,8 +190,8 @@ def test_only_the_observed_settled_root_control_failure_can_be_a_paused_predeces
             db.execute("UPDATE runs SET paused=0 WHERE run_id=?", (repo.run_id,))
         elif invalid == "healthy_pause":
             db.execute("DELETE FROM failures WHERE run_id=?", (repo.run_id,))
-        elif invalid == "other_root_failure":
-            db.execute("UPDATE failures SET code='invalid_model_output' WHERE run_id=? AND task_id=?", (repo.run_id, repo.root_task().task_id))
+        elif invalid == "scientific_root_failure":
+            db.execute("UPDATE failures SET code='policy_no_progress' WHERE run_id=? AND task_id=?", (repo.run_id, repo.root_task().task_id))
         elif invalid in {"pending_child", "unhandled_child_failure"}:
             pending = repo.root_task().model_copy(update={"task_id": repo.run_id + ":unfinished", "role": "evidence", "work_kind": "acquire", "parent_task_id": repo.root_task().task_id})
             db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (repo.run_id, pending.task_id, dump(pending)))

@@ -20002,6 +20002,157 @@
       ],
       "status": "accepted",
       "title": "Complete same-scope review submission feedback routing"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_shape_feedback.py::test_shape_error_gets_bound_feedback_and_replays_without_send",
+          "tests/framework/test_policy_shape_feedback.py::test_renamed_unknown_field_does_not_refresh",
+          "tests/framework/test_policy_shape_feedback.py::test_partial_reduction_continues",
+          "tests/framework/test_policy_shape_feedback.py::test_masked_duplicate_targets_is_progress",
+          "tests/framework/test_policy_shape_feedback.py::test_missing_action_can_be_repaired",
+          "tests/framework/test_policy_shape_feedback.py::test_cross_path_same_defect_does_not_refresh",
+          "tests/framework/test_policy_shape_feedback.py::test_cross_path_reduced_defect_continues",
+          "tests/framework/test_policy_shape_feedback.py::test_broken_binding_is_rejected",
+          "tests/framework/test_policy_shape_feedback.py::test_type_errors_get_diagnosis_not_exception",
+          "tests/framework/test_policy_shape_feedback.py::test_after_b_malformed_correction_cannot_use_format_repair",
+          "tests/framework/test_policy_shape_feedback.py::test_subprocess_multi_round_recovery_reuses_saved_responses",
+          "tests/framework/test_policy_shape_feedback.py::test_not_sent_correction_is_not_retried_in_same_turn",
+          "tests/framework/test_policy_shape_feedback.py::test_unknown_correction_is_not_resent",
+          "tests/framework/test_policy_shape_feedback.py::test_correction_shares_original_task_and_budget_scope",
+          "tests/framework/test_policy_shape_feedback.py::test_correction_respects_task_budget_boundary",
+          "tests/framework/test_policy_shape_feedback.py::test_shape_history_identity_conflict_is_rejected",
+          "tests/framework/test_policy_shape_feedback.py::test_structural_diagnosis_matches_decision_validator_on_corpus"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt35 saved responses are read-only diagnosis inputs. No old run is replayed, resumed or relabeled; production verification uses fake-provider fixtures and a new frozen attempt would be separately authorized."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.shape_feedback_routes",
+            "metric_id": "shape_feedback_routes",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.cross_path_no_refresh",
+            "metric_id": "cross_path_no_refresh",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.partial_progress",
+            "metric_id": "partial_progress",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.type_safe_diagnosis",
+            "metric_id": "type_safe_diagnosis",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.persistence_and_replay",
+            "metric_id": "persistence_and_replay",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.budget_and_unknown_protection",
+            "metric_id": "budget_and_unknown_protection",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "9de37215e83587471c12195d93b3577f890a69e2",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "c25b2a3c90a2969d622723ea3954a1dce4be82c977e13c4f673c7ea7c254ba4e",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "d42022da5f0fccfa963dfa2859157289f491dc7f6bc1e8403b3bac6f09f3b772"
+          },
+          {
+            "path": "src/edara/framework/domain/policy_output.py",
+            "sha256": "eeb98f1e10309fd8bc047a4b7bbe03c6b087b42ecf5d15f14997b02e988765ad"
+          },
+          {
+            "path": "src/edara/framework/storage/policy_feedback.py",
+            "sha256": "550ae28e02bd3b32ce6f1f5b55facb2dfce2b16705682df00877b47f76b07745"
+          },
+          {
+            "path": "src/edara/framework/runtime/control.py",
+            "sha256": "f3e58c2358e69c7b7b5b8ba05d174feaab24b494aba9220820fbe367375bad07"
+          }
+        ],
+        "observation": "Attempt35 stopped before candidate creation after Policy emitted a redundant top-level target_ids. Format correction removed only that field, but content preservation rejected the deletion. No production fix existed before this feature."
+      },
+      "consumers": [
+        "Live Policy control graph and its recorded model boundary",
+        "Policy correction metadata, observation binding and cross-path history",
+        "Shared campaign/task budget and recorded-call ledger",
+        "Existing illegal_action, format-repair and worker/Reviewer lanes"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X11",
+          "P333-X19"
+        ]
+      },
+      "expected_behavior": "A complete JSON Policy decision rejected by the current action contract receives one same-scope recorded feedback reselection bound to the original observation, menu, task, model and budget. Structural progress is only a strict reduction inside the same action, computed from one shared structured decision-conflict source plus field-level validation; unknown-field renames, wording and diagnostic ordering do not refresh. Cross-path correction history is followed through the actual bindings, and missing/broken bindings, cycles and identity conflicts are rejected. Parse, truncation, tool-call, authorization and transport defects keep their existing lanes; a fully valid new draft is admitted under the unchanged contract. No arbitrary call-count ceiling and no budget refresh are introduced.",
+      "feature_id": "P333-X20",
+      "implementation": {
+        "boundary": "Only the live Policy structural-error admission/diagnosis path and its recorded correction metadata. No scientific Gate, menu authority, budget scope, non-Policy lane or old-run mutation.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/workspace.py",
+          "src/edara/framework/domain/policy_output.py",
+          "src/edara/framework/storage/policy_feedback.py",
+          "src/edara/framework/runtime/control.py",
+          "tests/framework/test_policy_shape_feedback.py",
+          "evaluation/manifests/p333-policy-shape-feedback-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not revive the alias/value-equality deletion rule or globally ignore unknown fields.",
+        "Do not relax content preservation for non-Policy drafts or for non-structural Policy defects.",
+        "Do not add arbitrary model/tool call ceilings, automatic attempt loops or budget refresh.",
+        "Do not resume, rewrite or relabel attempt35 or any frozen run.",
+        "Do not change scientific gates, legal menus or authorization for workers/Reviewers.",
+        "Do not promise that every structural error is automatically resolved."
+      ],
+      "problem": "Complete JSON Policy outputs with structural defects enter a content-preserving format repair. When the required correction removes a non-empty field, the format repair is rejected as a scientific change; alternatively, a generic unknown-key fallback would widen authority. A same-scope feedback reselection needs progress semantics that neither refresh opportunities by renaming fields nor block genuine partial corrections, including across interleaved non-B correction lanes.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Bounded Policy structural-error feedback with cross-path progress history"
     }
   ],
   "registry_id": "edara-public-features",

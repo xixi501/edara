@@ -6,8 +6,74 @@ from ..domain.workspace import ScopedBlob
 from .science_sources import digest
 from .run_repository import dump
 
+SHAPE_HISTORY_SCHEMA = "edara.policy-shape-history/v1"
 
-async def correct(calls, operation_id, task, messages, error, *, model_identity):
+
+def shape_history_key(repo, messages):
+    humans = [message.content for message in messages if isinstance(message, HumanMessage)]
+    if not humans:
+        raise FrameworkError("unbound_context", "Policy correction lost its original observation")
+    return "policy-shape-history:" + repo.run_id + ":" + digest(humans[0])
+
+
+def _shape_history(db, key):
+    row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    return json.loads(row[0])["history"] if row else []
+
+
+def shape_history_exists(repo, messages):
+    key = shape_history_key(repo, messages)
+    with repo.workspace.connection() as db:
+        return db.execute("SELECT 1 FROM metadata WHERE key=?", (key,)).fetchone() is not None
+
+
+def defect_subset(current, previous):
+    """Strict structural reduction inside one action; no wording/choice evidence."""
+    if not isinstance(current, dict) or not isinstance(previous, dict):
+        return False
+    previous_action = previous.get("action")
+    current_action = current.get("action")
+    if previous_action is not None and current_action != previous_action:
+        return False
+    current_extra = dict(current.get("extra") or {})
+    previous_extra = dict(previous.get("extra") or {})
+    current_defects = {tuple(item) for item in current.get("defects") or []}
+    previous_defects = {tuple(item) for item in previous.get("defects") or []}
+    for container, count in current_extra.items():
+        if not isinstance(count, int) or count > previous_extra.get(container, 0):
+            return False
+    if not current_defects <= previous_defects:
+        return False
+    reduced_extra = sum(current_extra.values()) < sum(previous_extra.values())
+    reduced_defects = bool(previous_defects - current_defects)
+    return reduced_extra or reduced_defects
+
+
+def find_b_baseline(db, repo, history, operation_id):
+    """Follow actual correction bindings across intermediate non-B lanes."""
+    if not history:
+        return None
+    current = operation_id
+    seen = set()
+    while current:
+        if current in seen:
+            raise FrameworkError("identity_conflict", "Cycle in the correction binding chain")
+        seen.add(current)
+        for record in reversed(history):
+            if record.get("operation_id") == current:
+                return record
+        prior = original_operation(db, current)
+        if prior is None:
+            row = db.execute(
+                "SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=?",
+                (repo.run_id, current)).fetchone()
+            prior = row[0] if row else None
+        current = prior
+    raise FrameworkError("identity_conflict",
+        "No Policy structural baseline found on the actual correction chain; binding is missing or broken")
+
+
+async def correct(calls, operation_id, task, messages, error, *, model_identity, shape_signature=None):
     repo = calls.repository
     identity = operation_id + "/decision-correction"
     with repo.workspace.transaction() as db:
@@ -40,6 +106,29 @@ async def correct(calls, operation_id, task, messages, error, *, model_identity)
         if saved and json.loads(saved[0]) != record:
             raise FrameworkError("identity_conflict","Policy correction identity changed")
         db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)",(binding_key,dump(record)))
+        if shape_signature is not None:
+            content_fingerprint = digest(proposed)
+            history_key = shape_history_key(repo, messages)
+            history = _shape_history(db, history_key)
+            matches = [item for item in history if item.get("operation_id") == operation_id]
+            if matches:
+                if any(item.get("content_fingerprint") != content_fingerprint for item in matches):
+                    raise FrameworkError("identity_conflict",
+                        "The same Policy correction operation produced different content")
+                if any(item.get("signature") != shape_signature for item in matches):
+                    raise FrameworkError("identity_conflict",
+                        "The same Policy correction content has a different structural diagnosis")
+            else:
+                baseline = find_b_baseline(db, repo, history, operation_id)
+                if baseline is not None and not defect_subset(shape_signature, baseline["signature"]):
+                    raise FrameworkError("policy_no_progress",
+                        "The Policy structural defect set did not strictly shrink")
+                history.append({"operation_id": operation_id,
+                                "content_fingerprint": content_fingerprint,
+                                "signature": shape_signature})
+                db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)",
+                           (history_key, dump({"schema_version": SHAPE_HISTORY_SCHEMA,
+                                               "history": history})))
     correction=[*messages,response,HumanMessage(content=json.dumps({"kind":"policy_selection_feedback",
         "original_operation_id":operation_id,"code":error.code,"diagnostic":str(error),
         "instruction":"Your prior choice was not admitted and changed no scientific state. Choose only from the exact supplied legal_actions. A pending new review is not a repeat of a completed old review. Ordinary stop is unavailable while admissible work remains. Do not invent assignments or permissions; choose the next scientific action yourself."},sort_keys=True))]

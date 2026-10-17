@@ -23,6 +23,21 @@ class ControlState(TypedDict, total=False):
     decision: dict
 
 
+def _policy_shape_eligible(response) -> bool:
+    """A complete Policy JSON object; parse/truncation/tool-call defects stay elsewhere."""
+    if response.invalid_tool_calls or response.tool_calls:
+        return False
+    if response.response_metadata.get("finish_reason") not in {"stop", "tool_calls"}:
+        return False
+    if not isinstance(response.content, str):
+        return False
+    try:
+        value = _json(response.content.strip())
+    except (ValueError, TypeError):
+        return False
+    return isinstance(value, dict)
+
+
 def control_graph(repo, calls, checkpointer, hook):
     root = repo.root_task()
 
@@ -78,6 +93,17 @@ def control_graph(repo, calls, checkpointer, hook):
                     response, decision_call_id, messages = await correct(calls,decision_call_id,root,messages,error,
                         model_identity=backend._llm_type)
                     continue
+                if contract and error.code == "invalid_model_output" and repo.runtime_settings().get("review_loop_contract"):
+                    if _policy_shape_eligible(response):
+                        from ..storage.policy_feedback import correct
+                        signature = contract.structural_defects(_json(response.content.strip()))
+                        response, decision_call_id, messages = await correct(calls, decision_call_id, root, messages, error,
+                            model_identity=backend._llm_type, shape_signature=signature)
+                        continue
+                    from ..storage.policy_feedback import shape_history_exists
+                    if shape_history_exists(repo, messages):
+                        raise FrameworkError("format_repair_ineligible",
+                            "Policy structural feedback was already used for this observation; malformed output cannot buy a format repair")
                 if not contract or error.code != "invalid_model_output":
                     raise
                 response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, [], response, error,

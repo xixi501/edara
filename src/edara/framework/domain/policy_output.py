@@ -12,7 +12,7 @@ from copy import deepcopy
 from pydantic import ValidationError
 
 from .contracts import FrameworkError
-from .workspace import DecisionDraft, Observation
+from .workspace import POLICY_ACTIONS, DecisionDraft, Observation, decision_conflicts
 
 
 def _array(values, *, minimum=1):
@@ -68,6 +68,94 @@ def _errors(schema, value, path="$"):
     return []
 
 
+def _items(value):
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _action_key(value):
+    action = value.get("action") if isinstance(value, dict) else None
+    if isinstance(action, str) and action.casefold() in POLICY_ACTIONS:
+        return action.casefold()
+    return None
+
+
+def _path(parts) -> str:
+    return "$." + ".".join("*" if isinstance(part, int) else str(part) for part in parts)
+
+
+def _container(parts) -> str:
+    normalized = ["*" if isinstance(part, int) else str(part) for part in parts]
+    return "$" + ("." + ".".join(normalized) if normalized else "")
+
+
+def _pydantic_defects(value):
+    extras, defects, value_errors = {}, set(), []
+    try:
+        DecisionDraft.model_validate(value)
+    except ValidationError as error:
+        for item in error.errors(include_input=False, include_context=False, include_url=False):
+            loc, kind = tuple(item["loc"]), item["type"]
+            if kind == "extra_forbidden":
+                container = _container(loc[:-1])
+                extras[container] = extras.get(container, 0) + 1
+            elif kind == "missing":
+                defects.add(("missing", _path(loc)))
+            elif kind == "value_error":
+                value_errors.append(item["msg"])
+            else:
+                defects.add(("invalid", _path(loc)))
+    return extras, defects, value_errors
+
+
+def _candidates(contract, value):
+    if not isinstance(value, dict):
+        return []
+    found = [variant for variant in contract.variants
+             if variant["properties"]["action"]["const"] == value.get("action")]
+    if value.get("action") == "dispatch":
+        matching = [variant for variant in found
+                    if ("assignments" in variant["properties"]) == bool(value.get("assignments"))]
+        if matching:
+            found = matching
+    return found
+
+
+def _present_mismatch(schema, value) -> bool:
+    if not isinstance(value, dict) or schema.get("type") != "object":
+        return False
+    properties = schema.get("properties", {})
+    for key, item in value.items():
+        sub = properties.get(key)
+        if sub is None:
+            continue
+        if "const" in sub and item != sub["const"]:
+            return True
+        if "enum" in sub and item not in sub["enum"]:
+            return True
+        if sub.get("type") == "object" and _present_mismatch(sub, item):
+            return True
+    return False
+
+
+def _contract_defects(variant, value):
+    extras, defects = {}, set()
+    for scope, message in _errors(variant, value):
+        if scope:
+            continue
+        path, _, tail = message.partition(": ")
+        if tail == "not allowed in this action shape":
+            parts = path.split(".")[1:]
+            container = _container(parts[:-1])
+            extras[container] = extras.get(container, 0) + 1
+        elif tail == "required":
+            defects.add(("missing", path))
+        elif tail == "duplicate selections are not allowed":
+            defects.add(("duplicate", path))
+        else:
+            defects.add(("invalid", path))
+    return extras, defects
+
+
 class PolicyOutputContract:
     """Offer nonempty subsets without allowing the model to rewrite scopes."""
 
@@ -121,6 +209,26 @@ class PolicyOutputContract:
             variants.append(_object("cancel", {"cancel_task_ids": _array(_unique(cancel_ids))}))
         self.variants = _unique(variants)
         self.schema = {"title": "CurrentPolicyDecision", "oneOf": self.variants}
+
+    def structural_defects(self, value) -> dict:
+        """One Policy-only structural diagnosis; admission itself is unchanged."""
+        if not isinstance(value, dict):
+            return {"action": None, "extra": {}, "defects": [["invalid", "$"]]}
+        extras, defects, value_errors = _pydantic_defects(value)
+        conflicts = decision_conflicts(value)
+        defects |= {(conflict.kind, conflict.key) for conflict in conflicts}
+        if value_errors and not conflicts:
+            defects.add(("conflict", value_errors[0]))
+        candidates = _candidates(self, value)
+        preferred = [variant for variant in candidates if not _present_mismatch(variant, value)]
+        for variant in (preferred or candidates):
+            variant_extras, variant_defects = _contract_defects(variant, value)
+            for container, count in variant_extras.items():
+                extras[container] = max(extras.get(container, 0), count)
+            defects |= variant_defects
+        return {"action": _action_key(value),
+                "extra": dict(sorted(extras.items())),
+                "defects": sorted([list(defect) for defect in defects])}
 
     def validate(self, value) -> DecisionDraft:
         try:

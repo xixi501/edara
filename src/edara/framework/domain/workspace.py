@@ -1,7 +1,8 @@
 """V2 workspace contracts: durable facts and authorization, never graph positions."""
 from __future__ import annotations
 
-from typing import Literal
+import json
+from typing import Any, Literal, NamedTuple
 from pydantic import Field, model_validator
 from .contracts import Contract, BlobRef, ResourceScope, WorkerDraft, FrameworkError
 
@@ -12,6 +13,8 @@ WorkKind = Literal["synthetic", "acquire", "extract", "review", "synthesize", "r
                    "specify_experiment", "implement", "review_implementation", "execute_experiment",
                    "analyze", "review_result", "repair_implementation", "reanalyze",
                    "write_report", "review_report", "revise_report", "external_evaluation"]
+
+POLICY_ACTIONS = frozenset({"dispatch", "select", "wait", "cancel", "close_gaps", "stop"})
 
 
 class Assignment(Contract):
@@ -125,6 +128,124 @@ class AcquisitionRequest(Contract):
     expected_change: str = Field(min_length=1)
 
 
+class DecisionConflict(NamedTuple):
+    """One independently decidable cross-field decision conflict.
+
+    Type validation stays in Pydantic fields; this function only checks the
+    relationships between already named decision fields. ``message`` preserves
+    the historical ValueError text used by DecisionDraft.
+    """
+    kind: str
+    key: str
+    message: str
+
+
+def _items(value: Any) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _unique(items: list) -> bool:
+    try:
+        return len({json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                    for item in items}) == len(items)
+    except TypeError:
+        return True
+
+
+def decision_conflicts(value: Any) -> tuple[DecisionConflict, ...]:
+    """The single structured source of DecisionDraft.coherent constraints.
+
+    Returns every independently decidable conflict in the validator's historical
+    order. DecisionDraft raises the first message, preserving the exact admission
+    behavior; diagnostics may consume the whole tuple.
+    """
+    if not isinstance(value, dict):
+        return ()
+    action = value.get("action")
+    if not isinstance(action, str) or action not in POLICY_ACTIONS:
+        return ()
+    conflicts: list[DecisionConflict] = []
+    role = value.get("role")
+    work_kind = value.get("work_kind")
+    targets = _items(value.get("targets"))
+    assignments = _items(value.get("assignments"))
+    acquisition = value.get("acquisition")
+    comparison_id = value.get("comparison_id")
+    selected_candidate_id = value.get("selected_candidate_id")
+    cancel_task_ids = _items(value.get("cancel_task_ids"))
+    resolve_gap_ids = _items(value.get("resolve_gap_ids"))
+
+    acquisition_message = "Acquisition intent binds exactly one acquire target"
+    if acquisition is not None and (action != "dispatch" or assignments or work_kind != "acquire"
+                                    or len(targets) != 1):
+        conflicts.append(DecisionConflict("conflict", "acquisition_binding", acquisition_message))
+        if action != "dispatch":
+            conflicts.append(DecisionConflict("invalid", "$.acquisition", acquisition_message))
+        if assignments:
+            conflicts.append(DecisionConflict("invalid", "$.assignments", acquisition_message))
+        if work_kind != "acquire":
+            conflicts.append(DecisionConflict("invalid", "$.work_kind", acquisition_message))
+        if len(targets) != 1:
+            conflicts.append(DecisionConflict("missing" if not targets else "invalid",
+                                              "$.targets", acquisition_message))
+
+    tasks_message = "Only dispatch can create task assignments"
+    if action == "dispatch":
+        if assignments:
+            message = "Scoped assignments must have distinct subjects and no legacy targets"
+            subjects = [{key: item.get(key) for key in ("target_id", "subject_id", "work_kind")}
+                        for item in assignments if isinstance(item, dict)]
+            if role is not None:
+                conflicts.append(DecisionConflict("invalid", "$.role", message))
+            if targets:
+                conflicts.append(DecisionConflict("invalid", "$.targets", message))
+            if not _unique(subjects):
+                conflicts.append(DecisionConflict("conflict", "assignment_subjects", message))
+        else:
+            message = "Dispatch requires a role and unique targets"
+            if role is None:
+                conflicts.append(DecisionConflict("missing", "$.role", message))
+            if not targets:
+                conflicts.append(DecisionConflict("missing", "$.targets", message))
+            elif not _unique(targets):
+                conflicts.append(DecisionConflict("duplicate", "$.targets", message))
+    elif role is not None or targets or assignments:
+        if role is not None:
+            conflicts.append(DecisionConflict("invalid", "$.role", tasks_message))
+        if targets:
+            conflicts.append(DecisionConflict("invalid", "$.targets", tasks_message))
+        if assignments:
+            conflicts.append(DecisionConflict("invalid", "$.assignments", tasks_message))
+
+    if action == "select":
+        selection_message = "Selection requires exact comparison and candidate versions"
+        if not comparison_id:
+            conflicts.append(DecisionConflict("missing", "$.comparison_id", selection_message))
+        if not selected_candidate_id:
+            conflicts.append(DecisionConflict("missing", "$.selected_candidate_id", selection_message))
+    elif comparison_id or selected_candidate_id:
+        candidate_message = "Only selection can bind a candidate"
+        if comparison_id:
+            conflicts.append(DecisionConflict("invalid", "$.comparison_id", candidate_message))
+        if selected_candidate_id:
+            conflicts.append(DecisionConflict("invalid", "$.selected_candidate_id", candidate_message))
+
+    if (action == "cancel") != bool(cancel_task_ids):
+        message = "Cancel requires explicit task identities"
+        conflicts.append(DecisionConflict("missing" if action == "cancel" else "invalid",
+                                          "$.cancel_task_ids", message))
+    if resolve_gap_ids and action not in {"stop", "close_gaps"}:
+        conflicts.append(DecisionConflict("invalid", "$.resolve_gap_ids",
+                                          "Gap closure requires an explicit closure or final decision"))
+    if action == "close_gaps":
+        message = "Gap closure requires nonempty unique gap identities"
+        if not resolve_gap_ids:
+            conflicts.append(DecisionConflict("missing", "$.resolve_gap_ids", message))
+        elif not _unique(resolve_gap_ids):
+            conflicts.append(DecisionConflict("duplicate", "$.resolve_gap_ids", message))
+    return tuple(conflicts)
+
+
 class DecisionDraft(Contract):
     action: Literal["dispatch", "select", "wait", "cancel", "close_gaps", "stop"]
     role: Literal["evidence", "design", "experiment", "reviewer"] | None = None
@@ -140,28 +261,9 @@ class DecisionDraft(Contract):
 
     @model_validator(mode="after")
     def coherent(self):
-        if self.acquisition is not None and (self.action != "dispatch" or self.assignments or self.work_kind != "acquire" or len(self.targets) != 1):
-            raise ValueError("Acquisition intent binds exactly one acquire target")
-        if self.action == "dispatch":
-            if self.assignments:
-                subjects = [(a.target_id, a.subject_id, a.work_kind) for a in self.assignments]
-                if self.role is not None or self.targets or len(set(subjects)) != len(subjects):
-                    raise ValueError("Scoped assignments must have distinct subjects and no legacy targets")
-            elif self.role is None or not self.targets or len(set(self.targets)) != len(self.targets):
-                raise ValueError("Dispatch requires a role and unique targets")
-        elif self.role is not None or self.targets or self.assignments:
-            raise ValueError("Only dispatch can create task assignments")
-        if self.action == "select":
-            if not self.comparison_id or not self.selected_candidate_id:
-                raise ValueError("Selection requires exact comparison and candidate versions")
-        elif self.comparison_id or self.selected_candidate_id:
-            raise ValueError("Only selection can bind a candidate")
-        if (self.action == "cancel") != bool(self.cancel_task_ids):
-            raise ValueError("Cancel requires explicit task identities")
-        if self.resolve_gap_ids and self.action not in {"stop", "close_gaps"}:
-            raise ValueError("Gap closure requires an explicit closure or final decision")
-        if self.action == "close_gaps" and (not self.resolve_gap_ids or len(set(self.resolve_gap_ids)) != len(self.resolve_gap_ids)):
-            raise ValueError("Gap closure requires nonempty unique gap identities")
+        conflicts = decision_conflicts(self.model_dump(mode="json"))
+        if conflicts:
+            raise ValueError(conflicts[0].message)
         return self
 
 

@@ -652,5 +652,60 @@
     "Current adapter covers parsed/screening/atom/statement/relation/source-review. Unsupported later scientific stages are explicitly rejected before fresh regeneration; run55 has none.",
     "No old raw responses, failures, cost, unknown reservations or checkpoint changed. New Reviewer readings must be real current-task receipts.",
     "Same-current schema/rules compatibility is proven for run55; offline fake flow is not real provider or scientific-quality validation."
-  ]
+  ],
+  "real_continuation_verification": {
+    "attempt": 56,
+    "run_id": "c02e48f9745641aca4d641226dacce25",
+    "frozen_commit": "e1edaf29f60edea5bfa4cddaae968ae7e6eded83",
+    "source_version": "e5e3e45ba223b74e3b6b49e02515ccbc0fbe16a39666a2692fd8d29339bfed4d",
+    "observed_at": "2026-10-18T18:15:48.953337+00:00",
+    "plan_sha256": "f221de5ab6fb2fc2f97b8a9b01c6c456e0509e6b3cdc7e1e13ed600bd56e0e20",
+    "retained_counts": {
+      "atom": {
+        "invalidated": 0,
+        "retained": 6
+      },
+      "obligation": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "parsed": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "relation": {
+        "invalidated": 0,
+        "retained": 8
+      },
+      "screening": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "source_review": {
+        "invalidated": 0,
+        "retained": 10
+      },
+      "statement": {
+        "invalidated": 0,
+        "retained": 5
+      }
+    },
+    "immutable_projection_verified": true,
+    "original_runs_and_costs_preserved": true,
+    "inherited_actor_operation_count": 0,
+    "new_independent_reviews": 2,
+    "current_task_reads_verified": true,
+    "proposal_complete": false,
+    "memory_quality_verified": false,
+    "evidence": [
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/x40-initial-live-evidence.json",
+        "sha256": "1e99379fe98541f01ccceffa6b97e5123ee0b8b50090d714dbace7bbe9157b6a"
+      },
+      {
+        "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/preservation-after-start.json",
+        "sha256": "63168c53b399e9bd4c188315291195ef397deaf17b4d905dda9cb146fa6e1e4e"
+      }
+    ]
+  }
 }

@@ -23152,7 +23152,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-scientific-continuation-v1.json",
         "schema_version": "edara.scientific-continuation-acceptance/v1",
-        "sha256": "01934da17b7a03e0f521dbd27d15b49b4ce58f7e6ba1872c56e2d853ba0c1ed0",
+        "sha256": "66a7313479af1e32cd29d2ba322f5067af90809e72b3314ff5b6d876da2f005e",
         "verdict": "passed",
         "verdict_field": "status"
       },

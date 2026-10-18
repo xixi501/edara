@@ -3714,12 +3714,12 @@
       "automatic_continuation": false,
       "engineering_continuation_authorized": true,
       "counts": {
-        "decisions": 7,
+        "decisions": 13,
         "sources": 5,
         "documents": 5,
-        "science_reads": 334,
+        "science_reads": 625,
         "science_artifacts": 24,
-        "science_reviews": 5,
+        "science_reviews": 10,
         "proposal_artifacts": 1
       },
       "artifact_kinds": [
@@ -3741,48 +3741,39 @@
         }
       ],
       "formal_candidate_assessments": 0,
-      "usage_cost_microusd": 195193,
-      "reserved_microusd": 42806,
+      "usage_cost_microusd": 446255,
+      "reserved_microusd": 0,
       "operation_groups": [
         {
           "kind": "model",
           "account_id": "autodl-glm",
-          "phase": "dispatching",
-          "operations": 1,
-          "attempts": 1,
-          "cost": null,
-          "held": 42806
-        },
-        {
-          "kind": "model",
-          "account_id": "autodl-glm",
           "phase": "received",
-          "operations": 10,
-          "attempts": 11,
-          "cost": 98465,
+          "operations": 29,
+          "attempts": 30,
+          "cost": 327530,
           "held": 0
         },
         {
           "kind": "model",
           "account_id": "deepseek",
           "phase": "received",
-          "operations": 15,
-          "attempts": 15,
-          "cost": 92227,
+          "operations": 21,
+          "attempts": 21,
+          "cost": 113526,
           "held": 0
         },
         {
           "kind": "summary",
           "account_id": "deepseek",
           "phase": "received",
-          "operations": 3,
-          "attempts": 3,
-          "cost": 4501,
+          "operations": 4,
+          "attempts": 4,
+          "cost": 5199,
           "held": 0
         }
       ],
       "current_failures": [],
-      "classifier_category": "in_progress",
+      "classifier_category": "scientific_no_action",
       "resume_sequence": 1,
       "resource_recovery": {
         "kind": "existing confirmed leaked local account slot release",
@@ -3886,9 +3877,131 @@
       "held_microusd": 0,
       "model_send_count": 51,
       "native_classifier_category": "scientific_no_action",
-      "operator_diagnosis": "Independent exact-source scope audit confirms9 current reliable unreviewed objects blocked by historical uncommitted engineering failures.6accepted relations still correctly unusable until statement reviews. X39 and readonly fixes validated offline; X40 compatible stage continuation is required before a successor, no real run started.",
+      "operator_diagnosis": "Historical engineering scope lock repaired by X39; compatible scientific stages retained in actual successor56 through X40. Original55 remains stopped and immutable; no source hot patch or old response resend.",
       "all_operation_send_count": 55,
       "operations": 54
+    },
+    {
+      "attempt": 56,
+      "run_id": "c02e48f9745641aca4d641226dacce25",
+      "source_commit": "e1edaf29f60edea5bfa4cddaae968ae7e6eded83",
+      "source_version": "e5e3e45ba223b74e3b6b49e02515ccbc0fbe16a39666a2692fd8d29339bfed4d",
+      "predecessor_run_id": "fc9b5f52808b4997b2a24cde37147a3c",
+      "paused": false,
+      "stopped": false,
+      "proposal_status": "source_review_in_progress",
+      "external_evaluation_status": "not_started",
+      "experiments": "not_run",
+      "automatic_continuation": true,
+      "engineering_continuation_authorized": true,
+      "counts": {
+        "documents": 5,
+        "science_artifacts": 24,
+        "science_reads": 94,
+        "science_reviews": 12,
+        "proposal_artifacts": 1,
+        "decisions": 2
+      },
+      "inherited_scientific_stages": {
+        "atom": {
+          "invalidated": 0,
+          "retained": 6
+        },
+        "obligation": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "parsed": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "relation": {
+          "invalidated": 0,
+          "retained": 8
+        },
+        "screening": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "source_review": {
+          "invalidated": 0,
+          "retained": 10
+        },
+        "statement": {
+          "invalidated": 0,
+          "retained": 5
+        }
+      },
+      "new_source_reviews": 2,
+      "new_source_review_verdicts": {
+        "accepted": 2
+      },
+      "formal_candidate_assessments": 0,
+      "completed_proposals": 0,
+      "operation_groups": [
+        {
+          "kind": "model",
+          "account_id": "autodl-glm",
+          "phase": "received",
+          "operations": 4,
+          "attempts": 4,
+          "cost": 28609,
+          "held": 0
+        },
+        {
+          "kind": "model",
+          "account_id": "deepseek",
+          "phase": "received",
+          "operations": 2,
+          "attempts": 2,
+          "cost": 8026,
+          "held": 0
+        }
+      ],
+      "usage_cost_microusd": 36635,
+      "reserved_microusd": 0,
+      "current_failures": [],
+      "continuation_plan_sha256": "f221de5ab6fb2fc2f97b8a9b01c6c456e0509e6b3cdc7e1e13ed600bd56e0e20",
+      "original_runs_51_through55_preserved": true,
+      "provenance_actors_cancelled": true,
+      "provenance_actor_operations": 0,
+      "new_reviewer_read_sets_verified": true,
+      "monitoring": {
+        "id": "e-dara-56",
+        "status": "ACTIVE"
+      },
+      "memory_validation": {
+        "model_initiated_searches": 0,
+        "model_reads": 0,
+        "summary_cache_verified": false,
+        "interpretation": "Initial early snapshot only; inherited science is not evidence of memory retrieval."
+      },
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/release-ready.json",
+          "sha256": "2b49fbff6eb762007e6e486a05a9f26cf87c31ebefc1349021e41b747add99eb"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/run-identity.json",
+          "sha256": "ac1c75339839cf3e0c30f6f24aa281523d5c7fd93480df8c21c928b70683ebc0"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/scientific-continuation.json",
+          "sha256": "911cc7badeda1b3c7e423135ea7a2d335d08adfe63a34b92a474d21fb52dd236"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/setup-verification.json",
+          "sha256": "a326fa1da53c4d9106b65633b5eeee3f7d6476b1cbee0909d6607c4dd79ef4f4"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/x40-initial-live-evidence.json",
+          "sha256": "1e99379fe98541f01ccceffa6b97e5123ee0b8b50090d714dbace7bbe9157b6a"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/preservation-after-start.json",
+          "sha256": "63168c53b399e9bd4c188315291195ef397deaf17b4d905dda9cb146fa6e1e4e"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -3912,30 +4025,65 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-18T16:05:43.974749+00:00",
-    "attempt": 55,
-    "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
+    "observed_at": "2026-10-18T18:15:48.953337+00:00",
+    "attempt": 56,
+    "run_id": "c02e48f9745641aca4d641226dacce25",
     "paused": false,
-    "stopped": true,
-    "proposal_status": "stopped_historical_review_eligibility_engineering",
+    "stopped": false,
+    "proposal_status": "source_review_in_progress",
     "counts": {
-      "science_reads": 625,
+      "documents": 5,
       "science_artifacts": 24,
-      "science_reviews": 10,
+      "science_reads": 94,
+      "science_reviews": 12,
+      "proposal_artifacts": 1,
+      "decisions": 2,
       "candidate_assessments": 0,
       "completed_proposals": 0
     },
-    "campaign_spent_microusd": 33697268,
+    "inherited_scientific_stages": {
+      "atom": {
+        "invalidated": 0,
+        "retained": 6
+      },
+      "obligation": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "parsed": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "relation": {
+        "invalidated": 0,
+        "retained": 8
+      },
+      "screening": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "source_review": {
+        "invalidated": 0,
+        "retained": 10
+      },
+      "statement": {
+        "invalidated": 0,
+        "retained": 5
+      }
+    },
+    "new_source_reviews": 2,
+    "campaign_spent_microusd": 33733903,
     "campaign_held_microusd": 1245945,
-    "generation_available_microusd": 15056787,
+    "generation_available_microusd": 15020152,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "source_review_verdicts": {
-      "accepted": 10
+      "accepted": 12
     },
     "current_failures": [],
-    "source_menu_diagnosis": "9current first-review objects blocked by historical engineering scope lock; X39 fixed offline. No new real run until X40 compatible-stage continuation passes.",
-    "recording_scope": "Run55 terminal and targeted engineering evidence only; no full historical replay."
+    "owner_os_lock": "owned",
+    "frozen_python_process_verified": true,
+    "recording_scope": "Retained science distinguished from new submissions; no historical replay."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -4019,7 +4167,7 @@
     }
   ],
   "pending_decision": {
-    "action": "Continue current55 under native host and active heartbeat. Routine engineering repair and validated continuation are already authorized; do not ask again for each recoverable defect.",
+    "action": "Continue native56 under active heartbeat. General engineering repairs and compatible continuation are authorized; no repeated confirmation.",
     "automatic_continuation": true,
     "next_attempt_authorized": true,
     "explicit_resume_required": false,
@@ -4104,18 +4252,18 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "attempt": 55,
-    "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
-    "reason": "No current stop. Repaired frozen successor is running; extraction submitted24 artifacts. Existing local leaked account slots were recovered without changing unknown fees; same55 resumed independent source review.",
+    "attempt": 56,
+    "run_id": "c02e48f9745641aca4d641226dacce25",
+    "reason": "No current stop; compatible stages retained and new independent reviews admitted.",
     "paused": false,
     "stopped": false,
     "new_runs_authorized": true,
     "automatic_continuation": true,
-    "continuation_scope": "Only necessary engineering repair and current research; no scientific reroll, unknown resend, budget increase or automatic external evaluation.",
-    "source_commit": "889d16e7f1fbb250a5666d574fc9d733af9b6f28",
-    "source_version": "f31e8db2f1350c4901769e435c02c1db24062d3e9c0ea2acb897c90d0ef2704e",
+    "continuation_scope": "Only necessary verified engineering repair with compatible scientific-stage continuation; no scientific reroll, unknown resend, budget increase or automatic external evaluation.",
+    "source_commit": "e1edaf29f60edea5bfa4cddaae968ae7e6eded83",
+    "source_version": "e5e3e45ba223b74e3b6b49e02515ccbc0fbe16a39666a2692fd8d29339bfed4d",
     "frozen_code_modified": false,
-    "monitoring_automation_id": "55",
+    "monitoring_automation_id": "e-dara-56",
     "monitoring_status": "ACTIVE"
   },
   "historical_stop_boundaries": [
@@ -4251,5 +4399,46 @@
     "offline_distinct_nodes": 134,
     "source_config_changes_from54": [],
     "new_paid_diagnostic_calls": 0
+  },
+  "scientific_continuation_release": {
+    "feature_id": "P333-X40",
+    "manifest": "evaluation/manifests/p333-scientific-continuation-v1.json",
+    "offline_distinct_nodes": 205,
+    "source_commit": "e1edaf29f60edea5bfa4cddaae968ae7e6eded83",
+    "source_version": "e5e3e45ba223b74e3b6b49e02515ccbc0fbe16a39666a2692fd8d29339bfed4d",
+    "plan_sha256": "f221de5ab6fb2fc2f97b8a9b01c6c456e0509e6b3cdc7e1e13ed600bd56e0e20",
+    "retained": {
+      "atom": {
+        "invalidated": 0,
+        "retained": 6
+      },
+      "obligation": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "parsed": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "relation": {
+        "invalidated": 0,
+        "retained": 8
+      },
+      "screening": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "source_review": {
+        "invalidated": 0,
+        "retained": 10
+      },
+      "statement": {
+        "invalidated": 0,
+        "retained": 5
+      }
+    },
+    "actual_inherited_projection_verified": true,
+    "original_records_and_fees_preserved": true,
+    "new_provider_calls_for_inherited_science": 0
   }
 }

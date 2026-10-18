@@ -2,7 +2,7 @@
 
 ## P333-X31 验证边界
 
-P333-X31 完成冻结配置驱动的有界 format repair，源码绑定见 [X31 验收记录](manifests/p333-bounded-format-repair-v1.json)。最终 **95+1** 项定向测试通过，覆盖重复 correction、内容与 schema 双门、attempt 绑定、Policy 实际契约、Study/Report 分派、第二次 not_sent 恢复、received_unsettled 恢复、live 配置/账本及生产 fake-provider submit/decide。恢复复用 attempt 保存的 request messages；未启动真实 run。
+P333-X31 完成冻结配置驱动的有界 format repair，源码绑定见 [X31 验收记录](manifests/p333-bounded-format-repair-v1.json)。最终 **96+1** 项定向测试通过，覆盖重复 correction、内容与 schema 双门、attempt 绑定、Policy 实际契约、Study/Report 分派、第二次 not_sent 恢复、received_unsettled 恢复、live 配置/账本及生产 fake-provider submit/decide。恢复复用 attempt 保存的 request messages；未启动真实 run。
 
 ## P333-X30 验证边界
 
@@ -20,7 +20,7 @@ X29 已 retired：移除 candidate check 的 `review_submission_feedback` 破坏
 
 ## P333-X28 验证边界
 
-P333-X28 完成 source review 的 acquisition 工作记录投影，源码绑定见 [X28 验收记录](manifests/p333-review-context-projection-v1.json)。第 45 次 review12 上下文 748,884 bytes，acquisition_outcomes 505,548；离线重建为 481,694 bytes。`source_author_reports` 从存储原包派生，ProposalContext/source-review 交付检查使用同一投影契约；98 项投影/来源消费者/非空 acquisition 测试通过。未做真实 run。
+P333-X28 完成 source review 的 acquisition 工作记录投影，源码绑定见 [X28 验收记录](manifests/p333-review-context-projection-v1.json)。第 45 次 review12 上下文 748,884 bytes，acquisition_outcomes 505,548；离线重建为 481,694 bytes。`source_author_reports` 从存储原包派生，ProposalContext/source-review 交付检查使用同一投影契约；99 项投影/来源消费者/非空 acquisition 测试通过。未做真实 run。
 
 ## P333-X27 验证边界
 

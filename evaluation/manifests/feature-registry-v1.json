@@ -21230,7 +21230,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-review-context-projection-v1.json",
         "schema_version": "edara.review-context-projection/v1",
-        "sha256": "a6baf9b8ae6656e6e56100f570a54d5242ced8e8c8d138bf48aa04cd6b8a92bd",
+        "sha256": "ea81e195d90f099ac9c0ccdb923653eb5d58a776f624da34fd594a77f7536a8a",
         "verdict": "passed",
         "verdict_field": "status"
       },
@@ -21334,7 +21334,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-candidate-feedback-projection-v1.json",
         "schema_version": "edara.candidate-feedback-projection/v1",
-        "sha256": "09a8071394b9e8d55a739209b35506d74ba9c611c65c0017b936423ecac7a419",
+        "sha256": "0a13157706aeb061be23311e42dc51fe114034d830b66886f7473252c4d3e665",
         "verdict": "retired",
         "verdict_field": "status"
       },
@@ -21578,7 +21578,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-bounded-format-repair-v1.json",
         "schema_version": "edara.bounded-format-repair/v1",
-        "sha256": "3e270128636d976c4e4b21b78ee6cfbe7550e6c898eeb52b49050aba4a9e4359",
+        "sha256": "f5fa5bbe091da150af8113e0a205b1c0be8a7994e01338dedbc216d1f291abb4",
         "verdict": "passed",
         "verdict_field": "status"
       },

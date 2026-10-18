@@ -2,13 +2,13 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
-P333-X31 已在开发树实现有界重复 format repair：冻结配置 `max_format_repairs_per_task`（默认 5）驱动，同一失败每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发已收到响应；accepted 前同时验证内容保持和任务实际输出契约。最终离线 **95+1** 项定向测试通过，见 [验收记录](evaluation/manifests/p333-bounded-format-repair-v1.json)。
+P333-X31 已在开发树实现有界重复 format repair：冻结配置 `max_format_repairs_per_task`（默认 5）驱动，同一失败每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发已收到响应；accepted 前同时验证内容保持和任务实际输出契约。最终离线 **96+1** 项定向测试通过，见 [验收记录](evaluation/manifests/p333-bounded-format-repair-v1.json)。
 
 P333-X30 已在开发树为 candidate check 增加无损包装：模型返回完整裸 `CandidateAssessment` 时，只补 `kind`/text/assessment 外壳，科学字段不变；不完整对象仍拒绝。29 项 Proposal 输出契约测试通过，见 [验收记录](evaluation/manifests/p333-candidate-assessment-envelope-v1.json)。
 
 P333-X29 已 **retired**：它曾移除 candidate check 的 `review_submission_feedback`，但该字段是候选 Reviewer 自身的纠正反馈/原稿绑定；review-loop 审计失败后已恢复。只有 acquisition_outcomes 作者工作记录仍可投影，见 [X29 记录](evaluation/manifests/p333-candidate-feedback-projection-v1.json)。
 
-P333-X28 已在开发树把 acquisition 工作记录投影扩展到 source review：review/candidate check 的模型 package 排除 acquisition_outcomes，来源、spans、author reports、checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生，不会因投影不可达；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 的 748,884 bytes 上下文离线降到 481,694 bytes；98 项投影/来源消费者/非空 acquisition 测试通过，见 [验收记录](evaluation/manifests/p333-review-context-projection-v1.json)。
+P333-X28 已在开发树把 acquisition 工作记录投影扩展到 source review：review/candidate check 的模型 package 排除 acquisition_outcomes，来源、spans、author reports、checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生，不会因投影不可达；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 的 748,884 bytes 上下文离线降到 481,694 bytes；99 项投影/来源消费者/非空 acquisition 测试通过，见 [验收记录](evaluation/manifests/p333-review-context-projection-v1.json)。
 
 P333-X27 已在开发树为 summary 工作历史加容量边界：最多 700k bytes 的最新完整消息，旧历史用 omitted 元数据表示，checkpoint tool receipts、科学上下文和普通消息不变。第 44 次 acquire summary 的 1.38MB 超限是直接证据；14 项测试通过，见 [验收记录](evaluation/manifests/p333-summary-history-bound-v1.json)。
 

@@ -16,7 +16,7 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 ## 已交付：P333-X31 有界重复 format repair
 
-冻结配置 `max_format_repairs_per_task`（默认 5）驱动同 task 内多次 correction；每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发；accepted 前同时验证内容保持和任务实际输出契约（Policy 用调用方 PolicyOutputContract；Study/Report 按授权 work_kind）。最终 **95+1** 项定向测试通过，见 [P333-X31 验收记录](../evaluation/manifests/p333-bounded-format-repair-v1.json)。
+冻结配置 `max_format_repairs_per_task`（默认 5）驱动同 task 内多次 correction；每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发；accepted 前同时验证内容保持和任务实际输出契约（Policy 用调用方 PolicyOutputContract；Study/Report 按授权 work_kind）。最终 **96+1** 项定向测试通过，见 [P333-X31 验收记录](../evaluation/manifests/p333-bounded-format-repair-v1.json)。
 
 ## 已撤回：P333-X29 候选检查 feedback 投影
 
@@ -28,7 +28,7 @@ X29 已 retired：candidate check 的 `review_submission_feedback` 是其自身�
 
 ## 已交付：P333-X28 source review 上下文投影
 
-P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；98 项投影/来源消费者/非空 acquisition 测试通过，见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
+P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；99 项投影/来源消费者/非空 acquisition 测试通过，见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
 
 ## 已交付：P333-X27 summary 工作历史边界
 

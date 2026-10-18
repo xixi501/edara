@@ -16,17 +16,17 @@
     "projected_package_validation": true,
     "source_feedback_binding": true
   },
-  "distinct_test_nodes_finally_passed": 98,
+  "distinct_test_nodes_finally_passed": 99,
   "test_batches": [
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-final-offline3.xml",
-      "sha256": "9c9b85b37fca1fc274675d439c0ed9e73f7879e444232030bbd80a6cc8cd727c",
-      "tests": 95,
+      "file": "E-DARA-framework-data/tmp/user/p333-final-offline4.xml",
+      "sha256": "fe5f47261ab83e77eafe7fc26c98a94446defac61c4821b97fe2113a7b867579",
+      "tests": 96,
       "failures": [],
       "errors": 0,
-      "seconds": 228.75,
-      "source_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
-      "scope": "Projection/delivery/source consumers and contract dispatch."
+      "seconds": 233.42,
+      "source_commit": "3e72b4933b70783b41c977b7d199ce6554d9ea11",
+      "scope": "Final offline integration: projection, delivery, source consumers, contract dispatch."
     },
     {
       "file": "E-DARA-framework-data/tmp/user/p333-x28-acq.xml",
@@ -35,8 +35,8 @@
       "failures": [],
       "errors": 0,
       "seconds": 9.67,
-      "source_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
-      "scope": "Nonempty acquisition_outcomes source_author_reports and independent source review."
+      "source_commit": "3e72b4933b70783b41c977b7d199ce6554d9ea11",
+      "scope": "Nonempty acquisition source_author_reports and independent review."
     }
   ],
   "source_files": {

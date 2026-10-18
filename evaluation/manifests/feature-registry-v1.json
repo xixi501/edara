@@ -22359,7 +22359,7 @@
           "P333-X34"
         ]
       },
-      "expected_behavior": "Opt-in frozen bounded retries reuse the exact confirmed-unsent operation and existing checkpoints/waits; explicit predecessor handoff accepts a proven paused transport wait without fabricating a failure. Unknown outcomes and received operations are never resent.",
+      "expected_behavior": "Opt-in frozen bounded retries reuse the exact confirmed-unsent operation and existing checkpoints/waits; explicit predecessor handoff accepts a proven paused transport wait without fabricating a failure. Unknown outcomes and received operations are never resent. Maintenance target: provider deadline errors use the existing task-scoped outcome_unknown boundary, never not_sent or implicit resend; independent confirmed-unsent work retains its original recovery contract.",
       "feature_id": "P333-X35",
       "implementation": {
         "boundary": "Reuse existing host, operation send_count, resource waits, ownership and lineage binding; no new scheduler or recovery ledger.",
@@ -22374,7 +22374,8 @@
           "src/edara/framework/storage/resources.py",
           "tests/framework/test_confirmed_unsent_recovery.py",
           "tests/framework/test_paused_transport_handoff.py",
-          "tests/framework/test_host_not_sent.py"
+          "tests/framework/test_host_not_sent.py",
+          "src/edara/framework/storage/live_calls.py"
         ]
       },
       "non_goals": [
@@ -22382,13 +22383,13 @@
         "No changes to old frozen runs, costs, holds or scientific gates.",
         "No external evaluation or increased campaign budget."
       ],
-      "problem": "Attempt53 stopped after a proven pre-HTTP ConnectError without response, charge or hold. User now authorizes autonomous engineering recovery and a new run under the existing cumulative budget.",
+      "problem": "Attempt53 stopped after a proven pre-HTTP ConnectError without response, charge or hold. User now authorizes autonomous engineering recovery and a new run under the existing cumulative budget. Run56 additionally exposed an uncaught provider deadline TimeoutError after its unknown ledger entry, interrupting independent tasks.",
       "result": {
         "bound_commit": "24fde0fda5f52e182892ea2b4823c13bf8efc801",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-confirmed-unsent-recovery-v1.json",
         "schema_version": "edara.confirmed-unsent-recovery-acceptance/v1",
-        "sha256": "7842f83b10f12a512b2d08802dbc183d68774d09c8e1f0802e03d0b0dd128b98",
+        "sha256": "63bd0df911565e2872ae0cb64871248126acbdc952f17e72d308352b2f9492db",
         "verdict": "passed",
         "verdict_field": "status"
       },

@@ -217,5 +217,16 @@
     "Working-summary fixture uses the shared production pipeline and actual source-review submission, not replay of the old run53 or proof of real model scientific quality.",
     "No live request was sent during offline acceptance. User has separately authorized new run54 under the same cumulative budget.",
     "Existing host, LangGraph/checkpoints, attempts and lineage transactions reused; no new recovery ledger or scheduler."
-  ]
+  ],
+  "maintenance": {
+    "provider_deadline_boundary": {
+      "status": "in_progress",
+      "baseline_commit": "209ce8842e87d91f11d63dad7be79d925bbf5773",
+      "observed_run": 56,
+      "problem": "Outer provider deadline TimeoutError was recorded as outcome_unknown but escaped the host task boundary and interrupted independent work.",
+      "required_behavior": "Convert only the wait_for provider TimeoutError into the existing FrameworkError(outcome_unknown), preserving cause, original raw absence, hold and send count. Unknown never resends; independently confirmed not_sent remains on original task/operation/deadline/budget.",
+      "verification": "Pending targeted fake live-adapter and host integration tests; historical119 nodes remain bound to original source.",
+      "frozen_run56_changed": false
+    }
+  }
 }

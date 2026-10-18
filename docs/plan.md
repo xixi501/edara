@@ -28,7 +28,7 @@ X29 已 retired：candidate check 的 `review_submission_feedback` 是其自身�
 
 ## 已交付：P333-X28 source review 上下文投影
 
-P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；19 项来源消费者测试通过，见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
+P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；22 项来源消费者/非空 acquisition 测试通过，见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
 
 ## 已交付：P333-X27 summary 工作历史边界
 

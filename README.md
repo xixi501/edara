@@ -8,7 +8,7 @@ P333-X30 已在开发树为 candidate check 增加无损包装：模型返回完
 
 P333-X29 已 **retired**：它曾移除 candidate check 的 `review_submission_feedback`，但该字段是候选 Reviewer 自身的纠正反馈/原稿绑定；review-loop 审计失败后已恢复。只有 acquisition_outcomes 作者工作记录仍可投影，见 [X29 记录](evaluation/manifests/p333-candidate-feedback-projection-v1.json)。
 
-P333-X28 已在开发树把 acquisition 工作记录投影扩展到 source review：review/candidate check 的模型 package 排除 acquisition_outcomes，来源、spans、author reports、checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生，不会因投影不可达；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 的 748,884 bytes 上下文离线降到 481,694 bytes；19 项来源消费者测试通过，见 [验收记录](evaluation/manifests/p333-review-context-projection-v1.json)。
+P333-X28 已在开发树把 acquisition 工作记录投影扩展到 source review：review/candidate check 的模型 package 排除 acquisition_outcomes，来源、spans、author reports、checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生，不会因投影不可达；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 的 748,884 bytes 上下文离线降到 481,694 bytes；22 项来源消费者/非空 acquisition 测试通过，见 [验收记录](evaluation/manifests/p333-review-context-projection-v1.json)。
 
 P333-X27 已在开发树为 summary 工作历史加容量边界：最多 700k bytes 的最新完整消息，旧历史用 omitted 元数据表示，checkpoint tool receipts、科学上下文和普通消息不变。第 44 次 acquire summary 的 1.38MB 超限是直接证据；14 项测试通过，见 [验收记录](evaluation/manifests/p333-summary-history-bound-v1.json)。
 

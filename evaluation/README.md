@@ -20,7 +20,7 @@ X29 已 retired：移除 candidate check 的 `review_submission_feedback` 破坏
 
 ## P333-X28 验证边界
 
-P333-X28 完成 source review 的 acquisition 工作记录投影，源码绑定见 [X28 验收记录](manifests/p333-review-context-projection-v1.json)。第 45 次 review12 上下文 748,884 bytes，acquisition_outcomes 505,548；离线重建为 481,694 bytes。`source_author_reports` 从存储原包派生，ProposalContext/source-review 交付检查使用同一投影契约；19 项来源消费者测试通过。未做非空 acquisition_outcomes 的完整 live source review。
+P333-X28 完成 source review 的 acquisition 工作记录投影，源码绑定见 [X28 验收记录](manifests/p333-review-context-projection-v1.json)。第 45 次 review12 上下文 748,884 bytes，acquisition_outcomes 505,548；离线重建为 481,694 bytes。`source_author_reports` 从存储原包派生，ProposalContext/source-review 交付检查使用同一投影契约；22 项来源消费者/非空 acquisition 测试通过。未做真实 run。
 
 ## P333-X27 验证边界
 

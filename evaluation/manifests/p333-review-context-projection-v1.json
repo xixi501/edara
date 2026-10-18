@@ -16,7 +16,7 @@
     "projected_package_validation": true,
     "source_feedback_binding": true
   },
-  "distinct_test_nodes_finally_passed": 124,
+  "distinct_test_nodes_finally_passed": 22,
   "test_batches": [
     {
       "file": "E-DARA-framework-data/tmp/user/p333-final-offline2.xml",
@@ -27,6 +27,16 @@
       "seconds": 276.99,
       "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
       "scope": "Full offline integration including source-review consumers and contract dispatch."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x28-acq.xml",
+      "sha256": "35faa7fd69078ed28d4d4033df5fd390d1ecb8322bf7d339338eab265578f32e",
+      "tests": 3,
+      "failures": [],
+      "errors": 0,
+      "seconds": 9.67,
+      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+      "scope": "Nonempty acquisition_outcomes: source_author_reports delivery and independent source review."
     }
   ],
   "source_files": {

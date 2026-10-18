@@ -22503,7 +22503,10 @@
       "feature_id": "P333-X36",
       "implementation": {
         "boundary": "Reuse RecordedSummarization, AsyncCalls, deterministic operation IDs and existing task budget/configuration; no second recovery ledger, scheduler or task retry framework.",
-        "commits": [],
+        "commits": [
+          "4ff1805fa71b7e41fff52fa742af709a8e55170c",
+          "d62f36da569ad2b00320a780646afd2b965c003b"
+        ],
         "paths": [
           "src/edara/framework/context/middleware.py",
           "tests/framework/test_summary_feedback.py",
@@ -22517,16 +22520,27 @@
         "No new recovery ledger, scheduler, budget or external evaluation."
       ],
       "problem": "Run54 preserved a paid malformed working_summary JSON response; the worker failed invalid_summary and Policy redispatched the entire extraction. The summarizer currently has no own schema-feedback path.",
-      "result": null,
+      "result": {
+        "bound_commit": "d62f36da569ad2b00320a780646afd2b965c003b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-context-recovery-v1.json",
+        "schema_version": "edara.context-recovery-acceptance/v1",
+        "sha256": "4e8b3232151890f3ea59b972feddbca8c148ca87e30cdeba7e107e90544dff78",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "4ff1805fa71b7e41fff52fa742af709a8e55170c",
+          "d62f36da569ad2b00320a780646afd2b965c003b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Recorded working-summary contract feedback before worker failure"
     },
     {
@@ -22620,7 +22634,10 @@
       "feature_id": "P333-X37",
       "implementation": {
         "boundary": "Reuse current Policy memory tool loop, serial ToolNode, per-call receipts and validate_observation; no parallel shared active_call or new task/controller.",
-        "commits": [],
+        "commits": [
+          "4ff1805fa71b7e41fff52fa742af709a8e55170c",
+          "d62f36da569ad2b00320a780646afd2b965c003b"
+        ],
         "paths": [
           "src/edara/framework/runtime/control.py",
           "tests/framework/test_policy_memory_batches.py"
@@ -22632,16 +22649,27 @@
         "No new recovery ledger, scheduler, budget or external evaluation."
       ],
       "problem": "Run54 Policy returned two legitimate read_memory calls with unique IDs, both granted in the exact request directory. The controller rejected len(tool_calls)!=1 as unauthorized before either read; this is a controller restriction, not an actual scope violation.",
-      "result": null,
+      "result": {
+        "bound_commit": "d62f36da569ad2b00320a780646afd2b965c003b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-context-recovery-v1.json",
+        "schema_version": "edara.context-recovery-acceptance/v1",
+        "sha256": "4e8b3232151890f3ea59b972feddbca8c148ca87e30cdeba7e107e90544dff78",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "4ff1805fa71b7e41fff52fa742af709a8e55170c",
+          "d62f36da569ad2b00320a780646afd2b965c003b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Serial authorized Policy memory tool batches in one native response"
     },
     {
@@ -22740,7 +22768,10 @@
       "feature_id": "P333-X38",
       "implementation": {
         "boundary": "Reuse Science ToolStrategy, AgentMiddleware/checkpoint fields, MandatoryContext and exact task reads; remove obsolete one-round wrapper, not the scientific reading validator.",
-        "commits": [],
+        "commits": [
+          "4ff1805fa71b7e41fff52fa742af709a8e55170c",
+          "d62f36da569ad2b00320a780646afd2b965c003b"
+        ],
         "paths": [
           "src/edara/framework/runtime/science.py",
           "src/edara/framework/context/middleware.py",
@@ -22754,16 +22785,27 @@
         "No new recovery ledger, scheduler, budget or external evaluation."
       ],
       "problem": "Run54 extract corrected the first three unread citations, then added a different unread citation. The runtime hardcoded one feedback round and working summarization removed the dynamic feedback. The reading rejection is correct; global coverage-directory IDs are not current-task reads.",
-      "result": null,
+      "result": {
+        "bound_commit": "d62f36da569ad2b00320a780646afd2b965c003b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-context-recovery-v1.json",
+        "schema_version": "edara.context-recovery-acceptance/v1",
+        "sha256": "4e8b3232151890f3ea59b972feddbca8c148ca87e30cdeba7e107e90544dff78",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "4ff1805fa71b7e41fff52fa742af709a8e55170c",
+          "d62f36da569ad2b00320a780646afd2b965c003b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Native same-task source-read feedback with pinned unresolved obligations"
     }
   ],

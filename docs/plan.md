@@ -2,13 +2,23 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前停点：第 42 次候选 check 容量与预算边界（2026-10-18）
+## 当前停点：第 44 次 acquire summary 容量与格式纠正（2026-10-18）
+
+第 44 次 run `e33de52696d247388703baa5dc267907` 使用 X26 冻结源码启动；形成 28 个科学制品、11 条 accepted 来源审查，进入 acquire。三个 review 任务的格式纠正被 `scientific_change_in_format_repair` Gate 拒绝；最后一个 acquire summary 请求增长到 **1,382,466 bytes**，超过 summary 输入上限并 `context_capacity`，Policy 只剩 stop。attempt 成本 $2.614175；campaign spent $25.983242；生成侧可用 $23.904678。旧响应、失败、费用和 28 个制品全部保留；没有完整 Proposal。
+
+P333-X27 已离线限制 summary 引用历史最多 700k bytes，14 项测试通过；尚未用新 attempt 验证。
+
+## 第 42 次候选 check 容量与预算边界（历史）
 
 第 42 次 run `f166e4e3da594fa98de2ad1cd0ae18d8` 使用 `6b8bda2` 后的冻结源码启动，source_version `eb9b0e...`；config 使用 `review_batch_objects=1`、reviewer `max_output_tokens=32768`。它形成 68 个科学制品、2 个候选、13 条 accepted / 1 条 insufficient 来源审查，并进入两个候选的 `check_candidate`。
 
 两个 check_candidate 任务仍在完整 wire input 处触发 `context_capacity`；这是**候选检查**的容量，不是来源 review 批次。中间一次 SQLite `database is locked` 进程退出已通过原冻结环境 resume 结算（原始响应已保存，无重发），最终 run `stopped=true`、无 pending task、无完整 Proposal。attempt 成本 $3.166901，campaign 累计 spent $23.088150，held $0.055155，生成侧可用 **$0.856695**。
 
 当前低于“新 attempt 至少 $3.00、低于 $1.50 不再新开”的护栏，因此停止新增真实 attempt；第 42 次原响应、费用、2 个候选、审查和容量失败全部保留。P333-X26 已离线把两个 check 的模型上下文从 611k/724k 降到 376k/489k；仍需新的预算或 campaign 授权才能真实验证。
+
+## 已交付：P333-X27 summary 工作历史边界
+
+P333-X27 限制 summary 调用引用最多 700,000 bytes 的最新完整工作历史；旧历史以 omitted 元数据表示，checkpoint tool receipts 和科学上下文不变。第 44 次 acquire summary 的 44,343→1,382,466 bytes 增长是直接证据；14 项测试通过，见 [P333-X27 验收记录](../evaluation/manifests/p333-summary-history-bound-v1.json)。未发送真实模型调用。
 
 ## 已交付：P333-X26 候选检查上下文投影
 

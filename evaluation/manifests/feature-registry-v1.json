@@ -20996,6 +20996,131 @@
       ],
       "status": "accepted",
       "title": "Candidate-check context excludes author acquisition work reports"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_summary_history_bound.py::test_short_history_is_quoted_unchanged",
+          "tests/framework/test_summary_history_bound.py::test_long_history_keeps_newest_complete_messages",
+          "tests/framework/test_summary_history_bound.py::test_oversized_single_message_becomes_metadata_not_content"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt44's saved acquire task demonstrates the 1.38MB summary request, but the run is stopped and is not resumed or replayed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.summary_history_byte_bounded",
+            "metric_id": "summary_history_byte_bounded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.newest_messages_preserved",
+            "metric_id": "newest_messages_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.oversized_message_metadata_only",
+            "metric_id": "oversized_message_metadata_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.tool_receipts_unchanged",
+            "metric_id": "tool_receipts_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.scientific_context_unchanged",
+            "metric_id": "scientific_context_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "6103325fd7520b67ea39ecdf6a1eddacdc8dd497",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "8771d69f15a9a7917aa0c3e789c1df3507dbf77cd7ee436bd14f973a60ac184d",
+        "inputs": [
+          {
+            "path": "src/edara/framework/context/middleware.py",
+            "sha256": "9d99b935a437f9390428df9793142b7cf9218cdc526539d5b2704ca4ac487e75"
+          }
+        ],
+        "observation": "Attempt44 decision-17 acquire summary requests grew from 44343 to 1382466 bytes; the final summary failed complete-input capacity with no material trimmed."
+      },
+      "consumers": [
+        "Science and Proposal worker summary calls",
+        "RecordedSummarization working history",
+        "Acquisition and synthesis long-running workers"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X24",
+          "P333-X26"
+        ]
+      },
+      "expected_behavior": "Summary calls quote at most 700000 bytes of working history; the newest complete messages that fit are retained and elapsed messages are represented by an omitted-message count or metadata-only stub. Checkpointed tool receipts remain complete in state; scientific task context and normal agent messages are unchanged.",
+      "feature_id": "P333-X27",
+      "implementation": {
+        "boundary": "Only RecordedSummarization's quoted working-history projection and its tests. No scientific task context, tool receipt, Gate, budget or old-run change.",
+        "commits": [
+          "3645f4707172fc48a40768346974cea93c1280bd"
+        ],
+        "paths": [
+          "src/edara/framework/context/middleware.py",
+          "tests/framework/test_summary_history_bound.py",
+          "evaluation/manifests/p333-summary-history-bound-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not truncate scientific context, required spans, candidate evidence or tool receipts.",
+        "Do not replace actual tool receipts with summary notes.",
+        "Do not apply the bound to normal agent messages.",
+        "Do not claim a post-X27 live attempt has validated the cap."
+      ],
+      "problem": "Attempt44's acquire summary requests grew from 44343 to 1382466 bytes; the final summary failed complete-input capacity before sending, even though the task had an open gap and evidence work.",
+      "result": {
+        "bound_commit": "3645f4707172fc48a40768346974cea93c1280bd",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-summary-history-bound-v1.json",
+        "schema_version": "edara.summary-history-bound/v1",
+        "sha256": "a1bf57e9a55b096d5e9861ee18b974ca3f3c8791695191c51f75cc0aca90e68f",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "3645f4707172fc48a40768346974cea93c1280bd"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Bound summary working history without dropping tool receipts"
     }
   ],
   "registry_id": "edara-public-features",

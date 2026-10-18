@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X27：summary 工作历史边界
+
+summary 调用最多引用 700k bytes 的最新完整工作历史；旧消息以 omitted 元数据表示，tool receipts 仍完整保存在 state。不要手工裁剪科学上下文或 receipts；该修复不改变候选/来源 Gate。第 44 次 acquire summary 已证明 1.38MB 会超限。
+
 ## P333-X26：候选检查上下文投影
 
 candidate check 的模型可见 package 不再包含 acquisition_outcomes 作者工作记录；仅此字段被投影掉，存储和所有科学内容不变。第 42 次两个 check 上下文由 611k/724k 降到 376k/489k（离线重建）。不要手工删除 acquisition 记录或把它当作候选证据；新 attempt 仍需要新的预算授权。

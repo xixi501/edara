@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X27
+
+- summary 调用限制为最多 700k bytes 的最新完整工作历史；超出部分用 omitted 元数据表示，tool receipts 和科学上下文不变。
+- 第 44 次 acquire summary 的 1.38MB 超限是直接证据；14 项上下文/summary 测试通过，未发送新模型调用。
+
 ## P333-X26
 
 - candidate check 的模型上下文排除 acquisition_outcomes 作者工作记录；保留候选、证据、条件、反证、rubrics 和全部存储内容，其他 worker 不变。

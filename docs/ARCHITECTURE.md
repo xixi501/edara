@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## P333-X27：summary 工作历史容量边界
+
+`RecordedSummarization` 的 summary 调用只引用最多 700,000 bytes 的最新完整工作历史；超出部分用 `omitted_message_count` 或 `omitted_working_message` 元数据表示。checkpoint 中的 `summary_tool_results` 仍完整保留，科学任务上下文、required spans、候选证据和普通 agent messages 不变。第 44 次 acquire summary 从 44,343 bytes 增长到 1,382,466 bytes 并超限；该修复仅约束 summary 的引用历史。
+
 ## P333-X26：候选检查上下文的 acquisition 投影
 
 `context/builder.py` 对 `check_candidate` 的模型可见 package 做唯一投影：去掉 `acquisition_outcomes` 作者工作记录，因为它们是采集过程说明，不是候选检查所需的科学证据。存储 package、候选、证据、条件、反证、review findings、rubrics 和全部 Gate 不变；`candidate`、`review_proposal` 和 evidence worker 继续保留 acquisition 记录。

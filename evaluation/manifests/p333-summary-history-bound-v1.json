@@ -1,0 +1,53 @@
+{
+  "schema_version": "edara.summary-history-bound/v1",
+  "feature_id": "P333-X27",
+  "title": "Bound summary working history without dropping tool receipts",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "3645f4707172fc48a40768346974cea93c1280bd",
+  "checks": {
+    "summary_history_byte_bounded": true,
+    "newest_messages_preserved": true,
+    "oversized_message_metadata_only": true,
+    "tool_receipts_unchanged": true,
+    "scientific_context_unchanged": true
+  },
+  "distinct_test_nodes_finally_passed": 14,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x27-context.xml",
+      "sha256": "81adde2d156e0a967b8f78f9ef5745b35fe5098824fdbb653e6e55f175e6aee9",
+      "tests": 14,
+      "failures": [],
+      "errors": 0,
+      "seconds": 6.61,
+      "source_commit": "3645f4707172fc48a40768346974cea93c1280bd",
+      "scope": "New bounded-summary-history tests plus context science summary identity/recovery/missing-operation suites."
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/context/middleware.py": "4fbeaeb9907ec8695b34bbcfbaba18a744edd2090dc35187ffd8dd2eb336dc25",
+    "tests/framework/test_summary_history_bound.py": "0e4fef0e165e22dae7a58e14742e513e77b39853a1f462b01ca703eea1492f0c"
+  },
+  "verified_boundaries": [
+    "Attempt44 decision-17 acquire summary requests grew from 44,343 to 1,382,466 bytes; the 1.38MB summary failed complete-input capacity before sending.",
+    "RecordedSummarization now sends at most 700,000 bytes of quoted working history; if the selected history exceeds the bound, the newest complete messages fitting are quoted and elapsed messages become metadata.",
+    "A single oversized message becomes an explicit omitted_working_message metadata row rather than being silently truncated; the checkpointed summary_tool_results receipts remain complete in state.",
+    "Only the summary call's quoted history is bounded. Scientific task context, required spans, candidate evidence and normal agent messages are unchanged."
+  ],
+  "failure_history": [
+    "The first test attempt failed because messages_to_dict stores ids under data.id; the helper/tests were corrected before the final 14-test batch."
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "No post-X27 live attempt was prepared or started during the feature verification.",
+    "The summary cap has not been exercised by a real acquire worker; only saved task metadata and focused tests prove the byte bound.",
+    "Format-repair failures in attempt44 and the missing proposal scientific content are separate and remain unresolved."
+  ]
+}

@@ -112,10 +112,14 @@ def original(repo, db, task_id):
     feedback["structural_diagnostics"] = structural_diagnostics(value,
         [repo._any_artifact(db, key) for key in task.input_artifact_ids])
     if repair:
-        corrected = db.execute("SELECT * FROM operations WHERE operation_id=?", (repair["operation_id"],)).fetchone()
+        from .format_repair import effective_attempt_operation
+        repair_data = json.loads(repair["data"])
+        effective = effective_attempt_operation(repair_data) or repair["operation_id"]
+        corrected = db.execute("SELECT * FROM operations WHERE operation_id=?", (effective,)).fetchone()
         if corrected and corrected["response_ref"]:
             feedback.update(failed_format_operation_id=corrected["operation_id"],
-                failed_format_response=json.loads(corrected["response_ref"]), failed_format_payload=_reply(repo, corrected))
+                failed_format_response=json.loads(corrected["response_ref"]), failed_format_payload=_reply(repo, corrected),
+                failed_format_attempts=list(repair_data.get("attempts", ())))
     return feedback
 
 

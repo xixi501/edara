@@ -114,9 +114,15 @@ def control_graph(repo, calls, checkpointer, hook):
                     if (contract and repaired_error.code == "illegal_action"
                             and repo.runtime_settings().get("review_loop_contract")):
                         from ..storage.policy_feedback import correct
+                        from langchain_core.messages import messages_from_dict
+                        from ..domain.workspace import ScopedBlob
+                        failed_operation = getattr(repaired_error, "failed_operation_id", decision_call_id)
+                        with repo.workspace.connection() as db:
+                            operation = repo._operation(db, failed_operation, root.task_id)
+                            saved = repo.blobs.get(ScopedBlob.model_validate_json(operation["request_ref"]))
                         response, decision_call_id, messages = await correct(
-                            calls, decision_call_id, root, messages, repaired_error,
-                            model_identity=backend._llm_type)
+                            calls, failed_operation, root, messages_from_dict(saved["messages"]),
+                            repaired_error, model_identity=backend._llm_type)
                         continue
                     raise
                 # The corrected shape may still choose an unavailable action.

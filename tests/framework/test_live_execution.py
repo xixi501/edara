@@ -35,7 +35,7 @@ class Clock:
 
 
 def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=None, review_loop=False,
-                   format_repairs=5):
+                   format_repairs=1):
     """Only the parser installation check is environmental; run creation is real."""
     models = config().models
     if timeout_seconds is not None:

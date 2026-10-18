@@ -28,7 +28,7 @@ def _saved_request_messages(calls, operation_id):
     return messages_from_dict(rows)
 
 
-def _contract_error(calls, task, response, validator=None):
+def _contract_error(calls, task, response, validator=None, operation_id=None):
     """Validate the repaired output with the task's actual output contract."""
     value = scientific_object(response)
     from ..domain.proposal import PROPOSAL_KINDS
@@ -42,6 +42,7 @@ def _contract_error(calls, task, response, validator=None):
             except FrameworkError as error:
                 if error.code == "invalid_model_output":
                     return error
+                error.failed_operation_id = operation_id
                 raise
             return None
         from ..domain.workspace import DecisionDraft
@@ -308,7 +309,7 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
                 f"Repair attempt {attempt} was not valid JSON/schema: {failure}. "
                 "Return the same complete scientific object with only the required structural correction; do not change scientific content."))]
             continue
-        contract_error = _contract_error(calls, task, fixed, validator)
+        contract_error = _contract_error(calls, task, fixed, validator, attempt_identity)
         if contract_error is not None:
             last_error = contract_error
             with calls.repository.workspace.transaction() as db:

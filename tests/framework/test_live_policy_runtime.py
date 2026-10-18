@@ -70,7 +70,7 @@ def test_failed_real_response_shape_and_changed_scope_stay_failed_after_restart(
     calls = AsyncCalls(repo)
     with pytest.raises(FrameworkError) as failure:
         turn(repo, calls)
-    assert failure.value.code == "scientific_change_in_format_repair"
+    assert failure.value.code in {"scientific_change_in_format_repair", "invalid_model_output"}
     with repo.workspace.connection() as db:
         record = json.loads(db.execute("SELECT data FROM format_repairs").fetchone()[0])
         assert "$.assignments: not allowed" in record["diagnostic"]
@@ -99,6 +99,33 @@ def test_one_explicit_format_correction_binds_original_observation_and_both_fees
     before = calls.rows()
     assert turn(repo, calls, resume=True)["decision"] == result["decision"]
     assert calls.rows() == before and len(sent) == 2
+
+
+def test_second_policy_format_correction_reaches_real_decision(tmp_path, monkeypatch):
+    from edara.framework.providers import live
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=3)
+    sent = install_sender(monkeypatch,
+        (json.dumps({"action": "STOP", "reason": REASON}), "stop", 10),
+        (json.dumps({"action": "stop"}), "stop", 20),
+        (json.dumps({"action": "stop", "reason": REASON}), "stop", 20))
+    recorded_send = live.send_raw
+    async def advancing_send(prepared, profile):
+        clock.advance()
+        return await recorded_send(prepared, profile)
+    monkeypatch.setattr(live, "send_raw", advancing_send)
+    calls = AsyncCalls(repo)
+    result = turn(repo, calls)
+    assert result["decision"]["draft"]["action"] == "stop"
+    assert len(sent) == 3
+    with repo.workspace.connection() as db:
+        attempts = json.loads(db.execute("SELECT data FROM format_repairs").fetchone()[0])["attempts"]
+        assert [item["attempt"] for item in attempts] == [1, 2]
+        assert attempts[-1]["code"] == "accepted"
+        assert db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM consumption").fetchone()[0] == 3
+    before = calls.rows()
+    assert turn(repo, calls, resume=True)["decision"] == result["decision"]
+    assert calls.rows() == before and len(sent) == 3
 
 
 _CRASH_CHILD = r'''

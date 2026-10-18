@@ -4,7 +4,7 @@
   "title": "Source review context excludes author acquisition work reports",
   "status": "passed",
   "date": "2026-10-18",
-  "implementation_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+  "implementation_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
   "checks": {
     "review_acquisition_excluded": true,
     "candidate_check_still_excluded": true,
@@ -12,23 +12,27 @@
     "review_context_reduced": true,
     "source_material_unchanged": true,
     "source_author_reports_preserved": true,
-    "source_feedback_consumer": true
+    "source_feedback_consumer": true,
+    "projected_package_validation": true,
+    "source_feedback_binding": true
   },
-  "distinct_test_nodes_finally_passed": 19,
+  "distinct_test_nodes_finally_passed": 124,
   "test_batches": [
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-x28-consumers2.xml",
-      "sha256": "927283509a7d203c6355b03987ff8d9744a646b852cc53f81496838024598086",
-      "tests": 19,
+      "file": "E-DARA-framework-data/tmp/user/p333-final-offline2.xml",
+      "sha256": "5a8e18bf44afebb9b6ca617c4f2410907b3989e46088a78ff488e4669e478731",
+      "tests": 124,
       "failures": [],
       "errors": 0,
-      "seconds": 49.97,
-      "source_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
-      "scope": "Raw/source review rework with projection/consumer paths."
+      "seconds": 276.99,
+      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+      "scope": "Full offline integration including source-review consumers and contract dispatch."
     }
   ],
   "source_files": {
-    "src/edara/framework/context/builder.py": "94fe216f183969239a64f5ed943fb62f8a1bc862975753680d0cd9e1aa5da3f1",
+    "src/edara/framework/context/builder.py": "982409073cfef32a9395b6010564dd4b1edd73894608238395918f40c9b698bc",
+    "src/edara/framework/storage/proposal_context.py": "0cbebfc9907823bce276c72850aabad4809a21e058e23b781321012f44a8d898",
+    "src/edara/framework/storage/review_diagnostics.py": "04a3330830d1bfde2679f3769579c8e6369b2a04adf2fcfa70845d9fc7317121",
     "src/edara/framework/storage/source_review_feedback.py": "b7ed0af74576b0da83bc505eb154b16c8fc56f575c27f302b3aebc6306ad0944"
   },
   "verified_boundaries": [
@@ -37,7 +41,9 @@
     "Read-only rebuild of the same attempt45 task produced 481694 bytes with acquisition_outcomes empty.",
     "candidate/review_proposal and evidence workers keep acquisition_outcomes; only source review and candidate check are projected.",
     "Model-visible package omits acquisition_outcomes, but source_author_reports is derived from the stored immutable package, so author explanations remain reachable.",
-    "Source-feedback consumers resolve later format-repair attempts and preserve original binding."
+    "Source-feedback consumers resolve later format-repair attempts and preserve original binding.",
+    "ProposalContext and source-review delivery checks validate the same projected package used on the wire, while the stored package remains immutable.",
+    "source_author_reports is derived from the stored package, not the projected model package."
   ],
   "failure_history": [
     "No test failed in the final 15-test batch. The old candidate-projection test name remains present so X26 acceptance remains valid."
@@ -50,8 +56,7 @@
     "git_push_merge": 0
   },
   "not_covered": [
-    "No post-X28 live attempt was prepared or started during feature verification.",
-    "The compacted source review has not been sent to a model; the reduction is offline evidence.",
-    "Attempt45's two format-repair failures and lack of a candidate remain separate; this projection does not resolve them."
+    "No full live source review with nonempty acquisition_outcomes was created; fake consumers and delivery checks cover the projection contract.",
+    "No real run."
   ]
 }

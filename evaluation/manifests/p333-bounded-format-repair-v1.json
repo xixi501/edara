@@ -4,7 +4,7 @@
   "title": "Bounded repeated format repair with unchanged scientific content gate",
   "status": "passed",
   "date": "2026-10-18",
-  "implementation_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+  "implementation_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
   "checks": {
     "first_correction_success_unchanged": true,
     "scientific_change_triggers_next_attempt": true,
@@ -17,37 +17,43 @@
     "received_unsettled_recovers": true,
     "schema_contract_validated_before_accept": true,
     "attempt_binding_reaches_original": true,
-    "source_author_reports_preserved": true
+    "source_author_reports_preserved": true,
+    "projected_package_validation_aligned": true,
+    "policy_actual_contract_used": true,
+    "study_report_dispatch_by_work_kind": true
   },
-  "distinct_test_nodes_finally_passed": 85,
+  "distinct_test_nodes_finally_passed": 125,
   "test_batches": [
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-final-offline.xml",
-      "sha256": "2ba7e59e7569a9d14928a12914c08a10405446d67b1c701aa47378abaa6936ab",
-      "tests": 84,
+      "file": "E-DARA-framework-data/tmp/user/p333-final-offline2.xml",
+      "sha256": "5a8e18bf44afebb9b6ca617c4f2410907b3989e46088a78ff488e4669e478731",
+      "tests": 124,
       "failures": [],
       "errors": 0,
-      "seconds": 217.24,
-      "source_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
-      "scope": "Format repair, live config/ledger, projection, Proposal output, raw source review consumers."
+      "seconds": 276.99,
+      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+      "scope": "Format repair, live config/ledger, context projection, Proposal output, source review consumers, contract dispatch, shared read sets."
     },
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-final-review-audit.xml",
-      "sha256": "44738182f75ed8a57e9e2faf352f202aaf7c17a7ba5199b42b1cdaa161f6b9c4",
+      "file": "E-DARA-framework-data/tmp/user/p333-final-review-audit2.xml",
+      "sha256": "dda76439c024610987881db6c9ea2a3be5e879929a3c6c28447d42100c622c60",
       "tests": 1,
       "failures": [],
       "errors": 0,
-      "seconds": 43.11,
-      "source_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+      "seconds": 45.58,
+      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
       "scope": "Production fake-provider candidate correction submit/decide audit."
     }
   ],
   "source_files": {
-    "src/edara/framework/storage/format_repair.py": "dead19d0d89fbfcb71dec84e4f1dc38e92deeda2398c6cbbce67bbb6ea8b0e4d",
+    "src/edara/framework/storage/format_repair.py": "6b94d05c716b9d527acbd7336fa49fb1aa1572789491ebed4c3830a213b03c34",
     "src/edara/framework/domain/live.py": "30a2adf0fe7ae11b1109a97243a6c479f2c2debf3792b2a17651c74df1ceec4e",
     "src/edara/framework/storage/run_repository.py": "7dfa98d20b992abf89bb52ce93cba8c661eb1ec97a28a1698c99ae4657ac4013",
     "src/edara/framework/storage/policy_feedback.py": "22ce7c309bd378aa9926de03f10acf1563db94387b839849a21d0d8cc2241812",
-    "tests/framework/test_live_format_repair.py": "98ecdf97034943408c8eba21e2199878b6def1c0e17c756faf2acd9d47ae6967"
+    "src/edara/framework/storage/source_review_feedback.py": "b7ed0af74576b0da83bc505eb154b16c8fc56f575c27f302b3aebc6306ad0944",
+    "src/edara/framework/runtime/control.py": "291e2e68ee07320673a36f9ba59dbd7a54aeb9a58da63b01a17f61cd31718110",
+    "tests/framework/test_live_format_repair.py": "98ecdf97034943408c8eba21e2199878b6def1c0e17c756faf2acd9d47ae6967",
+    "tests/framework/test_format_contract_dispatch.py": "4db91fec4712ae0a80264d9c6de3f2bda3b172b47aad14169359a4c2cec73226"
   },
   "verified_boundaries": [
     "The frozen config max_format_repairs_per_task now governs the loop (1..8); test fixtures explicitly set 2/3 and production default is 5.",
@@ -58,7 +64,10 @@
     "Candidate correction feedback remains in the check_candidate package (X29 retired); only acquisition reports are projected.",
     "A content-preserving correction with invalid schema is recorded invalid and never accepted; a later legal correction can continue.",
     "Later attempt operation IDs resolve to the persisted original request and are included in ancestor consumption; source feedback uses the effective attempt.",
-    "Review context still excludes acquisition_outcomes from the package but derives source_author_reports from the stored immutable package."
+    "Review context still excludes acquisition_outcomes from the package but derives source_author_reports from the stored immutable package.",
+    "ProposalContext delivery validation and source-review delivery validation use the same model-facing package projection; the stored package remains immutable.",
+    "Policy format repair invokes the caller's PolicyOutputContract validator; illegal_action is not converted to a format error.",
+    "Study/Report dispatch is selected by authorized work_kind, and a mismatched tool name is rejected."
   ],
   "external_actions": {
     "live_model_requests": 0,
@@ -68,7 +77,8 @@
     "git_push_merge": 0
   },
   "not_covered": [
-    "No live attempt/paid call was performed.",
-    "Full X28 source review with nonempty acquisition_outcomes is covered by consumers, not a new live review."
+    "No live attempt/paid call, prepare/start/resume or real-ledger write was performed.",
+    "Full live source review with nonempty acquisition_outcomes remains unverified; production fake consumers cover the projection/binding path.",
+    "Second correction then submit/decide is covered via original_request and candidate correction audit, not a dedicated second-correction end-to-end scenario."
   ]
 }

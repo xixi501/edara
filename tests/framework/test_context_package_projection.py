@@ -23,6 +23,11 @@ def test_candidate_check_drops_acquisition_work_reports():
     assert projected.acquisition_outcomes == ()
 
 
+def test_review_drops_acquisition_work_reports():
+    projected = _context_package(task("review"), package())
+    assert projected.acquisition_outcomes == ()
+
+
 def test_other_tasks_keep_acquisition_work_reports():
     assert _context_package(task("review_proposal"), package()).acquisition_outcomes == (
         "author-work-report",

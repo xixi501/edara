@@ -160,13 +160,14 @@ def share_dependencies(context):
 def _context_package(task, package):
     """Project only fields the assigned worker can use as scientific material.
 
-    A candidate check does not consume the author's acquisition work reports;
-    they are provenance for evidence work, not candidate evidence.  Keeping
-    them duplicates large reports and can exhaust the reviewer context before
-    any assessment is sent.  The stored package remains unchanged.
+    A candidate check or source review does not consume the author's acquisition
+    work reports; they are provenance for evidence work, not candidate or
+    source evidence.  Keeping them duplicates large reports and can exhaust the
+    reviewer context before any assessment is sent.  The stored package remains
+    unchanged.
     """
 
-    if task.work_kind == "check_candidate" and package.acquisition_outcomes:
+    if task.work_kind in {"review", "check_candidate"} and package.acquisition_outcomes:
         return package.model_copy(update={"acquisition_outcomes": ()})
     return package
 

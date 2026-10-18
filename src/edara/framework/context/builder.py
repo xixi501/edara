@@ -167,8 +167,14 @@ def _context_package(task, package):
     unchanged.
     """
 
-    if task.work_kind in {"review", "check_candidate"} and package.acquisition_outcomes:
-        return package.model_copy(update={"acquisition_outcomes": ()})
+    if task.work_kind in {"review", "check_candidate"}:
+        updates = {}
+        if package.acquisition_outcomes:
+            updates["acquisition_outcomes"] = ()
+        if task.work_kind == "check_candidate" and getattr(package, "review_submission_feedback", None) is not None:
+            updates["review_submission_feedback"] = None
+        if updates:
+            return package.model_copy(update=updates)
     return package
 
 

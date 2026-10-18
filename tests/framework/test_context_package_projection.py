@@ -6,12 +6,12 @@ from edara.framework.context.builder import _context_package
 
 
 def package(outcomes=("author-work-report",)):
-    return SimpleNamespace(
+    base = SimpleNamespace(
         acquisition_outcomes=outcomes,
-        model_copy=lambda update: SimpleNamespace(
-            **{**vars(package()), **update}
-        ),
+        review_submission_feedback="review-feedback",
     )
+    base.model_copy = lambda update: SimpleNamespace(**{**vars(base), **update})
+    return base
 
 
 def task(kind):
@@ -26,6 +26,12 @@ def test_candidate_check_drops_acquisition_work_reports():
 def test_review_drops_acquisition_work_reports():
     projected = _context_package(task("review"), package())
     assert projected.acquisition_outcomes == ()
+    assert projected.review_submission_feedback == "review-feedback"
+
+
+def test_candidate_check_drops_source_review_feedback():
+    projected = _context_package(task("check_candidate"), package())
+    assert projected.review_submission_feedback is None
 
 
 def test_other_tasks_keep_acquisition_work_reports():
@@ -38,5 +44,9 @@ def test_other_tasks_keep_acquisition_work_reports():
 
 
 def test_empty_acquisition_reports_are_unchanged():
-    original = package(())
-    assert _context_package(task("check_candidate"), original) is original
+    projected = _context_package(task("check_candidate"), package(()))
+    assert projected.acquisition_outcomes == ()
+    assert projected.review_submission_feedback is None
+    review = _context_package(task("review"), package(()))
+    assert review.acquisition_outcomes == ()
+    assert review.review_submission_feedback == "review-feedback"

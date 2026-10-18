@@ -29,9 +29,9 @@ def test_review_drops_acquisition_work_reports():
     assert projected.review_submission_feedback == "review-feedback"
 
 
-def test_candidate_check_drops_source_review_feedback():
+def test_candidate_check_keeps_its_correction_feedback():
     projected = _context_package(task("check_candidate"), package())
-    assert projected.review_submission_feedback is None
+    assert projected.review_submission_feedback == "review-feedback"
 
 
 def test_other_tasks_keep_acquisition_work_reports():
@@ -46,7 +46,7 @@ def test_other_tasks_keep_acquisition_work_reports():
 def test_empty_acquisition_reports_are_unchanged():
     projected = _context_package(task("check_candidate"), package(()))
     assert projected.acquisition_outcomes == ()
-    assert projected.review_submission_feedback is None
+    assert projected.review_submission_feedback == "review-feedback"
     review = _context_package(task("review"), package(()))
     assert review.acquisition_outcomes == ()
     assert review.review_submission_feedback == "review-feedback"

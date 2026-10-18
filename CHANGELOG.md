@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X30
+
+- candidate check 的完整裸 assessment 现在可无损包装为 ProposalDraft；缺失科学字段仍拒绝。
+- 第 46 次候选检查的 schema 错误是直接证据；29 项输出契约测试通过。
+
 ## P333-X29
 
 - check_candidate 模型 package 排除 review_submission_feedback；source review 保留。

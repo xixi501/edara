@@ -1,5 +1,9 @@
 # E-DARA 后续演进计划
 
+## 已交付：P333-X30 裸 candidate assessment 包装
+
+第 46 次候选检查的 schema 错误来自模型返回裸 assessment。`validate_draft` 现在仅在对象完整通过 `CandidateAssessment` 校验时补 ProposalDraft 外壳；缺失 scientific 字段仍拒绝，其他 draft kind 不变。29 项输出契约测试通过，见 [P333-X30 验收记录](../evaluation/manifests/p333-candidate-assessment-envelope-v1.json)。
+
 ## 契约演进原则
 
 旧计划、旧验收和旧测试是历史证据，不是永久目标。科学 Gate、旧 run/响应/失败/费用、`unknown`/`not_sent`、预算和用户文件不可绕过；一次修复上限、失败后不再派发、固定 batch/输出上限等历史设计可按当前证据更新。更新时必须同步权威文档、Feature Registry 和失效测试，并保留旧失败与审计链。详见 [AGENTS.md](../AGENTS.md) 的“契约演进”。

@@ -21358,6 +21358,114 @@
       ],
       "status": "accepted",
       "title": "Candidate check context excludes source review feedback"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_proposal_output_contract.py::test_bare_candidate_assessment_is_enveloped_without_scientific_change"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt46 schema diagnostics are historical; no old run is resumed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.bare_valid_assessment_enveloped",
+            "metric_id": "bare_valid_assessment_enveloped",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.scientific_fields_unchanged",
+            "metric_id": "scientific_fields_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.invalid_assessment_still_rejected",
+            "metric_id": "invalid_assessment_still_rejected",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "407b87e7fa596a8cc8a8ffcd73472897c1ecc835",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "c8fbf63ebacc170ff992c0511723505410ebe981a20b9f0378160512f0205552",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/proposal_output.py",
+            "sha256": "ca29b121a9ed47b91d7e1297fa2c95a2944b17a9ee4728db37c6aebe6ad4c6cb"
+          }
+        ],
+        "observation": "Attempt46 check_candidate responses returned bare assessment fields; initial checks failed schema validation before any assessment."
+      },
+      "consumers": [
+        "Proposal check_candidate output validation",
+        "Candidate assessment pipeline"
+      ],
+      "dependencies": {
+        "components": [
+          "pydantic"
+        ],
+        "feature_ids": [
+          "P333-X25"
+        ]
+      },
+      "expected_behavior": "A bare candidate assessment is accepted only when it validates exactly as CandidateAssessment; the validator adds kind=check_candidate, a fixed non-scientific text envelope and the unchanged assessment. Invalid or incomplete assessments remain rejected; all other ProposalDraft kinds are unchanged.",
+      "feature_id": "P333-X30",
+      "implementation": {
+        "boundary": "Only ProposalDraft validation for check_candidate and one output-contract test.",
+        "commits": [
+          "83ee886bd14a7f62f7dc9dcec1f6825b4b6c9668"
+        ],
+        "paths": [
+          "src/edara/framework/domain/proposal_output.py",
+          "tests/framework/test_proposal_output_contract.py",
+          "evaluation/manifests/p333-candidate-assessment-envelope-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not fill missing candidate_id/conditions/interactions/reason.",
+        "Do not change any scientific field or the independent review Gate.",
+        "Do not normalize other ProposalDraft kinds.",
+        "Do not claim a live candidate assessment has passed."
+      ],
+      "problem": "Attempt46 candidate checks returned a complete bare assessment instead of the required ProposalDraft envelope, causing avoidable invalid_model_output before assessment.",
+      "result": {
+        "bound_commit": "83ee886bd14a7f62f7dc9dcec1f6825b4b6c9668",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-candidate-assessment-envelope-v1.json",
+        "schema_version": "edara.candidate-assessment-envelope/v1",
+        "sha256": "c912d94c8a03c36f5ec24a41b3abdce4bf1a17122cb1257994484270a3ce9379",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "83ee886bd14a7f62f7dc9dcec1f6825b4b6c9668"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Envelope bare candidate assessments without scientific changes"
     }
   ],
   "registry_id": "edara-public-features",

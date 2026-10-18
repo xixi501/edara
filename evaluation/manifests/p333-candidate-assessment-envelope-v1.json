@@ -1,0 +1,48 @@
+{
+  "schema_version": "edara.candidate-assessment-envelope/v1",
+  "feature_id": "P333-X30",
+  "title": "Envelope bare candidate assessments without scientific changes",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "83ee886bd14a7f62f7dc9dcec1f6825b4b6c9668",
+  "checks": {
+    "bare_valid_assessment_enveloped": true,
+    "scientific_fields_unchanged": true,
+    "invalid_assessment_still_rejected": true,
+    "all_draft_kinds_unchanged": true
+  },
+  "distinct_test_nodes_finally_passed": 29,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x31.xml",
+      "sha256": "58a62d9c1b99b848156eed3cb9a06ffddba966865523eeca0816e7a515482a24",
+      "tests": 29,
+      "failures": [],
+      "errors": 0,
+      "seconds": 135.69,
+      "source_commit": "83ee886bd14a7f62f7dc9dcec1f6825b4b6c9668"
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/domain/proposal_output.py": "5f6d5d7be4b74553c9a71c51635a03e7930b376030a7e86e62540bb870084946",
+    "tests/framework/test_proposal_output_contract.py": "0294fbe8cc6e84b3ed3dc1a7ae295efd402e0f238825c92e21249e9a7b486bde"
+  },
+  "verified_boundaries": [
+    "Attempt46 check_candidate responses omitted the ProposalDraft kind/text/assessment envelope and were rejected before assessment.",
+    "When check_candidate value has no assessment but its remaining fields validate exactly as CandidateAssessment, validate_draft adds only kind=check_candidate, a non-scientific text placeholder, and assessment=<the validated object>.",
+    "If the bare object is not a complete valid CandidateAssessment, it remains invalid_model_output; missing scientific fields are not filled.",
+    "All other ProposalDraft kinds and the full output contract suite are unchanged; 29 tests pass."
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "No post-X30 live attempt was prepared during verification.",
+    "The normalization has not been exercised by a real candidate assessment; only the proposal output contract suite.",
+    "Attempt46's other candidate-check capacity/schema failures and the missing scientific proposal remain separate."
+  ]
+}

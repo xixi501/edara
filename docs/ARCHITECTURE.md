@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## P333-X30：裸 CandidateAssessment 的无损包装
+
+`proposal_output.validate_draft` 在 `check_candidate` 且缺少 `assessment` 时，只接受**完整通过 `CandidateAssessment` 校验**的裸对象，并补上 `kind="check_candidate"`、一个非科学 text 占位和原 assessment。缺失 candidate_id/conditions/interactions/reason 仍被拒绝；其他 ProposalDraft kind 不变；科学字段不修改。29 项输出契约测试通过。
+
 ## 契约演进原则
 
 旧契约和旧验收是历史证据，不是永久目标。科学 Gate、旧 run/响应/失败/费用、`unknown`/`not_sent`、预算和用户文件是硬边界；一次修复上限、失败后不再派发、固定 batch/输出上限等是可随运行证据更新的历史设计。更新历史设计时必须保留旧失败与审计链，同步修改权威文档、Feature Registry 和失效测试，不能用新任务静默绕过旧契约。

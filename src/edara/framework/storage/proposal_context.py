@@ -239,7 +239,9 @@ class ProposalContext:
         missing = {(r.artifact_id, r.content_hash) for r in reads} - found
         if missing:
             raise FrameworkError("artifact_delivery", "A claimed artifact read was never delivered in an actual prepared model request")
-        if not packages or any(p != package.model_dump(mode="json") for p in packages):
+        from ..context.builder import context_package
+        expected_package = context_package(task, package).model_dump(mode="json")
+        if not packages or any(p != expected_package for p in packages):
             raise FrameworkError("unbound_package", "Prepared proposal requests must contain their complete frozen task package")
         if {(r.span_id, r.text_sha256) for r in self._science_reads(db, task.task_id)} - spans:
             raise FrameworkError("source_delivery", "Actual proposal requests lack the immutable source text in the claimed read set")

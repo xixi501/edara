@@ -10,7 +10,8 @@ from .run_repository import dump
 
 def require_request_package(repo, db, task, package, response_row):
     """An opaque review cannot declare its scope; verify the actual task input."""
-    from ..context.builder import restore_dependencies
+    from ..context.builder import context_package, restore_dependencies
+    expected_package = context_package(task, package).model_dump(mode="json")
     request = repo.blobs.get(ScopedBlob.model_validate_json(response_row["request_ref"]))
     def contexts(messages):
         result = []
@@ -32,7 +33,7 @@ def require_request_package(repo, db, task, package, response_row):
     if wire is not None:
         packets.extend(contexts(wire))
     expected_count = 2 if wire is not None else 1
-    if len(packets) != expected_count or any(value.get("package") != package.model_dump(mode="json") for value in packets):
+    if len(packets) != expected_count or any(value.get("package") != expected_package for value in packets):
         raise FrameworkError("unbound_package", "Original source-review request differs from its frozen package")
     for packet in packets:
         records = {a["artifact_id"]: a for a in packet.get("artifacts", ())}

@@ -157,15 +157,8 @@ def share_dependencies(context):
     return result if len(canonical(result)) < len(canonical(context)) else context
 
 
-def _context_package(task, package):
-    """Project only fields the assigned worker can use as scientific material.
-
-    A candidate check or source review does not consume the author's acquisition
-    work reports; they are provenance for evidence work, not candidate or
-    source evidence.  Keeping them duplicates large reports and can exhaust the
-    reviewer context before any assessment is sent.  The stored package remains
-    unchanged.
-    """
+def context_package(task, package):
+    """Return the validated model-facing projection of an immutable package."""
 
     if task.work_kind in {"review", "check_candidate"}:
         updates = {}
@@ -176,13 +169,16 @@ def _context_package(task, package):
     return package
 
 
+_context_package = context_package
+
+
 class ContextBuilder:
     def __init__(self, repo):
         self.repo = repo
 
     def build(self, task) -> dict:
         stored_package = self.repo.package(task)
-        package = _context_package(task, stored_package)
+        package = context_package(task, stored_package)
         if package.task_id != task.task_id or package.run_id != task.run_id:
             raise FrameworkError("scope_violation", "Task package belongs to another task or run")
         # read_span records every body and contextual span actually put in input.

@@ -28,30 +28,59 @@ def _saved_request_messages(calls, operation_id):
     return messages_from_dict(rows)
 
 
-def _contract_error(calls, task, response):
+def _contract_error(calls, task, response, validator=None):
     """Validate the repaired output with the task's actual output contract."""
     value = scientific_object(response)
+    from ..domain.proposal import PROPOSAL_KINDS
+    from ..domain.study import STUDY_MODEL_KINDS, StudyDraft
+    from ..domain.reporting import REPORT_KINDS, ReportDraft
+
+    if task.role == "policy":
+        if validator is not None:
+            try:
+                validator(value)
+            except FrameworkError as error:
+                if error.code == "invalid_model_output":
+                    return error
+                raise
+            return None
+        from ..domain.workspace import DecisionDraft
+        try:
+            DecisionDraft.model_validate(value)
+        except Exception as error:
+            return FrameworkError("invalid_model_output",
+                f"Repaired output still violates its authorized contract: {error}")
+        return None
+
+    if task.work_kind in PROPOSAL_KINDS:
+        expected_tool = "ProposalDraft"
+    elif task.work_kind in STUDY_MODEL_KINDS:
+        expected_tool = "StudyDraft"
+    elif task.work_kind in REPORT_KINDS:
+        expected_tool = "ReportDraft"
+    else:
+        expected_tool = "ScienceDraft"
     tool = response.tool_calls[0]["name"] if not response.invalid_tool_calls and len(response.tool_calls) == 1 else None
+    if tool is not None and tool != expected_tool:
+        return FrameworkError("invalid_model_output",
+            f"Repaired output uses {tool!r} but task {task.work_kind!r} authorizes {expected_tool!r}")
     try:
-        if tool == "ProposalDraft" or task.work_kind in {
-                "candidate", "check_candidate", "compare_candidates", "method", "plan",
-                "review_proposal", "revise_candidate", "revise_proposal"}:
+        if expected_tool == "ProposalDraft":
             from ..domain.proposal_output import validate_draft
             validate_draft(value, task)
-        elif tool == "ScienceDraft" or task.role in {"evidence", "reviewer"}:
+        elif expected_tool == "ScienceDraft":
             from ..domain.science_output import validate_draft
             package = calls.repository.package(task)
             validate_draft(value, task, material_coverage=bool(package.material_coverage),
                            eligible_evidence_ids=package.eligible_evidence_ids)
-        elif tool == "StudyDraft":
-            from ..domain.study import StudyDraft
-            StudyDraft.model_validate(value)
-        elif tool == "ReportDraft":
-            from ..domain.reporting import ReportDraft
-            ReportDraft.model_validate(value)
-        else:
-            from ..domain.workspace import DecisionDraft
-            DecisionDraft.model_validate(value)
+        elif expected_tool == "StudyDraft":
+            draft = StudyDraft.model_validate(value)
+            if draft.kind != task.work_kind:
+                raise FrameworkError("scope_violation", "StudyDraft kind exceeds the authorized work kind")
+        elif expected_tool == "ReportDraft":
+            draft = ReportDraft.model_validate(value)
+            if draft.kind != task.work_kind:
+                raise FrameworkError("scope_violation", "ReportDraft kind exceeds the authorized work kind")
     except Exception as error:
         return FrameworkError("invalid_model_output",
             f"Repaired output still violates its authorized contract: {error}")
@@ -153,7 +182,8 @@ def _feedback_lineage_exhausted(task, feedback, used_task_ids):
     return bool(set(used_task_ids) & {*feedback.ancestor_task_ids, feedback.original_task_id})
 
 
-async def repair(calls, operation_id, task, messages, tools, response, error, *, model_identity, output_limit, parameters):
+async def repair(calls, operation_id, task, messages, tools, response, error, *, model_identity, output_limit, parameters,
+                 validator=None):
     if calls.repository.workspace.identity["mode"] != "live" or getattr(error, "code", None) != "invalid_model_output":
         raise error
     if response.invalid_tool_calls or len(response.tool_calls) > 1:
@@ -278,7 +308,7 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
                 f"Repair attempt {attempt} was not valid JSON/schema: {failure}. "
                 "Return the same complete scientific object with only the required structural correction; do not change scientific content."))]
             continue
-        contract_error = _contract_error(calls, task, fixed)
+        contract_error = _contract_error(calls, task, fixed, validator)
         if contract_error is not None:
             last_error = contract_error
             with calls.repository.workspace.transaction() as db:

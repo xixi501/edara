@@ -17,9 +17,9 @@ from edara.framework.version import source_version
 class ReadOnlyWorkspace(Workspace):
     def open_connection(self):
         path = self.root / "application.sqlite"
-        wal = Path(str(path) + "-wal")
-        suffix = "?mode=ro" if wal.exists() and wal.stat().st_size else "?mode=ro&immutable=1"
-        db = sqlite3.connect(path.as_uri() + suffix, uri=True, isolation_level=None)
+        # An empty WAL is only a momentary state of a live workspace. Immutable
+        # connections bypass SQLite locking and can misread concurrent writes.
+        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only=ON")
         return db
@@ -60,9 +60,11 @@ def collect(repo, expected_source):
         return [(p.stat().st_size, p.stat().st_mtime_ns) if p.exists() else None
             for p in (path, Path(str(path) + "-wal"))]
 
-    before = stamps()
     with repo.workspace.connection() as watch:
+        # Repository observations open their own read transactions. This watch
+        # stays in autocommit so data_version can detect changes across them.
         version = watch.execute("PRAGMA data_version").fetchone()[0]
+        before = stamps()
         info = dict(repo._info(watch))
         if source_version() != expected_source or info["source_version"] != expected_source:
             return {"verified": False, "reason": "source_version_mismatch"}

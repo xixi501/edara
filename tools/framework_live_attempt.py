@@ -24,6 +24,11 @@ from edara.framework.domain.failures import (
     SCIENTIFIC_SUBMISSION_CODES,
 )
 
+if __package__:
+    from .framework_live_snapshot import ReadOnlyWorkspace
+else:
+    from framework_live_snapshot import ReadOnlyWorkspace
+
 
 RELEASE_SCHEMA = "edara.stage7-execution-release/v3"
 ATTEMPT_SCHEMA = "edara.framework-live-attempt/v1"
@@ -223,19 +228,19 @@ def _logged_command(
     return {"process": result, "record": record}
 
 
-def _sqlite_uri(path: Path, *, immutable: bool) -> str:
-    suffix = "?mode=ro&immutable=1" if immutable else "?mode=ro"
-    return path.resolve().as_uri() + suffix
+def _sqlite_uri(path: Path) -> str:
+    return path.resolve().as_uri() + "?mode=ro"
 
 
 @contextlib.contextmanager
-def _readonly_connection(path: Path, *, immutable: bool = False):
+def _readonly_connection(path: Path):
     connection = sqlite3.connect(
-        _sqlite_uri(path, immutable=immutable), uri=True, timeout=30
+        _sqlite_uri(path), uri=True, timeout=30, isolation_level=None
     )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA query_only=ON")
     try:
+        connection.execute("BEGIN")
         yield connection
     finally:
         connection.close()
@@ -258,13 +263,11 @@ def _settled_predecessor_proof(workspace: Path, predecessor_run_id: str):
     """Use the same read-only proof as research_progress.bind()."""
 
     from edara.framework.storage.research_progress import settled_engineering_predecessor
-    from edara.framework.storage.workspace import Workspace
 
     database = workspace / "application.sqlite"
-    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as db:
-        db.execute("BEGIN")
+    with _readonly_connection(database) as db:
         return settled_engineering_predecessor(
-            Workspace(workspace, readonly=True), db, predecessor_run_id
+            ReadOnlyWorkspace(workspace, readonly=True), db, predecessor_run_id
         )
 
 
@@ -274,14 +277,12 @@ def _predecessor_proof(workspace: Path, campaign_id: str, predecessor_run_id: st
     from edara.framework.domain.live import LiveRunConfig
     from edara.framework.profiles.live import _outline, validate_public_case
     from edara.framework.storage.research_progress import predecessor_eligibility
-    from edara.framework.storage.workspace import Workspace
 
     frozen = LiveRunConfig.model_validate(configuration)
     problem, _ = _outline(validate_public_case(frozen.public_case))
     database = workspace / "application.sqlite"
-    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as db:
-        db.execute("BEGIN")
-        return predecessor_eligibility(Workspace(workspace, readonly=True), db, predecessor_run_id,
+    with _readonly_connection(database) as db:
+        return predecessor_eligibility(ReadOnlyWorkspace(workspace, readonly=True), db, predecessor_run_id,
             campaign_id=campaign_id, problem=problem,
             handoff_paused_predecessor=handoff_paused_predecessor)
 
@@ -303,7 +304,7 @@ def read_ledger_snapshot(
     if not database.is_file():
         raise ToolFailure(f"Workspace database not found: {database}", code="database_missing")
     wal = _wal_bytes(database)
-    with _readonly_connection(database, immutable=wal == 0) as connection:
+    with _readonly_connection(database) as connection:
         all_runs = [
             _normalise_run(row)
             for row in connection.execute(
@@ -392,7 +393,7 @@ def read_ledger_snapshot(
         "captured_at": _utc_now(),
         "database": str(database),
         "wal_bytes": wal,
-        "immutable_read": wal == 0,
+        "immutable_read": False,
         "campaign_id": campaign,
         "campaign": dict(campaign_row) if campaign_row is not None else None,
         "all_runs": all_runs,
@@ -549,8 +550,7 @@ def read_generation_balance(
     workspace: Path, campaign: str, generation_limit_microusd: int
 ) -> dict[str, Any]:
     database = (workspace / "application.sqlite").resolve()
-    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as connection:
-        connection.execute("BEGIN")
+    with _readonly_connection(database) as connection:
         shared = connection.execute(
             "SELECT limit_microusd FROM scopes WHERE scope_id=?",
             (f"campaign:{campaign}:generation",),
@@ -856,7 +856,7 @@ def _saved_generation_requests(
 ) -> list[dict[str, Any]]:
     database = (workspace / "application.sqlite").resolve()
     rows = []
-    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as connection:
+    with _readonly_connection(database) as connection:
         operations = connection.execute(
             "SELECT operation_id,task_id,kind,request_ref,phase FROM operations "
             "WHERE run_id=? AND kind IN ('model','summary','decisions') "
@@ -1104,10 +1104,7 @@ def _backup_database(
         )
     if target.exists():
         raise ToolFailure("Backup target already exists", code="backup_exists")
-    with _readonly_connection(source, immutable=True) as source_connection:
-        checkpoint = tuple(
-            source_connection.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
-        )
+    with _readonly_connection(source) as source_connection:
         with contextlib.closing(sqlite3.connect(target)) as target_connection:
             source_connection.backup(target_connection)
             target_connection.execute("PRAGMA journal_mode=DELETE")
@@ -1125,13 +1122,13 @@ def _backup_database(
         "sha256": _sha256(target),
         "integrity_check": integrity,
         "checkpoint": {
-            "required": True,
-            "requested_on_real_database": True,
+            "required": False,
+            "requested_on_real_database": False,
             "durable_write_performed": False,
-            "result": list(checkpoint),
+            "result": None,
             "reason": (
-                "PASSIVE checkpoint was requested through the read-only, query-only "
-                "connection; an empty WAL requires no durable write."
+                "SQLite backup reads a normal read-only snapshot; no checkpoint "
+                "is requested on the source database."
             ),
         },
         "source_modified": False,
@@ -1902,7 +1899,7 @@ def observe_run(run_dir: Path) -> dict[str, Any]:
     identity = _read_json(identity_path)
     workspace = Path(identity["workspace"]).resolve()
     database = workspace / "application.sqlite"
-    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as db:
+    with _readonly_connection(database) as db:
         run = db.execute(
             "SELECT run_id,campaign_id,paused,stopped,stop_reason FROM runs "
             "WHERE run_id=?",

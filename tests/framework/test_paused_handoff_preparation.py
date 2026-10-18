@@ -115,11 +115,10 @@ def test_prepare_rejects_ineligible_paused_run_before_expensive_freeze(tmp_path,
     assert AsyncCalls(repo).rows() == before
 
 
-def test_preparation_proof_uses_readonly_identity_and_never_creates_sidecars(tmp_path, monkeypatch):
+def test_preparation_proof_uses_normal_readonly_identity_without_changing_ledger(tmp_path, monkeypatch):
     repo, config = paused_response(tmp_path, monkeypatch)
     database = repo.workspace.root / "application.sqlite"
     before = attempt._sha256(database)
-    sidecars = {path.name for path in repo.workspace.root.glob("application.sqlite*")}
     original_connect = sqlite3.connect
     opened = []
 
@@ -132,9 +131,11 @@ def test_preparation_proof_uses_readonly_identity_and_never_creates_sidecars(tmp
     proof = attempt._predecessor_proof(repo.workspace.root, "shared-campaign", repo.run_id,
         config.model_dump(mode="json"), handoff_paused_predecessor=True)
     assert proof["predecessor_kind"] == "paused_engineering" and opened
-    assert all("immutable=1" in name for name in opened)
+    assert all("immutable" not in name for name in opened)
     assert attempt._sha256(database) == before
-    assert {path.name for path in repo.workspace.root.glob("application.sqlite*")} == sidecars
+    # Normal SQLite readers may create WAL/shared-memory coordination files.
+    # Their presence is not a ledger write; no frames or database bytes change.
+    assert attempt._wal_bytes(database) == 0
 
 
 def test_prepare_cannot_select_older_stopped_run_while_paused_current_exists(tmp_path, monkeypatch):

@@ -5,7 +5,7 @@
   "date": "2026-10-19",
   "registration_commit": "5921ba1dfd1ca7f07cea7f23e556db28373e1be6",
   "implementation_commit": "be277d2ec8dc50ad0f2ae7fcdd6c305192a288d7",
-  "verification_commit": "5cdb10080f97bdcf8357211779b59b0281f0ccd6",
+  "verification_commit": "5c2acda2cfce698b69b02cb3bb7a8d40c492c479",
   "runtime_source_version": "e5e3e45ba223b74e3b6b49e02515ccbc0fbe16a39666a2692fd8d29339bfed4d",
   "checks": {
     "compatible_committed_stages_reused": true,
@@ -15,7 +15,7 @@
     "old_sends_costs_and_holds_preserved": true,
     "actual_live_entry_uses_continuation": true
   },
-  "distinct_test_nodes_finally_passed": 196,
+  "distinct_test_nodes_finally_passed": 205,
   "test_batches": [
     {
       "file": "E-DARA-framework-data/tmp/user/p333-x40-final.xml",
@@ -507,9 +507,42 @@
         "tests/framework/test_continuation_materials.py::test_material_table_installation_does_not_commit_the_callers_transaction"
       ],
       "failed_nodes": []
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x40-prepare-path-final.xml",
+      "sha256": "258a9027d7dd404bbfd8e54bd771931eb5a1de5cdb603754cc61a3afa40f15e5",
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "seconds": 35.336,
+      "test_nodes": [
+        "tests/framework/test_scientific_continuation_preparation.py::test_frozen_configuration_string_path_can_be_read_by_preparation",
+        "tests/framework/test_scientific_continuation_preparation.py::test_generated_start_binds_scientific_plan_to_creation_and_reentry",
+        "tests/framework/test_live_readonly_concurrency.py::test_empty_wal_does_not_make_live_database_immutable[collector]",
+        "tests/framework/test_live_readonly_concurrency.py::test_empty_wal_does_not_make_live_database_immutable[ledger]",
+        "tests/framework/test_live_readonly_concurrency.py::test_empty_wal_does_not_make_live_database_immutable[generation]",
+        "tests/framework/test_live_readonly_concurrency.py::test_ledger_snapshot_is_consistent_across_concurrent_commit",
+        "tests/framework/test_live_readonly_concurrency.py::test_collector_rejects_changed_snapshot_then_verifies_quiescent_state",
+        "tests/framework/test_live_readonly_concurrency.py::test_backup_does_not_assume_source_stays_immutable_after_empty_wal_check",
+        "tests/framework/test_live_readonly_concurrency.py::test_snapshot_launcher_keeps_frozen_interpreter_source_and_collector_binding",
+        "tests/framework/test_live_readonly_concurrency.py::test_operator_script_loads_adjacent_collector_with_isolated_python"
+      ],
+      "passed_nodes": [
+        "tests/framework/test_scientific_continuation_preparation.py::test_frozen_configuration_string_path_can_be_read_by_preparation",
+        "tests/framework/test_scientific_continuation_preparation.py::test_generated_start_binds_scientific_plan_to_creation_and_reentry",
+        "tests/framework/test_live_readonly_concurrency.py::test_empty_wal_does_not_make_live_database_immutable[collector]",
+        "tests/framework/test_live_readonly_concurrency.py::test_empty_wal_does_not_make_live_database_immutable[ledger]",
+        "tests/framework/test_live_readonly_concurrency.py::test_empty_wal_does_not_make_live_database_immutable[generation]",
+        "tests/framework/test_live_readonly_concurrency.py::test_ledger_snapshot_is_consistent_across_concurrent_commit",
+        "tests/framework/test_live_readonly_concurrency.py::test_collector_rejects_changed_snapshot_then_verifies_quiescent_state",
+        "tests/framework/test_live_readonly_concurrency.py::test_backup_does_not_assume_source_stays_immutable_after_empty_wal_check",
+        "tests/framework/test_live_readonly_concurrency.py::test_snapshot_launcher_keeps_frozen_interpreter_source_and_collector_binding",
+        "tests/framework/test_live_readonly_concurrency.py::test_operator_script_loads_adjacent_collector_with_isolated_python"
+      ],
+      "failed_nodes": []
     }
   ],
-  "deduplication": "193 passed in final196 batch;3 legacy material fixture setups failed before their target assertions due to the existing active-Proposal lineage rule. Supplement36 passed with production bytes unchanged, covering the3 failures and33 overlapping nodes. Union of passed node IDs=196. This was not a failure-free single full run.",
+  "deduplication": "193 passed in final196 batch;3 legacy material fixture setups failed before their target assertions due to the existing active-Proposal lineage rule. Supplement36 passed with production bytes unchanged, covering the3 failures and33 overlapping nodes. Union of passed node IDs=196. This was not a failure-free single full run. A later zero-send preparation found a str/Path boundary error.10 targeted operator/path nodes passed after the tool-only fix;1 prior continuation node overlaps and9 additional nodes bring the final union to205. Production package bytes remain e5e3e45.",
   "files": {
     "src/edara/framework/context/builder.py": "ac6cb18a1d2e60589a52c598b06d3fbfeed0928aa5a6a5d9ca656097754e37d8",
     "src/edara/framework/runtime/science.py": "848104319ed054a5c38003a2c993bee6f8dae746c86107da15ff39971055afab",
@@ -525,9 +558,9 @@
     "tests/framework/test_continuation_materials.py": "daa23eecffd300f8b3f2dc25e659ad123d4aa685f1a33252329ed1c4bea85764",
     "tests/framework/test_science_tool_json.py": "230759fd96db5bbe25a47eb7df508c899c7dca9a2ce6de9e252ca685c88fcc17",
     "tests/framework/test_scientific_continuation.py": "3e0994cca012880734055b80314fd15aad7ea1bf58a1d735005946dae34b732f",
-    "tests/framework/test_scientific_continuation_preparation.py": "5dcd62c14e5e1886edc931048e8704d891f1f07ee946d8ef6b6b81a406049ea2",
+    "tests/framework/test_scientific_continuation_preparation.py": "75ea6fe4574295249e0ba491f4bf10b2bc333e5b95eec548b583593640d38668",
     "tests/framework/test_user_materials.py": "82952a633a205337bbbb3b7f7198229e73c066bdb574a510b2132d6fa67894df",
-    "tools/framework_live_attempt.py": "03f5f682f23621b0c697455e16ca0b9cc9cd94f8452f953dcf1a3befee9dce50"
+    "tools/framework_live_attempt.py": "c066e10ae716760204a59f44c6c947a9dc25ecfbaf038828a412a8b3a0d414fd"
   },
   "real_readonly_compatibility": {
     "source_run_id": "fc9b5f52808b4997b2a24cde37147a3c",
@@ -602,12 +635,17 @@
     {
       "file": "E-DARA-framework-data/tmp/user/p333-x40-real-preview-dev1.txt",
       "sha256": "700c5aefc57738faed4abb190c9aa9207813939da24992da05992985858f97a2"
+    },
+    {
+      "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56-preparation-path-error/prepare-result.json",
+      "sha256": "af55cc0e1a0d18645a4c7fbc463af02a8748e28a7d47773b45b5bb929ff4dfa8"
     }
   ],
   "development_failures": [
     "Dev1:44passed8failed;two fixture protocol/mock-target problems, real empty-list ToolMessage wire incompatibility, and accepted format-attempt binding omission were diagnosed.",
     "Dev2:25passed, including original failures, immutable projection reentry and native frozen-launcher recovery.",
-    "Final material fixtures used a second current Proposal to test independent material clients; switched only those clients to native Science runs in the same campaign, preserving all quota/isolation assertions."
+    "Final material fixtures used a second current Proposal to test independent material clients; switched only those clients to native Science runs in the same campaign, preserving all quota/isolation assertions.",
+    "Zero-send attempt56 preparation failed before any run identity/launch intent with str.read_bytes; JSON path normalization fixed and targeted10 passed. Failed preparation retained, same attempt56 number and budget."
   ],
   "boundaries": [
     "Reuse existing LangGraph checkpoint for compatible same-environment execution; new-source continuation extends the original create/lineage transaction, not another recovery framework.",

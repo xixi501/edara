@@ -23002,6 +23002,7 @@
           "tests/framework/test_scientific_continuation.py::test_second_continuation_traces_actual_actors_across_projection_and_new_reviews",
           "tests/framework/test_scientific_continuation_preparation.py::test_continuation_mode_requires_successful_scientific_precheck",
           "tests/framework/test_scientific_continuation_preparation.py::test_continuation_source_boundary_uses_frozen_interpreter_without_execution",
+          "tests/framework/test_scientific_continuation_preparation.py::test_frozen_configuration_string_path_can_be_read_by_preparation",
           "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[None]",
           "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[plan_file]",
           "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[projected_artifact]",
@@ -23116,7 +23117,8 @@
         "boundary": "Extend existing lineage/create transaction, stage compatibility and normal scientific consumers; no parallel recovery framework, scheduler or copied operation billing.",
         "commits": [
           "be277d2ec8dc50ad0f2ae7fcdd6c305192a288d7",
-          "5cdb10080f97bdcf8357211779b59b0281f0ccd6"
+          "5cdb10080f97bdcf8357211779b59b0281f0ccd6",
+          "5c2acda2cfce698b69b02cb3bb7a8d40c492c479"
         ],
         "paths": [
           "src/edara/framework/context/builder.py",
@@ -23146,18 +23148,19 @@
       ],
       "problem": "The legacy agent has explicit stage-prefix continuation and the framework has same-run LangGraph recovery and atomic lineage handoff. The current live creation path still starts empty scientific tables after an engineering source change, so run55 committed extraction and scoped reviews would be paid for again. Memory references are not scientific inheritance.",
       "result": {
-        "bound_commit": "5cdb10080f97bdcf8357211779b59b0281f0ccd6",
+        "bound_commit": "5c2acda2cfce698b69b02cb3bb7a8d40c492c479",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-scientific-continuation-v1.json",
         "schema_version": "edara.scientific-continuation-acceptance/v1",
-        "sha256": "f155a5babb2891b52875c47485cdff81153568f7e208636e5524d04958320188",
+        "sha256": "01934da17b7a03e0f521dbd27d15b49b4ce58f7e6ba1872c56e2d853ba0c1ed0",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
           "be277d2ec8dc50ad0f2ae7fcdd6c305192a288d7",
-          "5cdb10080f97bdcf8357211779b59b0281f0ccd6"
+          "5cdb10080f97bdcf8357211779b59b0281f0ccd6",
+          "5c2acda2cfce698b69b02cb3bb7a8d40c492c479"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

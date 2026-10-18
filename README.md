@@ -2,7 +2,7 @@
 
 ## 当前状态：第55次已停，先补兼容成果接续
 
-第55次正式提交24项提取制品、10项来源审查accepted，随后因历史工程失败锁住当前首次审查而只剩stop。X39及只读修复共同[67项验收](evaluation/manifests/p333-historical-review-eligibility-v1.json)通过。X40兼容成果接续已完成[196个不同节点的分批验收](evaluation/manifests/p333-scientific-continuation-v1.json)，复用5份解析、24项提取及10份精确范围审查；真实后继尚未启动，后续不从头重复提取。尚无候选评估或完整Proposal，未知费用预留和科学Gate保留。
+第55次正式提交24项提取制品、10项来源审查accepted，随后因历史工程失败锁住当前首次审查而只剩stop。X39及只读修复共同[67项验收](evaluation/manifests/p333-historical-review-eligibility-v1.json)通过。X40兼容成果接续已完成[205个不同节点的分批验收](evaluation/manifests/p333-scientific-continuation-v1.json)，复用5份解析、24项提取及10份精确范围审查；真实后继尚未启动，后续不从头重复提取。尚无候选评估或完整Proposal，未知费用预留和科学Gate保留。
 
 第54次已协作暂停保全，费用 $0.159190、无本轮未结算预留。两个合法记忆读取被旧单工具限制拒绝；一次工作摘要 JSON 非法；提取任务补齐首批漏读后新增引用，又碰到单轮补读上限。未读引用的拒绝正确，不把全运行覆盖目录算作当前任务读取。
 

@@ -1346,18 +1346,21 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         _write_json(target / "predecessor-precheck.json", initial_predecessor)
         result["predecessor_precheck"] = initial_predecessor
 
+        uv = _find_uv()
         wheel_dir = target / "wheel"
         wheel_dir.mkdir()
         _logged_command(
             target,
             "build",
             [
-                sys.executable,
-                "-m",
+                uv,
                 "build",
                 "--wheel",
-                "--no-isolation",
-                "--outdir",
+                "--no-build-isolation",
+                "--offline",
+                "--python",
+                sys.executable,
+                "--out-dir",
                 wheel_dir,
                 repo,
             ],
@@ -1373,7 +1376,6 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         wheel = wheels[0].resolve()
 
         base_python = _find_base_python(data_root)
-        uv = _find_uv()
         environment_root = target / "environment"
         python = environment_root / "Scripts" / "python.exe"
         core_lock = repo / "requirements" / "framework-stage0.lock"

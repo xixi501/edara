@@ -1,0 +1,387 @@
+{
+  "schema_version": "edara.paused-branch-handoff-acceptance/v1",
+  "feature_id": "P333-X33",
+  "title": "Explicit paused engineering branch handoff and zero-send attempt52 preparation",
+  "status": "passed",
+  "date": "2026-10-18",
+  "baseline_commit": "97efb5b6dc1b1ce7970a2cbf925ed39ef614b2d5",
+  "registration_commit": "3470a3517cba42266c75018ba3448a46790b0658",
+  "implementation_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+  "verification_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+  "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
+  "checks": {
+    "explicit_default_off": true,
+    "paused_unsettled_handoff": true,
+    "owner_and_inflight_rejected": true,
+    "atomic_binding_and_replay": true,
+    "preserved_records_and_budget": true,
+    "prepare_create_consistency": true,
+    "historical_no_send": true,
+    "unchanged_problem_memory_boundary": true,
+    "generation_only_preparation": true
+  },
+  "check_evidence": {
+    "explicit_default_off": [
+      "tests/framework/test_paused_branch_handoff.py::test_paused_worker_requires_explicit_handoff_and_preserves_every_old_fact",
+      "tests/framework/test_paused_handoff_preparation.py::test_handoff_flag_defaults_off_and_requires_exact_predecessor"
+    ],
+    "paused_unsettled_handoff": [
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_keeps_shared_generation_spent_and_unknown_hold",
+      "tests/framework/test_paused_branch_handoff.py::test_paused_worker_requires_explicit_handoff_and_preserves_every_old_fact"
+    ],
+    "owner_and_inflight_rejected": [
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[dispatching]",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[missing_raw]",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[not_paused]",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[outcome_unknown]",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[owner]",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[slot]",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[wrong_fingerprint]"
+    ],
+    "atomic_binding_and_replay": [
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_parent_binding_child_and_proof_rollback_together",
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_accepts_exact_sealed_eligibility_atomically",
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_initialization_failure_rolls_back_the_entire_branch[generation_scope]",
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_initialization_failure_rolls_back_the_entire_branch[live_configs]",
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_rejects_changed_sealed_eligibility_with_unchanged_fees[failure_message]",
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_rejects_changed_sealed_eligibility_with_unchanged_fees[pending_cancelled]",
+      "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[None]",
+      "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[mode]",
+      "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[proof_hash]",
+      "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[stored_proof]"
+    ],
+    "preserved_records_and_budget": [
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_keeps_shared_generation_spent_and_unknown_hold",
+      "tests/framework/test_paused_branch_handoff.py::test_paused_worker_requires_explicit_handoff_and_preserves_every_old_fact"
+    ],
+    "prepare_create_consistency": [
+      "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
+      "tests/framework/test_paused_handoff_preparation.py::test_generated_creation_rejects_changed_proof_before_handoff_writes",
+      "tests/framework/test_paused_handoff_preparation.py::test_preparation_proof_uses_readonly_identity_and_never_creates_sidecars",
+      "tests/framework/test_paused_handoff_preparation.py::test_prepare_cannot_select_older_stopped_run_while_paused_current_exists",
+      "tests/framework/test_paused_handoff_preparation.py::test_prepare_rejects_ineligible_paused_run_before_expensive_freeze"
+    ],
+    "historical_no_send": [
+      "tests/framework/test_paused_branch_handoff.py::test_live_handoff_keeps_shared_generation_spent_and_unknown_hold",
+      "tests/framework/test_paused_branch_handoff.py::test_paused_worker_requires_explicit_handoff_and_preserves_every_old_fact"
+    ],
+    "unchanged_problem_memory_boundary": [
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_does_not_change_problem_identity_or_reset_campaign",
+      "tests/framework/test_paused_branch_handoff.py::test_handoff_keeps_memory_reference_and_blind_visibility_without_scientific_import"
+    ],
+    "generation_only_preparation": [
+      "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[False]",
+      "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[True]"
+    ]
+  },
+  "distinct_test_nodes_finally_passed": 114,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-regression-final.xml",
+      "sha256": "bfb6f62d672f8caf026b8098c879fae0204a1dd748cfa30127a1cf00e3f70196",
+      "tests": 82,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "seconds": 239.713,
+      "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
+      "source_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+      "scope": "Existing predecessor admission, progress, live ledger, CLI materials, memory configuration and real Policy-memory graph regressions after the final native transaction changes.",
+      "test_nodes": [
+        "tests/framework/test_failed_policy_predecessor.py::test_explicit_settled_failed_control_handoff_preserves_all_original_facts[False]",
+        "tests/framework/test_failed_policy_predecessor.py::test_explicit_settled_failed_control_handoff_preserves_all_original_facts[True]",
+        "tests/framework/test_failed_policy_predecessor.py::test_failure_requires_explicit_predecessor_and_cannot_overlap_an_owner",
+        "tests/framework/test_failed_policy_predecessor.py::test_nondesignated_current_binding_still_blocks_overlap",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[completed_response]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[healthy_pause]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[held]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[missing_raw]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[not_paused]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[pending_child]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[running_job]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[scientific_root_failure]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[unbilled]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[unhandled_child_failure]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[unknown]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[unsettled]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[wrong_fingerprint]",
+        "tests/framework/test_failed_policy_predecessor.py::test_only_the_observed_settled_root_control_failure_can_be_a_paused_predecessor[wrong_raw_run]",
+        "tests/framework/test_failed_policy_predecessor.py::test_prepare_qualification_uses_the_same_read_only_proof",
+        "tests/framework/test_failed_policy_predecessor.py::test_settled_engineering_pause_can_handoff_once[invalid_model_output]",
+        "tests/framework/test_failed_policy_predecessor.py::test_settled_engineering_pause_can_handoff_once[scientific_change_in_format_repair]",
+        "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[ConnectError-True]",
+        "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[ConnectTimeout-True]",
+        "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[ReadError-False]",
+        "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[RemoteProtocolError-False]",
+        "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[WriteTimeout-False]",
+        "tests/framework/test_live_execution.py::test_legacy_connect_error_text_cannot_reclassify_an_existing_unknown",
+        "tests/framework/test_live_execution.py::test_live_campaign_sublimits_survive_new_run_and_restart[evaluation-4000]",
+        "tests/framework/test_live_execution.py::test_live_campaign_sublimits_survive_new_run_and_restart[generation-13000]",
+        "tests/framework/test_live_execution.py::test_live_raw_restart_reuses_original_bytes_and_settles_once[after_response_saved]",
+        "tests/framework/test_live_execution.py::test_live_raw_restart_reuses_original_bytes_and_settles_once[after_settlement]",
+        "tests/framework/test_live_execution.py::test_new_run_cannot_repartition_a_campaign_with_prior_spending",
+        "tests/framework/test_live_execution.py::test_whole_call_timeout_keeps_reservation_even_without_a_phase_error",
+        "tests/framework/test_memory_configuration.py::test_explicit_memory_run_grants_read_tools_without_initializing_store",
+        "tests/framework/test_memory_configuration.py::test_legacy_run_keeps_policy_capabilities_and_creates_no_store",
+        "tests/framework/test_memory_configuration.py::test_new_preview_freezes_memory_but_absent_legacy_field_stays_absent",
+        "tests/framework/test_policy_memory.py::test_policy_memory_cross_run_reference_does_not_expand_menu",
+        "tests/framework/test_policy_memory.py::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[illegal_action-native]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[illegal_action-single_action_json/v1]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[schema-native]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[schema-single_action_json/v1]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_feedback_can_read_again_and_preserves_b_baseline[native]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_feedback_can_read_again_and_preserves_b_baseline[single_action_json/v1]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_read_after_feedback_does_not_refresh_defect_progress",
+        "tests/framework/test_policy_memory.py::test_policy_memory_reads_bind_decision[native]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_reads_bind_decision[single_action_json/v1]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_restarts_saved_tool_step_without_resend",
+        "tests/framework/test_policy_memory.py::test_policy_memory_shared_summary_keeps_original_task_fees_and_consumption",
+        "tests/framework/test_policy_memory.py::test_policy_memory_summary_call_shares_current_budget_and_consumption",
+        "tests/framework/test_policy_memory.py::test_policy_memory_tampered_delivery_cannot_be_admitted[read_receipt]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_tampered_delivery_cannot_be_admitted[snapshot]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_tool_argument_errors_return_audited_feedback_without_execution[tool0]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_tool_argument_errors_return_audited_feedback_without_execution[tool1]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_tool_permission_failure_is_not_structural_feedback",
+        "tests/framework/test_policy_memory.py::test_policy_memory_transport_recovery_preserves_original_rules[not_sent]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_transport_recovery_preserves_original_rules[outcome_unknown]",
+        "tests/framework/test_policy_memory.py::test_policy_memory_worker_completion_yields_stale_then_fresh_observation",
+        "tests/framework/test_policy_memory.py::test_policy_projection_excludes_handled_failures_from_active_work",
+        "tests/framework/test_policy_memory.py::test_policy_projection_keeps_unextracted_material_ids_and_quality_state",
+        "tests/framework/test_research_progress.py::test_active_run_cannot_be_shadowed_and_creation_rolls_back_database",
+        "tests/framework/test_research_progress.py::test_admission_rechecks_a_stale_menu_and_does_not_admit_duplicate_work",
+        "tests/framework/test_research_progress.py::test_budget_scopes_calls_and_unknown_holds_are_untouched",
+        "tests/framework/test_research_progress.py::test_equivalent_finding_paths_do_not_create_new_work[/scope/0]",
+        "tests/framework/test_research_progress.py::test_equivalent_finding_paths_do_not_create_new_work[scope[0]]",
+        "tests/framework/test_research_progress.py::test_explicit_predecessor_import_preserves_isolated_paused_history",
+        "tests/framework/test_research_progress.py::test_historical_qualified_admission_is_read_only_and_still_blocks_repeat",
+        "tests/framework/test_research_progress.py::test_legacy_status_does_not_install_extension_and_legacy_history_stays_readable",
+        "tests/framework/test_research_progress.py::test_linked_repair_reuses_actual_evidence_projection_across_runs[current]",
+        "tests/framework/test_research_progress.py::test_linked_repair_reuses_actual_evidence_projection_across_runs[legacy]",
+        "tests/framework/test_research_progress.py::test_new_run_same_original_science_inherits_attempt_and_cannot_refresh_it",
+        "tests/framework/test_research_progress.py::test_new_scientific_versions_allow_multiple_revisions_without_old_table_changes",
+        "tests/framework/test_research_progress.py::test_policy_admits_two_distinct_linked_repairs_and_reviewer_closes_both",
+        "tests/framework/test_research_progress.py::test_qualified_field_paths_do_not_refresh_the_same_scientific_work",
+        "tests/framework/test_research_progress.py::test_renaming_versions_titles_findings_and_material_labels_does_not_reset_work",
+        "tests/framework/test_user_materials_cli.py::test_fixed_material_settings_disable_search_without_changing_public_case",
+        "tests/framework/test_user_materials_cli.py::test_live_run_prepares_materials_before_first_model[not_ready]",
+        "tests/framework/test_user_materials_cli.py::test_live_run_prepares_materials_before_first_model[ready]",
+        "tests/framework/test_user_materials_cli.py::test_manifest_cannot_silently_relabel_retrieval_protocol",
+        "tests/framework/test_user_materials_cli.py::test_missing_manifest_is_not_ready_before_create",
+        "tests/framework/test_user_materials_cli.py::test_preview_checks_local_materials_without_parse_credentials_or_run",
+        "tests/framework/test_user_materials_cli.py::test_resume_prepares_original_imports_before_unpause_or_model[not_ready]",
+        "tests/framework/test_user_materials_cli.py::test_resume_prepares_original_imports_before_unpause_or_model[ready]"
+      ]
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-handoff-final-sealed.xml",
+      "sha256": "0269484064c0f7998153f868dc5dbfdfd262e2c29de15eca41b96ca9ad073f79",
+      "tests": 17,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "seconds": 54.093,
+      "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
+      "source_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+      "scope": "Paused worker/raw HTTP400/unknown-cost preservation, owner/inflight rejection, exact memory boundaries, live atomic rollback, shared accounting and sealed eligibility drift.",
+      "test_nodes": [
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_does_not_change_problem_identity_or_reset_campaign",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_keeps_memory_reference_and_blind_visibility_without_scientific_import",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_parent_binding_child_and_proof_rollback_together",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[dispatching]",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[missing_raw]",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[not_paused]",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[outcome_unknown]",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[owner]",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[slot]",
+        "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission[wrong_fingerprint]",
+        "tests/framework/test_paused_branch_handoff.py::test_live_handoff_accepts_exact_sealed_eligibility_atomically",
+        "tests/framework/test_paused_branch_handoff.py::test_live_handoff_initialization_failure_rolls_back_the_entire_branch[generation_scope]",
+        "tests/framework/test_paused_branch_handoff.py::test_live_handoff_initialization_failure_rolls_back_the_entire_branch[live_configs]",
+        "tests/framework/test_paused_branch_handoff.py::test_live_handoff_keeps_shared_generation_spent_and_unknown_hold",
+        "tests/framework/test_paused_branch_handoff.py::test_live_handoff_rejects_changed_sealed_eligibility_with_unchanged_fees[failure_message]",
+        "tests/framework/test_paused_branch_handoff.py::test_live_handoff_rejects_changed_sealed_eligibility_with_unchanged_fees[pending_cancelled]",
+        "tests/framework/test_paused_branch_handoff.py::test_paused_worker_requires_explicit_handoff_and_preserves_every_old_fact"
+      ]
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-budget-final.xml",
+      "sha256": "964dd16dcc0cc0cbf1239aca456329dd638639b6958e25e6d8645bf93048510e",
+      "tests": 23,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "seconds": 22.027,
+      "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
+      "source_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+      "scope": "Final CLI/preparation/generation-budget/script replay tests; includes eight CLI-material nodes also present in the regression batch. Final tool budget follow-up is accepted only from this batch.",
+      "test_nodes": [
+        "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
+        "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_template_without_explicit_creation_anchor",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_creation_rejects_changed_proof_before_handoff_writes",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[False]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[True]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[None]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[mode]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[proof_hash]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[stored_proof]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[False]",
+        "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[True]",
+        "tests/framework/test_paused_handoff_preparation.py::test_handoff_flag_defaults_off_and_requires_exact_predecessor",
+        "tests/framework/test_paused_handoff_preparation.py::test_preparation_proof_uses_readonly_identity_and_never_creates_sidecars",
+        "tests/framework/test_paused_handoff_preparation.py::test_prepare_cannot_select_older_stopped_run_while_paused_current_exists",
+        "tests/framework/test_paused_handoff_preparation.py::test_prepare_rejects_ineligible_paused_run_before_expensive_freeze",
+        "tests/framework/test_user_materials_cli.py::test_fixed_material_settings_disable_search_without_changing_public_case",
+        "tests/framework/test_user_materials_cli.py::test_live_run_prepares_materials_before_first_model[not_ready]",
+        "tests/framework/test_user_materials_cli.py::test_live_run_prepares_materials_before_first_model[ready]",
+        "tests/framework/test_user_materials_cli.py::test_manifest_cannot_silently_relabel_retrieval_protocol",
+        "tests/framework/test_user_materials_cli.py::test_missing_manifest_is_not_ready_before_create",
+        "tests/framework/test_user_materials_cli.py::test_preview_checks_local_materials_without_parse_credentials_or_run",
+        "tests/framework/test_user_materials_cli.py::test_resume_prepares_original_imports_before_unpause_or_model[not_ready]",
+        "tests/framework/test_user_materials_cli.py::test_resume_prepares_original_imports_before_unpause_or_model[ready]"
+      ]
+    }
+  ],
+  "duplicate_nodes_across_final_batches": [
+    "tests/framework/test_user_materials_cli.py::test_fixed_material_settings_disable_search_without_changing_public_case",
+    "tests/framework/test_user_materials_cli.py::test_live_run_prepares_materials_before_first_model[not_ready]",
+    "tests/framework/test_user_materials_cli.py::test_live_run_prepares_materials_before_first_model[ready]",
+    "tests/framework/test_user_materials_cli.py::test_manifest_cannot_silently_relabel_retrieval_protocol",
+    "tests/framework/test_user_materials_cli.py::test_missing_manifest_is_not_ready_before_create",
+    "tests/framework/test_user_materials_cli.py::test_preview_checks_local_materials_without_parse_credentials_or_run",
+    "tests/framework/test_user_materials_cli.py::test_resume_prepares_original_imports_before_unpause_or_model[not_ready]",
+    "tests/framework/test_user_materials_cli.py::test_resume_prepares_original_imports_before_unpause_or_model[ready]"
+  ],
+  "source_files": {
+    "src/edara/framework/cli.py": "8d435d6b6403b7688d72d7dc463277d1339dfc575d54540260e39a0e0e0c4250",
+    "src/edara/framework/runtime/control.py": "f9b2690d39e72e41f229b5940efd22c7ecac3eff55116bb85df271a40df960ca",
+    "src/edara/framework/storage/live_repository.py": "49d2e622b83122f93643faed4194489bb2d010b0791933588351c91a074ece07",
+    "src/edara/framework/storage/proposal_repository.py": "ff93c963863130886dadd5d5ea42be101d03de851288a96351e76f3ab9e7e2be",
+    "src/edara/framework/storage/research_progress.py": "930a5c0befd3da6d42992478ce79a60054ae47cb8b373ab8a25a5f9f27cd6e60",
+    "src/edara/framework/storage/workspace.py": "3152fc37baec12f4a9613b12aacb1524951df205b7a44636a580ef98aa9bd8fb",
+    "tests/framework/test_failed_policy_predecessor.py": "c262416d9eae6d312958bfd28796b7adbf1f0f07b2ae0a29bffb5441b750a2a8",
+    "tests/framework/test_live_execution.py": "2f93c17d018396d1329d71fd56765ec97826522ab3453d416ce89e55213ac2a2",
+    "tests/framework/test_live_policy_runtime.py": "eb8396c45d8cc0e24142106af27771f0f3e680bbc538d559702df458da8ebfda",
+    "tests/framework/test_live_profile.py": "e6d0510ff5303b7387feb24a4b3b6af09233abeefc5c6b989317980e7de1eef6",
+    "tests/framework/test_live_provider.py": "fda56494bb41d39cddc1f58530e87304c469ab657477f188f9c5d2c24cc795c1",
+    "tests/framework/test_memory_configuration.py": "1a1594aeb840acb66f2cbc28fae96606cabfc27e6c65f258a764fc39565dedcb",
+    "tests/framework/test_paused_branch_handoff.py": "0edb67e926041d9d2ca00ed6bfda916ac09dcb83b7fd00688a1d97462b052ff0",
+    "tests/framework/test_paused_handoff_preparation.py": "4d54f485334722b7fc14b9cee10fae5061a9c23a0dddf80f2a1a746f417a0140",
+    "tests/framework/test_policy_memory.py": "c2c4f7580b4d379413786ea586039069c049104d835b0d3a2c183acdb8532da4",
+    "tests/framework/test_proposal_storage.py": "7bea93f5381e3b11c037701f88bddaa5989bae865f8c1652fd3fba193bf32969",
+    "tests/framework/test_research_progress.py": "c6bfbcc4c40d3147f251438c1121bcdee4c4949dbf8b4cd2b2218350c9310614",
+    "tests/framework/test_science_storage.py": "584233c2f42eeaca8207dd99278b988947c5524e12375f91a7076e665c424f91",
+    "tests/framework/test_source_review_rework.py": "55bc21a46d977a635d3540f593df897361f4f46d14a764808259c1033a440b34",
+    "tests/framework/test_user_materials_cli.py": "7763ff96fd0027ed3a80c883c3011ee09414a594e615494aeacba11042458e0e",
+    "tools/framework_live_attempt.py": "caaeef1a09b2d2ab5f20945fc97d245695c803c589a1a9d34c3782939460d887"
+  },
+  "intermediate_passed_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-regression.xml",
+      "sha256": "1c4a489e0923e2c12e630020fa11f57a11423091ba027a751b011e6a94dddbb9",
+      "final_acceptance_evidence": false,
+      "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-handoff-1.xml",
+      "sha256": "563e3026900945326e7eb9baa205f7b726d14bbf3b8911f7977c039a84f0ead9",
+      "final_acceptance_evidence": false,
+      "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-handoff-final.xml",
+      "sha256": "b273a15e14f4fef9c54aca6ff8837ee657dd40d064519f52637620f48c0f621d",
+      "final_acceptance_evidence": false,
+      "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-handoff-sealed.xml",
+      "sha256": "22218dbdee3d9f951e32e400a1078277a4156dda35fa11f67761a6682c93f6ce",
+      "final_acceptance_evidence": false,
+      "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-prepare-1.xml",
+      "sha256": "50c4e64a8eb43c22263b6a988eefe887ad4fe54b91346a95c61e6dc36282bd44",
+      "final_acceptance_evidence": false,
+      "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-prepare-final.xml",
+      "sha256": "20d696e06e3fda9ac46dc3546a0a33a688a7b09e36e4cf8525d08cbd84b4da92",
+      "final_acceptance_evidence": false,
+      "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    }
+  ],
+  "verification_method": "All pytest runs used tools/test_runner.py with fake provider/deterministic HTTP and repository-external isolated workspaces. Native runtime source fingerprint is identical across final batches. The tool-only generation budget follow-up was separately rerun in the final budget batch; it does not alter native runtime code.",
+  "development_findings": [
+    {
+      "finding": "Preparing only checked paused/stopped flags, while actual binding rejected a different current paused lineage.",
+      "resolution": "A shared read-only predecessor_eligibility runs before expensive preparation, before sealing and again in the actual creation transaction."
+    },
+    {
+      "finding": "A default Workspace constructor opens mode=rw even for an otherwise read-only proof. A real read-only qualification initially stopped at that constructor without changing the real DB.",
+      "resolution": "Explicit readonly Workspace verifies identity through mode=ro/query_only; empty WAL uses immutable and write transactions are rejected. Actual run51 qualification subsequently passed without changing DB metadata."
+    },
+    {
+      "finding": "Live configuration and scopes were inserted after the scientific run/binding transaction, leaving an interruption window.",
+      "resolution": "The existing creation initializer now commits live configuration, scopes, new run and lineage handoff atomically. SQL-trigger faults at binding/config/scope boundaries roll everything back."
+    },
+    {
+      "finding": "Comparing the sealed handoff proof only after creation could retire a changed predecessor before reporting mismatch.",
+      "resolution": "The generated start passes expected_predecessor_eligibility; the locked creation transaction compares the complete proof before binding writes. Reentry also checks the saved proof and identity."
+    },
+    {
+      "finding": "Generation wire preview used campaign availability, which also includes the reserved external-evaluation pool.",
+      "resolution": "Preparation separately reads the cumulative generation scope and funds generation previews only from that balance; an exhausted generation scope cannot become ready because evaluation still has funds."
+    }
+  ],
+  "public_interfaces": {
+    "cli_flag": "--handoff-paused-predecessor (default false)",
+    "creation_keywords": [
+      "handoff_paused_predecessor=False",
+      "expected_predecessor_eligibility=None"
+    ],
+    "readonly_workspace": "Workspace(root, readonly=True)",
+    "proof_schema": "edara.paused-branch-handoff/v1",
+    "eligibility_schema": "edara.predecessor-eligibility/v1",
+    "proof_metadata": "paused-branch-predecessor:<successor_run_id>"
+  },
+  "verified_boundaries": [
+    "The old paused run, tasks, pending work, failures, original blobs, raw responses, checkpoints, costs and holds remain unchanged. Only the future successor creation transaction changes execution bindings.",
+    "A new run does not inherit old pending operations, checkpoints, accepted scientific artifacts or a fresh campaign budget.",
+    "True outcome_unknown, dispatching, active slots/owners and unresolved jobs cannot qualify as completed work. A captured raw HTTP error with unsettled metering keeps its full reservation.",
+    "The new mode is explicit and default-off. Existing settled and stopped predecessor paths retain their original admission rules.",
+    "Authorized workspace history is allowed by the new Policy memory prompt; hidden targets, external benchmark answers, private evaluations and blind challenge boundaries remain protected. The scientific problem text/hash is unchanged."
+  ],
+  "attempt52_preparation": {
+    "status": "pending",
+    "scope": "Freeze and zero-send preview only; no real run created and no permission to start."
+  },
+  "prepared_input": {
+    "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-config/config.json",
+    "sha256": "a4c5b2d33c6c19ab51cfcd2937257b7c9441b67690df02b6a4d4a116df8afa9e",
+    "semantic_differences_from_run51": {
+      "memory_contract": "edara.research-memory/v1",
+      "max_format_repairs_per_task": 5
+    }
+  },
+  "run51_preservation_before": {
+    "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-config/run51-preservation-before.json",
+    "sha256": "15dd1205c026e9a7bdaf6f75ba3a2fc3b909b6630cea6ebc384969a76fca5cb7"
+  },
+  "limitations": [
+    "No paid provider calls or actual run52 execution. Memory retrieval, model summaries, new-paper scientific adoption and full Proposal completion remain unverified in a real run.",
+    "Fault tests use persisted fake workspaces and explicit SQL/operation boundaries, not an OS kill or real provider interruption.",
+    "Memory and literature search remain autonomous; an untriggered feature is reported as not covered rather than forced through extra model calls.",
+    "Current live entry continues to the fully reviewed Proposal boundary; real Study/Report integration and external evaluation are not activated.",
+    "X32 and earlier acceptance manifests retain their original source bindings; no whole-history audit or old run replay was performed."
+  ],
+  "real_run_actions": {
+    "paid_model_calls": 0,
+    "run51_resume": false,
+    "run52_start": false,
+    "external_evaluation": false,
+    "new_repair_attempt_framework": false,
+    "push_or_merge": false
+  }
+}

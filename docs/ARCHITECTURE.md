@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X33：暂停工程分支的显式交接
+
+`handoff_paused_predecessor` 缺省关闭。启用时沿用 `research_progress` 的前驱资格、原生所有权锁及当前/历史绑定，不增加恢复控制器。前驱必须是同一 campaign、同一问题的当前暂停工程分支，且无所有者、在途发送或活跃作业。允许保留可核验原响应的 `received_unsettled`，费用与预留不因此改变；`outcome_unknown` 不能被解释为已完成。
+
+准备使用 `Workspace(readonly=True)` 和同一只读数据库快照，仅保存资格证据；只读对象禁止写事务，空 WAL 时不会因身份核验创建 sidecar。实际创建重新核验，并在原创建事务中保存证明、把前驱执行绑定改为历史、建立新当前绑定以及必要 live 配置和预算 scopes；失败一起回滚。前驱的暂停状态、任务、失败、响应、checkpoint 和费用均不改写，未完成操作不转交给后继。历史运行不再获准发送，新 run 仍独立生成和审查自己的科学制品。
+
+记忆工具所返回的本 workspace 授权研究历史可以作为背景；它不包含隐藏目标或私有外评，也不替代当前科学准入。澄清通过新运行提示完成，不更改既有问题正文、哈希或谱系身份。
+
 ## P333-X32：原生长期记忆与冻结上下文
 
 沿用 LangGraph `StateGraph`、`ToolNode`、`AsyncSqliteSaver`，以及 LangChain `create_agent`、`SummarizationMiddleware`。新增的是 E-DARA 的来源/权限适配，跨线程索引使用现有依赖提供的 `AsyncSqliteStore`；不另建执行、恢复或重试控制器。原科学记录、不可变 blob、依赖、审查和费用仍由原仓库负责，workspace 内的 `memory.sqlite` 是可重建的派生索引。

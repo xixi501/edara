@@ -21916,7 +21916,25 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_paused_branch_handoff.py::test_explicit_handoff_preserves_unsettled_branch"
+          "tests/framework/test_paused_branch_handoff.py::test_handoff_does_not_change_problem_identity_or_reset_campaign",
+          "tests/framework/test_paused_branch_handoff.py::test_handoff_keeps_memory_reference_and_blind_visibility_without_scientific_import",
+          "tests/framework/test_paused_branch_handoff.py::test_handoff_parent_binding_child_and_proof_rollback_together",
+          "tests/framework/test_paused_branch_handoff.py::test_handoff_refuses_active_or_unproven_transmission",
+          "tests/framework/test_paused_branch_handoff.py::test_live_handoff_accepts_exact_sealed_eligibility_atomically",
+          "tests/framework/test_paused_branch_handoff.py::test_live_handoff_initialization_failure_rolls_back_the_entire_branch",
+          "tests/framework/test_paused_branch_handoff.py::test_live_handoff_keeps_shared_generation_spent_and_unknown_hold",
+          "tests/framework/test_paused_branch_handoff.py::test_live_handoff_rejects_changed_sealed_eligibility_with_unchanged_fees",
+          "tests/framework/test_paused_branch_handoff.py::test_paused_worker_requires_explicit_handoff_and_preserves_every_old_fact",
+          "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
+          "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_template_without_explicit_creation_anchor",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_creation_rejects_changed_proof_before_handoff_writes",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation",
+          "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold",
+          "tests/framework/test_paused_handoff_preparation.py::test_handoff_flag_defaults_off_and_requires_exact_predecessor",
+          "tests/framework/test_paused_handoff_preparation.py::test_preparation_proof_uses_readonly_identity_and_never_creates_sidecars",
+          "tests/framework/test_paused_handoff_preparation.py::test_prepare_cannot_select_older_stopped_run_while_paused_current_exists",
+          "tests/framework/test_paused_handoff_preparation.py::test_prepare_rejects_ineligible_paused_run_before_expensive_freeze"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -21972,6 +21990,12 @@
             "metric_id": "unchanged_problem_memory_boundary",
             "operator": "eq",
             "target": true
+          },
+          {
+            "evidence_field": "checks.generation_only_preparation",
+            "metric_id": "generation_only_preparation",
+            "operator": "eq",
+            "target": true
           }
         ]
       },
@@ -22025,10 +22049,19 @@
       "feature_id": "P333-X33",
       "implementation": {
         "boundary": "Extend existing research_progress qualification/bind and live attempt preparation, retaining all existing ledgers and checkpoints.",
-        "commits": [],
+        "commits": [
+          "3470a3517cba42266c75018ba3448a46790b0658",
+          "940f442510a7cb8596aeee6be5e8277625cc192c"
+        ],
         "paths": [
-          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/cli.py",
+          "src/edara/framework/runtime/control.py",
           "src/edara/framework/storage/live_repository.py",
+          "src/edara/framework/storage/proposal_repository.py",
+          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/storage/workspace.py",
+          "tests/framework/test_paused_branch_handoff.py",
+          "tests/framework/test_paused_handoff_preparation.py",
           "tools/framework_live_attempt.py"
         ]
       },
@@ -22038,16 +22071,27 @@
         "No replacement scheduler, recovery system or RepairAttempt."
       ],
       "problem": "Run51 is paused with a saved HTTP error, unresolved metering and pending work; existing root-Policy settled handoff cannot authorize a fresh independent run, and preparation checks are weaker than creation.",
-      "result": null,
+      "result": {
+        "bound_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-paused-branch-handoff-v1.json",
+        "schema_version": "edara.paused-branch-handoff-acceptance/v1",
+        "sha256": "5421597ce31070582723ab5a27f3dba9b977b3d3587a979aeb9da645f8feb29d",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "3470a3517cba42266c75018ba3448a46790b0658",
+          "940f442510a7cb8596aeee6be5e8277625cc192c"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Explicit paused engineering branch handoff with preserved unsettled costs"
     }
   ],

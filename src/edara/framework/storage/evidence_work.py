@@ -59,8 +59,13 @@ def bind(repo, db, task, package, draft, decision_id):
         row = db.execute("SELECT data FROM science_reviews WHERE run_id=? AND review_id=?", (repo.run_id, identity)).fetchone()
         if row:
             originals.append(json.loads(row[0]))
-        elif getattr(repo, "proposal", False):
-            originals.append(repo._any_artifact(db, identity))
+        else:
+            from .scientific_continuation import inherited_source_review
+            inherited = inherited_source_review(repo, db, identity)
+            if inherited is not None:
+                originals.append(inherited)
+            elif getattr(repo, "proposal", False):
+                originals.append(repo._any_artifact(db, identity))
     intent["original_reviews"] = originals
     from .source_review_feedback import states
     intent["submission_failures"] = [{"task_id": item["original_task_id"], "status": item["status"],

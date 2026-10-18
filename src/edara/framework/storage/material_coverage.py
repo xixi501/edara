@@ -26,9 +26,11 @@ def material_state(repo, db, target_id):
     reads = [json.loads(r[0]) for r in db.execute(
         "SELECT r.data FROM science_reads r JOIN tasks t ON r.run_id=t.run_id AND r.task_id=t.task_id "
         "WHERE r.run_id=? AND json_extract(t.data,'$.target_id')=?", (repo.run_id, target_id))]
+    from .scientific_continuation import inherited_reads
+    inherited = inherited_reads(repo, db, target_id)
     screenings = {}
     for artifact in artifacts:
-        if artifact["kind"] == "source_screening":
+        if artifact["kind"] == "source_screening" and repo._artifact_current(db, artifact):
             data = artifact["data"]
             if data["source_id"] in documents and data["document_id"] == documents[data["source_id"]].document_id:
                 screenings[data["source_id"]] = {"judgment": data["judgment"], "reason": data["reason"], "actor": "author"}
@@ -58,11 +60,16 @@ def material_state(repo, db, target_id):
         doc_id = document.document_id if document else None
         original = imports.get(identity, {})
         own = [a for a in artifacts if any(r["document_id"] == doc_id for r in a.get("dependencies", ()))]
+        current_reads = {r["span_id"] for r in reads if r["document_id"] == doc_id}
+        prior_reads = {r["span_id"] for r in inherited if r["document_id"] == doc_id}
         sources.append({"source_id": identity, "reference_id": original.get("reference_id"),
             "title": source["candidates"][0]["title"], "origin": "user_import" if original else "retrieved",
             "document_id": doc_id, "parsed": document is not None, "error": original.get("error"),
             "screening": screenings.get(identity),
-            "actual_read_span_ids": sorted({r["span_id"] for r in reads if r["document_id"] == doc_id}),
+            "actual_read_span_ids": sorted(current_reads | prior_reads),
+            **({"current_run_read_span_ids": sorted(current_reads), "inherited_read_span_ids": sorted(prior_reads),
+                "reading_scope": "Run-wide coverage includes proven original readings. This is not a reading receipt "
+                    "for a new task; each new author or Reviewer must read its own required sources."} if inherited else {}),
             "extracted_artifact_ids": sorted(a["artifact_id"] for a in own if a["kind"] in {"atom", "statement", "relation"}),
             "reviewed_artifact_ids": sorted(a["artifact_id"] for a in own if a["review_ids"]),
             "accepted_artifact_ids": sorted(a["artifact_id"] for a in own if repo._artifact_usable(db, a))})

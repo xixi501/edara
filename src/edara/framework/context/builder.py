@@ -226,16 +226,21 @@ class ContextBuilder:
                     "source_view": refs[key].source_view} for key in artifact["required_source_span_ids"]],
                 "rule": "Exactly one verdict covering every required citation. Accepted requires all adopted original citations reliable; adding another reliable citation does not cancel an unreliable necessary citation."}
                 for artifact in context["artifacts"] if artifact["artifact_id"] in package.review_artifact_ids]
-            if stored_package.acquisition_outcomes:
-                from ..domain.workspace import ScopedBlob
-                reports = []
-                with self.repo.workspace.connection() as db:
-                    for identity in sorted({a["task_id"] for a in context["artifacts"] if a["artifact_id"] in package.review_artifact_ids}):
+            from ..domain.workspace import ScopedBlob
+            from ..storage.scientific_continuation import inherited_author_report
+            reports = []
+            with self.repo.workspace.connection() as db:
+                for identity in sorted({a["task_id"] for a in context["artifacts"] if a["artifact_id"] in package.review_artifact_ids}):
+                    inherited = inherited_author_report(self.repo, db, identity)
+                    if inherited is not None:
+                        reports.append(inherited)
+                    elif stored_package.acquisition_outcomes:
                         row = db.execute("SELECT data FROM commits WHERE run_id=? AND task_id=?", (task.run_id,identity)).fetchone()
                         if row:
                             body = self.repo.blobs.get(ScopedBlob.model_validate(json.loads(row[0])["content"]))
                             reports.append({"task_id":identity,"report":body["text"],
                                 "meaning":"Author work explanation, not independent evidence or resolution."})
+            if reports or stored_package.acquisition_outcomes:
                 context["source_author_reports"] = reports
         if package.context_artifact_ids:
             context["related_artifacts"] = self.repo.context_artifacts(task)

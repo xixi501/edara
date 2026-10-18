@@ -126,6 +126,64 @@ def _exists(db):
     return db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('user_material_batches','user_material_imports')").fetchone()[0] == 2
 
 
+def initialize_continuation_materials(repo, db, plan):
+    """Bind target imports in the create transaction; explicit preparation supplies bytes."""
+    from .continuation_compatibility import VERSION, _target_sources
+    from .fulltexts import SQL as fulltext_sql
+    if (not db.in_transaction or plan.get("schema_version") != VERSION
+            or plan.get("plan_sha256") != digest({key: value for key, value in plan.items() if key != "plan_sha256"})):
+        raise FrameworkError("identity_conflict", "Materials require the exact transactional continuation plan")
+    targets = _target_sources(plan["compatibility_inputs"]["target_sources"])
+    if not targets:
+        return
+    for statement in (SQL + fulltext_sql).split(";"):
+        if statement.strip():
+            db.execute(statement)
+    rows = [{"reference_id": row["reference_id"], "title": row["candidate"]["title"],
+        "content_sha256": row["raw_sha256"], "size_bytes": row["raw_size_bytes"],
+        "origin": "user_import", "candidate": row["candidate"]} for row in targets]
+    fingerprint = digest(rows)
+    old_batch = db.execute("SELECT fingerprint,data FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone()
+    if old_batch:
+        imports = db.execute("SELECT data FROM user_material_imports WHERE run_id=?", (repo.run_id,)).fetchall()
+        if (old_batch[0] != fingerprint or json.loads(old_batch[1]) != rows or len(imports) != len(rows)
+                or any(json.loads(row[0]).get("continuation_plan_sha256") != plan["plan_sha256"] for row in imports)):
+            raise FrameworkError("identity_conflict", "Continuation materials cannot replace an existing target batch")
+        return
+    previous = {row["reference_id"]: dict(row) for row in db.execute(
+        "SELECT * FROM user_material_imports WHERE run_id=?", (plan["source_run_id"],))}
+    retained = {item["original_id"] for item in plan["documents"] if item["status"] == "retained"}
+    source_ids = set()
+    for row in rows:
+        candidate = SourceCandidate.model_validate(row["candidate"])
+        if (candidate.provider != "local" or candidate.record_id != row["content_sha256"]
+                or candidate.pdf_url != f"local://{row['content_sha256']}/document.pdf"):
+            raise FrameworkError("identity_conflict", "Target PDF candidate differs from its declared local bytes")
+        source = repo._register_source(db, candidate, plan["target_id"])
+        source_ids.add(source.source_id)
+        prior = previous.get(row["reference_id"])
+        document_id = prior["document_id"] if prior and prior["document_id"] in retained else None
+        if document_id is not None:
+            saved = db.execute("SELECT data FROM documents WHERE run_id=? AND document_id=?", (repo.run_id, document_id)).fetchone()
+            document = json.loads(saved[0]) if saved else {}
+            if (document.get("source_id") != source.source_id or document.get("raw", {}).get("sha256") != row["content_sha256"]
+                    or document.get("raw", {}).get("size_bytes") != row["size_bytes"]):
+                raise FrameworkError("identity_conflict", "Retained document differs from its target import")
+        raw = BinaryBlob(run_id=repo.run_id, sha256=row["content_sha256"], size_bytes=row["size_bytes"], media_type="application/pdf")
+        identity = repo.run_id + ":import:" + row["reference_id"]
+        value = {**row, "import_id": identity, "source_id": source.source_id, "raw": raw.model_dump(mode="json"),
+                 "continuation_plan_sha256": plan["plan_sha256"],
+                 "continuation_parser": plan["compatibility_inputs"]["target_parser"]}
+        db.execute("INSERT INTO user_material_imports VALUES (?,?,?,?,?,?,NULL,?)",
+            (repo.run_id, identity, row["reference_id"], source.source_id, dump(raw), document_id, dump(value)))
+    # Replaced provided sources remain immutable history, but are no longer
+    # active target inputs. Independently acquired sources are unaffected.
+    for source_id in {row["source_id"] for row in previous.values()} - source_ids:
+        db.execute("DELETE FROM source_targets WHERE run_id=? AND source_id=? AND target_id=?",
+            (repo.run_id, source_id, plan["target_id"]))
+    db.execute("INSERT INTO user_material_batches VALUES (?,?,?)", (repo.run_id, fingerprint, dump(rows)))
+
+
 def public_material_state(repo, db=None):
     """Paths never enter worker catalogues or diagnosis; facts remain run scoped."""
     if db is None:
@@ -133,11 +191,20 @@ def public_material_state(repo, db=None):
             return public_material_state(repo, connection)
     if not _exists(db):
         return []
-    rows = db.execute("SELECT reference_id,source_id,document_id,error,data FROM user_material_imports WHERE run_id=? ORDER BY reference_id", (repo.run_id,))
-    return [{"reference_id": row[0], "source_id": row[1], "document_id": row[2],
-        "status": "parse_failed" if row[3] else "parsed" if row[2] else "imported", "parsed": row[2] is not None,
-        "error": row[3], "title": json.loads(row[4])["title"], "origin": "user_import",
-        "content_sha256": json.loads(row[4])["content_sha256"]} for row in rows]
+    rows = db.execute("SELECT * FROM user_material_imports WHERE run_id=? ORDER BY reference_id", (repo.run_id,))
+    facts_exist = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='imported_fulltext_facts'").fetchone() is not None
+    result = []
+    for row in rows:
+        data = json.loads(row["data"])
+        delivered = not data.get("continuation_plan_sha256") or facts_exist and db.execute(
+            "SELECT 1 FROM imported_fulltext_facts WHERE run_id=? AND import_id=?",
+            (repo.run_id, row["import_id"])).fetchone() is not None
+        parsed = row["document_id"] is not None and delivered
+        result.append({"reference_id": row["reference_id"], "source_id": row["source_id"], "document_id": row["document_id"],
+            "status": "parse_failed" if row["error"] else "awaiting_delivery" if not delivered else "parsed" if parsed else "imported",
+            "parsed": parsed, "error": row["error"], "title": data["title"], "origin": "user_import",
+            "content_sha256": data["content_sha256"]})
+    return result
 
 
 def require_prepared_materials(repo, db, config):
@@ -177,10 +244,15 @@ def _register(repo, rows, binaries, fault):
             raise FrameworkError("source_denied", "Importing papers requires a user-provided material protocol")
     with repo.workspace.connection() as db:
         saved = db.execute("SELECT fingerprint FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone()
+        continuation = saved is not None and db.execute("SELECT 1 FROM user_material_imports WHERE run_id=? "
+            "AND json_extract(data,'$.continuation_plan_sha256') IS NOT NULL", (repo.run_id,)).fetchone() is not None
+        undelivered = continuation and db.execute("SELECT 1 FROM user_material_imports i LEFT JOIN imported_fulltext_facts f "
+            "USING(run_id,import_id) WHERE i.run_id=? AND f.import_id IS NULL", (repo.run_id,)).fetchone() is not None
     if saved:
         if saved[0] != fingerprint:
             raise FrameworkError("identity_conflict", "Initial imported materials cannot be replaced")
-        return
+        if not undelivered:
+            return
     stored = [(row, BinaryBlob(run_id=repo.run_id, sha256=row["content_sha256"],
         size_bytes=row["size_bytes"], media_type="application/pdf")) for row in rows]
     intent = {"run_id": repo.run_id, "fingerprint": fingerprint,
@@ -198,9 +270,11 @@ def _register(repo, rows, binaries, fault):
         if old:
             if old[0] != fingerprint:
                 raise FrameworkError("identity_conflict", "Initial imported materials changed concurrently")
-            return
+            if not continuation:
+                return
         info = repo._info(db)
-        tasks = db.execute("SELECT COUNT(*) FROM tasks WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+        tasks = db.execute("SELECT COUNT(*) FROM tasks WHERE run_id=? AND (cancelled=0 OR ?=0)",
+                           (repo.run_id, int(continuation))).fetchone()[0]
         if info["stopped"] or tasks != 1 or db.execute("SELECT 1 FROM operations WHERE run_id=?", (repo.run_id,)).fetchone():
             raise FrameworkError("unauthorized", "Initial papers must be imported before research calls begin")
         campaign = info["campaign_id"]
@@ -212,14 +286,30 @@ def _register(repo, rows, binaries, fault):
                 raise FrameworkError("resource_limit", "User papers exceed the campaign's remaining distinct fulltext allowance")
         repo._question(db, "method")
         for row, raw_ref in stored:
-            source = repo._register_source(db, row["candidate"], "method")
             identity = repo.run_id + ":import:" + row["reference_id"]
+            fact = {"origin": "user_import", "raw": raw_ref.model_dump(mode="json")}
+            if continuation:
+                imported = db.execute("SELECT raw_ref,data FROM user_material_imports WHERE run_id=? AND import_id=?",
+                                      (repo.run_id, identity)).fetchone()
+                data = json.loads(imported["data"]) if imported else {}
+                if (not data.get("continuation_plan_sha256") or json.loads(imported["raw_ref"]) != raw_ref.model_dump(mode="json")
+                        or any(data.get(key) != value for key, value in row.items())):
+                    raise FrameworkError("identity_conflict", "Delivered bytes differ from the target continuation import")
+                existing = db.execute("SELECT content_sha256,data FROM imported_fulltext_facts WHERE run_id=? AND import_id=?",
+                                      (repo.run_id, identity)).fetchone()
+                if existing and (existing[0] != raw_ref.sha256 or json.loads(existing[1]) != fact):
+                    raise FrameworkError("identity_conflict", "A saved fulltext fact differs from its delivered import")
+                db.execute("INSERT OR IGNORE INTO imported_fulltext_facts VALUES (?,?,?,?,?)",
+                           (repo.run_id, identity, campaign, raw_ref.sha256, dump(fact)))
+                continue
+            source = repo._register_source(db, row["candidate"], "method")
             data = {**row, "import_id": identity, "source_id": source.source_id, "raw": raw_ref.model_dump(mode="json")}
             db.execute("INSERT INTO user_material_imports VALUES (?,?,?,?,?,NULL,NULL,?)",
                 (repo.run_id, identity, row["reference_id"], source.source_id, dump(raw_ref), dump(data)))
             db.execute("INSERT INTO imported_fulltext_facts VALUES (?,?,?,?,?)",
-                (repo.run_id, identity, campaign, raw_ref.sha256, dump({"origin": "user_import", "raw": raw_ref.model_dump(mode="json")})))
-        db.execute("INSERT INTO user_material_batches VALUES (?,?,?)", (repo.run_id, fingerprint, dump(rows)))
+                (repo.run_id, identity, campaign, raw_ref.sha256, dump(fact)))
+        if not old:
+            db.execute("INSERT INTO user_material_batches VALUES (?,?,?)", (repo.run_id, fingerprint, dump(rows)))
     _hook(fault, "after_import_saved", repo.run_id)
 
 
@@ -240,7 +330,8 @@ def _prepare_user_materials(repo, manifest, parser, fault):
     else:
         with repo.workspace.connection() as db:
             saved = _exists(db) and db.execute("SELECT 1 FROM user_material_batches WHERE run_id=?", (repo.run_id,)).fetchone()
-        if not saved:
+            delivery_due = saved and any(item["status"] == "awaiting_delivery" for item in public_material_state(repo, db))
+        if not saved or delivery_due:
             path = repo.root / "user-material-intent.json"
             if not path.is_file():
                 return {"status": "not_ready", "run_id": repo.run_id, "items": [], "missing": [{"reason": "papers_manifest_required"}]}
@@ -268,6 +359,8 @@ def _prepare_user_materials(repo, manifest, parser, fault):
         raw = repo.binary.get(raw_ref)
         try:
             parsed = ParsedDocument.model_validate(parser.parse(raw))
+            if data.get("continuation_parser") and parsed.parser.model_dump(mode="json") != data["continuation_parser"]:
+                raise FrameworkError("identity_conflict", "Parsed document differs from the continuation's frozen parser identity")
             if not _title_matches(parsed, data["title"]):
                 raise FrameworkError("source_mismatch", "Parsed first-page title does not match the declared paper identity")
         except AdmissionWait as error:

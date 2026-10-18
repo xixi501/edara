@@ -292,11 +292,15 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         return await asyncio.to_thread(literature.read_span, task, span_id)
 
     async def artifacts():
-        return await asyncio.to_thread(repo.artifacts, task)
+        value = await asyncio.to_thread(repo.artifacts, task)
+        # An empty Python list is otherwise interpreted by ToolNode as empty
+        # content blocks. Keep the same JSON result in the text-only contract.
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     async def rank_evidence(runtime: ToolRuntime):
         from .evidence_selection import rank_evidence as rank
-        return await rank(repo, task, calls, f"{task.task_id}/{runtime.tool_call_id}/evidence-pairs")
+        value = await rank(repo, task, calls, f"{task.task_id}/{runtime.tool_call_id}/evidence-pairs")
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     definitions = [
         ("catalog", catalog, "List source metadata and document identities/span counts; use locate for paged positions. This is not a source reading."),

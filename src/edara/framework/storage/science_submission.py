@@ -55,6 +55,8 @@ class ScienceSubmission:
         return True
 
     def _artifact_current(self, db, artifact):
+        from .scientific_continuation import invalidated_artifact
+        if invalidated_artifact(self, db, artifact["artifact_id"]): return False
         if not self._reads_current(db, artifact.get("dependencies", ())): return False
         if artifact["kind"] in {"relation", "anchor", "gap_resolution"}:
             data = artifact["data"]

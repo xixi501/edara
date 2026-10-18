@@ -687,10 +687,11 @@ tempfile.tempdir = os.environ.get("TMPDIR")
 
 def _probe_installed(python: Path, environment: dict[str, str]) -> dict[str, Any]:
     code = (
-        "import importlib.metadata as m,json;from pathlib import Path;"
-        "import edara;from edara.framework.version import source_version;"
+        "import importlib.metadata as m,json,sys;from pathlib import Path;"
+        "import edara;from edara.framework.version import source_version,_runtime_dependencies;"
         "print(json.dumps({'package_root':str(Path(edara.__file__).parent),"
         "'source_version':source_version(),"
+        "'runtime_identity':{'python':list(sys.version_info[:3]),'dependencies':_runtime_dependencies()},"
         "'packages':{d.metadata['Name']:d.version for d in m.distributions()}}))"
     )
     result = subprocess.run(
@@ -1142,8 +1143,57 @@ def _backup_database(
     }
 
 
+def _continuation_source_identity(predecessor_dir, predecessor_run_id, installed, environment):
+    """Verify the original frozen package instead of trusting an old summary."""
+    from edara.framework.storage.continuation_compatibility import current_source_manifest
+    predecessor_dir = Path(predecessor_dir).resolve()
+    identity = _read_json(predecessor_dir / "run-identity.json")
+    saved = _read_json(predecessor_dir / "installed-package.json")
+    if identity["run_id"] != predecessor_run_id or saved["status"] != "verified":
+        raise ToolFailure("Continuation requires the exact verified predecessor", code="continuation_identity_conflict")
+    python = predecessor_dir / "environment" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    original = _probe_installed(python, environment)
+    package = Path(original["package_root"]).resolve()
+    if (not package.is_relative_to((predecessor_dir / "environment").resolve())
+            or original["source_version"] != identity["source_version"]
+            or original["source_version"] != saved["source_version"]):
+        raise ToolFailure("The predecessor's frozen implementation changed", code="continuation_source_mismatch")
+    actual = {"edara/" + p.relative_to(package).as_posix(): _sha256(p) for p in package.rglob("*.py")}
+    if actual != saved["source_file_checks"]:
+        raise ToolFailure("The predecessor's complete source manifest changed", code="continuation_source_mismatch")
+    new_files = current_source_manifest()
+    old_files = {p: value for p, value in actual.items()
+        if p.startswith("edara/framework/") or p in {"edara/artifacts.py", "edara/path_utils.py", "edara/errors.py"}}
+    installed_files = {p: value for p, value in installed["source_file_checks"].items()
+        if p.startswith("edara/framework/") or p in {"edara/artifacts.py", "edara/path_utils.py", "edara/errors.py"}}
+    if installed_files != new_files:
+        raise ToolFailure("Continuation planner is not the newly frozen implementation", code="continuation_source_mismatch")
+    return {"predecessor_source_version": original["source_version"], "old_files": old_files,
+        "new_files": new_files, "old_runtime": original["runtime_identity"],
+        "new_runtime": installed["runtime_identity"]}
+
+
+def _scientific_continuation_proof(workspace, predecessor_run_id, configuration, parser_config,
+                                   manifest_path, source_identity, changes):
+    """Read-only scientific prefix planning; creation repeats the same checks."""
+    from edara.framework.storage.continuation_compatibility import plan_continuation
+    from edara.framework.storage.proposal_repository import ProposalRepository
+    from edara.framework.storage.user_materials import _inputs
+    from edara.framework.literature.parser import DoclingParser
+    rows, _, missing = _inputs(manifest_path, configuration)
+    if missing:
+        raise ToolFailure("Continuation materials are not fully verified", code="continuation_materials_not_ready")
+    with tempfile.TemporaryDirectory(prefix="edara-continuation-parser-") as temporary:
+        parser = DoclingParser(**parser_config, workspace=Path(temporary)).identity.model_dump(mode="json")
+    with _readonly_connection(workspace / "application.sqlite") as db:
+        repo = ProposalRepository(ReadOnlyWorkspace(workspace, readonly=True), predecessor_run_id, verify=False)
+        return plan_continuation(repo, db, target_config=configuration, target_parser=parser,
+            target_sources=rows, source_identity=source_identity, changes=changes)
+
+
 def _generate_operator_scripts(
-    data_root: Path, run_dir: Path, attempt: int, *, handoff_paused_predecessor: bool = False
+    data_root: Path, run_dir: Path, attempt: int, *, handoff_paused_predecessor: bool = False,
+    continue_compatible_predecessor: bool = False,
 ) -> tuple[dict[str, str], dict[str, Any]]:
     template_dir = (data_root / TEMPLATE_RUN_RELATIVE).resolve()
     if not template_dir.is_dir():
@@ -1244,6 +1294,27 @@ def _generate_operator_scripts(
                         code="operator_template_changed",
                     )
                 content = content.replace(before, after, 1)
+            if continue_compatible_predecessor:
+                anchor = '    ready = json.loads((ROOT / "release-ready.json").read_bytes())\n'
+                content = content.replace(anchor, anchor +
+                    '    assert ready["continue_compatible_predecessor"] is True, "Frozen continuation mode changed"\n'
+                    '    continuation = json.loads((ROOT / "scientific-continuation.json").read_bytes())\n'
+                    '    assert sha(ROOT / "scientific-continuation.json") == ready["scientific_continuation_sha256"], "Continuation proof changed"\n', 1)
+                anchor = 'expected_predecessor_eligibility=ready["predecessor_proof"])'
+                if content.count(anchor) != 1:
+                    raise ToolFailure("Scientific creation anchor changed", code="operator_template_changed")
+                content = content.replace(anchor,
+                    'expected_predecessor_eligibility=ready["predecessor_proof"], '
+                    'expected_scientific_continuation=continuation)', 1)
+                anchor = indent + 'identity = {"attempt":'
+                start = content.find(anchor)
+                if start < 0:
+                    raise ToolFailure("Scientific continuation identity anchor changed", code="operator_template_changed")
+                verification = (f'{indent}from edara.framework.storage.scientific_continuation import verify_continuation\n'
+                    f'{indent}with workspace.connection() as db:\n'
+                    f'{indent}    db.execute("BEGIN")\n'
+                    f'{indent}    verify_continuation(repo, db, continuation)\n')
+                content = content[:start] + verification + content[start:]
         destination = run_dir / name
         destination.write_text(content, encoding="utf-8", newline="\n")
         compile(content, str(destination), "exec")
@@ -1252,6 +1323,7 @@ def _generate_operator_scripts(
         "directory": str(template_dir),
         "template_sha256": template_hashes,
         "handoff_paused_predecessor": handoff_paused_predecessor,
+        "continue_compatible_predecessor": continue_compatible_predecessor,
     }
 
 
@@ -1259,6 +1331,9 @@ def _release_is_ready(release: dict[str, Any] | None) -> bool:
     if not isinstance(release, dict):
         return False
     checks = release.get("checks")
+    if release.get("continue_compatible_predecessor") and (not isinstance(checks, dict)
+            or checks.get("scientific_continuation") is not True):
+        return False
     return (
         release.get("status") == "ready"
         and isinstance(checks, dict)
@@ -1283,6 +1358,11 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
     manifest_path = Path(arguments.papers_manifest).resolve()
     target = _run_dir(data_root, attempt)
     handoff_paused_predecessor = bool(getattr(arguments, "handoff_paused_predecessor", False))
+    continue_compatible = bool(getattr(arguments, "continue_compatible_predecessor", False))
+    if continue_compatible and (not getattr(arguments, "predecessor_run_dir", None)
+            or not getattr(arguments, "continuation_changes", None)):
+        raise ToolFailure("Compatible continuation requires the exact frozen predecessor directory and reviewed changes",
+                          code="continuation_inputs_required")
     result: dict[str, Any] = {
         "schema_version": ATTEMPT_SCHEMA,
         "command": "prepare",
@@ -1349,6 +1429,12 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             handoff_paused_predecessor=handoff_paused_predecessor)
         _write_json(target / "predecessor-precheck.json", initial_predecessor)
         result["predecessor_precheck"] = initial_predecessor
+        with _readonly_connection(workspace / "application.sqlite") as db:
+            committed = db.execute("SELECT COUNT(*) FROM science_artifacts WHERE run_id=?",
+                                   (arguments.predecessor_run_id,)).fetchone()[0]
+        if committed and not continue_compatible:
+            raise ToolFailure("The predecessor has committed scientific work; prepare its compatible continuation instead of regenerating it",
+                              code="scientific_continuation_required")
 
         uv = _find_uv()
         wheel_dir = target / "wheel"
@@ -1489,6 +1575,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             "git_branch": branch,
             "git_worktree_dirty": dirty,
             "source_version": installed["source_version"],
+            "runtime_identity": installed.get("runtime_identity"),
             "package_root": installed["package_root"],
             "wheel": str(wheel),
             "wheel_sha256": _sha256(wheel),
@@ -1499,6 +1586,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             **source_checks,
         }
         _write_json(target / "installed-package.json", installed_record)
+        continuation = None
         _write_json(
             target / "environment-preparation.json",
             {
@@ -1525,6 +1613,15 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             config_template, parser_template, target
         )
         configuration = configuration_record["configuration"]
+        if continue_compatible:
+            source_identity = _continuation_source_identity(arguments.predecessor_run_dir,
+                arguments.predecessor_run_id, installed_record, environment)
+            changes = _read_json(arguments.continuation_changes)
+            continuation = _scientific_continuation_proof(workspace, arguments.predecessor_run_id,
+                configuration, _read_json(configuration_record["parser_path"]),
+                arguments.papers_manifest, source_identity, changes)
+            _write_json(target / "scientific-continuation.json", continuation)
+            result["scientific_continuation"] = continuation
         materials = _verify_materials(manifest_path, parser_cache)
         _write_json(target / "materials-preparation.json", materials)
         configuration_preview = _configuration_preview(
@@ -1662,7 +1759,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             )
 
         operator_scripts, template = _generate_operator_scripts(
-            data_root, target, attempt, handoff_paused_predecessor=handoff_paused_predecessor
+            data_root, target, attempt, handoff_paused_predecessor=handoff_paused_predecessor,
+            continue_compatible_predecessor=continue_compatible,
         )
         # Recheck after preparation work and immediately before sealing release
         # evidence. start.py still invokes core qualification again at creation.
@@ -1675,6 +1773,14 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
                               code="predecessor_snapshot_changed")
         result["predecessor_proof"] = predecessor_proof
         checks["predecessor_eligibility"] = True
+        if continue_compatible:
+            again = _scientific_continuation_proof(workspace, arguments.predecessor_run_id,
+                configuration, _read_json(configuration_record["parser_path"]),
+                arguments.papers_manifest, source_identity, changes)
+            if again != continuation:
+                raise ToolFailure("Committed scientific stages changed during preparation",
+                                  code="continuation_snapshot_changed")
+        checks["scientific_continuation"] = not continue_compatible or again == continuation
         evidence_paths = [
             target / "installed-package.json",
             target / "environment-preparation.json",
@@ -1689,6 +1795,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         ]
         if configuration_record["user_authorization"]:
             evidence_paths.append(Path(configuration_record["user_authorization"]))
+        if continue_compatible:
+            evidence_paths.append(target / "scientific-continuation.json")
         evidence = {str(path.resolve()): _sha256(path) for path in evidence_paths}
         computed_new_runs = len(
             set(post_backup["prior_run_ids"]) - set(initial["prior_run_ids"])
@@ -1727,6 +1835,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             "campaign_id": arguments.campaign,
             "predecessor_run_id": arguments.predecessor_run_id,
             "handoff_paused_predecessor": handoff_paused_predecessor,
+            "continue_compatible_predecessor": continue_compatible,
+            "scientific_continuation_sha256": _sha256(target / "scientific-continuation.json") if continue_compatible else None,
             "predecessor_proof": predecessor_proof,
             "campaign_before": final["campaign_before"],
             "prior_run_ids": final["prior_run_ids"],
@@ -2176,6 +2286,11 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--predecessor-run-id", required=True)
     prepare.add_argument("--handoff-paused-predecessor", action="store_true",
         help="Explicitly authorize a checked quiescent paused predecessor handoff; unknown fees remain reserved.")
+    prepare.add_argument("--continue-compatible-predecessor", action="store_true",
+        help="Freeze and recheck committed scientific-stage compatibility before creating the successor.")
+    prepare.add_argument("--predecessor-run-dir", type=Path)
+    prepare.add_argument("--continuation-changes", type=Path,
+        help="Reviewed complete source/runtime diff with stage effects; never inferred from the aggregate source hash.")
     prepare.add_argument("--config-template", required=True, type=Path)
     prepare.add_argument("--parser-template", required=True, type=Path)
     prepare.add_argument("--papers-manifest", required=True, type=Path)

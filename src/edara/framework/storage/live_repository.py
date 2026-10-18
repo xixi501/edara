@@ -68,11 +68,13 @@ def validate_live_configuration(config, parser_config):
         prepared = json.loads(manifest.read_bytes())
         parser._verify_resources(prepared)
         parser._verify_environment(prepared)
-    return {"status": "ready", "missing": [], "models": models, "config": config.model_dump(mode="json"), "settings": research_settings}
+    return {"status": "ready", "missing": [], "models": models, "config": config.model_dump(mode="json"),
+            "settings": research_settings, "parser_identity": parser.identity.model_dump(mode="json")}
 
 
 def create_live_run(workspace, campaign_id, config, parser_config, *, predecessor_run_id=None,
-                    handoff_paused_predecessor=False, expected_predecessor_eligibility=None):
+                    handoff_paused_predecessor=False, expected_predecessor_eligibility=None,
+                    expected_scientific_continuation=None):
     config = LiveRunConfig.model_validate(config)
     if workspace.identity["mode"] != "live":
         raise FrameworkError("invalid_accounting", "A real run requires a separately created live workspace")
@@ -113,6 +115,21 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
         root = root.model_copy(update={"resources": ResourceScope(max_model_calls=None, max_tool_calls=None,
             provider_mode="live", budget_usd=config.generation_limit_microusd / 1_000_000)})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
+        if expected_scientific_continuation is not None:
+            from .proposal_repository import ProposalRepository
+            from .continuation_compatibility import plan_continuation
+            from .scientific_continuation import apply_continuation
+            expected = expected_scientific_continuation
+            if not isinstance(expected, dict) or expected.get("source_run_id") != predecessor_run_id:
+                raise FrameworkError("identity_conflict", "Scientific continuation must use the exact authorized predecessor")
+            inputs = expected["compatibility_inputs"]
+            actual = plan_continuation(ProposalRepository(workspace, predecessor_run_id, verify=False), db,
+                target_config=config, target_parser=ready["parser_identity"],
+                target_sources=inputs["target_sources"], source_identity=inputs["source_identity"],
+                changes=inputs["changes"])
+            if actual != expected:
+                raise FrameworkError("continuation_snapshot_changed", "Scientific continuation differs from its sealed compatibility plan")
+            apply_continuation(repo, db, actual)
     return create_proposal_run(workspace, "live_proposal", campaign_id, policy.account_id,
         scope_limit=config.campaign_limit_microusd, rate_group=policy.rate_group, settings=run_settings,
         predecessor_run_id=predecessor_run_id, handoff_paused_predecessor=handoff_paused_predecessor,

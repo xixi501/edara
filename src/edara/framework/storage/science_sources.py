@@ -257,6 +257,10 @@ class ScienceSources:
             old_spans = [s.model_dump(exclude={"run_id", "document_id", "span_id", "text_sha256"}) for s in doc.spans]
             if doc.text != text_ref or doc.structure != structure_ref or old_spans != [s.model_dump() for s in parsed.spans]:
                 raise FrameworkError("identity_conflict", "Identical parser inputs produced different content")
+            # A continuation can deliberately remove an invalidated head. Only
+            # an actual, fully matching reparse may restore that cached parse;
+            # replaying an older parse cannot replace an existing newer head.
+            db.execute("INSERT OR IGNORE INTO document_heads VALUES (?,?,?)", (self.run_id, source_id, doc.document_id))
         else:
             doc_id = "doc-" + digest([self.run_id, source_id, cache_key])[:24]
             spans = tuple(SpanRef(**s.model_dump(), run_id=self.run_id, document_id=doc_id,

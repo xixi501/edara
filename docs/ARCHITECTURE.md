@@ -6,6 +6,8 @@
 
 原始响应必须先通过格式修复资格检查。后续纠正响应若不是完整 JSON，记录为该 attempt 的 `invalid_model_output`，继续对同一原稿在剩余次数和预算内反馈；不把坏纠正当成新原稿，也不补写科学内容。Policy 的 `illegal_action` 已落库后，恢复重抛其实际 operation 并接回原 Policy 反馈；即使格式次数已用完，也不另开一次格式修复。已发送的非法 attempt 仍保留费用和历史，不能称为免费机会。
 
+候选 Reviewer 的后续失败反馈保留原稿、原 operation、原诊断和机会身份，并交付有效后续格式 attempt 的 response/payload 及全部失败历史。Policy 派发的完整 Reviewer 重提继承父 scope 的剩余资源；父任务失败操作及费用作为历史保留，子任务 receipt 只消费自身操作。离线集成覆盖响应已保存未结算、worker 已完成未提交两个中断点，重开持久化工作区后恢复正式 assessment 提交。
+
 ## P333-X30：裸 CandidateAssessment 的无损包装
 
 `proposal_output.validate_draft` 在 `check_candidate` 且缺少 `assessment` 时，只接受**完整通过 `CandidateAssessment` 校验**的裸对象，并补上 `kind="check_candidate"`、一个非科学 text 占位和原 assessment。缺失 candidate_id/conditions/interactions/reason 仍被拒绝；其他 ProposalDraft kind 不变；科学字段不修改。29 项输出契约测试通过。

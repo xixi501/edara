@@ -1,5 +1,11 @@
 # E-DARA 后续演进计划
 
+## 当前状态：第51次暂停，离线补验完成
+
+长期目标是可执行长程科研任务的多 Agent 系统；当前研究里程碑是完整受审 Proposal。本轮完成三项 Policy 交接中断恢复，以及候选两次格式纠正后的反馈/提交/恢复、非空 acquisition 的完整候选提交。只使用 fake provider 和隔离工作区，源码及测试绑定见 X28/X31 验收记录。
+
+第51次 `94c46e224acc44bfb55e29d0c3964456` 仍暂停在冻结 `cf26ed8`，HTTP 400 响应已保存、费用未确认，预留未动；没有完整 Proposal。2026-10-18 只读账本核对：生成上限 $50、外评 $6，累计 spent $32.905847、held $0.764595，生成可用 $16.329558。余额是该次快照，不授予新的运行权限。没有启动52、恢复真实 run 或调用付费模型。
+
 ## 已交付：P333-X30 裸 candidate assessment 包装
 
 第 46 次候选检查的 schema 错误来自模型返回裸 assessment。`validate_draft` 现在仅在对象完整通过 `CandidateAssessment` 校验时补 ProposalDraft 外壳；缺失 scientific 字段仍拒绝，其他 draft kind 不变。29 项输出契约测试通过，见 [P333-X30 验收记录](../evaluation/manifests/p333-candidate-assessment-envelope-v1.json)。
@@ -10,13 +16,13 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前停点：第 46/47 次候选 schema 与容量（2026-10-18）
+## 第 46/47 次候选 schema 与容量（历史）
 
 第 46 次形成 2 个候选、12 条 accepted 来源审查；初始候选检查一个 schema 错误、一个容量；两个候选纠正检查又因 32k 输出下的完整输入容量失败。第 47 次把 reviewer 输出降到 8k，source review 立即 `model_output_truncated`，证明 8k 不可用。两次均无完整候选评估/比较。当前余额仍足以继续，但必须先解决候选检查上下文与 schema 输出。
 
 ## 已交付：P333-X31 有界重复 format repair
 
-冻结配置 `max_format_repairs_per_task`（默认 5）驱动同 task 内多次 correction；每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发；accepted 前同时验证内容保持和任务实际输出契约（Policy 用调用方 PolicyOutputContract；Study/Report 按授权 work_kind）。最终 **98** 项定向测试通过，见 [P333-X31 验收记录](../evaluation/manifests/p333-bounded-format-repair-v1.json)。
+冻结配置 `max_format_repairs_per_task`（默认 5）驱动同 task 内多次 correction；每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发；accepted 前同时验证内容保持和任务实际输出契约（Policy 用调用方 PolicyOutputContract；Study/Report 按授权 work_kind）。三个 Policy 交接中断和候选两次修复后反馈恢复已通过离线集成，最终定向回归数量与失败补验过程见 [P333-X31 验收记录](../evaluation/manifests/p333-bounded-format-repair-v1.json)。
 
 ## 已撤回：P333-X29 候选检查 feedback 投影
 
@@ -28,7 +34,7 @@ X29 已 retired：candidate check 的 `review_submission_feedback` 是其自身�
 
 ## 已交付：P333-X28 source review 上下文投影
 
-P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；99 项投影/来源消费者/非空 acquisition 测试通过，见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
+P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生；ProposalContext/source-review 交付检查使用同一投影契约。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；非空 acquisition 的正式候选提交、原包不变及实际投影已通过离线集成，来源消费者和相邻回归见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
 
 ## 已交付：P333-X27 summary 工作历史边界
 

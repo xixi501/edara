@@ -14,10 +14,155 @@
     "source_author_reports_preserved": true,
     "source_feedback_consumer": true,
     "projected_package_validation": true,
-    "source_feedback_binding": true
+    "source_feedback_binding": true,
+    "nonempty_acquisition_candidate_submission": true
   },
-  "distinct_test_nodes_finally_passed": 99,
+  "distinct_test_nodes_finally_passed": 126,
   "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-final.xml",
+      "sha256": "fe32786d3aef604e4054b3c778c8833c3e96e67e51212514369d66444798277f",
+      "tests": 126,
+      "failures": [],
+      "errors": 0,
+      "seconds": 360.897,
+      "source_commit": "6da6b8315e87d7aedcbbe78969d57ec2d03bb534",
+      "scope": "Final-source offline regression: five requested integration scenarios (six parameterized nodes), format repair, Policy feedback, live ledger, projected packages, source consumers and Proposal contracts.",
+      "runtime_source_version": "ae30a854cbc9b3bbd29e1a3de2e26b6543aa2f0cee90cb410368ce214b423b2d"
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/context/builder.py": "982409073cfef32a9395b6010564dd4b1edd73894608238395918f40c9b698bc",
+    "src/edara/framework/context/recorded.py": "617cd6fdb80d0be427d00a0d37bc579c978ac87216f19634712875e2b0b9c971",
+    "src/edara/framework/domain/live.py": "30a2adf0fe7ae11b1109a97243a6c479f2c2debf3792b2a17651c74df1ceec4e",
+    "src/edara/framework/domain/policy_output.py": "22dd85828b1e5d1bde826343e42e0ddfd69de5864752a1b2553e6cab7fbfd8d6",
+    "src/edara/framework/domain/proposal_output.py": "5f6d5d7be4b74553c9a71c51635a03e7930b376030a7e86e62540bb870084946",
+    "src/edara/framework/runtime/control.py": "160f45c30b710a6d52b099186c61c7b346058176d0fe1a48bbe4de9b7014bb71",
+    "src/edara/framework/runtime/proposal.py": "27976789e098cb3e9d9c5524f705d1f58d706c0c45fb6dccdf4a98db0e542799",
+    "src/edara/framework/runtime/task_graph.py": "1d764fc3de48598ad99611eb42cfad1d4bad4e37c1bb737ec2a4194e899ea796",
+    "src/edara/framework/storage/format_repair.py": "65ed32be0036a106c728543014aa41ca722de9f4c2abfc587e31c1773a22d56c",
+    "src/edara/framework/storage/policy_feedback.py": "22ce7c309bd378aa9926de03f10acf1563db94387b839849a21d0d8cc2241812",
+    "src/edara/framework/storage/proposal_context.py": "0cbebfc9907823bce276c72850aabad4809a21e058e23b781321012f44a8d898",
+    "src/edara/framework/storage/review_corrections.py": "b9d36f09d95e09f82a6e0e5906efb9f2b24168c0cc201a3f7795aabf8e4ec226",
+    "src/edara/framework/storage/review_diagnostics.py": "04a3330830d1bfde2679f3769579c8e6369b2a04adf2fcfa70845d9fc7317121",
+    "src/edara/framework/storage/run_repository.py": "7dfa98d20b992abf89bb52ce93cba8c661eb1ec97a28a1698c99ae4657ac4013",
+    "src/edara/framework/storage/source_review_feedback.py": "b7ed0af74576b0da83bc505eb154b16c8fc56f575c27f302b3aebc6306ad0944",
+    "tests/framework/live_candidate_fixture.py": "ffb72838d23b6b7ead55e63f85021092b34c575dbd4e78cf63106238dfbeb6af",
+    "tests/framework/test_live_candidate_recovery.py": "6481a57cec3b5ce4f5b7a979df8e6500a35b81aea3b2570e1dfa94144c6e4dd0",
+    "tests/framework/test_live_execution.py": "2c5c1bb35e42e4677bd32afa74159dd0bcac1e21ae36ba3c57195ee3914fd2c7",
+    "tests/framework/test_live_profile.py": "e6d0510ff5303b7387feb24a4b3b6af09233abeefc5c6b989317980e7de1eef6",
+    "tests/framework/test_live_provider.py": "fda56494bb41d39cddc1f58530e87304c469ab657477f188f9c5d2c24cc795c1",
+    "tests/framework/test_policy_handoff_recovery.py": "90ecaf9a17328872e853c2a7f02d9d4ee6917a0f1f985905b0f62251be0af7b1"
+  },
+  "verified_boundaries": [
+    "Attempt45 decision-12 review had 748884 bytes of prepared context; the stored package contained 505548 bytes of acquisition_outcomes author work reports.",
+    "The review and candidate-check model-facing package now omits acquisition_outcomes. The stored TaskPackage, source material, required spans, source review checklist, source author reports, review feedback and rubrics remain unchanged.",
+    "Read-only rebuild of the same attempt45 task produced 481694 bytes with acquisition_outcomes empty.",
+    "candidate/review_proposal and evidence workers keep acquisition_outcomes; only source review and candidate check are projected.",
+    "Model-visible package omits acquisition_outcomes, but source_author_reports is derived from the stored immutable package, so author explanations remain reachable.",
+    "Source-feedback consumers resolve later format-repair attempts and preserve original binding.",
+    "ProposalContext and source-review delivery checks validate the same projected package used on the wire, while the stored package remains immutable.",
+    "source_author_reports is derived from the stored package, not the projected model package.",
+    "A real offline live-adapter chain acquires and reads a synthetic source, independently reviews it, synthesizes a candidate and submits its assessment through the actual request-package Gate.",
+    "Nonempty acquisition history is created before package freezing. The actual candidate-check request equals the stored package projection, all other fields and required reads remain, and package/candidate hashes are unchanged after submission and replay."
+  ],
+  "failure_history": [
+    "No test failed in the final 15-test batch. The old candidate-projection test name remains present so X26 acceptance remains valid.",
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-malformed-before.xml",
+      "sha256": "af7b276e4decfa47cdeead94475bc3407d7e00956f60dadacef00fc3d37d541d",
+      "tests": 1,
+      "failures": [
+        "tests.framework.test_live_format_repair::test_malformed_correction_is_recorded_and_retried_against_complete_original"
+      ],
+      "errors": 0,
+      "seconds": 3.485,
+      "scope": "Production defect reproduced before the fix: a malformed correction escaped the bounded loop as format_repair_ineligible.",
+      "reason": "Production defect reproduced before the fix: a malformed correction escaped the bounded loop as format_repair_ineligible.",
+      "stage": "pre_fix_or_fixture_development"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-policy-1.xml",
+      "sha256": "60ad9236056c46b407fce0451337060276ad0bec69c4a8151b5e7218fec3b11b",
+      "tests": 3,
+      "failures": [
+        "tests.framework.test_policy_handoff_recovery::test_policy_illegal_handoff_recovers_from_persisted_graph[before_feedback]",
+        "tests.framework.test_policy_handoff_recovery::test_policy_illegal_handoff_recovers_from_persisted_graph[feedback_bound_before_send]",
+        "tests.framework.test_policy_handoff_recovery::test_policy_illegal_handoff_recovers_from_persisted_graph[feedback_response_saved]"
+      ],
+      "errors": 0,
+      "seconds": 8.924,
+      "scope": "Fixture assertion omitted DecisionDraft default fields; no Policy production change was required.",
+      "reason": "Fixture assertion omitted DecisionDraft default fields; no Policy production change was required.",
+      "stage": "pre_fix_or_fixture_development"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-candidate-1.xml",
+      "sha256": "2d565a0002d0b080224b587049eced24832980282cfbaf17a9c862a4f13e7bf4",
+      "tests": 1,
+      "failures": [
+        "tests.framework.test_live_candidate_recovery::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package"
+      ],
+      "errors": 0,
+      "seconds": 9.277,
+      "scope": "Synthetic source wording did not establish the condition needed by the fixed Reviewer fixture.",
+      "reason": "Synthetic source wording did not establish the condition needed by the fixed Reviewer fixture.",
+      "stage": "pre_fix_or_fixture_development"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-candidate-2.xml",
+      "sha256": "e5a14c5534dc9bde4ca0a2bb6a6b494cff9791c12fa9833e99320cec13e6040f",
+      "tests": 1,
+      "failures": [
+        "tests.framework.test_live_candidate_recovery::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package"
+      ],
+      "errors": 0,
+      "seconds": 10.288,
+      "scope": "Synthetic source fixture correction while building the real candidate preconditions.",
+      "reason": "Synthetic source fixture correction while building the real candidate preconditions.",
+      "stage": "pre_fix_or_fixture_development"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-candidate-3.xml",
+      "sha256": "8c210edc5d25ed44907eb5c71c9265814d99a7e0ed96d52dd10a822c0e6f1be3",
+      "tests": 1,
+      "failures": [
+        "tests.framework.test_live_candidate_recovery::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package"
+      ],
+      "errors": 0,
+      "seconds": 13.195,
+      "scope": "Wire assertion incorrectly indexed an empty field omitted by serialization.",
+      "reason": "Wire assertion incorrectly indexed an empty field omitted by serialization.",
+      "stage": "pre_fix_or_fixture_development"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-takeover-candidate-5.xml",
+      "sha256": "b4f60683318ff5dc04af92dc2f5f2634e822180cc4542d5ca747153a7c926a35",
+      "tests": 2,
+      "failures": [
+        "tests.framework.test_live_candidate_recovery::test_second_candidate_format_failure_is_delivered_to_bound_reviewer_and_recovers[after_response_saved]"
+      ],
+      "errors": 0,
+      "seconds": 25.108,
+      "scope": "Crash assertion confused saved raw HTTP bytes with an already parsed response reference.",
+      "reason": "Crash assertion confused saved raw HTTP bytes with an already parsed response reference.",
+      "stage": "pre_fix_or_fixture_development"
+    }
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "No real provider, paid model, real-run prepare/start/resume or frozen-environment modification.",
+    "Recovery uses injected exceptions and reopened Workspace/Repository/checkpoints, not OS kill at these five new boundaries.",
+    "No new task lifecycle or general RepairAttempt framework; scientific Gates and unknown/not_sent rules remain in force.",
+    "Candidate integration uses complete ProposalDraft envelopes; it does not establish bare-assessment worker delivery or a complete scientific Proposal."
+  ],
+  "historical_test_batches": [
     {
       "file": "E-DARA-framework-data/tmp/user/p333-final5.xml",
       "sha256": "00f0fb67ffc482f69055bf7793ad49258027993ae557a497c53232a4e97b4a54",
@@ -39,34 +184,13 @@
       "scope": "Nonempty acquisition source_author_reports and independent review."
     }
   ],
-  "source_files": {
-    "src/edara/framework/context/builder.py": "982409073cfef32a9395b6010564dd4b1edd73894608238395918f40c9b698bc",
-    "src/edara/framework/storage/proposal_context.py": "0cbebfc9907823bce276c72850aabad4809a21e058e23b781321012f44a8d898",
-    "src/edara/framework/storage/review_diagnostics.py": "04a3330830d1bfde2679f3769579c8e6369b2a04adf2fcfa70845d9fc7317121",
-    "src/edara/framework/storage/source_review_feedback.py": "b7ed0af74576b0da83bc505eb154b16c8fc56f575c27f302b3aebc6306ad0944"
-  },
-  "verified_boundaries": [
-    "Attempt45 decision-12 review had 748884 bytes of prepared context; the stored package contained 505548 bytes of acquisition_outcomes author work reports.",
-    "The review and candidate-check model-facing package now omits acquisition_outcomes. The stored TaskPackage, source material, required spans, source review checklist, source author reports, review feedback and rubrics remain unchanged.",
-    "Read-only rebuild of the same attempt45 task produced 481694 bytes with acquisition_outcomes empty.",
-    "candidate/review_proposal and evidence workers keep acquisition_outcomes; only source review and candidate check are projected.",
-    "Model-visible package omits acquisition_outcomes, but source_author_reports is derived from the stored immutable package, so author explanations remain reachable.",
-    "Source-feedback consumers resolve later format-repair attempts and preserve original binding.",
-    "ProposalContext and source-review delivery checks validate the same projected package used on the wire, while the stored package remains immutable.",
-    "source_author_reports is derived from the stored package, not the projected model package."
-  ],
-  "failure_history": [
-    "No test failed in the final 15-test batch. The old candidate-projection test name remains present so X26 acceptance remains valid."
-  ],
-  "external_actions": {
-    "live_model_requests": 0,
-    "paid_calls": 0,
-    "run_prepare_start_resume": 0,
-    "real_ledger_writes": 0,
-    "git_push_merge": 0
-  },
-  "not_covered": [
-    "No full live source review with nonempty acquisition_outcomes was created; fake consumers and delivery checks cover the projection contract.",
-    "No real run."
-  ]
+  "verification_baseline": "7e78cd17d80ed0dcdab53778f9bbb6393d1f706f",
+  "verification_commit": "6da6b8315e87d7aedcbbe78969d57ec2d03bb534",
+  "runtime_source_version": "ae30a854cbc9b3bbd29e1a3de2e26b6543aa2f0cee90cb410368ce214b423b2d",
+  "test_count_note": "Shared final regression; X28 and X31 counts overlap and must not be added. Historical batches do not establish current-source behavior.",
+  "scenario_tests": {
+    "nonempty_acquisition_candidate_submission": [
+      "tests/framework/test_live_candidate_recovery.py::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package"
+    ]
+  }
 }

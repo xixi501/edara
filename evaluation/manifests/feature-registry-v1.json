@@ -21127,7 +21127,8 @@
         "fixed_tests": [
           "tests/framework/test_context_package_projection.py::test_candidate_check_drops_acquisition_work_reports",
           "tests/framework/test_context_package_projection.py::test_review_drops_acquisition_work_reports",
-          "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports"
+          "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports",
+          "tests/framework/test_live_candidate_recovery.py::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -21163,6 +21164,12 @@
           {
             "evidence_field": "checks.source_material_unchanged",
             "metric_id": "source_material_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.nonempty_acquisition_candidate_submission",
+            "metric_id": "nonempty_acquisition_candidate_submission",
             "operator": "eq",
             "target": true
           }
@@ -21208,14 +21215,23 @@
       "expected_behavior": "Source review and candidate-check model-facing packages omit acquisition_outcomes author work reports; stored package, source material, required spans, checklists, author reports, feedback, rubrics and all Gates remain unchanged. Other workers keep acquisition_outcomes.",
       "feature_id": "P333-X28",
       "implementation": {
-      "boundary": "Model-facing review/check_candidate projection and its delivery consumers; stored packages and scientific Gates remain unchanged. Follow-up registered at 7e78cd1: verify nonempty acquisition history through the actual candidate worker and assessment submission; acceptance evidence will be rebound only after the offline integration passes.",
+        "boundary": "Model-facing review/check_candidate package projection and matching delivery consumers. Offline live-adapter integration verifies nonempty acquisition history through actual candidate assessment submission and replay, with immutable stored packages and all scientific Gates retained.",
         "commits": [
-          "a6201711651e3efbbf8aae816a77b6e06f848383"
+          "a6201711651e3efbbf8aae816a77b6e06f848383",
+          "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+          "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+          "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+          "6da6b8315e87d7aedcbbe78969d57ec2d03bb534"
         ],
         "paths": [
           "src/edara/framework/context/builder.py",
           "tests/framework/test_context_package_projection.py",
-          "evaluation/manifests/p333-review-context-projection-v1.json"
+          "evaluation/manifests/p333-review-context-projection-v1.json",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/review_diagnostics.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "tests/framework/live_candidate_fixture.py",
+          "tests/framework/test_live_candidate_recovery.py"
         ]
       },
       "non_goals": [
@@ -21226,17 +21242,21 @@
       ],
       "problem": "Attempt45 decision-12 review had 748884 bytes of prepared context, including 505548 bytes of acquisition_outcomes, and failed complete-input capacity before review.",
       "result": {
-        "bound_commit": "b332781c4219225032a4df737cc29140df495444",
+        "bound_commit": "6da6b8315e87d7aedcbbe78969d57ec2d03bb534",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-review-context-projection-v1.json",
         "schema_version": "edara.review-context-projection/v1",
-        "sha256": "3966a3e31918c05e7ebded9024f63687018f2b114523b668ff3af06bbe2daecb",
+        "sha256": "7419ac9655f6cf3e0227952be034d1160463fe83938fd84ba0cd02382b7f2dea",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
-          "a6201711651e3efbbf8aae816a77b6e06f848383"
+          "a6201711651e3efbbf8aae816a77b6e06f848383",
+          "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+          "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+          "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+          "6da6b8315e87d7aedcbbe78969d57ec2d03bb534"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
@@ -21465,7 +21485,14 @@
           "tests/framework/test_live_format_repair.py::test_format_repair_retries_until_content_preserving_correction",
           "tests/framework/test_live_format_repair.py::test_second_format_repair_not_sent_resumes_without_duplicate_original",
           "tests/framework/test_live_format_repair.py::test_second_format_repair_received_unsettled_resumes_at_saved_position",
-          "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send"
+          "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send",
+          "tests/framework/test_policy_handoff_recovery.py::test_policy_illegal_handoff_recovers_from_persisted_graph[before_feedback]",
+          "tests/framework/test_policy_handoff_recovery.py::test_policy_illegal_handoff_recovers_from_persisted_graph[feedback_bound_before_send]",
+          "tests/framework/test_policy_handoff_recovery.py::test_policy_illegal_handoff_recovers_from_persisted_graph[feedback_response_saved]",
+          "tests/framework/test_live_candidate_recovery.py::test_second_candidate_format_failure_is_delivered_to_bound_reviewer_and_recovers[after_response_saved]",
+          "tests/framework/test_live_candidate_recovery.py::test_second_candidate_format_failure_is_delivered_to_bound_reviewer_and_recovers[after_worker_result]",
+          "tests/framework/test_live_candidate_recovery.py::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package",
+          "tests/framework/test_live_format_repair.py::test_malformed_correction_is_recorded_and_retried_against_complete_original"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -21515,6 +21542,42 @@
             "metric_id": "received_unsettled_recovers",
             "operator": "eq",
             "target": true
+          },
+          {
+            "evidence_field": "checks.policy_before_feedback",
+            "metric_id": "policy_before_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.policy_feedback_bound_before_send",
+            "metric_id": "policy_feedback_bound_before_send",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.policy_feedback_response_saved",
+            "metric_id": "policy_feedback_response_saved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.candidate_two_format_failures_feedback_submission_recovery",
+            "metric_id": "candidate_two_format_failures_feedback_submission_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.nonempty_acquisition_candidate_submission",
+            "metric_id": "nonempty_acquisition_candidate_submission",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.malformed_correction_preserves_original_eligibility",
+            "metric_id": "malformed_correction_preserves_original_eligibility",
+            "operator": "eq",
+            "target": true
           }
         ]
       },
@@ -21552,39 +21615,77 @@
           "P333-X22"
         ]
       },
-      "expected_behavior": "Format repair retries content-preserving corrections up to 5 attempts, recording each attempt; a content-changing correction is rejected and followed by another attempt; success returns the accepted operation identity; all attempts remain auditable and budgeted.",
+      "expected_behavior": "Same-task corrections use the frozen 1..8 limit (default 5), retaining every response and fee. Malformed corrections receive bounded feedback; accepted output must preserve content and pass its actual contract. Persisted illegal Policy results resume the same feedback handoff; candidate resubmission inherits the original opportunity and remaining scope.",
       "feature_id": "P333-X31",
       "implementation": {
-      "boundary": "Existing format-repair loop, actual output contracts, correction ancestry and consumers. Follow-up registered at 7e78cd1: verify three Policy handoff interruption boundaries and candidate feedback/submission/recovery after two repairs; preserve malformed-correction failure evidence and fix confirmed defects within the same frozen attempt and budget. No new RepairAttempt framework, scientific Gate or real-run change; final evidence is pending these offline checks.",
+        "boundary": "Existing format-repair loop, actual output contracts and bound consumers; malformed corrections consume their attempt while retaining original eligibility. Offline production graphs verify three Policy handoff boundaries and candidate feedback/submission/recovery after two failures, with exact fees, consumption and scopes. No new framework, scientific Gate or real-run change.",
         "commits": [
           "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
           "e4425b96105d8127f9841694eecf3a5176917928",
-          "6fcd999f4c1e0049564784e95a57e7c61ec3f879"
+          "6fcd999f4c1e0049564784e95a57e7c61ec3f879",
+          "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+          "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+          "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+          "3e72b4933b70783b41c977b7d199ce6554d9ea11",
+          "b332781c4219225032a4df737cc29140df495444",
+          "5ba4ba157dcb1b024e06b950418ea024dac57f73",
+          "4b077a3869e694e8c90c1a92eff906081b00fcad",
+          "6da6b8315e87d7aedcbbe78969d57ec2d03bb534"
         ],
         "paths": [
           "src/edara/framework/storage/format_repair.py",
           "tests/framework/test_live_format_repair.py",
-          "evaluation/manifests/p333-bounded-format-repair-v1.json"
+          "evaluation/manifests/p333-bounded-format-repair-v1.json",
+          "src/edara/framework/runtime/control.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "src/edara/framework/storage/run_repository.py",
+          "src/edara/framework/storage/policy_feedback.py",
+          "src/edara/framework/storage/source_review_feedback.py",
+          "src/edara/framework/context/builder.py",
+          "src/edara/framework/storage/proposal_context.py",
+          "src/edara/framework/storage/review_diagnostics.py",
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/runtime/task_graph.py",
+          "src/edara/framework/context/recorded.py",
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/domain/policy_output.py",
+          "src/edara/framework/domain/proposal_output.py",
+          "tests/framework/test_live_execution.py",
+          "tests/framework/test_live_provider.py",
+          "tests/framework/test_live_profile.py",
+          "tests/framework/test_policy_handoff_recovery.py",
+          "tests/framework/live_candidate_fixture.py",
+          "tests/framework/test_live_candidate_recovery.py"
         ]
       },
       "non_goals": [
         "Do not accept changed scientific content.",
-        "Do not create a new task after all five attempts; task lifecycle is separate.",
+        "Do not create a new task after exhausting the frozen format-attempt limit; task lifecycle is separate.",
         "Do not change unrelated Proposal gates."
       ],
       "problem": "Attempt49 stalled in a single format-repair operation; earlier attempts stopped after one content-changing correction.",
       "result": {
-        "bound_commit": "5ba4ba157dcb1b024e06b950418ea024dac57f73",
+        "bound_commit": "6da6b8315e87d7aedcbbe78969d57ec2d03bb534",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-bounded-format-repair-v1.json",
         "schema_version": "edara.bounded-format-repair/v1",
-        "sha256": "5cfd3ef8a7b641290771c77321c5a601a21edecdf01fe8477d6b4084a994f8ca",
+        "sha256": "3d57ab245eda1f903422bf6bb6d331210355224f339b81496ba7f6227a252a98",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
-          "67f070209f9d0f9abd032056a98ab1b7419fcf0c"
+          "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
+          "e4425b96105d8127f9841694eecf3a5176917928",
+          "6fcd999f4c1e0049564784e95a57e7c61ec3f879",
+          "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+          "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+          "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+          "3e72b4933b70783b41c977b7d199ce6554d9ea11",
+          "b332781c4219225032a4df737cc29140df495444",
+          "5ba4ba157dcb1b024e06b950418ea024dac57f73",
+          "4b077a3869e694e8c90c1a92eff906081b00fcad",
+          "6da6b8315e87d7aedcbbe78969d57ec2d03bb534"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

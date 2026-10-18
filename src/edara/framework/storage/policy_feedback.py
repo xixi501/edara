@@ -1,6 +1,6 @@
 """Recorded correction of an inadmissible Policy choice, never a chosen fallback."""
 import json
-from langchain_core.messages import HumanMessage, messages_from_dict, messages_to_dict
+from langchain_core.messages import HumanMessage, ToolMessage, messages_from_dict, messages_to_dict
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import ScopedBlob
 from .science_sources import digest
@@ -67,6 +67,12 @@ def find_b_baseline(db, repo, history, operation_id):
             from .format_repair import repair_row_for_operation
             found = repair_row_for_operation(db, repo.run_id, current)
             prior = found[0]["original_operation_id"] if found is not None else None
+        if prior is None:
+            # Read-only memory steps remain on the same observed Policy chain;
+            # they cannot turn an old structural defect into a fresh baseline.
+            binding = db.execute("SELECT value FROM metadata WHERE key=?",
+                                 ("policy-memory-operation:" + current,)).fetchone()
+            prior = json.loads(binding[0]).get("previous_operation_id") if binding else None
         current = prior
     raise FrameworkError("identity_conflict",
         "No Policy structural baseline found on the actual correction chain; binding is missing or broken")
@@ -86,7 +92,9 @@ async def correct(calls, operation_id, task, messages, error, *, model_identity,
         response_data = repo.blobs.get(ScopedBlob.model_validate_json(original["response_ref"]))
         response = messages_from_dict([response_data])[0]
         from ..providers.live import _json
-        proposed = _json(response.content)
+        proposed = (response.tool_calls[0]["args"] if not response.invalid_tool_calls
+                    and len(response.tool_calls) == 1 and response.tool_calls[0]["name"] == "DecisionDraft"
+                    else _json(response.content))
         choice = {key:value for key,value in proposed.items() if key != "reason"}
         # The first human is the complete original observation, retained in all
         # correction prefixes. Rephrasing a rejected choice is not progress.
@@ -128,12 +136,17 @@ async def correct(calls, operation_id, task, messages, error, *, model_identity,
                 db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)",
                            (history_key, dump({"schema_version": SHAPE_HISTORY_SCHEMA,
                                                "history": history})))
-    correction=[*messages,response,HumanMessage(content=json.dumps({"kind":"policy_selection_feedback",
+    correction = [*messages, response]
+    if response.tool_calls:
+        call = response.tool_calls[0]
+        correction.append(ToolMessage(content="Validation failed before decision admission: " + str(error),
+                                      tool_call_id=call["id"], name=call["name"]))
+    correction.append(HumanMessage(content=json.dumps({"kind":"policy_selection_feedback",
         "original_operation_id":operation_id,"code":error.code,"diagnostic":str(error),
-        "instruction":"Your prior choice was not admitted and changed no scientific state. Choose only from the exact supplied legal_actions. A pending new review is not a repeat of a completed old review. Ordinary stop is unavailable while admissible work remains. Do not invent assignments or permissions; choose the next scientific action yourself."},sort_keys=True))]
+        "instruction":"Your prior choice was not admitted and changed no scientific state. Choose only from the exact supplied legal_actions. A pending new review is not a repeat of a completed old review. Ordinary stop is unavailable while admissible work remains. Do not invent assignments or permissions; choose the next scientific action yourself."},sort_keys=True)))
     async def forbidden():
         raise FrameworkError("unrecorded_live_call","Policy reselection uses the recorded boundary")
-    response=await calls.invoke(identity,task,correction,[],forbidden,model_identity=model_identity,parameters={})
+    response=await calls.invoke(identity,task,correction,request.get("tools", []),forbidden,model_identity=model_identity,parameters={})
     return response,identity,correction
 
 

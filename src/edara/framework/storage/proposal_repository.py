@@ -308,13 +308,14 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             request = self.blobs.get(ScopedBlob.model_validate_json(response["request_ref"]))
             from .format_repair import original_request
             request = original_request(self, db, call_id, request)
-            humans = [m["data"]["content"] for m in request.get("messages", ()) if m["type"] == "human"]
-            expected = {"role": "policy", "goal": root.goal, "round_index": round_index,
-                        "observation": observation.model_dump(mode="json"), "legal_actions": self.legal_actions(observation)}
-            try: prepared = json.loads(humans[0]) if len(humans) == 1 else None
-            except (TypeError, ValueError): prepared = None
-            if observation.run_id != self.run_id or prepared != expected:
-                raise FrameworkError("unbound_observation", "Decision differs from the actually prepared Policy observation")
+            from .policy_context import validate_observation
+            if not validate_observation(self, db, root, request, round_index, observation, call_id):
+                decision = Decision(decision_id=identity, round_index=round_index, draft=draft,
+                    observation=observation, task_ids=(), admission_status="stale",
+                    admission_reason="Scientific facts changed after the frozen Policy observation")
+                self._save_decision(db, root, decision, call_id)
+                self._event(db, root.task_id, "control", identity + ":stale")
+                return decision
             actual = self._observe(db)
             legal = self.legal_actions(actual)
             task_ids = []
@@ -353,13 +354,17 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                         raise FrameworkError("illegal_action", "Candidate-scoped assignment is not currently legal")
                     goal = self._goal(db, assignment.target_id)
                     task_id = identity + ":" + digest(value)[:16]
+                    from ..domain.memory import augment_capabilities
+                    capabilities = self._assignment_capabilities(assignment)
+                    if assignment.work_kind in PROPOSAL_KINDS:
+                        capabilities = augment_capabilities(self.runtime_settings(), capabilities)
                     task = Task(task_id=task_id, run_id=self.run_id, parent_task_id=root.task_id,
                         target_id=assignment.target_id, goal=goal["problem"]["question"], role=assignment.role,
                         work_kind=assignment.work_kind, subject_id=assignment.subject_id,
                         input_artifact_ids=assignment.input_ids, goal_lineage_id=goal["lineage_id"], package_id=task_id + ":package",
                         challenge_of=assignment.challenge_of,
                         correction_of=assignment.correction_of,
-                        allowed_capabilities=self._assignment_capabilities(assignment), materials=(),
+                        allowed_capabilities=capabilities, materials=(),
                         budget_scope_id=self.run_id + ":target:" + assignment.target_id, account_id=root.account_id,
                         rate_group=root.rate_group, resources=self._assignment_resources(assignment))
                     if self.workspace.identity["mode"] == "live":
@@ -520,7 +525,9 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
         # Source-faithfulness continues to address the actual literature question.
         db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id='method'", (dump(config), repo.run_id))
         db.execute("UPDATE runs SET profile=?,goal=? WHERE run_id=?", (profile_name, settings["goal"], repo.run_id))
-        root = root.model_copy(update={"goal": settings["goal"], "allowed_capabilities": ("dispatch", "select", "wait", "cancel", "stop")})
+        from ..domain.memory import augment_capabilities
+        root = root.model_copy(update={"goal": settings["goal"], "allowed_capabilities": augment_capabilities(
+            settings, ("dispatch", "select", "wait", "cancel", "stop"), policy=True)})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
         from .research_progress import bind
         bind(repo, db, "method", goal["problem"], predecessor_run_id=predecessor_run_id)

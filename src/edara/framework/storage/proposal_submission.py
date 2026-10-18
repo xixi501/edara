@@ -40,7 +40,8 @@ class ProposalSubmission:
             cancelled = bool(db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0])
             self._prepared_artifact_coverage(db, task, result.call_ids, artifact_reads)
             actual_ids = {r.artifact_id for r in artifact_reads}
-            if not set(package.artifact_ids) <= actual_ids or not set(package.required_span_ids) <= {r.span_id for r in reads}:
+            from ..context.builder import mandatory_artifact_ids
+            if not set(mandatory_artifact_ids(package)) <= actual_ids or not set(package.required_span_ids) <= {r.span_id for r in reads}:
                 raise FrameworkError("unread_artifact", "Mandatory proposal or source input was not actually delivered")
             records = {key: self._any_artifact(db, key) for key in actual_ids}
             if reviewer and enabled(self, db, task.target_id):
@@ -246,10 +247,11 @@ class ProposalSubmission:
 
     @staticmethod
     def _check_resolution_coverage(review, records, history, package=None):
-        originals = [f for key in history for f in records[key]["data"].get("findings", ())]
         if package is not None:
             originals = [f.model_dump(mode="json") for f in package.review_findings
                          if set(package.finding_sources[f.key]["review_ids"]) & set(history)]
+        else:
+            originals = [f for key in history for f in records[key]["data"].get("findings", ())]
         known = {f["key"] for f in originals if f["blocking"]}
         covered = set(review.resolved_finding_keys) | {f.key for f in review.findings}
         if not known <= covered or not set(review.resolved_finding_keys) <= known:

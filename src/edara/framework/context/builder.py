@@ -172,6 +172,15 @@ def context_package(task, package):
 _context_package = context_package
 
 
+def mandatory_artifact_ids(package):
+    """Legacy packages require all artifacts; new packages freeze the subset."""
+    if getattr(package, "context_contract", None) == "edara.research-memory/v1":
+        if package.mandatory_artifact_ids is None:
+            raise FrameworkError("unbound_package", "Memory context has no frozen mandatory read set")
+        return package.mandatory_artifact_ids
+    return package.artifact_ids
+
+
 class ContextBuilder:
     def __init__(self, repo):
         self.repo = repo
@@ -191,9 +200,24 @@ class ContextBuilder:
         # Deliver each immutable body once and preserve the context edges by ID.
         # This removes duplication, not scientific content or mandatory coverage.
         complete = unique_readings(spans)
+        required = mandatory_artifact_ids(package)
+        selective = getattr(package, "context_contract", None) == "edara.research-memory/v1"
+        artifacts = ([self.repo.read_artifact(task, identity) for identity in required] if selective
+                     else self.repo.artifacts(task) if package.artifact_ids else [])
         context = {"kind": "task_package", "package": package.model_dump(mode="json"),
-                "mandatory_spans": complete, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
+                "mandatory_spans": complete, "artifacts": artifacts,
                 "catalog": self.repo.catalog(task)}
+        if selective:
+            optional = sorted(set(package.artifact_ids) - set(required))
+            with self.repo.workspace.connection() as db:
+                records = [self.repo._any_artifact(db, identity) for identity in optional]
+            context["optional_artifacts"] = [{key: record[key] for key in
+                ("artifact_id", "kind", "content_hash", "current", "family_id", "version") if key in record}
+                for record in records]
+            context["optional_artifact_rule"] = (
+                "Historical background is an authorized index, not a scientific reading. Use read_artifact for "
+                "an exact body and read_span for its source text before relying on it. Required scientific "
+                "inputs, findings, counterevidence and their dependencies remain in artifacts.")
         if task.work_kind == "review":
             refs = {s.span_id: s for doc in self.repo.documents(task) for s in doc.spans}
             context["source_review_checklist"] = [{"artifact_id": artifact["artifact_id"],

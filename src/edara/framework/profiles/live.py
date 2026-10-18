@@ -131,6 +131,7 @@ def settings(config, parser_config):
     input_limit = min(limits[role]["input_token_limit"] for role in ("evidence", "reviewer", "summary"))
     proposal_limit = min(limits[role]["input_token_limit"] for role in ("design", "reviewer", "summary"))
     return {"live": True, "setting": config.setting, "case_id": config.case_id,
+        **({"memory_contract": config.memory_contract} if config.memory_contract else {}),
         "review_loop_contract": "edara.proposal-review-loop/v1",
         "evidence_work_contract": "edara.evidence-work/v1",
         "public_case_sha256": config.public_case_sha256, "input_case_setting": public["setting"],
@@ -174,6 +175,7 @@ def preview(public_case, models, parser_config, *, seed_sources=None, retrieval=
             if set(model.parameters) - PARAMETERS or url.username or url.password or url.query:
                 raise FrameworkError("invalid_model_configuration", "Only native public request parameters and credential-free endpoint URLs may enter a preview")
         config = LiveRunConfig(case_id=public["case_id"], public_case=public, public_case_sha256=digest(public),
+            memory_contract="edara.research-memory/v1",
             seed_sources=tuple(seeds), models=parsed_models, retrieval=RetrievalPolicy.model_validate(retrieval or {}),
             material_protocol=MaterialProtocol.model_validate(material_protocol or {}))
         if config.models["judge_a"].model_family.casefold() == config.models["judge_b"].model_family.casefold():

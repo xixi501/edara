@@ -52,7 +52,9 @@ def visible(messages):
 
 
 def _outputs(tools, name):
-    return [_json(item["content"]) for item in tools if item["name"] == name]
+    # An offloaded receipt is an address, not unseen evidence. Only actual
+    # delivered bodies can drive this fixture's scientific decisions.
+    return [_json(item["content"]) for item in tools if item["name"] == name and "content" in item]
 
 
 def _readings(context, tools):

@@ -11,6 +11,44 @@ from .run_repository import dump
 
 
 class ProposalContext:
+    def _mandatory_proposal_ids(self, db, task, ids, historical, dependency_findings=()):
+        """Only unrelated historical background may become an optional read.
+
+        Keep every current object, input, objection and dependency. References
+        inside scientific data also count, even without a dependency-table edge.
+        """
+        records = {key: self._any_artifact(db, key) for key in ids}
+        required = set(ids) - set(historical)
+        required.update(task.input_artifact_ids)
+        required.update(f.artifact_id for f in dependency_findings)
+        for key, record in records.items():
+            data = record["data"]
+            if (record.get("current") or data.get("findings") or data.get("obligations")
+                    or data.get("relation") in {"contradicts", "bounds"}):
+                required.add(key)
+
+        def references(value):
+            if isinstance(value, str):
+                return {value} if value in records else set()
+            if isinstance(value, dict):
+                return set().union(*(references(child) for child in value.values()))
+            if isinstance(value, (list, tuple)):
+                return set().union(*(references(child) for child in value))
+            return set()
+
+        pending = list(required)
+        while pending:
+            identity = pending.pop()
+            linked = references(records[identity]["data"])
+            if self._is_proposal(db, identity):
+                linked.update(row[0] for row in db.execute(
+                    "SELECT dependency_id FROM proposal_dependencies WHERE run_id=? AND artifact_id=? AND kind='artifact'",
+                    (self.run_id, identity)) if row[0] in records)
+            for key in linked - required:
+                required.add(key)
+                pending.append(key)
+        return tuple(sorted(required))
+
     def candidate_material_ids(self, task):
         """Read the exact usable source roles without recording new artifact reads."""
         if task.work_kind not in {"candidate", "revise_candidate"}:
@@ -151,8 +189,11 @@ class ProposalContext:
                 if affected not in task.input_artifact_ids:
                     historical.add(affected)
         ids.update(historical)
+        memory_context = self.runtime_settings().get("memory_contract") == "edara.research-memory/v1"
+        mandatory = (self._mandatory_proposal_ids(db, task, ids, historical, dependency_findings)
+                     if memory_context else tuple(sorted(ids)))
         spans = set()
-        for key in tuple(ids):
+        for key in mandatory:
             record = self._any_artifact(db, key)
             if not self._is_proposal(db, key):
                 spans.update(self._artifact_spans(db, key))
@@ -181,6 +222,8 @@ class ProposalContext:
             gaps=self._gaps(db, task.target_id), material_coverage=coverage, source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),
             acquisition_outcomes=tuple(outcomes(self, db, task.target_id)),
             required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
+            context_contract="edara.research-memory/v1" if memory_context else None,
+            mandatory_artifact_ids=mandatory if memory_context else None,
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
             allowed_providers=(), query_terms=(),
             input_token_limit=settings.get("role_limits", {}).get(task.role, {}).get("input_token_limit", settings.get("proposal_input_limit", 256000)),

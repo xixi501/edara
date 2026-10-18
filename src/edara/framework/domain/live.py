@@ -79,6 +79,9 @@ class LiveRunConfig(Contract):
         description="Explicit concurrency and rate limits per account, including literature:<provider>; empty uses the legacy constants.")
     max_parallel_tasks: int = Field(default=2, ge=1, le=8,
         description="Host task graph parallelism for this run; the legacy fixed limit is 2.")
+    memory_contract: Literal["edara.research-memory/v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Explicit new-run memory and context contract; absent preserves the frozen legacy behavior.")
 
     @model_validator(mode="after")
     def isolated_limits(self):

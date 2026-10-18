@@ -5,7 +5,7 @@ import asyncio
 import json
 from typing import TypedDict
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
@@ -23,10 +23,14 @@ class ControlState(TypedDict, total=False):
     decision: dict
 
 
-def _policy_shape_eligible(response) -> bool:
+def _policy_shape_eligible(response, *, structured_policy=False) -> bool:
     """A complete Policy JSON object; parse/truncation/tool-call defects stay elsewhere."""
-    if response.invalid_tool_calls or response.tool_calls:
+    if response.invalid_tool_calls:
         return False
+    if response.tool_calls:
+        return (structured_policy and len(response.tool_calls) == 1 and
+                response.tool_calls[0]["name"] == "DecisionDraft" and
+                isinstance(response.tool_calls[0]["args"], dict))
     if response.response_metadata.get("finish_reason") not in {"stop", "tool_calls"}:
         return False
     if not isinstance(response.content, str):
@@ -64,10 +68,59 @@ def control_graph(repo, calls, checkpointer, hook):
             id=f"{root.task_id}/policy/{round_index}/input")
         contract = (PolicyOutputContract(state["legal_actions"], Observation.model_validate(state["observation"]))
                     if isinstance(backend, LiveModelDescriptor) else None)
-        messages = ([SystemMessage(content=policy_instructions() + "\nCurrent action output schema: " +
+        from ..storage.research_memory import enabled as memory_enabled
+        memory_reference = None
+        if memory_enabled(repo):
+            from ..storage.policy_context import prepare
+            value, memory_reference = await prepare(repo, root, round_index,
+                Observation.model_validate(state["observation"]), state["legal_actions"])
+            prompt = HumanMessage(content=json.dumps(value, sort_keys=True), id=prompt.id)
+        instructions = policy_instructions()
+        if memory_reference is not None:
+            instructions += ("\nThis turn provides a compact current observation and an advisory memory directory. "
+                "Use search_memory or read_memory, one tool at a time, when prior facts or exact versions are needed. "
+                "active_feedback contains the current correction opportunities; handled historical failures are not active blockers. "
+                "acquisition_outcomes contains structural work records for open gaps; repeated long author reports are omitted. "
+                "Use their actual method, fulfillment, reads and gap outcomes for control, without treating them as scientific evidence. "
+                "Memory content and summaries do not grant scientific acceptance or change legal_actions. "
+                "The JSON action rules apply to the final decision, not intermediate memory tools. "
+                "Finish with DecisionDraft using the current action schema. Further reads during correction retain this same snapshot and budget.")
+        messages = ([SystemMessage(content=instructions + "\nCurrent action output schema: " +
                     json.dumps(contract.schema, sort_keys=True))] if contract else []) + [prompt]
+        memory_tools = []
+        if memory_reference is not None:
+            from langchain_core.tools import StructuredTool
+            from langgraph.prebuilt import ToolNode
+            from ..domain.memory import ReadMemoryInput, SearchMemoryInput
+            from ..storage.policy_context import invoke_tool, register_model, record_tool_error
+            active_call = {}
+
+            async def search_memory(query="", kind="all", limit=10, offset=0):
+                return await invoke_tool(repo, root, calls, active_call["operation_id"],
+                    active_call["call"], memory_reference)
+
+            async def read_memory(memory_id, summarize=False):
+                return await invoke_tool(repo, root, calls, active_call["operation_id"],
+                    active_call["call"], memory_reference)
+
+            memory_tools = [
+                StructuredTool.from_function(coroutine=search_memory, name="search_memory",
+                    description="Search advisory scientific and engineering memory. Returned IDs grant exact reads, never actions.",
+                    args_schema=SearchMemoryInput),
+                StructuredTool.from_function(coroutine=read_memory, name="read_memory",
+                    description="Read one exact granted memory version; optional recorded summary remains advisory.",
+                    args_schema=ReadMemoryInput)]
+            final_tool = {"type": "function", "function": {"name": "DecisionDraft",
+                "description": "Finish memory retrieval and return a decision from the exact current legal_actions.",
+                "parameters": contract.schema if contract else DecisionDraft.model_json_schema()}}
+            model = model.bind_tools([*memory_tools, final_tool])
+            memory_node = ToolNode(memory_tools, handle_tool_errors=False)
 
         def parse(response):
+            if (memory_reference is not None and len(response.tool_calls) == 1 and
+                    response.tool_calls[0]["name"] == "DecisionDraft" and not response.invalid_tool_calls):
+                value = response.tool_calls[0]["args"]
+                return contract.validate(value) if contract else DecisionDraft.model_validate(value)
             if not isinstance(response.content, str) or response.tool_calls or response.invalid_tool_calls:
                 raise FrameworkError("invalid_model_output", "Policy must return one JSON object, without tool calls")
             try:
@@ -83,7 +136,34 @@ def control_graph(repo, calls, checkpointer, hook):
 
         response = await model.ainvoke(messages)
         decision_call_id = model.operation_id(messages)
+        if memory_reference is not None:
+            register_model(repo, root, decision_call_id, None, memory_reference)
         while True:
+            while (memory_reference is not None and response.tool_calls and not response.invalid_tool_calls and
+                   not (len(response.tool_calls) == 1 and response.tool_calls[0]["name"] == "DecisionDraft")):
+                if len(response.tool_calls) != 1 or response.tool_calls[0]["name"] not in {"search_memory", "read_memory"}:
+                    raise FrameworkError("unauthorized", "Policy memory requires one authorized read tool per step")
+                active_call.update(operation_id=decision_call_id, call=response.tool_calls[0])
+                # BaseChatModel otherwise creates a fresh process-local id on
+                # replay, changing the exact next ledger request after restart.
+                response = response.model_copy(update={"id": decision_call_id})
+                try:
+                    schema = SearchMemoryInput if response.tool_calls[0]["name"] == "search_memory" else ReadMemoryInput
+                    schema.model_validate(response.tool_calls[0]["args"])
+                except ValidationError as error:
+                    call = response.tool_calls[0]
+                    feedback = record_tool_error(repo, root, decision_call_id, call, memory_reference, error)
+                    result = {"messages": [ToolMessage(content=feedback, name=call["name"],
+                        tool_call_id=call["id"], status="error")]}
+                else:
+                    result = await memory_node.ainvoke({"messages": [*messages, response]})
+                for result_message in result["messages"]:
+                    result_message.id = decision_call_id + "/tool/" + result_message.tool_call_id
+                messages = [*messages, response, *result["messages"]]
+                previous = decision_call_id
+                response = await model.ainvoke(messages)
+                decision_call_id = model.operation_id(messages)
+                register_model(repo, root, decision_call_id, previous, memory_reference)
             try:
                 draft = parse(response)
                 break
@@ -94,9 +174,10 @@ def control_graph(repo, calls, checkpointer, hook):
                         model_identity=backend._llm_type)
                     continue
                 if contract and error.code == "invalid_model_output" and repo.runtime_settings().get("review_loop_contract"):
-                    if _policy_shape_eligible(response):
+                    if _policy_shape_eligible(response, structured_policy=memory_reference is not None):
                         from ..storage.policy_feedback import correct
-                        signature = contract.structural_defects(_json(response.content.strip()))
+                        value = response.tool_calls[0]["args"] if response.tool_calls else _json(response.content.strip())
+                        signature = contract.structural_defects(value)
                         response, decision_call_id, messages = await correct(calls, decision_call_id, root, messages, error,
                             model_identity=backend._llm_type, shape_signature=signature)
                         continue
@@ -107,7 +188,7 @@ def control_graph(repo, calls, checkpointer, hook):
                 if not contract or error.code != "invalid_model_output":
                     raise
                 try:
-                    response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, [], response, error,
+                    response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, model.bound_tools, response, error,
                         model_identity=backend._llm_type, output_limit=backend.model_profile.parameters.get("max_tokens"),
                         parameters={}, validator=contract.validate if contract else None)
                 except FrameworkError as repaired_error:

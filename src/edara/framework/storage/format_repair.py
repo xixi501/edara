@@ -45,6 +45,8 @@ def _contract_error(calls, task, response, validator=None, operation_id=None):
     from ..domain.reporting import REPORT_KINDS, ReportDraft
 
     if task.role == "policy":
+        if response.tool_calls and response.tool_calls[0]["name"] != "DecisionDraft":
+            return FrameworkError("invalid_model_output", "Policy correction must use DecisionDraft or plain JSON")
         if validator is not None:
             try:
                 validator(value)
@@ -102,7 +104,7 @@ def scientific_object(response):
         raise FrameworkError("format_repair_ineligible", "Ambiguous or syntactically incomplete calls cannot be repaired")
     if response.tool_calls:
         call = response.tool_calls[0]
-        if call["name"] not in {"ScienceDraft", "ProposalDraft", "StudyDraft", "ReportDraft"}:
+        if call["name"] not in {"ScienceDraft", "ProposalDraft", "StudyDraft", "ReportDraft", "DecisionDraft"}:
             raise FrameworkError("format_repair_ineligible", "Execution-tool authorization is not a format-repair request")
         return call["args"]
     content = response.content
@@ -246,7 +248,9 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
             raise FrameworkError("format_repair_ineligible", "Truncation or incomplete output is not a format correction")
         if not response.invalid_tool_calls and len(response.tool_calls) == 1:
             tool = response.tool_calls[0]["name"]
-            if tool not in {"ScienceDraft", "ProposalDraft", "StudyDraft", "ReportDraft"}:
+            authorized_drafts = ({"DecisionDraft"} if task.role == "policy" else
+                                 {"ScienceDraft", "ProposalDraft", "StudyDraft", "ReportDraft"})
+            if tool not in authorized_drafts:
                 # Execution proposals never gain repair permission. Keep their
                 # original validation failure visible rather than replacing it
                 # with the eligibility check's generic wrapper error.

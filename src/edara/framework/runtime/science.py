@@ -23,6 +23,8 @@ from ..domain.science_output import draft_schema, validate_draft, RULES
 from ..literature.directory import document_metadata, DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
 from ..storage.readonly_tools import (EmptyInput, ReadSpanInput as ReadInput, LocateInput,
     LOCAL_READ_INPUTS, authorize_read, validate_read_batch)
+from ..domain.memory import SearchMemoryInput, ReadMemoryInput, ReadWorkingHistoryInput
+from ..context.working_history import authorize_memory_tool, memory_tool_definitions
 
 
 class SearchInput(Contract):
@@ -35,9 +37,11 @@ class AcquireInput(Contract):
     candidate_index: int = Field(ge=0)
 
 
+MEMORY_INPUTS = {"search_memory": SearchMemoryInput, "read_memory": ReadMemoryInput,
+                 "read_working_history": ReadWorkingHistoryInput}
 TOOL_INPUTS = {"catalog": EmptyInput, "search": SearchInput, "acquire": AcquireInput,
                "locate": LocateInput, "read_span": ReadInput, "artifacts": EmptyInput,
-               "rank_evidence": EmptyInput}
+               "rank_evidence": EmptyInput, **MEMORY_INPUTS}
 
 
 def acquisition_output(task, repo, schema):
@@ -78,6 +82,9 @@ def acquisition_output(task, repo, schema):
 def authorize(task, repo, name, arguments):
     if name not in TOOL_INPUTS or name not in task.allowed_capabilities:
         raise FrameworkError("unavailable_capability", f"Task cannot use capability: {name}")
+    if name in MEMORY_INPUTS:
+        authorize_memory_tool(repo, task, name, arguments)
+        return
     if name in LOCAL_READ_INPUTS:
         with repo.workspace.connection() as db:
             authorize_read(repo, db, task, name, arguments)
@@ -208,9 +215,11 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         ("artifacts", artifacts, "Read authorized scientific objects and their independent review states; assigned review objects include required_source_span_ids."),
         ("rank_evidence", rank_evidence, "Rank all authorized atom and evidence pairs by relevance; this never changes scientific review or its coverage."),
     ]
+    definitions.extend(memory_tool_definitions(repo, task, calls))
     # Inferred schemas retain ToolRuntime as an injected argument; supplying the
     # public-only args_schema here would remove its injection metadata.
-    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description)
+    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description,
+                **({"args_schema": MEMORY_INPUTS[name]} if name in MEMORY_INPUTS else {}))
              for name, function, description in definitions
              if name in task.allowed_capabilities]
     from ..providers.model_factory import backend_for, LiveModelDescriptor, worker_instructions

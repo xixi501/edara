@@ -7,6 +7,7 @@ import uuid
 from ..domain.contracts import FrameworkError, ResourceScope
 from ..domain.workspace import Task, Observation, Target, Event, Receipt, Decision, DecisionDraft, ScopedBlob
 from ..domain.science import TaskPackage, EvidenceGap, DocumentRevision, SelectionCandidate
+from ..domain.memory import MEMORY_CAPABILITIES, augment_capabilities
 from ..version import source_version
 from .run_repository import RunRepository, dump
 from .science_sources import ScienceSources, digest
@@ -348,17 +349,22 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             request = self.blobs.get(ScopedBlob.model_validate_json(response["request_ref"]))
             from .format_repair import original_request
             request = original_request(self, db, call_id, request)
-            humans = [m["data"]["content"] for m in request.get("messages", ()) if m["type"] == "human"]
-            expected = {"role": "policy", "goal": root.goal, "round_index": round_index,
-                        "observation": observation.model_dump(mode="json"), "legal_actions": self.legal_actions(observation)}
-            try:
-                prepared_observation = json.loads(humans[0]) if len(humans) == 1 else None
-            except (TypeError, ValueError):
-                prepared_observation = None
-            if prepared_observation != expected:
-                raise FrameworkError("unbound_observation", "Decision differs from the actually prepared Policy observation")
+            from .policy_context import validate_observation
+            snapshot_current = validate_observation(self, db, root, request, round_index, observation, call_id)
             if observation.run_id != self.run_id:
                 raise FrameworkError("unauthorized", "Observation belongs to another run")
+            if not snapshot_current:
+                decision = Decision(decision_id=decision_id, round_index=round_index,
+                    draft=draft, observation=observation, task_ids=(), admission_status="stale",
+                    admission_reason="Scientific facts changed during the recorded Policy memory turn")
+                db.execute("INSERT INTO decisions VALUES (?,?,?,?)",
+                           (self.run_id, decision_id, round_index, dump(decision)))
+                for event in observation.events:
+                    db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL",
+                               (decision_id, self.run_id, event.event_id))
+                self._consume(db, root.task_id, (call_id,), decision_id)
+                self._event(db, root.task_id, "control", decision_id + ":stale")
+                return decision
             actual = self._observe(db)
             legal = self.legal_actions(actual)
             task_ids = []
@@ -390,7 +396,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                             budget_usd=config.generation_limit_microusd / 1_000_000)
                     task = Task(task_id=task_id, run_id=self.run_id, parent_task_id=root.task_id, target_id=target_id,
                         goal=current["question"], role=draft.role, work_kind=draft.work_kind, package_id=task_id + ":package",
-                        allowed_capabilities=CAPABILITIES[draft.work_kind], materials=(), budget_scope_id=self.run_id + ":target:" + target_id,
+                        allowed_capabilities=augment_capabilities(json.loads(self._question(db, target_id)["data"]),
+                            CAPABILITIES[draft.work_kind]), materials=(), budget_scope_id=self.run_id + ":target:" + target_id,
                         account_id=account_id, rate_group=rate_group, resources=resources)
                     from .source_review_feedback import available, admit
                     failures = self._science_failure_ids(actual, target_id)
@@ -469,6 +476,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
 
     def authorize_operation(self, task, kind, request, db=None):
         if task.role == "policy":
+            if kind == "summary":
+                if db is None:
+                    with self.workspace.connection() as connection:
+                        return self.authorize_operation(task, kind, request, connection)
+                from .research_memory import authorize_summary_request
+                return authorize_summary_request(self, db, task, request)
             if kind != "model": raise FrameworkError("unauthorized", "Policy does not fetch source data directly")
             return
         if db is None:
@@ -517,7 +530,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         if name not in task.allowed_capabilities:
             raise FrameworkError("unauthorized", "Tool is outside task authorization")
         with self.workspace.transaction() as db:
-            self._package(db, task)
+            if task.role == "policy" and name in MEMORY_CAPABILITIES[:2]:
+                self._check_task(db, task)
+            else:
+                self._package(db, task)
             value = (task.task_id, name, dump(arguments))
             old = db.execute("SELECT task_id,name,args FROM tools WHERE run_id=? AND operation_id=?", (self.run_id, operation_id)).fetchone()
             if old:
@@ -617,7 +633,8 @@ def create_science_run(workspace, profile_name, campaign_id, account_id="fake", 
         db.execute("INSERT INTO scopes VALUES (?,?,?,?,32)", (run_id + ":policy", campaign_id, run_id, limit))
         db.execute("INSERT INTO scopes VALUES (?,?,?,?,224)", (run_id + ":target:method", campaign_id, run_id, limit))
         task = Task(task_id=run_id + ":policy", run_id=run_id, parent_task_id=None, target_id="root", goal=goal, role="policy",
-                    allowed_capabilities=("dispatch", "wait", "cancel", "stop"), materials=(), budget_scope_id=run_id + ":policy",
+                    allowed_capabilities=augment_capabilities(settings, ("dispatch", "wait", "cancel", "stop"), policy=True),
+                    materials=(), budget_scope_id=run_id + ":policy",
                     account_id=account_id, rate_group=rate_group, resources=ResourceScope(max_model_calls=32))
         db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (run_id, task.task_id, dump(task)))
         config = {k: v for k, v in settings.items() if k not in {"fixtures"}}

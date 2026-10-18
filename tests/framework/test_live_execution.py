@@ -35,7 +35,7 @@ class Clock:
 
 
 def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=None, review_loop=False,
-                   format_repairs=1):
+                   format_repairs=1, memory_contract=None):
     """Only the parser installation check is environmental; run creation is real."""
     models = config().models
     if timeout_seconds is not None:
@@ -49,7 +49,9 @@ def live_workspace(tmp_path, monkeypatch, *, expensive=False, timeout_seconds=No
                 "output_microusd_per_million": 1_000_000_000}),
             "parameters": {"max_tokens": 13000}}) for role, model in models.items()}
     frozen = LiveRunConfig.model_validate(preview(public_case(), models, PARSER)["config"])
-    frozen = frozen.model_copy(update={"max_format_repairs_per_task": format_repairs})
+    # Existing fixtures model a frozen legacy run; new memory integrations opt in.
+    frozen = frozen.model_copy(update={"max_format_repairs_per_task": format_repairs,
+                                      "memory_contract": memory_contract})
     def prepared_settings(cfg, parser):
         value = settings(cfg, parser)
         if not review_loop:

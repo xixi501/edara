@@ -220,6 +220,8 @@ class RunRepository:
             identity = pending.pop()
             if identity in ancestors: continue
             ancestors.append(identity)
+            from .policy_context import ancestors as memory_ancestors
+            pending.extend(memory_ancestors(db, identity))
             found = repair_row_for_operation(db, self.run_id, identity)
             if found is not None:
                 row, data, _ = found
@@ -253,12 +255,18 @@ class RunRepository:
             request=self.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
             from .format_repair import original_request
             request = original_request(self, db, call_id, request)
-            humans=[m["data"]["content"] for m in request.get("messages",()) if m["type"]=="human"]
-            expected={"role":"policy","goal":root.goal,"round_index":round_index,
-                      "observation":observation.model_dump(mode="json"),"legal_actions":legal_actions(observation)}
-            try: actual=json.loads(humans[0]) if len(humans)==1 else None
-            except (ValueError,TypeError): actual=None
-            if actual!=expected: raise FrameworkError("unbound_observation","Policy response has a different observation or round.")
+            from .policy_context import validate_observation
+            if not validate_observation(self, db, root, request, round_index, observation, call_id):
+                decision = Decision(decision_id=decision_id, round_index=round_index, draft=draft,
+                    observation=observation, task_ids=(), admission_status="stale",
+                    admission_reason="Scientific facts changed after the frozen Policy observation")
+                self._consume(db, root.task_id, (call_id,), decision_id)
+                db.execute("INSERT INTO decisions VALUES (?,?,?,?)", (self.run_id, decision_id, round_index, dump(decision)))
+                for event in observation.events:
+                    db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL",
+                        (decision_id, self.run_id, event.event_id))
+                self._event(db, root.task_id, "control", decision_id + ":stale")
+                return decision
             current=self._observe(db)
             validate_decision(draft,observation); validate_decision(draft,current)
             created=[]

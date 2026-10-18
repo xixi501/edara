@@ -317,6 +317,8 @@ class TaskPackage(Contract):
     document_ids: tuple[str, ...]
     required_span_ids: tuple[str, ...]
     artifact_ids: tuple[str, ...]
+    context_contract: Literal["edara.research-memory/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    mandatory_artifact_ids: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
     eligible_evidence_ids: tuple[str, ...] | None = None
     material_coverage: dict | None = None
     context_artifact_ids: tuple[str, ...] = ()
@@ -340,6 +342,13 @@ class TaskPackage(Contract):
     def one_author_feedback(self):
         if self.author_feedback is not None and self.synthesis_feedback is not None:
             raise ValueError("An author task cannot carry both legacy and current correction contracts")
+        if (self.context_contract is None) != (self.mandatory_artifact_ids is None):
+            raise ValueError("Selective context requires its frozen contract and mandatory IDs together")
+        if self.mandatory_artifact_ids is not None:
+            if (len(set(self.mandatory_artifact_ids)) != len(self.mandatory_artifact_ids)
+                    or not set(self.mandatory_artifact_ids) <= set(self.artifact_ids)
+                    or not set(self.review_artifact_ids) <= set(self.mandatory_artifact_ids)):
+                raise ValueError("Mandatory and review artifacts must belong to the authorized context")
         return self
 
 

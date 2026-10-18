@@ -23,14 +23,22 @@ from ..domain.proposal_output import draft_schema, output_rules, validate_draft,
 from ..literature.directory import DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
 from ..storage.readonly_tools import (ReadArtifactInput, ReadSpanInput, LocateInput,
     authorize_read, validate_read_batch)
+from ..domain.memory import SearchMemoryInput, ReadMemoryInput, ReadWorkingHistoryInput
+from ..context.working_history import authorize_memory_tool, memory_tool_definitions
 
 
-TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_span": ReadSpanInput}
+MEMORY_INPUTS = {"search_memory": SearchMemoryInput, "read_memory": ReadMemoryInput,
+                 "read_working_history": ReadWorkingHistoryInput}
+TOOL_INPUTS = {"read_artifact": ReadArtifactInput, "locate": LocateInput, "read_span": ReadSpanInput,
+               **MEMORY_INPUTS}
 
 
 def authorize(task, repo, name, arguments):
     if name not in TOOL_INPUTS or name not in task.allowed_capabilities:
         raise FrameworkError("unavailable_capability", f"Task cannot use capability: {name}")
+    if name in MEMORY_INPUTS:
+        authorize_memory_tool(repo, task, name, arguments)
+        return
     with repo.workspace.connection() as db:
         authorize_read(repo, db, task, name, arguments)
 
@@ -115,11 +123,14 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     async def read_span(span_id: str):
         return await asyncio.to_thread(repo.read_span, task, span_id)
 
-    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description)
-             for name, function, description in (
+    definitions = [
                  ("read_artifact", read_artifact, "Read the exact authorized immutable artifact and its bound conditions."),
                  ("locate", locate, "List one metadata-only page of authorized source positions. Optional document_id scopes a known document; empty query enumerates it. Use next_offset while has_more, with limit at most 32. This does not read source text or approve an author's relevance choice; use read_span to inspect the original."),
-                 ("read_span", read_span, "Read exact source text and context, preserving source dependencies."))
+                 ("read_span", read_span, "Read exact source text and context, preserving source dependencies.")]
+    definitions.extend(memory_tool_definitions(repo, task, calls))
+    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description,
+                **({"args_schema": MEMORY_INPUTS[name]} if name in MEMORY_INPUTS else {}))
+             for name, function, description in definitions
              if name in task.allowed_capabilities]
     backend = backend_for(repo, task)
     model = ScienceRecordedModel(task=task, calls=calls, backend=backend,

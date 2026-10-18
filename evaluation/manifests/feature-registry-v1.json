@@ -21208,7 +21208,7 @@
       "expected_behavior": "Source review and candidate-check model-facing packages omit acquisition_outcomes author work reports; stored package, source material, required spans, checklists, author reports, feedback, rubrics and all Gates remain unchanged. Other workers keep acquisition_outcomes.",
       "feature_id": "P333-X28",
       "implementation": {
-        "boundary": "Only ContextBuilder package projection for review and check_candidate, plus projection tests. No stored package, source, candidate, review, Gate or old-run change.",
+      "boundary": "Model-facing review/check_candidate projection and its delivery consumers; stored packages and scientific Gates remain unchanged. Follow-up registered at 7e78cd1: verify nonempty acquisition history through the actual candidate worker and assessment submission; acceptance evidence will be rebound only after the offline integration passes.",
         "commits": [
           "a6201711651e3efbbf8aae816a77b6e06f848383"
         ],
@@ -21555,7 +21555,7 @@
       "expected_behavior": "Format repair retries content-preserving corrections up to 5 attempts, recording each attempt; a content-changing correction is rejected and followed by another attempt; success returns the accepted operation identity; all attempts remain auditable and budgeted.",
       "feature_id": "P333-X31",
       "implementation": {
-        "boundary": "Only format_repair attempt loop, format_repairs attempt ledger data, and format-repair tests. No scientific gate or task-lifecycle change.",
+      "boundary": "Existing format-repair loop, actual output contracts, correction ancestry and consumers. Follow-up registered at 7e78cd1: verify three Policy handoff interruption boundaries and candidate feedback/submission/recovery after two repairs; preserve malformed-correction failure evidence and fix confirmed defects within the same frozen attempt and budget. No new RepairAttempt framework, scientific Gate or real-run change; final evidence is pending these offline checks.",
         "commits": [
           "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
           "e4425b96105d8127f9841694eecf3a5176917928",

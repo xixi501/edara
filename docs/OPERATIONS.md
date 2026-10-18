@@ -4,6 +4,8 @@
 
 冻结配置 `max_format_repairs_per_task`（1–8，默认 5）决定每次失败最多几个 correction operation；每次新 operation 保留旧失败。accepted 前必须同时通过内容保持和任务实际输出契约；只有格式、schema 都正确才能记为 accepted。恢复必须复用该 attempt 保存的 request messages，并让后续 operation 回溯原任务/原请求；不能重建后重发已收到响应，也不刷新跨任务额度。
 
+检查恢复位置时，区分格式 attempt、Policy 反馈绑定和最终 decision。持久化的 `illegal_action` 交接应复用原 operation；已保存的反馈响应只结算、重放和提交，不重新发送。`not_sent` 需要显式恢复，`outcome_unknown` 保留原预留，不盲重发。原稿完整而后续纠正返回非 JSON 时，该坏响应和费用保留为失败 attempt，继续使用原冻结上限；原稿本身不完整仍不获得格式修复资格。
+
 ## P333-X30：裸 candidate assessment 包装
 
 candidate check 返回完整裸 assessment 时，validator 只补 ProposalDraft 外壳；缺失 candidate_id/conditions/interactions/reason 仍拒绝，科学字段不变。不要用它填充缺失内容。

@@ -2,18 +2,19 @@
 
 ## P333-X31
 
-- format repair 有界重试最多 5 次；每次新 operation，旧失败保留，内容 Gate 不变。
-- restart 返回 accepted attempt；16 项测试通过。
+- format repair 由冻结配置控制次数（1–8，默认 5）；每次新 operation，旧失败保留，内容 Gate 不变。
+- 原稿已具备修复资格时，后续非 JSON 纠正记录为失败 attempt，在原次数和预算内继续反馈；原稿资格检查不变。
+- 已持久化的 Policy `illegal_action` 恢复原交接，accepted attempt 重放原响应；验证范围和最终源码绑定见 X31 验收记录。
 
 ## P333-X30
 
 - candidate check 的完整裸 assessment 现在可无损包装为 ProposalDraft；缺失科学字段仍拒绝。
 - 第 46 次候选检查的 schema 错误是直接证据；29 项输出契约测试通过。
 
-## P333-X29
+## P333-X29（已撤回）
 
-- check_candidate 模型 package 排除 review_submission_feedback；source review 保留。
-- 第 46 次候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876；5 项测试通过。
+- 曾尝试移除 check_candidate 的 review_submission_feedback；该字段是候选 Reviewer 自身纠正反馈，现已恢复，X29 为 retired。
+- 当时的字节下降只属于被撤回实现，不能作为当前投影正确性证据。
 
 ## P333-X28
 

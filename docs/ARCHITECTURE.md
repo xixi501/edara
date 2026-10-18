@@ -4,6 +4,8 @@
 
 `format_repair` 按冻结配置 `max_format_repairs_per_task`（1–8，默认 5）尝试多次 correction：每次新 operation，旧失败/响应保留；内容保持且通过任务实际输出契约的 correction 才 accepted，内容或 schema 改变被拒绝并进入下一次。恢复对已存在 attempt 复用其保存的 request messages，并记录 attempt/operation/code/diagnostic；后续 operation 可回溯原任务/原请求。restart 返回已接受结果，不重发。该循环只在同一 task 内，不创建新 task。
 
+原始响应必须先通过格式修复资格检查。后续纠正响应若不是完整 JSON，记录为该 attempt 的 `invalid_model_output`，继续对同一原稿在剩余次数和预算内反馈；不把坏纠正当成新原稿，也不补写科学内容。Policy 的 `illegal_action` 已落库后，恢复重抛其实际 operation 并接回原 Policy 反馈；即使格式次数已用完，也不另开一次格式修复。已发送的非法 attempt 仍保留费用和历史，不能称为免费机会。
+
 ## P333-X30：裸 CandidateAssessment 的无损包装
 
 `proposal_output.validate_draft` 在 `check_candidate` 且缺少 `assessment` 时，只接受**完整通过 `CandidateAssessment` 校验**的裸对象，并补上 `kind="check_candidate"`、一个非科学 text 占位和原 assessment。缺失 candidate_id/conditions/interactions/reason 仍被拒绝；其他 ProposalDraft kind 不变；科学字段不修改。29 项输出契约测试通过。

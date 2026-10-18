@@ -1,4 +1,4 @@
-"""One visible format correction per task, with unchanged scientific content."""
+"""Bounded recorded corrections against one unchanged scientific original."""
 from __future__ import annotations
 import json
 from decimal import Decimal
@@ -30,7 +30,16 @@ def _saved_request_messages(calls, operation_id):
 
 def _contract_error(calls, task, response, validator=None, operation_id=None):
     """Validate the repaired output with the task's actual output contract."""
-    value = scientific_object(response)
+    try:
+        value = scientific_object(response)
+    except FrameworkError as error:
+        if error.code != "format_repair_ineligible":
+            raise
+        # Eligibility was established from the saved original before any send.
+        # A malformed correction consumes this attempt, not the original's
+        # eligibility; the same original and budget still govern the next one.
+        return FrameworkError("invalid_model_output",
+            f"Correction is not a complete authorized draft: {error}")
     from ..domain.proposal import PROPOSAL_KINDS
     from ..domain.study import STUDY_MODEL_KINDS, StudyDraft
     from ..domain.reporting import REPORT_KINDS, ReportDraft

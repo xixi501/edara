@@ -96,6 +96,28 @@ def test_content_preserving_but_schema_invalid_repair_is_not_accepted(tmp_path, 
     assert not any(item.get("code") == "accepted" for item in data["attempts"])
 
 
+def test_malformed_correction_is_recorded_and_retried_against_complete_original(tmp_path, monkeypatch):
+    # Retain the failed not-json input: a bad correction is not a new original.
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=2)
+    sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
+        ("not-json", "stop", 20), (json.dumps(FIXED), "stop", 20))
+    calls = AsyncCalls(repo)
+    invoke(calls, "original")
+    clock.advance()
+    fixed, identity = repair(calls)
+    assert json.loads(fixed.content) == FIXED
+    assert identity == "original/format-repair-2"
+    with repo.workspace.connection() as db:
+        record = json.loads(db.execute("SELECT data FROM format_repairs").fetchone()[0])
+    assert [item["code"] for item in record["attempts"]] == ["invalid_model_output", "accepted"]
+    assert calls.ledger.row("original/format-repair")["response"]["data"]["content"] == "not-json"
+    assert len(sent) == 3 and calls.ledger.summary()["spent_microusd"] == 500
+    before = calls.rows()
+    reopened = AsyncCalls(ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id))
+    assert repair(reopened)[1] == identity
+    assert reopened.rows() == before and len(sent) == 3
+
+
 def test_second_format_repair_not_sent_resumes_without_duplicate_original(tmp_path, monkeypatch):
     repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=3)
     changed = {"action": "dispatch", "reason": "Insufficient evidence"}

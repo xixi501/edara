@@ -16,7 +16,7 @@ P333-X24 已在开发树为 acquire/extract worker 增加一次精确未读来�
 
 P333-X23 已在开发树把 review 任务拆成容量有界批次：单个 review task 默认最多处理 4 个独立 not_reviewed 对象，其余对象保持 pending，不裁剪正文/required spans/counterevidence，也不降低逐对象审查 Gate。第 37 次因 13 个对象的完整输入无正输出额度停止；36 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-batch-capacity-v1.json)。该批次仍需新冻结 attempt 验证。
 
-P333-X22 已在开发树修复 full review 重提的格式纠正继承：`review_shape` 的独立重提拥有自己的一个格式纠正，原任务机会不刷新，`correction_of`/中间 ancestor 仍阻断；内容保持 Gate 不变。第 36 次因此类 `format_repair_exhausted` 停止，47 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。该修复仍需新冻结 attempt 验证。
+P333-X22 已在开发树修复 full review 重提的格式纠正继承：`review_shape` 的独立重提拥有自己的一个格式纠正，原任务机会不刷新，`correction_of`/中间 ancestor 仍阻断；内容保持 Gate 不变。第 36 次因此类 `format_repair_exhausted` 停止，47 项相关测试通过，见 [验收记录](evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。该修复仍需新冻结 attempt 验证。这里的“一次”是 per-task 历史上限；对象级重复自修复不再视为永久终止，按新的有界 repair attempt 处理（见 AGENTS.md 契约演进）。
 
 P333-X21 已在开发树实现 settled 工程暂停的显式前驱交接：`prepare` 与 `bind` 使用同一只读资格证明，格式/结构工程失败可在旧 run 保持 paused、原响应/费用/审查不变的前提下交给新 attempt；科学拒绝、unknown、未结算、pending task 和 active owner 不获得交接，截断仍走原强证明。第 35 次已通过只读资格检查；55 个不同测试节点通过，见 [验收记录](evaluation/manifests/p333-settled-engineering-predecessor-v1.json)。第 36 次仍需新的冻结环境和零发送检查，本轮尚未启动真实模型调用。
 
@@ -79,11 +79,11 @@ edara-framework demo --workspace ../framework-data/workspace-v5 --campaign study
 edara-framework inspect --workspace ../framework-data/workspace-v5 --run-id <run-id> --kind study
 ```
 
-上述 `resource-check` 需要已显式准备的环境回执；缺镜像不会在实验中自动拉取或安装。代码和输入只读挂载，评价真值只供独立评价器读取。技术修复按谱系最多两次；科学变化继续使用原目标的一次候选修订和一次 Method／Plan 联动返修额度，保留原结果与费用。目录职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-5执行分析与结果回溯)，验收范围见 [评价说明](evaluation/README.md#plan333-阶段-5真实执行与结果反馈验收)。
+上述 `resource-check` 需要已显式准备的环境回执；缺镜像不会在实验中自动拉取或安装。代码和输入只读挂载，评价真值只供独立评价器读取。历史阶段 5 曾按谱系限制技术修复和科学修订次数；这些是当时的历史 admission，不是永久禁令。现行应按有界 repair attempt、科学修订和独立 Review 处理，并保留原结果与费用。目录职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-5执行分析与结果回溯)，验收范围见 [评价说明](evaluation/README.md#plan333-阶段-5真实执行与结果反馈验收)。
 
 ## plan333 阶段 4（冻结历史）
 
-阶段 4 已完成离线工程验收，接通候选比较、Method／Plan 和科学回溯。两个独立设计任务依据同一问题和证据提出候选，独立 Reviewer 检查来源条件及有向组合，由主 Policy 保存选择。选中版本展开研究方案，终审逐项覆盖十四项 Rubrics；候选最多一次针对性修订，Method／Plan 最多一次联动返修。
+阶段 4 已完成离线工程验收，接通候选比较、Method／Plan 和科学回溯。两个独立设计任务依据同一问题和证据提出候选，独立 Reviewer 检查来源条件及有向组合，由主 Policy 保存选择。选中版本展开研究方案，终审逐项覆盖十四项 Rubrics；候选最多一次针对性修订，Method／Plan 最多一次联动返修。这些是历史阶段 admission，不能作为阻止后续有界修复/修订的理由；新的重试与修订仍必须遵守科学 Gate、预算和独立 Review。
 
 Proposal 的 `accepted`、`open_issues` 和 `review_incomplete` 分开保存，实验始终为 `not_run`。全部科研模型仍为确定性 fake；工程检查不能证明真实科学质量。完整框架回归 307 项通过、2 项失败；修复后 21 项补验通过，最终干净 wheel 的 10 个场景及零新增调用恢复通过。分批记录见 [阶段 4 工程验收](evaluation/manifests/p333-stage4-engineering-v1.json)。
 

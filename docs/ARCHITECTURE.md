@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## 契约演进原则
+
+旧契约和旧验收是历史证据，不是永久目标。科学 Gate、旧 run/响应/失败/费用、`unknown`/`not_sent`、预算和用户文件是硬边界；一次修复上限、失败后不再派发、固定 batch/输出上限等是可随运行证据更新的历史设计。更新历史设计时必须保留旧失败与审计链，同步修改权威文档、Feature Registry 和失效测试，不能用新任务静默绕过旧契约。
+
 ## P333-X29：候选检查排除 source-review 反馈
 
 `check_candidate` 模型 package 同时排除 `review_submission_feedback` 与 `acquisition_outcomes`；source review 仍保留 feedback。第 46 次两个候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876 bytes；候选证据、spans、conditions、interactions、rubrics 和存储 package 不变。
@@ -36,11 +40,11 @@ source review 和 candidate check 的模型可见 package 排除 `acquisition_ou
 
 `review_batch_objects` 属于 `LiveRunConfig` 并进入冻结 question settings 和 execution preview；旧配置使用默认 4。一个批次对应一次独立 Review；批次之间不能互相替代判断，未处理对象仍在 observation 中可见。第 37 次因完整 wire input 无正输出额度停止；新批次是否足够需新冻结 attempt 验证。
 
-## P333-X22：完整 review 重提的单次格式纠正
+## P333-X22：完整 review 重提的格式纠正（历史 per-task 上限）
 
 `storage/format_repair.py` 的 `_feedback_lineage_exhausted()` 区分“完整 review 重提”和原任务/纠正任务。`review_shape` 反馈、`correction_of=null` 的完整重提是新的独立 Review 机会，可对自己的**一个**保存响应使用一次格式纠正；原任务已用的格式纠正仍保持 consumed，不刷新；中间 ancestor 已用的纠正仍阻断；`correction_of`、synthesis/extract 路径保持原 lineage 规则。格式纠正仍必须通过内容保持校验，不能补写缺失的 verdict 或改变科学内容。
 
-该规则只解除完整重提被原任务错误继承的 exhaustion；完整重提仍只有一个格式机会，不能以新任务无限刷新。第 36 次的任务 6 是 `review_shape` 完整重提，已被只读验证可从 exhausted 改为可评估；实际纠正是否内容保持仍由新冻结 attempt 验证。
+上述“一个 task 一次纠正”是**历史 per-task 上限**，不再被解释为整个对象只能修一次。对象级重复自修复应进入新的有界 attempt（目标上限 5，X30 迁移中）：新 task/operation、带 lineage、旧失败/费用保留；科学内容改变仍由 Gate 拒绝，不能靠重复提交自动通过。第 36 次的任务 6 是 `review_shape` 完整重提，已被只读验证可从 exhausted 改为可评估；实际纠正是否内容保持仍由新冻结 attempt 验证。
 
 ## P333-X21：settled 工程暂停的显式前驱交接
 
@@ -86,7 +90,7 @@ source review 和 candidate check 的模型可见 package 排除 `acquisition_ou
 
 并发改为**配置驱动**。`LiveRunConfig.account_limits` 与 `max_parallel_tasks` 决定各账号限额与 host 并行任务上限，缺省等价于旧常量，旧冻结配置仍可校验；模型账号的 429/503 冷却只延迟下一次 claim，不新增自动重发。`account-limits` 子命令只读列出限额与占用中的槽，泄漏槽的释放必须显式指定账号、操作与理由并留下 before／after 记录；已存在的账号限额绝不静默改写。
 
-Policy 菜单不再因为 `no_progress` 而在某个 target 上整体塌缩：只要还存在合法的 acquire、resolve_gap 或修订动作就继续提供，回退类派发继续使用既有准入边界。启用 `edara.proposal-review-loop/v1` 的 Proposal 分支通过 `filter_actions` 在有可准入工作时移除普通 `stop`，提交时拒绝菜单外选择；基础 Science 分支保留原 stop 行为。被阻塞或被拒的任务不会重新变成可派发，任何科学 Gate 都不因"避免停止"而放宽。
+Policy 菜单不再因为 `no_progress` 而在某个 target 上整体塌缩：只要还存在合法的 acquire、resolve_gap 或修订动作就继续提供，回退类派发继续使用既有准入边界。启用 `edara.proposal-review-loop/v1` 的 Proposal 分支通过 `filter_actions` 在有可准入工作时移除普通 `stop`，提交时拒绝菜单外选择；基础 Science 分支保留原 stop 行为。被阻塞或被拒的任务默认不重新变成普通可派发；但格式/schema/容量等可自我修复失败可以按有界 repair attempt 重新提供新 task，旧失败和费用保留，科学 Gate 不变。
 
 ## P333-X13：缺结构的来源审查完整重提
 

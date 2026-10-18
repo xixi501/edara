@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## 契约演进边界
+
+旧操作说明中的“一次修复”“失败后不再派发”“固定上限”等属于历史设计，不是永久禁令；按 `AGENTS.md` 的契约演进原则，可依当前运行证据更新，但必须保留旧失败/响应/费用/审计链，并同步更新文档、Feature Registry 和失效测试。科学 Gate、`unknown`/`not_sent`、预算与用户文件仍是硬边界。
+
 ## P333-X29：候选检查 feedback 投影
 
 check_candidate 不再向 Reviewer 发送 source-review feedback；source review 自身仍保留。第 46 次纠正上下文由 635k/599k 降到 563k/543k。不要删除候选证据、conditions、interactions 或 rubrics；新 attempt 仍需验证。

@@ -1,5 +1,9 @@
 # E-DARA 后续演进计划
 
+## 契约演进原则
+
+旧计划、旧验收和旧测试是历史证据，不是永久目标。科学 Gate、旧 run/响应/失败/费用、`unknown`/`not_sent`、预算和用户文件不可绕过；一次修复上限、失败后不再派发、固定 batch/输出上限等历史设计可按当前证据更新。更新时必须同步权威文档、Feature Registry 和失效测试，并保留旧失败与审计链。详见 [AGENTS.md](../AGENTS.md) 的“契约演进”。
+
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
 ## 当前停点：第 46/47 次候选 schema 与容量（2026-10-18）
@@ -58,9 +62,11 @@ P333-X24 已给 acquire/extract worker 增加一次精确未读来源反馈：�
 
 P333-X23 已把 review 任务改为容量有界批次：单个 review task 默认最多 4 个独立、current、not_reviewed 对象，按 artifact_id 确定性选择；其余对象保持 pending，后续由 Policy 继续派 review，不裁剪 required spans/counterevidence/正文，不降低逐对象 Gate。36 项相关测试通过，见 [P333-X23 验收记录](../evaluation/manifests/p333-review-batch-capacity-v1.json)。
 
-## 已交付：P333-X22 完整 review 重提格式纠正
+## 已交付：P333-X22 完整 review 重提格式纠正（历史 per-task 上限）
 
 P333-X22 已修复 full review 重提被原任务格式纠正机会错误阻断的问题：`review_shape`、`correction_of=null` 的完整重提拥有自己的一个格式纠正，原任务机会仍不刷新，`correction_of`/中间 ancestor 与 synthesis/extract 路径保持原规则，内容保持 Gate 不变。47 项相关测试通过，见 [P333-X22 验收记录](../evaluation/manifests/p333-review-resubmission-format-repair-v1.json)。
+
+这里的“一个 task 一次”是历史 per-task 上限，不是对象级永久终止。按 `AGENTS.md` 的契约演进原则，可自我修复的对象应进入有界 repair attempt（目标上限 5，新 task + lineage + 旧失败保留）；科学内容改变仍由 Gate 拒绝，不能靠重复提交自动通过。
 
 第 36 次 run `61563a181cbf4d63a318e5193832bfa6` 已在 review 阶段停止，任务 6 的原始响应缺少 verdict；X22 只解除 lineage 误继承，是否内容保持未验证。第 36 次保留原状，不作为通过。
 

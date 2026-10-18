@@ -7,8 +7,11 @@ Money, model/tool allowances and uncertain requests remain owned by their ledger
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
+import os
+import stat
 
 from ..domain.contracts import FrameworkError
 from ..domain.failures import engineering_failure_category
@@ -220,12 +223,163 @@ def settled_engineering_predecessor(workspace, db, run_id):
             "completed_child_task_ids": sorted(completed - {root.task_id}), "pending_task_ids": []}
 
 
-def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
-    install(db)
-    campaign = repo._info(db)["campaign_id"]
+@contextmanager
+def _existing_owner_lock(workspace, run_id):
+    """Probe/hold the original OS lock without creating or writing its file."""
+    path = workspace.root / "runs" / run_id / "owner.lock"
+    try:
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & 0x400 or info.st_size == 0):
+            raise OSError("Original owner lock is absent or not a regular nonempty file")
+        handle = path.open("rb", buffering=0)
+    except OSError as error:
+        raise FrameworkError("research_predecessor_unavailable", "The predecessor lacks an inspectable original owner lock") from error
+    locked = False
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except OSError as error:
+            raise FrameworkError("run_owned", "The predecessor is still owned by another process") from error
+        yield
+    finally:
+        if locked:
+            handle.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+
+
+def _paused_branch_proof(workspace, db, run_id):
+    """Freeze an explicitly selected engineering branch; preserve every fact."""
+    from ..domain.live import PreparedModelCall, RawModelResponse
+    from ..domain.workspace import ScopedBlob
+    from .run_repository import RunBlobs
+    from .blobs import check_root
+
+    def unavailable(reason):
+        raise FrameworkError("research_predecessor_unavailable", reason)
+
+    info = db.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+    if (info is None or not info["paused"] or info["stopped"] or not installed(db) or
+            not db.execute("SELECT 1 FROM research_run_bindings WHERE run_id=? AND binding_kind='current'", (run_id,)).fetchone()):
+        unavailable("Explicit paused handoff requires the current paused, unfinished predecessor")
+    tasks = [dict(row) for row in db.execute("SELECT * FROM tasks WHERE run_id=? ORDER BY task_id", (run_id,))]
+    task_data = {row["task_id"]: json.loads(row["data"]) for row in tasks}
+    failures = [dict(row) for row in db.execute("SELECT * FROM failures WHERE run_id=? ORDER BY task_id", (run_id,))]
+    if any(row["task_id"] not in task_data for row in failures):
+        unavailable("Predecessor failure lost its original task binding")
+    commits = {row["task_id"]: json.loads(row["data"]) for row in db.execute("SELECT task_id,data FROM commits WHERE run_id=?", (run_id,))}
+    handled = set()
+    for row in db.execute("SELECT t.data AS task_data,p.data AS package_data,c.data AS receipt_data FROM tasks t "
+                          "JOIN commits c ON c.run_id=t.run_id AND c.task_id=t.task_id "
+                          "LEFT JOIN packages p ON p.run_id=t.run_id AND p.task_id=t.task_id WHERE t.run_id=?", (run_id,)):
+        if json.loads(row["receipt_data"]).get("status") != "recorded":
+            continue
+        successor = json.loads(row["task_data"])
+        if successor.get("correction_of"):
+            handled.add(successor["correction_of"])
+        package = json.loads(row["package_data"]) if row["package_data"] else {}
+        for name in ("submission_feedback", "author_feedback", "synthesis_feedback", "review_submission_feedback"):
+            feedback = package.get(name)
+            if isinstance(feedback, dict) and feedback.get("original_task_id"):
+                handled.add(feedback["original_task_id"])
+                handled.update(feedback.get("ancestor_task_ids", ()))
+    engineering = [{"task_id": row["task_id"], "code": row["code"],
+                    "category": engineering_failure_category(row["code"])} for row in failures
+                   if engineering_failure_category(row["code"]) is not None
+                   and row["task_id"] not in commits and row["task_id"] not in handled
+                   and not next(item["cancelled"] for item in tasks if item["task_id"] == row["task_id"])]
+    if not engineering:
+        unavailable("Paused handoff requires a saved unresolved engineering failure, not a scientific rejection or an ordinary pause")
+    for table in ("jobs", "study_jobs"):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            continue
+        if any(json.loads(row[0]).get("status") not in {"succeeded", "failed", "cancelled"}
+               for row in db.execute(f"SELECT observation FROM {table} WHERE run_id=?", (run_id,))):
+            unavailable("Predecessor still has an active or unresolved external job")
+    blobs = RunBlobs(check_root(workspace.root / "runs" / run_id / "blobs"), run_id)
+    operations = []
+    for row in db.execute("SELECT * FROM operations WHERE run_id=? ORDER BY operation_id", (run_id,)):
+        if row["slot_active"] or row["phase"] in {"dispatching", "outcome_unknown"}:
+            unavailable("Predecessor has an active send slot or an unresolved send outcome")
+        if row["phase"] not in {"prepared", "not_sent", "received", "received_unsettled"}:
+            unavailable("Predecessor operation phase is not eligible for a paused handoff")
+        if row["task_id"] not in task_data or row["campaign_id"] != info["campaign_id"]:
+            unavailable("Predecessor operation lost its original task or campaign binding")
+        try:
+            request = blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+            if request.get("task") is not None and request["task"] != task_data[row["task_id"]]:
+                unavailable("Predecessor request differs from its saved task")
+            raw_row = db.execute("SELECT reference FROM operation_raw_responses WHERE operation_id=?", (row["operation_id"],)).fetchone()
+            raw_ref = json.loads(raw_row[0]) if raw_row else None
+            if row["response_ref"]:
+                blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
+            if raw_ref is not None:
+                raw = RawModelResponse.model_validate(blobs.get(ScopedBlob.model_validate(raw_ref)))
+                prepared = PreparedModelCall.model_validate(request["prepared_call"])
+                if (raw.request_fingerprint != prepared.request_fingerprint or
+                        prepared.quote.model_dump(mode="json") != json.loads(row["quote"]) or
+                        prepared.account_id != row["account_id"] or prepared.rate_group != row["rate_group"]):
+                    unavailable("Predecessor raw response differs from its original prepared request")
+                from ..providers.live import _canonical
+                if base64.b64decode(prepared.wire_base64, validate=True) != _canonical(prepared.body):
+                    unavailable("Predecessor saved wire does not match its prepared body")
+            if row["phase"] in {"prepared", "not_sent"}:
+                if row["hold"] or row["cost"] is not None or row["response_ref"] or raw_ref:
+                    unavailable("An unsent predecessor operation has conflicting response or fee facts")
+                if row["phase"] == "prepared" and row["send_count"]:
+                    unavailable("A prepared predecessor operation already records a send")
+            else:
+                if row["send_count"] < 1 or not (row["response_ref"] or raw_ref):
+                    unavailable("A received predecessor operation lacks its original captured response")
+                if row["phase"] == "received" and (row["cost"] is None or row["hold"]):
+                    unavailable("A settled predecessor operation has conflicting fee facts")
+                if row["phase"] == "received_unsettled":
+                    if row["cost"] is not None or row["hold"] != json.loads(row["quote"])["cost_bound_microusd"]:
+                        unavailable("The unconfirmed predecessor fee must retain its original full reservation")
+                    if workspace.identity["mode"] == "live" and row["kind"] in {"model", "summary"} and raw_ref is None:
+                        unavailable("An unsettled live model operation requires its original raw HTTP response")
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            raise FrameworkError("research_predecessor_unavailable", "Predecessor request or response evidence is incomplete") from error
+        operations.append({key: row[key] for key in ("operation_id", "task_id", "phase", "send_count", "hold", "cost", "slot_active")}
+                          | {"request_ref": json.loads(row["request_ref"]),
+                             "response_ref": json.loads(row["response_ref"]) if row["response_ref"] else None,
+                             "raw_response_ref": raw_ref})
+    pending = [row["task_id"] for row in tasks if not row["cancelled"] and row["task_id"] not in commits
+               and row["task_id"] not in {failure["task_id"] for failure in failures}
+               and task_data[row["task_id"]]["role"] != "policy"]
+    return {"schema_version": "edara.paused-branch-handoff/v1", "predecessor_run_id": run_id,
+            "source_version": info["source_version"], "engineering_failures": engineering,
+            "owner_lock_checked": True, "pending_task_ids": pending,
+            "task_rows_sha256": digest(tasks), "failure_rows_sha256": digest(failures),
+            "operations": operations, "held_microusd": sum(row["hold"] for row in operations),
+            "spent_microusd": sum(row["cost"] or 0 for row in operations),
+            "pending_tasks_inherited": False, "original_facts_changed": False}
+
+
+def predecessor_eligibility(workspace, db, predecessor_run_id=None, *, campaign_id, problem, target_id="method",
+                            handoff_paused_predecessor=False, new_run_id=None, _owner_locked=False):
+    """One read-only eligibility check for preparation and atomic admission."""
+    if type(handoff_paused_predecessor) is not bool:
+        raise FrameworkError("research_identity_conflict", "Paused handoff must be an explicit boolean")
+    if handoff_paused_predecessor and predecessor_run_id is None:
+        raise FrameworkError("research_predecessor_required", "Paused handoff requires an exact predecessor run")
+    campaign = campaign_id
+    if not db.execute("SELECT 1 FROM campaigns WHERE campaign_id=?", (campaign,)).fetchone():
+        raise FrameworkError("invalid_budget", "Predecessor check requires an existing campaign")
     problem_hash = digest(problem)
     lineage = "research-" + digest([campaign, target_id])
-    previous = db.execute("SELECT problem_hash,version FROM research_lineages WHERE lineage_id=?", (lineage,)).fetchone()
+    extension = installed(db)
+    previous = db.execute("SELECT problem_hash,version FROM research_lineages WHERE lineage_id=?", (lineage,)).fetchone() if extension else None
     if previous and tuple(previous) != (problem_hash, VERSION):
         raise FrameworkError("research_identity_conflict", "A campaign research problem cannot be replaced by a new run")
     # Existing immutable runs join by their original problem, without editing
@@ -233,43 +387,73 @@ def bind(repo, db, target_id, problem, *, predecessor_run_id=None):
     rows = db.execute("SELECT g.run_id,g.data,r.paused,r.stopped FROM proposal_goals g JOIN runs r USING(run_id) "
         "WHERE r.campaign_id=? AND g.target_id=?", (campaign, target_id)).fetchall()
     compatible = [row for row in rows if digest(json.loads(row["data"])["problem"]) == problem_hash]
-    bindings = {row["run_id"]: row["binding_kind"] for row in db.execute(
-        "SELECT run_id,binding_kind FROM research_run_bindings WHERE lineage_id=?", (lineage,))}
-    historical = [row for row in compatible if row["run_id"] != repo.run_id and row["run_id"] not in bindings]
+    bindings = ({row["run_id"]: row["binding_kind"] for row in db.execute(
+        "SELECT run_id,binding_kind FROM research_run_bindings WHERE lineage_id=?", (lineage,))} if extension else {})
+    historical = [row for row in compatible if row["run_id"] != new_run_id and row["run_id"] not in bindings]
     candidate = next((row for row in compatible if row["run_id"] == predecessor_run_id), None)
-    failed_control = (failed_control_predecessor(repo.workspace, db, predecessor_run_id)
+    failed_control = (failed_control_predecessor(workspace, db, predecessor_run_id)
                       if candidate is not None and not candidate["stopped"] else None)
-    settled = (settled_engineering_predecessor(repo.workspace, db, predecessor_run_id)
+    settled = (settled_engineering_predecessor(workspace, db, predecessor_run_id)
                if candidate is not None and not candidate["stopped"] and failed_control is None else None)
     qualified = failed_control or settled
+    kind = "failed_control" if failed_control else "settled_engineering" if settled else "stopped" if candidate and candidate["stopped"] else None
+    if candidate is not None and not candidate["stopped"] and qualified is None and handoff_paused_predecessor:
+        with nullcontext() if _owner_locked else _existing_owner_lock(workspace, predecessor_run_id):
+            qualified = _paused_branch_proof(workspace, db, predecessor_run_id)
+        kind = "paused_engineering"
     eligible_predecessor = candidate is not None and (candidate["stopped"] or qualified is not None)
     if historical and not eligible_predecessor:
         raise FrameworkError("research_predecessor_required", "Importing historical scientific work requires an explicit stopped predecessor of this problem")
     if predecessor_run_id is not None and not eligible_predecessor:
         raise FrameworkError("research_identity_conflict", "The predecessor is not stopped or a qualified settled engineering pause of this campaign problem")
     if (any(not row["paused"] and not row["stopped"] for row in historical)
-            or any(row["run_id"] != repo.run_id and bindings.get(row["run_id"]) == "current" and not row["stopped"]
+            or any(row["run_id"] != new_run_id and bindings.get(row["run_id"]) == "current" and not row["stopped"]
                    and not (qualified is not None and row["run_id"] == predecessor_run_id) for row in compatible)):
         raise FrameworkError("research_lineage_active", "The same campaign research problem already has an active run")
+    if qualified is not None and not _owner_locked and kind != "paused_engineering":
+        with _existing_owner_lock(workspace, predecessor_run_id):
+            pass
+    return {"schema_version": "edara.predecessor-eligibility/v1", "campaign_id": campaign,
+            "target_id": target_id, "lineage_id": lineage, "predecessor_run_id": predecessor_run_id,
+            "handoff_paused_predecessor": handoff_paused_predecessor, "predecessor_kind": kind,
+            "proof": qualified, "historical_run_ids": sorted(row["run_id"] for row in historical)}
+
+
+def bind(repo, db, target_id, problem, *, predecessor_run_id=None, handoff_paused_predecessor=False,
+         expected_predecessor_eligibility=None):
+    install(db)
+    campaign = repo._info(db)["campaign_id"]
+    eligibility = predecessor_eligibility(repo.workspace, db, predecessor_run_id, campaign_id=campaign,
+        problem=problem, target_id=target_id, handoff_paused_predecessor=handoff_paused_predecessor, new_run_id=repo.run_id)
+    # Hold the original lock while recomputing the proof and writing all three
+    # handoff facts. The caller's same SQLite transaction commits them together.
+    guard = _existing_owner_lock(repo.workspace, predecessor_run_id) if eligibility["proof"] is not None else nullcontext()
+    with guard:
+        if eligibility["proof"] is not None:
+            eligibility = predecessor_eligibility(repo.workspace, db, predecessor_run_id, campaign_id=campaign,
+                problem=problem, target_id=target_id, handoff_paused_predecessor=handoff_paused_predecessor,
+                new_run_id=repo.run_id, _owner_locked=True)
+        if expected_predecessor_eligibility is not None and eligibility != expected_predecessor_eligibility:
+            raise FrameworkError("predecessor_snapshot_changed", "Predecessor facts differ from the sealed launch qualification")
+        return _bind_eligible(repo, db, target_id, problem, eligibility)
+
+
+def _bind_eligible(repo, db, target_id, problem, eligibility):
+    campaign, lineage = eligibility["campaign_id"], eligibility["lineage_id"]
+    predecessor_run_id, qualified = eligibility["predecessor_run_id"], eligibility["proof"]
     db.execute("INSERT OR IGNORE INTO research_lineages VALUES (?,?,?,?,?)",
-               (lineage, campaign, target_id, problem_hash, VERSION))
-    for row in historical:
+               (lineage, campaign, target_id, digest(problem), VERSION))
+    for run_id in eligibility["historical_run_ids"]:
         db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'historical',?)",
-                   (row["run_id"], target_id, lineage, predecessor_run_id))
+                   (run_id, target_id, lineage, predecessor_run_id))
     if qualified is not None:
-        from ..runtime.ownership import own_run
-        prior_root = repo.workspace.root / "runs" / predecessor_run_id
-        # A real controller created this lock before sending. Never create or
-        # rewrite its ownership record merely to qualify a paused predecessor.
-        lock = prior_root / "owner.lock"
-        if not lock.is_file() or lock.stat().st_size == 0:
-            raise FrameworkError("research_predecessor_unavailable", "The failed predecessor lacks its original controller lock")
-        with own_run(prior_root):
-            db.execute("UPDATE research_run_bindings SET binding_kind='historical' WHERE run_id=? AND lineage_id=? AND binding_kind='current'",
-                       (predecessor_run_id, lineage))
-            key = ("failed-control-predecessor:" if failed_control is not None
-                   else "settled-control-predecessor:") + repo.run_id
-            db.execute("INSERT INTO metadata VALUES (?,?)", (key, dump(qualified)))
+        changed = db.execute("UPDATE research_run_bindings SET binding_kind='historical' WHERE run_id=? AND lineage_id=? AND binding_kind='current'",
+                             (predecessor_run_id, lineage)).rowcount
+        if changed != 1:
+            raise FrameworkError("research_identity_conflict", "Predecessor execution binding changed before handoff")
+        prefix = {"failed_control": "failed-control-predecessor:", "settled_engineering": "settled-control-predecessor:",
+                  "paused_engineering": "paused-branch-predecessor:"}[eligibility["predecessor_kind"]]
+        db.execute("INSERT INTO metadata VALUES (?,?)", (prefix + repo.run_id, dump(qualified)))
     db.execute("INSERT INTO research_run_bindings VALUES (?,?,?,'current',?)", (repo.run_id, target_id, lineage, predecessor_run_id))
     return lineage
 

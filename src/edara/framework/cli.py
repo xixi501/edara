@@ -119,6 +119,8 @@ def _parser() -> Parser:
             live.add_argument("--campaign", required=True)
             live.add_argument("--predecessor-run-id",
                 help="Explicit stopped or eligible paused failed-Policy predecessor; preserves immutable research history.")
+            live.add_argument("--handoff-paused-predecessor", action="store_true",
+                help="Explicitly hand off one quiescent paused predecessor while retaining its unresolved operations and fees.")
         else:
             live.add_argument("--workspace", type=Path)
             live.add_argument("--run-id")
@@ -173,6 +175,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             _print(account_limits_report(workspace))
             return 0
         if args.command in {"live-preview", "live-run"}:
+            if (args.command == "live-run" and args.handoff_paused_predecessor
+                    and not args.predecessor_run_id):
+                raise ArgumentError("--handoff-paused-predecessor requires --predecessor-run-id")
             from .domain.live import LiveRunConfig
             from .storage.live_repository import validate_live_configuration, create_live_run
             configuration = LiveRunConfig.model_validate(json.loads(args.config.read_bytes()))
@@ -207,8 +212,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             if any(not os.environ.get(model.credential_env) for model in configuration.models.values()):
                 raise ArgumentError("An explicitly referenced model credential is unavailable; no request was sent")
             workspace = Workspace(args.workspace) if args.workspace.exists() else Workspace.create(args.workspace, mode="live")
+            predecessor_options = {}
+            if args.predecessor_run_id is not None:
+                predecessor_options["predecessor_run_id"] = args.predecessor_run_id
+            if args.handoff_paused_predecessor:
+                predecessor_options["handoff_paused_predecessor"] = True
             repository = create_live_run(workspace, args.campaign, configuration, parser_configuration,
-                                         predecessor_run_id=args.predecessor_run_id)
+                                         **predecessor_options)
             if provided:
                 from .storage.user_materials import prepare_user_materials
                 materials = prepare_user_materials(repository, args.papers_manifest)

@@ -499,7 +499,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         return result
 
 
-def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None, predecessor_run_id=None):
+def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *,
+                        settings=None, predecessor_run_id=None, handoff_paused_predecessor=False, initialize=None,
+                        expected_predecessor_eligibility=None):
     from ..profiles.proposal import profile
     settings = profile(profile_name) if settings is None else settings
     if scope_limit is None and settings.get("scope_limit_microusd") is not None:
@@ -507,7 +509,7 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
             campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
             if campaign is None: raise FrameworkError("invalid_budget", "Proposal requires an existing campaign")
             scope_limit = min(settings["scope_limit_microusd"], campaign[0])
-    def initialize(initial, db):
+    def initialize_proposal(initial, db):
         repo = ProposalRepository(workspace, initial.run_id, verify=False)
         root = repo._task(db, repo.run_id + ":policy")
         problem = ProblemAnchor.model_validate(settings["problem"])
@@ -530,8 +532,12 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
             settings, ("dispatch", "select", "wait", "cancel", "stop"), policy=True)})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
         from .research_progress import bind
-        bind(repo, db, "method", goal["problem"], predecessor_run_id=predecessor_run_id)
+        bind(repo, db, "method", goal["problem"], predecessor_run_id=predecessor_run_id,
+             handoff_paused_predecessor=handoff_paused_predecessor,
+             expected_predecessor_eligibility=expected_predecessor_eligibility)
+        if initialize is not None:
+            initialize(repo, db)
 
     initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id,
-        account_id, scope_limit, rate_group, settings=settings, initialize=initialize)
+        account_id, scope_limit, rate_group, settings=settings, initialize=initialize_proposal)
     return ProposalRepository(workspace, initial.run_id)

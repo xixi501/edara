@@ -79,6 +79,9 @@ def control_graph(repo, calls, checkpointer, hook):
         if memory_reference is not None:
             instructions += ("\nThis turn provides a compact current observation and an advisory memory directory. "
                 "Use search_memory or read_memory, one tool at a time, when prior facts or exact versions are needed. "
+                "Authorized research history returned by this workspace's memory tools is permitted historical context, "
+                "including this project's earlier generated artifacts. This permission does not include hidden target papers, "
+                "external benchmark answers or private evaluation materials. "
                 "active_feedback contains the current correction opportunities; handled historical failures are not active blockers. "
                 "acquisition_outcomes contains structural work records for open gaps; repeated long author reports are omitted. "
                 "Use their actual method, fulfillment, reads and gap outcomes for control, without treating them as scientific evidence. "

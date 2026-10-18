@@ -260,10 +260,30 @@ def _settled_predecessor_proof(workspace: Path, predecessor_run_id: str):
     from edara.framework.storage.research_progress import settled_engineering_predecessor
     from edara.framework.storage.workspace import Workspace
 
-    with _readonly_connection(workspace / "application.sqlite") as db:
+    database = workspace / "application.sqlite"
+    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as db:
+        db.execute("BEGIN")
         return settled_engineering_predecessor(
-            Workspace(workspace), db, predecessor_run_id
+            Workspace(workspace, readonly=True), db, predecessor_run_id
         )
+
+
+def _predecessor_proof(workspace: Path, campaign_id: str, predecessor_run_id: str,
+                       configuration: dict[str, Any], *, handoff_paused_predecessor: bool = False):
+    """The same qualification as run creation, without installing or migrating anything."""
+    from edara.framework.domain.live import LiveRunConfig
+    from edara.framework.profiles.live import _outline, validate_public_case
+    from edara.framework.storage.research_progress import predecessor_eligibility
+    from edara.framework.storage.workspace import Workspace
+
+    frozen = LiveRunConfig.model_validate(configuration)
+    problem, _ = _outline(validate_public_case(frozen.public_case))
+    database = workspace / "application.sqlite"
+    with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as db:
+        db.execute("BEGIN")
+        return predecessor_eligibility(Workspace(workspace, readonly=True), db, predecessor_run_id,
+            campaign_id=campaign_id, problem=problem,
+            handoff_paused_predecessor=handoff_paused_predecessor)
 
 
 def _normalise_run(row: sqlite3.Row) -> dict[str, Any]:
@@ -487,7 +507,7 @@ def _service_configuration_state(configuration: dict[str, Any]) -> dict[str, Any
 
 
 def _budget_state(
-    snapshot: dict[str, Any], configuration: dict[str, Any]
+    snapshot: dict[str, Any], configuration: dict[str, Any], *, generation_balance: dict[str, Any]
 ) -> dict[str, Any]:
     campaign = snapshot.get("campaign") or {}
     limit = campaign.get("limit_microusd")
@@ -506,12 +526,18 @@ def _budget_state(
         and evaluation >= 0
         and generation + evaluation <= limit
     )
+    generation_available = generation_balance["available_microusd"]
+    generation_matches = generation_balance["limit_microusd"] == generation
     return {
-        "ready": configured and available > 0 and not bool(campaign.get("blocked")),
+        "ready": configured and available > 0 and generation_available > 0
+                 and generation_matches and not bool(campaign.get("blocked")),
         "limit_microusd": limit,
         "spent_microusd": spent,
         "held_microusd": held,
         "available_microusd": available,
+        "generation": generation_balance,
+        "generation_available_microusd": generation_available,
+        "generation_sublimit_matches": generation_matches,
         "generation_limit_microusd": generation,
         "evaluation_limit_microusd": evaluation,
         "configured_sublimits_fit": configured,
@@ -524,6 +550,7 @@ def read_generation_balance(
 ) -> dict[str, Any]:
     database = (workspace / "application.sqlite").resolve()
     with _readonly_connection(database, immutable=_wal_bytes(database) == 0) as connection:
+        connection.execute("BEGIN")
         shared = connection.execute(
             "SELECT limit_microusd FROM scopes WHERE scope_id=?",
             (f"campaign:{campaign}:generation",),
@@ -1112,7 +1139,7 @@ def _backup_database(
 
 
 def _generate_operator_scripts(
-    data_root: Path, run_dir: Path, attempt: int
+    data_root: Path, run_dir: Path, attempt: int, *, handoff_paused_predecessor: bool = False
 ) -> tuple[dict[str, str], dict[str, Any]]:
     template_dir = (data_root / TEMPLATE_RUN_RELATIVE).resolve()
     if not template_dir.is_dir():
@@ -1134,6 +1161,12 @@ def _generate_operator_scripts(
             + content
         )
         if name == "start.py":
+            frozen_mode = repr(handoff_paused_predecessor)
+            before = '    ready = json.loads((ROOT / "release-ready.json").read_bytes())\n'
+            if content.count(before) != 1:
+                raise ToolFailure("Attempt31 start.py release anchor changed", code="operator_template_changed")
+            content = content.replace(before, before +
+                f'    assert ready["handoff_paused_predecessor"] is {frozen_mode}, "Frozen predecessor mode changed"\n', 1)
             pattern = re.compile(
                 r'                unknown = dict\(db\.execute\("SELECT phase,hold,slot_active,send_count '
                 r'FROM operations WHERE operation_id=\?", \("[0-9a-f]+:policy/policy/1/0",\)\)\.fetchone\(\)\)\n'
@@ -1160,17 +1193,48 @@ def _generate_operator_scripts(
                     "Attempt31 start.py unknown-anchor block did not match the expected template",
                     code="operator_template_changed",
                 )
+            identity_anchor = re.search(r'(?m)^([ \t]*)identity = \{"run_id":repo\.run_id', content)
+            if identity_anchor is None:
+                raise ToolFailure("Attempt31 start.py identity anchor changed", code="operator_template_changed")
+            indent = identity_anchor.group(1)
+            reentry_checks = (
+                f'{indent}handoff = ready["predecessor_proof"]\n'
+                f'{indent}if handoff.get("proof") is not None:\n'
+                f'{indent}    prefix = {{"failed_control":"failed-control-predecessor:", '
+                '"settled_engineering":"settled-control-predecessor:", "paused_engineering":"paused-branch-predecessor:"}'
+                '[handoff["predecessor_kind"]]\n'
+                f'{indent}    with workspace.connection() as db:\n'
+                f'{indent}        saved_handoff = db.execute("SELECT value FROM metadata WHERE key=?", '
+                '(prefix + repo.run_id,)).fetchone()\n'
+                f'{indent}    assert saved_handoff and json.loads(saved_handoff[0]) == handoff["proof"], '
+                '"Interrupted launch handoff proof differs from the sealed release"\n'
+            )
+            content = content[:identity_anchor.start()] + reentry_checks + content[identity_anchor.start():]
             for before, after in (
                 (
                     'identity = {"run_id":repo.run_id',
-                    f'identity = {{"attempt":{attempt}, "run_id":repo.run_id',
+                    f'identity = {{"attempt":{attempt}, "handoff_paused_predecessor":{frozen_mode}, '
+                    '"predecessor_proof_sha256":sha(ROOT / "predecessor-proof.json"), "run_id":repo.run_id',
                 ),
                 (
                     'seal(intent_path, {"campaign_id":campaign',
-                    f'seal(intent_path, {{"attempt":{attempt}, "campaign_id":campaign',
+                    f'seal(intent_path, {{"attempt":{attempt}, "handoff_paused_predecessor":{frozen_mode}, '
+                    '"predecessor_proof_sha256":sha(ROOT / "predecessor-proof.json"), "campaign_id":campaign',
+                ),
+                (
+                    'predecessor_run_id=ready["predecessor_run_id"])',
+                    'predecessor_run_id=ready["predecessor_run_id"], '
+                    f'handoff_paused_predecessor={frozen_mode}, '
+                    'expected_predecessor_eligibility=ready["predecessor_proof"])',
+                ),
+                (
+                    '        intent = json.loads(intent_path.read_bytes())\n',
+                    '        intent = json.loads(intent_path.read_bytes())\n'
+                    f'        assert intent["handoff_paused_predecessor"] is {frozen_mode}, "Launch intent predecessor mode changed"\n'
+                    '        assert intent["predecessor_proof_sha256"] == sha(ROOT / "predecessor-proof.json"), "Launch intent predecessor proof changed"\n',
                 ),
             ):
-                if before not in content:
+                if content.count(before) != 1:
                     raise ToolFailure(
                         "Attempt31 start.py identity anchor did not match the expected template",
                         code="operator_template_changed",
@@ -1183,6 +1247,7 @@ def _generate_operator_scripts(
     return scripts, {
         "directory": str(template_dir),
         "template_sha256": template_hashes,
+        "handoff_paused_predecessor": handoff_paused_predecessor,
     }
 
 
@@ -1213,6 +1278,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
     parser_cache = Path(arguments.parser_cache_workspace).resolve()
     manifest_path = Path(arguments.papers_manifest).resolve()
     target = _run_dir(data_root, attempt)
+    handoff_paused_predecessor = bool(getattr(arguments, "handoff_paused_predecessor", False))
     result: dict[str, Any] = {
         "schema_version": ATTEMPT_SCHEMA,
         "command": "prepare",
@@ -1271,6 +1337,14 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
                 "Another live run is active: " + ", ".join(row["run_id"] for row in active),
                 code="active_run",
             )
+
+        # Reject an ineligible predecessor before a wheel, environment or
+        # dependency installation is built. A paused flag alone is not proof.
+        initial_predecessor = _predecessor_proof(workspace, arguments.campaign,
+            arguments.predecessor_run_id, _read_json(config_template),
+            handoff_paused_predecessor=handoff_paused_predecessor)
+        _write_json(target / "predecessor-precheck.json", initial_predecessor)
+        result["predecessor_precheck"] = initial_predecessor
 
         wheel_dir = target / "wheel"
         wheel_dir.mkdir()
@@ -1478,7 +1552,9 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         owner_state = _owner_state(workspace, final)
         credentials = _credential_state(configuration)
         service_configuration = _service_configuration_state(configuration)
-        budget = _budget_state(final, configuration)
+        generation_balance = read_generation_balance(workspace, arguments.campaign,
+            configuration["generation_limit_microusd"])
+        budget = _budget_state(final, configuration, generation_balance=generation_balance)
         limits = _account_limits_unchanged(final, configuration)
         _write_json(target / "service-budget-evidence.json", {
             "credentials": credentials,
@@ -1502,7 +1578,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             arguments.campaign,
             arguments.predecessor_run_id,
             requests,
-            budget["available_microusd"],
+            budget["generation_available_microusd"],
         )
         _write_json(target / "wire-preview.json", wire_preview)
         if wire_preview.get("status") != "ready":
@@ -1525,30 +1601,6 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
                     "reason": "Shared ledger changed during preparation",
                 }
             )
-        predecessor = final.get("predecessor")
-        settled_proof = None
-        if (
-            predecessor
-            and predecessor["campaign_id"] == arguments.campaign
-            and not predecessor["stopped"]
-        ):
-            settled_proof = _settled_predecessor_proof(
-                workspace, arguments.predecessor_run_id
-            )
-        predecessor_eligible = bool(
-            predecessor
-            and predecessor["campaign_id"] == arguments.campaign
-            and (predecessor["stopped"] or settled_proof is not None)
-        )
-        if settled_proof is not None:
-            result["predecessor_proof"] = settled_proof
-        if not predecessor_eligible:
-            missing.append(
-                {
-                    "check": "predecessor_eligibility",
-                    "reason": "Predecessor must be stopped or a settled engineering pause in the same campaign",
-                }
-            )
         no_active = all(
             row["paused"] or row["stopped"] for row in final["all_runs"]
         )
@@ -1563,7 +1615,6 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         )
         checks["service_and_budget_checked"] = bool(service_ok)
         checks["previous_owner_exited"] = bool(previous_owner_exited)
-        checks["predecessor_eligibility"] = bool(predecessor_eligible)
 
         backup = _backup_database(
             workspace / "application.sqlite",
@@ -1605,8 +1656,19 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             )
 
         operator_scripts, template = _generate_operator_scripts(
-            data_root, target, attempt
+            data_root, target, attempt, handoff_paused_predecessor=handoff_paused_predecessor
         )
+        # Recheck after preparation work and immediately before sealing release
+        # evidence. start.py still invokes core qualification again at creation.
+        predecessor_proof = _predecessor_proof(workspace, arguments.campaign,
+            arguments.predecessor_run_id, configuration,
+            handoff_paused_predecessor=handoff_paused_predecessor)
+        _write_json(target / "predecessor-proof.json", predecessor_proof)
+        if predecessor_proof != initial_predecessor:
+            raise ToolFailure("Predecessor eligibility evidence changed during preparation",
+                              code="predecessor_snapshot_changed")
+        result["predecessor_proof"] = predecessor_proof
+        checks["predecessor_eligibility"] = True
         evidence_paths = [
             target / "installed-package.json",
             target / "environment-preparation.json",
@@ -1616,6 +1678,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             target / "service-budget-evidence.json",
             target / "ledger-snapshot.json",
             target / "sqlite-backup.json",
+            target / "predecessor-precheck.json",
+            target / "predecessor-proof.json",
         ]
         if configuration_record["user_authorization"]:
             evidence_paths.append(Path(configuration_record["user_authorization"]))
@@ -1656,6 +1720,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             "workspace": str(workspace),
             "campaign_id": arguments.campaign,
             "predecessor_run_id": arguments.predecessor_run_id,
+            "handoff_paused_predecessor": handoff_paused_predecessor,
+            "predecessor_proof": predecessor_proof,
             "campaign_before": final["campaign_before"],
             "prior_run_ids": final["prior_run_ids"],
             "all_runs": final["all_runs"],
@@ -2102,6 +2168,8 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--data-root", required=True, type=Path)
     prepare.add_argument("--campaign", required=True)
     prepare.add_argument("--predecessor-run-id", required=True)
+    prepare.add_argument("--handoff-paused-predecessor", action="store_true",
+        help="Explicitly authorize a checked quiescent paused predecessor handoff; unknown fees remain reserved.")
     prepare.add_argument("--config-template", required=True, type=Path)
     prepare.add_argument("--parser-template", required=True, type=Path)
     prepare.add_argument("--papers-manifest", required=True, type=Path)

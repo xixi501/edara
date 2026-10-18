@@ -79,9 +79,10 @@ CREATE TABLE jobs(run_id TEXT,task_id TEXT,spec TEXT,observation TEXT,operation_
 
 
 class Workspace:
-    def __init__(self, root: Path, clock=None):
+    def __init__(self, root: Path, clock=None, *, readonly=False):
         self.root = check_root(root)
         self.clock = clock or time.time
+        self.readonly = readonly
         marker = self.root / "workspace.json"
         if not marker.is_file() or not (self.root / "application.sqlite").is_file():
             raise FrameworkError("invalid_workspace", "Explicit v6 workspace is required; no run migration is performed.")
@@ -128,6 +129,15 @@ class Workspace:
 
     def open_connection(self):
         check_root(self.root / "application.sqlite")
+        if self.readonly:
+            database = self.root / "application.sqlite"
+            wal = database.with_name(database.name + "-wal")
+            immutable = not wal.is_file() or wal.stat().st_size == 0
+            uri = database.as_uri() + "?mode=ro" + ("&immutable=1" if immutable else "")
+            db = sqlite3.connect(uri, uri=True, timeout=5, isolation_level=None)
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA query_only=ON")
+            return db
         db = sqlite3.connect((self.root / "application.sqlite").as_uri() + "?mode=rw", uri=True,
                              timeout=5, isolation_level=None)
         db.row_factory = sqlite3.Row
@@ -143,6 +153,8 @@ class Workspace:
 
     @contextmanager
     def transaction(self):
+        if self.readonly:
+            raise FrameworkError("read_only_workspace", "A read-only workspace cannot open a write transaction.")
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             try:

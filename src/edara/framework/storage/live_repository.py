@@ -71,7 +71,8 @@ def validate_live_configuration(config, parser_config):
     return {"status": "ready", "missing": [], "models": models, "config": config.model_dump(mode="json"), "settings": research_settings}
 
 
-def create_live_run(workspace, campaign_id, config, parser_config, *, predecessor_run_id=None):
+def create_live_run(workspace, campaign_id, config, parser_config, *, predecessor_run_id=None,
+                    handoff_paused_predecessor=False, expected_predecessor_eligibility=None):
     config = LiveRunConfig.model_validate(config)
     if workspace.identity["mode"] != "live":
         raise FrameworkError("invalid_accounting", "A real run requires a separately created live workspace")
@@ -95,10 +96,10 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
     # All public research content is explicit. No synthetic profile is consulted.
     run_settings = dict(ready["settings"])
     run_settings.pop("scope_limit_microusd", None)
-    repo = create_proposal_run(workspace, "live_proposal", campaign_id, policy.account_id,
-        scope_limit=config.campaign_limit_microusd, rate_group=policy.rate_group, settings=run_settings,
-        predecessor_run_id=predecessor_run_id)
-    with workspace.transaction() as db:
+    def initialize_live(repo, db):
+        # This callback shares the new scientific run and predecessor-binding
+        # transaction. A failed scope/config insert cannot strand a handed-off
+        # predecessor behind an incompletely configured successor.
         db.execute("INSERT INTO live_configs VALUES (?,?)", (repo.run_id, dump(config)))
         generation, evaluation = repo.run_id + ":generation", repo.run_id + ":evaluation"
         db.execute("INSERT INTO scopes VALUES (?,?,?,?,0)", (generation, campaign_id, repo.run_id, config.generation_limit_microusd))
@@ -112,4 +113,7 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
         root = root.model_copy(update={"resources": ResourceScope(max_model_calls=None, max_tool_calls=None,
             provider_mode="live", budget_usd=config.generation_limit_microusd / 1_000_000)})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
-    return repo
+    return create_proposal_run(workspace, "live_proposal", campaign_id, policy.account_id,
+        scope_limit=config.campaign_limit_microusd, rate_group=policy.rate_group, settings=run_settings,
+        predecessor_run_id=predecessor_run_id, handoff_paused_predecessor=handoff_paused_predecessor,
+        initialize=initialize_live, expected_predecessor_eligibility=expected_predecessor_eligibility)

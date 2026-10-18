@@ -3379,12 +3379,109 @@
         "path": "runs/stage7-provided-20261018-attempt35/observation-paused.json",
         "sha256": "e52719188757bd8421828b701a48e28d344fef900761412748e885a0ed3e89da"
       }
+    },
+    {
+      "attempt": 52,
+      "run_id": "e1732505b4994e349d4d0c865981aec7",
+      "source_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
+      "source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
+      "predecessor_run_id": "94c46e224acc44bfb55e29d0c3964456",
+      "paused": true,
+      "stopped": false,
+      "proposal_status": "paused_before_first_policy_decision_provider_tool_schema_rejection",
+      "external_evaluation_status": "not_started",
+      "experiments": "not_run",
+      "automatic_continuation": false,
+      "counts": {
+        "decisions": 0,
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 0,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "formal_candidate_assessments": 0,
+      "model_send_count": 1,
+      "usage_cost_microusd": 0,
+      "actual_paid_cost_microusd": null,
+      "reserved_microusd": 481350,
+      "operation_phase": "received_unsettled",
+      "classifier_category": "engineering_provider",
+      "diagnosis": "The native DecisionDraft function parameters have title/oneOf without a root type. The provider rejected the first Policy request with HTTP400 before generating a decision. The paused run retains the captured error and unconfirmed fee reservation. No legitimate model-output correction successor was running.",
+      "root_cause": {
+        "contract_source": "src/edara/framework/domain/policy_output.py:211",
+        "tool_binding": "src/edara/framework/runtime/control.py:116",
+        "wire_root_keys": [
+          "oneOf",
+          "title"
+        ],
+        "declared_root_type": null,
+        "other_memory_tools_root_type": "object",
+        "request_wire_raw_fingerprint_match": true,
+        "frozen_source_bytes_match": true
+      },
+      "memory_validation": {
+        "automatic_directory_created": true,
+        "model_initiated_search": false,
+        "model_read": false,
+        "summary_generated": false,
+        "cache_hit_verified": false,
+        "status": "not_exercised_provider_rejected_initial_request"
+      },
+      "supplemental_literature": {
+        "searches": 0,
+        "new_scientific_adoption": 0
+      },
+      "pause": {
+        "verified_in_database": true,
+        "frozen_cli_returncode": 1,
+        "reporting_issue": "The pause committed, but printing the full snapshot failed under the default GBK console encoding. No repeated pause/resume was issued."
+      },
+      "monitoring": {
+        "automation_id": "52",
+        "status": "PAUSED"
+      },
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/run-identity.json",
+          "sha256": "0e95c13618eea6122a13e10a83b1a4eb4e85fd9d2572ad5bfe81400223293d08"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/launch-intent.json",
+          "sha256": "1f7af94fd193cd586ee3e2b73561b185bbcde9d5e852b9de04b810e9a244cbb6"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/setup-verification.json",
+          "sha256": "def75f9dcc5067f320a163a080c2ebabb2af8f1e2f95e5c463541450559d122a"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/generation-result.json",
+          "sha256": "6f3e8d01cec66b4c43eb87633e7f636b01994b94509eb9f7cdf618aa594afeda"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/engineering-attempt-journal.json",
+          "sha256": "680344b4bdcb0a53fc42323d827fcf51bce70ebf6136f642da0783d05e9001a6"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/engineering-stop-evidence.json",
+          "sha256": "e0e7c92caa026f6e689e49811a247b61ed6089aecd4c4ce9cdfe559eb9091e0c"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/engineering-pause.stdout.json",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/engineering-pause.stderr.log",
+          "sha256": "cb94b6fa5a86184bc757a654674eabdfc5e7b663506338a1ecbc0ccc2eda16a1"
+        }
+      ]
     }
   ],
   "budget_microusd": {
-    "campaign": 30000000,
+    "generation": 50000000,
     "evaluation": 6000000,
-    "generation": 24000000
+    "campaign": 56000000
   },
   "case_id": "ai-idea-bench-development-row-0000",
   "claims": {
@@ -3402,15 +3499,16 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 35,
-    "run_id": "775fdaef53a648b38e0cea70d3a96361",
+    "attempt": 52,
+    "run_id": "e1732505b4994e349d4d0c865981aec7",
     "paused": true,
     "stopped": false,
-    "proposal_status": "paused_on_policy_format_repair_before_candidate_creation",
-    "campaign_spent_microusd": 13073595,
-    "campaign_held_microusd": 55155,
-    "generation_available_microusd": 10871250,
-    "external_evaluation_status": "not_eligible_no_complete_proposal"
+    "proposal_status": "paused_before_first_policy_decision_provider_tool_schema_rejection",
+    "campaign_spent_microusd": 32905847,
+    "campaign_held_microusd": 1245945,
+    "generation_available_microusd": 15848208,
+    "external_evaluation_status": "not_started",
+    "recording_scope": "This update adds only attempt52; missing attempts36-51 were not retrospectively audited or backfilled."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -3494,7 +3592,7 @@
     }
   ],
   "pending_decision": {
-    "action": "Resolve the current review feedback-routing gap before any further paid attempt.",
+    "action": "Diagnose and separately authorize an offline repair of the native DecisionDraft function schema before any new paid execution. No resume, external evaluation or next run is authorized.",
     "automatic_continuation": false,
     "next_attempt_authorized": false
   },
@@ -3575,21 +3673,22 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "attempt": 35,
-    "run_id": "775fdaef53a648b38e0cea70d3a96361",
-    "reason": "Native Policy format repair failed on removal of a redundant target_ids field; process exited and operator cooperatively paused attempt35. No resume or attempt36 authorized.",
+    "attempt": 52,
+    "run_id": "e1732505b4994e349d4d0c865981aec7",
+    "reason": "The native DecisionDraft function parameters have title/oneOf without a root type. The provider rejected the first Policy request with HTTP400 before generating a decision. The paused run retains the captured error and unconfirmed fee reservation. No legitimate model-output correction successor was running.",
     "new_runs_authorized": false,
     "automatic_continuation": false,
-    "source_commit": "f725d23031db4de060cb739b44719fbb4755a437",
-    "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+    "source_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
+    "source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
     "new_frozen_environment_prepared": true,
     "new_frozen_run_executed": true,
-    "permission_review_timeout_resolved": true,
-    "attempt33_additional_audit_or_replay": false,
     "paused": true,
     "stopped": false,
-    "monitoring_automation_id": "35",
-    "monitoring_status": "PAUSED"
+    "monitoring_automation_id": "52",
+    "monitoring_status": "PAUSED",
+    "run51_paused": true,
+    "unknown_fees_preserved": true,
+    "frozen_code_modified": false
   },
   "historical_stop_boundaries": [
     {
@@ -3625,6 +3724,34 @@
       "attempt33_additional_audit_or_replay": false,
       "new_frozen_environment_prepared": false,
       "new_frozen_run_executed": false
+    },
+    {
+      "attempt": 35,
+      "run_id": "775fdaef53a648b38e0cea70d3a96361",
+      "reason": "Native Policy format repair failed on removal of a redundant target_ids field; process exited and operator cooperatively paused attempt35. No resume or attempt36 authorized.",
+      "new_runs_authorized": false,
+      "automatic_continuation": false,
+      "source_commit": "f725d23031db4de060cb739b44719fbb4755a437",
+      "source_version": "1de6cd1ba9e88549ce1d6fa2b516a5b5e25ea621448124251c26e721a0f8e220",
+      "new_frozen_environment_prepared": true,
+      "new_frozen_run_executed": true,
+      "permission_review_timeout_resolved": true,
+      "attempt33_additional_audit_or_replay": false,
+      "paused": true,
+      "stopped": false,
+      "monitoring_automation_id": "35",
+      "monitoring_status": "PAUSED"
+    }
+  ],
+  "historical_budget_microusd": [
+    {
+      "through_last_recorded_attempt": 35,
+      "limits": {
+        "campaign": 30000000,
+        "evaluation": 6000000,
+        "generation": 24000000
+      },
+      "boundary": "Historical recorded limits; this update does not audit or backfill intervening attempts."
     }
   ]
 }

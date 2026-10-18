@@ -3900,7 +3900,7 @@
         "proposal_artifacts": 1,
         "science_artifacts": 24,
         "science_reads": 346,
-        "science_reviews": 15,
+        "science_reviews": 16,
         "sources": 5
       },
       "inherited_scientific_stages": {
@@ -3933,23 +3933,23 @@
           "retained": 5
         }
       },
-      "new_source_reviews": 5,
+      "new_source_reviews": 6,
       "new_source_review_verdicts": {
-        "accepted": 5
+        "accepted": 6
       },
       "formal_candidate_assessments": 0,
       "completed_proposals": 0,
       "operation_groups": [
         {
-          "attempts": 23,
-          "cost": 143557,
+          "attempts": 24,
+          "cost": 157722,
           "held": 0,
           "kind": "model",
-          "operations": 23,
+          "operations": 24,
           "phase": "received"
         }
       ],
-      "usage_cost_microusd": 143557,
+      "usage_cost_microusd": 157722,
       "reserved_microusd": 0,
       "current_failures": [],
       "continuation_plan_sha256": "f221de5ab6fb2fc2f97b8a9b01c6c456e0509e6b3cdc7e1e13ed600bd56e0e20",
@@ -4011,10 +4011,18 @@
         {
           "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T182753Z-feedback.json",
           "sha256": "d1867fee770a4b5a5d0d5b12c69d9f9d1d0e97539ec6ff33bf476ed987e4a63d"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T183223Z.json",
+          "sha256": "e761a60cb4fa31da5b8a93cff647b4a3eeb3699826ecdd31a001f35d2a2afcd9"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T183223Z-review.json",
+          "sha256": "eb91086797ace07a0336ed313093e6f17d6c4ffa9c3a2f629e2ac3e34fcb894a"
         }
       ],
       "source_review_verdicts": {
-        "accepted": 15
+        "accepted": 16
       },
       "owner_os_lock": "owned",
       "historical_failures": [
@@ -4025,17 +4033,17 @@
         }
       ],
       "inactive_failures": {
-        "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "successor_controls"
+        "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
       },
-      "pending_task_ids": [
-        "c02e48f9745641aca4d641226dacce25:decision:6:method:review"
-      ],
+      "pending_task_ids": [],
       "source_review_correction": {
         "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
         "successor_task_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review",
-        "state": "used_with_pending_successor",
+        "state": "handled",
         "original_failures_and_responses_preserved": true,
-        "scientific_verdict_committed": false
+        "scientific_verdict_committed": true,
+        "review_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review:review:artifact-b13d76184b7763204e546720",
+        "new_task_actual_reads": 64
       }
     }
   ],
@@ -4060,7 +4068,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-18T18:30:54.068325+00:00",
+    "observed_at": "2026-10-18T18:33:06.842580+00:00",
     "attempt": 56,
     "run_id": "c02e48f9745641aca4d641226dacce25",
     "paused": false,
@@ -4072,7 +4080,7 @@
       "proposal_artifacts": 1,
       "science_artifacts": 24,
       "science_reads": 346,
-      "science_reviews": 15,
+      "science_reviews": 16,
       "sources": 5,
       "candidate_assessments": 0,
       "completed_proposals": 0
@@ -4107,14 +4115,14 @@
         "retained": 5
       }
     },
-    "new_source_reviews": 5,
-    "campaign_spent_microusd": 33840825,
+    "new_source_reviews": 6,
+    "campaign_spent_microusd": 33854990,
     "campaign_held_microusd": 1245945,
-    "generation_available_microusd": 14913230,
+    "generation_available_microusd": 14899065,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "source_review_verdicts": {
-      "accepted": 15
+      "accepted": 16
     },
     "current_failures": [],
     "owner_os_lock": "owned",
@@ -4122,7 +4130,7 @@
     "recording_scope": "Retained science distinguished from new submissions; no historical replay.",
     "resource_waits": [],
     "control_snapshot_verified": true,
-    "owner_audited_at": "2026-10-18T18:31:34.448148+00:00",
+    "owner_audited_at": "2026-10-18T18:34:02.100205+00:00",
     "historical_failures": [
       {
         "code": "scientific_change_in_format_repair",
@@ -4131,17 +4139,17 @@
       }
     ],
     "inactive_failures": {
-      "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "successor_controls"
+      "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
     },
-    "pending_task_ids": [
-      "c02e48f9745641aca4d641226dacce25:decision:6:method:review"
-    ],
+    "pending_task_ids": [],
     "source_review_correction": {
       "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
       "successor_task_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review",
-      "state": "used_with_pending_successor",
+      "state": "handled",
       "original_failures_and_responses_preserved": true,
-      "scientific_verdict_committed": false
+      "scientific_verdict_committed": true,
+      "review_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review:review:artifact-b13d76184b7763204e546720",
+      "new_task_actual_reads": 64
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

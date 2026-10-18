@@ -2,6 +2,8 @@
 
 当前真实停点为第52次：首轮 Policy 请求因 `DecisionDraft` 函数参数 schema 缺少顶层 object 类型被服务端 HTTP 400 拒绝，已协作暂停。没有决策、候选评估或完整 Proposal；新操作未确认费用预留保留。第51次继续暂停，原费用和预留未动。没有自动恢复、外评或启动53。
 
+P333-X34 修复该原生 schema 根类型，并在新请求发布和预留前检查同类错误。旧52不能更换原请求或源码后重发；用户已授权修复后单次继续，后继53仍使用同一累计预算及X33交接。旧冻结文件、费用和未知预留保留。离线与真实验证范围见 [修复验收记录](evaluation/manifests/p333-native-policy-schema-v1.json)。
+
 P333-X33 为暂停的工程阻断分支增加显式交接模式，准备与创建使用同一资格检查。第52次使用冻结 `067ddd7` 启动，执行绑定已原子交接，旧任务、原响应和未确认费用仍属于第51次。114项离线验证与启动前准备见 [交接验收记录](evaluation/manifests/p333-paused-branch-handoff-v1.json)，本轮真实阻点见 [运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。
 
 P333-X32 在现有 LangGraph 图/checkpoint、LangChain Agent/摘要 middleware 和调用账本上接入原生 `AsyncSqliteStore`。Policy 可检索、回读有来源的历史后决策；Science/Proposal worker 接入记忆和工作记录回读，Proposal 包另区分必读材料与可选历史，Science 原必读范围不变。必要原文、反证和未解决 finding 保持可验证。同一研究 workspace 内的跨课题记忆只提供线索，摘要不签发科学接受。新配置显式启用，旧包保持原行为；离线范围、原始失败及最终源码绑定见 [X32 验收记录](evaluation/manifests/p333-research-memory-v1.json)。

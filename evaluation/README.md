@@ -1,5 +1,9 @@
 # 评价与验收
 
+## P333-X34 原生 schema 修复边界
+
+三批离线验证共161个不同节点通过，覆盖修后仅extract和多分支菜单的原生参数定义、memory→decide实际图、fixed/max新请求在发布/预留/HTTP前拒绝非法根，以及旧400原请求核验和重放不变。保留oneOf和原科学Gate；没有为适配供应商切换strict、替换anyOf或删减约束。供应商完整schema接受度和真实工具行为仍以修后新冻结run为准，不把fake端点门当真实服务证明。证据见 [X34验收](manifests/p333-native-policy-schema-v1.json)。
+
 ## 第52次真实验证停点
 
 第52次首Policy请求在生成决策前被服务端拒绝：native `DecisionDraft.parameters` 缺少顶层 `type=object`，虽然其oneOf分支内部是object。冻结wire、保存工具和raw指纹一致；离线fake检查未覆盖这一供应商函数schema约束。记忆主动检索、摘要缓存和候选评估本轮均未验证；不能据初始目录或既有114/226项离线结果宣称真实通过。暂停、费用预留及原记录见 [现有pilot记录](manifests/p333-stage6-live-pilot-v1.json)，本次未修复或重开冻结运行。

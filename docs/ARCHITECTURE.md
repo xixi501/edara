@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X34：原生函数参数的根对象
+
+`PolicyOutputContract.schema` 顶层增加 `type=object`，完整保留 oneOf 及所有分支约束。原 Policy 校验器继续核对合法菜单、对象身份和当前状态，不通过函数 schema 签发科学接受。
+
+最低原生接口检查位于既有 `ResourceLedger._prepare` 的新 operation 分支、请求发布及 claim 之前：已声明 `parameters` 必须是根类型为 object 的 schema，省略参数的无参函数仍允许。只检查实际 native wire；single-action JSON 的逻辑 schema 保持原协议。历史 operation 先按原身份返回，不用新规则重判旧 wire，`prepare_call` / `verify_prepared_call` 仍能核验原失败。
+
+该检查使用既有 `invalid_model_tool` 工程分类，失败不产生 operation、blob、预留或传输。它只保证确定的最低接口要求，不能代表供应商支持全部 JSON Schema 关键词或模型输出必然合规。
+
 ## P333-X33：暂停工程分支的显式交接
 
 `handoff_paused_predecessor` 缺省关闭。启用时沿用 `research_progress` 的前驱资格、原生所有权锁及当前/历史绑定，不增加恢复控制器。前驱必须是同一 campaign、同一问题的当前暂停工程分支，且无所有者、在途发送或活跃作业。允许保留可核验原响应的 `received_unsettled`，费用与预留不因此改变；`outcome_unknown` 不能被解释为已完成。

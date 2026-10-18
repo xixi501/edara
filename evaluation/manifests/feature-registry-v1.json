@@ -22099,8 +22099,13 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_native_policy_schema.py::test_native_policy_memory_initial_extract_contract",
-          "tests/framework/test_native_tool_preflight.py::test_invalid_native_root_is_rejected_before_new_operation"
+          "tests/framework/test_native_policy_schema.py::test_native_memory_tools_reach_real_extract_decision_after_schema_admission",
+          "tests/framework/test_native_policy_schema.py::test_native_policy_schema_preserves_complete_dynamic_variants",
+          "tests/framework/test_native_policy_schema.py::test_oneof_only_wrapper_is_not_a_native_function_parameter_object",
+          "tests/framework/test_native_tool_preflight.py::test_native_object_union_and_omitted_no_argument_schema_are_preserved",
+          "tests/framework/test_native_tool_preflight.py::test_new_native_invalid_root_fails_before_blob_claim_credentials_or_http",
+          "tests/framework/test_native_tool_preflight.py::test_saved_native_400_remains_verifiable_and_replays_without_new_send_or_fee",
+          "tests/framework/test_native_tool_preflight.py::test_single_action_logical_union_is_not_a_native_outgoing_schema"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -22202,11 +22207,16 @@
       "feature_id": "P333-X34",
       "implementation": {
         "boundary": "Repair the native schema envelope and add a minimum root-object guard inside the existing new-operation ledger branch; do not revalidate old schemas with a new admission rule.",
-        "commits": [],
+        "commits": [
+          "d40e889fcda9d149c84736ef9bfa91a4f4297ac6",
+          "d58a91f23a9b5b2b80cc80bd054d512ac0a87356"
+        ],
         "paths": [
           "src/edara/framework/domain/policy_output.py",
           "src/edara/framework/providers/live.py",
-          "src/edara/framework/storage/resources.py"
+          "src/edara/framework/storage/resources.py",
+          "tests/framework/test_native_policy_schema.py",
+          "tests/framework/test_native_tool_preflight.py"
         ]
       },
       "non_goals": [
@@ -22215,16 +22225,27 @@
         "No new recovery/version-binding system or automatic multi-run loop."
       ],
       "problem": "Attempt52 first Policy request was rejected HTTP400 because the newly exposed DecisionDraft function parameters omitted a root object type. Fake model tests did not validate this native interface requirement.",
-      "result": null,
+      "result": {
+        "bound_commit": "d58a91f23a9b5b2b80cc80bd054d512ac0a87356",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-native-policy-schema-v1.json",
+        "schema_version": "edara.native-policy-schema-acceptance/v1",
+        "sha256": "b1ff33639144f0ff746e2868b3958b0413c92a8a986aad572fb6573876a28e47",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "d40e889fcda9d149c84736ef9bfa91a4f4297ac6",
+          "d58a91f23a9b5b2b80cc80bd054d512ac0a87356"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Native Policy object-root schema and new-operation tool preflight"
     }
   ],

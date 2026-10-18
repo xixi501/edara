@@ -21695,6 +21695,148 @@
       ],
       "status": "accepted",
       "title": "Bounded repeated format repair"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_research_memory.py::test_memory_visibility_and_rebuild",
+          "tests/framework/test_policy_memory.py::test_policy_memory_reads_bind_decision",
+          "tests/framework/test_memory_context.py::test_optional_history_remains_authorized_and_required_evidence_visible"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Saved request bytes are measured read-only; old runs and frozen environments are not replayed or modified."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.lineage_and_visibility",
+            "metric_id": "lineage_and_visibility",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.blind_isolation",
+            "metric_id": "blind_isolation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.policy_retrieval_binding",
+            "metric_id": "policy_retrieval_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.summary_idempotency_budget",
+            "metric_id": "summary_idempotency_budget",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.historical_read_contract",
+            "metric_id": "historical_read_contract",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.working_history_recall",
+            "metric_id": "working_history_recall",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.cross_topic_advisory",
+            "metric_id": "cross_topic_advisory",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.context_measurements",
+            "metric_id": "context_measurements",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e04406000b1a4862a3405aa8e774f456d20e9ad4",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "b5d03162b81d3e615a9a4324ea19f75ba4394da26daecff33d00693361d43bb5",
+        "inputs": [
+          {
+            "path": "src/edara/framework/runtime/control.py",
+            "sha256": "160f45c30b710a6d52b099186c61c7b346058176d0fe1a48bbe4de9b7014bb71"
+          },
+          {
+            "path": "src/edara/framework/context/middleware.py",
+            "sha256": "4fbeaeb9907ec8695b34bbcfbaba18a744edd2090dc35187ffd8dd2eb336dc25"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_context.py",
+            "sha256": "c628741aadb342ba20f6ab5186df6b79df2bef2288fc903f9b760a9d5b8ca10a"
+          }
+        ],
+        "observation": "X28/X31 offline integrations passed. Enable memory only in new frozen contracts; run51 remains paused and untouched."
+      },
+      "consumers": [
+        "Policy",
+        "Scientific authors and independent Reviewers",
+        "Recorded working summaries"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite"
+        ],
+        "feature_ids": [
+          "P333-X20",
+          "P333-X28",
+          "P333-X31"
+        ]
+      },
+      "expected_behavior": "Reuse native AsyncSqliteStore for source-bound derived memories, existing checkpoints for execution, and recorded calls for summaries. Policy searches controlled memories before snapshot-bound decisions; task contexts retain mandatory evidence and unresolved findings while optional history and tool bodies remain retrievable.",
+      "feature_id": "P333-X32",
+      "implementation": {
+        "boundary": "Native Store adapter and versioned context/read contracts inside existing graphs, middleware, repositories and ledger. No replacement controller, RepairAttempt, real-run migration or external embedding service.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/research_memory.py",
+          "src/edara/framework/domain/memory.py",
+          "src/edara/framework/runtime/control.py",
+          "src/edara/framework/context/middleware.py"
+        ]
+      },
+      "non_goals": [
+        "No paid provider or embedding calls; no run51 resume or run52.",
+        "No scientific acceptance inherited from summaries or cross-topic retrieval.",
+        "No private evaluation data or blind-review verdict leakage.",
+        "No replacement task lifecycle, scheduler or recovery mechanism."
+      ],
+      "problem": "Policy repeats full observations, required and optional historical inputs are mixed, and summaries repeat cumulative tool bodies; cross-thread memory is not connected.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Native LangGraph research memory and task-scoped context"
     }
   ],
   "registry_id": "edara-public-features",

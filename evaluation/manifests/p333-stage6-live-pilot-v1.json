@@ -3714,12 +3714,12 @@
       "automatic_continuation": false,
       "engineering_continuation_authorized": true,
       "counts": {
-        "decisions": 2,
+        "decisions": 4,
         "sources": 5,
         "documents": 5,
-        "science_reads": 77,
+        "science_reads": 171,
         "science_artifacts": 24,
-        "science_reviews": 0,
+        "science_reviews": 2,
         "proposal_artifacts": 1
       },
       "artifact_kinds": [
@@ -3741,8 +3741,8 @@
         }
       ],
       "formal_candidate_assessments": 0,
-      "usage_cost_microusd": 94583,
-      "reserved_microusd": 57776,
+      "usage_cost_microusd": 132916,
+      "reserved_microusd": 33127,
       "operation_groups": [
         {
           "kind": "model",
@@ -3751,24 +3751,24 @@
           "operations": 1,
           "attempts": 1,
           "cost": null,
-          "held": 57776
+          "held": 33127
         },
         {
           "kind": "model",
           "account_id": "autodl-glm",
           "phase": "received",
-          "operations": 1,
-          "attempts": 1,
-          "cost": 11321,
+          "operations": 5,
+          "attempts": 6,
+          "cost": 43897,
           "held": 0
         },
         {
           "kind": "model",
           "account_id": "deepseek",
           "phase": "received",
-          "operations": 10,
-          "attempts": 10,
-          "cost": 78761,
+          "operations": 12,
+          "attempts": 12,
+          "cost": 84518,
           "held": 0
         },
         {
@@ -3855,6 +3855,10 @@
         {
           "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/slot-release-f767.json",
           "sha256": "d5f85c0b2e7f085e95b1e403e532dcba3cd57943d833dfc8b8076d87a788e5fe"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/source-review-progress-1.json",
+          "sha256": "f30c595f80bafb4e2578cdbb23923f75df923fe8355d5256b00ec6c974baede6"
         }
       ]
     }
@@ -3880,24 +3884,24 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-18T15:08:36.336240+00:00",
+    "observed_at": "2026-10-18T15:12:11.432108+00:00",
     "attempt": 55,
     "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
     "paused": false,
     "stopped": false,
     "proposal_status": "independent_source_review_in_progress",
     "counts": {
-      "decisions": 2,
+      "decisions": 4,
       "sources": 5,
       "documents": 5,
-      "science_reads": 77,
+      "science_reads": 171,
       "science_artifacts": 24,
-      "science_reviews": 0,
+      "science_reviews": 2,
       "proposal_artifacts": 1
     },
-    "campaign_spent_microusd": 33345596,
-    "campaign_held_microusd": 1303721,
-    "generation_available_microusd": 15350683,
+    "campaign_spent_microusd": 33383929,
+    "campaign_held_microusd": 1279072,
+    "generation_available_microusd": 15336999,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "recording_scope": "Current55 and necessary same-run recovery only; earlier attempts are not replayed."

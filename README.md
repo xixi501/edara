@@ -2,6 +2,8 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
+P333-X28 已在开发树把 acquisition 工作记录投影扩展到 source review：review/candidate check 的模型 package 排除 acquisition_outcomes，来源、spans、author reports、checklist、反馈和 rubrics 不变。第 45 次 review12 的 748,884 bytes 上下文离线降到 481,694 bytes；15 项测试通过，见 [验收记录](evaluation/manifests/p333-review-context-projection-v1.json)。
+
 P333-X27 已在开发树为 summary 工作历史加容量边界：最多 700k bytes 的最新完整消息，旧历史用 omitted 元数据表示，checkpoint tool receipts、科学上下文和普通消息不变。第 44 次 acquire summary 的 1.38MB 超限是直接证据；14 项测试通过，见 [验收记录](evaluation/manifests/p333-summary-history-bound-v1.json)。
 
 P333-X26 已在开发树为 candidate check 做上下文投影：模型可见 package 排除 acquisition_outcomes 作者工作记录，保留候选、证据、条件、反证、rubrics 和全部存储内容，其他 worker 不变。第 42 次两个 check 上下文离线重建由 611k/724k 降到 376k/489k；32 项定向加 41 项 fake 全链路（去重后 70 个不同节点）通过，见 [验收记录](evaluation/manifests/p333-candidate-check-context-projection-v1.json)。当前余额不足以启动新 attempt。

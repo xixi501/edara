@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X28
+
+- source review 与 candidate check 的模型可见 package 排除 acquisition_outcomes 作者工作记录；来源、spans、author reports、checklist、反馈和 rubrics 不变。
+- 第 45 次 review12 的 748,884 bytes 上下文离线降至 481,694 bytes；15 项测试通过，未发送新模型调用。
+
 ## P333-X27
 
 - summary 调用限制为最多 700k bytes 的最新完整工作历史；超出部分用 omitted 元数据表示，tool receipts 和科学上下文不变。

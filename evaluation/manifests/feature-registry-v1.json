@@ -21121,6 +21121,131 @@
       ],
       "status": "accepted",
       "title": "Bound summary working history without dropping tool receipts"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_context_package_projection.py::test_candidate_check_drops_acquisition_work_reports",
+          "tests/framework/test_context_package_projection.py::test_review_drops_acquisition_work_reports",
+          "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt45 decision-12 review is read-only saved input; the projection is measured on it, not replayed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.review_acquisition_excluded",
+            "metric_id": "review_acquisition_excluded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.candidate_check_still_excluded",
+            "metric_id": "candidate_check_still_excluded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.other_workers_kept",
+            "metric_id": "other_workers_kept",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.review_context_reduced",
+            "metric_id": "review_context_reduced",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.source_material_unchanged",
+            "metric_id": "source_material_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "4cf6a205baca5696682c73d6cfbbce25f0a6e15b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "fc3dee0b8155b6c298217fa7849211676fb5e2c80a0e298df9a38fe5d6b0962c",
+        "inputs": [
+          {
+            "path": "src/edara/framework/context/builder.py",
+            "sha256": "456ef3042547fc01f2d3e32eb43938eb690aa6d5802ff859430595f44c0d99ea"
+          }
+        ],
+        "observation": "Attempt45 decision-12 review had 748884 bytes of context and 505548 bytes of acquisition_outcomes; it failed complete-input capacity."
+      },
+      "consumers": [
+        "Source review worker context",
+        "Candidate-check worker context",
+        "Review capacity"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X23",
+          "P333-X26"
+        ]
+      },
+      "expected_behavior": "Source review and candidate-check model-facing packages omit acquisition_outcomes author work reports; stored package, source material, required spans, checklists, author reports, feedback, rubrics and all Gates remain unchanged. Other workers keep acquisition_outcomes.",
+      "feature_id": "P333-X28",
+      "implementation": {
+        "boundary": "Only ContextBuilder package projection for review and check_candidate, plus projection tests. No stored package, source, candidate, review, Gate or old-run change.",
+        "commits": [
+          "a6201711651e3efbbf8aae816a77b6e06f848383"
+        ],
+        "paths": [
+          "src/edara/framework/context/builder.py",
+          "tests/framework/test_context_package_projection.py",
+          "evaluation/manifests/p333-review-context-projection-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not remove source spans, source_author_reports, review checklist, findings or rubrics.",
+        "Do not change the stored TaskPackage or old runs.",
+        "Do not apply the projection to candidate/review_proposal or evidence workers.",
+        "Do not claim a post-X28 live run has validated the review projection."
+      ],
+      "problem": "Attempt45 decision-12 review had 748884 bytes of prepared context, including 505548 bytes of acquisition_outcomes, and failed complete-input capacity before review.",
+      "result": {
+        "bound_commit": "a6201711651e3efbbf8aae816a77b6e06f848383",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-review-context-projection-v1.json",
+        "schema_version": "edara.review-context-projection/v1",
+        "sha256": "2800c1b9a9d42418558beef90d159897b0e0299a926713f5928cebbb60bd6de8",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "a6201711651e3efbbf8aae816a77b6e06f848383"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Source review context excludes author acquisition work reports"
     }
   ],
   "registry_id": "edara-public-features",

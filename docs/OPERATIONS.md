@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X28：source review 上下文投影
+
+review 与 candidate check 的模型 package 不再包含 acquisition_outcomes；来源材料、required spans、source_author_reports、review checklist、反馈和 rubrics 不变。第 45 次 review12 的 748k 上下文离线降到 481k；不要手工删除来源或 author reports。新 attempt 仍需验证。
+
 ## P333-X27：summary 工作历史边界
 
 summary 调用最多引用 700k bytes 的最新完整工作历史；旧消息以 omitted 元数据表示，tool receipts 仍完整保存在 state。不要手工裁剪科学上下文或 receipts；该修复不改变候选/来源 Gate。第 44 次 acquire summary 已证明 1.38MB 会超限。

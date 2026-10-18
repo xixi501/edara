@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X28 验证边界
+
+P333-X28 完成 source review 的 acquisition 工作记录投影，源码绑定见 [X28 验收记录](manifests/p333-review-context-projection-v1.json)。15 项测试通过。第 45 次 review12 上下文 748,884 bytes，acquisition_outcomes 505,548；离线重建为 481,694 bytes，来源、spans、author reports、checklist、反馈和 rubrics 不变。尚未用真实 attempt 验证。
+
 ## P333-X27 验证边界
 
 P333-X27 完成 summary 工作历史容量边界，源码绑定见 [X27 验收记录](manifests/p333-summary-history-bound-v1.json)。14 项上下文/summary 测试通过。第 44 次 acquire summary 请求从 44,343 bytes 增长到 1,382,466 bytes 并超限；修复后 summary 引用最多 700k bytes，新消息优先、旧消息用 omitted 元数据，tool receipts 和科学上下文不变。尚未用真实 attempt 验证。

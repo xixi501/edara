@@ -2,11 +2,15 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前停点：第 44 次 acquire summary 容量与格式纠正（2026-10-18）
+## 当前停点：第 45 次 source review 上下文与格式纠正（2026-10-18）
 
-第 44 次 run `e33de52696d247388703baa5dc267907` 使用 X26 冻结源码启动；形成 28 个科学制品、11 条 accepted 来源审查，进入 acquire。三个 review 任务的格式纠正被 `scientific_change_in_format_repair` Gate 拒绝；最后一个 acquire summary 请求增长到 **1,382,466 bytes**，超过 summary 输入上限并 `context_capacity`，Policy 只剩 stop。attempt 成本 $2.614175；campaign spent $25.983242；生成侧可用 $23.904678。旧响应、失败、费用和 28 个制品全部保留；没有完整 Proposal。
+第 45 次 run `86cbd633d8d24ad681394163a12790ad` 使用 X27 冻结源码启动；形成 27 个科学制品、9 条 accepted 来源审查。review 任务 12 的完整输入 748,884 bytes，其中 acquisition_outcomes 505,548，触发 `context_capacity`；另有 review 7/11 的格式纠正被科学 Gate 拒绝。Policy 只剩 stop，没有候选或 Method/Plan。attempt 成本 $1.548016；campaign spent $27.531258；生成侧可用 $22.356662。旧响应、失败、费用和制品全部保留。
 
-P333-X27 已离线限制 summary 引用历史最多 700k bytes，14 项测试通过；尚未用新 attempt 验证。
+## 已交付：P333-X28 source review 上下文投影
+
+P333-X28 把 acquisition_outcomes 投影扩展到 source review；review 与 candidate check 的模型 package 不再包含作者工作记录，来源、spans、source_author_reports、review checklist、反馈和 rubrics 不变。第 45 次 review12 离线重建上下文由 748,884 降到 481,694 bytes；15 项测试通过，见 [P333-X28 验收记录](../evaluation/manifests/p333-review-context-projection-v1.json)。未发送真实模型调用。
+
+## 已交付：P333-X27 summary 工作历史边界
 
 ## 第 42 次候选 check 容量与预算边界（历史）
 

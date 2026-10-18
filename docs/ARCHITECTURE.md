@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## P333-X28：source review 上下文的 acquisition 投影
+
+source review 和 candidate check 的模型可见 package 排除 `acquisition_outcomes` 作者工作记录；来源材料、required spans、`source_author_reports`、review checklist、反馈、rubrics 和存储 package 全部保留。第 45 次 review12 上下文 748,884 bytes，其中 acquisition_outcomes 505,548；投影后为 481,694 bytes。
+
 ## P333-X27：summary 工作历史容量边界
 
 `RecordedSummarization` 的 summary 调用只引用最多 700,000 bytes 的最新完整工作历史；超出部分用 `omitted_message_count` 或 `omitted_working_message` 元数据表示。checkpoint 中的 `summary_tool_results` 仍完整保留，科学任务上下文、required spans、候选证据和普通 agent messages 不变。第 44 次 acquire summary 从 44,343 bytes 增长到 1,382,466 bytes 并超限；该修复仅约束 summary 的引用历史。

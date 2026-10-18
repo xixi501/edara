@@ -4,7 +4,7 @@
   "title": "Bounded repeated format repair with unchanged scientific content gate",
   "status": "passed",
   "date": "2026-10-18",
-  "implementation_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+  "implementation_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
   "checks": {
     "first_correction_success_unchanged": true,
     "scientific_change_triggers_next_attempt": true,
@@ -20,39 +20,43 @@
     "source_author_reports_preserved": true,
     "projected_package_validation_aligned": true,
     "policy_actual_contract_used": true,
-    "study_report_dispatch_by_work_kind": true
+    "study_report_dispatch_by_work_kind": true,
+    "review_feedback_effective_attempt": true,
+    "policy_illegal_binding": true
   },
-  "distinct_test_nodes_finally_passed": 125,
+  "distinct_test_nodes_finally_passed": 96,
   "test_batches": [
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-final-offline2.xml",
-      "sha256": "5a8e18bf44afebb9b6ca617c4f2410907b3989e46088a78ff488e4669e478731",
-      "tests": 124,
+      "file": "E-DARA-framework-data/tmp/user/p333-final-offline3.xml",
+      "sha256": "9c9b85b37fca1fc274675d439c0ed9e73f7879e444232030bbd80a6cc8cd727c",
+      "tests": 95,
       "failures": [],
       "errors": 0,
-      "seconds": 276.99,
-      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
-      "scope": "Format repair, live config/ledger, context projection, Proposal output, source review consumers, contract dispatch, shared read sets."
+      "seconds": 228.75,
+      "source_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+      "scope": "Format repair, live policy/ledger, projection, Proposal output, source consumers, contract dispatch."
     },
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-final-review-audit2.xml",
-      "sha256": "dda76439c024610987881db6c9ea2a3be5e879929a3c6c28447d42100c622c60",
+      "file": "E-DARA-framework-data/tmp/user/p333-final-review-audit3.xml",
+      "sha256": "040885f91b80463afab5bfd647cceafd73da63e2b98052f2e8fc5d42f39fd07e",
       "tests": 1,
       "failures": [],
       "errors": 0,
-      "seconds": 45.58,
-      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
-      "scope": "Production fake-provider candidate correction submit/decide audit."
+      "seconds": 46.11,
+      "source_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+      "scope": "Production fake-provider candidate correction submit/decide."
     }
   ],
   "source_files": {
-    "src/edara/framework/storage/format_repair.py": "6b94d05c716b9d527acbd7336fa49fb1aa1572789491ebed4c3830a213b03c34",
-    "src/edara/framework/domain/live.py": "30a2adf0fe7ae11b1109a97243a6c479f2c2debf3792b2a17651c74df1ceec4e",
+    "src/edara/framework/storage/format_repair.py": "a2f1eba10ac98d28c3f5829905e1d4159c91e1d55678e1f2b21030f1ed7cd571",
+    "src/edara/framework/runtime/control.py": "160f45c30b710a6d52b099186c61c7b346058176d0fe1a48bbe4de9b7014bb71",
+    "src/edara/framework/storage/review_corrections.py": "b9d36f09d95e09f82a6e0e5906efb9f2b24168c0cc201a3f7795aabf8e4ec226",
     "src/edara/framework/storage/run_repository.py": "7dfa98d20b992abf89bb52ce93cba8c661eb1ec97a28a1698c99ae4657ac4013",
     "src/edara/framework/storage/policy_feedback.py": "22ce7c309bd378aa9926de03f10acf1563db94387b839849a21d0d8cc2241812",
     "src/edara/framework/storage/source_review_feedback.py": "b7ed0af74576b0da83bc505eb154b16c8fc56f575c27f302b3aebc6306ad0944",
-    "src/edara/framework/runtime/control.py": "291e2e68ee07320673a36f9ba59dbd7a54aeb9a58da63b01a17f61cd31718110",
+    "src/edara/framework/context/builder.py": "982409073cfef32a9395b6010564dd4b1edd73894608238395918f40c9b698bc",
     "tests/framework/test_live_format_repair.py": "98ecdf97034943408c8eba21e2199878b6def1c0e17c756faf2acd9d47ae6967",
+    "tests/framework/test_live_policy_runtime.py": "772c3558c53ff0b8a2b94dea88682e4808870925715106f45d07afb343821a71",
     "tests/framework/test_format_contract_dispatch.py": "4db91fec4712ae0a80264d9c6de3f2bda3b172b47aad14169359a4c2cec73226"
   },
   "verified_boundaries": [
@@ -67,7 +71,8 @@
     "Review context still excludes acquisition_outcomes from the package but derives source_author_reports from the stored immutable package.",
     "ProposalContext delivery validation and source-review delivery validation use the same model-facing package projection; the stored package remains immutable.",
     "Policy format repair invokes the caller's PolicyOutputContract validator; illegal_action is not converted to a format error.",
-    "Study/Report dispatch is selected by authorized work_kind, and a mismatched tool name is rejected."
+    "Study/Report dispatch is selected by authorized work_kind, and a mismatched tool name is rejected.",
+    "review_corrections selects the effective later attempt for failed_format_* while keeping the original payload; Policy illegal_action carries the actual failed operation and control feedback binds its original request."
   ],
   "external_actions": {
     "live_model_requests": 0,
@@ -77,8 +82,8 @@
     "git_push_merge": 0
   },
   "not_covered": [
-    "No live attempt/paid call, prepare/start/resume or real-ledger write was performed.",
-    "Full live source review with nonempty acquisition_outcomes remains unverified; production fake consumers cover the projection/binding path.",
-    "Second correction then submit/decide is covered via original_request and candidate correction audit, not a dedicated second-correction end-to-end scenario."
+    "No live run or paid call.",
+    "Policy format-repair illegal_action graph was not completed end-to-end because shape-eligible Policy JSON enters policy_feedback.correct before format repair; validator/control code and unit tests cover the dispatch, not the full graph.",
+    "Second correction then submit/decide is covered for Policy via control graph; candidate second correction end-to-end remains unverified."
   ]
 }

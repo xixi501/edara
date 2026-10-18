@@ -4,7 +4,7 @@
   "title": "Source review context excludes author acquisition work reports",
   "status": "passed",
   "date": "2026-10-18",
-  "implementation_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+  "implementation_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
   "checks": {
     "review_acquisition_excluded": true,
     "candidate_check_still_excluded": true,
@@ -16,17 +16,17 @@
     "projected_package_validation": true,
     "source_feedback_binding": true
   },
-  "distinct_test_nodes_finally_passed": 22,
+  "distinct_test_nodes_finally_passed": 98,
   "test_batches": [
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-final-offline2.xml",
-      "sha256": "5a8e18bf44afebb9b6ca617c4f2410907b3989e46088a78ff488e4669e478731",
-      "tests": 124,
+      "file": "E-DARA-framework-data/tmp/user/p333-final-offline3.xml",
+      "sha256": "9c9b85b37fca1fc274675d439c0ed9e73f7879e444232030bbd80a6cc8cd727c",
+      "tests": 95,
       "failures": [],
       "errors": 0,
-      "seconds": 276.99,
-      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
-      "scope": "Full offline integration including source-review consumers and contract dispatch."
+      "seconds": 228.75,
+      "source_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+      "scope": "Projection/delivery/source consumers and contract dispatch."
     },
     {
       "file": "E-DARA-framework-data/tmp/user/p333-x28-acq.xml",
@@ -35,8 +35,8 @@
       "failures": [],
       "errors": 0,
       "seconds": 9.67,
-      "source_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
-      "scope": "Nonempty acquisition_outcomes: source_author_reports delivery and independent source review."
+      "source_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
+      "scope": "Nonempty acquisition_outcomes source_author_reports and independent source review."
     }
   ],
   "source_files": {

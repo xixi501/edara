@@ -21226,11 +21226,11 @@
       ],
       "problem": "Attempt45 decision-12 review had 748884 bytes of prepared context, including 505548 bytes of acquisition_outcomes, and failed complete-input capacity before review.",
       "result": {
-        "bound_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+        "bound_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-review-context-projection-v1.json",
         "schema_version": "edara.review-context-projection/v1",
-        "sha256": "e2d2a36dcb1316a4382eaf72fbc425514de708ace31bf045ca4b490e12e48242",
+        "sha256": "a6baf9b8ae6656e6e56100f570a54d5242ced8e8c8d138bf48aa04cd6b8a92bd",
         "verdict": "passed",
         "verdict_field": "status"
       },
@@ -21334,7 +21334,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-candidate-feedback-projection-v1.json",
         "schema_version": "edara.candidate-feedback-projection/v1",
-        "sha256": "f07529ee691ddd5712b84d075004f5cb7a58c8d0fa020f51c73fa0a813553791",
+        "sha256": "09a8071394b9e8d55a739209b35506d74ba9c611c65c0017b936423ecac7a419",
         "verdict": "retired",
         "verdict_field": "status"
       },
@@ -21574,11 +21574,11 @@
       ],
       "problem": "Attempt49 stalled in a single format-repair operation; earlier attempts stopped after one content-changing correction.",
       "result": {
-        "bound_commit": "5abe2b5d1c9d0fce4efc7f060023c761e51d47ae",
+        "bound_commit": "3dbdebc8cccd6ca5c02489c8b16ace8f5daea2fa",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-bounded-format-repair-v1.json",
         "schema_version": "edara.bounded-format-repair/v1",
-        "sha256": "f34186cb57bc05984fbe6344c558cb180429a156b2b71994eb1297659abed408",
+        "sha256": "3e270128636d976c4e4b21b78ee6cfbe7550e6c898eeb52b49050aba4a9e4359",
         "verdict": "passed",
         "verdict_field": "status"
       },

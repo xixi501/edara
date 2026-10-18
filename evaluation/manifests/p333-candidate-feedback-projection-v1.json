@@ -49,8 +49,8 @@
     "final_source_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1"
   },
   "verification_batch": {
-    "file": "E-DARA-framework-data/tmp/user/p333-final-review-audit2.xml",
-    "sha256": "dda76439c024610987881db6c9ea2a3be5e879929a3c6c28447d42100c622c60",
+    "file": "E-DARA-framework-data/tmp/user/p333-final-review-audit3.xml",
+    "sha256": "040885f91b80463afab5bfd647cceafd73da63e2b98052f2e8fc5d42f39fd07e",
     "tests": 1,
     "failures": [],
     "scope": "X29 retirement audit: candidate correction retains feedback and production submit/decide."

@@ -22811,7 +22811,25 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_historical_review_eligibility.py::test_historical_uncommitted_engineering_failure_allows_first_current_review"
+          "tests/framework/test_historical_review_eligibility.py::test_historical_engineering_failure_does_not_lock_current_first_review[context_capacity-prepared]",
+          "tests/framework/test_historical_review_eligibility.py::test_historical_engineering_failure_does_not_lock_current_first_review[model_output_truncated-received]",
+          "tests/framework/test_historical_review_eligibility.py::test_historical_engineering_failure_does_not_lock_current_first_review[scientific_change_in_format_repair-received]",
+          "tests/framework/test_historical_review_eligibility.py::test_historical_engineering_failure_does_not_lock_current_first_review[review_scope-received]",
+          "tests/framework/test_historical_review_eligibility.py::test_historical_engineering_failure_does_not_lock_current_first_review[single_action_protocol_error-received]",
+          "tests/framework/test_historical_review_eligibility.py::test_historical_engineering_failure_does_not_lock_current_first_review[future_unrecognized_transport_error-not_sent]",
+          "tests/framework/test_historical_review_eligibility.py::test_old_whole_batch_failure_does_not_reject_its_reliable_sibling",
+          "tests/framework/test_historical_review_eligibility.py::test_current_run_failure_keeps_exact_feedback_and_formal_negative_review",
+          "tests/framework/test_historical_review_eligibility.py::test_unconfirmed_historical_review_cannot_be_bypassed_by_new_object_ids[dispatching-True]",
+          "tests/framework/test_historical_review_eligibility.py::test_unconfirmed_historical_review_cannot_be_bypassed_by_new_object_ids[outcome_unknown-True]",
+          "tests/framework/test_historical_review_eligibility.py::test_unconfirmed_historical_review_cannot_be_bypassed_by_new_object_ids[outcome_unknown-False]",
+          "tests/framework/test_historical_review_eligibility.py::test_bound_raw_response_allows_first_review_while_unknown_fee_hold_is_preserved",
+          "tests/framework/test_historical_review_eligibility.py::test_fake_raw_capture_cannot_release_historical_review_scope[fingerprint]",
+          "tests/framework/test_historical_review_eligibility.py::test_fake_raw_capture_cannot_release_historical_review_scope[task]",
+          "tests/framework/test_historical_review_eligibility.py::test_fake_raw_capture_cannot_release_historical_review_scope[wire]",
+          "tests/framework/test_historical_review_eligibility.py::test_live_known_response_uses_original_frozen_wire_validation",
+          "tests/framework/test_evidence_acquisition.py::test_historical_failed_review_allows_first_review_without_resetting_source_work",
+          "tests/framework/test_evidence_acquisition.py::test_exhausted_old_review_does_not_lock_independent_search_or_new_source_review",
+          "tests/framework/test_evidence_acquisition.py::test_formal_successor_review_releases_old_invalid_submission_scope"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -22895,10 +22913,13 @@
       "feature_id": "P333-X39",
       "implementation": {
         "boundary": "Correct review eligibility in existing evidence_work and preserve existing SourceWork/scientific validators; no task scheduler, retry ledger, copied acceptance or direct DB repair.",
-        "commits": [],
+        "commits": [
+          "82a0ae88395e53ebce10e1a86b5d00013eed6d60"
+        ],
         "paths": [
           "src/edara/framework/storage/evidence_work.py",
-          "tests/framework/test_historical_review_eligibility.py"
+          "tests/framework/test_historical_review_eligibility.py",
+          "tests/framework/test_evidence_acquisition.py"
         ]
       },
       "non_goals": [
@@ -22907,16 +22928,26 @@
         "No edits to run55 frozen code, stop state, raw responses, failures, checkpoints or costs."
       ],
       "problem": "Run55 stopped with10 accepted reviews and9 current reliable unreviewed objects. reviewable() turned failed packages from older runs (including context_capacity) into source-subset locks. A current statement needed by6 accepted relations was blocked only by an old engineering failure; all scientific gates were otherwise satisfied for a new independent review.",
-      "result": null,
+      "result": {
+        "bound_commit": "82a0ae88395e53ebce10e1a86b5d00013eed6d60",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-historical-review-eligibility-v1.json",
+        "schema_version": "edara.historical-review-eligibility-acceptance/v1",
+        "sha256": "fc4ace1feabe507e74fef2d49e9831823abc91900bcedf6357f947b4961298e1",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "82a0ae88395e53ebce10e1a86b5d00013eed6d60"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Do not convert historical uncommitted engineering reviews into permanent current source locks"
     },
     {

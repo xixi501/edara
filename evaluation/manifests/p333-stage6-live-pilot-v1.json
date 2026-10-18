@@ -3707,8 +3707,8 @@
       "source_version": "f31e8db2f1350c4901769e435c02c1db24062d3e9c0ea2acb897c90d0ef2704e",
       "predecessor_run_id": "e0032ee531214be491f89b6866e3a021",
       "paused": false,
-      "stopped": false,
-      "proposal_status": "independent_source_review_in_progress",
+      "stopped": true,
+      "proposal_status": "stopped_historical_review_eligibility_engineering",
       "external_evaluation_status": "not_started",
       "experiments": "not_run",
       "automatic_continuation": false,
@@ -3809,14 +3809,14 @@
       },
       "monitoring": {
         "id": "55",
-        "status": "ACTIVE"
+        "status": "PAUSED"
       },
       "memory_validation": {
         "model_initiated_searches": 0,
         "model_reads": 0,
         "summary_cache_verified": false,
         "working_summaries_separate": true,
-        "interpretation": "Not yet observed in this run; no paid calls added to force memory acceptance."
+        "interpretation": "4working-history summaries, not long-term memory retrieval. No extra paid calls for coverage."
       },
       "original_runs_51_through54_preserved": true,
       "evidence": [
@@ -3867,11 +3867,28 @@
         {
           "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/monitor-20261018T152142Z.json",
           "sha256": "e0b53adfbb33862e27c1ad22abe54bba23e42b4b6f8415967084aff8817fcfbb"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-terminal55.json",
+          "sha256": "a0a526a753dc4ce11038be160fcbfcaca8c9aa5ddd639a636c4e30612c191c56"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-menu-after.json",
+          "sha256": "0935ec04b2136717b028c38e0966bc023e257c58f1e7b2a71314d2bcaa93c7b0"
         }
       ],
       "source_review_verdicts": {
-        "accepted": 5
-      }
+        "accepted": 10
+      },
+      "scientific_artifacts": 24,
+      "source_reviews": 10,
+      "cost_microusd": 446255,
+      "held_microusd": 0,
+      "model_send_count": 51,
+      "native_classifier_category": "scientific_no_action",
+      "operator_diagnosis": "Independent exact-source scope audit confirms9 current reliable unreviewed objects blocked by historical uncommitted engineering failures.6accepted relations still correctly unusable until statement reviews. X39 and readonly fixes validated offline; X40 compatible stage continuation is required before a successor, no real run started.",
+      "all_operation_send_count": 55,
+      "operations": 54
     }
   ],
   "budget_microusd": {
@@ -3895,30 +3912,30 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-18T15:23:54.579550+00:00",
+    "observed_at": "2026-10-18T16:05:43.974749+00:00",
     "attempt": 55,
     "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
     "paused": false,
-    "stopped": false,
-    "proposal_status": "independent_source_review_in_progress",
+    "stopped": true,
+    "proposal_status": "stopped_historical_review_eligibility_engineering",
     "counts": {
-      "decisions": 7,
-      "sources": 5,
-      "documents": 5,
-      "science_reads": 334,
+      "science_reads": 625,
       "science_artifacts": 24,
-      "science_reviews": 5,
-      "proposal_artifacts": 1
+      "science_reviews": 10,
+      "candidate_assessments": 0,
+      "completed_proposals": 0
     },
-    "campaign_spent_microusd": 33446206,
-    "campaign_held_microusd": 1288751,
-    "generation_available_microusd": 15265043,
+    "campaign_spent_microusd": 33697268,
+    "campaign_held_microusd": 1245945,
+    "generation_available_microusd": 15056787,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
-    "recording_scope": "Current55 and necessary same-run recovery only; earlier attempts are not replayed.",
     "source_review_verdicts": {
-      "accepted": 5
-    }
+      "accepted": 10
+    },
+    "current_failures": [],
+    "source_menu_diagnosis": "9current first-review objects blocked by historical engineering scope lock; X39 fixed offline. No new real run until X40 compatible-stage continuation passes.",
+    "recording_scope": "Run55 terminal and targeted engineering evidence only; no full historical replay."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

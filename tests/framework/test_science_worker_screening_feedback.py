@@ -1,4 +1,4 @@
-"""A worker gets one exact source-read correction before its task fails."""
+"""Exact source-read diagnostics shared by native feedback and the final Gate."""
 
 from types import SimpleNamespace
 

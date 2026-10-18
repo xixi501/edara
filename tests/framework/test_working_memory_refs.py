@@ -105,6 +105,8 @@ def test_working_history_cannot_read_other_task_or_ungranted_blob(tmp_path):
 
 def test_invalid_summary_keeps_history_and_replays_without_extra_charge(tmp_path):
     repo, task, calls, backend, middleware = setup(tmp_path)
+    from types import SimpleNamespace
+    repo.live_config = lambda: SimpleNamespace(max_format_repairs_per_task=1)
     backend.response = AIMessage(content="invalid", response_metadata={"simulation_cost_microusd": 20})
     state = {"messages": history(), "pending_operation_id": task.task_id + "/worker/1"}
     original = deepcopy(state)
@@ -112,8 +114,8 @@ def test_invalid_summary_keeps_history_and_replays_without_extra_charge(tmp_path
         with pytest.raises(FrameworkError) as error:
             asyncio.run(middleware.abefore_model(state, None))
         assert error.value.code == "invalid_summary"
-    assert state == original and len(backend.requests) == 1
-    assert calls.ledger.summary()["spent_microusd"] == 20
+    assert state == original and len(backend.requests) == 2
+    assert calls.ledger.summary()["spent_microusd"] == 40
     with repo.workspace.connection() as db:
         refs = [json.loads(row[0]) for row in db.execute("SELECT value FROM metadata WHERE key LIKE 'working-history:%'")]
     complete = next(value for value in refs if value["kind"] == "message_history")

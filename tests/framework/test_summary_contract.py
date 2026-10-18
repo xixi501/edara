@@ -4,6 +4,7 @@ import base64
 from copy import deepcopy
 import hashlib
 import json
+from types import SimpleNamespace
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, messages_to_dict
@@ -42,6 +43,7 @@ def summarizer(tmp_path, response):
     calls, backend = AsyncCalls(repo), SummaryReply(response)
     middleware = RecordedSummarization(RepositoryView(task), task, calls, WorkingMemoryFakeModel(),
         summary_backend=backend, trigger=("messages", 2), keep=("messages", 1))
+    middleware.repo.live_config = lambda: SimpleNamespace(max_format_repairs_per_task=1)
     return repo, task, calls, backend, middleware
 
 
@@ -98,7 +100,7 @@ def working_memory(update):
         {"name": "read_span", "args": "{broken", "id": "invalid", "error": "Invalid arguments"}]}, id="invalid-call"),
     pytest.param(VALID_SUMMARY, {"response_metadata": {"finish_reason": "length"}}, id="truncated"),
 ])
-def test_invalid_summary_keeps_saved_response_fee_and_history_without_retry(tmp_path, content, updates):
+def test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge(tmp_path, content, updates):
     metadata = {"simulation_cost_microusd": 20, **updates.get("response_metadata", {})}
     response = AIMessage(content=content, **{**updates, "response_metadata": metadata})
     _, task, calls, backend, middleware = summarizer(tmp_path, response)
@@ -112,7 +114,7 @@ def test_invalid_summary_keeps_saved_response_fee_and_history_without_retry(tmp_
     assert failure.value.code == "invalid_summary"
     assert state == before
     rows = calls.rows()
-    assert len(rows) == 1 and rows[0]["send_count"] == 1 and rows[0]["cost_microusd"] == 20
+    assert len(rows) == 2 and all(row["send_count"] == 1 and row["cost_microusd"] == 20 for row in rows)
     saved = rows[0]["response"]["data"]
     assert saved["content"] == content and saved["tool_calls"] == response.tool_calls
     assert saved["invalid_tool_calls"] == response.invalid_tool_calls
@@ -120,8 +122,8 @@ def test_invalid_summary_keeps_saved_response_fee_and_history_without_retry(tmp_
     with pytest.raises(FrameworkError) as replay:
         asyncio.run(middleware.abefore_model(state, None))
     assert replay.value.code == "invalid_summary"
-    assert len(backend.requests) == 1 and calls.rows() == rows and state == before
-    assert calls.ledger.summary()["spent_microusd"] == 20
+    assert len(backend.requests) == 2 and calls.rows() == rows and state == before
+    assert calls.ledger.summary()["spent_microusd"] == 40
 
 
 def test_summary_wire_quotes_history_and_preserves_original_operation_identity(tmp_path):
@@ -138,7 +140,8 @@ def test_summary_wire_quotes_history_and_preserves_original_operation_identity(t
     request = backend.requests[0]
     assert len(request) == 2 and isinstance(request[0], SystemMessage) and isinstance(request[1], HumanMessage)
     assert "working_summary" in request[0].content and "quoted" in request[0].content.lower()
-    quoted = {"kind": "quoted_working_history", "messages": messages_to_dict(selected)}
+    quoted = {"kind": "quoted_working_history", "messages": messages_to_dict(selected),
+              "omitted_message_count": 0, "projection": "bounded-summary-history/v1"}
     assert request[1].content == canonical(quoted).decode()
     prepared = live.prepare_call(profile(tool_protocol=PROTOCOL), request, [])
     assert prepared.response_protocol == "native" and "tools" not in prepared.body
@@ -180,17 +183,29 @@ def test_second_summary_accumulates_only_checkpointed_and_actual_tool_receipts(t
 
 @pytest.mark.parametrize("finish_reason,code", [("stop", "invalid_summary"), ("length", "model_output_truncated")])
 def test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee(tmp_path, monkeypatch, finish_reason, code):
-    repo, task, _, requests = setup_agent(tmp_path, monkeypatch, summarize=True)
+    repo, task, _, requests = setup_agent(tmp_path, monkeypatch, summarize=True, bound_acquisition=True)
     original_send = live.send_raw
 
     async def action_summary(prepared, selected_profile):
-        raw = await original_send(prepared, selected_profile)
         if selected_profile.profile_id == "summary":
+            # The fixture's original HTTP handler checks only the initial
+            # two-message summary. The correction retains those messages and
+            # appends quoted feedback, with no assistant/tool wire replay.
+            if len(prepared.body["messages"]) == 3:
+                from edara.framework.domain.live import RawModelResponse
+                assert [m["role"] for m in prepared.body["messages"]] == ["system", "user", "user"]
+                body = {"model": selected_profile.model, "choices": [{"message": {"role": "assistant", "content": ACTION_SUMMARY},
+                                    "finish_reason": finish_reason}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}}
+                return RawModelResponse(status_code=200, headers={},
+                    request_fingerprint=prepared.request_fingerprint,
+                    body_base64=base64.b64encode(json.dumps(body).encode()).decode())
+            raw = await original_send(prepared, selected_profile)
             body = json.loads(base64.b64decode(raw.body_base64))
             body["choices"][0]["message"]["content"] = ACTION_SUMMARY
             body["choices"][0]["finish_reason"] = finish_reason
             return raw.model_copy(update={"body_base64": base64.b64encode(json.dumps(body).encode()).decode()})
-        return raw
+        return await original_send(prepared, selected_profile)
 
     monkeypatch.setattr(live, "send_raw", action_summary)
     calls = AsyncCalls(repo)
@@ -199,7 +214,7 @@ def test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_
     assert failure.value.code == code
     rows = calls.rows()
     summaries = [row for row in rows if row["kind"] == "summary"]
-    assert len(summaries) == 1
+    assert len(summaries) == (2 if finish_reason == "stop" else 1)
     saved = summaries[0]
     raw_body = json.loads(base64.b64decode(saved["raw_response"]["body_base64"]))
     assert raw_body["choices"][0]["message"]["content"] == ACTION_SUMMARY

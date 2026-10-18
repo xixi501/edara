@@ -22409,7 +22409,23 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_summary_feedback.py::test_invalid_summary_is_corrected_without_replaying_worker"
+          "tests/framework/test_summary_feedback.py::test_malformed_summary_feedback_preserves_receipts_and_replays_all_operations",
+          "tests/framework/test_summary_feedback.py::test_multiple_summary_defects_never_execute_model_tool_proposals",
+          "tests/framework/test_summary_feedback.py::test_frozen_bound_exhaustion_preserves_every_response_and_replay_cost",
+          "tests/framework/test_summary_feedback.py::test_summary_correction_capture_recovers_without_another_send",
+          "tests/framework/test_summary_feedback.py::test_summary_correction_transport_state_is_not_replaced_by_another_operation",
+          "tests/framework/test_summary_feedback.py::test_summary_feedback_respects_existing_budget_admission",
+          "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery",
+          "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge",
+          "tests/framework/test_summary_contract.py::test_summary_wire_quotes_history_and_preserves_original_operation_identity",
+          "tests/framework/test_summary_contract.py::test_second_summary_accumulates_only_checkpointed_and_actual_tool_receipts",
+          "tests/framework/test_summary_contract.py::test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee",
+          "tests/framework/test_working_memory_refs.py::test_complete_history_and_tool_receipts_recover_after_two_summaries",
+          "tests/framework/test_working_memory_refs.py::test_working_history_cannot_read_other_task_or_ungranted_blob",
+          "tests/framework/test_working_memory_refs.py::test_invalid_summary_keeps_history_and_replays_without_extra_charge",
+          "tests/framework/test_working_memory_refs.py::test_model_written_receipt_index_cannot_create_a_history_grant",
+          "tests/framework/test_working_memory_refs.py::test_role_without_history_tool_keeps_legacy_tool_bodies",
+          "tests/framework/test_working_memory_refs.py::test_history_grant_cannot_redirect_to_another_valid_same_task_blob"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -22490,7 +22506,9 @@
         "commits": [],
         "paths": [
           "src/edara/framework/context/middleware.py",
-          "tests/framework/test_summary_feedback.py"
+          "tests/framework/test_summary_feedback.py",
+          "tests/framework/test_summary_contract.py",
+          "tests/framework/test_working_memory_refs.py"
         ]
       },
       "non_goals": [
@@ -22514,7 +22532,14 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_policy_memory_batches.py::test_two_granted_memory_reads_reach_decide_and_replay"
+          "tests/framework/test_policy_memory_batches.py::test_two_native_memory_reads_reach_real_decide_without_model_resplitting",
+          "tests/framework/test_policy_memory_batches.py::test_batch_restart_reuses_first_saved_tool_result",
+          "tests/framework/test_policy_memory_batches.py::test_search_and_granted_read_execute_in_original_batch_order",
+          "tests/framework/test_policy_memory_batches.py::test_second_batch_read_summary_recovers_saved_raw_without_resend",
+          "tests/framework/test_policy_memory_batches.py::test_unknown_second_batch_summary_blocks_without_repeating_saved_first_read",
+          "tests/framework/test_policy_memory_batches.py::test_invalid_batch_names_or_identities_execute_nothing",
+          "tests/framework/test_policy_memory_batches.py::test_schema_invalid_batch_member_keeps_existing_audited_tool_feedback",
+          "tests/framework/test_policy_memory_batches.py::test_true_memory_scope_error_is_not_hidden_as_tool_argument_feedback"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -22622,7 +22647,13 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_source_read_feedback.py::test_second_unread_citation_gets_same_task_feedback_and_actual_read"
+          "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit",
+          "tests/framework/test_source_read_feedback.py::test_source_read_feedback_stops_without_new_actual_reads_and_does_not_refresh_on_resume",
+          "tests/framework/test_source_read_feedback.py::test_source_read_feedback_does_not_swallow_foreign_source_scope",
+          "tests/framework/test_science_worker_screening_feedback.py::test_unread_screening_citations_are_returned_exactly",
+          "tests/framework/test_science_worker_screening_feedback.py::test_unauthorized_screening_source_is_reported_as_a_source_id",
+          "tests/framework/test_science_worker_screening_feedback.py::test_required_span_shortfall_is_returned_when_no_screening_problem",
+          "tests/framework/test_science_worker_screening_feedback.py::test_complete_reads_have_no_problem"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -22713,7 +22744,8 @@
         "paths": [
           "src/edara/framework/runtime/science.py",
           "src/edara/framework/context/middleware.py",
-          "tests/framework/test_source_read_feedback.py"
+          "tests/framework/test_source_read_feedback.py",
+          "tests/framework/test_science_worker_screening_feedback.py"
         ]
       },
       "non_goals": [

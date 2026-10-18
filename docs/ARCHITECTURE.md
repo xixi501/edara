@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X36—X38：在现有执行链修复上下文交接
+
+`RecordedSummarization` 对派生摘要的严格 schema 失败使用原 `AsyncCalls` 发起有界反馈。原历史、失败响应和诊断引用进入纠正请求，未完成的 AI/tool 对不会作为活动对话回放。操作 ID 由原摘要 ID 与纠正序号决定，恢复读取保存请求与响应；原稿和全部纠正操作进入最终消费。该机制只替换非科学权威的工作笔记，不把不完整科学稿纳入内容保持修复，也不放宽 `_summary_notes`。次数取所属任务的冻结 `max_format_repairs_per_task`。
+
+Policy 保留原完整 AI 工具批次，在执行前核对工具名及唯一 ID。每个授权 `search_memory`/`read_memory` 通过现有 ToolNode 串行调用，保持原顺序和单独回执；最终请求包含完整原 AI 与各 ToolMessage。`active_call` 不并发共享，原 `validate_observation` 继续逐回执核对。混合 DecisionDraft 或越权工具不能执行；错误 JSON 参数通过原审计反馈，真正授权/完整性异常仍拒绝。
+
+来源补读复用 Science ToolStrategy。实际任务读集与草稿的缺读引用在原生校验中比较；`SourceReadFeedbackMiddleware` 将程序生成的缺项和读集基线写入原 Agent checkpoint。MandatoryContext 每次再交付动态义务，工作摘要不能把它变成仅可选历史。全运行 `actual_read_span_ids` 仍是覆盖目录。首个缺读可以反馈，后续必须有严格增加的实际读取；无进展不能靠改名续费。最终读取检查、来源权限、schema 和独立 Review 均保留。没有新建 Store、恢复账本或调度器。
+
 ## P333-X35：复用现有执行链的连接恢复
 
 新的可选冻结策略只针对账本明确记录的 HTTP 前 `ConnectError` / `ConnectTimeout`。host 使用原 task graph、checkpoint、operation 及 attempts 恢复，并通过现有资源等待安排退避；不会创建另一套调度器或重试账本。计数使用原 `send_count`，截止时间附于原失败诊断和 attempt；重启不刷新额度，其他任务完成不能提前触发。未启用的新策略字段不进入旧配置序列化。

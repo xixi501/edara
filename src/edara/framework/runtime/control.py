@@ -78,7 +78,9 @@ def control_graph(repo, calls, checkpointer, hook):
         instructions = policy_instructions()
         if memory_reference is not None:
             instructions += ("\nThis turn provides a compact current observation and an advisory memory directory. "
-                "Use search_memory or read_memory, one tool at a time, when prior facts or exact versions are needed. "
+                "Use search_memory or read_memory when prior facts or exact versions are needed. "
+                "You may request several authorized memory reads together; they execute sequentially in your order. "
+                "Keep DecisionDraft separate from all memory tool calls. "
                 "Authorized research history returned by this workspace's memory tools is permitted historical context, "
                 "including this project's earlier generated artifacts. This permission does not include hidden target papers, "
                 "external benchmark answers or private evaluation materials. "
@@ -144,25 +146,34 @@ def control_graph(repo, calls, checkpointer, hook):
         while True:
             while (memory_reference is not None and response.tool_calls and not response.invalid_tool_calls and
                    not (len(response.tool_calls) == 1 and response.tool_calls[0]["name"] == "DecisionDraft")):
-                if len(response.tool_calls) != 1 or response.tool_calls[0]["name"] not in {"search_memory", "read_memory"}:
-                    raise FrameworkError("unauthorized", "Policy memory requires one authorized read tool per step")
-                active_call.update(operation_id=decision_call_id, call=response.tool_calls[0])
+                if any(call["name"] not in {"search_memory", "read_memory"} for call in response.tool_calls):
+                    raise FrameworkError("unauthorized", "Policy memory batches cannot mix decisions or unauthorized tools with reads")
+                identities = [call.get("id") for call in response.tool_calls]
+                if (any(not isinstance(identity, str) or not identity.strip() for identity in identities)
+                        or len(set(identities)) != len(identities)):
+                    raise FrameworkError("invalid_model_output", "Policy memory calls require unique nonempty identities")
                 # BaseChatModel otherwise creates a fresh process-local id on
                 # replay, changing the exact next ledger request after restart.
                 response = response.model_copy(update={"id": decision_call_id})
-                try:
-                    schema = SearchMemoryInput if response.tool_calls[0]["name"] == "search_memory" else ReadMemoryInput
-                    schema.model_validate(response.tool_calls[0]["args"])
-                except ValidationError as error:
-                    call = response.tool_calls[0]
-                    feedback = record_tool_error(repo, root, decision_call_id, call, memory_reference, error)
-                    result = {"messages": [ToolMessage(content=feedback, name=call["name"],
-                        tool_call_id=call["id"], status="error")]}
-                else:
-                    result = await memory_node.ainvoke({"messages": [*messages, response]})
-                for result_message in result["messages"]:
-                    result_message.id = decision_call_id + "/tool/" + result_message.tool_call_id
-                messages = [*messages, response, *result["messages"]]
+                results = []
+                for call in response.tool_calls:
+                    active_call.update(operation_id=decision_call_id, call=call)
+                    try:
+                        schema = SearchMemoryInput if call["name"] == "search_memory" else ReadMemoryInput
+                        schema.model_validate(call["args"], strict=True)
+                    except ValidationError as error:
+                        feedback = record_tool_error(repo, root, decision_call_id, call, memory_reference, error)
+                        result = {"messages": [ToolMessage(content=feedback, name=call["name"],
+                            tool_call_id=call["id"], status="error")]}
+                    else:
+                        # Dispatch one original call locally through ToolNode;
+                        # preserve the complete original AI batch on the wire.
+                        # No concurrent tool can overwrite active_call.
+                        result = await memory_node.ainvoke([call])
+                    for result_message in result["messages"]:
+                        result_message.id = decision_call_id + "/tool/" + result_message.tool_call_id
+                        results.append(result_message)
+                messages = [*messages, response, *results]
                 previous = decision_call_id
                 response = await model.ainvoke(messages)
                 decision_call_id = model.operation_id(messages)

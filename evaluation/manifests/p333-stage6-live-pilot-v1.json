@@ -3608,6 +3608,98 @@
           "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         }
       ]
+    },
+    {
+      "attempt": 54,
+      "run_id": "e0032ee531214be491f89b6866e3a021",
+      "source_commit": "3f74ae00c5ba8ffa99dcd130a4357134832feabe",
+      "source_version": "3140cb0e28a7552cc04bc4cb3af802922d8b57c10aaee861469dfdfd9fb8f835",
+      "predecessor_run_id": "63c46b9e33264b06bbcd33a0959874be",
+      "paused": true,
+      "stopped": false,
+      "proposal_status": "paused_for_context_protocol_repairs",
+      "external_evaluation_status": "not_started",
+      "experiments": "not_run",
+      "automatic_continuation": false,
+      "engineering_continuation_authorized": true,
+      "counts": {
+        "decisions": 2,
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 77,
+        "science_artifacts": 0,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "formal_candidate_assessments": 0,
+      "usage_cost_microusd": 159190,
+      "reserved_microusd": 0,
+      "operation_groups": [
+        {
+          "kind": "model",
+          "phase": "received",
+          "operations": 18,
+          "attempts": 18,
+          "cost": 147163,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "operations": 8,
+          "attempts": 8,
+          "cost": 12027,
+          "held": 0
+        }
+      ],
+      "classifier_category": "engineering_protocol",
+      "diagnoses": {
+        "invalid_summary": "Malformed derived notes JSON; no own correction before worker failure.",
+        "unauthorized": "Two legal read_memory calls with unique IDs and actual request grants rejected only by single-tool controller restriction.",
+        "unread_source": "Correct rejection: first three misses actually read, then a different unread citation introduced; one-round feedback ended and dynamic obligation was absent after summary."
+      },
+      "repair_features": [
+        "P333-X36",
+        "P333-X37",
+        "P333-X38"
+      ],
+      "old_unknown_reservations_changed": false,
+      "memory_validation": {
+        "model_read_calls_requested": 2,
+        "model_read_calls_executed": 0,
+        "reason": "Original native batch rejected only by one-read restriction; no actual memory adoption is claimed."
+      },
+      "monitoring": {
+        "id": "54",
+        "status": "ACTIVE",
+        "scope": "Engineering repair and authorized continuation supervision"
+      },
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt54/release-ready.json",
+          "sha256": "5efefa77f2311f089a51ba94b90c1198354264e97d3aecc3a3be509ced301a0c"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt54/run-identity.json",
+          "sha256": "c4699354e36e71258da1a7067c089aa34b8677ec1a61b3afa393e5e68580a436"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt54/setup-verification.json",
+          "sha256": "60ef8ec8c3db34fc017f737df1606db895a2f29cb998dfb1446be81f27b2fe03"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt54/generation-result.json",
+          "sha256": "4438f8c70bebce7dc233f8828fae70a8999d78f107217b4127a927068de4764e"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt54/engineering-stop-evidence.json",
+          "sha256": "d93193b7582e10c1cb88ce99927148b18909a22cfa7d806a1b71bb5e5743d0e4"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt54/engineering-attempt-journal.json",
+          "sha256": "ac1060c88846b7802cb0b005c203550b81dc1e092ad7a4e7ae3306e576ca86ed"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -3631,16 +3723,16 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 53,
-    "run_id": "63c46b9e33264b06bbcd33a0959874be",
+    "attempt": 54,
+    "run_id": "e0032ee531214be491f89b6866e3a021",
     "paused": true,
     "stopped": false,
-    "proposal_status": "paused_during_initial_extraction_confirmed_unsent_summary",
-    "campaign_spent_microusd": 33091823,
+    "proposal_status": "paused_for_context_protocol_repairs",
+    "campaign_spent_microusd": 33251013,
     "campaign_held_microusd": 1245945,
-    "generation_available_microusd": 15662232,
+    "generation_available_microusd": 15503042,
     "external_evaluation_status": "not_started",
-    "recording_scope": "Only the explicitly authorized repaired successor53 is appended; no intervening historical audit."
+    "recording_scope": "Only actual54 and its necessary engineering repairs; prior run records remain unchanged."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -3724,10 +3816,11 @@
     }
   ],
   "pending_decision": {
-    "action": "The schema repair is verified. A confirmed-unsent working-summary ConnectError now requires an explicit resume of frozen run53; do not create54 or automatically resume.",
-    "automatic_continuation": false,
-    "next_attempt_authorized": false,
-    "explicit_resume_required": true
+    "action": "Complete final offline X36-X38 checks, freeze successor55 with unchanged54 config, and start automatically under latest user authorization. No new user confirmation for routine engineering work.",
+    "automatic_continuation": true,
+    "next_attempt_authorized": true,
+    "explicit_resume_required": false,
+    "scope": "Engineering repair with preserved source/version/budget boundaries."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -3758,7 +3851,8 @@
     "campaign_limits_unchanged": true,
     "original_stopped_runs_not_reopened": true,
     "current_thread_execution_authorized": false,
-    "automation_resume_authorized": false
+    "automation_resume_authorized": false,
+    "scope": "Historical 6-proposal automation only; it remains PAUSED. Current engineering supervision is separately authorized."
   },
   "provider_incident": {
     "url": "https://status.deepseek.com/incidents/7116348214287",
@@ -3806,21 +3900,18 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "attempt": 53,
-    "run_id": "63c46b9e33264b06bbcd33a0959874be",
-    "reason": "X34 repair passed the real native Policy endpoint (HTTP200) and admitted extract. Worker read71 records, then a working-summary connection failed before HTTP; native not_sent suspended the task and host returned. Cooperatively paused, no retry.",
-    "new_runs_authorized": false,
-    "automatic_continuation": false,
-    "source_commit": "5f681491517667a86384d64d68d8766dd97e00d7",
-    "source_version": "03440c4cdbcd3af5b0761b49ee6ecacc58515317902b9ae55cba20ffcf0b8cbf",
-    "new_frozen_run_executed": true,
+    "attempt": 54,
+    "run_id": "e0032ee531214be491f89b6866e3a021",
+    "reason": "Run54 is cooperatively paused after exact saved summary, Policy memory batch and source-read lifecycle defects were audited. X36-X38 are being validated offline, then a new frozen engineering successor55 continues under latest user authorization. The actual unread-source rejection remains correct.",
     "paused": true,
     "stopped": false,
-    "monitoring_automation_id": "53",
-    "monitoring_status": "PAUSED",
-    "run51_and52_paused": true,
-    "unknown_fees_preserved": true,
-    "frozen_code_modified": false
+    "new_runs_authorized": true,
+    "automatic_continuation": true,
+    "continuation_scope": "Necessary engineering repair only; no scientific reroll, unknown resend, budget reset or external evaluation.",
+    "frozen_code_modified": false,
+    "old_unknown_preserved": true,
+    "monitoring_automation_id": "54",
+    "monitoring_status": "ACTIVE"
   },
   "historical_stop_boundaries": [
     {
@@ -3891,6 +3982,23 @@
       "run51_paused": true,
       "unknown_fees_preserved": true,
       "frozen_code_modified": false
+    },
+    {
+      "attempt": 53,
+      "run_id": "63c46b9e33264b06bbcd33a0959874be",
+      "reason": "X34 repair passed the real native Policy endpoint (HTTP200) and admitted extract. Worker read71 records, then a working-summary connection failed before HTTP; native not_sent suspended the task and host returned. Cooperatively paused, no retry.",
+      "new_runs_authorized": false,
+      "automatic_continuation": false,
+      "source_commit": "5f681491517667a86384d64d68d8766dd97e00d7",
+      "source_version": "03440c4cdbcd3af5b0761b49ee6ecacc58515317902b9ae55cba20ffcf0b8cbf",
+      "new_frozen_run_executed": true,
+      "paused": true,
+      "stopped": false,
+      "monitoring_automation_id": "53",
+      "monitoring_status": "PAUSED",
+      "run51_and52_paused": true,
+      "unknown_fees_preserved": true,
+      "frozen_code_modified": false
     }
   ],
   "historical_budget_microusd": [
@@ -3903,5 +4011,13 @@
       },
       "boundary": "Historical recorded limits; this update does not audit or backfill intervening attempts."
     }
-  ]
+  ],
+  "engineering_continuation_authorization": {
+    "user_instruction": "启动新run；常规工程错误自行通用修复、验证后接着跑，不再逐次询问。",
+    "campaign_limits_unchanged": true,
+    "external_evaluation_authorized": false,
+    "scientific_reroll_authorized": false,
+    "unknown_reservations_releasable": false,
+    "legacy_6_proposal_automation": "PAUSED"
+  }
 }

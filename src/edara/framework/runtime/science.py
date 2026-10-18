@@ -25,6 +25,7 @@ from ..storage.readonly_tools import (EmptyInput, ReadSpanInput as ReadInput, Lo
     LOCAL_READ_INPUTS, authorize_read, validate_read_batch)
 from ..domain.memory import SearchMemoryInput, ReadMemoryInput, ReadWorkingHistoryInput
 from ..context.working_history import authorize_memory_tool, memory_tool_definitions
+from ..context.middleware import ScienceAgentState
 
 
 class SearchInput(Contract):
@@ -45,38 +46,67 @@ TOOL_INPUTS = {"catalog": EmptyInput, "search": SearchInput, "acquire": AcquireI
 
 
 def acquisition_output(task, repo, schema):
-    """Incomplete work reports get tool feedback inside the original Agent loop.
+    """Incomplete reports and unread citations get original-Agent tool feedback.
 
     This is not format repair or an independent scientific resampling. Native
     LangChain validation preserves the original reply and task call allowance.
     """
     package = repo.package(task)
-    if package.acquisition_intent is None:
+    reading_feedback = task.work_kind in {"acquire", "extract"}
+    if package.acquisition_intent is None and not reading_feedback:
         return ToolStrategy(schema, handle_errors=False)
-    expected = set(package.acquisition_intent["request"]["gap_ids"])
+    expected = (set(package.acquisition_intent["request"]["gap_ids"])
+                if package.acquisition_intent is not None else None)
 
     class BoundReport(ScienceDraft):
-        gap_results: tuple[GapAcquisitionResult, ...]
-
         @classmethod
         def model_json_schema(cls, *args, **kwargs):
             return schema
 
         @model_validator(mode="after")
         def complete_report(self):
-            if len(self.gap_results) != len(expected) or {item.gap_id for item in self.gap_results} != expected:
+            if expected is not None and (len(self.gap_results) != len(expected)
+                    or {item.gap_id for item in self.gap_results} != expected):
                 raise ValueError("gap_results must cover exactly once every assigned gap_id: " + repr(sorted(expected)))
-            with repo.workspace.connection() as db:
-                requested = {json.loads(row[0]).get("span_id") for row in db.execute(
-                    "SELECT args FROM tools WHERE run_id=? AND task_id=? AND name='read_span'", (repo.run_id,task.task_id))}
-                delivered = requested & {r.span_id for r in repo._science_reads(db,task.task_id)}
-            if any(not set(item.span_ids) <= delivered for item in self.gap_results):
-                raise ValueError("gap_results.span_ids must be explicitly requested and actually delivered; use [] when unable/unresolved without new evidence")
+            if expected is not None:
+                with repo.workspace.connection() as db:
+                    requested = {json.loads(row[0]).get("span_id") for row in db.execute(
+                        "SELECT args FROM tools WHERE run_id=? AND task_id=? AND name='read_span'", (repo.run_id,task.task_id))}
+                    delivered = requested & {r.span_id for r in repo._science_reads(db,task.task_id)}
+                if any(not set(item.span_ids) <= delivered for item in self.gap_results):
+                    raise ValueError("gap_results.span_ids must be explicitly requested and actually delivered; use [] when unable/unresolved without new evidence")
+            if reading_feedback:
+                problem, _ = _source_read_problem(task, repo, self)
+                if problem:
+                    raise ValueError(_source_read_instruction(problem))
             return self
 
+    def feedback(error):
+        # LangChain wraps schema validation exceptions. Only Pydantic output
+        # defects are feedback; authorization/storage failures remain failures.
+        original = error
+        validation = False
+        while original is not None:
+            if isinstance(original, FrameworkError):
+                raise original
+            validation |= isinstance(original, ValidationError)
+            cause = getattr(original, "source", None) or original.__cause__
+            if cause is None:
+                break
+            original = cause
+        if not validation:
+            raise original
+        return ("This draft was not submitted. Correct the exact reported defect in this same task, "
+            "using authorized source tools and the original budget. Keep scientific claims source-bound; "
+            "do not treat a run-wide coverage directory as this task's actual readings. " + str(error))
+
+    if expected is not None:
+        class BoundAcquisition(BoundReport):
+            gap_results: tuple[GapAcquisitionResult, ...]
+        BoundReport = BoundAcquisition
     BoundReport.__name__ = "ScienceDraft"
     BoundReport.__module__ = ScienceDraft.__module__  # Checkpoints revive the stable public contract.
-    return ToolStrategy(BoundReport, handle_errors=lambda error: "This work report was not submitted. Complete the same bound acquisition report within the original task allowance; do not change its Policy method or claim a gap resolved. " + str(error))
+    return ToolStrategy(BoundReport, handle_errors=feedback)
 
 
 def authorize(task, repo, name, arguments):
@@ -172,6 +202,68 @@ def _unread_screening_context(package, draft, reads):
     return None
 
 
+def _source_read_instruction(problem):
+    return ("Your draft was not submitted because it cites source text not actually read by this task. "
+        "Use read_span for the exact missing citations, then reconsider and resubmit your source-bound draft. "
+        "The package's run-wide actual_read_span_ids is a coverage directory, not this task's reading receipt. "
+        + problem)
+
+
+def _source_read_problem(task, repo, draft):
+    """Use the task's actual delivery records; coverage/history cannot grant reads."""
+    with repo.workspace.connection() as db:
+        package = repo._package(db, task)  # Also checks exact saved task identity.
+        documents = repo._documents(db, task)
+        authorized = set(package.source_ids) | {doc.source_id for doc in documents}
+        if any(item.source_id not in authorized for item in draft.source_screenings):
+            raise FrameworkError("scope_violation", "Source screening exceeds this task's source grant")
+        owners = {span.span_id: doc.source_id for doc in documents for span in doc.spans}
+        if any(span in owners and owners[span] != item.source_id
+               for item in draft.source_screenings for span in item.span_ids):
+            raise FrameworkError("scope_violation", "Source screening cites a different source")
+        reads = repo._science_reads(db, task.task_id)
+        # An acquire task can gain source grants through its recorded fetches.
+        package = package.model_copy(update={"source_ids": tuple(sorted(authorized))})
+        return _unread_screening_context(package, draft, reads), sorted(read.span_id for read in reads)
+
+
+class SourceReadFeedbackState(ScienceAgentState):
+    source_read_feedback: str | None
+    source_read_feedback_reads: list[str]
+
+
+class SourceReadFeedbackMiddleware(AgentMiddleware):
+    """Checkpoint exact unresolved reading duties and their progress baseline."""
+    state_schema = SourceReadFeedbackState
+
+    def __init__(self, task, repo):
+        self.task, self.repo = task, repo
+
+    async def aafter_model(self, state, runtime):
+        response = next((message for message in reversed(state["messages"])
+                         if isinstance(message, AIMessage)), None)
+        if (response is None or len(response.tool_calls) != 1
+                or response.tool_calls[0]["name"] != "ScienceDraft"):
+            return None
+        package = await asyncio.to_thread(self.repo.package, self.task)
+        try:
+            draft = validate_draft(response.tool_calls[0]["args"], self.task,
+                material_coverage=bool(package.material_coverage),
+                eligible_evidence_ids=package.eligible_evidence_ids)
+        except FrameworkError as error:
+            if error.code == "invalid_model_output" and package.acquisition_intent is not None:
+                return None  # Existing incomplete acquisition-report feedback.
+            raise
+        problem, reads = await asyncio.to_thread(_source_read_problem, self.task, self.repo, draft)
+        if problem:
+            previous = state.get("source_read_feedback_reads")
+            if previous is not None and not set(previous) < set(reads):
+                raise FrameworkError("unread_source", "Source-read correction made no new actual readings: " + problem)
+            return {"source_read_feedback": _source_read_instruction(problem),
+                    "source_read_feedback_reads": reads}
+        return {"source_read_feedback": None}
+
+
 async def execute_science_worker(task, repo, calls, checkpointer):
     from ..context import science_middleware
     from ..context.recorded import ScienceRecordedModel
@@ -241,9 +333,11 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         eligible_evidence_ids=package.eligible_evidence_ids,
         review_artifact_ids=package.review_artifact_ids if task.work_kind == "review" else None,
         acquisition_gap_ids=package.acquisition_intent["request"]["gap_ids"] if package.acquisition_intent else None)
+    read_feedback = ([SourceReadFeedbackMiddleware(task, repo)]
+                     if task.work_kind in {"acquire", "extract"} else [])
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt, sort_keys=True),
-        middleware=[*middleware, ToolAuthorization(task, repo)],
+        middleware=[*middleware, *read_feedback, ToolAuthorization(task, repo)],
         response_format=acquisition_output(task, repo, output_schema), checkpointer=checkpointer,
         name=f"science_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
@@ -260,30 +354,16 @@ async def execute_science_worker(task, repo, calls, checkpointer):
                         content="Work within the supplied scientific task package.", id=f"{task.task_id}/input")]}
             return await agent.ainvoke(initial, config, durability="sync")
 
-    feedback = None
-    for correction in (0, 1):
-        output = await asyncio.create_task(invoke(feedback), context=Context())
-        value = output.get("structured_response")
-        if value is None:
-            raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
-        draft = validate_draft(value, task, material_coverage=bool(repo.package(task).material_coverage),
-                               eligible_evidence_ids=repo.package(task).eligible_evidence_ids)
-        if correction == 0 and task.work_kind in {"acquire", "extract"}:
-            reads = await asyncio.to_thread(repo.science_reads, task.task_id)
-            problem = _unread_screening_context(package, draft, reads)
-            if problem is not None:
-                feedback = {"messages": [HumanMessage(
-                    content=("Your previous draft was not submitted: it cites source text that was not actually read in this task. "
-                             "Use read_span for these exact citations (correct malformed IDs if present), then resubmit the same "
-                             "scientific object without adding facts or changing judgments. " + problem),
-                    id=f"{task.task_id}/source-read-feedback")]}
-                continue
-        if correction == 1:
-            reads = await asyncio.to_thread(repo.science_reads, task.task_id)
-            problem = _unread_screening_context(package, draft, reads)
-            if problem is not None:
-                raise FrameworkError("unread_source", "Worker did not read the cited source spans after feedback: " + problem)
-        return ScienceResult(draft=draft,
-            read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
-            call_ids=await asyncio.to_thread(calls.ids, task.task_id))
-    raise AssertionError("science correction loop exhausted")
+    output = await asyncio.create_task(invoke(), context=Context())
+    value = output.get("structured_response")
+    if value is None:
+        raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
+    draft = validate_draft(value, task, material_coverage=bool(repo.package(task).material_coverage),
+                           eligible_evidence_ids=repo.package(task).eligible_evidence_ids)
+    if task.work_kind in {"acquire", "extract"}:
+        problem, _ = await asyncio.to_thread(_source_read_problem, task, repo, draft)
+        if problem:
+            raise FrameworkError("unread_source", "Final draft still cites unread source text: " + problem)
+    return ScienceResult(draft=draft,
+        read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
+        call_ids=await asyncio.to_thread(calls.ids, task.task_id))

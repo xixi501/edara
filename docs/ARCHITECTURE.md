@@ -1,5 +1,22 @@
 # 架构与制品契约
 
+## P333-X32：原生长期记忆与冻结上下文
+
+沿用 LangGraph `StateGraph`、`ToolNode`、`AsyncSqliteSaver`，以及 LangChain `create_agent`、`SummarizationMiddleware`。新增的是 E-DARA 的来源/权限适配，跨线程索引使用现有依赖提供的 `AsyncSqliteStore`；不另建执行、恢复或重试控制器。原科学记录、不可变 blob、依赖、审查和费用仍由原仓库负责，workspace 内的 `memory.sqlite` 是可重建的派生索引。
+
+记忆共享范围是同一个 framework Workspace 内的研究 run/task，可跨 campaign 和课题。它不跨 workspace 扫描，不是 Codex/DeepSeek 开发聊天记忆，也不自动导入旧项目。
+
+新预览显式冻结 `memory_contract="edara.research-memory/v1"`。缺省字段为 `None` 且序列化省略，旧配置/任务包保留原契约。当前工具接入 Science/Proposal 任务；未授予回读能力的其他角色继续使用原工作历史表示。私有外评不纳入生成侧记忆。
+
+- `search_memory` 使用原生 namespace/filter、对象/研究谱系关联与确定性关键词匹配；角色过滤先于匹配、排序及计数，结果排序后分页。索引保留精确 workspace/run/对象版本/hash/原源码身份，旧源码仅作为未重新核验的历史读取，不用当前实现重新判断其科学有效性。
+- `read_memory` 只回读已向该任务授予的精确引用；不增加科学读集或当前证据资格。普通任务可看到源作者内容和历史来源审查的原异议；新增接受判断不会删除旧拒绝理由。盲挑战不匹配审查关键词，也不读取审查正文或复用普通任务的摘要缓存。
+- `read_memory(summarize=true)` 按需通过既有 `AsyncCalls` 和冻结 summary profile 生成派生工作摘要。模型只写 notes，程序绑定原引用；缓存依原内容、状态、模型配置和可见域区分，所有者、原响应和费用可重放。新任务可复用已完成摘要，但不能接管未完成或 unknown 请求。
+- Policy 收到当前控制事实、活跃反馈和来源目录，原完整 Observation 保存为 snapshot。模型可在同一图轮中检索、读回、接受结构纠正，再提交实际 `DecisionDraft`。请求链、工具结果及最终菜单精确绑定；篡改拒绝，正常并发事实变化记录 stale 决策并重新观察，不伪装成工程失败。
+- 新 Proposal 包保留 `artifact_ids` 授权全集，同时冻结 `mandatory_artifact_ids`。当前对象、task inputs、旧 finding/反证/义务及其依赖闭包仍必读；确定无关的旧背景才展示目录并按需读取。提交按同一冻结契约核对实际交付和读集，目录或 memory 回读不能冒充科学证据。
+- 新工作摘要先保存完整原消息和真实 ToolMessage，再携带内容地址引用。`read_working_history` 核对 task/run、引用 ID、blob hash 和类型；结构化未完成义务独立固定，短工作事项不按新旧直接丢弃。原文可回读不等于无限上下文，容量不足仍明确报告。
+
+设计参考 RD-Agent 的相关经验检索、AI-Scientist-v2 的节点谱系和选择性输入，以及 Deep Agents 的外置回读；这些模式不替代本项目的科研 Gate。[RD-Agent](https://github.com/microsoft/RD-Agent/blob/main/rdagent/components/coder/CoSTEER/knowledge_management.py)、[AI-Scientist-v2](https://github.com/SakanaAI/AI-Scientist-v2/blob/main/ai_scientist/treesearch/journal.py)、[LangGraph Store](https://github.com/langchain-ai/docs/blob/main/src/oss/langgraph/stores.mdx)。
+
 ## P333-X31：有界重复 format repair
 
 `format_repair` 按冻结配置 `max_format_repairs_per_task`（1–8，默认 5）尝试多次 correction：每次新 operation，旧失败/响应保留；内容保持且通过任务实际输出契约的 correction 才 accepted，内容或 schema 改变被拒绝并进入下一次。恢复对已存在 attempt 复用其保存的 request messages，并记录 attempt/operation/code/diagnostic；后续 operation 可回溯原任务/原请求。restart 返回已接受结果，不重发。该循环只在同一 task 内，不创建新 task。

@@ -2,6 +2,8 @@
 
 当前真实停点为第51次，保持暂停；HTTP 400 响应及未知费用预留保留。本轮仅离线开发验证，没有启动52、调用付费模型或形成真实合格 Proposal。旧运行与冻结环境不随开发代码更新。
 
+P333-X32 在现有 LangGraph 图/checkpoint、LangChain Agent/摘要 middleware 和调用账本上接入原生 `AsyncSqliteStore`。Policy 可检索、回读有来源的历史后决策；Science/Proposal worker 接入记忆和工作记录回读，Proposal 包另区分必读材料与可选历史，Science 原必读范围不变。必要原文、反证和未解决 finding 保持可验证。同一研究 workspace 内的跨课题记忆只提供线索，摘要不签发科学接受。新配置显式启用，旧包保持原行为；离线范围、原始失败及最终源码绑定见 [X32 验收记录](evaluation/manifests/p333-research-memory-v1.json)。
+
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
 P333-X31 的离线补验已覆盖三个 Policy 交接中断点，以及候选两次格式纠正失败后的 Reviewer 反馈、正式提交和恢复。后续非 JSON 纠正保留为失败 attempt，在原次数和预算内继续；原稿资格与科学 Gate 不变。精确消费、费用、预留及最终源码/JUnit 绑定见 [验收记录](evaluation/manifests/p333-bounded-format-repair-v1.json)。

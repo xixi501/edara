@@ -1,5 +1,17 @@
 # 配置、运行、恢复与审计
 
+## P333-X32：记忆与上下文运行边界
+
+新配置通过显式 `memory_contract` 开启原生 Store 及任务记忆工具。不要给旧 run 补字段或修改其冻结源码；已有第51次继续暂停。记忆索引只在启用环境首次检索时创建为 workspace 下 `memory.sqlite`，原始资料、响应、审查、费用和 task grants 仍在原存储中。索引丢失可从原记录和已保存摘要绑定重建，不重新调用模型。
+
+区分检索目录、授权回读和科学采用：跨课题结果及旧 accepted 仅是带适用范围的线索。采用材料仍须当前 task 的精确原文读取与独立审查。不要把 memory ID 当作当前 artifact/span ID；不要把过去的失败、已处理的纠正或可回读原文混称当前工程阻断。
+
+摘要显示 ready、stale、invalid 或 pending 等状态；只有 ready 才是有效的派生摘要，且仍非科学证据。固定额度模式先检查输入容量，输出受 task 和冻结 summary profile 共同约束；最大容量模式沿用发送边界对完整请求、冻结模型容量及预算的规划，不静默裁剪材料。费用属于原摘要 operation/task，跨任务缓存不转移费用；unknown 保留原预留，not_sent 仍经原所有者的显式恢复，不能用另一任务重发。
+
+Policy 工具参数错误会记录未执行的错误反馈；身份、权限和传输失败不会被该机制吞掉。并发任务使旧观察失效时，控制图消费原响应并记录 stale，再从新观察继续；不得重复发送旧轮来刷新机会。
+
+离线计量使用 `tools/framework_context_audit.py --workspace <workspace> --run-id <id> --output <report>`，仅读取保存请求，输出字节/重复量/hash，不输出正文或凭据。它不会调用会写入读集的 ContextBuilder。部件字节有嵌套重叠，不可简单相加，也不能当作 tokenizer 数量；纯 Policy 投影测量不等于包含新工具和检索内容的最终 wire 大小。
+
 ## P333-X31：有界 format repair 配置
 
 冻结配置 `max_format_repairs_per_task`（1–8，默认 5）决定每次失败最多几个 correction operation；每次新 operation 保留旧失败。accepted 前必须同时通过内容保持和任务实际输出契约；只有格式、schema 都正确才能记为 accepted。恢复必须复用该 attempt 保存的 request messages，并让后续 operation 回溯原任务/原请求；不能重建后重发已收到响应，也不刷新跨任务额度。

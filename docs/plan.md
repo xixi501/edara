@@ -1,5 +1,11 @@
 # E-DARA 后续演进计划
 
+## 当前开发：P333-X32 长期科研记忆
+
+在既有 LangGraph 图与 checkpoint、LangChain Agent/摘要及原账本上接入原生 Store。同一研究 workspace 内的跨课题经验只作线索；Policy 主动只读检索，Proposal 包区分必读与可选历史，Science 原必读范围不变，两类 worker 的工作记录通过精确引用回读。没有新建 RepairAttempt、调度器或恢复系统。新契约仅供新环境，旧冻结配置和第51次不变。
+
+离线输入基线读取第39、46、51次共97个保存请求；原始科研输入、响应、费用和读集没有修改。最终能力与测试范围以 [X32 验收记录](../evaluation/manifests/p333-research-memory-v1.json) 为准；离线流程通过不代表模型摘要语义质量或真实 Proposal 已完成。
+
 ## 当前状态：第51次暂停，离线补验完成
 
 长期目标是可执行长程科研任务的多 Agent 系统；当前研究里程碑是完整受审 Proposal。本轮完成三项 Policy 交接中断恢复，以及候选两次格式纠正后的反馈/提交/恢复、非空 acquisition 的完整候选提交。只使用 fake provider 和隔离工作区，源码及测试绑定见 X28/X31 验收记录。

@@ -2,7 +2,7 @@
 
 ## P333-X31：有界 format repair 配置
 
-冻结配置 `max_format_repairs_per_task`（1–8，默认 5）决定每次失败最多几个 correction operation；每次新 operation 保留旧失败。恢复时必须复用该 attempt 保存的 request messages，不能重建后重发已收到响应；内容 Gate 不变。该配置不刷新跨任务额度。
+冻结配置 `max_format_repairs_per_task`（1–8，默认 5）决定每次失败最多几个 correction operation；每次新 operation 保留旧失败。accepted 前必须同时通过内容保持和任务实际输出契约；只有格式、schema 都正确才能记为 accepted。恢复必须复用该 attempt 保存的 request messages，并让后续 operation 回溯原任务/原请求；不能重建后重发已收到响应，也不刷新跨任务额度。
 
 ## P333-X30：裸 candidate assessment 包装
 
@@ -18,7 +18,7 @@ X29 已 retired；candidate check 必须保留 `review_submission_feedback`，�
 
 ## P333-X28：source review 上下文投影
 
-review 与 candidate check 的模型 package 不再包含 acquisition_outcomes；来源材料、required spans、source_author_reports、review checklist、反馈和 rubrics 不变。第 45 次 review12 的 748k 上下文离线降到 481k；不要手工删除来源或 author reports。新 attempt 仍需验证。
+review 与 candidate check 的模型 package 不再包含 acquisition_outcomes；来源材料、required spans、source_author_reports、review checklist、反馈和 rubrics 不变。`source_author_reports` 从存储原包派生，投影不能让它不可达。第 45 次 review12 的 748k 上下文离线降到 481k；不要手工删除来源或 author reports。
 
 ## P333-X27：summary 工作历史边界
 

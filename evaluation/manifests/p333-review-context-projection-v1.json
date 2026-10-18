@@ -4,36 +4,40 @@
   "title": "Source review context excludes author acquisition work reports",
   "status": "passed",
   "date": "2026-10-18",
-  "implementation_commit": "a6201711651e3efbbf8aae816a77b6e06f848383",
+  "implementation_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
   "checks": {
     "review_acquisition_excluded": true,
     "candidate_check_still_excluded": true,
     "other_workers_kept": true,
     "review_context_reduced": true,
-    "source_material_unchanged": true
+    "source_material_unchanged": true,
+    "source_author_reports_preserved": true,
+    "source_feedback_consumer": true
   },
-  "distinct_test_nodes_finally_passed": 15,
+  "distinct_test_nodes_finally_passed": 19,
   "test_batches": [
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-x28-tests.xml",
-      "sha256": "db00907c723e980b2fa249f339ec9ec0f413a0150f289dbc95eb9f8c830fc454",
-      "tests": 15,
+      "file": "E-DARA-framework-data/tmp/user/p333-x28-consumers2.xml",
+      "sha256": "927283509a7d203c6355b03987ff8d9744a646b852cc53f81496838024598086",
+      "tests": 19,
       "failures": [],
       "errors": 0,
-      "seconds": 5.89,
-      "source_commit": "a6201711651e3efbbf8aae816a77b6e06f848383",
-      "scope": "New source-review projection test plus prior candidate projection and context-science summary tests."
+      "seconds": 49.97,
+      "source_commit": "26c769ee71c3beef6e7a759a0ff86230cd4ea5b1",
+      "scope": "Raw/source review rework with projection/consumer paths."
     }
   ],
   "source_files": {
-    "src/edara/framework/context/builder.py": "5c8be4f756e43925b880d2e72e6d2a5d670bcba13938d6fc13f044242e85eb70",
-    "tests/framework/test_context_package_projection.py": "2e299c031ecea5c4aa09d1d3494a1835324954be191ef0799360fb460ddd1d38"
+    "src/edara/framework/context/builder.py": "94fe216f183969239a64f5ed943fb62f8a1bc862975753680d0cd9e1aa5da3f1",
+    "src/edara/framework/storage/source_review_feedback.py": "b7ed0af74576b0da83bc505eb154b16c8fc56f575c27f302b3aebc6306ad0944"
   },
   "verified_boundaries": [
     "Attempt45 decision-12 review had 748884 bytes of prepared context; the stored package contained 505548 bytes of acquisition_outcomes author work reports.",
     "The review and candidate-check model-facing package now omits acquisition_outcomes. The stored TaskPackage, source material, required spans, source review checklist, source author reports, review feedback and rubrics remain unchanged.",
     "Read-only rebuild of the same attempt45 task produced 481694 bytes with acquisition_outcomes empty.",
-    "candidate/review_proposal and evidence workers keep acquisition_outcomes; only source review and candidate check are projected."
+    "candidate/review_proposal and evidence workers keep acquisition_outcomes; only source review and candidate check are projected.",
+    "Model-visible package omits acquisition_outcomes, but source_author_reports is derived from the stored immutable package, so author explanations remain reachable.",
+    "Source-feedback consumers resolve later format-repair attempts and preserve original binding."
   ],
   "failure_history": [
     "No test failed in the final 15-test batch. The old candidate-projection test name remains present so X26 acceptance remains valid."

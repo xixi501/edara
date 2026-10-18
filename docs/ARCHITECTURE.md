@@ -2,7 +2,7 @@
 
 ## P333-X31：有界重复 format repair
 
-`format_repair` 对同一次失败按冻结配置 `max_format_repairs_per_task`（1–8，默认 5）最多尝试多次 correction：每次新 operation（`/format-repair`、`-2`…），旧失败和响应保留；内容保持的 correction 成功返回其 operation；内容改变仍被 Gate 拒绝并进入下一次。恢复时对已存在的 attempt 使用其保存的原始 request messages，**不重新构造**；`format_repairs.attempts` 记录 attempt/operation/code/diagnostic，restart 返回已接受结果，不重发。该循环只在同一 task 内，不创建新 task。
+`format_repair` 按冻结配置 `max_format_repairs_per_task`（1–8，默认 5）尝试多次 correction：每次新 operation，旧失败/响应保留；内容保持且通过任务实际输出契约的 correction 才 accepted，内容或 schema 改变被拒绝并进入下一次。恢复对已存在 attempt 复用其保存的 request messages，并记录 attempt/operation/code/diagnostic；后续 operation 可回溯原任务/原请求。restart 返回已接受结果，不重发。该循环只在同一 task 内，不创建新 task。
 
 ## P333-X30：裸 CandidateAssessment 的无损包装
 
@@ -18,7 +18,7 @@ X29 曾把 `check_candidate` 的 `review_submission_feedback` 从模型 package 
 
 ## P333-X28：source review 上下文的 acquisition 投影
 
-source review 和 candidate check 的模型可见 package 排除 `acquisition_outcomes` 作者工作记录；来源材料、required spans、`source_author_reports`、review checklist、反馈、rubrics 和存储 package 全部保留。第 45 次 review12 上下文 748,884 bytes，其中 acquisition_outcomes 505,548；投影后为 481,694 bytes。
+source review 和 candidate check 的模型可见 package 排除 `acquisition_outcomes` 作者工作记录；来源材料、required spans、`source_author_reports`、review checklist、反馈、rubrics 和存储 package 全部保留。第 45 次 review12 上下文 748,884 bytes，其中 acquisition_outcomes 505,548；投影后为 481,694 bytes。`source_author_reports` 从**存储的不可变 package** 派生，不因模型可见 acquisition 投影而不可达；来源反馈消费者解析后续 format-repair attempt 时保留原绑定。
 
 ## P333-X27：summary 工作历史容量边界
 

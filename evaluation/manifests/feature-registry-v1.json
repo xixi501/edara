@@ -21574,11 +21574,11 @@
       ],
       "problem": "Attempt49 stalled in a single format-repair operation; earlier attempts stopped after one content-changing correction.",
       "result": {
-        "bound_commit": "b332781c4219225032a4df737cc29140df495444",
+        "bound_commit": "5ba4ba157dcb1b024e06b950418ea024dac57f73",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-bounded-format-repair-v1.json",
         "schema_version": "edara.bounded-format-repair/v1",
-        "sha256": "981838d223fac170527d99c5d551573bfb504afb31282ec68db21581703a93fa",
+        "sha256": "5cfd3ef8a7b641290771c77321c5a601a21edecdf01fe8477d6b4084a994f8ca",
         "verdict": "passed",
         "verdict_field": "status"
       },

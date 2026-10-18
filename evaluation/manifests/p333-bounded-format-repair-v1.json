@@ -27,9 +27,10 @@
     "illegal_attempt_persisted": true,
     "exact_policy_consumption": true,
     "exact_policy_fee": true,
-    "illegal_action_resume_no_new_attempt": true
+    "illegal_action_resume_no_new_attempt": true,
+    "persisted_illegal_recovery_no_new_attempt": true
   },
-  "distinct_test_nodes_finally_passed": 97,
+  "distinct_test_nodes_finally_passed": 98,
   "test_batches": [
     {
       "file": "E-DARA-framework-data/tmp/user/p333-final5.xml",
@@ -50,6 +51,16 @@
       "seconds": 42.37,
       "source_commit": "b332781c4219225032a4df737cc29140df495444",
       "scope": "Candidate correction production submit/decide audit."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-illegal-recovery2.xml",
+      "sha256": "d62b5ff4e213c6558ec065b765436873cd510b98efa5423dcc4d75cd92aa3a94",
+      "tests": 1,
+      "failures": [],
+      "errors": 0,
+      "seconds": 2.37,
+      "source_commit": "5ba4ba157dcb1b024e06b950418ea024dac57f73",
+      "scope": "Persisted illegal_action attempt recovery re-raises handoff without a new format repair or send."
     }
   ],
   "source_files": {
@@ -62,7 +73,8 @@
     "src/edara/framework/context/builder.py": "982409073cfef32a9395b6010564dd4b1edd73894608238395918f40c9b698bc",
     "tests/framework/test_live_format_repair.py": "98ecdf97034943408c8eba21e2199878b6def1c0e17c756faf2acd9d47ae6967",
     "tests/framework/test_live_policy_runtime.py": "eb8396c45d8cc0e24142106af27771f0f3e680bbc538d559702df458da8ebfda",
-    "tests/framework/test_format_contract_dispatch.py": "4db91fec4712ae0a80264d9c6de3f2bda3b172b47aad14169359a4c2cec73226"
+    "tests/framework/test_format_contract_dispatch.py": "4db91fec4712ae0a80264d9c6de3f2bda3b172b47aad14169359a4c2cec73226",
+    "tests/framework/test_policy_illegal_recovery_repro.py": "46179edc7927300f0f1da06d4df1351ca4e1b0d0debea8522ba56a25ac40d70c"
   },
   "verified_boundaries": [
     "The frozen config max_format_repairs_per_task now governs the loop (1..8); test fixtures explicitly set 2/3 and production default is 5.",
@@ -80,7 +92,8 @@
     "review_corrections selects the effective later attempt for failed_format_* while keeping the original payload; Policy illegal_action carries the actual failed operation and control feedback binds its original request.",
     "Fenced JSON enters format repair; a second illegal correction is persisted as illegal_action and handed to policy feedback, then a legal decision is submitted.",
     "Illegal_action attempt is persisted; resume raises the persisted handoff instead of starting another format attempt.",
-    "Fenced policy test asserts exact consumption IDs, one send per operation, 680 micro-USD total and zero holds; repeated resume changes nothing."
+    "Fenced policy test asserts exact consumption IDs, one send per operation, 680 micro-USD total and zero holds; repeated resume changes nothing.",
+    "Recovery from a persisted illegal_action attempt re-raises the same operation; no new send and total remains 500 micro-USD in the isolated probe."
   ],
   "external_actions": {
     "live_model_requests": 0,
@@ -91,6 +104,7 @@
   },
   "not_covered": [
     "No live run/paid call.",
+    "Three handoff crash-boundary scenarios are not yet complete.",
     "Candidate second-correction feedback production path is not independently tested.",
     "Nonempty acquisition candidate submission is not independently tested."
   ]

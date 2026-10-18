@@ -1,0 +1,50 @@
+{
+  "schema_version": "edara.bounded-format-repair/v1",
+  "feature_id": "P333-X31",
+  "title": "Bounded repeated format repair with unchanged scientific content gate",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
+  "checks": {
+    "first_correction_success_unchanged": true,
+    "scientific_change_triggers_next_attempt": true,
+    "content_preserving_correction_accepted": true,
+    "restart_returns_accepted_attempt": true,
+    "max_attempts_enforced": true
+  },
+  "distinct_test_nodes_finally_passed": 16,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x30-format4.xml",
+      "sha256": "4569ae3128bc770665fe1cc660a3e51010d9e59533b3d6fc5a47cfa156bea988",
+      "tests": 16,
+      "failures": [],
+      "errors": 0,
+      "seconds": 19.45,
+      "source_commit": "67f070209f9d0f9abd032056a98ab1b7419fcf0c"
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/storage/format_repair.py": "a8a673447c9a39a87c2b05f3468cd8bc19f7c212381bb8ce4c57c8d048a9a681",
+    "tests/framework/test_live_format_repair.py": "720812e084c2a7cdaa078c40342e6b8e22c86cffee91042ec525e9f9b722470e"
+  },
+  "verified_boundaries": [
+    "A content-preserving first correction still succeeds with identity original/format-repair and one paid correction.",
+    "A correction that changes scientific content records the failed attempt, appends the exact diagnostic and retries with a new operation (original/format-repair-N), up to MAX_FORMAT_REPAIR_ATTEMPTS=5.",
+    "The accepted later attempt returns its own identity and is replayable from format_repairs attempts without resending.",
+    "All attempts still pass the semantic content gate; repetition does not accept changed scientific content.",
+    "Tests use a reduced attempt cap and bounded fixture budget; production default remains 5."
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "No post-X31 live attempt was prepared during feature verification.",
+    "The retry loop is per task; it does not by itself create a new task after all 5 attempts fail.",
+    "The failed attempt is still visible and no scientific content is auto-accepted."
+  ]
+}

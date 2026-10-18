@@ -21466,6 +21466,114 @@
       ],
       "status": "accepted",
       "title": "Envelope bare candidate assessments without scientific changes"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_live_format_repair.py::test_format_repair_retries_until_content_preserving_correction",
+          "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "The old single-correction tests are updated to the bounded policy; no old run is replayed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.scientific_change_triggers_next_attempt",
+            "metric_id": "scientific_change_triggers_next_attempt",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.content_preserving_correction_accepted",
+            "metric_id": "content_preserving_correction_accepted",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.restart_returns_accepted_attempt",
+            "metric_id": "restart_returns_accepted_attempt",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "36f39e25e665e2c828a3420729e1922af8ece197",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6865db7fad8bfc4326875f5073dc7d2bb44590840280914983c9ed955b0faa00",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/format_repair.py",
+            "sha256": "67cbb9e8bef94b2206dcdba371ebf05518b89c1317144dfd928d603738577417"
+          }
+        ],
+        "observation": "Format repair was single-shot; a scientific-change correction immediately failed the task."
+      },
+      "consumers": [
+        "Live format repair",
+        "Proposal/extract/review format correction"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X22"
+        ]
+      },
+      "expected_behavior": "Format repair retries content-preserving corrections up to 5 attempts, recording each attempt; a content-changing correction is rejected and followed by another attempt; success returns the accepted operation identity; all attempts remain auditable and budgeted.",
+      "feature_id": "P333-X31",
+      "implementation": {
+        "boundary": "Only format_repair attempt loop, format_repairs attempt ledger data, and format-repair tests. No scientific gate or task-lifecycle change.",
+        "commits": [
+          "67f070209f9d0f9abd032056a98ab1b7419fcf0c"
+        ],
+        "paths": [
+          "src/edara/framework/storage/format_repair.py",
+          "tests/framework/test_live_format_repair.py",
+          "evaluation/manifests/p333-bounded-format-repair-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not accept changed scientific content.",
+        "Do not create a new task after all five attempts; task lifecycle is separate.",
+        "Do not change unrelated Proposal gates."
+      ],
+      "problem": "Attempt49 stalled in a single format-repair operation; earlier attempts stopped after one content-changing correction.",
+      "result": {
+        "bound_commit": "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-bounded-format-repair-v1.json",
+        "schema_version": "edara.bounded-format-repair/v1",
+        "sha256": "f631a238c15a1931ec388c44dbd3d302dbd7f78981fa74b7996fd1bdafdcd7fd",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "67f070209f9d0f9abd032056a98ab1b7419fcf0c"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Bounded repeated format repair"
     }
   ],
   "registry_id": "edara-public-features",

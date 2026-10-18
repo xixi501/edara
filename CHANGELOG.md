@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X31
+
+- format repair 有界重试最多 5 次；每次新 operation，旧失败保留，内容 Gate 不变。
+- restart 返回 accepted attempt；16 项测试通过。
+
 ## P333-X30
 
 - candidate check 的完整裸 assessment 现在可无损包装为 ProposalDraft；缺失科学字段仍拒绝。

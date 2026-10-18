@@ -2,6 +2,8 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
+P333-X31 已在开发树实现有界重复 format repair：同一失败最多 5 次 correction，每次新 operation，旧失败/响应保留；内容改变仍被 Gate 拒绝，成功返回 accepted attempt，restart 不重发。16 项 format-repair 测试通过，见 [验收记录](evaluation/manifests/p333-bounded-format-repair-v1.json)。
+
 P333-X30 已在开发树为 candidate check 增加无损包装：模型返回完整裸 `CandidateAssessment` 时，只补 `kind`/text/assessment 外壳，科学字段不变；不完整对象仍拒绝。29 项 Proposal 输出契约测试通过，见 [验收记录](evaluation/manifests/p333-candidate-assessment-envelope-v1.json)。
 
 P333-X29 已在开发树把 source-review feedback 从 candidate check 的模型上下文移除；source review 保留。第 46 次两个候选纠正上下文 635,790/599,640 bytes 离线降至 563,287/542,876 bytes；候选证据、spans、coverage、conditions、interactions 和 rubrics 不变。5 项测试通过，见 [验收记录](evaluation/manifests/p333-candidate-feedback-projection-v1.json)。

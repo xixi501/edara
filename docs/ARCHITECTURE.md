@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## P333-X31：有界重复 format repair
+
+`format_repair` 对同一次失败最多尝试 5 次 correction：每次新 operation（`/format-repair`、`-2`…），旧失败和响应保留；内容保持的 correction 成功返回其 operation；内容改变仍被 Gate 拒绝并进入下一次。`format_repairs.attempts` 记录 attempt/operation/code/diagnostic；restart 返回已接受 attempt，不重发。该循环只在同一 task 内，不创建新 task。
+
 ## P333-X30：裸 CandidateAssessment 的无损包装
 
 `proposal_output.validate_draft` 在 `check_candidate` 且缺少 `assessment` 时，只接受**完整通过 `CandidateAssessment` 校验**的裸对象，并补上 `kind="check_candidate"`、一个非科学 text 占位和原 assessment。缺失 candidate_id/conditions/interactions/reason 仍被拒绝；其他 ProposalDraft kind 不变；科学字段不修改。29 项输出契约测试通过。

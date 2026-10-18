@@ -22230,7 +22230,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-native-policy-schema-v1.json",
         "schema_version": "edara.native-policy-schema-acceptance/v1",
-        "sha256": "b1ff33639144f0ff746e2868b3958b0413c92a8a986aad572fb6573876a28e47",
+        "sha256": "f7b19705e2be3e5719d774648335a9ef76ce8291ff0bfd765595557492a3c7b7",
         "verdict": "passed",
         "verdict_field": "status"
       },

@@ -308,14 +308,73 @@
   "continuation": {
     "authorization": "User explicitly requested fixing and continuing after the paused attempt52.",
     "method": "One new frozen successor53 using existing X33 admission; no in-place source/tool replacement of52 and no automatic multi-run loop.",
-    "status": "not_prepared_yet",
+    "status": "started_then_paused_connect_not_sent",
     "campaign_spent_before_microusd": 32905847,
     "campaign_held_before_microusd": 1245945,
     "generation_available_before_microusd": 15848208,
     "original_run51_hold_microusd": 561563,
     "original_run52_hold_microusd": 481350,
     "unknown_fees_preserved": true,
-    "configuration_semantics_unchanged": true
+    "configuration_semantics_unchanged": true,
+    "attempt": 53,
+    "run_id": "63c46b9e33264b06bbcd33a0959874be",
+    "frozen_git_commit": "5f681491517667a86384d64d68d8766dd97e00d7",
+    "runtime_source_version": "03440c4cdbcd3af5b0761b49ee6ecacc58515317902b9ae55cba20ffcf0b8cbf",
+    "automatic_resume": false,
+    "monitor": {
+      "id": "53",
+      "status": "PAUSED"
+    },
+    "evidence": [
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/release-ready.json",
+        "sha256": "f3fb3b51a3bd36176a17366ec7e2f95eda08aa7dc90af1012d5ea47156cd1e6f"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/installed-package.json",
+        "sha256": "22d8e819ce40c6ba560ad82a47a689afa12e3361af269440f5ca95b1247a6721"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/predecessor-proof.json",
+        "sha256": "69ed6a08d1ddd515196763e59d7c270491dcb6a73a7a5ced32bee01a217feada"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/run-identity.json",
+        "sha256": "d84f740452c149613b66449fc0ea6a0a66c5ee28d14f1aae3b5391c19463c12d"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/launch-intent.json",
+        "sha256": "f2ace89c3d37cef87a3d161acb0348d1a5b74e2d12c64a5cf4127741fb5134fb"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/setup-verification.json",
+        "sha256": "b5bb5b3ecb04ae7b10af325656282a858c9130ac05a5f04eb5fdd4eaff2c04eb"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/generation-result.json",
+        "sha256": "72568b431f241c02330dc652f211bc2e5c322ea95454af5eb26f8f41cc0ea68b"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/x34-initial-live-evidence.json",
+        "sha256": "66c78b020546425642184f84396f5a1335be842bcf2885c7e3dc06f99ee45cef"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/engineering-stop-evidence.json",
+        "sha256": "587c3513bd17ec9449d20cf6bd6109d5ff56f44a1febda0df3017a137e0e32aa"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/engineering-attempt-journal.json",
+        "sha256": "2386547aec9a2636400ee59209167b46eb6a618f21838de92e78cd5b5f639f04"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/engineering-pause.stdout.json",
+        "sha256": "2277e85a5d05ba89758f814e2f5cfd7df902c3ee09a0c107c5ac6be99964b71b"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt53/engineering-pause.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
   },
   "limitations": [
     "Offline endpoint-shaped gates verify the known root-object requirement, not the vendor full JSON Schema subset or model scientific quality.",
@@ -335,6 +394,34 @@
     {
       "title": "JSON Schema composition",
       "url": "https://json-schema.org/understanding-json-schema/reference/combining"
+    }
+  ],
+  "real_validation": {
+    "known_schema_defect_resolved": true,
+    "first_policy_http_status": 200,
+    "actual_policy_parameter_root_types": {
+      "search_memory": "object",
+      "read_memory": "object",
+      "DecisionDraft": "object"
+    },
+    "policy_decisions": 1,
+    "scope": "Initial native Policy request accepted and extract decision admitted; not a complete Proposal or proof of every vendor schema feature.",
+    "autonomous_memory_searches": 0,
+    "autonomous_memory_reads": 0,
+    "current_block": "Working-summary ConnectError in connect phase; confirmed not_sent, hold0, no raw HTTP response, explicit recovery required.",
+    "new_run_spent_microusd": 185976,
+    "new_run_held_microusd": 0,
+    "generation_available_microusd": 15662232,
+    "original_unknown_holds_preserved": true
+  },
+  "preservation_evidence": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x34-attempt53-config/preservation-before.json",
+      "sha256": "6e7c22249b883d9489a25ba51e9ac73f25132c912fd399962021fecc44ed45b2"
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x34-attempt53-config/preservation-after.json",
+      "sha256": "321ddf03176548e66d91c8d2650e9e7eeec1208e0718c3cccde8c3897a16ce96"
     }
   ]
 }

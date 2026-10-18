@@ -1,8 +1,8 @@
 # E-DARA-autoresearch
 
-当前真实停点为第52次：首轮 Policy 请求因 `DecisionDraft` 函数参数 schema 缺少顶层 object 类型被服务端 HTTP 400 拒绝，已协作暂停。没有决策、候选评估或完整 Proposal；新操作未确认费用预留保留。第51次继续暂停，原费用和预留未动。没有自动恢复、外评或启动53。
+当前真实停点为第53次：schema修复已通过真实Policy请求（HTTP200），形成extract决策并进入五篇原文读取。随后工作摘要在连接阶段发生 `ConnectError`，确认 `not_sent`、无新增预留，已按约定协作暂停。尚无候选评估或完整Proposal；第51/52次继续暂停，原费用和未知预留未动，没有自动恢复、外评或启动54。
 
-P333-X34 修复该原生 schema 根类型，并在新请求发布和预留前检查同类错误。旧52不能更换原请求或源码后重发；用户已授权修复后单次继续，后继53仍使用同一累计预算及X33交接。旧冻结文件、费用和未知预留保留。离线与真实验证范围见 [修复验收记录](evaluation/manifests/p333-native-policy-schema-v1.json)。
+P333-X34 修复该原生 schema 根类型，并在新请求发布和预留前检查同类错误，161项离线测试通过。旧52不能更换原请求或源码后重发；用户授权的单次后继53已使用同一累计预算及X33交接启动。旧冻结文件、费用和未知预留保留。离线与真实验证范围见 [修复验收记录](evaluation/manifests/p333-native-policy-schema-v1.json)。
 
 P333-X33 为暂停的工程阻断分支增加显式交接模式，准备与创建使用同一资格检查。第52次使用冻结 `067ddd7` 启动，执行绑定已原子交接，旧任务、原响应和未确认费用仍属于第51次。114项离线验证与启动前准备见 [交接验收记录](evaluation/manifests/p333-paused-branch-handoff-v1.json)，本轮真实阻点见 [运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。
 

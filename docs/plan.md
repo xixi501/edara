@@ -1,10 +1,16 @@
 # E-DARA 后续演进计划
 
-## 当前修复：P333-X34 与单次后继53
+## 当前真实停点：53工作摘要连接失败
+
+用户授权的修复后继53 `63c46b9e33264b06bbcd33a0959874be` 已按冻结 `5f68149`、指纹 `03440c4c…` 启动。首Policy HTTP200验证根schema修复，并正式派发extract；读取记录71，尚无正式科学提取制品、来源审查或候选评估。一次工作摘要在connect阶段 `ConnectError`，原生记录为 `not_sent`、无raw响应、hold=0，host返回并要求显式恢复。现已协作暂停，无活跃进程/slot，监测53也暂停；没有自动重试、外评或启动54。
+
+本轮已结算 $0.185976，累计spent $33.091823、旧held $1.245945保持，生成可用 $15.662232。51/52原任务、响应、失败、checkpoint和费用逐项保全。主动memory search/read及memory摘要缓存仍未触发；工作历史摘要不能计为长期记忆验证。此传输问题可通过原冻结53的显式恢复处理，不需新建run；当前遵守不自动恢复的边界，证据见 [现有运行记录](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。
+
+## 已交付修复：P333-X34 与单次后继53
 
 用户已明确要求修复后继续。最小修复给 Policy 原生函数 schema 声明顶层 object，oneOf 和原科学准入不变；在既有账本的新请求分支增加发送前最低检查，同时保留旧请求重建、失败及未确认费用。修后使用X33创建单个新冻结后继53，继续完整受审Proposal目标；不在52改源码或重发其400，不自动开54，不外评。验收见 [X34记录](../evaluation/manifests/p333-native-policy-schema-v1.json)。
 
-## 当前真实停点：第52次 Policy 工具 schema
+## 第52次 Policy 工具 schema（历史停点）
 
 第52次 `e1732505b4994e349d4d0c865981aec7` 已按冻结 `067ddd7` 启动，首 Policy 请求被服务端 HTTP400 拒绝后进程返回，现已协作暂停。原 `DecisionDraft` 输出契约顶层为 `{title, oneOf}`，X32 将它直接用作 native 函数 `parameters`，服务端要求顶层 `type=object`。这是请求接口问题，模型未产出决策；来源、候选和记忆主动工具调用均未开展。自动记忆目录不计为模型检索验证。
 

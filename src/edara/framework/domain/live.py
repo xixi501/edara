@@ -70,7 +70,8 @@ class LiveRunConfig(Contract):
     campaign_limit_microusd: int = Field(default=30_000_000, ge=0)
     generation_limit_microusd: int = Field(default=24_000_000, ge=0)
     evaluation_limit_microusd: int = Field(default=6_000_000, ge=0)
-    max_format_repairs_per_task: Literal[1] = 1
+    max_format_repairs_per_task: int = Field(default=5, ge=1, le=8,
+        description="Maximum distinct format-correction operations for one failed scientific task; every attempt is separately recorded and the scientific-content gate is unchanged.")
     review_batch_objects: int = Field(default=4, ge=1, le=20,
         description="Maximum independent review objects in one task; remaining objects stay pending for later Policy dispatch. This bounds complete-input context without dropping required material.")
     setting: Literal["augmented-development-proposal"] = "augmented-development-proposal"

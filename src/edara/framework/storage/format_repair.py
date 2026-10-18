@@ -16,6 +16,18 @@ ENUMS = {"supported", "unknown", "contradicted", "accepted", "rejected", "insuff
 MAX_FORMAT_REPAIR_ATTEMPTS = 5
 
 
+def _saved_request_messages(calls, operation_id):
+    try:
+        row = calls.ledger.row(operation_id)
+    except Exception:
+        return None
+    request = row.get("request") if isinstance(row, dict) else None
+    rows = request.get("messages") if isinstance(request, dict) else None
+    if not rows:
+        return None
+    return messages_from_dict(rows)
+
+
 def scientific_object(response):
     if response.invalid_tool_calls or len(response.tool_calls) > 1:
         raise FrameworkError("format_repair_ineligible", "Ambiguous or syntactically incomplete calls cannot be repaired")
@@ -122,6 +134,10 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
         from ..providers.live import prepare_call, verify_prepared_call
         from ..domain.live import PreparedModelCall
         _, profile = select_profile(config_for(calls.repository, db), task, model_identity)
+        live_config = config_for(calls.repository, db)
+        max_attempts = getattr(live_config, "max_format_repairs_per_task", MAX_FORMAT_REPAIR_ATTEMPTS)
+        if not isinstance(max_attempts, int) or not 1 <= max_attempts <= 8:
+            raise FrameworkError("identity_conflict", "Format-repair attempt limit is not a valid frozen integer")
         if getattr(profile, "capacity_policy", None) == "max_available/v1":
             if output_limit is not None or original_request_data.get("capacity_parameters") != dict(parameters or {}):
                 raise FrameworkError("identity_conflict", "Maximum format correction cannot change the original request options")
@@ -151,20 +167,22 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
                 raise FrameworkError(error.code, message + "; execution-tool proposals are ineligible for format repair") from error
         normalized = semantic_form(scientific_object(response))
         record = {"original_operation_id": operation_id, "operation_id": identity,
-            "content_fingerprint": digest(normalized), "diagnostic": str(error), "attempts": []}
+            "content_fingerprint": digest(normalized), "diagnostic": str(error),
+            "max_attempts": max_attempts, "attempts": []}
         previous = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?", (task.run_id, task.task_id)).fetchone()
+        prior_attempts = []
         if previous:
             value = json.loads(previous[0])
             if (value.get("original_operation_id") != operation_id
                     or value.get("content_fingerprint") != record["content_fingerprint"]):
                 raise FrameworkError("format_repair_exhausted", "This task already has a different format-repair lineage")
-            prior = value.get("attempts", ())
-            accepted = next((item for item in prior if item.get("code") == "accepted"), None)
+            prior_attempts = list(value.get("attempts", ()))
+            accepted = next((item for item in prior_attempts if item.get("code") == "accepted"), None)
             if accepted:
                 row = calls.ledger.row(accepted["operation_id"])
                 return messages_from_dict([row["response"]])[0], accepted["operation_id"]
-            if prior:
-                last = prior[-1]
+            if len(prior_attempts) >= max_attempts:
+                last = prior_attempts[-1]
                 raise FrameworkError(last.get("code", "scientific_change_in_format_repair"),
                                      last.get("diagnostic", "Prior format repair did not preserve scientific content"))
         else:
@@ -179,12 +197,17 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
         "in the required output format. Do not change scientific text, IDs, verdicts, conditions, evidence, order or numeric values. "
         "Only enum capitalization, singleton containers, optional empty fields and delivery wrapping may change. "
         "Do not add facts or silently fix a scientific objection. Original validation error: " + str(error))))
+    for item in prior_attempts:
+        correction.append(HumanMessage(content=(
+            f"Prior repair attempt {item.get('attempt')} ended with {item.get('code')}: "
+            f"{item.get('diagnostic', '')}. Continue from this diagnostic without changing scientific content.")))
     async def forbidden(): raise FrameworkError("unrecorded_live_call", "Format correction must use the live recorded boundary")
     last_error = FrameworkError("scientific_change_in_format_repair", "Format correction changed substantive scientific content")
-    for attempt in range(1, MAX_FORMAT_REPAIR_ATTEMPTS + 1):
+    for attempt in range(len(prior_attempts) + 1, max_attempts + 1):
         attempt_identity = identity if attempt == 1 else f"{identity}-{attempt}"
+        attempt_messages = _saved_request_messages(calls, attempt_identity) or correction
         try:
-            fixed = await calls.invoke(attempt_identity, task, correction, tools, forbidden,
+            fixed = await calls.invoke(attempt_identity, task, attempt_messages, tools, forbidden,
                 model_identity=model_identity, output_limit=output_limit, parameters=parameters)
         except FrameworkError as failure:
             if failure.code != "invalid_model_output":

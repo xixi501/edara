@@ -62,8 +62,7 @@ def test_single_format_repair_keeps_original_cost_and_replays_without_send(tmp_p
 
 
 def test_format_repair_retries_until_content_preserving_correction(tmp_path, monkeypatch):
-    monkeypatch.setattr(format_repair_module, "MAX_FORMAT_REPAIR_ATTEMPTS", 3)
-    repo, _, clock = live_workspace(tmp_path, monkeypatch)
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=3)
     changed = {"action": "dispatch", "reason": "Insufficient evidence"}
     sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
         (json.dumps(changed), "stop", 20), (json.dumps(FIXED), "stop", 20))
@@ -76,14 +75,55 @@ def test_format_repair_retries_until_content_preserving_correction(tmp_path, mon
     assert len(sent) == 3
 
 
+def test_second_format_repair_not_sent_resumes_without_duplicate_original(tmp_path, monkeypatch):
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=3)
+    changed = {"action": "dispatch", "reason": "Insufficient evidence"}
+    sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
+        (json.dumps(changed), "stop", 20),
+        FrameworkError("not_sent", "connect failed before second correction"),
+        (json.dumps(FIXED), "stop", 20))
+    calls = AsyncCalls(repo)
+    invoke(calls, "original")
+    clock.advance()
+    with pytest.raises(FrameworkError) as failure:
+        repair(calls)
+    assert failure.value.code == "not_sent"
+    fixed, identity = repair(AsyncCalls(ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)))
+    assert json.loads(fixed.content) == FIXED
+    assert identity == "original/format-repair-2"
+    assert len(sent) == 4
+
+
+def test_second_format_repair_received_unsettled_resumes_at_saved_position(tmp_path, monkeypatch):
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=3)
+    changed = {"action": "dispatch", "reason": "Insufficient evidence"}
+    sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
+        (json.dumps(changed), "stop", 20), (json.dumps(changed), "stop", 20),
+        (json.dumps(FIXED), "stop", 20))
+    calls = AsyncCalls(repo)
+    invoke(calls, "original")
+    clock.advance()
+    def crash(at, identity):
+        if at == "after_response_saved" and identity.endswith("/format-repair-2"):
+            raise RuntimeError("exit after saving second correction")
+    calls.fault = crash
+    with pytest.raises(RuntimeError):
+        repair(calls)
+    clock.advance()
+    reopened = AsyncCalls(ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id))
+    fixed, identity = repair(reopened)
+    assert json.loads(fixed.content) == FIXED
+    assert identity == "original/format-repair-3"
+    assert len(sent) == 4
+
+
 @pytest.mark.parametrize("changed", [
     {"action": "dispatch", "reason": "Insufficient evidence"},
     {"action": "stop", "reason": "The method has been falsified"},
     {"action": "stop", "reason": "Insufficient evidence", "selected_candidate_id": "new-id"},
 ])
 def test_format_repair_rejects_scientific_changes_but_retains_both_fees(tmp_path, monkeypatch, changed):
-    monkeypatch.setattr(format_repair_module, "MAX_FORMAT_REPAIR_ATTEMPTS", 2)
-    repo, _, clock = live_workspace(tmp_path, monkeypatch)
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=2)
     sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
         *((json.dumps(changed), "stop", 20) for _ in range(2)))
     calls = AsyncCalls(repo)
@@ -157,8 +197,7 @@ def test_duplicate_keys_are_ambiguous_and_cannot_authorize_paid_repair(tmp_path,
 
 
 def test_enum_word_used_as_scope_identity_is_never_case_normalized(tmp_path, monkeypatch):
-    monkeypatch.setattr(format_repair_module, "MAX_FORMAT_REPAIR_ATTEMPTS", 2)
-    repo, _, clock = live_workspace(tmp_path, monkeypatch)
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=2)
     original = {'action':'DISPATCH','role':'evidence','work_kind':'acquire','targets':['METHOD'],'reason':'Read the authorized evidence'}
     changed = dict(original,action='dispatch',targets=['method'])
     sent = install_sender(monkeypatch,(json.dumps(original),'stop',10),

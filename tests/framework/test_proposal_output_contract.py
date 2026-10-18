@@ -72,6 +72,15 @@ def test_schema_requires_exact_nonnull_objects_and_original_pydantic_contract(ki
     assert value == drafts[kind]
 
 
+def test_bare_candidate_assessment_is_enveloped_without_scientific_change(drafts):
+    value = deepcopy(drafts["check_candidate"]["assessment"])
+    expected = deepcopy(value)
+    result = validate_draft(value, task("check_candidate"))
+    assert result.kind == "check_candidate"
+    assert result.assessment.model_dump(mode="json") == expected
+    assert value == expected
+
+
 @pytest.mark.parametrize("kind", tuple(REQUIRED))
 def test_null_or_missing_required_scientific_content_names_the_exact_fields(kind, drafts):
     for field in REQUIRED[kind]:

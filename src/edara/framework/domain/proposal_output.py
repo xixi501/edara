@@ -4,7 +4,7 @@ from __future__ import annotations
 from pydantic import ValidationError
 
 from .contracts import FrameworkError
-from .proposal import ProposalDraft
+from .proposal import CandidateAssessment, ProposalDraft
 from .screening_output import bind_screening_schema, validate_screenings
 
 
@@ -98,6 +98,19 @@ def validate_draft(value, task, *, material_ids=None):
         supplied_kind = value.get("kind")
         if isinstance(supplied_kind, str) and supplied_kind in REQUIRED and supplied_kind != task.work_kind:
             raise FrameworkError("scope_violation", f"ProposalDraft.kind must remain the authorized role/work kind {task.work_kind!r}")
+        if task.work_kind == "check_candidate" and value.get("assessment") is None:
+            # Some native models return the complete assessment object
+            # directly.  Accept only a fully valid CandidateAssessment, then
+            # add the required envelope; no scientific field is changed.
+            bare = {key: item for key, item in value.items() if key not in {"kind", "text"}}
+            try:
+                assessment_obj = CandidateAssessment.model_validate(bare)
+            except ValidationError:
+                pass
+            else:
+                value = {"kind": "check_candidate",
+                         "text": value.get("text") or "Candidate assessment supplied in structured form.",
+                         "assessment": assessment_obj.model_dump(mode="json")}
         forbidden = [name for name in CONTENT_FIELDS if name not in required and value.get(name) is not None]
         if forbidden:
             raise FrameworkError("scope_violation", f"ProposalDraft for {task.work_kind} must omit or set null: " + ", ".join(forbidden))

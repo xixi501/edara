@@ -22807,6 +22807,117 @@
       ],
       "status": "accepted",
       "title": "Native same-task source-read feedback with pinned unresolved obligations"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_historical_review_eligibility.py::test_historical_uncommitted_engineering_failure_allows_first_current_review"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Only read-only paused branch evidence; no historical run replay."
+        },
+        "metrics": [
+          {
+            "metric_id": "current_review_menu_restored",
+            "evidence_field": "checks.current_review_menu_restored",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "same_run_feedback_preserved",
+            "evidence_field": "checks.same_run_feedback_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "scientific_verdict_gates_preserved",
+            "evidence_field": "checks.scientific_verdict_gates_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "unknown_not_resent",
+            "evidence_field": "checks.unknown_not_resent",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "acquisition_scopes_and_budget_preserved",
+            "evidence_field": "checks.acquisition_scopes_and_budget_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "AGENTS.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "37364f416e51dedf593724ccb3152a7f62b8dfd3",
+        "dirty": true,
+        "dirty_patch_sha256": "ec90a6e619440ff4a65d80f0f7106b72b8c7c98440890380a1bf825337f36696",
+        "input_bundle_sha256": "a1cf52ea587ecd39c3c150832bdd5f3d8867696a4d79d7fceec5cabd382912e5",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/evidence_work.py",
+            "sha256": "cd73eff51e66b059bd95832308b0394516e56a12aa54a9141652719230e184e8"
+          }
+        ],
+        "observation": "Run55 is stopped and quiescent; no negative scientific review, no_progress0. Independent read-only audits and an in-memory observation preview identify exactly the unavailable-review filter as the stop-only trigger. No real state was edited."
+      },
+      "consumers": [
+        "Current source review eligibility",
+        "Scientific object usability and legal action menu",
+        "Historical failure audit and SourceWork scope controls"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X18",
+          "P333-X22",
+          "P333-X38"
+        ]
+      },
+      "expected_behavior": "Current objects may receive their first independent review despite historical uncommitted engineering/validation submissions. Preserve original same-run correction binding, all authoritative scientific review verdicts, unknown-send protections, source quality/adoption gates, SourceWork acquisition reservations and cumulative costs. No per-error-code allowlist or quota reset.",
+      "feature_id": "P333-X39",
+      "implementation": {
+        "boundary": "Correct review eligibility in existing evidence_work and preserve existing SourceWork/scientific validators; no task scheduler, retry ledger, copied acceptance or direct DB repair.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/evidence_work.py",
+          "tests/framework/test_historical_review_eligibility.py"
+        ]
+      },
+      "non_goals": [
+        "No scientific negative reroll or automatic acceptance.",
+        "No release/reset of SourceWork acquisition methods, campaign quota or unknown fee reservations.",
+        "No edits to run55 frozen code, stop state, raw responses, failures, checkpoints or costs."
+      ],
+      "problem": "Run55 stopped with10 accepted reviews and9 current reliable unreviewed objects. reviewable() turned failed packages from older runs (including context_capacity) into source-subset locks. A current statement needed by6 accepted relations was blocked only by an old engineering failure; all scientific gates were otherwise satisfied for a new independent review.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Do not convert historical uncommitted engineering reviews into permanent current source locks"
     }
   ],
   "registry_id": "edara-public-features",

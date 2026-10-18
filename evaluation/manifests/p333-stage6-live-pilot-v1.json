@@ -3895,12 +3895,13 @@
       "automatic_continuation": true,
       "engineering_continuation_authorized": true,
       "counts": {
+        "decisions": 5,
         "documents": 5,
-        "science_artifacts": 24,
-        "science_reads": 94,
-        "science_reviews": 12,
         "proposal_artifacts": 1,
-        "decisions": 2
+        "science_artifacts": 24,
+        "science_reads": 235,
+        "science_reviews": 15,
+        "sources": 5
       },
       "inherited_scientific_stages": {
         "atom": {
@@ -3932,33 +3933,23 @@
           "retained": 5
         }
       },
-      "new_source_reviews": 2,
+      "new_source_reviews": 5,
       "new_source_review_verdicts": {
-        "accepted": 2
+        "accepted": 5
       },
       "formal_candidate_assessments": 0,
       "completed_proposals": 0,
       "operation_groups": [
         {
+          "attempts": 14,
+          "cost": 90552,
+          "held": 0,
           "kind": "model",
-          "account_id": "autodl-glm",
-          "phase": "received",
-          "operations": 4,
-          "attempts": 4,
-          "cost": 28609,
-          "held": 0
-        },
-        {
-          "kind": "model",
-          "account_id": "deepseek",
-          "phase": "received",
-          "operations": 2,
-          "attempts": 2,
-          "cost": 8026,
-          "held": 0
+          "operations": 14,
+          "phase": "received"
         }
       ],
-      "usage_cost_microusd": 36635,
+      "usage_cost_microusd": 90552,
       "reserved_microusd": 0,
       "current_failures": [],
       "continuation_plan_sha256": "f221de5ab6fb2fc2f97b8a9b01c6c456e0509e6b3cdc7e1e13ed600bd56e0e20",
@@ -4000,8 +3991,20 @@
         {
           "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/preservation-after-start.json",
           "sha256": "63168c53b399e9bd4c188315291195ef397deaf17b4d905dda9cb146fa6e1e4e"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T182122Z.json",
+          "sha256": "bc74e1ee352c5b149115e2c443a05eccbb3c3984980f982cd85d8b669c78fff3"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T182122Z-audit.json",
+          "sha256": "2da3f88f6026c427b726346842e75b99041c8e35f57fbdb57ba4e9cc04d5c1b9"
         }
-      ]
+      ],
+      "source_review_verdicts": {
+        "accepted": 15
+      },
+      "owner_os_lock": "owned"
     }
   ],
   "budget_microusd": {
@@ -4025,19 +4028,20 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-18T18:15:48.953337+00:00",
+    "observed_at": "2026-10-18T18:21:22.611Z",
     "attempt": 56,
     "run_id": "c02e48f9745641aca4d641226dacce25",
     "paused": false,
     "stopped": false,
     "proposal_status": "source_review_in_progress",
     "counts": {
+      "decisions": 5,
       "documents": 5,
-      "science_artifacts": 24,
-      "science_reads": 94,
-      "science_reviews": 12,
       "proposal_artifacts": 1,
-      "decisions": 2,
+      "science_artifacts": 24,
+      "science_reads": 235,
+      "science_reviews": 15,
+      "sources": 5,
       "candidate_assessments": 0,
       "completed_proposals": 0
     },
@@ -4071,19 +4075,22 @@
         "retained": 5
       }
     },
-    "new_source_reviews": 2,
-    "campaign_spent_microusd": 33733903,
+    "new_source_reviews": 5,
+    "campaign_spent_microusd": 33787820,
     "campaign_held_microusd": 1245945,
-    "generation_available_microusd": 15020152,
+    "generation_available_microusd": 14966235,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "source_review_verdicts": {
-      "accepted": 12
+      "accepted": 15
     },
     "current_failures": [],
     "owner_os_lock": "owned",
     "frozen_python_process_verified": true,
-    "recording_scope": "Retained science distinguished from new submissions; no historical replay."
+    "recording_scope": "Retained science distinguished from new submissions; no historical replay.",
+    "resource_waits": [],
+    "control_snapshot_verified": true,
+    "owner_audited_at": "2026-10-18T18:22:52.517940+00:00"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

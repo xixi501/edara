@@ -157,7 +157,19 @@ def test_fenced_json_format_repair_illegal_action_reaches_policy_feedback(tmp_pa
         attempts = json.loads(db.execute("SELECT data FROM format_repairs").fetchone()[0])["attempts"]
         assert [item["code"] for item in attempts] == ["invalid_model_output", "illegal_action"]
         assert db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 1
-        assert db.execute("SELECT COUNT(*) FROM consumption").fetchone()[0] >= 3
+        root_id = repo.root_task().task_id
+        original = f"{root_id}/policy/0/0"
+        correction = next(row[0] for row in db.execute(
+            "SELECT operation_id FROM operations WHERE run_id=? AND operation_id LIKE ?",
+            (repo.run_id, "%/decision-correction")))
+        expected = {original, *(item["operation_id"] for item in attempts), correction}
+        consumed = {row[0] for row in db.execute("SELECT operation_id FROM consumption WHERE run_id=?", (repo.run_id,))}
+        assert consumed == expected
+        rows = [dict(row) for row in db.execute("SELECT operation_id,send_count,cost,hold FROM operations WHERE run_id=?", (repo.run_id,))]
+        assert all(row["send_count"] == 1 for row in rows)
+        assert sum(row["cost"] for row in rows) == 680
+        assert all(row["hold"] == 0 for row in rows)
+    assert calls.ledger.summary()["spent_microusd"] == 680
     before = calls.rows()
     assert turn(repo, calls, resume=True)["decision"] == result["decision"]
     assert calls.rows() == before and len(sent) == 4

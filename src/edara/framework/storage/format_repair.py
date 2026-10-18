@@ -265,6 +265,11 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
             if accepted:
                 row = calls.ledger.row(accepted["operation_id"])
                 return messages_from_dict([row["response"]])[0], accepted["operation_id"]
+            if prior_attempts and prior_attempts[-1].get("code") == "illegal_action":
+                last = prior_attempts[-1]
+                error = FrameworkError("illegal_action", last.get("diagnostic", "Policy action is not authorized"))
+                error.failed_operation_id = last["operation_id"]
+                raise error
             if len(prior_attempts) >= max_attempts:
                 last = prior_attempts[-1]
                 raise FrameworkError(last.get("code", "scientific_change_in_format_repair"),

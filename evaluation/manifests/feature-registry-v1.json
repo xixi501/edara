@@ -22095,6 +22095,137 @@
       ],
       "status": "accepted",
       "title": "Explicit paused engineering branch handoff with preserved unsettled costs"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_native_policy_schema.py::test_native_policy_memory_initial_extract_contract",
+          "tests/framework/test_native_tool_preflight.py::test_invalid_native_root_is_rejected_before_new_operation"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "The saved attempt52 schema is inspected read-only as the concrete reproduction; no old run is replayed or changed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.policy_root_object",
+            "metric_id": "policy_root_object",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.action_contract_unchanged",
+            "metric_id": "action_contract_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.native_preflight_before_publish",
+            "metric_id": "native_preflight_before_publish",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.fixed_and_maximum_no_send",
+            "metric_id": "fixed_and_maximum_no_send",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.historical_error_replay_preserved",
+            "metric_id": "historical_error_replay_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.memory_to_decide",
+            "metric_id": "memory_to_decide",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.budget_and_unknown_preserved",
+            "metric_id": "budget_and_unknown_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e57ae62a7cbd15655e2af550d263532b3bfa6e13",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "77fa3021014e2875e9e5283edbfa706d8001f172f08f9916369e1628efd95e1a",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/policy_output.py",
+            "sha256": "22dd85828b1e5d1bde826343e42e0ddfd69de5864752a1b2553e6cab7fbfd8d6"
+          },
+          {
+            "path": "src/edara/framework/providers/live.py",
+            "sha256": "9927902238a1acd9b7a1bc44d16cf1f942510369980151bded0d203787762da8"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "de20beaf135cb2303189d7651e7bb6a4f3503b249003f417a4f6060efd202247"
+          }
+        ],
+        "observation": "Attempt52 is cooperatively paused after one HTTP400; captured raw and 481350 micro-USD unconfirmed hold retained. User explicitly authorized fixing and continuing research under the same cumulative budget."
+      },
+      "consumers": [
+        "Native Policy memory tools",
+        "New live model/summary operation admission",
+        "Historical prepared request verification"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X32",
+          "P333-X33"
+        ]
+      },
+      "expected_behavior": "Declare the existing object-only Policy alternatives at the schema root. Reject malformed declared native function parameter roots for newly admitted live operations before publication/claim/transport, while preserving original stored request verification and error replay.",
+      "feature_id": "P333-X34",
+      "implementation": {
+        "boundary": "Repair the native schema envelope and add a minimum root-object guard inside the existing new-operation ledger branch; do not revalidate old schemas with a new admission rule.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/policy_output.py",
+          "src/edara/framework/providers/live.py",
+          "src/edara/framework/storage/resources.py"
+        ]
+      },
+      "non_goals": [
+        "No scientific gate, legal-menu, oneOf alternative or scope relaxation.",
+        "No edits to run51/52 frozen implementations, raw responses, charges or unknown holds.",
+        "No new recovery/version-binding system or automatic multi-run loop."
+      ],
+      "problem": "Attempt52 first Policy request was rejected HTTP400 because the newly exposed DecisionDraft function parameters omitted a root object type. Fake model tests did not validate this native interface requirement.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Native Policy object-root schema and new-operation tool preflight"
     }
   ],
   "registry_id": "edara-public-features",

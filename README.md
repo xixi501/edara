@@ -2,7 +2,7 @@
 
 当前真实停点为第51次，保持暂停；HTTP 400 响应及未知费用预留保留。本轮仅离线开发验证，没有启动52、调用付费模型或形成真实合格 Proposal。旧运行与冻结环境不随开发代码更新。
 
-P333-X33 为暂停的工程阻断分支增加显式交接模式，准备与创建使用同一资格检查。第52次仅做新环境冻结及零发送准备；实际创建时才原子移交执行绑定，旧任务、原响应和未确认费用仍属于第51次。验收及准备边界见 [交接验收记录](evaluation/manifests/p333-paused-branch-handoff-v1.json)。
+P333-X33 为暂停的工程阻断分支增加显式交接模式，准备与创建使用同一资格检查。第52次已在 `067ddd7` 完成新环境冻结及零发送准备，尚未创建运行身份；实际创建时才原子移交执行绑定，旧任务、原响应和未确认费用仍属于第51次。114项离线验证及准备边界见 [交接验收记录](evaluation/manifests/p333-paused-branch-handoff-v1.json)。
 
 P333-X32 在现有 LangGraph 图/checkpoint、LangChain Agent/摘要 middleware 和调用账本上接入原生 `AsyncSqliteStore`。Policy 可检索、回读有来源的历史后决策；Science/Proposal worker 接入记忆和工作记录回读，Proposal 包另区分必读材料与可选历史，Science 原必读范围不变。必要原文、反证和未解决 finding 保持可验证。同一研究 workspace 内的跨课题记忆只提供线索，摘要不签发科学接受。新配置显式启用，旧包保持原行为；离线范围、原始失败及最终源码绑定见 [X32 验收记录](evaluation/manifests/p333-research-memory-v1.json)。
 

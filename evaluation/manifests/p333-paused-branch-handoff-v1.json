@@ -6,8 +6,8 @@
   "date": "2026-10-18",
   "baseline_commit": "97efb5b6dc1b1ce7970a2cbf925ed39ef614b2d5",
   "registration_commit": "3470a3517cba42266c75018ba3448a46790b0658",
-  "implementation_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
-  "verification_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+  "implementation_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
+  "verification_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
   "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
   "checks": {
     "explicit_default_off": true,
@@ -204,16 +204,16 @@
       ]
     },
     {
-      "file": "E-DARA-framework-data/tmp/user/p333-x33-budget-final.xml",
-      "sha256": "964dd16dcc0cc0cbf1239aca456329dd638639b6958e25e6d8645bf93048510e",
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-build-final.xml",
+      "sha256": "a04a7bac839511deb2261a938fc7c7e852e9de091f376b72ae890d9a8b70fcb9",
       "tests": 23,
-      "errors": 0,
       "failures": 0,
+      "errors": 0,
       "skipped": 0,
-      "seconds": 22.027,
+      "seconds": 21.521,
       "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
-      "source_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
-      "scope": "Final CLI/preparation/generation-budget/script replay tests; includes eight CLI-material nodes also present in the regression batch. Final tool budget follow-up is accepted only from this batch.",
+      "source_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
+      "scope": "Final offline uv build entry, CLI, frozen preparation/script recovery, cumulative generation-only budget and adjacent materials CLI tests. Actual wheel build/install verified below.",
       "test_nodes": [
         "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
         "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_template_without_explicit_creation_anchor",
@@ -272,7 +272,7 @@
     "tests/framework/test_science_storage.py": "584233c2f42eeaca8207dd99278b988947c5524e12375f91a7076e665c424f91",
     "tests/framework/test_source_review_rework.py": "55bc21a46d977a635d3540f593df897361f4f46d14a764808259c1033a440b34",
     "tests/framework/test_user_materials_cli.py": "7763ff96fd0027ed3a80c883c3011ee09414a594e615494aeacba11042458e0e",
-    "tools/framework_live_attempt.py": "caaeef1a09b2d2ab5f20945fc97d245695c803c589a1a9d34c3782939460d887"
+    "tools/framework_live_attempt.py": "52f9edabc9c20ab19bad3f82b5be295b62c2f882da0aa6e664d4d0ef255559f0"
   },
   "intermediate_passed_batches": [
     {
@@ -310,9 +310,15 @@
       "sha256": "20d696e06e3fda9ac46dc3546a0a33a688a7b09e36e4cf8525d08cbd84b4da92",
       "final_acceptance_evidence": false,
       "reason": "Intermediate passed scope before final source, assertions or preparation-budget follow-up; final batches supersede it."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x33-budget-final.xml",
+      "sha256": "964dd16dcc0cc0cbf1239aca456329dd638639b6958e25e6d8645bf93048510e",
+      "final_acceptance_evidence": false,
+      "reason": "Budget-final tool tests were rerun after replacing the missing build frontend with the existing offline uv entry."
     }
   ],
-  "verification_method": "All pytest runs used tools/test_runner.py with fake provider/deterministic HTTP and repository-external isolated workspaces. Native runtime source fingerprint is identical across final batches. The tool-only generation budget follow-up was separately rerun in the final budget batch; it does not alter native runtime code.",
+  "verification_method": "All pytest runs used tools/test_runner.py with fake provider and isolated repository-external workspaces. Native runtime fingerprint is identical across accepted batches and the frozen installed environment. Tool-only budget/build changes were separately rerun in the final tool batch; the actual offline wheel build/install then passed.",
   "development_findings": [
     {
       "finding": "Preparing only checked paused/stopped flags, while actual binding rejected a different current paused lineage.",
@@ -333,6 +339,10 @@
     {
       "finding": "Generation wire preview used campaign availability, which also includes the reserved external-evaluation pool.",
       "resolution": "Preparation separately reads the cumulative generation scope and funds generation previews only from that balance; an exhausted generation scope cannot become ready because evaluation still has funds."
+    },
+    {
+      "finding": "Actual zero-send preparation stopped because python -m build was unavailable in the development interpreter.",
+      "resolution": "The sole build entry now uses the already required offline uv frontend and the declared pinned backend. Final tool regression and the actual wheel install passed; the failed unstarted preparation was archived intact."
     }
   ],
   "public_interfaces": {
@@ -354,8 +364,106 @@
     "Authorized workspace history is allowed by the new Policy memory prompt; hidden targets, external benchmark answers, private evaluations and blind challenge boundaries remain protected. The scientific problem text/hash is unchanged."
   ],
   "attempt52_preparation": {
-    "status": "pending",
-    "scope": "Freeze and zero-send preview only; no real run created and no permission to start."
+    "status": "ready",
+    "prepared_only": true,
+    "run_id": null,
+    "actual_handoff_performed": false,
+    "run51_binding": "current",
+    "frozen_git_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
+    "runtime_source_version": "4c07cfa3a10d3e1e16ef11cbeca3bfbdf8fd3a8590dcc0e0c16f395ead1f1dd2",
+    "source_bytes_verified": 433,
+    "wheel_sha256": "1feb8f12a1fab02edcd1462424a191b66b0e652cd16a5691a1b3f5a3bacaa2ef",
+    "checks": {
+      "complete_zero_send_preview": true,
+      "consistent_sqlite_backup": true,
+      "installed_source": true,
+      "new_live_runs_created": true,
+      "predecessor_eligibility": true,
+      "previous_owner_exited": true,
+      "service_and_budget_checked": true,
+      "source_and_material_binding": true
+    },
+    "new_live_runs_created": 0,
+    "new_paid_requests": 0,
+    "wire_requests_previewed": 15,
+    "wire_preview_sends": 0,
+    "wire_preview_scope": "Capacity/preparation of saved full requests, not real provider acceptance or new memory transcript quality.",
+    "campaign_spent_microusd": 32905847,
+    "campaign_held_microusd": 764595,
+    "generation": {
+      "available_microusd": 16329558,
+      "held_microusd": 764595,
+      "limit_microusd": 50000000,
+      "spent_microusd": 32905847
+    },
+    "evaluation_limit_microusd": 6000000,
+    "explicit_handoff_mode": true,
+    "evidence": [
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/release-ready.json",
+        "sha256": "95ab07cbef03877a12d7be867279e39b3bcf2db519d3d0baa2666c1dbb1419b5"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/prepare-result.json",
+        "sha256": "0e126d0bb6f034e2a94f829e1de26334ddcb17089096972a31faa4171646244f"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/installed-package.json",
+        "sha256": "5b2586a3d23c7b84df673f0026226dc6c8fcbf5f4a39d00fb58512d026c95665"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/environment-preparation.json",
+        "sha256": "6bb3a292cc317d2aa40a080c2d659277e6ca62f88d4550869c563528f724b19a"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/installed-preview.json",
+        "sha256": "ce7f9248cb7e10a53e27d2db67faf935687ef98b169a77aa25fe3ead6bb99ca8"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/materials-preparation.json",
+        "sha256": "20dc8b58d42785a6571bcec6117de814e632166b10eed51383c01f3c6420c0cc"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/wire-preview.json",
+        "sha256": "d73b2d31648c27d2f0915b9fb5791524eb9daf599f157d40d2b0f1aa235de86e"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/service-budget-evidence.json",
+        "sha256": "6bed5421426cdbef359365927ce0075f26842fff2dea7d6e711532d7ec8be718"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/predecessor-precheck.json",
+        "sha256": "71cf906f87b1ae606ddce1f81938bb6905a608bf7c80feeb9222454241206236"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/predecessor-proof.json",
+        "sha256": "71cf906f87b1ae606ddce1f81938bb6905a608bf7c80feeb9222454241206236"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/sqlite-backup.json",
+        "sha256": "2b72bf827292875a73a23cb8f761040a9ac11e010fb06440e6edeb8d51e24e73"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/start.py",
+        "sha256": "c01e3b96f71fe83db7335456b1d0128acf275e42aa23186f7ea6e16b057b5368"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/resume.py",
+        "sha256": "5308955f8e48a387e15297918fca8d603ce9297f628959313566f3ac71c82fc7"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/observe.py",
+        "sha256": "f9b22d7b95348eb000cc197cb534a39cd9da73bb7b039eff81273d307797a964"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/config/config.json",
+        "sha256": "76061c39751e3dba778cb4db567fe015267e9ec679fb7957079e19d5a8b5f876"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt52/config/parser.json",
+        "sha256": "ff062c08745a19b8f3859cdb63a3756f56a6a37f6cd932297613a44d15333b04"
+      }
+    ]
   },
   "prepared_input": {
     "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-config/config.json",
@@ -383,5 +491,43 @@
     "external_evaluation": false,
     "new_repair_attempt_framework": false,
     "push_or_merge": false
+  },
+  "preparation_failures": [
+    {
+      "status": "failed_before_model_or_run",
+      "code": "build_failed",
+      "reason": "Development interpreter did not contain the undeclared python build frontend; the offline cache also lacked it.",
+      "new_paid_requests": 0,
+      "new_live_runs_created": 0,
+      "resolution": "Use the already required uv build --offline --no-build-isolation with the pinned setuptools/wheel backend; no package or dependency changes were installed.",
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-build-missing/prepare-result.json",
+          "sha256": "ec1f69dcf6f839ae226b95f44173b650ef428fde290a579dfad3bc6a1f3208c6"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-build-missing/build.stderr.log",
+          "sha256": "9bd0c4ebd2bb5847dfc3765c3e5721937926b1612bad2e8149311cd4e7114267"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-build-missing/predecessor-precheck.json",
+          "sha256": "71cf906f87b1ae606ddce1f81938bb6905a608bf7c80feeb9222454241206236"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-build-missing/operator-prepare.stdout.json",
+          "sha256": "dca7fc701b80898ea2f468563ffc034782fba082e6485e7984854021678a9685"
+        }
+      ]
+    }
+  ],
+  "run51_preservation_after": {
+    "file": "E-DARA-framework-data/tmp/user/p333-x33-attempt52-config/run51-preservation-after.json",
+    "sha256": "15dd1205c026e9a7bdaf6f75ba3a2fc3b909b6630cea6ebc384969a76fca5cb7",
+    "exact_before_after_match": true,
+    "paused": true,
+    "stopped": false,
+    "binding_current": true,
+    "matching_python_processes": 0,
+    "checkpoint_and_owner_bytes_unchanged": true
   }
 }

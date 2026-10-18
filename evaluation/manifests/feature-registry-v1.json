@@ -22051,7 +22051,8 @@
         "boundary": "Extend existing research_progress qualification/bind and live attempt preparation, retaining all existing ledgers and checkpoints.",
         "commits": [
           "3470a3517cba42266c75018ba3448a46790b0658",
-          "940f442510a7cb8596aeee6be5e8277625cc192c"
+          "940f442510a7cb8596aeee6be5e8277625cc192c",
+          "067ddd7e4064408bb7716526e3787bfb0b4fea24"
         ],
         "paths": [
           "src/edara/framework/cli.py",
@@ -22072,18 +22073,19 @@
       ],
       "problem": "Run51 is paused with a saved HTTP error, unresolved metering and pending work; existing root-Policy settled handoff cannot authorize a fresh independent run, and preparation checks are weaker than creation.",
       "result": {
-        "bound_commit": "940f442510a7cb8596aeee6be5e8277625cc192c",
+        "bound_commit": "067ddd7e4064408bb7716526e3787bfb0b4fea24",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-paused-branch-handoff-v1.json",
         "schema_version": "edara.paused-branch-handoff-acceptance/v1",
-        "sha256": "5421597ce31070582723ab5a27f3dba9b977b3d3587a979aeb9da645f8feb29d",
+        "sha256": "ab33f6d4fcf4576a3adb220e244fd451db0538381ebbcca3b0bd3a59904ac701",
         "verdict": "passed",
         "verdict_field": "status"
       },
       "rollback": {
         "commits": [
           "3470a3517cba42266c75018ba3448a46790b0658",
-          "940f442510a7cb8596aeee6be5e8277625cc192c"
+          "940f442510a7cb8596aeee6be5e8277625cc192c",
+          "067ddd7e4064408bb7716526e3787bfb0b4fea24"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

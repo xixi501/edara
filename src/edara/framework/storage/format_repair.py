@@ -227,7 +227,7 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
                 "operation_id": attempt_identity, "code": last_error.code, "diagnostic": str(last_error)}]
             db.execute("UPDATE format_repairs SET data=? WHERE run_id=? AND task_id=?",
                 (dump(value), task.run_id, task.task_id))
-        correction = [*correction, fixed, HumanMessage(content=(
+        correction = [*correction, HumanMessage(content=(
             f"Repair attempt {attempt} changed substantive scientific content. Return the same scientific object again; "
             "only structural format may differ. Do not fix a scientific objection."))]
     raise last_error

@@ -126,8 +126,59 @@ def record_outcome(repo, db, task, package, draft, reads):
     db.execute("INSERT INTO metadata VALUES (?,?)", ("evidence-outcome:" + task.task_id, dump(outcome)))
 
 
+def _unconfirmed_review(repo, db, run_id, task_id):
+    """A different artifact/run cannot purchase a replacement for an unknown send."""
+    from .run_repository import RunBlobs
+    from ..domain.workspace import ScopedBlob
+    from ..domain.live import RawModelResponse, PreparedModelCall, LiveRunConfig
+    from ..domain.workspace import Task
+    import base64
+    from ..providers.live import _canonical
+
+    blobs = RunBlobs(repo.workspace.root / "runs" / run_id / "blobs", run_id)
+    for row in db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=?", (run_id, task_id)):
+        if row["slot_active"] or row["phase"] in {"dispatching", "outcome_unknown"}:
+            return True
+        if not row["send_count"] or row["phase"] == "not_sent":
+            continue
+        # A parsed, settled response is an existing kernel fact. Unparsed or
+        # unsettled outcomes require the actual immutable capture, not a label.
+        if row["phase"] == "received" and row["response_ref"] and row["cost"] is not None and not row["hold"]:
+            continue
+        raw_row = db.execute("SELECT reference FROM operation_raw_responses WHERE operation_id=?",
+                             (row["operation_id"],)).fetchone()
+        if not row["response_ref"] and raw_row is None:
+            return True
+        request = blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+        saved = json.loads(db.execute("SELECT data FROM tasks WHERE run_id=? AND task_id=?", (run_id, task_id)).fetchone()[0])
+        if request.get("task") is not None and request["task"] != saved:
+            raise FrameworkError("identity_conflict", "Historical review response has a different task binding")
+        if row["response_ref"]:
+            blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
+        if raw_row is not None:
+            raw = RawModelResponse.model_validate(blobs.get(ScopedBlob.model_validate_json(raw_row[0])))
+            prepared = PreparedModelCall.model_validate(request["prepared_call"])
+            if repo.workspace.identity["mode"] == "live":
+                from langchain_core.messages import messages_from_dict
+                from ..providers.live import verify_prepared_call
+                from .live_binding import select_profile
+                frozen = db.execute("SELECT data FROM live_configs WHERE run_id=?", (run_id,)).fetchone()
+                if frozen is None:
+                    raise FrameworkError("identity_conflict", "Historical live review lost its frozen configuration")
+                _, profile = select_profile(LiveRunConfig.model_validate_json(frozen[0]),
+                    Task.model_validate(saved), request.get("model_identity"))
+                verify_prepared_call(profile, prepared, messages=messages_from_dict(request["messages"]),
+                    tools=request["tools"], parameters=request.get("capacity_parameters"))
+            if (raw.request_fingerprint != prepared.request_fingerprint
+                    or prepared.quote.model_dump(mode="json") != json.loads(row["quote"])
+                    or (prepared.account_id, prepared.rate_group) != (row["account_id"], row["rate_group"])
+                    or base64.b64decode(prepared.wire_base64, validate=True) != _canonical(prepared.body)):
+                raise FrameworkError("identity_conflict", "Historical review raw response lost its original request binding")
+    return False
+
+
 def reviewable(repo, db, target, artifacts):
-    """A failed submission locks its adopted source scope, not the whole topic."""
+    """Current failed submissions keep feedback scope; history is not a verdict."""
     if not artifacts or not enabled(repo, db, target):
         return artifacts
     from .research_progress import lineage_for
@@ -148,9 +199,14 @@ def reviewable(repo, db, target, artifacts):
         return {spans[key] for key in artifact["data"].get("span_ids", ())}
     failed = []
     for run in sorted(runs):
-        for row in db.execute("SELECT p.data FROM packages p JOIN failures f USING(run_id,task_id) "
+        for row in db.execute("SELECT p.data,p.task_id,f.code FROM packages p LEFT JOIN failures f USING(run_id,task_id) "
                 "JOIN tasks t USING(run_id,task_id) WHERE p.run_id=? AND json_extract(t.data,'$.target_id')=? "
                 "AND json_extract(t.data,'$.work_kind')='review'", (run,target)):
+            # Preserve the same-run correction lane. Historical failures with
+            # no committed verdict do not scientifically reject new objects,
+            # regardless of their error code or overlapping source citations.
+            if not (run == repo.run_id and row["code"] is not None) and not _unconfirmed_review(repo, db, run, row["task_id"]):
+                continue
             for key in json.loads(row[0]).get("review_artifact_ids", ()):
                 if db.execute("SELECT 1 FROM science_reviews WHERE run_id=? AND artifact_id=?",(run,key)).fetchone():
                     continue  # A valid successor resolved this submission failure.

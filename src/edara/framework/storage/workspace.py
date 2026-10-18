@@ -131,9 +131,9 @@ class Workspace:
         check_root(self.root / "application.sqlite")
         if self.readonly:
             database = self.root / "application.sqlite"
-            wal = database.with_name(database.name + "-wal")
-            immutable = not wal.is_file() or wal.stat().st_size == 0
-            uri = database.as_uri() + "?mode=ro" + ("&immutable=1" if immutable else "")
+            # A missing or empty WAL does not make a live workspace immutable.
+            # Retain SQLite's locking and visibility of subsequent writer commits.
+            uri = database.as_uri() + "?mode=ro"
             db = sqlite3.connect(uri, uri=True, timeout=5, isolation_level=None)
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA query_only=ON")

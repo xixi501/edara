@@ -615,7 +615,7 @@ def test_formal_successor_review_releases_old_invalid_submission_scope(tmp_path)
     assert repo.inspect("review") == formal_reviews
 
 
-def test_failed_review_scope_survives_new_run_ids_but_reliable_source_view_is_distinct(tmp_path):
+def test_historical_failed_review_allows_first_review_without_resetting_source_work(tmp_path):
     from edara.framework.profiles.proposal import profile
     from edara.framework.storage.evidence_work import span_binding
     from edara.framework.storage.proposal_repository import create_proposal_run
@@ -660,10 +660,21 @@ def test_failed_review_scope_survives_new_run_ids_but_reliable_source_view_is_di
                                     atoms=(unchanged, reliable)))
     records = {row["data"]["key"]: row for row in repo.inspect("artifact") if row["kind"] == "atom"}
     view_state = repo.observe().research[0]
-    assert records["renamed-old-source"]["artifact_id"] in view_state["unavailable_review_object_ids"]
+    assert not view_state["unavailable_review_object_ids"]
     reviewer = authorize(repo, "review")
     selected = repo.package(reviewer).review_artifact_ids
-    assert selected == (records["new-reliable-view"]["artifact_id"],)
+    assert set(selected) == {records[key]["artifact_id"] for key in ("renamed-old-source", "new-reliable-view")}
+    # First independent review is possible; the original uncertain citation
+    # still cannot be accepted merely because a new run was authorized.
+    for span_id in repo.package(reviewer).required_span_ids:
+        repo.read_span(reviewer, span_id)
+    with repo.workspace.connection() as db:
+        judgments = tuple(ReviewItem(artifact_id=key, verdict="accepted", reason="Inspect original source quality.",
+            span_ids=tuple(repo._artifact_spans(db, key))) for key in selected)
+    accepted = ScienceDraft(kind="review", text="Attempt acceptance without changing the source.", reviews=judgments)
+    receipt, _ = finish(repo, reviewer, accepted)
+    assert receipt.status == "partial"
+    assert {row["artifact_id"] for row in repo.inspect("review")} == {records["new-reliable-view"]["artifact_id"]}
     new_gap = next(gap for gap in repo.observe().research[0]["gaps"] if not gap["original_review_ids"])
     reread, _ = dispatch_acquire(repo, gaps=(new_gap["gap_id"],), method="reread", targets=(doc.spans[-1].span_id,))
     package = repo.package(reread)
@@ -680,7 +691,7 @@ def test_failed_review_scope_survives_new_run_ids_but_reliable_source_view_is_di
     assert repeated["eligible_extract_span_ids"] == [] and repeated["evidence_bindings"] == []
     assert repeated["evidence_change"] is False
     assert original.task_id in old.observe().blocked_task_ids
-    assert old.inspect("review") == [] and repo.inspect("review") == []
+    assert old.inspect("review") == []
 
 
 def test_host_checkpoints_bound_acquisition_and_replays_without_calls(tmp_path, monkeypatch):

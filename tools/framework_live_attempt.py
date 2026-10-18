@@ -27,7 +27,14 @@ from edara.framework.domain.failures import (
 if __package__:
     from .framework_live_snapshot import ReadOnlyWorkspace
 else:
-    from framework_live_snapshot import ReadOnlyWorkspace
+    # Isolated frozen interpreters do not add this script directory to
+    # sys.path. Load only the adjacent collector; keep package imports frozen.
+    import importlib.util
+    _snapshot_spec = importlib.util.spec_from_file_location(
+        "_edara_live_snapshot", Path(__file__).with_name("framework_live_snapshot.py"))
+    _snapshot_module = importlib.util.module_from_spec(_snapshot_spec)
+    _snapshot_spec.loader.exec_module(_snapshot_module)
+    ReadOnlyWorkspace = _snapshot_module.ReadOnlyWorkspace
 
 
 RELEASE_SCHEMA = "edara.stage7-execution-release/v3"

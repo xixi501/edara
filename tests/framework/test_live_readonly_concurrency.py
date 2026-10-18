@@ -143,3 +143,13 @@ def test_snapshot_launcher_keeps_frozen_interpreter_source_and_collector_binding
         "--run-id", identity["run_id"], "--source-version", identity["source_version"]]
     assert kwargs["check"] is True
     assert result["collector_sha256"] == hashlib.sha256(collector.read_bytes()).hexdigest()
+
+
+def test_operator_script_loads_adjacent_collector_with_isolated_python():
+    import subprocess
+    import sys
+
+    result = subprocess.run([sys.executable, "-I", "-B", str(attempt.Path(attempt.__file__)), "--help"],
+        capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "prepare,start,observe,classify" in result.stdout

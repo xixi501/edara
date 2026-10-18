@@ -22405,6 +22405,334 @@
       ],
       "status": "accepted",
       "title": "Frozen confirmed-unsent connection recovery and paused wait handoff"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_summary_feedback.py::test_invalid_summary_is_corrected_without_replaying_worker"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Only read-only paused branch evidence; no historical run replay."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.same_history_feedback",
+            "metric_id": "same_history_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.received_replay_preserved",
+            "metric_id": "received_replay_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unknown_and_budget_preserved",
+            "metric_id": "unknown_and_budget_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.trusted_receipts_unchanged",
+            "metric_id": "trusted_receipts_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "AGENTS.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "3f74ae00c5ba8ffa99dcd130a4357134832feabe",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4a0d3016983764fdb2119c3c9d42347eb0211488608f74103299f51ab48b6f55",
+        "inputs": [
+          {
+            "path": "src/edara/framework/context/middleware.py",
+            "sha256": "cbfbac89ae0183a31e00d60ff3e688021ec67ef96be5031a77f25694f9297826"
+          }
+        ],
+        "observation": "Run54 remains in its original frozen environment; first extract failed invalid_summary, a legal second extract is active. Offline repair does not mutate the frozen run."
+      },
+      "consumers": [
+        "Recorded worker summarization",
+        "Summary schema validation",
+        "Worker checkpoint and task operation consumption"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X31",
+          "P333-X32",
+          "P333-X35"
+        ]
+      },
+      "expected_behavior": "Use existing recorded summary operations to correct rejected derived working notes against the same quoted history, bounded by frozen format-repair settings; preserve raw responses, diagnostics, fees, program-owned receipts and exact history. Do not apply scientific draft repair to malformed originals or change any scientific gate.",
+      "feature_id": "P333-X36",
+      "implementation": {
+        "boundary": "Reuse RecordedSummarization, AsyncCalls, deterministic operation IDs and existing task budget/configuration; no second recovery ledger, scheduler or task retry framework.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/context/middleware.py",
+          "tests/framework/test_summary_feedback.py"
+        ]
+      },
+      "non_goals": [
+        "No scientific gate or original malformed-science repair relaxation.",
+        "No changes to run54 frozen code, saved responses, fees or unknown holds.",
+        "No new recovery ledger, scheduler, budget or external evaluation."
+      ],
+      "problem": "Run54 preserved a paid malformed working_summary JSON response; the worker failed invalid_summary and Policy redispatched the entire extraction. The summarizer currently has no own schema-feedback path.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Recorded working-summary contract feedback before worker failure"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_memory_batches.py::test_two_granted_memory_reads_reach_decide_and_replay"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Only read-only paused branch evidence; no historical run replay."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.authorized_batch_to_decide",
+            "metric_id": "authorized_batch_to_decide",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.per_call_binding",
+            "metric_id": "per_call_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.restart_and_fees_preserved",
+            "metric_id": "restart_and_fees_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unauthorized_batch_not_executed",
+            "metric_id": "unauthorized_batch_not_executed",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "AGENTS.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "3f74ae00c5ba8ffa99dcd130a4357134832feabe",
+        "dirty": true,
+        "dirty_patch_sha256": "f64403de2869141d5f4b7d06201f73c11142af3e8161140511630e59e723cbac",
+        "input_bundle_sha256": "cd444c281d4773ccd542c8f39711ab9c146eeb7ba9113fd7018f26461e55d4a1",
+        "inputs": [
+          {
+            "path": "src/edara/framework/runtime/control.py",
+            "sha256": "f9b2690d39e72e41f229b5940efd22c7ecac3eff55116bb85df271a40df960ca"
+          },
+          {
+            "path": "src/edara/framework/storage/policy_context.py",
+            "sha256": "b16b98af8ac6a53d96e388edc53151660aef4d15d1690fff9463b239c9e7f961"
+          }
+        ],
+        "observation": "Run54 has cooperatively paused with all responses settled and no active operations. Independent summary-feedback X36 work is in progress in separate owned files."
+      },
+      "consumers": [
+        "Policy memory ToolNode",
+        "Policy observation delivery validator",
+        "Final decide and operation consumption"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X32",
+          "P333-X35"
+        ]
+      },
+      "expected_behavior": "Validate the original read-only batch and execute each authorized memory call serially through existing ToolNode/invoke_tool, returning exactly one bound ToolMessage per original call. Preserve request observation, grants, immutable responses, charges and final decide authorization; mixed action or unauthorized tools never execute.",
+      "feature_id": "P333-X37",
+      "implementation": {
+        "boundary": "Reuse current Policy memory tool loop, serial ToolNode, per-call receipts and validate_observation; no parallel shared active_call or new task/controller.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/runtime/control.py",
+          "tests/framework/test_policy_memory_batches.py"
+        ]
+      },
+      "non_goals": [
+        "No scientific gate or original malformed-science repair relaxation.",
+        "No changes to run54 frozen code, saved responses, fees or unknown holds.",
+        "No new recovery ledger, scheduler, budget or external evaluation."
+      ],
+      "problem": "Run54 Policy returned two legitimate read_memory calls with unique IDs, both granted in the exact request directory. The controller rejected len(tool_calls)!=1 as unauthorized before either read; this is a controller restriction, not an actual scope violation.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Serial authorized Policy memory tool batches in one native response"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_source_read_feedback.py::test_second_unread_citation_gets_same_task_feedback_and_actual_read"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Only read-only paused branch evidence; no historical run replay."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.same_task_multiple_feedback",
+            "metric_id": "same_task_multiple_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.feedback_survives_summary",
+            "metric_id": "feedback_survives_summary",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.directory_not_a_read",
+            "metric_id": "directory_not_a_read",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.progress_restart_and_budget",
+            "metric_id": "progress_restart_and_budget",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.final_read_gate_preserved",
+            "metric_id": "final_read_gate_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "AGENTS.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "3f74ae00c5ba8ffa99dcd130a4357134832feabe",
+        "dirty": true,
+        "dirty_patch_sha256": "1003475a4525d3c261728e25e22372392ed566a823083422416db0521a48cc74",
+        "input_bundle_sha256": "06e42a67aaaefeadb4604f35852d34deae1fb9e40586e9413943d1b7984eb31d",
+        "inputs": [
+          {
+            "path": "src/edara/framework/runtime/science.py",
+            "sha256": "5d5b761b3673c854354780ff19192a34c73e6aed6866f16ae623427aea60fc83"
+          },
+          {
+            "path": "src/edara/framework/context/middleware.py",
+            "sha256": "cbfbac89ae0183a31e00d60ff3e688021ec67ef96be5031a77f25694f9297826"
+          }
+        ],
+        "observation": "Actual run54 two-stage source-read failure audited read-only: initial three misses were read, later one new reference was not read. No missing read-receipt evidence; independent X36/X37 repairs occupy other owned regions."
+      },
+      "consumers": [
+        "Science native ToolStrategy",
+        "Current-task source-read validator",
+        "Mandatory context and summary compaction"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X32",
+          "P333-X36"
+        ]
+      },
+      "expected_behavior": "Check missing source reads through the existing native Science ToolStrategy, retain dynamic read obligations in the existing Agent checkpoint and mandatory context, and continue only with actual read progress under the original budget. Final source-read Gate remains unchanged; no repeated fresh task is needed to obtain another reading opportunity.",
+      "feature_id": "P333-X38",
+      "implementation": {
+        "boundary": "Reuse Science ToolStrategy, AgentMiddleware/checkpoint fields, MandatoryContext and exact task reads; remove obsolete one-round wrapper, not the scientific reading validator.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/context/middleware.py",
+          "tests/framework/test_source_read_feedback.py"
+        ]
+      },
+      "non_goals": [
+        "No scientific gate or original malformed-science repair relaxation.",
+        "No changes to run54 frozen code, saved responses, fees or unknown holds.",
+        "No new recovery ledger, scheduler, budget or external evaluation."
+      ],
+      "problem": "Run54 extract corrected the first three unread citations, then added a different unread citation. The runtime hardcoded one feedback round and working summarization removed the dynamic feedback. The reading rejection is correct; global coverage-directory IDs are not current-task reads.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Native same-task source-read feedback with pinned unresolved obligations"
     }
   ],
   "registry_id": "edara-public-features",

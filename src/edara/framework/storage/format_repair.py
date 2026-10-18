@@ -28,6 +28,36 @@ def _saved_request_messages(calls, operation_id):
     return messages_from_dict(rows)
 
 
+def _contract_error(calls, task, response):
+    """Validate the repaired output with the task's actual output contract."""
+    value = scientific_object(response)
+    tool = response.tool_calls[0]["name"] if not response.invalid_tool_calls and len(response.tool_calls) == 1 else None
+    try:
+        if tool == "ProposalDraft" or task.work_kind in {
+                "candidate", "check_candidate", "compare_candidates", "method", "plan",
+                "review_proposal", "revise_candidate", "revise_proposal"}:
+            from ..domain.proposal_output import validate_draft
+            validate_draft(value, task)
+        elif tool == "ScienceDraft" or task.role in {"evidence", "reviewer"}:
+            from ..domain.science_output import validate_draft
+            package = calls.repository.package(task)
+            validate_draft(value, task, material_coverage=bool(package.material_coverage),
+                           eligible_evidence_ids=package.eligible_evidence_ids)
+        elif tool == "StudyDraft":
+            from ..domain.study import StudyDraft
+            StudyDraft.model_validate(value)
+        elif tool == "ReportDraft":
+            from ..domain.reporting import ReportDraft
+            ReportDraft.model_validate(value)
+        else:
+            from ..domain.workspace import DecisionDraft
+            DecisionDraft.model_validate(value)
+    except Exception as error:
+        return FrameworkError("invalid_model_output",
+            f"Repaired output still violates its authorized contract: {error}")
+    return None
+
+
 def scientific_object(response):
     if response.invalid_tool_calls or len(response.tool_calls) > 1:
         raise FrameworkError("format_repair_ineligible", "Ambiguous or syntactically incomplete calls cannot be repaired")
@@ -68,11 +98,34 @@ def semantic_form(value, field=None):
     return [type(value).__name__, value]
 
 
+def repair_row_for_operation(db, run_id, operation_id):
+    """Return the persisted repair row for an original or later attempt operation."""
+    for row in db.execute("SELECT * FROM format_repairs WHERE run_id=?", (run_id,)):
+        data = json.loads(row["data"])
+        if row["operation_id"] == operation_id:
+            return row, data, None
+        for attempt in data.get("attempts", ()):
+            if attempt.get("operation_id") == operation_id:
+                return row, data, attempt
+    return None
+
+
+def effective_attempt_operation(data):
+    """Accepted attempt if any, otherwise the last recorded attempt."""
+    attempts = data.get("attempts", ())
+    accepted = next((item for item in attempts if item.get("code") == "accepted"), None)
+    return (accepted or (attempts[-1] if attempts else None) or {}).get("operation_id")
+
+
 def original_request(repo, db, operation_id, request):
     """A repaired Policy decision still binds its exact original observation."""
-    row = db.execute("SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=?", (repo.run_id, operation_id)).fetchone()
-    from .policy_feedback import original_operation
-    prior = row[0] if row is not None else original_operation(db, operation_id)
+    found = repair_row_for_operation(db, repo.run_id, operation_id)
+    row = found[0] if found else None
+    if row is not None:
+        prior = row["original_operation_id"]
+    else:
+        from .policy_feedback import original_operation
+        prior = original_operation(db, operation_id)
     if prior is None: return request
     original = repo._operation(db, prior)
     saved = repo.blobs.get(ScopedBlob.model_validate_json(original["request_ref"]))
@@ -224,6 +277,22 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
             correction = [*correction, HumanMessage(content=(
                 f"Repair attempt {attempt} was not valid JSON/schema: {failure}. "
                 "Return the same complete scientific object with only the required structural correction; do not change scientific content."))]
+            continue
+        contract_error = _contract_error(calls, task, fixed)
+        if contract_error is not None:
+            last_error = contract_error
+            with calls.repository.workspace.transaction() as db:
+                current = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?",
+                    (task.run_id, task.task_id)).fetchone()
+                value = json.loads(current[0])
+                value["attempts"] = [*value.get("attempts", ()), {"attempt": attempt,
+                    "operation_id": attempt_identity, "code": contract_error.code,
+                    "diagnostic": str(contract_error)}]
+                db.execute("UPDATE format_repairs SET data=? WHERE run_id=? AND task_id=?",
+                    (dump(value), task.run_id, task.task_id))
+            correction = [*correction, HumanMessage(content=(
+                f"Repair attempt {attempt} still violates the authorized output contract: {contract_error}. "
+                "Fix only the structural contract; do not change scientific content."))]
             continue
         try:
             changed = semantic_form(scientific_object(fixed)) != normalized

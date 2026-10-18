@@ -64,10 +64,9 @@ def find_b_baseline(db, repo, history, operation_id):
                 return record
         prior = original_operation(db, current)
         if prior is None:
-            row = db.execute(
-                "SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=?",
-                (repo.run_id, current)).fetchone()
-            prior = row[0] if row else None
+            from .format_repair import repair_row_for_operation
+            found = repair_row_for_operation(db, repo.run_id, current)
+            prior = found[0]["original_operation_id"] if found is not None else None
         current = prior
     raise FrameworkError("identity_conflict",
         "No Policy structural baseline found on the actual correction chain; binding is missing or broken")

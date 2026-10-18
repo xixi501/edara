@@ -214,14 +214,20 @@ class RunRepository:
         # An admitted decision also consumes the exact invalid choices it
         # explicitly corrected; none can later serve another decision.
         from .policy_feedback import original_operation
+        from .format_repair import repair_row_for_operation
         pending, ancestors = list(call_ids), []
         while pending:
             identity = pending.pop()
             if identity in ancestors: continue
             ancestors.append(identity)
-            pending.extend(r[0] for r in db.execute(
-                "SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=? AND task_id=?",
-                (self.run_id, identity, task_id)))
+            found = repair_row_for_operation(db, self.run_id, identity)
+            if found is not None:
+                row, data, _ = found
+                pending.append(row["original_operation_id"])
+                pending.extend(item["operation_id"] for item in data.get("attempts", ())
+                               if item.get("operation_id") and db.execute(
+                                   "SELECT 1 FROM operations WHERE run_id=? AND operation_id=? AND phase IN ('received','received_unsettled')",
+                                   (self.run_id, item["operation_id"])).fetchone())
             prior = original_operation(db, identity)
             if prior: pending.append(prior)
         call_ids = tuple(ancestors)

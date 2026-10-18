@@ -118,12 +118,18 @@ def _original(repo, db, task_id):
     if failure[0] not in SOURCE_CODES and not (raw and enabled(repo, db, task.target_id)):
         return None
     repair = db.execute("SELECT * FROM format_repairs WHERE run_id=? AND task_id=?", (repo.run_id,task_id)).fetchone()
+    repair_data = json.loads(repair["data"]) if repair else {}
+    from .format_repair import effective_attempt_operation
+    fixed_operation = effective_attempt_operation(repair_data) or (repair["operation_id"] if repair else None)
     fixed = (db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND operation_id=?",
-        (repo.run_id,task_id,repair["operation_id"])).fetchone() if repair else None)
+        (repo.run_id,task_id,fixed_operation)).fetchone() if fixed_operation else None)
+    repair_attempt_ids = {item.get("operation_id") for item in repair_data.get("attempts", ())}
     candidates = []
     for row in db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' AND response_ref IS NOT NULL ORDER BY rowid",
                           (repo.run_id, task_id)):
         if repair and row["operation_id"] != repair["original_operation_id"]:
+            continue
+        if row["operation_id"] in repair_attempt_ids:
             continue
         if db.execute("SELECT 1 FROM format_repairs WHERE run_id=? AND operation_id=?", (repo.run_id,row["operation_id"])).fetchone():
             continue

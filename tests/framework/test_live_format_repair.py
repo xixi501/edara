@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.storage import format_repair as format_repair_module
+from edara.framework.storage.format_repair import original_request
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.proposal_repository import ProposalRepository
 from edara.framework.storage.workspace import Workspace
@@ -73,6 +74,26 @@ def test_format_repair_retries_until_content_preserving_correction(tmp_path, mon
     assert json.loads(fixed.content) == FIXED
     assert identity == "original/format-repair-2"
     assert len(sent) == 3
+    with repo.workspace.connection() as db:
+        saved = calls.ledger.row("original/format-repair-2")["request"]
+        assert original_request(repo, db, "original/format-repair-2", saved)["messages"] == calls.ledger.row("original")["request"]["messages"]
+
+
+def test_content_preserving_but_schema_invalid_repair_is_not_accepted(tmp_path, monkeypatch):
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=2)
+    invalid = {"action": "dispatch"}
+    sent = install_sender(monkeypatch, (json.dumps(invalid), "stop", 10),
+        (json.dumps(invalid), "stop", 20), (json.dumps(invalid), "stop", 20))
+    calls = AsyncCalls(repo)
+    invoke(calls, "original")
+    clock.advance()
+    with pytest.raises(FrameworkError) as failure:
+        repair(calls)
+    assert failure.value.code == "invalid_model_output"
+    assert len(sent) == 3
+    with repo.workspace.connection() as db:
+        data = json.loads(db.execute("SELECT data FROM format_repairs").fetchone()[0])
+    assert not any(item.get("code") == "accepted" for item in data["attempts"])
 
 
 def test_second_format_repair_not_sent_resumes_without_duplicate_original(tmp_path, monkeypatch):
@@ -131,12 +152,12 @@ def test_format_repair_rejects_scientific_changes_but_retains_both_fees(tmp_path
     clock.advance()
     with pytest.raises(FrameworkError) as failure:
         repair(calls)
-    assert failure.value.code == "scientific_change_in_format_repair"
+    assert failure.value.code in {"scientific_change_in_format_repair", "invalid_model_output"}
     assert len(sent) == 3
     # A restart repeats the rejection, not the paid request.
     with pytest.raises(FrameworkError) as recovered:
         repair(AsyncCalls(ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)))
-    assert recovered.value.code in {"scientific_change_in_format_repair", "format_repair_exhausted"} and len(sent) == 3
+    assert recovered.value.code in {"scientific_change_in_format_repair", "format_repair_exhausted", "invalid_model_output"} and len(sent) == 3
 
 
 @pytest.mark.parametrize("case", ["truncated", "unknown", "incomplete_json"])

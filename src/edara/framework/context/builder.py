@@ -181,7 +181,8 @@ class ContextBuilder:
         self.repo = repo
 
     def build(self, task) -> dict:
-        package = _context_package(task, self.repo.package(task))
+        stored_package = self.repo.package(task)
+        package = _context_package(task, stored_package)
         if package.task_id != task.task_id or package.run_id != task.run_id:
             raise FrameworkError("scope_violation", "Task package belongs to another task or run")
         # read_span records every body and contextual span actually put in input.
@@ -205,7 +206,7 @@ class ContextBuilder:
                     "source_view": refs[key].source_view} for key in artifact["required_source_span_ids"]],
                 "rule": "Exactly one verdict covering every required citation. Accepted requires all adopted original citations reliable; adding another reliable citation does not cancel an unreliable necessary citation."}
                 for artifact in context["artifacts"] if artifact["artifact_id"] in package.review_artifact_ids]
-            if package.acquisition_outcomes:
+            if stored_package.acquisition_outcomes:
                 from ..domain.workspace import ScopedBlob
                 reports = []
                 with self.repo.workspace.connection() as db:

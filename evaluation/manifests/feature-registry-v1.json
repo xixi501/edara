@@ -22918,6 +22918,140 @@
       ],
       "status": "in_progress",
       "title": "Do not convert historical uncommitted engineering reviews into permanent current source locks"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_scientific_continuation.py::test_compatible_stages_continue_without_regeneration"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Read-only inventory of run55 and isolated fake continuation tests, no old run replay."
+        },
+        "metrics": [
+          {
+            "metric_id": "compatible_committed_stages_reused",
+            "evidence_field": "checks.compatible_committed_stages_reused",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "affected_dependencies_invalidated",
+            "evidence_field": "checks.affected_dependencies_invalidated",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "source_reads_review_scope_preserved",
+            "evidence_field": "checks.source_reads_review_scope_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "interrupted_handoff_idempotent",
+            "evidence_field": "checks.interrupted_handoff_idempotent",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "old_sends_costs_and_holds_preserved",
+            "evidence_field": "checks.old_sends_costs_and_holds_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "actual_live_entry_uses_continuation",
+            "evidence_field": "checks.actual_live_entry_uses_continuation",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "AGENTS.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "5af8800d094dbd81f14db87ad811e644e81b04d5",
+        "dirty": true,
+        "dirty_patch_sha256": "040a3830de888688a9800a235a1fcff7cae26705a9a6420306a640c3e2cff921",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/research_progress.py",
+            "sha256": "bf6a59df0ca6e82ade72ccdb7b096277e8b9d114b6f9498e215c97cce369a00b"
+          },
+          {
+            "path": "src/edara/framework/storage/live_repository.py",
+            "sha256": "49d2e622b83122f93643faed4194489bb2d010b0791933588351c91a074ece07"
+          },
+          {
+            "path": "src/edara/framework/storage/user_materials.py",
+            "sha256": "45c192ff3bdd5adc724a1a9925076ada173fac4b4b0db4acf187cb4e7fc34511"
+          },
+          {
+            "path": "tools/framework_live_attempt.py",
+            "sha256": "7418ff296e413f1cf7b8cde3c2945035ebdff9d67fb6a06cea7a081202c9270d"
+          }
+        ],
+        "input_bundle_sha256": "f38446c6f1a1d813cc28722a099d63cf09b459fa20c91ef6e489b180e0a86ef8",
+        "observation": "Run55 stopped and quiescent; no new real run is allowed before compatibility continuation is implemented and verified. Current original stages:24 science artifacts,10 source reviews; no candidates or complete Proposal."
+      },
+      "consumers": [
+        "Frozen live preparation and create_live_run",
+        "Scientific source/artifact/review and dependency views",
+        "Policy legal menu and independent Reviewer submission",
+        "Original operations, cumulative budget and lineage execution authority"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X32",
+          "P333-X33",
+          "P333-X39"
+        ]
+      },
+      "expected_behavior": "Audit existing recovery mechanisms, then extend existing live handoff with source/config/parser/schema/validator/dependency-bound compatibility. Reuse compatible committed current artifacts and qualified scoped reviews with exact origin mappings; invalidate only affected dependencies, keep unsubmitted drafts separate. Preserve old rows/responses/failures/costs/holds, unknown protections and correction opportunities. Idempotent creation and recovery must not regenerate or charge reused stages.",
+      "feature_id": "P333-X40",
+      "implementation": {
+        "boundary": "Extend existing lineage/create transaction, stage compatibility and normal scientific consumers; no parallel recovery framework, scheduler or copied operation billing.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/storage/live_repository.py",
+          "src/edara/framework/storage/user_materials.py",
+          "tools/framework_live_attempt.py",
+          "tests/framework/test_scientific_continuation.py"
+        ]
+      },
+      "non_goals": [
+        "No new real run before the verified compatibility loop.",
+        "No blind copying of accepted status or revival of stale/invalid scientific facts.",
+        "No unknown resend, original-row rewrite, campaign or correction quota reset.",
+        "No conversion of legacy agent storage into current framework storage or new recovery framework."
+      ],
+      "problem": "The legacy agent has explicit stage-prefix continuation and the framework has same-run LangGraph recovery and atomic lineage handoff. The current live creation path still starts empty scientific tables after an engineering source change, so run55 committed extraction and scoped reviews would be paid for again. Memory references are not scientific inheritance.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Continue compatible committed scientific stages through the existing framework handoff"
     }
   ],
   "registry_id": "edara-public-features",

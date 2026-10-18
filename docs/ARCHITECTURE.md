@@ -1,5 +1,15 @@
 # 架构与制品契约
 
+## P333-X40：兼容成果接续，沿用现有事务与谱系
+
+旧 `edara.agent.stage_checkpoints` 已提供 `parsed`、`atoms_reviewed`、`evidence_ready` 等阶段及语句、关系图处理边界，按源码影响保留不可变前缀。它的版本化状态库不能直接当作 framework 科学表使用。framework 的 `AsyncSqliteSaver` 负责同一冻结源码下的执行恢复；科学制品的文档head、问题/证据revision及依赖负责当前性；`research_progress` 的交接负责执行所有权和累计科研身份。四者职责不同，记忆索引不能替代正式成果接续。
+
+新入口在既有 `create_science_run → initialize_proposal → initialize_live` 同一事务内重核封存兼容计划，并投影当前前驱已经正式提交的来源阶段成果。计划绑定完整前后源码与运行依赖清单、逐项变更影响说明、实际配置/来源/解析器，以及原行、blob、读集、receipt、响应、消费绑定和科学顺序。只换源码总hash或run_id不构成科学失效理由；未声明或损坏的证据不能静默降级为重新生成。
+
+科学内容和原读证据保留真实来源，source/document/span/artifact/review ID有精确映射；本地外键使用不可执行的provenance actor，并明确原作者/Reviewer。新任务的 `science_reads` 初始为空，独立Reviewer仍须实际读取。审查只有在原对象、来源、验证器和独立性范围复核通过后继续有效；原负评和未解决gap不会因失效而丢弃。局部失效沿实际依赖传播，兼容文档与成果继续保留；原始记录、operations、consumption和checkpoint不复制成新的执行或计费。
+
+首版适配第55次实际拥有的解析、来源筛选、atom、statement、relation及来源审查。当前没有候选或综合结论可继承。遇尚未适配的后续科学阶段时明确拒绝，不能悄悄从头生成。接续使用原交接资格和创建事务；重复创建恢复校验已投影的不可变事实，正常后续head、补证和新审查仍可推进。没有另建调度器、checkpoint存储或恢复框架。
+
 ## P333-X39：首次来源审查与历史失败
 
 `evidence_work.reviewable` 继续限制当前任务的未解决提交失败，复用原反馈与来源范围。历史任务没有正式审查结论且发送状态已确认时，失败包不再成为新对象首次独立审查的永久来源锁；判断依实际操作、原响应及活动状态，不列举可放行的错误码。未知发送仍保留范围限制，已保存响应但费用未确认不会解除其费用预留。

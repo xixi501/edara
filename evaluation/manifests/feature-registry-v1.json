@@ -22953,7 +22953,65 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_scientific_continuation.py::test_compatible_stages_continue_without_regeneration"
+          "tests/framework/test_continuation_compatibility.py::test_audited_provenance_only_change_still_rechecks_existing_scientific_facts[edara/framework/context/builder.py]",
+          "tests/framework/test_continuation_compatibility.py::test_audited_provenance_only_change_still_rechecks_existing_scientific_facts[edara/framework/storage/material_coverage.py]",
+          "tests/framework/test_continuation_compatibility.py::test_audited_provenance_only_change_still_rechecks_existing_scientific_facts[edara/framework/storage/science_sources.py]",
+          "tests/framework/test_continuation_compatibility.py::test_audited_provenance_only_change_still_rechecks_existing_scientific_facts[edara/framework/storage/science_submission.py]",
+          "tests/framework/test_continuation_compatibility.py::test_corrupt_original_scientific_provenance_is_rejected_not_regenerated[artifact_text]",
+          "tests/framework/test_continuation_compatibility.py::test_corrupt_original_scientific_provenance_is_rejected_not_regenerated[blob]",
+          "tests/framework/test_continuation_compatibility.py::test_corrupt_original_scientific_provenance_is_rejected_not_regenerated[read_hash]",
+          "tests/framework/test_continuation_compatibility.py::test_corrupt_original_scientific_provenance_is_rejected_not_regenerated[receipt_identity]",
+          "tests/framework/test_continuation_compatibility.py::test_corrupt_original_scientific_provenance_is_rejected_not_regenerated[review_reason]",
+          "tests/framework/test_continuation_compatibility.py::test_explicit_review_rule_change_invalidates_review_but_not_original_artifacts",
+          "tests/framework/test_continuation_compatibility.py::test_multiformat_review_retains_exact_consumption_and_detects_changed_attempt_binding[format_repair]",
+          "tests/framework/test_continuation_compatibility.py::test_native_committed_source_stage_is_retained_with_exact_readonly_proof",
+          "tests/framework/test_continuation_compatibility.py::test_parser_change_invalidates_its_document_dependency_closure",
+          "tests/framework/test_continuation_compatibility.py::test_provided_pdf_bindings_screenings_and_negative_review_remain_exact",
+          "tests/framework/test_continuation_compatibility.py::test_statement_change_propagates_to_relations_and_their_reviews",
+          "tests/framework/test_continuation_compatibility.py::test_unbound_or_scientifically_empty_compatibility_declarations_are_rejected[duplicate]",
+          "tests/framework/test_continuation_compatibility.py::test_unbound_or_scientifically_empty_compatibility_declarations_are_rejected[empty_validator]",
+          "tests/framework/test_continuation_compatibility.py::test_unbound_or_scientifically_empty_compatibility_declarations_are_rejected[omitted]",
+          "tests/framework/test_continuation_compatibility.py::test_unbound_or_scientifically_empty_compatibility_declarations_are_rejected[runtime_omitted]",
+          "tests/framework/test_continuation_compatibility.py::test_unbound_or_scientifically_empty_compatibility_declarations_are_rejected[wrong_current_manifest]",
+          "tests/framework/test_continuation_compatibility.py::test_unbound_or_scientifically_empty_compatibility_declarations_are_rejected[wrong_hash]",
+          "tests/framework/test_continuation_compatibility.py::test_unsubmitted_work_is_listed_without_becoming_scientific_progress",
+          "tests/framework/test_continuation_compatibility.py::test_unsupported_later_scientific_stage_does_not_silently_start_fresh",
+          "tests/framework/test_continuation_materials.py::test_actual_reparse_after_code_change_restores_only_missing_document_heads",
+          "tests/framework/test_continuation_materials.py::test_changed_source_cannot_reuse_old_batch_to_bypass_campaign_fulltext_quota",
+          "tests/framework/test_continuation_materials.py::test_continuation_material_indexes_rollback_with_the_new_run",
+          "tests/framework/test_continuation_materials.py::test_continuation_reprepares_only_changed_pdf_or_parser_and_replays_without_imports[none]",
+          "tests/framework/test_continuation_materials.py::test_continuation_reprepares_only_changed_pdf_or_parser_and_replays_without_imports[parser]",
+          "tests/framework/test_continuation_materials.py::test_continuation_reprepares_only_changed_pdf_or_parser_and_replays_without_imports[raw]",
+          "tests/framework/test_continuation_materials.py::test_continuation_reprepares_only_changed_pdf_or_parser_and_replays_without_imports[raw_new_source]",
+          "tests/framework/test_continuation_materials.py::test_material_table_installation_does_not_commit_the_callers_transaction",
+          "tests/framework/test_continuation_materials.py::test_new_parse_must_match_the_sealed_continuation_parser",
+          "tests/framework/test_continuation_materials.py::test_partial_material_delivery_recovers_from_saved_bytes_without_duplicate_parse[after_import_bytes]",
+          "tests/framework/test_continuation_materials.py::test_partial_material_delivery_recovers_from_saved_bytes_without_duplicate_parse[after_import_document]",
+          "tests/framework/test_continuation_materials.py::test_partial_material_delivery_recovers_from_saved_bytes_without_duplicate_parse[after_import_saved]",
+          "tests/framework/test_continuation_materials.py::test_revalidated_cache_does_not_restore_invalid_science_or_replace_a_newer_head",
+          "tests/framework/test_science_tool_json.py::test_empty_and_nonempty_ranking_and_artifact_results_preserve_native_tool_semantics",
+          "tests/framework/test_science_tool_json.py::test_empty_artifact_tool_is_json_text_and_needs_no_model_repair",
+          "tests/framework/test_scientific_continuation.py::test_continuation_reentry_rejects_changed_inherited_scientific_rows[artifact]",
+          "tests/framework/test_scientific_continuation.py::test_continuation_reentry_rejects_changed_inherited_scientific_rows[review]",
+          "tests/framework/test_scientific_continuation.py::test_invalidated_review_preserves_negative_objection_without_reextracting",
+          "tests/framework/test_scientific_continuation.py::test_invalidated_statement_keeps_original_atom_and_reopens_only_affected_work",
+          "tests/framework/test_scientific_continuation.py::test_native_continuation_keeps_extraction_reviews_and_requires_new_reviewer_reads",
+          "tests/framework/test_scientific_continuation.py::test_projection_failure_rolls_back_binding_and_retries_without_duplicate_facts",
+          "tests/framework/test_scientific_continuation.py::test_reordered_original_rows_invalidate_the_sealed_plan_without_changing_payloads",
+          "tests/framework/test_scientific_continuation.py::test_scientific_order_preserves_latest_verdict_and_earlier_negative_gap",
+          "tests/framework/test_scientific_continuation.py::test_second_continuation_traces_actual_actors_across_projection_and_new_reviews",
+          "tests/framework/test_scientific_continuation_preparation.py::test_continuation_mode_requires_successful_scientific_precheck",
+          "tests/framework/test_scientific_continuation_preparation.py::test_continuation_source_boundary_uses_frozen_interpreter_without_execution",
+          "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[None]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[plan_file]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[projected_artifact]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_generated_start_binds_scientific_plan_to_creation_and_reentry",
+          "tests/framework/test_scientific_continuation_preparation.py::test_live_preparation_cannot_silently_regenerate_committed_science",
+          "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[None]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[extra]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[file]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[run]",
+          "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[source]"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -23056,13 +23114,28 @@
       "feature_id": "P333-X40",
       "implementation": {
         "boundary": "Extend existing lineage/create transaction, stage compatibility and normal scientific consumers; no parallel recovery framework, scheduler or copied operation billing.",
-        "commits": [],
+        "commits": [
+          "be277d2ec8dc50ad0f2ae7fcdd6c305192a288d7",
+          "5cdb10080f97bdcf8357211779b59b0281f0ccd6"
+        ],
         "paths": [
-          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/context/builder.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/storage/continuation_compatibility.py",
+          "src/edara/framework/storage/evidence_work.py",
           "src/edara/framework/storage/live_repository.py",
+          "src/edara/framework/storage/material_coverage.py",
+          "src/edara/framework/storage/science_sources.py",
+          "src/edara/framework/storage/science_submission.py",
+          "src/edara/framework/storage/scientific_continuation.py",
           "src/edara/framework/storage/user_materials.py",
-          "tools/framework_live_attempt.py",
-          "tests/framework/test_scientific_continuation.py"
+          "tests/framework/test_continuation_compatibility.py",
+          "tests/framework/test_continuation_materials.py",
+          "tests/framework/test_science_tool_json.py",
+          "tests/framework/test_scientific_continuation.py",
+          "tests/framework/test_scientific_continuation_preparation.py",
+          "tests/framework/test_user_materials.py",
+          "tools/framework_live_attempt.py"
         ]
       },
       "non_goals": [
@@ -23072,16 +23145,27 @@
         "No conversion of legacy agent storage into current framework storage or new recovery framework."
       ],
       "problem": "The legacy agent has explicit stage-prefix continuation and the framework has same-run LangGraph recovery and atomic lineage handoff. The current live creation path still starts empty scientific tables after an engineering source change, so run55 committed extraction and scoped reviews would be paid for again. Memory references are not scientific inheritance.",
-      "result": null,
+      "result": {
+        "bound_commit": "5cdb10080f97bdcf8357211779b59b0281f0ccd6",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-scientific-continuation-v1.json",
+        "schema_version": "edara.scientific-continuation-acceptance/v1",
+        "sha256": "f155a5babb2891b52875c47485cdff81153568f7e208636e5524d04958320188",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "be277d2ec8dc50ad0f2ae7fcdd6c305192a288d7",
+          "5cdb10080f97bdcf8357211779b59b0281f0ccd6"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Continue compatible committed scientific stages through the existing framework handoff"
     }
   ],

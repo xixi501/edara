@@ -22247,6 +22247,91 @@
       ],
       "status": "accepted",
       "title": "Native Policy object-root schema and new-operation tool preflight"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Only read-only paused branch evidence; no historical run replay."
+        },
+        "metrics": []
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "d4b055ae1b68cf05d17f181c7b8568b339c89e53",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "b45d59a542a6ab1601f2f6818658610efc1a36dc0507061c64c5e619e0179f83",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "4276e9ad3dab75c5816d778b57ba7cb9312edd20c02bb48aba1e8c99e79dd89f"
+          },
+          {
+            "path": "src/edara/framework/runtime/host.py",
+            "sha256": "06ffa31cf4b1ac96b0b07945fa3380ad2b1d2b6429c158392d00a8fc90d92c84"
+          },
+          {
+            "path": "src/edara/framework/storage/research_progress.py",
+            "sha256": "930a5c0befd3da6d42992478ce79a60054ae47cb8b373ab8a25a5f9f27cd6e60"
+          }
+        ],
+        "observation": "Attempt53 is paused at a saved connect-before-http/v1 not_sent operation; old costs and holds remain untouched."
+      },
+      "consumers": [
+        "Frozen live host",
+        "Paused predecessor qualification",
+        "Operation replay and cumulative budget"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X33",
+          "P333-X34"
+        ]
+      },
+      "expected_behavior": "Opt-in frozen bounded retries reuse the exact confirmed-unsent operation and existing checkpoints/waits; explicit predecessor handoff accepts a proven paused transport wait without fabricating a failure. Unknown outcomes and received operations are never resent.",
+      "feature_id": "P333-X35",
+      "implementation": {
+        "boundary": "Reuse existing host, operation send_count, resource waits, ownership and lineage binding; no new scheduler or recovery ledger.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/runtime/host.py",
+          "src/edara/framework/storage/research_progress.py"
+        ]
+      },
+      "non_goals": [
+        "No unknown-outcome resend or received-response resend.",
+        "No changes to old frozen runs, costs, holds or scientific gates.",
+        "No external evaluation or increased campaign budget."
+      ],
+      "problem": "Attempt53 stopped after a proven pre-HTTP ConnectError without response, charge or hold. User now authorizes autonomous engineering recovery and a new run under the existing cumulative budget.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Frozen confirmed-unsent connection recovery and paused wait handoff"
     }
   ],
   "registry_id": "edara-public-features",

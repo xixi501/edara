@@ -105,6 +105,27 @@ def _fingerprint(profile, endpoint, wire, protocol, capacity_decision=None):
     return hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def validate_native_tools(tools):
+    """Check the minimum native function envelope before a new paid admission.
+
+    Historical request reconstruction deliberately does not call this guard.
+    Missing parameters denotes a no-argument function; a declared schema must
+    identify its object root without changing its alternatives or constraints.
+    """
+    if not isinstance(tools, list):
+        raise FrameworkError("invalid_model_tool", "Native tools must be a list of function definitions")
+    for index, tool in enumerate(tools):
+        function = tool.get("function") if isinstance(tool, dict) else None
+        if not isinstance(function, dict) or tool.get("type") != "function":
+            raise FrameworkError("invalid_model_tool", f"tools[{index}] must be a function definition")
+        if "parameters" not in function:
+            continue
+        schema = function["parameters"]
+        if not isinstance(schema, dict) or schema.get("type") != "object":
+            raise FrameworkError("invalid_model_tool",
+                f"tools[{index}].function.parameters must declare top-level type object")
+
+
 def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, parameters=None, capacity_budget=None):
     """Prepare fixed legacy allocation or maximum capacity using a caller snapshot.
 

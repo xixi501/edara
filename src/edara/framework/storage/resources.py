@@ -59,6 +59,11 @@ class ResourceLedger:
             return ref
         from .research_progress import require_current_execution
         require_current_execution(self.repo, db)
+        if self.workspace.identity["mode"] == "live" and kind in {"model", "summary"}:
+            prepared = request.get("prepared_call", {})
+            if prepared.get("response_protocol", "native") == "native":
+                from ..providers.live import validate_native_tools
+                validate_native_tools(prepared.get("body", {}).get("tools", []))
         if request.get("prepared_call", {}).get("capacity_decision") is not None and not capacity_admitted:
             raise FrameworkError("capacity_admission_required", "Maximum capacity requires atomic planning and claim")
         if publish:

@@ -208,7 +208,7 @@ class PolicyOutputContract:
         if cancel_ids:
             variants.append(_object("cancel", {"cancel_task_ids": _array(_unique(cancel_ids))}))
         self.variants = _unique(variants)
-        self.schema = {"title": "CurrentPolicyDecision", "oneOf": self.variants}
+        self.schema = {"title": "CurrentPolicyDecision", "type": "object", "oneOf": self.variants}
 
     def structural_defects(self, value) -> dict:
         """One Policy-only structural diagnosis; admission itself is unchanged."""

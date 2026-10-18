@@ -2,7 +2,7 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](evaluation/manifests/p333-budget-only-live-v1.json)。
 
-P333-X31 已在开发树实现有界重复 format repair：冻结配置 `max_format_repairs_per_task`（默认 5）驱动，同一失败每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发已收到响应；accepted 前同时验证内容保持和任务实际输出契约。最终离线 **96+1** 项定向测试通过，见 [验收记录](evaluation/manifests/p333-bounded-format-repair-v1.json)。
+P333-X31 已在开发树实现有界重复 format repair：冻结配置 `max_format_repairs_per_task`（默认 5）驱动，同一失败每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发已收到响应；accepted 前同时验证内容保持和任务实际输出契约。最终离线 **98** 项定向测试通过，见 [验收记录](evaluation/manifests/p333-bounded-format-repair-v1.json)。
 
 P333-X30 已在开发树为 candidate check 增加无损包装：模型返回完整裸 `CandidateAssessment` 时，只补 `kind`/text/assessment 外壳，科学字段不变；不完整对象仍拒绝。29 项 Proposal 输出契约测试通过，见 [验收记录](evaluation/manifests/p333-candidate-assessment-envelope-v1.json)。
 

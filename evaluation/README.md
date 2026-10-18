@@ -2,7 +2,7 @@
 
 ## P333-X31 验证边界
 
-P333-X31 完成冻结配置驱动的有界 format repair，源码绑定见 [X31 验收记录](manifests/p333-bounded-format-repair-v1.json)。最终 **96+1** 项定向测试通过，覆盖重复 correction、内容与 schema 双门、attempt 绑定、Policy 实际契约、Study/Report 分派、第二次 not_sent 恢复、received_unsettled 恢复、live 配置/账本及生产 fake-provider submit/decide。恢复复用 attempt 保存的 request messages；未启动真实 run。
+P333-X31 完成冻结配置驱动的有界 format repair，源码绑定见 [X31 验收记录](manifests/p333-bounded-format-repair-v1.json)。最终 **98** 项定向测试通过，覆盖重复 correction、内容与 schema 双门、attempt 绑定、Policy 实际契约、Study/Report 分派、第二次 not_sent 恢复、received_unsettled 恢复、live 配置/账本及生产 fake-provider submit/decide。恢复复用 attempt 保存的 request messages；未启动真实 run。
 
 ## P333-X30 验证边界
 

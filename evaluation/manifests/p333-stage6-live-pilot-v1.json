@@ -3671,8 +3671,7 @@
       },
       "monitoring": {
         "id": "54",
-        "status": "ACTIVE",
-        "scope": "Engineering repair and authorized continuation supervision"
+        "status": "PAUSED"
       },
       "evidence": [
         {
@@ -3700,6 +3699,164 @@
           "sha256": "ac1060c88846b7802cb0b005c203550b81dc1e092ad7a4e7ae3306e576ca86ed"
         }
       ]
+    },
+    {
+      "attempt": 55,
+      "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
+      "source_commit": "889d16e7f1fbb250a5666d574fc9d733af9b6f28",
+      "source_version": "f31e8db2f1350c4901769e435c02c1db24062d3e9c0ea2acb897c90d0ef2704e",
+      "predecessor_run_id": "e0032ee531214be491f89b6866e3a021",
+      "paused": false,
+      "stopped": false,
+      "proposal_status": "independent_source_review_in_progress",
+      "external_evaluation_status": "not_started",
+      "experiments": "not_run",
+      "automatic_continuation": false,
+      "engineering_continuation_authorized": true,
+      "counts": {
+        "decisions": 2,
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 77,
+        "science_artifacts": 24,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "artifact_kinds": [
+        {
+          "kind": "atom",
+          "n": 6
+        },
+        {
+          "kind": "relation",
+          "n": 8
+        },
+        {
+          "kind": "source_screening",
+          "n": 5
+        },
+        {
+          "kind": "statement",
+          "n": 5
+        }
+      ],
+      "formal_candidate_assessments": 0,
+      "usage_cost_microusd": 94583,
+      "reserved_microusd": 57776,
+      "operation_groups": [
+        {
+          "kind": "model",
+          "account_id": "autodl-glm",
+          "phase": "dispatching",
+          "operations": 1,
+          "attempts": 1,
+          "cost": null,
+          "held": 57776
+        },
+        {
+          "kind": "model",
+          "account_id": "autodl-glm",
+          "phase": "received",
+          "operations": 1,
+          "attempts": 1,
+          "cost": 11321,
+          "held": 0
+        },
+        {
+          "kind": "model",
+          "account_id": "deepseek",
+          "phase": "received",
+          "operations": 10,
+          "attempts": 10,
+          "cost": 78761,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "account_id": "deepseek",
+          "phase": "received",
+          "operations": 3,
+          "attempts": 3,
+          "cost": 4501,
+          "held": 0
+        }
+      ],
+      "current_failures": [],
+      "classifier_category": "in_progress",
+      "resume_sequence": 1,
+      "resource_recovery": {
+        "kind": "existing confirmed leaked local account slot release",
+        "old_request_resends": 0,
+        "old_unknown_holds_changed": false,
+        "released_local_slots": [
+          {
+            "operation_id": "064e945acf02446fa6102edb0eca0fa1:decision:2:method:review/worker/0",
+            "phase": "outcome_unknown",
+            "hold_microusd": 56925,
+            "send_count": 1,
+            "slot_active": 0
+          },
+          {
+            "operation_id": "f767a02070314bdcb2a891f1f707f88c:decision:6:method:review/worker/1/format-repair",
+            "phase": "outcome_unknown",
+            "hold_microusd": 90952,
+            "send_count": 1,
+            "slot_active": 0
+          }
+        ],
+        "prior_55_responses_reused": true,
+        "new_run_created_for_resource_wait": false
+      },
+      "monitoring": {
+        "id": "55",
+        "status": "ACTIVE"
+      },
+      "memory_validation": {
+        "model_initiated_searches": 0,
+        "model_reads": 0,
+        "summary_cache_verified": false,
+        "working_summaries_separate": true,
+        "interpretation": "Not yet observed in this run; no paid calls added to force memory acceptance."
+      },
+      "original_runs_51_through54_preserved": true,
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/release-ready.json",
+          "sha256": "5331fbbee511df9ef9ef262c34b343a22d9cee7da0e64000f68d17528d4096bd"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/run-identity.json",
+          "sha256": "5269cc4ff161adfb6c63124dc7905d018521ee3abdfec40c05b82aadbd321010"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/setup-verification.json",
+          "sha256": "6fcaed6a72113e2e8d7d2cfd0846cbced0ab20a954e139b7a727f71c230be9cb"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/x36-x38-initial-live-evidence.json",
+          "sha256": "2e7cbabaf950945e471fbc253dae6e277453cd16ca4cb35813f34e0fa833f85a"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/resume-1-intent.json",
+          "sha256": "a2533dc86cc3646a1b4f028fd0ae55e0f3544654e419007e4aa1aeb81b91c9cc"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/resume-1-live-evidence.json",
+          "sha256": "d604614c7d69d4d372e7fda441c6369d00506dede4674f1f299b3dc2a6d7a4af"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/leaked-slot-precheck.json",
+          "sha256": "c81b17f0077bf7319a88bd5d977045f0b8605931e4cbe85a1d1fe782c533bfd0"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/slot-release-064e.json",
+          "sha256": "db419e9e0852bd3a86900b2bb18fa6b0dcb87678a14fc5a5b1e067f42524475b"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261018-attempt55/slot-release-f767.json",
+          "sha256": "d5f85c0b2e7f085e95b1e403e532dcba3cd57943d833dfc8b8076d87a788e5fe"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -3723,16 +3880,27 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 54,
-    "run_id": "e0032ee531214be491f89b6866e3a021",
-    "paused": true,
+    "observed_at": "2026-10-18T15:08:36.336240+00:00",
+    "attempt": 55,
+    "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
+    "paused": false,
     "stopped": false,
-    "proposal_status": "paused_for_context_protocol_repairs",
-    "campaign_spent_microusd": 33251013,
-    "campaign_held_microusd": 1245945,
-    "generation_available_microusd": 15503042,
+    "proposal_status": "independent_source_review_in_progress",
+    "counts": {
+      "decisions": 2,
+      "sources": 5,
+      "documents": 5,
+      "science_reads": 77,
+      "science_artifacts": 24,
+      "science_reviews": 0,
+      "proposal_artifacts": 1
+    },
+    "campaign_spent_microusd": 33345596,
+    "campaign_held_microusd": 1303721,
+    "generation_available_microusd": 15350683,
+    "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
-    "recording_scope": "Only actual54 and its necessary engineering repairs; prior run records remain unchanged."
+    "recording_scope": "Current55 and necessary same-run recovery only; earlier attempts are not replayed."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -3816,11 +3984,12 @@
     }
   ],
   "pending_decision": {
-    "action": "Complete final offline X36-X38 checks, freeze successor55 with unchanged54 config, and start automatically under latest user authorization. No new user confirmation for routine engineering work.",
+    "action": "Continue current55 under native host and active heartbeat. Routine engineering repair and validated continuation are already authorized; do not ask again for each recoverable defect.",
     "automatic_continuation": true,
     "next_attempt_authorized": true,
     "explicit_resume_required": false,
-    "scope": "Engineering repair with preserved source/version/budget boundaries."
+    "external_evaluation_authorized": false,
+    "next_attempt_scope": "Only if a proven source repair requires a new frozen engineering successor; never to reset scientific rejection or retries."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -3900,17 +4069,18 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "attempt": 54,
-    "run_id": "e0032ee531214be491f89b6866e3a021",
-    "reason": "Run54 is cooperatively paused after exact saved summary, Policy memory batch and source-read lifecycle defects were audited. X36-X38 are being validated offline, then a new frozen engineering successor55 continues under latest user authorization. The actual unread-source rejection remains correct.",
-    "paused": true,
+    "attempt": 55,
+    "run_id": "fc9b5f52808b4997b2a24cde37147a3c",
+    "reason": "No current stop. Repaired frozen successor is running; extraction submitted24 artifacts. Existing local leaked account slots were recovered without changing unknown fees; same55 resumed independent source review.",
+    "paused": false,
     "stopped": false,
     "new_runs_authorized": true,
     "automatic_continuation": true,
-    "continuation_scope": "Necessary engineering repair only; no scientific reroll, unknown resend, budget reset or external evaluation.",
+    "continuation_scope": "Only necessary engineering repair and current research; no scientific reroll, unknown resend, budget increase or automatic external evaluation.",
+    "source_commit": "889d16e7f1fbb250a5666d574fc9d733af9b6f28",
+    "source_version": "f31e8db2f1350c4901769e435c02c1db24062d3e9c0ea2acb897c90d0ef2704e",
     "frozen_code_modified": false,
-    "old_unknown_preserved": true,
-    "monitoring_automation_id": "54",
+    "monitoring_automation_id": "55",
     "monitoring_status": "ACTIVE"
   },
   "historical_stop_boundaries": [
@@ -3999,6 +4169,20 @@
       "run51_and52_paused": true,
       "unknown_fees_preserved": true,
       "frozen_code_modified": false
+    },
+    {
+      "attempt": 54,
+      "run_id": "e0032ee531214be491f89b6866e3a021",
+      "reason": "Run54 is cooperatively paused after exact saved summary, Policy memory batch and source-read lifecycle defects were audited. X36-X38 are being validated offline, then a new frozen engineering successor55 continues under latest user authorization. The actual unread-source rejection remains correct.",
+      "paused": true,
+      "stopped": false,
+      "new_runs_authorized": true,
+      "automatic_continuation": true,
+      "continuation_scope": "Necessary engineering repair only; no scientific reroll, unknown resend, budget reset or external evaluation.",
+      "frozen_code_modified": false,
+      "old_unknown_preserved": true,
+      "monitoring_automation_id": "54",
+      "monitoring_status": "ACTIVE"
     }
   ],
   "historical_budget_microusd": [
@@ -4019,5 +4203,18 @@
     "scientific_reroll_authorized": false,
     "unknown_reservations_releasable": false,
     "legacy_6_proposal_automation": "PAUSED"
+  },
+  "context_recovery_release": {
+    "features": [
+      "P333-X36",
+      "P333-X37",
+      "P333-X38"
+    ],
+    "manifest": "evaluation/manifests/p333-context-recovery-v1.json",
+    "runtime_source_version": "f31e8db2f1350c4901769e435c02c1db24062d3e9c0ea2acb897c90d0ef2704e",
+    "frozen_commit": "889d16e7f1fbb250a5666d574fc9d733af9b6f28",
+    "offline_distinct_nodes": 134,
+    "source_config_changes_from54": [],
+    "new_paid_diagnostic_calls": 0
   }
 }

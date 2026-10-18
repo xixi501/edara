@@ -135,8 +135,8 @@ def _write_json(path: Path, value: Any) -> None:
     _atomic_bytes(path, raw)
 
 
-def _read_json(path: Path) -> Any:
-    return json.loads(path.read_bytes())
+def _read_json(path: Path | str) -> Any:
+    return json.loads(Path(path).read_bytes())
 
 
 def _tail(path: Path, limit: int = 4000) -> str:

@@ -10,6 +10,15 @@ from edara.framework.storage import continuation_compatibility as compatibility
 from test_paused_handoff_preparation import operator_templates, prepare_arguments
 
 
+def test_frozen_configuration_string_path_can_be_read_by_preparation(tmp_path):
+    parser = tmp_path / "parser.json"
+    value = {"resources_sha256": "explicitly-frozen", "timeout": 600}
+    attempt._write_json(parser, value)
+    configuration_record = {"parser_path": str(parser)}
+    assert attempt._read_json(configuration_record["parser_path"]) == value
+    assert attempt._read_json(parser) == value
+
+
 def test_generated_start_binds_scientific_plan_to_creation_and_reentry(tmp_path):
     data, template = operator_templates(tmp_path)
     originals = {p.name: p.read_bytes() for p in template.iterdir()}

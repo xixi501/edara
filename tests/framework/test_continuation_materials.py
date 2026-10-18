@@ -122,6 +122,11 @@ def test_continuation_reprepares_only_changed_pdf_or_parser_and_replays_without_
     assert not parser.calls
     result = user_materials.prepare_user_materials(current, manifest, parser)
     assert result["status"] == "ready" and len(parser.calls) == expected_parses
+    from edara.framework.storage.scientific_continuation import verify_continuation
+    with current.workspace.connection() as db:
+        db.execute("BEGIN")
+        verified = verify_continuation(current, db, plan)
+        assert verified["plan_sha256"] == plan["plan_sha256"]
     assert len(rows(current, "documents")) == 2 + expected_parses
     current_imports = rows(current, "user_material_imports")
     if change == "raw_new_source":
@@ -143,6 +148,9 @@ def test_continuation_reprepares_only_changed_pdf_or_parser_and_replays_without_
     reopened = Workspace(current.workspace.root).run(current.run_id)
     assert user_materials.prepare_user_materials(reopened, None, parser) == result
     assert user_materials.prepare_user_materials(reopened, manifest, parser) == result
+    with reopened.workspace.connection() as db:
+        db.execute("BEGIN")
+        assert verify_continuation(reopened, db, plan) == verified
     assert len(parser.calls) == expected_parses and not rows(current, "operations")
     with current.workspace.connection() as db:
         assert [dict(r) for r in db.execute("SELECT * FROM operations ORDER BY operation_id")] == before

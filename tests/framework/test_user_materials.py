@@ -125,7 +125,9 @@ def test_duplicate_pdf_is_one_fulltext_and_cannot_bypass_shared_limit(tmp_path):
     # input belongs to another run; the shared campaign quota stays intact.
     with pytest.raises(FrameworkError, match="different inputs"):
         prepare_user_materials(repo, manifest, parser)
-    replacement = repo.workspace.create_run("proposal_supported", "papers")
+    # This is an independent material-preparation client, not a second active
+    # execution of the Proposal lineage. It still shares the native campaign.
+    replacement = repo.workspace.create_run("literature_supported", "papers")
     assert prepare_user_materials(replacement, manifest, parser)["status"] == "ready"
     with repo.workspace.connection() as db:
         assert usage(db, "papers")["completed_unique"] == 1
@@ -136,7 +138,9 @@ def test_duplicate_pdf_is_one_fulltext_and_cannot_bypass_shared_limit(tmp_path):
 def test_imports_and_blobs_are_not_reusable_by_another_run(tmp_path):
     repo, manifest, parser = setup(tmp_path, 1)
     prepare_user_materials(repo, manifest, parser)
-    other = repo.workspace.create_run("proposal_supported", "papers")
+    # No scientific-continuation plan grants this independent source run any
+    # of the original run's imports or scoped blobs.
+    other = repo.workspace.create_run("literature_supported", "papers")
     assert public_material_state(other) == []
     assert prepare_user_materials(other, None, parser)["status"] == "not_ready"
     document = repo.inspect("document")[0]
@@ -235,7 +239,9 @@ def test_concurrent_runs_cannot_overclaim_import_fulltext_quota(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
     repo, manifest, parser = setup(tmp_path, 2, mode="live", limit=1)
-    other = repo.workspace.create_run("proposal_supported", "papers")
+    # A material-only Science run can compete for the same campaign quota
+    # without illegally opening another current Proposal execution.
+    other = repo.workspace.create_run("literature_supported", "papers")
     barrier = Barrier(2)
     def compete(selected, paper):
         barrier.wait(timeout=10)

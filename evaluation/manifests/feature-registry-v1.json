@@ -21250,9 +21250,8 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_context_package_projection.py::test_candidate_check_drops_source_review_feedback",
-          "tests/framework/test_context_package_projection.py::test_review_drops_acquisition_work_reports",
-          "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports"
+          "tests/framework/test_context_package_projection.py::test_candidate_check_keeps_its_correction_feedback",
+          "tests/framework/test_review_loop.py::test_failed_review_reenters_same_opportunity_and_blind_challenge"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -21262,22 +21261,16 @@
         },
         "metrics": [
           {
-            "evidence_field": "checks.candidate_feedback_excluded",
-            "metric_id": "candidate_feedback_excluded",
-            "operator": "eq",
-            "target": true
-          },
-          {
             "evidence_field": "checks.review_feedback_kept",
             "metric_id": "review_feedback_kept",
             "operator": "eq",
             "target": true
           },
           {
-            "evidence_field": "checks.science_material_unchanged",
-            "metric_id": "science_material_unchanged",
+            "evidence_field": "checks.candidate_feedback_excluded",
+            "metric_id": "candidate_feedback_excluded",
             "operator": "eq",
-            "target": true
+            "target": false
           }
         ]
       },
@@ -21317,12 +21310,13 @@
           "P333-X28"
         ]
       },
-      "expected_behavior": "check_candidate omits review_submission_feedback and acquisition_outcomes from its model-facing package; source review keeps feedback; candidate evidence, spans, coverage, conditions, interactions, rubrics and stored data remain.",
+      "expected_behavior": "Retired. Candidate check retains its own correction feedback; only acquisition_outcomes is projected.",
       "feature_id": "P333-X29",
       "implementation": {
         "boundary": "Only ContextBuilder check_candidate package projection and projection tests.",
         "commits": [
-          "b3040e0c0d47325a855a17951c506b522bd61ece"
+          "b3040e0c0d47325a855a17951c506b522bd61ece",
+          "511f30918f0ab19934fd2f959a727a7cc6c2b5c6"
         ],
         "paths": [
           "src/edara/framework/context/builder.py",
@@ -21331,19 +21325,17 @@
         ]
       },
       "non_goals": [
-        "Do not remove candidate evidence, conditions, interactions, coverage or rubrics.",
-        "Do not remove source review feedback from source reviews.",
-        "Do not change stored packages or old runs.",
-        "Do not claim a live attempt validated this projection."
+        "Candidate-check correction feedback is retained; only acquisition reports may be projected.",
+        "Do not claim X29 accepted behavior."
       ],
       "problem": "Attempt46 candidate correction checks had 635790/599640 bytes of context and failed complete-input capacity; source review feedback was not candidate assessment material.",
       "result": {
-        "bound_commit": "b3040e0c0d47325a855a17951c506b522bd61ece",
+        "bound_commit": "511f30918f0ab19934fd2f959a727a7cc6c2b5c6",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-candidate-feedback-projection-v1.json",
         "schema_version": "edara.candidate-feedback-projection/v1",
-        "sha256": "74a3d28b73744172c8f1d661160ce1caefc6d2941b408750c8e93bf05311bef9",
-        "verdict": "passed",
+        "sha256": "db620e9af9f8e2136715c9dcbec17061b446ad9751babfe14a6110a0b84a8453",
+        "verdict": "retired",
         "verdict_field": "status"
       },
       "rollback": {
@@ -21356,8 +21348,8 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "accepted",
-      "title": "Candidate check context excludes source review feedback"
+      "status": "retired",
+      "title": "Candidate-check feedback projection (retired)"
     },
     {
       "acceptance": {
@@ -21471,6 +21463,8 @@
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_live_format_repair.py::test_format_repair_retries_until_content_preserving_correction",
+          "tests/framework/test_live_format_repair.py::test_second_format_repair_not_sent_resumes_without_duplicate_original",
+          "tests/framework/test_live_format_repair.py::test_second_format_repair_received_unsettled_resumes_at_saved_position",
           "tests/framework/test_live_format_repair.py::test_single_format_repair_keeps_original_cost_and_replays_without_send"
         ],
         "historical_backtest": {
@@ -21495,6 +21489,30 @@
           {
             "evidence_field": "checks.restart_returns_accepted_attempt",
             "metric_id": "restart_returns_accepted_attempt",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.config_limit_drives_attempts",
+            "metric_id": "config_limit_drives_attempts",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.recovery_uses_saved_request",
+            "metric_id": "recovery_uses_saved_request",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.second_not_sent_recovers",
+            "metric_id": "second_not_sent_recovers",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.received_unsettled_recovers",
+            "metric_id": "received_unsettled_recovers",
             "operator": "eq",
             "target": true
           }
@@ -21539,7 +21557,9 @@
       "implementation": {
         "boundary": "Only format_repair attempt loop, format_repairs attempt ledger data, and format-repair tests. No scientific gate or task-lifecycle change.",
         "commits": [
-          "67f070209f9d0f9abd032056a98ab1b7419fcf0c"
+          "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
+          "e4425b96105d8127f9841694eecf3a5176917928",
+          "6fcd999f4c1e0049564784e95a57e7c61ec3f879"
         ],
         "paths": [
           "src/edara/framework/storage/format_repair.py",
@@ -21554,11 +21574,11 @@
       ],
       "problem": "Attempt49 stalled in a single format-repair operation; earlier attempts stopped after one content-changing correction.",
       "result": {
-        "bound_commit": "67f070209f9d0f9abd032056a98ab1b7419fcf0c",
+        "bound_commit": "6fcd999f4c1e0049564784e95a57e7c61ec3f879",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-bounded-format-repair-v1.json",
         "schema_version": "edara.bounded-format-repair/v1",
-        "sha256": "f631a238c15a1931ec388c44dbd3d302dbd7f78981fa74b7996fd1bdafdcd7fd",
+        "sha256": "918a996a82f925eed223ce5e30b11713411f9b784f5caec72ae3b481e740c168",
         "verdict": "passed",
         "verdict_field": "status"
       },

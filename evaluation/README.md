@@ -1,5 +1,9 @@
 # 评价与验收
 
+## P333-X31 验证边界
+
+P333-X31 完成冻结配置驱动的有界 format repair，源码绑定见 [X31 验收记录](manifests/p333-bounded-format-repair-v1.json)。最终 64 项定向测试通过，覆盖重复 correction、内容 Gate、第二次 not_sent 恢复、received_unsettled 恢复及 live 配置/账本。恢复复用 attempt 保存的 request messages；未启动真实 run。
+
 ## P333-X30 验证边界
 
 P333-X30 完成裸 candidate assessment 的无损包装，源码绑定见 [X30 验收记录](manifests/p333-candidate-assessment-envelope-v1.json)。29 项 Proposal 输出契约测试通过。只接受完整 `CandidateAssessment`；缺失字段仍拒绝，其他 draft kind 不变。尚未用真实 attempt 验证。
@@ -10,9 +14,9 @@ P333-X30 完成裸 candidate assessment 的无损包装，源码绑定见 [X30 �
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
-## P333-X29 验证边界
+## P333-X29 验证边界（retired）
 
-P333-X29 完成候选检查的 source-review feedback 投影，源码绑定见 [X29 验收记录](manifests/p333-candidate-feedback-projection-v1.json)。5 项投影测试通过。第 46 次两个候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876 bytes；候选证据、spans、conditions、interactions、rubrics 和存储 package 不变。尚未用真实 attempt 验证。
+X29 已 retired：移除 candidate check 的 `review_submission_feedback` 破坏了候选纠正反馈/原稿绑定；review-loop 用例失败后恢复保留。只保留 acquisition_outcomes 投影。详见 [X29 记录](manifests/p333-candidate-feedback-projection-v1.json)。
 
 ## P333-X28 验证边界
 

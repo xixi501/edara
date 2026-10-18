@@ -1,15 +1,14 @@
 {
   "schema_version": "edara.candidate-feedback-projection/v1",
   "feature_id": "P333-X29",
-  "title": "Candidate check context excludes source review feedback",
-  "status": "passed",
+  "title": "Candidate check retains source-review correction feedback (X29 retired)",
+  "status": "retired",
   "date": "2026-10-18",
   "implementation_commit": "b3040e0c0d47325a855a17951c506b522bd61ece",
   "checks": {
-    "candidate_feedback_excluded": true,
+    "candidate_feedback_excluded": false,
     "review_feedback_kept": true,
     "candidate_acquisition_excluded": true,
-    "other_workers_kept": true,
     "science_material_unchanged": true
   },
   "distinct_test_nodes_finally_passed": 5,
@@ -25,8 +24,8 @@
     }
   ],
   "source_files": {
-    "src/edara/framework/context/builder.py": "9a7822d98e6496dd2f8e8f2f6e68ff8219180891ab96f4fd9dda216a7e0a8c51",
-    "tests/framework/test_context_package_projection.py": "a4bead7db5cffa2a131a47e001322ce21f5b6a019fcaf2eade883a3ac145ebe4"
+    "src/edara/framework/context/builder.py": "71a4bf0573340b02c8808e820a7df79cd811383da01a5b9166de52c4fa72ea7f",
+    "tests/framework/test_context_package_projection.py": "a815cb08a4008d0dea1e8c43d957a09bd94e2132a8d2d5523e14f79640730eaf"
   },
   "verified_boundaries": [
     "Attempt46 correction check contexts were 635790 and 599640 bytes; each package carried 72474 and 56735 bytes of source review_submission_feedback not used by candidate assessment.",
@@ -41,8 +40,18 @@
     "git_push_merge": 0
   },
   "not_covered": [
-    "No post-X29 live attempt was prepared during feature verification.",
-    "The compacted candidate checks have not been sent to a model; the byte reduction is offline evidence.",
-    "Attempt46's candidate schema errors and attempt47's truncated 8k review output are separate; this projection does not fix them."
-  ]
+    "No live attempt was run for X29; it is retired."
+  ],
+  "retirement": {
+    "reason": "Candidate check review_submission_feedback is its own correction feedback/original payload, not unrelated source-review material; dropping it broke review-loop candidate correction.",
+    "evidence": "tests/framework/test_review_loop.py::test_failed_review_reenters_same_opportunity_and_blind_challenge[missing] and projection audit",
+    "replacement": "Only acquisition_outcomes remains projected; X29 is not an accepted behavior."
+  },
+  "verification_batch": {
+    "file": "E-DARA-framework-data/tmp/user/p333-x29-fix.xml",
+    "sha256": "7577c2a2a20567afb17d8f3ffc1073255fb2e6555a29611529fca51d651b8a07",
+    "tests": 6,
+    "failures": [],
+    "scope": "X29 retirement: projection helper tests plus review-loop candidate correction case."
+  }
 }

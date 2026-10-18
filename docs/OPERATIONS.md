@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X31：有界 format repair 配置
+
+冻结配置 `max_format_repairs_per_task`（1–8，默认 5）决定每次失败最多几个 correction operation；每次新 operation 保留旧失败。恢复时必须复用该 attempt 保存的 request messages，不能重建后重发已收到响应；内容 Gate 不变。该配置不刷新跨任务额度。
+
 ## P333-X30：裸 candidate assessment 包装
 
 candidate check 返回完整裸 assessment 时，validator 只补 ProposalDraft 外壳；缺失 candidate_id/conditions/interactions/reason 仍拒绝，科学字段不变。不要用它填充缺失内容。
@@ -8,9 +12,9 @@ candidate check 返回完整裸 assessment 时，validator 只补 ProposalDraft 
 
 旧操作说明中的“一次修复”“失败后不再派发”“固定上限”等属于历史设计，不是永久禁令；按 `AGENTS.md` 的契约演进原则，可依当前运行证据更新，但必须保留旧失败/响应/费用/审计链，并同步更新文档、Feature Registry 和失效测试。科学 Gate、`unknown`/`not_sent`、预算与用户文件仍是硬边界。
 
-## P333-X29：候选检查 feedback 投影
+## P333-X29：候选检查 feedback 投影（已撤回）
 
-check_candidate 不再向 Reviewer 发送 source-review feedback；source review 自身仍保留。第 46 次纠正上下文由 635k/599k 降到 563k/543k。不要删除候选证据、conditions、interactions 或 rubrics；新 attempt 仍需验证。
+X29 已 retired；candidate check 必须保留 `review_submission_feedback`，它是候选 Reviewer 自身的纠正反馈/原稿绑定，不是无关来源材料。不要用它所谓的字节下降证明投影正确；review-loop 候选纠正测试是撤回依据。
 
 ## P333-X28：source review 上下文投影
 

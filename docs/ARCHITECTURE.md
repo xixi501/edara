@@ -2,7 +2,7 @@
 
 ## P333-X31：有界重复 format repair
 
-`format_repair` 对同一次失败最多尝试 5 次 correction：每次新 operation（`/format-repair`、`-2`…），旧失败和响应保留；内容保持的 correction 成功返回其 operation；内容改变仍被 Gate 拒绝并进入下一次。`format_repairs.attempts` 记录 attempt/operation/code/diagnostic；restart 返回已接受 attempt，不重发。该循环只在同一 task 内，不创建新 task。
+`format_repair` 对同一次失败按冻结配置 `max_format_repairs_per_task`（1–8，默认 5）最多尝试多次 correction：每次新 operation（`/format-repair`、`-2`…），旧失败和响应保留；内容保持的 correction 成功返回其 operation；内容改变仍被 Gate 拒绝并进入下一次。恢复时对已存在的 attempt 使用其保存的原始 request messages，**不重新构造**；`format_repairs.attempts` 记录 attempt/operation/code/diagnostic，restart 返回已接受结果，不重发。该循环只在同一 task 内，不创建新 task。
 
 ## P333-X30：裸 CandidateAssessment 的无损包装
 
@@ -12,9 +12,9 @@
 
 旧契约和旧验收是历史证据，不是永久目标。科学 Gate、旧 run/响应/失败/费用、`unknown`/`not_sent`、预算和用户文件是硬边界；一次修复上限、失败后不再派发、固定 batch/输出上限等是可随运行证据更新的历史设计。更新历史设计时必须保留旧失败与审计链，同步修改权威文档、Feature Registry 和失效测试，不能用新任务静默绕过旧契约。
 
-## P333-X29：候选检查排除 source-review 反馈
+## P333-X29：候选检查 feedback 投影（已撤回）
 
-`check_candidate` 模型 package 同时排除 `review_submission_feedback` 与 `acquisition_outcomes`；source review 仍保留 feedback。第 46 次两个候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876 bytes；候选证据、spans、conditions、interactions、rubrics 和存储 package 不变。
+X29 曾把 `check_candidate` 的 `review_submission_feedback` 从模型 package 移除；审计发现该字段正是候选 Reviewer 自身的纠正反馈/原稿绑定，删除会破坏纠正路径。因此 X29 已 retired：候选检查保留该反馈；只有 `acquisition_outcomes` 作者工作记录仍可投影。第 46 次的 635k/599k 上下文下降不再作为正确性证据；review-loop 候选纠正测试是撤回依据。
 
 ## P333-X28：source review 上下文的 acquisition 投影
 

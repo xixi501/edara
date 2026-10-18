@@ -14,9 +14,13 @@ P333-X18 的离线实现与必要检查已完成；分批失败、补验和源�
 
 第 46 次形成 2 个候选、12 条 accepted 来源审查；初始候选检查一个 schema 错误、一个容量；两个候选纠正检查又因 32k 输出下的完整输入容量失败。第 47 次把 reviewer 输出降到 8k，source review 立即 `model_output_truncated`，证明 8k 不可用。两次均无完整候选评估/比较。当前余额仍足以继续，但必须先解决候选检查上下文与 schema 输出。
 
-## 已交付：P333-X29 候选检查 feedback 投影
+## 已交付：P333-X31 有界重复 format repair
 
-P333-X29 从 `check_candidate` 模型 package 移除 `review_submission_feedback`，source review 保留；第 46 次两个纠正上下文 635,790/599,640 bytes 离线降至 563,287/542,876 bytes。5 项测试通过，见 [P333-X29 验收记录](../evaluation/manifests/p333-candidate-feedback-projection-v1.json)。
+冻结配置 `max_format_repairs_per_task`（默认 5）驱动同 task 内多次 correction；每次新 operation，旧失败/响应保留；恢复使用该 attempt 保存的 request messages，不重发。内容 Gate 不变。64 项最终定向测试通过，见 [P333-X31 验收记录](../evaluation/manifests/p333-bounded-format-repair-v1.json)。
+
+## 已撤回：P333-X29 候选检查 feedback 投影
+
+X29 已 retired：candidate check 的 `review_submission_feedback` 是其自身纠正反馈，不可删除；只有 acquisition_outcomes 作者工作记录保留投影。review-loop 候选纠正测试是撤回依据。
 
 ## 当前停点：第 45 次 source review 上下文与格式纠正（历史）
 

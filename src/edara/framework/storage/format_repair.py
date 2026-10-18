@@ -13,6 +13,7 @@ ENUMS = {"supported", "unknown", "contradicted", "accepted", "rejected", "insuff
     "dispatch", "select", "wait", "cancel", "stop", "evidence", "design", "reviewer", "experiment",
     "acquire", "extract", "review", "synthesize", "resolve_gap", "candidate", "check_candidate",
     "compare_candidates", "method", "plan", "review_proposal", "revise_candidate", "revise_proposal"}
+MAX_FORMAT_REPAIR_ATTEMPTS = 5
 
 
 def scientific_object(response):
@@ -150,23 +151,83 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
                 raise FrameworkError(error.code, message + "; execution-tool proposals are ineligible for format repair") from error
         normalized = semantic_form(scientific_object(response))
         record = {"original_operation_id": operation_id, "operation_id": identity,
-            "content_fingerprint": digest(normalized), "diagnostic": str(error)}
+            "content_fingerprint": digest(normalized), "diagnostic": str(error), "attempts": []}
         previous = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?", (task.run_id, task.task_id)).fetchone()
-        if previous and json.loads(previous[0]) != record:
-            raise FrameworkError("format_repair_exhausted", "This task has already used its single format correction")
-        db.execute("INSERT OR IGNORE INTO format_repairs VALUES (?,?,?,?,?)", (task.run_id, task.task_id, identity, operation_id, dump(record)))
+        if previous:
+            value = json.loads(previous[0])
+            if (value.get("original_operation_id") != operation_id
+                    or value.get("content_fingerprint") != record["content_fingerprint"]):
+                raise FrameworkError("format_repair_exhausted", "This task already has a different format-repair lineage")
+            prior = value.get("attempts", ())
+            accepted = next((item for item in prior if item.get("code") == "accepted"), None)
+            if accepted:
+                row = calls.ledger.row(accepted["operation_id"])
+                return messages_from_dict([row["response"]])[0], accepted["operation_id"]
+            if prior:
+                last = prior[-1]
+                raise FrameworkError(last.get("code", "scientific_change_in_format_repair"),
+                                     last.get("diagnostic", "Prior format repair did not preserve scientific content"))
+        else:
+            db.execute("INSERT OR IGNORE INTO format_repairs VALUES (?,?,?,?,?)", (task.run_id, task.task_id, identity, operation_id, dump(record)))
     correction = list(messages) + [response]
     if response.tool_calls:
         call = response.tool_calls[0]
         correction.append(ToolMessage(content="Validation failed before tool execution: " + str(error),
                                       tool_call_id=call["id"], name=call["name"]))
-    correction.append(HumanMessage(content=("One explicit format correction is authorized. Return the SAME complete scientific object "
+    correction.append(HumanMessage(content=(
+        "Bounded format correction is authorized. Return the SAME complete scientific object "
         "in the required output format. Do not change scientific text, IDs, verdicts, conditions, evidence, order or numeric values. "
         "Only enum capitalization, singleton containers, optional empty fields and delivery wrapping may change. "
         "Do not add facts or silently fix a scientific objection. Original validation error: " + str(error))))
     async def forbidden(): raise FrameworkError("unrecorded_live_call", "Format correction must use the live recorded boundary")
-    fixed = await calls.invoke(identity, task, correction, tools, forbidden, model_identity=model_identity,
-        output_limit=output_limit, parameters=parameters)
-    if semantic_form(scientific_object(fixed)) != normalized:
-        raise FrameworkError("scientific_change_in_format_repair", "Format correction changed substantive scientific content")
-    return fixed, identity
+    last_error = FrameworkError("scientific_change_in_format_repair", "Format correction changed substantive scientific content")
+    for attempt in range(1, MAX_FORMAT_REPAIR_ATTEMPTS + 1):
+        attempt_identity = identity if attempt == 1 else f"{identity}-{attempt}"
+        try:
+            fixed = await calls.invoke(attempt_identity, task, correction, tools, forbidden,
+                model_identity=model_identity, output_limit=output_limit, parameters=parameters)
+        except FrameworkError as failure:
+            if failure.code != "invalid_model_output":
+                raise
+            last_error = failure
+            with calls.repository.workspace.transaction() as db:
+                current = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?",
+                    (task.run_id, task.task_id)).fetchone()
+                value = json.loads(current[0])
+                value["attempts"] = [*value.get("attempts", ()), {"attempt": attempt,
+                    "operation_id": attempt_identity, "code": failure.code, "diagnostic": str(failure)}]
+                db.execute("UPDATE format_repairs SET data=? WHERE run_id=? AND task_id=?",
+                    (dump(value), task.run_id, task.task_id))
+            correction = [*correction, HumanMessage(content=(
+                f"Repair attempt {attempt} was not valid JSON/schema: {failure}. "
+                "Return the same complete scientific object with only the required structural correction; do not change scientific content."))]
+            continue
+        try:
+            changed = semantic_form(scientific_object(fixed)) != normalized
+        except FrameworkError as failure:
+            changed = True
+            last_error = failure
+        if not changed:
+            with calls.repository.workspace.transaction() as db:
+                current = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?",
+                    (task.run_id, task.task_id)).fetchone()
+                value = json.loads(current[0])
+                value["attempts"] = [*value.get("attempts", ()), {"attempt": attempt,
+                    "operation_id": attempt_identity, "code": "accepted"}]
+                db.execute("UPDATE format_repairs SET data=? WHERE run_id=? AND task_id=?",
+                    (dump(value), task.run_id, task.task_id))
+            return fixed, attempt_identity
+        last_error = FrameworkError("scientific_change_in_format_repair",
+            "Format correction changed substantive scientific content")
+        with calls.repository.workspace.transaction() as db:
+            current = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?",
+                (task.run_id, task.task_id)).fetchone()
+            value = json.loads(current[0])
+            value["attempts"] = [*value.get("attempts", ()), {"attempt": attempt,
+                "operation_id": attempt_identity, "code": last_error.code, "diagnostic": str(last_error)}]
+            db.execute("UPDATE format_repairs SET data=? WHERE run_id=? AND task_id=?",
+                (dump(value), task.run_id, task.task_id))
+        correction = [*correction, fixed, HumanMessage(content=(
+            f"Repair attempt {attempt} changed substantive scientific content. Return the same scientific object again; "
+            "only structural format may differ. Do not fix a scientific objection."))]
+    raise last_error

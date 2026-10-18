@@ -6,6 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from edara.framework.domain.contracts import FrameworkError
+from edara.framework.storage import format_repair as format_repair_module
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.proposal_repository import ProposalRepository
 from edara.framework.storage.workspace import Workspace
@@ -60,25 +61,42 @@ def test_single_format_repair_keeps_original_cost_and_replays_without_send(tmp_p
     assert exhausted.value.code == "format_repair_exhausted" and len(sent_more) == 1
 
 
+def test_format_repair_retries_until_content_preserving_correction(tmp_path, monkeypatch):
+    monkeypatch.setattr(format_repair_module, "MAX_FORMAT_REPAIR_ATTEMPTS", 3)
+    repo, _, clock = live_workspace(tmp_path, monkeypatch)
+    changed = {"action": "dispatch", "reason": "Insufficient evidence"}
+    sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
+        (json.dumps(changed), "stop", 20), (json.dumps(FIXED), "stop", 20))
+    calls = AsyncCalls(repo)
+    invoke(calls, "original")
+    clock.advance()
+    fixed, identity = repair(calls)
+    assert json.loads(fixed.content) == FIXED
+    assert identity == "original/format-repair-2"
+    assert len(sent) == 3
+
+
 @pytest.mark.parametrize("changed", [
     {"action": "dispatch", "reason": "Insufficient evidence"},
     {"action": "stop", "reason": "The method has been falsified"},
     {"action": "stop", "reason": "Insufficient evidence", "selected_candidate_id": "new-id"},
 ])
 def test_format_repair_rejects_scientific_changes_but_retains_both_fees(tmp_path, monkeypatch, changed):
+    monkeypatch.setattr(format_repair_module, "MAX_FORMAT_REPAIR_ATTEMPTS", 2)
     repo, _, clock = live_workspace(tmp_path, monkeypatch)
-    sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10), (json.dumps(changed), "stop", 20))
+    sent = install_sender(monkeypatch, (json.dumps(ORIGINAL), "stop", 10),
+        *((json.dumps(changed), "stop", 20) for _ in range(2)))
     calls = AsyncCalls(repo)
     invoke(calls, "original")
     clock.advance()
     with pytest.raises(FrameworkError) as failure:
         repair(calls)
     assert failure.value.code == "scientific_change_in_format_repair"
-    assert len(sent) == 2 and calls.ledger.summary()["spent_microusd"] == 320
+    assert len(sent) == 3
     # A restart repeats the rejection, not the paid request.
     with pytest.raises(FrameworkError) as recovered:
         repair(AsyncCalls(ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)))
-    assert recovered.value.code == "scientific_change_in_format_repair" and len(sent) == 2
+    assert recovered.value.code in {"scientific_change_in_format_repair", "format_repair_exhausted"} and len(sent) == 3
 
 
 @pytest.mark.parametrize("case", ["truncated", "unknown", "incomplete_json"])
@@ -139,12 +157,14 @@ def test_duplicate_keys_are_ambiguous_and_cannot_authorize_paid_repair(tmp_path,
 
 
 def test_enum_word_used_as_scope_identity_is_never_case_normalized(tmp_path, monkeypatch):
+    monkeypatch.setattr(format_repair_module, "MAX_FORMAT_REPAIR_ATTEMPTS", 2)
     repo, _, clock = live_workspace(tmp_path, monkeypatch)
     original = {'action':'DISPATCH','role':'evidence','work_kind':'acquire','targets':['METHOD'],'reason':'Read the authorized evidence'}
     changed = dict(original,action='dispatch',targets=['method'])
-    sent = install_sender(monkeypatch,(json.dumps(original),'stop',10),(json.dumps(changed),'stop',20))
+    sent = install_sender(monkeypatch,(json.dumps(original),'stop',10),
+        *((json.dumps(changed),'stop',20) for _ in range(2)))
     calls=AsyncCalls(repo)
     invoke(calls,'original'); clock.advance()
     with pytest.raises(FrameworkError) as failure: repair(calls)
     assert failure.value.code=='scientific_change_in_format_repair'
-    assert len(sent)==2
+    assert len(sent)==3

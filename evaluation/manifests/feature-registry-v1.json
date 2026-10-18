@@ -22363,7 +22363,10 @@
       "feature_id": "P333-X35",
       "implementation": {
         "boundary": "Reuse existing host, operation send_count, resource waits, ownership and lineage binding; no new scheduler or recovery ledger.",
-        "commits": [],
+        "commits": [
+          "13b79a4b8f94ad93381ce5fb5baa90fe7fcbeb86",
+          "24fde0fda5f52e182892ea2b4823c13bf8efc801"
+        ],
         "paths": [
           "src/edara/framework/domain/live.py",
           "src/edara/framework/runtime/host.py",
@@ -22380,16 +22383,27 @@
         "No external evaluation or increased campaign budget."
       ],
       "problem": "Attempt53 stopped after a proven pre-HTTP ConnectError without response, charge or hold. User now authorizes autonomous engineering recovery and a new run under the existing cumulative budget.",
-      "result": null,
+      "result": {
+        "bound_commit": "24fde0fda5f52e182892ea2b4823c13bf8efc801",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-confirmed-unsent-recovery-v1.json",
+        "schema_version": "edara.confirmed-unsent-recovery-acceptance/v1",
+        "sha256": "7842f83b10f12a512b2d08802dbc183d68774d09c8e1f0802e03d0b0dd128b98",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "13b79a4b8f94ad93381ce5fb5baa90fe7fcbeb86",
+          "24fde0fda5f52e182892ea2b4823c13bf8efc801"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Frozen confirmed-unsent connection recovery and paused wait handoff"
     }
   ],

@@ -309,7 +309,21 @@ async def repair(calls, operation_id, task, messages, tools, response, error, *,
                 f"Repair attempt {attempt} was not valid JSON/schema: {failure}. "
                 "Return the same complete scientific object with only the required structural correction; do not change scientific content."))]
             continue
-        contract_error = _contract_error(calls, task, fixed, validator, attempt_identity)
+        try:
+            contract_error = _contract_error(calls, task, fixed, validator, attempt_identity)
+        except FrameworkError as failure:
+            if failure.code == "illegal_action":
+                with calls.repository.workspace.transaction() as db:
+                    current = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?",
+                        (task.run_id, task.task_id)).fetchone()
+                    value = json.loads(current[0])
+                    value["attempts"] = [*value.get("attempts", ()), {"attempt": attempt,
+                        "operation_id": attempt_identity, "code": "illegal_action",
+                        "diagnostic": str(failure)}]
+                    db.execute("UPDATE format_repairs SET data=? WHERE run_id=? AND task_id=?",
+                        (dump(value), task.run_id, task.task_id))
+                failure.failed_operation_id = attempt_identity
+            raise
         if contract_error is not None:
             last_error = contract_error
             with calls.repository.workspace.transaction() as db:

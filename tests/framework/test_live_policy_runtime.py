@@ -128,6 +128,41 @@ def test_second_policy_format_correction_reaches_real_decision(tmp_path, monkeyp
     assert calls.rows() == before and len(sent) == 3
 
 
+def test_fenced_json_format_repair_illegal_action_reaches_policy_feedback(tmp_path, monkeypatch):
+    from edara.framework.providers import live
+    repo, _, clock = live_workspace(tmp_path, monkeypatch, format_repairs=3, review_loop=True)
+    offer = next(a for a in repo.legal_actions(repo.observe()) if a.get("work_kind") == "acquire")
+    choice = {key: value for key, value in offer.items() if key != "acquisition_scope"}
+    if grant := offer.get("acquisition_scope"):
+        choice["acquisition"] = {"gap_ids": list(grant["gap_ids"]), "method": grant["methods"][0],
+            "target_ids": [], "expected_change": "Resolve the authorized source gap."}
+    legal = json.dumps({**choice, "reason": REASON})
+    fenced = lambda value: "```json\n" + json.dumps(value) + "\n```"
+    sent = install_sender(monkeypatch,
+        (fenced({"action": "STOP", "reason": REASON}), "stop", 10),
+        (fenced({"action": "stop"}), "stop", 20),
+        (json.dumps({"action": "dispatch", "targets": ["foreign-target"],
+                     "role": "evidence", "work_kind": "acquire", "reason": REASON}), "stop", 20),
+        (legal, "stop", 20))
+    recorded_send = live.send_raw
+    async def advancing_send(prepared, profile):
+        clock.advance()
+        return await recorded_send(prepared, profile)
+    monkeypatch.setattr(live, "send_raw", advancing_send)
+    calls = AsyncCalls(repo)
+    result = turn(repo, calls)
+    assert result["decision"]["draft"]["action"] == "dispatch"
+    assert len(sent) == 4
+    with repo.workspace.connection() as db:
+        attempts = json.loads(db.execute("SELECT data FROM format_repairs").fetchone()[0])["attempts"]
+        assert [item["code"] for item in attempts] == ["invalid_model_output", "illegal_action"]
+        assert db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM consumption").fetchone()[0] >= 3
+    before = calls.rows()
+    assert turn(repo, calls, resume=True)["decision"] == result["decision"]
+    assert calls.rows() == before and len(sent) == 4
+
+
 _CRASH_CHILD = r'''
 import asyncio, base64, json, os, sys
 from pathlib import Path

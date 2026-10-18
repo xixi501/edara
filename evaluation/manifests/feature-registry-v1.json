@@ -21912,6 +21912,143 @@
       ],
       "status": "accepted",
       "title": "Native LangGraph research memory and task-scoped context"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_paused_branch_handoff.py::test_explicit_handoff_preserves_unsettled_branch"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Real run51 is only checked read-only; isolated fake integration tests prove the new handoff. No old run replay."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.explicit_default_off",
+            "metric_id": "explicit_default_off",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.paused_unsettled_handoff",
+            "metric_id": "paused_unsettled_handoff",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.owner_and_inflight_rejected",
+            "metric_id": "owner_and_inflight_rejected",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.atomic_binding_and_replay",
+            "metric_id": "atomic_binding_and_replay",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.preserved_records_and_budget",
+            "metric_id": "preserved_records_and_budget",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.prepare_create_consistency",
+            "metric_id": "prepare_create_consistency",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.historical_no_send",
+            "metric_id": "historical_no_send",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unchanged_problem_memory_boundary",
+            "metric_id": "unchanged_problem_memory_boundary",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "97efb5b6dc1b1ce7970a2cbf925ed39ef614b2d5",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "721a573cdb499b273280c45aed6df4f0664c058f6fd38b3f94b093a70f7c67a3",
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/research_progress.py",
+            "sha256": "318ef427310f3e91a861cbc7e5cef10edb799c6c2745856ac7f864fd19fb9267"
+          },
+          {
+            "path": "src/edara/framework/storage/live_repository.py",
+            "sha256": "fbbec211b5c4eb1835cea079ce796b6bad29bc462a6c8c8befebb53c60bbf9e6"
+          },
+          {
+            "path": "tools/framework_live_attempt.py",
+            "sha256": "3d430f52737fe9d00fd55804f58d8dfb9f91d8b06a6ae18b87304f4e7afb25ac"
+          }
+        ],
+        "observation": "Run51 remains paused/current with received_unsettled HTTP400 and hold; budget remains cumulative. X32 final offline acceptance is historical evidence."
+      },
+      "consumers": [
+        "Live Proposal creation",
+        "Frozen attempt preparation and start",
+        "Research lineage execution ownership"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langgraph-checkpoint-sqlite"
+        ],
+        "feature_ids": [
+          "P333-X21",
+          "P333-X31",
+          "P333-X32"
+        ]
+      },
+      "expected_behavior": "An explicit default-off paused predecessor handoff reuses one read-only qualification at preparation and creation, transfers execution binding atomically, and retains all historical responses, tasks, failures, checkpoints, fees and unknown reservations. New run work is independent.",
+      "feature_id": "P333-X33",
+      "implementation": {
+        "boundary": "Extend existing research_progress qualification/bind and live attempt preparation, retaining all existing ledgers and checkpoints.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/storage/live_repository.py",
+          "tools/framework_live_attempt.py"
+        ]
+      },
+      "non_goals": [
+        "No run51 resume, paid call, run52 start, external evaluation or budget reset.",
+        "No transfer of pending operations or scientific acceptance.",
+        "No replacement scheduler, recovery system or RepairAttempt."
+      ],
+      "problem": "Run51 is paused with a saved HTTP error, unresolved metering and pending work; existing root-Policy settled handoff cannot authorize a fresh independent run, and preparation checks are weaker than creation.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Explicit paused engineering branch handoff with preserved unsettled costs"
     }
   ],
   "registry_id": "edara-public-features",

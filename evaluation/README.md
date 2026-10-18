@@ -2,6 +2,10 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](manifests/p333-budget-only-live-v1.json)。
 
+## P333-X29 验证边界
+
+P333-X29 完成候选检查的 source-review feedback 投影，源码绑定见 [X29 验收记录](manifests/p333-candidate-feedback-projection-v1.json)。5 项投影测试通过。第 46 次两个候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876 bytes；候选证据、spans、conditions、interactions、rubrics 和存储 package 不变。尚未用真实 attempt 验证。
+
 ## P333-X28 验证边界
 
 P333-X28 完成 source review 的 acquisition 工作记录投影，源码绑定见 [X28 验收记录](manifests/p333-review-context-projection-v1.json)。15 项测试通过。第 45 次 review12 上下文 748,884 bytes，acquisition_outcomes 505,548；离线重建为 481,694 bytes，来源、spans、author reports、checklist、反馈和 rubrics 不变。尚未用真实 attempt 验证。

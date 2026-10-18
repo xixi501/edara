@@ -2,7 +2,15 @@
 
 P333-X18 的离线实现与必要检查已完成；分批失败、补验和源码绑定见 [金额预算控制验收记录](../evaluation/manifests/p333-budget-only-live-v1.json)。
 
-## 当前停点：第 45 次 source review 上下文与格式纠正（2026-10-18）
+## 当前停点：第 46/47 次候选 schema 与容量（2026-10-18）
+
+第 46 次形成 2 个候选、12 条 accepted 来源审查；初始候选检查一个 schema 错误、一个容量；两个候选纠正检查又因 32k 输出下的完整输入容量失败。第 47 次把 reviewer 输出降到 8k，source review 立即 `model_output_truncated`，证明 8k 不可用。两次均无完整候选评估/比较。当前余额仍足以继续，但必须先解决候选检查上下文与 schema 输出。
+
+## 已交付：P333-X29 候选检查 feedback 投影
+
+P333-X29 从 `check_candidate` 模型 package 移除 `review_submission_feedback`，source review 保留；第 46 次两个纠正上下文 635,790/599,640 bytes 离线降至 563,287/542,876 bytes。5 项测试通过，见 [P333-X29 验收记录](../evaluation/manifests/p333-candidate-feedback-projection-v1.json)。
+
+## 当前停点：第 45 次 source review 上下文与格式纠正（历史）
 
 第 45 次 run `86cbd633d8d24ad681394163a12790ad` 使用 X27 冻结源码启动；形成 27 个科学制品、9 条 accepted 来源审查。review 任务 12 的完整输入 748,884 bytes，其中 acquisition_outcomes 505,548，触发 `context_capacity`；另有 review 7/11 的格式纠正被科学 Gate 拒绝。Policy 只剩 stop，没有候选或 Method/Plan。attempt 成本 $1.548016；campaign spent $27.531258；生成侧可用 $22.356662。旧响应、失败、费用和制品全部保留。
 

@@ -21246,6 +21246,118 @@
       ],
       "status": "accepted",
       "title": "Source review context excludes author acquisition work reports"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_context_package_projection.py::test_candidate_check_drops_source_review_feedback",
+          "tests/framework/test_context_package_projection.py::test_review_drops_acquisition_work_reports",
+          "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Attempt46 correction contexts are read-only saved inputs; the projection is measured, not replayed."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.candidate_feedback_excluded",
+            "metric_id": "candidate_feedback_excluded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.review_feedback_kept",
+            "metric_id": "review_feedback_kept",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.science_material_unchanged",
+            "metric_id": "science_material_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "4885f3e5d6acf29ed0b031d692c8f92c82b1cad2",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "16c030695d0eb38fbda1e1c38bf50ec179a898b3aa62b701080503a5d305c65c",
+        "inputs": [
+          {
+            "path": "src/edara/framework/context/builder.py",
+            "sha256": "5c8be4f756e43925b880d2e72e6d2a5d670bcba13938d6fc13f044242e85eb70"
+          }
+        ],
+        "observation": "Attempt46 correction candidate checks were 635790/599640 bytes and failed capacity; packages included 72474/56735 bytes of source review_submission_feedback."
+      },
+      "consumers": [
+        "Candidate-check worker context",
+        "Candidate assessment capacity"
+      ],
+      "dependencies": {
+        "components": [
+          "langchain",
+          "langgraph"
+        ],
+        "feature_ids": [
+          "P333-X26",
+          "P333-X28"
+        ]
+      },
+      "expected_behavior": "check_candidate omits review_submission_feedback and acquisition_outcomes from its model-facing package; source review keeps feedback; candidate evidence, spans, coverage, conditions, interactions, rubrics and stored data remain.",
+      "feature_id": "P333-X29",
+      "implementation": {
+        "boundary": "Only ContextBuilder check_candidate package projection and projection tests.",
+        "commits": [
+          "b3040e0c0d47325a855a17951c506b522bd61ece"
+        ],
+        "paths": [
+          "src/edara/framework/context/builder.py",
+          "tests/framework/test_context_package_projection.py",
+          "evaluation/manifests/p333-candidate-feedback-projection-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Do not remove candidate evidence, conditions, interactions, coverage or rubrics.",
+        "Do not remove source review feedback from source reviews.",
+        "Do not change stored packages or old runs.",
+        "Do not claim a live attempt validated this projection."
+      ],
+      "problem": "Attempt46 candidate correction checks had 635790/599640 bytes of context and failed complete-input capacity; source review feedback was not candidate assessment material.",
+      "result": {
+        "bound_commit": "b3040e0c0d47325a855a17951c506b522bd61ece",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-candidate-feedback-projection-v1.json",
+        "schema_version": "edara.candidate-feedback-projection/v1",
+        "sha256": "74a3d28b73744172c8f1d661160ce1caefc6d2941b408750c8e93bf05311bef9",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
+      "rollback": {
+        "commits": [
+          "b3040e0c0d47325a855a17951c506b522bd61ece"
+        ],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "accepted",
+      "title": "Candidate check context excludes source review feedback"
     }
   ],
   "registry_id": "edara-public-features",

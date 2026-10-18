@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## P333-X29：候选检查排除 source-review 反馈
+
+`check_candidate` 模型 package 同时排除 `review_submission_feedback` 与 `acquisition_outcomes`；source review 仍保留 feedback。第 46 次两个候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876 bytes；候选证据、spans、conditions、interactions、rubrics 和存储 package 不变。
+
 ## P333-X28：source review 上下文的 acquisition 投影
 
 source review 和 candidate check 的模型可见 package 排除 `acquisition_outcomes` 作者工作记录；来源材料、required spans、`source_author_reports`、review checklist、反馈、rubrics 和存储 package 全部保留。第 45 次 review12 上下文 748,884 bytes，其中 acquisition_outcomes 505,548；投影后为 481,694 bytes。

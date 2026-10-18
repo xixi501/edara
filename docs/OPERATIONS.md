@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P333-X29：候选检查 feedback 投影
+
+check_candidate 不再向 Reviewer 发送 source-review feedback；source review 自身仍保留。第 46 次纠正上下文由 635k/599k 降到 563k/543k。不要删除候选证据、conditions、interactions 或 rubrics；新 attempt 仍需验证。
+
 ## P333-X28：source review 上下文投影
 
 review 与 candidate check 的模型 package 不再包含 acquisition_outcomes；来源材料、required spans、source_author_reports、review checklist、反馈和 rubrics 不变。第 45 次 review12 的 748k 上下文离线降到 481k；不要手工删除来源或 author reports。新 attempt 仍需验证。

@@ -1,5 +1,10 @@
 # 变更记录
 
+## P333-X29
+
+- check_candidate 模型 package 排除 review_submission_feedback；source review 保留。
+- 第 46 次候选纠正上下文 635,790/599,640 bytes，离线降至 563,287/542,876；5 项测试通过。
+
 ## P333-X28
 
 - source review 与 candidate check 的模型可见 package 排除 acquisition_outcomes 作者工作记录；来源、spans、author reports、checklist、反馈和 rubrics 不变。

@@ -1,0 +1,48 @@
+{
+  "schema_version": "edara.candidate-feedback-projection/v1",
+  "feature_id": "P333-X29",
+  "title": "Candidate check context excludes source review feedback",
+  "status": "passed",
+  "date": "2026-10-18",
+  "implementation_commit": "b3040e0c0d47325a855a17951c506b522bd61ece",
+  "checks": {
+    "candidate_feedback_excluded": true,
+    "review_feedback_kept": true,
+    "candidate_acquisition_excluded": true,
+    "other_workers_kept": true,
+    "science_material_unchanged": true
+  },
+  "distinct_test_nodes_finally_passed": 5,
+  "test_batches": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x29-tests.xml",
+      "sha256": "02a13a8ad7238df23895b308a14200f45fea9edf109b19335f73af45ee259334",
+      "tests": 5,
+      "failures": [],
+      "errors": 0,
+      "seconds": 1.16,
+      "source_commit": "b3040e0c0d47325a855a17951c506b522bd61ece"
+    }
+  ],
+  "source_files": {
+    "src/edara/framework/context/builder.py": "9a7822d98e6496dd2f8e8f2f6e68ff8219180891ab96f4fd9dda216a7e0a8c51",
+    "tests/framework/test_context_package_projection.py": "a4bead7db5cffa2a131a47e001322ce21f5b6a019fcaf2eade883a3ac145ebe4"
+  },
+  "verified_boundaries": [
+    "Attempt46 correction check contexts were 635790 and 599640 bytes; each package carried 72474 and 56735 bytes of source review_submission_feedback not used by candidate assessment.",
+    "check_candidate now drops review_submission_feedback as well as acquisition_outcomes. Source review keeps its feedback; candidate/review_proposal and evidence workers keep acquisition outcomes.",
+    "Rebuilt attempt46 correction contexts are 563287 and 542876 bytes. Source evidence, required spans, material coverage, conditions, interactions, rubrics and stored packages are unchanged."
+  ],
+  "external_actions": {
+    "live_model_requests": 0,
+    "paid_calls": 0,
+    "run_prepare_start_resume": 0,
+    "real_ledger_writes": 0,
+    "git_push_merge": 0
+  },
+  "not_covered": [
+    "No post-X29 live attempt was prepared during feature verification.",
+    "The compacted candidate checks have not been sent to a model; the byte reduction is offline evidence.",
+    "Attempt46's candidate schema errors and attempt47's truncated 8k review output are separate; this projection does not fix them."
+  ]
+}

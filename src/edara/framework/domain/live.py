@@ -58,6 +58,12 @@ class RetrievalPolicy(Contract):
         description="Shared public-literature cooldown after HTTP 429 without a usable Retry-After; not an automatic retry.")
 
 
+class ConfirmedUnsentRecovery(Contract):
+    policy: Literal["edara.confirmed-unsent-recovery/v1"]
+    max_additional_retries: Literal[3] = 3
+    base_delay_seconds: Literal[5] = 5
+
+
 class LiveRunConfig(Contract):
     schema_version: Literal["edara.live-proposal-config/v1"] = "edara.live-proposal-config/v1"
     case_id: str
@@ -82,6 +88,9 @@ class LiveRunConfig(Contract):
     memory_contract: Literal["edara.research-memory/v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Explicit new-run memory and context contract; absent preserves the frozen legacy behavior.")
+    confirmed_unsent_recovery: ConfirmedUnsentRecovery | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Opt-in bounded automatic recovery only for proven connect-before-HTTP failures; original operations, accounting and checkpoints are reused.")
 
     @model_validator(mode="after")
     def isolated_limits(self):

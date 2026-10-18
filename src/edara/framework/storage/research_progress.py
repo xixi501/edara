@@ -258,6 +258,54 @@ def _existing_owner_lock(workspace, run_id):
         handle.close()
 
 
+def _confirmed_transport_wait(workspace, db, row, request, saved_task):
+    """A recorded pre-HTTP connect failure, not an ordinary pause or free retry."""
+    from langchain_core.messages import messages_from_dict
+    from ..domain.live import LiveRunConfig, PreparedModelCall
+    from ..domain.workspace import Task
+    from ..providers.live import verify_prepared_call
+    from .live_binding import select_profile
+    from .resources import confirmed_unsent_diagnostic
+
+    diagnostic = confirmed_unsent_diagnostic(row["diagnostic"])
+    if (workspace.identity["mode"] != "live" or row["phase"] != "not_sent" or
+            row["kind"] not in {"model", "summary"} or row["send_count"] < 1 or diagnostic is None or
+            saved_task.get("work_kind") == "external_evaluation"):
+        return None
+    latest = db.execute("SELECT operation_id FROM operations WHERE run_id=? AND task_id=? ORDER BY rowid DESC LIMIT 1",
+                        (row["run_id"], row["task_id"])).fetchone()
+    if latest is None or latest[0] != row["operation_id"]:
+        return None
+    attempt = db.execute("SELECT number,phase,diagnostic FROM attempts WHERE operation_id=? ORDER BY number DESC LIMIT 1",
+                         (row["operation_id"],)).fetchone()
+    if (attempt is None or attempt["number"] != row["send_count"] or attempt["phase"] != "not_sent" or
+            attempt["diagnostic"] != row["diagnostic"] or
+            db.execute("SELECT 1 FROM operation_metering WHERE operation_id=?", (row["operation_id"],)).fetchone()):
+        raise FrameworkError("research_predecessor_unavailable", "Unsent transport proof differs from its original attempt")
+    retry = diagnostic.get("confirmed_unsent_recovery")
+    if retry is not None and retry["failed_send_count"] != row["send_count"]:
+        raise FrameworkError("research_predecessor_unavailable", "Unsent recovery metadata belongs to a different attempt")
+    try:
+        config_row = db.execute("SELECT data FROM live_configs WHERE run_id=?", (row["run_id"],)).fetchone()
+        if config_row is None or request.get("task") != saved_task or request.get("provider_mode") != "live":
+            raise ValueError("No exact frozen live task request")
+        config = LiveRunConfig.model_validate_json(config_row[0])
+        task = Task.model_validate(saved_task)
+        purpose, profile = select_profile(config, task, request.get("model_identity"))
+        prepared = PreparedModelCall.model_validate(request["prepared_call"])
+        if (request.get("purpose") != purpose or (row["kind"] == "summary") != (purpose == "summary") or
+                prepared.quote.model_dump(mode="json") != json.loads(row["quote"]) or
+                prepared.account_id != row["account_id"] or prepared.rate_group != row["rate_group"]):
+            raise ValueError("Prepared transport request has different authority or price")
+        verify_prepared_call(profile, prepared, messages=messages_from_dict(request["messages"]),
+                             tools=request["tools"], parameters=request.get("capacity_parameters"))
+    except (KeyError, TypeError, ValueError, FrameworkError) as error:
+        raise FrameworkError("research_predecessor_unavailable", "Unsent transport request lacks its exact frozen binding") from error
+    return {"operation_id": row["operation_id"], "task_id": row["task_id"], "code": "not_sent",
+            "send_count": row["send_count"], "diagnostic": diagnostic,
+            "request_fingerprint": prepared.request_fingerprint}
+
+
 def _paused_branch_proof(workspace, db, run_id):
     """Freeze an explicitly selected engineering branch; preserve every fact."""
     from ..domain.live import PreparedModelCall, RawModelResponse
@@ -298,8 +346,6 @@ def _paused_branch_proof(workspace, db, run_id):
                    if engineering_failure_category(row["code"]) is not None
                    and row["task_id"] not in commits and row["task_id"] not in handled
                    and not next(item["cancelled"] for item in tasks if item["task_id"] == row["task_id"])]
-    if not engineering:
-        unavailable("Paused handoff requires a saved unresolved engineering failure, not a scientific rejection or an ordinary pause")
     for table in ("jobs", "study_jobs"):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             continue
@@ -307,7 +353,9 @@ def _paused_branch_proof(workspace, db, run_id):
                for row in db.execute(f"SELECT observation FROM {table} WHERE run_id=?", (run_id,))):
             unavailable("Predecessor still has an active or unresolved external job")
     blobs = RunBlobs(check_root(workspace.root / "runs" / run_id / "blobs"), run_id)
-    operations = []
+    operations, transport_waits = [], []
+    pending_tasks = {row["task_id"] for row in tasks if not row["cancelled"] and row["task_id"] not in commits
+                     and row["task_id"] not in {failure["task_id"] for failure in failures} and row["task_id"] not in handled}
     for row in db.execute("SELECT * FROM operations WHERE run_id=? ORDER BY operation_id", (run_id,)):
         if row["slot_active"] or row["phase"] in {"dispatching", "outcome_unknown"}:
             unavailable("Predecessor has an active send slot or an unresolved send outcome")
@@ -338,6 +386,10 @@ def _paused_branch_proof(workspace, db, run_id):
                     unavailable("An unsent predecessor operation has conflicting response or fee facts")
                 if row["phase"] == "prepared" and row["send_count"]:
                     unavailable("A prepared predecessor operation already records a send")
+                if row["phase"] == "not_sent" and row["task_id"] in pending_tasks:
+                    transport = _confirmed_transport_wait(workspace, db, row, request, task_data[row["task_id"]])
+                    if transport is not None:
+                        transport_waits.append(transport)
             else:
                 if row["send_count"] < 1 or not (row["response_ref"] or raw_ref):
                     unavailable("A received predecessor operation lacks its original captured response")
@@ -354,11 +406,14 @@ def _paused_branch_proof(workspace, db, run_id):
                           | {"request_ref": json.loads(row["request_ref"]),
                              "response_ref": json.loads(row["response_ref"]) if row["response_ref"] else None,
                              "raw_response_ref": raw_ref})
+    if not engineering and not transport_waits:
+        unavailable("Paused handoff requires an unresolved engineering failure or a proven pending pre-HTTP connect wait")
     pending = [row["task_id"] for row in tasks if not row["cancelled"] and row["task_id"] not in commits
                and row["task_id"] not in {failure["task_id"] for failure in failures}
                and task_data[row["task_id"]]["role"] != "policy"]
     return {"schema_version": "edara.paused-branch-handoff/v1", "predecessor_run_id": run_id,
             "source_version": info["source_version"], "engineering_failures": engineering,
+            **({"transport_waits": transport_waits} if transport_waits else {}),
             "owner_lock_checked": True, "pending_task_ids": pending,
             "task_rows_sha256": digest(tasks), "failure_rows_sha256": digest(failures),
             "operations": operations, "held_microusd": sum(row["hold"] for row in operations),

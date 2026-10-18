@@ -22250,14 +22250,64 @@
     },
     {
       "acceptance": {
-        "fixed_tests": [],
+        "fixed_tests": [
+          "tests/framework/test_confirmed_unsent_recovery.py::test_default_configuration_serialization_and_fixed_opt_in",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_confirmed_connect_failure_retries_same_operation",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_recovery_cap_survives_resume_without_new_send",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_restart_retains_remaining_deadline_and_request",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_default_and_unproved_not_sent_stay_suspended",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_unknown_and_received_failures_are_never_resent",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_policy_memory_summary_recovers_in_the_original_host_graph",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_worker_working_summary_wait_survives_sibling_completion",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_malformed_diagnostic_is_not_a_recovery_proof",
+          "tests/framework/test_paused_transport_handoff.py::test_proven_unsent_wait_handoff_preserves_original_branch_and_creates_no_failure",
+          "tests/framework/test_paused_transport_handoff.py::test_bounded_recovery_annotation_retains_the_original_pre_http_proof",
+          "tests/framework/test_paused_transport_handoff.py::test_unproven_not_sent_diagnostics_cannot_authorize_handoff",
+          "tests/framework/test_paused_transport_handoff.py::test_unsent_wait_requires_current_task_and_exact_request_attempt",
+          "tests/framework/test_paused_transport_handoff.py::test_historical_unsent_operation_is_not_a_current_transport_block",
+          "tests/framework/test_paused_transport_handoff.py::test_unconfirmed_transport_outcome_keeps_hold_and_cannot_hand_off",
+          "tests/framework/test_paused_transport_handoff.py::test_healthy_ordinary_pause_remains_ineligible",
+          "tests/framework/test_paused_transport_handoff.py::test_transport_proof_change_is_rejected_before_branch_mutation",
+          "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request"
+        ],
         "historical_backtest": {
           "applicable": false,
           "cases": [],
           "manifest": null,
           "reason": "Only read-only paused branch evidence; no historical run replay."
         },
-        "metrics": []
+        "metrics": [
+          {
+            "evidence_field": "checks.same_operation_retry",
+            "metric_id": "same_operation_retry",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.durable_backoff",
+            "metric_id": "durable_backoff",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unknown_preserved",
+            "metric_id": "unknown_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.paused_transport_handoff",
+            "metric_id": "paused_transport_handoff",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.old_facts_preserved",
+            "metric_id": "old_facts_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
       },
       "authoritative_docs": [
         "README.md",
@@ -22265,14 +22315,15 @@
         "docs/ARCHITECTURE.md",
         "docs/OPERATIONS.md",
         "docs/plan.md",
-        "evaluation/README.md"
+        "evaluation/README.md",
+        "AGENTS.md"
       ],
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "d4b055ae1b68cf05d17f181c7b8568b339c89e53",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "b45d59a542a6ab1601f2f6818658610efc1a36dc0507061c64c5e619e0179f83",
+        "input_bundle_sha256": "e7f2934c90cf5861da0fc31ba20ae34c21cd9ab45df2d2b0112cad0b806f00cf",
         "inputs": [
           {
             "path": "src/edara/framework/domain/live.py",
@@ -22285,6 +22336,10 @@
           {
             "path": "src/edara/framework/storage/research_progress.py",
             "sha256": "930a5c0befd3da6d42992478ce79a60054ae47cb8b373ab8a25a5f9f27cd6e60"
+          },
+          {
+            "path": "src/edara/framework/storage/resources.py",
+            "sha256": "5dfd8b3a68c6c7ae61c44cac110582bcb0397c4816d40ece90e15c5fb1e448fd"
           }
         ],
         "observation": "Attempt53 is paused at a saved connect-before-http/v1 not_sent operation; old costs and holds remain untouched."
@@ -22312,7 +22367,11 @@
         "paths": [
           "src/edara/framework/domain/live.py",
           "src/edara/framework/runtime/host.py",
-          "src/edara/framework/storage/research_progress.py"
+          "src/edara/framework/storage/research_progress.py",
+          "src/edara/framework/storage/resources.py",
+          "tests/framework/test_confirmed_unsent_recovery.py",
+          "tests/framework/test_paused_transport_handoff.py",
+          "tests/framework/test_host_not_sent.py"
         ]
       },
       "non_goals": [

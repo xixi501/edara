@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X35：复用现有执行链的连接恢复
+
+新的可选冻结策略只针对账本明确记录的 HTTP 前 `ConnectError` / `ConnectTimeout`。host 使用原 task graph、checkpoint、operation 及 attempts 恢复，并通过现有资源等待安排退避；不会创建另一套调度器或重试账本。计数使用原 `send_count`，截止时间附于原失败诊断和 attempt；重启不刷新额度，其他任务完成不能提前触发。未启用的新策略字段不进入旧配置序列化。
+
+暂停交接继续由 `predecessor_eligibility`、旧 owner 锁和同一创建事务负责。没有 failure 的已确认连接等待直接引用原 operation 事实；普通健康暂停、活跃发送及未知结果不因此获得资格。旧 run 不继承新策略，也不接管旧 pending task。
+
 ## P333-X34：原生函数参数的根对象
 
 `PolicyOutputContract.schema` 顶层增加 `type=object`，完整保留 oneOf 及所有分支约束。原 Policy 校验器继续核对合法菜单、对象身份和当前状态，不通过函数 schema 签发科学接受。

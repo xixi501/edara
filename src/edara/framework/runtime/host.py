@@ -45,6 +45,12 @@ def parallel_task_limit(repository):
     return configuration.max_parallel_tasks if configuration is not None else 2
 
 
+def _connection_wait(fact):
+    wait = AdmissionWait("Confirmed-unsent connection recovery for " + fact["operation_id"], fact["retry_at"])
+    wait.connection_recovery = fact
+    return wait
+
+
 async def run(repository, calls, jobs=None, *, resume: bool = False,
               hooks: Callable[[str, str], Awaitable[None]] | None = None) -> dict:
     """Run until terminal, paused, externally waiting, or unrecoverably blocked.
@@ -83,9 +89,10 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     control_failed = False
     control_wait = None
     root_task_id = repo.root_task().task_id
-    # Confirmed unsent operations need an explicit new host invocation. Resource
-    # completions may clear ordinary waits, but must never trigger their resend.
+    # Legacy/generic unsent operations still require explicit recovery. The
+    # frozen opt-in uses only the existing operation's durable connection wait.
     suspended = {}
+    exhausted_unsent = set()
     active = {}
     attempt_epochs = {}
     resource_epoch = 0
@@ -93,6 +100,34 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     waits = {}
     cancelled_jobs = set()
     max_parallel = await asyncio.to_thread(parallel_task_limit, repo)
+
+    for task in await asyncio.to_thread(repo.tasks):
+        if task.work_kind == "external_evaluation":
+            continue
+        fact = await asyncio.to_thread(calls.ledger.confirmed_unsent_recovery, task.task_id)
+        if fact is not None and fact["exhausted"]:
+            suspended[task.task_id] = "Confirmed-unsent connection recovery exhausted its three additional retries"
+            exhausted_unsent.add(task.task_id)
+        elif fact is not None and fact["retry_at"] > repo.workspace.clock():
+            if task.task_id == root_task_id:
+                control_wait = _connection_wait(fact)
+            else:
+                waits[task.task_id] = _connection_wait(fact)
+
+    async def not_sent_wait(task_id, error):
+        fact = await asyncio.to_thread(calls.ledger.confirmed_unsent_recovery, task_id, str(error))
+        if fact is not None and not fact["exhausted"]:
+            return _connection_wait(fact)
+        suspended[task_id] = str(error)
+        if fact is not None:
+            exhausted_unsent.add(task_id)
+        return None
+
+    async def retain_connection_deadline(task_id, wait):
+        fact = await asyncio.to_thread(calls.ledger.confirmed_unsent_recovery, task_id)
+        if fact is not None and not fact["exhausted"] and fact["retry_at"] == wait.retry_at:
+            return _connection_wait(fact)
+        return wait
 
     async def graph_for(task):
         if task.task_id not in graphs:
@@ -124,12 +159,12 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     await control.ainvoke(value, control_config, durability="sync")
                     control_needed = False
                     resource_epoch += 1
-                    waits.clear()
+                    waits = {key: wait for key, wait in waits.items() if hasattr(wait, "connection_recovery")}
                 except AdmissionWait as exc:
-                    control_wait = exc
+                    control_wait = await retain_connection_deadline(root_task_id, exc)
                 except FrameworkError as exc:
                     if exc.code == "not_sent":
-                        suspended[root_task_id] = str(exc)
+                        control_wait = await not_sent_wait(root_task_id, exc)
                     else:
                         await asyncio.to_thread(repo.report_failure, root_task_id, exc.code, str(exc))
                         control_failed = True
@@ -209,8 +244,9 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
             finished = [task_id for task_id, future in active.items() if future in done]
             if any(not isinstance(active[task_id].exception(), AdmissionWait) for task_id in finished):
                 resource_epoch += 1
-                waits.clear()
-                control_wait = None
+                waits = {key: wait for key, wait in waits.items() if hasattr(wait, "connection_recovery")}
+                if control_wait is not None and not hasattr(control_wait, "connection_recovery"):
+                    control_wait = None
             for task_id in finished:
                 future = active.pop(task_id)
                 started_epoch = attempt_epochs.pop(task_id)
@@ -221,11 +257,14 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     # slot, even when collected after Policy already finished.
                     # Recheck the original operation once after any intervening
                     # resource completion; otherwise preserve its real wait.
-                    if started_epoch == resource_epoch:
-                        waits[task_id] = exc
+                    wait = await retain_connection_deadline(task_id, exc)
+                    if started_epoch == resource_epoch or hasattr(wait, "connection_recovery"):
+                        waits[task_id] = wait
                 except FrameworkError as exc:
                     if exc.code == "not_sent":
-                        suspended[task_id] = str(exc)
+                        wait = await not_sent_wait(task_id, exc)
+                        if wait is not None:
+                            waits[task_id] = wait
                     else:
                         await asyncio.to_thread(repo.report_failure, task_id, exc.code, str(exc))
     finally:
@@ -243,12 +282,15 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
         thread_id = f"{repo.run_id}/task/{task.task_id}"
         execution[thread_id] = _inspection(await app.aget_state(_config(thread_id, task.resources)))
     output["execution"] = execution
-    output["resource_waits"] = {task_id: {"reason": str(wait), "retry_at": wait.retry_at}
+    output["resource_waits"] = {task_id: {"reason": str(wait), "retry_at": wait.retry_at,
+        **({"code": "confirmed_unsent_retry", **wait.connection_recovery} if hasattr(wait, "connection_recovery") else {})}
                                 for task_id, wait in waits.items()}
     if control_wait is not None:
         output["resource_waits"][repo.root_task().task_id] = {
-            "reason": str(control_wait), "retry_at": control_wait.retry_at}
+            "reason": str(control_wait), "retry_at": control_wait.retry_at,
+            **({"code": "confirmed_unsent_retry", **control_wait.connection_recovery} if hasattr(control_wait, "connection_recovery") else {})}
     output["resource_waits"].update({task_id: {"reason": reason, "retry_at": None,
-        "code": "not_sent", "resume_required": True} for task_id, reason in suspended.items()
+        "code": "not_sent", "resume_required": task_id not in exhausted_unsent,
+        **({"automatic_retries_exhausted": True} if task_id in exhausted_unsent else {})} for task_id, reason in suspended.items()
         if task_id == root_task_id or task_id in observation.pending_task_ids})
     return output

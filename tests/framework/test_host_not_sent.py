@@ -47,10 +47,13 @@ async def suspended_run(repo, mode):
                     # completion makes that choice stale, without changing it.
                     payload = next(json.loads(message.content) for message in messages
                                    if isinstance(message.content, str) and '"legal_actions"' in message.content)
-                    assert any(action["action"] == "wait" for action in payload["legal_actions"])
-                    assert not any(action["action"] == "dispatch" for action in payload["legal_actions"])
-                    failed.append(operation)
-                    raise FrameworkError("not_sent", "Confirmed fixture connection failure before HTTP")
+                    # A completed first assessment may still require its
+                    # independent challenge. Inject only once A has no legal
+                    # dispatch left and the saved decision really is wait.
+                    if not any(action["action"] == "dispatch" for action in payload["legal_actions"]):
+                        assert any(action["action"] == "wait" for action in payload["legal_actions"])
+                        failed.append(operation)
+                        raise FrameworkError("not_sent", "Confirmed fixture connection failure before HTTP")
             return await send()
         return await original_invoke(operation, task, messages, tools, controlled_send, **options)
 

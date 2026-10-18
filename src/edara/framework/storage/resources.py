@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import Quote, Claim, AccountLimits, ScopedBlob, AdmissionWait
 from ..domain.live import LiveRunConfig
@@ -25,6 +26,61 @@ CREATE TABLE IF NOT EXISTS account_slot_releases(
  data TEXT NOT NULL)
 """
 THROTTLE_RULE = "edara.framework-recorded-provider-throttle/v1"
+
+
+def confirmed_unsent_diagnostic(reason):
+    """Recognize only the transport's pre-HTTP proof and its bounded wait annotation."""
+    try:
+        from ..providers.live import _json
+        value = _json(reason)
+    except (TypeError, ValueError):
+        return None
+    keys = {"rule_version", "phase", "exception_class"}
+    if (not isinstance(value, dict) or value.get("rule_version") != "edara.connect-before-http/v1"
+            or value.get("phase") != "connect" or not isinstance(value.get("exception_class"), str)
+            or value["exception_class"] not in {"ConnectError", "ConnectTimeout"}
+            or set(value) not in (keys, keys | {"original_diagnostic", "confirmed_unsent_recovery"})):
+        return None
+    if set(value) == keys:
+        return value
+    try:
+        original = _json(value["original_diagnostic"])
+    except (TypeError, ValueError):
+        return None
+    record = value["confirmed_unsent_recovery"]
+    if (original != {key: value[key] for key in keys} or not isinstance(record, dict)
+            or set(record) != {"policy", "max_additional_retries", "failed_send_count", "recorded_at", "retry_at"}
+            or record["policy"] != "edara.confirmed-unsent-recovery/v1"
+            or type(record["max_additional_retries"]) is not int or record["max_additional_retries"] != 3
+            or type(record["failed_send_count"]) is not int or record["failed_send_count"] < 1
+            or type(record["recorded_at"]) not in {int, float} or not math.isfinite(record["recorded_at"])):
+        return None
+    expected = record["recorded_at"] + 5 * 2 ** (record["failed_send_count"] - 1) if record["failed_send_count"] <= 3 else None
+    if (record["retry_at"] != expected or expected is not None
+            and (type(record["retry_at"]) not in {int, float} or not math.isfinite(record["retry_at"]))):
+        return None
+    return value
+
+
+def _confirmed_recovery(repo, db, row):
+    if (repo.workspace.identity["mode"] != "live" or row["kind"] not in {"model", "summary"}
+            or row["phase"] != "not_sent" or row["response_ref"] or row["hold"] or row["slot_active"] or row["cost"] is not None
+            or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (row["operation_id"],)).fetchone()
+            or db.execute("SELECT 1 FROM operation_metering WHERE operation_id=?", (row["operation_id"],)).fetchone()):
+        return None
+    attempt = db.execute("SELECT number,phase,diagnostic FROM attempts WHERE operation_id=? ORDER BY number DESC LIMIT 1", (row["operation_id"],)).fetchone()
+    if attempt is None or tuple(attempt) != (row["send_count"], "not_sent", row["diagnostic"]):
+        return None
+    from .live_binding import config_for
+    config = config_for(repo, db)
+    policy = config.confirmed_unsent_recovery if config else None
+    proof = confirmed_unsent_diagnostic(row["diagnostic"])
+    record = proof.get("confirmed_unsent_recovery") if proof else None
+    if (policy is None or not isinstance(record, dict) or record["policy"] != policy.policy
+            or record["failed_send_count"] != row["send_count"]):
+        return None
+    return {"operation_id": row["operation_id"], "retry_at": record["retry_at"], "send_count": row["send_count"],
+            "exhausted": row["send_count"] >= 1 + policy.max_additional_retries, "policy": policy.policy}
 
 
 class ResourceLedger:
@@ -210,6 +266,13 @@ class ResourceLedger:
             return Claim(status="unknown",operation_id=operation_id,reason="A prior dispatch may have reached the backend.")
         if row["phase"] not in {"prepared","not_sent"}:
             raise FrameworkError("invalid_operation","Operation is not claimable.")
+        recovery = _confirmed_recovery(self.repo, db, row)
+        if recovery is not None:
+            if recovery["exhausted"]:
+                raise FrameworkError("resource_limit", "Confirmed-unsent connection recovery exhausted its three additional retries")
+            if self.workspace.clock() < recovery["retry_at"]:
+                return Claim(status="waiting", operation_id=operation_id,
+                    reason="Confirmed-unsent connection recovery is waiting for its persisted deadline", retry_at=recovery["retry_at"])
         task=self.repo._task(db,row["task_id"])
         from .research_progress import require_current_execution
         require_current_execution(self.repo, db)
@@ -245,7 +308,8 @@ class ResourceLedger:
             return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
         attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
         if task.resources.max_model_calls is not None and (
-                (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls) or row["send_count"]>=3):
+                (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls)
+                or (recovery is None and row["send_count"]>=3)):
             raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
         if self.workspace.identity["mode"] == "live" and row["kind"] in {"model", "summary"}:
             from .live_binding import config_for
@@ -431,10 +495,39 @@ class ResourceLedger:
             if (row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone()
                     or row["phase"] not in {"dispatching","not_sent"}):
                 raise FrameworkError("invalid_operation","Only proven pre-send failure can release a dispatch reservation.")
+            if self.workspace.identity["mode"] == "live" and row["kind"] in {"model", "summary"}:
+                from .live_binding import config_for
+                config = config_for(self.repo, db)
+                policy = config.confirmed_unsent_recovery if config else None
+                proof = confirmed_unsent_diagnostic(reason)
+                if policy is not None and proof is not None and "confirmed_unsent_recovery" not in proof:
+                    recorded = float(self.workspace.clock())
+                    retry_at = (recorded + policy.base_delay_seconds * 2 ** (row["send_count"] - 1)
+                                if row["send_count"] <= policy.max_additional_retries else None)
+                    reason = dump({**proof, "original_diagnostic": reason, "confirmed_unsent_recovery": {
+                        "policy": policy.policy, "max_additional_retries": policy.max_additional_retries,
+                        "failed_send_count": row["send_count"], "recorded_at": recorded, "retry_at": retry_at}})
             db.execute("UPDATE operations SET phase='not_sent',hold=0,slot_active=0,diagnostic=? WHERE operation_id=?",(reason,operation_id))
             db.execute("UPDATE attempts SET phase='not_sent',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
             # The operation never reached the account, so remove only this attempt's rate reservation.
             db.execute("DELETE FROM rate_events WHERE operation_id=? AND number=?",(operation_id,row["send_count"]))
+
+    def confirmed_unsent_recovery(self, task_id, reason=None):
+        """Read the current recorded connection wait without refreshing its deadline."""
+        with self.workspace.connection() as db:
+            task = self.repo._task(db, task_id)
+            if (task.work_kind == "external_evaluation"
+                    or db.execute("SELECT 1 FROM commits WHERE run_id=? AND task_id=?", (self.repo.run_id, task_id)).fetchone()
+                    or db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (self.repo.run_id, task_id)).fetchone()[0]):
+                return None
+            for row in db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary') ORDER BY rowid DESC LIMIT 1",
+                                  (self.repo.run_id, task_id)):
+                if reason is not None:
+                    proof = confirmed_unsent_diagnostic(row["diagnostic"])
+                    if (proof or {}).get("original_diagnostic", row["diagnostic"]) != reason:
+                        continue
+                return _confirmed_recovery(self.repo, db, row)
+        return None
 
     def unknown(self,operation_id,reason,closed_get=None):
         release = None

@@ -22,6 +22,7 @@ def observation(**overrides):
     ({"run": {"stopped": False}}, "in_progress"),
     ({"pending_task_ids": ["pending"]}, "in_progress"),
     ({"active_failures": [{"code": "interaction_coverage"}]}, "engineering_protocol"),
+    ({"active_failures": [{"code": "identity_conflict"}]}, "engineering_protocol"),
     ({"resource_waits": [{"code": "not_sent"}]}, "engineering_provider"),
     ({"resource_waits": [{"code": "outcome_unknown"}], "eligibility": {"complete": True}}, "engineering_provider"),
     ({"active_failures": [{"code": "context_capacity"}]}, "engineering_capacity"),

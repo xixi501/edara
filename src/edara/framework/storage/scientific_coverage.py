@@ -5,6 +5,7 @@ requests remain owned by their original run, task, consumption and budget.
 """
 from __future__ import annotations
 
+import base64
 import json
 
 from ..domain.contracts import FrameworkError
@@ -28,6 +29,26 @@ def _identity(message):
     raise FrameworkError("identity_conflict", message)
 
 
+def _original_search_http(response, policy, provider, query, raw):
+    """Bind derived metadata to the captured HTTP body, never a new request."""
+    from ..providers.live_literature import search_url
+    exchanges = response.get("raw_http")
+    if not isinstance(exchanges, list) or len(exchanges) != 1:
+        _identity("Original live search lacks its single captured HTTP exchange")
+    http = exchanges[0]
+    try:
+        if (http["request"]["method"] != "GET" or http["request"]["url"] != search_url(policy, provider, query)
+                or not 200 <= http["status_code"] < 300 or http.get("body_complete") is not True
+                or http.get("diagnostic")):
+            _identity("Original search HTTP route, status or completeness differs")
+        text = base64.b64decode(http["body_base64"], validate=True).decode("utf-8")
+        captured = text if provider == "arxiv" else json.loads(text)
+    except (KeyError, TypeError, ValueError) as error:
+        raise FrameworkError("identity_conflict", "Original search HTTP body is incomplete") from error
+    if captured != raw:
+        _identity("Original search payload differs from its captured HTTP bytes")
+
+
 def _search_fact(repo, db, row, question, forbidden):
     """Recompute a recorded search from its exact original response and grant."""
     run_id, task_id = row["run_id"], row["task_id"]
@@ -35,7 +56,8 @@ def _search_fact(repo, db, row, question, forbidden):
     package_row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (run_id, task_id)).fetchone()
     if task_row is None or package_row is None:
         _identity("A recorded search lost its original task or package")
-    task = Task.model_validate_json(task_row[0])
+    raw_task = json.loads(task_row[0])
+    task = Task.model_validate(raw_task)
     package = TaskPackage.model_validate_json(package_row[0])
     if package.question != question:
         return None  # A matching target label cannot authorize another question.
@@ -55,7 +77,9 @@ def _search_fact(repo, db, row, question, forbidden):
     request_ref = ScopedBlob.model_validate_json(operation["request_ref"])
     response_ref = ScopedBlob.model_validate_json(operation["response_ref"])
     request, response = blobs.get(request_ref), blobs.get(response_ref)
-    if request.get("task") is not None and request["task"] != task.model_dump(mode="json"):
+    # The saved JSON is the original grant. Re-serializing with a newer Task
+    # class may add optional defaults that were absent in both original records.
+    if request.get("task") is not None and request["task"] != raw_task:
         _identity("Search request task differs from its original authorization")
     query_request = request.get("request", request)
     provider, query = query_request.get("provider"), query_request.get("query")
@@ -73,12 +97,33 @@ def _search_fact(repo, db, row, question, forbidden):
     if frozen:
         from ..domain.live import LiveRunConfig
         policy = LiveRunConfig.model_validate_json(frozen[0]).retrieval
+        if repo.workspace.identity["mode"] == "live":
+            _original_search_http(response, policy, provider, query, payload["raw"])
         normalized = authorized_candidates(policy, provider, payload["raw"])
     else:
         normalized = normalize_search(provider, payload["raw"])
+    recorded = data.get("candidates")
+    saved_candidates = payload.get("authorized_candidates")
+    if saved_candidates is not None and saved_candidates != recorded:
+        _identity("Search candidates differ from their original authorized response snapshot")
+    if not isinstance(recorded, list) or len(recorded) != len(normalized):
+        _identity("Recorded search candidate count differs from its original provider response")
+    derived_metadata = []
+    for index, (original, candidate) in enumerate(zip(recorded, normalized)):
+        expected_candidate = candidate.model_dump(mode="json")
+        # This field was added to SourceCandidate after older receipts. Permit
+        # only its absence in BOTH original snapshots, retaining every other
+        # field and order. Explicit original categories may never be replaced.
+        if (isinstance(original, dict) and "record_type" not in original
+                and isinstance(saved_candidates, list) and "record_type" not in saved_candidates[index]):
+            derived_metadata.append({"candidate_index": index, "record_id": candidate.record_id,
+                                     "record_type": candidate.record_type})
+            expected_candidate.pop("record_type")
+        if original != expected_candidate:
+            _identity("Recorded search candidate differs from its normalized original provider response")
     expected = {"search_id": "search-" + digest([run_id, operation["operation_id"]])[:24],
         "operation_id": operation["operation_id"], "provider": provider, "query": query,
-        "status": "ok" if normalized else "empty", "candidates": [c.model_dump(mode="json") for c in normalized], "error": None}
+        "status": "ok" if normalized else "empty", "candidates": recorded, "error": None}
     if data != expected or row["search_id"] != expected["search_id"]:
         _identity("Recorded search differs from its normalized original provider response")
     consumed = db.execute("SELECT run_id,owner_id FROM consumption WHERE operation_id=?", (operation["operation_id"],)).fetchone()
@@ -96,14 +141,19 @@ def _search_fact(repo, db, row, question, forbidden):
         "executed_at": sent[0] if sent else None,
         "authorization": {"allowed_providers": list(package.allowed_providers), "query_scope": package.query_scope,
             "query_terms": list(package.query_terms), "gap_ids": [gap.gap_id for gap in package.gaps]}}
+    if derived_metadata:
+        fact["derived_candidate_metadata"] = {"fields": ["record_type"], "source": "original_provider_raw",
+            "candidates": derived_metadata, "original_candidates_sha256": digest(recorded),
+            "meaning": "Derived provider categories, not edits to the original receipt or publication/quality judgments."}
     return {**fact, "proof_sha256": digest(fact)}
 
 
-def search_catalog(repo, db, target_id):
+def search_catalog(repo, db, target_id, *, target_config=None):
     """Exact same-campaign/question history; safe in a read-only transaction."""
     settings = json.loads(repo._question(db, target_id)["data"])
     from .live_binding import config_for
-    config = config_for(repo, db)
+    from ..domain.live import LiveRunConfig
+    config = LiveRunConfig.model_validate(target_config) if target_config is not None else config_for(repo, db)
     forbidden = set(config.retrieval.forbidden_identity_hashes) if config else set()
     facts = []
     for row in db.execute("SELECT s.* FROM searches s JOIN runs r USING(run_id) JOIN tasks t USING(run_id,task_id) "

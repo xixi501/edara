@@ -34,6 +34,9 @@ PROTOCOL_CODES = frozenset(
         "incomplete_assessment",
         "candidate_id_delivery",
         "contract_violation",
+        # Classification permits an audited engineering handoff, not model
+        # correction or acceptance of conflicting authority/provenance.
+        "identity_conflict",
         "duplicate_id",
         "format_repair_exhausted",
         "format_repair_ineligible",

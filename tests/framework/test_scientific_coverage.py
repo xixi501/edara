@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import asyncio
+import base64
 import json
 from types import SimpleNamespace
 
@@ -33,6 +34,135 @@ def _history(tmp_path, *, empty=False):
     task = authorize(repo, "acquire")
     result = search(repo, task, () if empty else (candidate(),))
     return repo, task, result
+
+
+def _legacy_task_search(tmp_path, mismatch=None):
+    """A real saved search whose original grant predates an optional default."""
+    repo, task, initial = _history(tmp_path)
+    with repo.workspace.transaction() as db:
+        original = json.loads(db.execute("SELECT data FROM tasks WHERE run_id=? AND task_id=?",
+                                        (repo.run_id, task.task_id)).fetchone()[0])
+        original.pop("challenge_of")
+        db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?",
+                   (json.dumps(original), repo.run_id, task.task_id))
+    request_task = deepcopy(original)
+    if mismatch == "explicit_default": request_task["challenge_of"] = None
+    elif mismatch == "challenge": request_task["challenge_of"] = "an-ungranted-review"
+    elif mismatch == "scope": request_task["budget_scope_id"] += ":different"
+    elif mismatch == "capabilities": request_task["allowed_capabilities"] = []
+    elif mismatch == "resources": request_task["resources"]["max_model_calls"] += 1
+    elif mismatch == "account": request_task["account_id"] += ":different"
+    elif mismatch == "task": request_task["task_id"] += ":different"
+    payload = ResourceLedger(repo).row(initial["operation_id"])["response"]["payload"]
+    operation = saved(repo, task, "legacy-task-snapshot", payload, kind="search", request={
+        "task": request_task, "request": {"provider": payload["provider"], "query": payload["query"]}})
+    from edara.framework.providers.literature import normalize_search
+    result = repo.record_search(task, operation, normalize_search(payload["provider"], payload["raw"]))
+    return repo, original, operation, result
+
+
+def test_historical_search_compares_original_raw_task_without_adding_defaults(tmp_path):
+    repo, original, operation, result = _legacy_task_search(tmp_path)
+    before = _ledger(repo)
+    request = ResourceLedger(repo).row(operation)["request"]
+    assert "challenge_of" not in original and request["task"] == original
+    with repo.workspace.connection() as db:
+        first = search_catalog(repo, db, "method")
+        assert search_catalog(repo, db, "method") == first
+        assert json.loads(db.execute("SELECT data FROM tasks WHERE run_id=? AND task_id=?",
+                         (repo.run_id, request["task"]["task_id"])).fetchone()[0]) == original
+    assert any(item["operation_id"] == operation for item in first["searches"])
+    assert ResourceLedger(repo).row(operation)["request"] == request and _ledger(repo) == before
+
+
+@pytest.mark.parametrize("mismatch", ["explicit_default", "challenge", "scope", "capabilities", "resources", "account", "task"])
+def test_legacy_search_never_ignores_original_authority_differences(tmp_path, mismatch):
+    repo, _, _, _ = _legacy_task_search(tmp_path, mismatch)
+    before = _ledger(repo)
+    with repo.workspace.connection() as db, pytest.raises(FrameworkError) as error:
+        search_catalog(repo, db, "method")
+    assert error.value.code == "identity_conflict" and _ledger(repo) == before
+
+
+def _legacy_candidate_search(tmp_path, category):
+    repo, task, initial = _history(tmp_path)
+    payload = deepcopy(ResourceLedger(repo).row(initial["operation_id"])["response"]["payload"])
+    if category is not None:
+        payload["raw"]["message"]["items"][0]["type"] = category
+    from edara.framework.providers.literature import normalize_search
+    normalized = normalize_search(payload["provider"], payload["raw"])
+    legacy = [{key: value for key, value in item.model_dump(mode="json").items() if key != "record_type"}
+              for item in normalized]
+    payload["authorized_candidates"] = legacy
+    operation = saved(repo, task, "legacy-candidate-shape", payload, kind="search",
+                      request={"provider": payload["provider"], "query": payload["query"]})
+    result = repo.record_search(task, operation, normalized)
+    # Model the earlier serializer in this isolated fixture. The original
+    # response snapshot already contains that exact legacy representation.
+    result["candidates"] = legacy
+    with repo.workspace.transaction() as db:
+        db.execute("UPDATE searches SET data=? WHERE operation_id=?", (json.dumps(result), operation))
+    return repo, operation, result
+
+
+@pytest.mark.parametrize("category", [None, "peer-review", "component", "dissertation"])
+def test_legacy_record_type_is_derived_without_rewriting_receipt_or_refreshing_scope(tmp_path, category):
+    repo, operation, original = _legacy_candidate_search(tmp_path, category)
+    before = _ledger(repo)
+    with repo.workspace.connection() as db:
+        catalog = search_catalog(repo, db, "method")
+        assert json.loads(db.execute("SELECT data FROM searches WHERE operation_id=?", (operation,)).fetchone()[0]) == original
+    fact = next(item for item in catalog["searches"] if item["operation_id"] == operation)
+    assert fact["candidates"] == original["candidates"] and "record_type" not in fact["candidates"][0]
+    assert fact["derived_candidate_metadata"]["candidates"][0]["record_type"] == category
+    assert fact["search_sha256"] == digest(original)
+    from edara.framework.storage.scientific_coverage import search_scope
+    prior = deepcopy(catalog)
+    for item in prior["searches"]:
+        item.pop("derived_candidate_metadata", None)
+    assert search_scope(prior) == search_scope(catalog)
+    assert _ledger(repo) == before
+
+
+@pytest.mark.parametrize("tamper", ["stored_only", "explicit_category", "both_titles"])
+def test_legacy_category_compatibility_keeps_snapshot_and_provider_fields_strict(tmp_path, tamper):
+    repo, operation, original = _legacy_candidate_search(tmp_path, "peer-review")
+    response = deepcopy(ResourceLedger(repo).row(operation)["response"])
+    if tamper == "stored_only":
+        original["candidates"][0]["record_type"] = "grant"
+    elif tamper == "explicit_category":
+        original["candidates"][0]["record_type"] = "journal-article"
+        response["payload"]["authorized_candidates"] = deepcopy(original["candidates"])
+    else:
+        original["candidates"][0]["title"] = "A title absent from the original provider body"
+        response["payload"]["authorized_candidates"] = deepcopy(original["candidates"])
+    with repo.workspace.transaction() as db:
+        ref = repo.blobs.put(response)
+        db.execute("UPDATE operations SET response_ref=? WHERE operation_id=?", (ref.model_dump_json(), operation))
+        db.execute("UPDATE searches SET data=? WHERE operation_id=?", (json.dumps(original), operation))
+    before = _ledger(repo)
+    with repo.workspace.connection() as db, pytest.raises(FrameworkError) as error:
+        search_catalog(repo, db, "method")
+    assert error.value.code == "identity_conflict" and _ledger(repo) == before
+
+
+@pytest.mark.parametrize("tamper", [None, "url", "body", "incomplete"])
+def test_derived_search_metadata_requires_original_complete_http_binding(tamper):
+    from edara.framework.storage.scientific_coverage import _original_search_http
+    from edara.framework.providers.live_literature import search_url
+    from test_live_provider import config
+    policy, query, raw = config().retrieval, "bounded mechanism", {"message": {"items": []}}
+    http = {"request": {"method": "GET", "url": search_url(policy, "crossref", query)},
+        "status_code": 200, "body_complete": True, "body_base64": base64.b64encode(json.dumps(raw).encode()).decode()}
+    if tamper == "url": http["request"]["url"] += "-not-the-original-query"
+    elif tamper == "body": http["body_base64"] = base64.b64encode(b'{}').decode()
+    elif tamper == "incomplete": http["body_complete"] = False
+    if tamper:
+        with pytest.raises(FrameworkError) as error:
+            _original_search_http({"raw_http": [http]}, policy, "crossref", query, raw)
+        assert error.value.code == "identity_conflict"
+    else:
+        _original_search_http({"raw_http": [http]}, policy, "crossref", query, raw)
 
 
 def test_exact_search_history_reused_across_runs_without_send_consumption_or_budget_reset(tmp_path):

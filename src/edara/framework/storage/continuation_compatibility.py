@@ -835,4 +835,11 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
         "source_snapshot_sha256": digest({"rows": ordered_proof, "blobs": ordered_blobs, "row_order": row_order}),
         "counts": {stage: {status: sum(item["stage"] == stage and item["status"] == status for item in all_items)
             for status in ("retained", "invalidated")} for stage in (*STAGES, "obligation")}}
+    if config.scientific_coverage_contract == "edara.scientific-coverage/v1":
+        from .scientific_coverage import search_catalog
+        catalog = search_catalog(repo, db, target, target_config=config)
+        body["exploration_preflight"] = {"contract": catalog["contract"],
+            "fingerprint": catalog["fingerprint"], "scope_fingerprint": catalog["scope_fingerprint"],
+            "searches": [{key: item[key] for key in ("run_id", "search_id", "proof_sha256")}
+                for item in catalog["searches"]]}
     return {**body, "plan_sha256": digest(body)}

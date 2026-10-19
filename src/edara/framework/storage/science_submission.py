@@ -432,6 +432,8 @@ class ScienceSubmission:
                     raise FrameworkError("identity_conflict", "Scientific submission identity changed")
                 return self._receipt(db, task.task_id)
             package = self._package(db, task)
+            from .extraction_scope import require_disjoint
+            require_disjoint(self, db, task, package)
             if task.work_kind != "acquire":
                 from .scientific_validation import require_search
                 require_search(self, db, task.target_id)

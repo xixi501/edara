@@ -10,6 +10,8 @@
 
 ## P333-X43：独立科研起点与材料接续
 
+提取的未知发送范围从现有operation、原task package和精确文档推导，不建重试账本。相同研究谱系内的`outcome_unknown` model/summary持有原PDF哈希、解析正文哈希及parser身份对应的提取范围；取消任务、改task/run/document标签或增加别的论文均不能解除。菜单只提供独立未处理文档；新提取包剔除被占用文档及其模块义务，原全局未提取列表和缺口仍保留，不能据此宣称综合完成。若必需证据依赖被占用范围，则明确阻断而不删材料。任务创建、模型准入/claim和正式submit再次检查；旧版本已派的重叠任务仍保留，但不能发送或提交替代结果。已有科学提交可按原回执读取，unknown的费用预留与原响应状态不改变。
+
 X40的`execution-maintenance/v1`在现有metadata记录不可变维护回执、同操作一次性未发送恢复授权及精确已结算工具反馈恢复依据。原LangGraph checkpoint和AsyncCalls直接继续，未创建新run、调度器或尝试账本。`runs.source_version`在显式暂停维护事务中作为活动执行绑定切换；原版本留在原冻结目录和回执链，旧包会被既有source guard阻止。整份预览绑定原数据库/checkpoint、Python/依赖、配置与逐文件执行兼容性；科学契约变化不适用这一窄维护入口。confirmed-unsent grant不更改send_count、原request或attempt，未知及费用预留保持。已保存远程批次失败在验证新handler后恢复原任务；原failures行保留，后续失败追加metadata并恢复阻断。科学结果仍只能由原正式submit和独立Review产生。
 
 

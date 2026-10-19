@@ -152,6 +152,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 extraction_modules=modules, pending_extraction_modules=requirements,
                 unresolved_extraction_modules=[item for item in modules if item["status"] in {"pending", "parsing_limited"}],
                 unextracted_document_ids=sorted({item["document_id"] for item in requirements}))
+        from .extraction_scope import blocked_documents
+        blocked_docs, unresolved = blocked_documents(self, db, target_id)
+        result['unresolved_extraction_operations'] = unresolved
+        result['available_extraction_document_ids'] = [key for key in result['unextracted_document_ids'] if key not in blocked_docs]
+        result['available_extraction_span_ids'] = [key for key in result.get('pending_extract_span_ids', ()) if key.split(':', 1)[0] not in blocked_docs]
         from .scientific_validation import state as validation_state
         validation = validation_state(self, db, target_id)
         if validation is not None:
@@ -214,7 +219,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                         continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
-            if (view["unextracted_document_ids"] or view.get("pending_extract_span_ids")) and (target, "extract") not in busy: kinds.append("extract")
+            if (view.get('available_extraction_document_ids', view["unextracted_document_ids"]) or view.get('available_extraction_span_ids', view.get("pending_extract_span_ids"))) and (target, "extract") not in busy: kinds.append("extract")
             if (target, "synthesize") not in busy and view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids"):
                 kinds.append("synthesize")
             assessed = {key for result in view["accepted_resolutions"] for key in result["gap_ids"]}
@@ -280,6 +285,13 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         scientific_coverage = settings.get("scientific_coverage_contract") == SCIENTIFIC_COVERAGE_CONTRACT
         role_limits = settings.get("role_limits", {}).get(task.role, {})
         docs = self._target_documents(db, task.target_id)
+        blocked_extraction_docs = set()
+        if task.work_kind == 'extract':
+            from .extraction_scope import blocked_documents
+            blocked_extraction_docs, _ = blocked_documents(self, db, task.target_id)
+            docs = tuple(d for d in docs if d.document_id not in blocked_extraction_docs)
+            if blocked_extraction_docs and not docs:
+                raise FrameworkError('unresolved_extraction', 'No independent extraction scope remains outside unresolved requests')
         artifacts = self._target_artifacts(db, task.target_id)
         from .evidence_work import outcomes
         if task.work_kind == "review":
@@ -317,6 +329,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             coverage = {**coverage, "reread_evidence_fingerprint": evidence_fingerprint(self, db, task.target_id)}
             if task.work_kind == "extract":
                 rereads = pending_extractions(self, db, task.target_id)
+                rereads = [item for item in rereads if not any(key.split(':', 1)[0] in blocked_extraction_docs for key in item['span_ids'])]
                 if rereads:
                     gaps = tuple(EvidenceGap.model_validate(value) for value in {
                         item["gap"]["gap_id"]: item["gap"] for item in rereads}.values())
@@ -333,6 +346,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if task.work_kind == "extract":
                 module_requirements = tuple(extraction_requirements(self, db, task.target_id,
                     modules=modules, rereads=rereads))
+                module_requirements = tuple(item for item in module_requirements if item['document_id'] not in blocked_extraction_docs)
                 wanted = {(item["source_id"], item["document_id"], module)
                           for item in module_requirements for module in item["module_ids"]}
                 reviewer_modules = [item for item in reviewer_extraction_modules(self, db, task.target_id)
@@ -345,6 +359,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         for a in [*selected, *counter, *(a for a in objections if self._artifact_current(db, a))]:
             mandatory.update(self._artifact_spans(db, a["artifact_id"]))
         required = set(mandatory)
+        if any(key.split(':', 1)[0] in blocked_extraction_docs for key in mandatory):
+            raise FrameworkError('unresolved_extraction', 'Required evidence depends on an unresolved extraction scope; it cannot be silently removed')
         for doc in docs:
             by_key = {s.key: s for s in doc.spans}
             selected_spans = [s for s in doc.spans if s.span_id in mandatory]
@@ -475,6 +491,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     if package is None:
                         package = self._make_package(db, task, self._question(db, target_id))
+                    from .extraction_scope import require_disjoint
+                    require_disjoint(self, db, task, package)
                     from .evidence_work import bind
                     package = bind(self, db, task, package, draft, decision_id)
                     if package.acquisition_intent and package.acquisition_intent["request"]["method"] != "external_search":
@@ -543,6 +561,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             with self.workspace.connection() as connection:
                 return self.authorize_operation(task, kind, request, connection)
         package = self._package(db, task)
+        from .extraction_scope import require_disjoint
+        require_disjoint(self, db, task, package)
         from .source_review_feedback import require_current
         require_current(self, db, task, package)
         from .synthesis_feedback import require_current as require_synthesis_current
@@ -569,6 +589,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         require_current_execution(self, db)
         if task.role != "policy":
             package = self._package(db, task)
+            from .extraction_scope import require_disjoint
+            require_disjoint(self, db, task, package)
             from .source_review_feedback import require_current
             require_current(self, db, task, package)
             from .synthesis_feedback import require_current as require_synthesis_current

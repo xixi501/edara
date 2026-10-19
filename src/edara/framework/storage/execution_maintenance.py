@@ -26,6 +26,7 @@ EXECUTION_FILES = {
     "framework/storage/readonly_tools.py", "framework/storage/resources.py",
     "framework/storage/run_repository.py", "framework/storage/science_repository.py",
     "framework/storage/execution_maintenance.py",
+    "framework/storage/extraction_scope.py", "framework/storage/science_submission.py",
 }
 
 
@@ -130,10 +131,20 @@ def _preview(repo, db, specification):
                        "operation_id": row["operation_id"], "response_ref": row["response_ref"]})
     if len(grants) != len({r['operation_id'] for r in grants}) or len(replay) != len({r['task_id'] for r in replay}):
         raise FrameworkError("maintenance_ineligible", "Duplicate maintenance targets")
-    if not grants and not replay:
+    extraction_guards = []
+    for task_id in specification.get('extraction_scope_guards', []):
+        from .extraction_scope import conflicts
+        task = repo._task(db, task_id)
+        package = repo._package(db, task)
+        facts = conflicts(repo, db, task, package)
+        if not facts or db.execute('SELECT 1 FROM commits WHERE run_id=? AND task_id=?', (repo.run_id, task_id)).fetchone():
+            raise FrameworkError('maintenance_ineligible', 'An extraction fence needs an exact uncommitted overlapping task and unresolved original operation')
+        extraction_guards.append({'task_id':task_id, 'package_sha256':sha(package.model_dump(mode='json')), 'unresolved':facts})
+    if not grants and not replay and not extraction_guards:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
-            "snapshot": _snapshot(repo, db), "specification": specification, "grants": grants, "replay": replay}
+            "snapshot": _snapshot(repo, db), "specification": specification, "grants": grants, "replay": replay,
+            **({'extraction_guards':extraction_guards} if extraction_guards else {})}
     return {**body, "preview_id": sha(body)}
 
 

@@ -24,6 +24,8 @@ X40维护`edara.execution-maintenance/v1`补充显式同run恢复：先在独立
 
 原操作因`read_working_history`批次被旧单调用校验拒绝时，使用同一维护specification的`readonly_batch_tasks`，绑定最近已结算原响应并以只读方式验证整批授权、引用及配额。已有其他维护回执不禁止修复后续不同操作，但不能再次恢复同一个失败操作；每一轮后续失败绑定其维护回执保存。不要删除`failed-again`旧记录或将回读当成新科学读集。
 
+提取unknown之后发现旧菜单派发重叠任务时，先协作pause保全；`extraction_scope_guards`可将该未提交任务及精确unknown范围绑定到同run维护预览，仅部署准入约束，不授予发送重试、不改旧package。恢复后重叠任务由发送前检查拒绝，原Policy仍可派发不重叠新文献的提取。原全局来源缺口继续阻断后续完成资格；未知结果没有因独立工作继续而被解决。owner已退出且无真实请求进程时，仅可通过原account-limits释放本地泄漏slot，费用hold和unknown不变。不能将ReadError按HTTP前not_sent处理。
+
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
 使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。

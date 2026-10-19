@@ -7,7 +7,7 @@ from copy import deepcopy
 
 import pytest
 
-from edara.agent.model_recovery import AUTOMATIC_POLICY
+from edara.framework.providers.recovery_policy import AUTOMATIC_POLICY
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import RawModelResponse
 from edara.framework.runtime import host

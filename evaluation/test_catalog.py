@@ -205,6 +205,9 @@ def _registry_references(registry_path: Path) -> tuple[dict[str, set[str]], str]
     references: dict[str, set[str]] = defaultdict(set)
     fixed_test_contract: list[dict[str, object]] = []
     for feature in registry.get("features", ()) if isinstance(registry, dict) else ():
+        prefix = registry.get('validation_scope', {}).get('current_feature_prefix')
+        if prefix and isinstance(feature, dict) and not str(feature.get('feature_id', '')).startswith(prefix):
+            continue  # Historical tests remain bound to the pinned registry snapshot.
         if isinstance(feature, dict) and feature.get('status') == 'retired':
             continue
         if not isinstance(feature, dict) or not isinstance(feature.get("feature_id"), str):

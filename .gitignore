@@ -16,6 +16,8 @@ runs/
 cache/
 models/
 maintenance/
+!tests/maintenance/
+!tests/maintenance/*.py
 *.pdf
 *.sqlite3
 *.bin

@@ -40,8 +40,7 @@ def source_version() -> str:
                 "dependencies": _runtime_dependencies()}
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8"))
     paths = [*root.rglob("*.py"),
-             *(root.parent / name for name in ("artifacts.py", "path_utils.py", "errors.py",
-                 "agent/model_recovery.py", "llm/transfer_diagnostics.py"))]
+             *(root.parent / name for name in ("artifacts.py", "path_utils.py", "errors.py"))]
     for path in sorted(paths):
         name = path.relative_to(root.parent).as_posix().encode("utf-8")
         content = path.read_bytes()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -15,6 +16,9 @@ from typing import Mapping, Sequence
 REGISTRY_SCHEMA = "edara.feature-registry/v1"
 REPORT_SCHEMA = "edara.feature-registry-validation-report/v1"
 REGISTRY_ID = "edara-public-features"
+HISTORICAL_REGISTRY_COMMIT = "a025370d9b3869695df9fa363912bba8705ed516"
+HISTORICAL_REGISTRY_PATH = "evaluation/manifests/feature-registry-v1.json"
+SCOPE_SCHEMA = "edara.feature-registry-scope/v1"
 STATUS_VALUES = ("planned", "in_progress", "blocked", "accepted", "retired")
 STAGE_VALUES = {
     "governance",
@@ -233,7 +237,7 @@ def _validate_feature(value: object, index: int) -> Mapping[str, object]:
             "stages",
             "status",
             "title",
-        },
+        } | ({"maintenance"} if "maintenance" in feature else set()),
         label,
     )
     feature_id = _text(feature["feature_id"], f"{label}.feature_id")
@@ -249,6 +253,8 @@ def _validate_feature(value: object, index: int) -> Mapping[str, object]:
     _text(feature["expected_behavior"], f"{label}.expected_behavior")
     _strings(feature["non_goals"], f"{label}.non_goals")
     _strings(feature["consumers"], f"{label}.consumers")
+    if "maintenance" in feature:
+        _validate_maintenance(feature["maintenance"], f"{label}.maintenance")
 
     dependencies = _mapping(feature["dependencies"], f"{label}.dependencies")
     _expect_keys(dependencies, {"components", "feature_ids"}, f"{label}.dependencies")
@@ -356,6 +362,53 @@ def _validate_feature(value: object, index: int) -> Mapping[str, object]:
     return feature
 
 
+def _validate_maintenance(value: object, label: str) -> None:
+    for name, item in _mapping(value, label).items():
+        entry = _mapping(item, f"{label}.{name}")
+        if entry.get("status") not in STATUS_VALUES:
+            raise FeatureRegistryError(f"{label}.{name}.status is unsupported")
+        _evidence_reference(entry.get("evidence"), f"{label}.{name}.evidence")
+        for key, value in entry.items():
+            if key in {"git_commit", "baseline_commit"}:
+                _commit(value, f"{label}.{name}.{key}")
+            elif key == "source_version":
+                _sha256(value, f"{label}.{name}.{key}")
+            elif key == "implementation_evidence":
+                _evidence_reference(value, f"{label}.{name}.{key}")
+            elif isinstance(value, dict) and "status" in value:
+                _validate_maintenance({key: value}, f"{label}.{name}")
+
+
+def _evidence_reference(value: object, label: str) -> tuple[str, str]:
+    path, separator, fragment = _text(value, label).partition("#")
+    _relative_path(path, label)
+    if not separator or not fragment or any(not part for part in fragment.split(".")):
+        raise FeatureRegistryError(f"{label} requires a JSON field fragment")
+    return path, fragment
+
+
+def _validate_scope(value: object) -> Mapping[str, object]:
+    scope = _mapping(value, "validation_scope")
+    _expect_keys(scope, {"schema_version", "current_feature_prefix", "historical_snapshot",
+                         "historical_result_snapshots", "contract"}, "validation_scope")
+    if scope["schema_version"] != SCOPE_SCHEMA or scope["current_feature_prefix"] != "P333-":
+        raise FeatureRegistryError("unsupported current feature scope")
+    _text(scope["contract"], "validation_scope.contract")
+    snapshot = _mapping(scope["historical_snapshot"], "historical_snapshot")
+    _expect_keys(snapshot, {"commit", "path", "sha256"}, "historical_snapshot")
+    if snapshot["commit"] != HISTORICAL_REGISTRY_COMMIT or snapshot["path"] != HISTORICAL_REGISTRY_PATH:
+        raise FeatureRegistryError("historical registry snapshot must retain the frozen migration boundary")
+    _sha256(snapshot["sha256"], "historical_snapshot.sha256")
+    for feature_id, reference in _mapping(scope["historical_result_snapshots"], "historical_result_snapshots").items():
+        if not _FEATURE_ID.fullmatch(feature_id):
+            raise FeatureRegistryError("historical result feature ID is invalid")
+        _expect_keys(_mapping(reference, feature_id), {"commit", "line_endings"}, feature_id)
+        _commit(reference["commit"], feature_id + ".commit")
+        if reference["line_endings"] not in {"git", "crlf"}:
+            raise FeatureRegistryError("historical result line endings must be explicit")
+    return scope
+
+
 def _git_file_bytes_batch(
     repo_root: Path, objects: Sequence[tuple[str, str]]
 ) -> dict[tuple[str, str], bytes]:
@@ -425,8 +478,15 @@ def _resolved_field(payload: object, dotted_path: str) -> object:
 def _verify_result_file(feature_id: str, result: Mapping[str, object], path: Path) -> None:
     try:
         raw = path.read_bytes()
+    except OSError as exc:
+        raise FeatureRegistryError(f"{feature_id} result cannot be read") from exc
+    _verify_result_bytes(feature_id, result, raw)
+
+
+def _verify_result_bytes(feature_id: str, result: Mapping[str, object], raw: bytes) -> None:
+    try:
         payload = json.loads(raw.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise FeatureRegistryError(f"{feature_id} result cannot be read") from exc
     if hashlib.sha256(raw).hexdigest() != result["sha256"]:
         raise FeatureRegistryError(f"{feature_id} result SHA-256 mismatch")
@@ -436,10 +496,104 @@ def _verify_result_file(feature_id: str, result: Mapping[str, object], path: Pat
         raise FeatureRegistryError(f"{feature_id} result verdict mismatch")
 
 
+def _frozen_registry(registry, root):
+    scope = registry.get("validation_scope")
+    if scope is None:
+        return {}, {}
+    snapshot = scope["historical_snapshot"]
+    key = (snapshot["commit"], snapshot["path"])
+    raw = _git_file_bytes_batch(root, [key])[key]
+    if hashlib.sha256(raw).hexdigest() != snapshot["sha256"]:
+        raise FeatureRegistryError("historical registry snapshot SHA-256 mismatch")
+    try:
+        frozen = {feature["feature_id"]: feature for feature in json.loads(raw)["features"]}
+    except (ValueError, KeyError, TypeError) as error:
+        raise FeatureRegistryError("historical registry snapshot is invalid") from error
+    current = {feature["feature_id"]: feature for feature in registry["features"]}
+    historical_ids = {key for key in frozen if not key.startswith(scope["current_feature_prefix"])}
+    if {key for key in current if not key.startswith(scope["current_feature_prefix"])} != historical_ids:
+        raise FeatureRegistryError("historical feature index differs from its frozen snapshot")
+    for key in historical_ids:
+        if current[key] != frozen[key]:
+            raise FeatureRegistryError(f"{key} historical entry differs from its frozen snapshot")
+    overrides = scope["historical_result_snapshots"]
+    if any(key not in frozen or frozen[key].get("result") is None for key in overrides):
+        raise FeatureRegistryError("historical result snapshot does not name frozen evidence")
+    objects = []
+    for key, feature in frozen.items():
+        result = feature.get("result")
+        if result and result["evidence_boundary"] == "repository":
+            objects.append((overrides.get(key, snapshot)["commit"], result["location"]))
+    results = _git_file_bytes_batch(root, objects)
+    for key, feature in frozen.items():
+        result = feature.get("result")
+        if result and result["evidence_boundary"] == "repository":
+            reference = overrides.get(key, snapshot)
+            raw = results[reference["commit"], result["location"]]
+            if reference.get("line_endings") == "crlf":
+                raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            _verify_result_bytes(key, result, raw)
+    summary = {
+        "current_feature_prefix": scope["current_feature_prefix"],
+        "historical_snapshot_commit": snapshot["commit"],
+        "historical_feature_count": len(historical_ids),
+        "frozen_result_count": sum(feature.get("result") is not None for feature in frozen.values()),
+        "historical_result_snapshots": overrides,
+        "historical_acceptance_is_current_acceptance": False,
+        "workspace_runtime_evidence": "not_read",
+    }
+    return frozen, summary
+
+
+def _verify_test_node(root, node, trees):
+    path, *names = node.split("::")
+    if path not in trees:
+        try:
+            trees[path] = ast.parse((root / path).read_text(encoding="utf-8-sig")).body
+        except (OSError, SyntaxError, UnicodeError) as error:
+            raise FeatureRegistryError(f"current fixed test cannot be parsed: {path}") from error
+    body = trees[path]
+    for name in names:
+        child = next((item for item in body
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and item.name == name.split("[", 1)[0]), None)
+        if child is None:
+            raise FeatureRegistryError(f"current fixed test node does not exist: {node}")
+        body = child.body
+
+
+def _verify_maintenance(root, value):
+    for entry in value.values():
+        evidence = []
+        for key in ("evidence", "implementation_evidence"):
+            if key not in entry:
+                continue
+            path, fragment = _evidence_reference(entry[key], key)
+            try:
+                payload = json.loads((root / path).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise FeatureRegistryError(f"maintenance evidence cannot be read: {path}") from error
+            evidence.append(_mapping(_resolved_field(payload, fragment), entry[key]))
+        for key in ("git_commit", "baseline_commit", "source_version"):
+            if key in entry and not any(item.get(key) == entry[key] for item in evidence):
+                raise FeatureRegistryError(f"maintenance {key} differs from its evidence")
+        if entry["status"] == "accepted" and not any(
+                str(item.get("status", "")).startswith("accepted") for item in evidence):
+            raise FeatureRegistryError("accepted maintenance lacks accepted evidence")
+        for key, child in entry.items():
+            if isinstance(child, dict) and "status" in child:
+                _verify_maintenance(root, {key: child})
+
+
 def _verify_repository_references(
     registry: Mapping[str, object], repo_root: Path
-) -> None:
+) -> dict[str, object]:
     root = repo_root.resolve(strict=True)
+    frozen, summary = _frozen_registry(registry, root)
+    features = [feature for feature in registry["features"]
+                if not frozen or feature["feature_id"].startswith(registry["validation_scope"]["current_feature_prefix"])]
+    summary.update(current_feature_count=len(features), current_result_count=0)
+    test_trees = {}
     docset_path = root / "docs" / "docset.json"
     try:
         docset = json.loads(docset_path.read_text(encoding="utf-8"))
@@ -462,7 +616,7 @@ def _verify_repository_references(
         except (KeyError, ValueError, OSError) as exc:
             raise FeatureRegistryError("migration baselines cannot be read") from exc
     external_ids = set()
-    for feature in registry["features"]:
+    for feature in features:
         feature_id = feature["feature_id"]
         if feature_id in external:
             if feature["baseline"] != external[feature_id]:
@@ -471,13 +625,13 @@ def _verify_repository_references(
 
     baseline_objects = [
         (feature["baseline"]["commit"], item["path"])
-        for feature in registry["features"]
+        for feature in features
         for item in feature["baseline"]["inputs"]
         if feature["feature_id"] not in external_ids
     ]
     git_files = _git_file_bytes_batch(root, baseline_objects) if baseline_objects else {}
     retired_objects = []
-    for feature in registry["features"]:
+    for feature in features:
         if feature["status"] == "retired":
             commits = feature["implementation"]["commits"]
             if not commits:
@@ -488,7 +642,7 @@ def _verify_repository_references(
     if retired_objects:
         _git_file_bytes_batch(root, retired_objects)
 
-    for feature in registry["features"]:
+    for feature in features:
         feature_id = feature["feature_id"]
         baseline = feature["baseline"]
         for item in ([] if feature_id in external_ids else baseline["inputs"]):
@@ -514,6 +668,8 @@ def _verify_repository_references(
                 raise FeatureRegistryError(
                     f"{feature_id} fixed test does not exist: {path}"
                 )
+            if frozen:
+                _verify_test_node(root, node, test_trees)
         backtest = feature["acceptance"]["historical_backtest"]
         if backtest["applicable"] and not (root / backtest["manifest"]).is_file():
             raise FeatureRegistryError(
@@ -524,6 +680,10 @@ def _verify_repository_references(
                 f"{feature_id} authoritative docs are not registered in docset"
             )
         result = feature["result"]
+        if "maintenance" in feature:
+            _verify_maintenance(root, feature["maintenance"])
+        if result and frozen.get(feature_id, {}).get("result") == result:
+            continue  # Its immutable bytes were verified at the explicit historical boundary.
         if result and result["evidence_boundary"] == "repository":
             result_path = root / result["location"]
             if not result_path.is_file():
@@ -531,14 +691,18 @@ def _verify_repository_references(
                     f"{feature_id} repository result does not exist"
                 )
             _verify_result_file(feature_id, result, result_path)
+            summary["current_result_count"] += 1
         elif result and result["evidence_boundary"] == "workspace_runtime":
+            if frozen:
+                raise FeatureRegistryError(f"{feature_id} new runtime evidence requires an explicitly authorized external audit")
             runtime_result = root.parent / result["location"]
             if runtime_result.is_file():
                 _verify_result_file(feature_id, result, runtime_result)
+    return summary
 
 
 def load_feature_registry(
-    path: Path, *, repo_root: Path | None = None
+    path: Path, *, repo_root: Path | None = None, validation: dict | None = None
 ) -> Mapping[str, object]:
     try:
         raw = path.read_bytes()
@@ -546,7 +710,10 @@ def load_feature_registry(
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise FeatureRegistryError("feature registry cannot be read") from exc
     root = _mapping(registry, "registry")
-    _expect_keys(root, {"features", "registry_id", "schema_version", "status_values"}, "registry")
+    _expect_keys(root, {"features", "registry_id", "schema_version", "status_values"}
+                 | ({"validation_scope"} if "validation_scope" in root else set()), "registry")
+    if "validation_scope" in root:
+        _validate_scope(root["validation_scope"])
     if root["schema_version"] != REGISTRY_SCHEMA or root["registry_id"] != REGISTRY_ID:
         raise FeatureRegistryError("unsupported feature registry identity")
     if tuple(_strings(root["status_values"], "registry.status_values")) != STATUS_VALUES:
@@ -560,7 +727,7 @@ def load_feature_registry(
     ids = [feature["feature_id"] for feature in features]
     if len(ids) != len(set(ids)):
         raise FeatureRegistryError("feature IDs must be unique")
-    if ids != sorted(ids):
+    if "validation_scope" not in root and ids != sorted(ids):
         raise FeatureRegistryError("features must be sorted by feature ID")
     known_ids = set(ids)
     for feature in features:
@@ -569,15 +736,20 @@ def load_feature_registry(
             raise FeatureRegistryError(
                 f"{feature['feature_id']} has invalid feature dependencies"
             )
-    if raw != canonical_json_bytes(root):
+    formatted = ((json.dumps(root, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                 if "validation_scope" in root else canonical_json_bytes(root))
+    if raw.replace(b"\r\n", b"\n") != formatted:
         raise FeatureRegistryError("feature registry must use canonical JSON formatting")
     if repo_root is not None:
-        _verify_repository_references(root, repo_root)
+        summary = _verify_repository_references(root, repo_root)
+        if validation is not None:
+            validation.update(summary)
     return root
 
 
 def build_validation_report(
-    registry: Mapping[str, object], *, feature_id: str, source_commit: str
+    registry: Mapping[str, object], *, feature_id: str, source_commit: str,
+    validation: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     if not _FEATURE_ID.fullmatch(feature_id):
         raise FeatureRegistryError("report feature ID is invalid")
@@ -585,6 +757,11 @@ def build_validation_report(
     features = list(registry["features"])
     if feature_id not in {feature["feature_id"] for feature in features}:
         raise FeatureRegistryError("report feature is absent from the registry")
+    if "validation_scope" in registry:
+        prefix = registry["validation_scope"]["current_feature_prefix"]
+        if not feature_id.startswith(prefix):
+            raise FeatureRegistryError("a historical feature cannot receive a current validation report")
+        features = [feature for feature in features if feature["feature_id"].startswith(prefix)]
     statuses = Counter(feature["status"] for feature in features)
     return {
         "checks": {
@@ -618,6 +795,7 @@ def build_validation_report(
             status: statuses.get(status, 0) for status in STATUS_VALUES
         },
         "validation_passed": True,
+        "validation_scope": dict(validation or {}),
     }
 
 

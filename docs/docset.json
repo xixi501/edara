@@ -4,7 +4,6 @@
       "change_kind": "user_entry_installation_and_public_capability",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -19,7 +18,6 @@
       "change_kind": "architecture_stage_dataflow_and_artifact_contract",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -34,7 +32,6 @@
       "change_kind": "future_agent_evolution_plan",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -49,7 +46,6 @@
       "change_kind": "configuration_operation_recovery_and_audit",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -65,7 +61,6 @@
       "change_kind": "evaluation_protocol_and_generated_report",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -80,7 +75,6 @@
       "change_kind": "contribution_maintenance_and_release_process",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -95,7 +89,6 @@
       "change_kind": "coding_agent_workflow_and_safety_rule",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -110,7 +103,6 @@
       "change_kind": "security_boundary_support_and_reporting",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -125,7 +117,6 @@
       "change_kind": "accepted_public_behavior_change",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -140,7 +131,6 @@
       "change_kind": "community_conduct_and_enforcement",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -154,7 +144,6 @@
   "documents": [
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -167,7 +156,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -180,7 +168,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -193,20 +180,20 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
-      "kind": "manual_document",
-      "lifecycle": "active",
+      "kind": "frozen_specification",
+      "lifecycle": "historical",
       "owner_role": "project_maintainer",
       "path": "plan222.md",
-      "replacement_paths": [],
-      "role": "current_stage_research_roadmap"
+      "replacement_paths": [
+        "docs/plan.md"
+      ],
+      "role": "rubrics_v1_historical_source"
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -219,7 +206,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -232,7 +218,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -245,7 +230,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -258,7 +242,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -271,7 +254,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -284,7 +266,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],
@@ -297,7 +278,6 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/agent",
         "src/edara/framework",
         "evaluation/manifests/feature-registry-v1.json"
       ],

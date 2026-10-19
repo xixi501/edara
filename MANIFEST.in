@@ -6,4 +6,3 @@ prune evaluation
 prune docs
 prune .venv
 include evaluation/manifests/p24-external-skill-sources-v1.json
-recursive-include configs *.json

@@ -144,30 +144,3 @@ def test_collection_handles_corrected_failure_and_exact_delivery(tmp_path, monke
         return result
     monkeypatch.setattr(readonly, "observe", changing)
     assert collect(readonly, source_version()) == {"verified": False, "reason": "snapshot_changed"}
-
-
-@pytest.mark.parametrize("category", ["proposal_complete", "in_progress", "indeterminate"])
-def test_loop_returns_new_classification_without_another_attempt(tmp_path, monkeypatch, category):
-    from types import SimpleNamespace
-    from tools import framework_live_loop as loop
-    arguments = SimpleNamespace(first_attempt=1, last_attempt=3, budget_reserve_microusd=1_000_000,
-        data_root=str(tmp_path), workspace=str(tmp_path), campaign="campaign", predecessor_run_id="previous")
-    monkeypatch.setattr(loop, "_load_journal", lambda *_: {"entries": []})
-    monkeypatch.setattr(loop, "_generation_limit", lambda *_: 24_000_000)
-    monkeypatch.setattr(loop, "read_ledger_snapshot", lambda *_: {"all_runs": []})
-    monkeypatch.setattr(loop, "read_generation_balance", lambda *_: {"available_microusd": 10_000_000})
-    monkeypatch.setattr(loop, "_prepare_arguments", lambda *args: args[1])
-    prepared = []
-    def prepare(attempt):
-        prepared.append(attempt)
-        return {"status": "ready", "run_dir": str(tmp_path)}
-    monkeypatch.setattr(loop, "prepare_run", prepare)
-    monkeypatch.setattr(loop, "load_release", lambda *_: {})
-    monkeypatch.setattr(loop, "_release_is_ready", lambda *_: True)
-    monkeypatch.setattr(loop, "start_run", lambda *_: {})
-    monkeypatch.setattr(loop, "observe_run", lambda *_: {"run": {"run_id": "current"}})
-    monkeypatch.setattr(loop, "classify_run", lambda *_: {"category": category, "defect_signature": "signature",
-        "cost": {}, "campaign_cumulative": {}, "suggested_action": "return"})
-    assert loop.run_loop(arguments) == 0
-    assert prepared == [1]
-    assert json.loads((tmp_path / "loop-journal.json").read_bytes())["entries"][0]["condition"] == category

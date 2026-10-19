@@ -7,7 +7,7 @@ import base64
 import hashlib
 import json
 
-from edara.agent.model_recovery import AUTOMATIC_POLICY, validate_policy, retryable
+from ..providers.recovery_policy import AUTOMATIC_POLICY, validate_policy, retryable
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import ScopedBlob, Quote
 from .run_repository import dump

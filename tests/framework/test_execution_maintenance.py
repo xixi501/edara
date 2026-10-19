@@ -114,14 +114,19 @@ def test_maintenance_rejects_stale_or_ineligible_targets(tmp_path,monkeypatch,ch
     assert calls.rows()[0]['send_count']==4
 
 
-def test_source_binding_switch_keeps_original_in_receipt(tmp_path,monkeypatch):
+@pytest.mark.parametrize('legacy',[False,True])
+def test_source_binding_switch_keeps_original_in_receipt(tmp_path,monkeypatch,legacy):
+    from test_execution_source_proof import frozen_specification
     repo,calls,_,_=exhausted(tmp_path,monkeypatch)
-    with repo.workspace.transaction() as db: db.execute('UPDATE runs SET source_version=? WHERE run_id=?',('prior-frozen-source',repo.run_id))
-    plan=maintenance.preview(repo,specification(repo,[calls.rows()[0]['operation_id']]))
+    spec=frozen_specification(repo,calls,tmp_path,legacy=legacy)
+    plan=maintenance.preview(repo,spec)
     receipt=maintenance.apply(repo,plan)
-    assert receipt['plan']['from_source']=='prior-frozen-source'
+    assert receipt['plan']['from_source']==spec['from_source']
+    assert receipt['plan']['source_proof']['inventory_sha256']==maintenance.sha(spec['original_inventory'])
+    assert receipt['plan']['source_proof']['layout']==('framework_with_legacy_recovery' if legacy else 'framework')
     repo.verify_source_version()
-    monkeypatch.setattr('edara.framework.storage.run_repository.source_version',lambda:'prior-frozen-source')
+    assert maintenance.apply(repo,plan)==receipt
+    monkeypatch.setattr('edara.framework.storage.run_repository.source_version',lambda:spec['from_source'])
     with pytest.raises(FrameworkError) as failure: repo.verify_source_version()
     assert failure.value.code=='source_version_mismatch'
 

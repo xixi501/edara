@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
+import stat
 import sys
 from pathlib import Path
 
@@ -29,6 +31,9 @@ EXECUTION_FILES = {
     "framework/storage/extraction_scope.py", "framework/storage/science_submission.py",
     "framework/storage/model_recovery_adapter.py", "framework/storage/live_calls.py",
     "framework/providers/live.py", "framework/runtime/host.py", "framework/version.py",
+    "framework/providers/recovery_policy.py",
+    # Removed paths remain explicit migration inputs, never runtime imports.
+    "agent/model_recovery.py", "llm/transfer_diagnostics.py", "artifacts.py", "errors.py",
 }
 
 
@@ -38,13 +43,86 @@ def sha(value):
 
 def inventory(root):
     root = Path(root)
-    paths = [* (root / "framework").rglob("*.py"), *(root / n for n in ("artifacts.py", "path_utils.py", "errors.py",
-        "agent/model_recovery.py", "llm/transfer_diagnostics.py"))]
+    paths = [* (root / "framework").rglob("*.py"), *(root / n for n in ("artifacts.py", "path_utils.py", "errors.py"))]
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
 
 def runtime_identity():
     return {"python": list(sys.version_info[:3]), "dependencies": _runtime_dependencies()}
+
+
+def _source_proof(specification):
+    """Authenticate original bytes without importing or executing the old package."""
+    expected = specification.get("from_source")
+    runtime = specification.get("original_runtime")
+    if not isinstance(expected, str) or re.fullmatch(r"[0-9a-f]{64}", expected) is None:
+        raise FrameworkError("source_version_mismatch", "A valid original source identity is required")
+    if runtime != runtime_identity():
+        raise FrameworkError("maintenance_ineligible", "Dependency or Python changes require the full compatibility workflow")
+    declared_root = specification.get("original_source_root")
+    if declared_root is None:
+        if expected != source_version():
+            raise FrameworkError("maintenance_ineligible", "Cross-source maintenance requires original_source_root")
+        root = Path(__file__).parents[2]
+    elif isinstance(declared_root, str) and declared_root and Path(declared_root).is_absolute():
+        root = Path(declared_root)
+    else:
+        raise FrameworkError("unsafe_path", "Original source root must be an explicit absolute package directory")
+
+    def checked(path):
+        resolved = path.resolve(strict=True)
+        if not resolved.is_relative_to(root):
+            raise FrameworkError("unsafe_path", "Original source path escapes its package")
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise FrameworkError("unsafe_path", "Original source paths cannot traverse filesystem links")
+        return path
+
+    try:
+        # Check ancestors before resolving the package root, including junctions.
+        for path in (root, *root.parents):
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                raise FrameworkError("unsafe_path", "Original source root cannot traverse filesystem links")
+        root = root.resolve(strict=True)
+        framework = checked(root / "framework")
+        if not root.is_dir() or not framework.is_dir():
+            raise FrameworkError("unsafe_path", "Original source root must contain the framework package")
+        entries = [checked(path) for path in framework.rglob("*")]
+        paths = [path for path in entries if path.suffix == ".py" and path.is_file()]
+        paths.extend(checked(root / name) for name in ("artifacts.py", "path_utils.py", "errors.py"))
+        contents = {path: path.read_bytes() for path in sorted(paths)}
+
+        def identity():
+            digest = hashlib.sha256(json.dumps(runtime, sort_keys=True).encode("utf-8"))
+            for path, raw in sorted(contents.items()):
+                name = path.relative_to(root).as_posix().encode("utf-8")
+                digest.update(len(name).to_bytes(8, "big"))
+                digest.update(name)
+                digest.update(len(raw).to_bytes(8, "big"))
+                digest.update(raw)
+            return digest.hexdigest()
+
+        layout = "framework"
+        if identity() != expected:
+            for name in ("agent/model_recovery.py", "llm/transfer_diagnostics.py"):
+                path = root / name
+                checked(path.parent)
+                contents[checked(path)] = path.read_bytes()
+            layout = "framework_with_legacy_recovery"
+            if identity() != expected:
+                raise FrameworkError("source_version_mismatch", "Original source bytes do not match from_source")
+    except FrameworkError:
+        raise
+    except (OSError, RuntimeError) as error:
+        raise FrameworkError("source_version_mismatch", "Original source bytes are unavailable or invalid") from error
+    verified = {path.relative_to(root).as_posix(): hashlib.sha256(raw).hexdigest()
+                for path, raw in sorted(contents.items())}
+    if specification.get("original_inventory") != verified:
+        raise FrameworkError("source_version_mismatch", "Original inventory does not match the authenticated source bytes")
+    return verified, {"schema_version": "edara.execution-source-proof/v1", "source_root": str(root),
+        "source_version": expected, "runtime": runtime, "layout": layout,
+        "inventory_sha256": sha(verified), "file_count": len(verified)}
 
 
 def _get(db, key):
@@ -80,12 +158,8 @@ def _preview(repo, db, specification):
         raise FrameworkError("maintenance_ineligible", "An explicit diagnosis and repair evidence are required")
     if specification.get("from_source") != info["source_version"]:
         raise FrameworkError("source_version_mismatch", "Maintenance source does not match the current execution binding")
-    if specification.get("original_runtime") != runtime_identity():
-        raise FrameworkError("maintenance_ineligible", "Dependency or Python changes require the full compatibility workflow")
-    original = specification.get("original_inventory", {})
+    original, source_proof = _source_proof(specification)
     current = inventory(Path(__file__).parents[2])
-    if not original or not isinstance(original, dict):
-        raise FrameworkError("maintenance_ineligible", "The frozen source inventory is required")
     changed = sorted(k for k in original.keys() | current.keys() if original.get(k) != current.get(k))
     reasons = specification.get("compatible_changes", {})
     if set(reasons) != set(changed) or not set(changed) <= EXECUTION_FILES or any(not str(v).strip() for v in reasons.values()):
@@ -178,7 +252,8 @@ def _preview(repo, db, specification):
     if not grants and not replay and not extraction_guards and not unknown_recovery:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
-            "snapshot": _snapshot(repo, db), "specification": specification, "grants": grants, "replay": replay,
+            "snapshot": _snapshot(repo, db), "specification": specification, "source_proof": source_proof,
+            "grants": grants, "replay": replay,
             **({'extraction_guards':extraction_guards} if extraction_guards else {})}
     if unknown_recovery:
         from .model_recovery_adapter import AUTOMATIC_POLICY
@@ -200,6 +275,8 @@ def apply(repo, plan):
         if old is not None:
             if old["plan"] != plan or plan["to_source"] != source_version():
                 raise FrameworkError("identity_conflict", "Maintenance receipt differs")
+            if _source_proof(plan["specification"])[1] != plan.get("source_proof"):
+                raise FrameworkError("snapshot_changed", "Original source proof changed")
             return old
         if _preview(repo, db, plan["specification"]) != plan:
             raise FrameworkError("snapshot_changed", "Maintenance preview changed; prepare again without sending")

@@ -46,14 +46,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     repo = args.repo.resolve()
     try:
+        validation = {}
         registry = load_feature_registry(
-            _registry_path(repo, args.registry), repo_root=repo
+            _registry_path(repo, args.registry), repo_root=repo, validation=validation
         )
         if args.command == "report":
             report = build_validation_report(
                 registry,
                 feature_id=args.feature_id,
                 source_commit=args.source_commit,
+                validation=validation,
             )
             write_validation_report(args.output, report)
             print(json.dumps(report, ensure_ascii=True, sort_keys=True))
@@ -65,6 +67,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "registry_id": registry["registry_id"],
                         "schema_version": registry["schema_version"],
                         "valid": True,
+                        "validation_scope": validation,
                     },
                     ensure_ascii=True,
                     sort_keys=True,

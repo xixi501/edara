@@ -365,4 +365,4 @@ pytest 通过 `python tools/test_runner.py run -- ...`。先定点、公共契�
 
 P24-X36 先将已收到的整体 Review 按正式 repair 提交，再由现有 Policy／Proposer 处理联合意见、补证与设计修订。概率注册表和显式采集协议提供可执行能力，具体科学参数仍由研究材料和独立审查决定。本阶段交付点为受审设计、执行卡及 `design_ready` 持久暂停；完整 Docker 结果链和真实 Subject 属于后续里程碑。累计金额、调用失败和原成功材料均沿原 campaign 保留。
 
-当前恢复优先项：已核查DeepSeek原unknown无raw/request ID；官方余额GET实测200但无单请求用量，公开Chat文档未见结果取回/幂等保证，Responses明确不存储。当前范围保护不是永久科研封锁；先在原operation/attempts补按尝试保留旧未知预留与新尝试预算的幂等核算，再接显式有界原任务恢复及provider对账凭证。不得直接把unknown改为not_sent或在新响应结算时清旧hold。本次完成核查、支持材料与设计记录，未重发、未改变540803微美元预留，未暂停独立工作。
+当前恢复优先项：已确认旧edara.agent的P24-X18/ConnectionRecovery/model_recovery/LLMBudgetLedger具备有界同输入替代、旧未知费用保留及原结果复用，定向5项测试重跑通过；当前framework入口未接入，是迁移适配缺口。复用旧契约和测试，适配原AsyncCalls/SQLite attempts与LangGraph，不从零另造恢复机制。provider公开查询仍未给出原请求结果或单笔账单；原unknown和540803微美元预留保持。优先完成按尝试记账/结果消费及明确授权的原操作恢复，不能直接把unknown改成not_sent、清旧hold或执行旧StoreV2命令操作framework库。

@@ -32,6 +32,8 @@ X40维护`edara.execution-maintenance/v1`补充显式同run恢复：先在独立
 
 核查依据：[Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[余额接口](https://api-docs.deepseek.com/api/get-user-balance/)、[Responses兼容边界](https://api-docs.deepseek.com/guides/responses_api/)、[连接保活规则](https://api-docs.deepseek.com/quick_start/rate_limit/)。
 
+更正与复用基线：旧`edara.agent`的P24-X18已经实现断网恢复，并已由native_loop调用。`connection_recovery.py`保留未发送连接的持久等待窗口；`model_recovery.py`提供显式recover_unknown_dispatch及有效v2下的有界自动替代，保留原request_ref/逻辑operation、previous_ref链与累计次数；`llm/budget.py`按reservation/attempt保留billing_uncertain，并单独结算新尝试。2026-10-19定向重跑5项测试通过，覆盖同输入独立计费、旧未知预留、恢复耗尽及重启幂等。当前framework的AsyncCalls/ResourceLedger/host未接入这些旧机制，不能把此集成缺口表述成全项目没有断网恢复。下一步应复用旧规则和测试，适配当前SQLite操作账本与LangGraph checkpoint；不能直接对framework工作区运行旧AgentStateStoreV2命令，也不另建第三套恢复流程。旧传输replacement有新call_id，但仍绑定原operation/request_ref、旧调用、次数及预算，不是换科研任务绕过unknown。
+
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
 使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。

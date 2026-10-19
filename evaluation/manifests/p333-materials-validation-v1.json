@@ -2173,7 +2173,23 @@
           "file": "E-DARA-framework-data/tmp/user/independent-unknown-provider-case.json",
           "sha256": "95e58d5f4d647951fa8420ce7a927b2c55fe24d1768dc5a2bb903f40abeda542"
         }
-      ]
+      ],
+      "existing_recovery_correction": {
+        "finding": "Prior claim was too broad: old agent already implements recovery and per-attempt uncertain accounting; current framework does not integrate it.",
+        "existing_paths": [
+          "src/edara/agent/connection_recovery.py",
+          "src/edara/agent/model_recovery.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/llm/budget.py"
+        ],
+        "test_evidence": {
+          "file": "E-DARA-framework-data/tmp/user/p333-existing-network-recovery-audit.xml",
+          "sha256": "eb5a48e59ba523eb574b35e7e5adbb5063bfe025d3760aae84d56111989bbdd7",
+          "passed": 5
+        },
+        "next_work": "Adapt existing semantics and verification cases into framework AsyncCalls/ResourceLedger and LangGraph; no new recovery framework.",
+        "live_changes": "none"
+      }
     }
   }
 }

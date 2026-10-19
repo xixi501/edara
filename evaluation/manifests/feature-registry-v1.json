@@ -23382,9 +23382,11 @@
           "unique_recorded_tests": 117
         },
         "unknown_provider_reconciliation": {
-          "status": "investigated_recovery_design_pending",
+          "status": "existing_agent_capability_framework_integration_pending",
           "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.unknown_provider_audit",
-          "requirement": "Do not make unknown scope protection a permanent lock. Extend existing per-attempt evidence/accounting before an explicit same-operation bounded recovery; preserve the original unknown and hold and forbid new-task bypass."
+          "requirement": "Do not make unknown scope protection a permanent lock. Extend existing per-attempt evidence/accounting before an explicit same-operation bounded recovery; preserve the original unknown and hold and forbid new-task bypass.",
+          "reuse": "P24-X18 model_recovery + connection_recovery + LLMBudgetLedger; current SQLite/LangGraph adapter missing",
+          "existing_contract_tests_passed": 5
         }
       }
     },

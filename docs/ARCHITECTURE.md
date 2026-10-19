@@ -1,5 +1,19 @@
 # 架构与制品契约
 
+## P333-X41：补接原有科研覆盖和贡献审查
+
+新环境须显式启用 `edara.scientific-coverage/v1`；缺省不改变旧包、旧输出、原接受范围和旧恢复契约。继续使用 LangGraph、现有来源账本、提取、补证、六维 `MaterialCoverageReview`、`CandidateAssessment`、`RubricJudgment`、独立盲挑战和 Proposal manifest，不新增评分、科研 Agent 或评审账本。
+
+提取作者以具体 `module_id` 声明相关机制和实验：`extracted/excluded/pending/parsing_limited`、理由、原文 span 和新对象键或已授权当前对象 ID。程序保存精确来源、文档、解析器、哈希、实际读集及 receipt；这只是作者声明，不是“全文充分提取”。没有每篇固定模块或原子数量。独立覆盖 Reviewer 须检查声明，并可从实际读取提出作者漏列的具体模块。实质模块结论须检查该模块映射的当前已审对象，不能借用同篇其他模块的泛化原子；未提取的现成实验不能延期为未来验证。模块缺口沿原 gap、增量 extract、source review、独立覆盖复审推进；作者补回执不能关闭科学 gap。不可读来源保留不足，不能为流程推进伪造反证。
+
+同 campaign、同问题和 target 的历史真实检索以原 run/search/operation、授权 query/provider、原响应、归一化结果、消费和哈希证明提供目录。只读引用不复制 operation、费用或来源授权。`ok/empty` 可证明一次完成查询；failed、unknown 和未结算操作不能。空结果不能自动证明无先例；已有相关文献、明确范围和有依据的独立审查仍可支持判断，不强迫制造非空结果。执行时间不等于论文发布时间或全库覆盖保证，时效及适用范围由 Reviewer 明确说明。完整原记录保留，纯执行身份或重复同内容请求不算新科学进展。
+
+候选评估提前结构化记录原十四项 rubric 的阶段相对判断。`prb-01/02`、`bas-01/02`、`dat-01/02`、`att-02` 是当前核心职责；材料已有明确 adaptation/claim 时也必须审 `att-01`，不能改研究标签或把迁移写成 fact 来逃逸。Reviewer 可以说明保持原条件、无需跨材料交互；程序不会为单材料造自环或强制新组合。其余可延期项必须关联完整 `ValidationObligation`，后续 `ValidationPlan` 保留其三类结果和后果。新机制研究不必发明新组件，但重命名、堆组件或重复已知消融本身不等于知识增量。
+
+主张审查覆盖候选 mechanism、各 prediction 和每项材料 claim/adaptation 的真实字段路径，区分 fact、inference、hypothesis，携带来源证据、条件、实验口径、限制、同源依赖和验证义务。最近邻对比记录共同点、具体差异及知识增量。程序核对精确版本、已读当前证据和实际来源归属；理由是否科学充分仍由 Reviewer 判断。同论文多个原子不是多份独立来源，`bounds` 不等于实证反证，新假设引用文献不等于其效果已被验证。
+
+任务 schema、实际提交、菜单的评审状态、比较/选择、manifest 和外评资格共用原门槛及同一新增检查。当前候选及其采用材料的重要开放gap，必须走原独立 resolution/关闭流程后才能选择；新adequate评审不直接改写旧gap。合法负面评审可以保留 gap/finding 并继续补证或修订；它不等于工程提交失败。候选版本、来源模块或实际探索范围变化后重新核验适用性。原 topic 保留为问题身份，新初始 gap 表达材料方法、实验和基线准备需求；关闭主题归属 gap 不能替代候选贡献评审。旧历史不重写，来源审查不被扩大成新环境的候选通过结论。
+
 ## P333-X40：兼容成果接续，沿用现有事务与谱系
 
 旧 `edara.agent.stage_checkpoints` 已提供 `parsed`、`atoms_reviewed`、`evidence_ready` 等阶段及语句、关系图处理边界，按源码影响保留不可变前缀。它的版本化状态库不能直接当作 framework 科学表使用。framework 的 `AsyncSqliteSaver` 负责同一冻结源码下的执行恢复；科学制品的文档head、问题/证据revision及依赖负责当前性；`research_progress` 的交接负责执行所有权和累计科研身份。四者职责不同，记忆索引不能替代正式成果接续。

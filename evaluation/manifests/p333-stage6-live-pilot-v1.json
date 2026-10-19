@@ -4295,18 +4295,18 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T00:18:21.089212+00:00",
+    "observed_at": "2026-10-19T01:35:33.732744+00:00",
     "attempt": 56,
     "run_id": "c02e48f9745641aca4d641226dacce25",
     "paused": false,
-    "stopped": false,
-    "proposal_status": "candidate_check_in_progress_with_isolated_unknown",
+    "stopped": true,
+    "proposal_status": "stopped_without_formal_candidate_assessment",
     "counts": {
-      "decisions": 19,
+      "decisions": 21,
       "documents": 5,
       "proposal_artifacts": 2,
       "science_artifacts": 26,
-      "science_reads": 991,
+      "science_reads": 1114,
       "science_reviews": 20,
       "sources": 5,
       "candidates": 1,
@@ -4344,9 +4344,9 @@
       }
     },
     "new_source_reviews": 10,
-    "campaign_spent_microusd": 34435265,
-    "campaign_held_microusd": 1972864,
-    "generation_available_microusd": 13591871,
+    "campaign_spent_microusd": 34497818,
+    "campaign_held_microusd": 1889751,
+    "generation_available_microusd": 13612431,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "source_review_verdicts": {
@@ -4354,26 +4354,22 @@
     },
     "current_failures": [
       {
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5",
         "code": "outcome_unknown",
-        "message": "Original request may have been sent; no automatic resend",
-        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
-      }
-    ],
-    "owner_os_lock": "owned",
-    "frozen_python_process_verified": true,
-    "recording_scope": "Retained science distinguished from new submissions; no historical replay.",
-    "resource_waits": [
+        "meaning": "No raw response, one send and original hold643806 preserved; no resend."
+      },
       {
-        "code": "outcome_unknown",
-        "diagnostic": "",
-        "hold": 643806,
-        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
-        "slot_active": 1,
-        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc",
+        "code": "invalid_model_output",
+        "meaning": "Candidate review tool arguments failed the frozen contract; not a scientific rejection."
       }
     ],
+    "owner_os_lock": "free",
+    "frozen_python_process_verified": false,
+    "recording_scope": "Terminal frozen read-only collector plus query_only SQLite transaction and OS owner/process verification; offline X41 implementation did not change real run, original responses or accounting.",
+    "resource_waits": [],
     "control_snapshot_verified": true,
-    "owner_audited_at": "2026-10-19T00:19:48.489318+00:00",
+    "owner_audited_at": "2026-10-19T01:35:33.732744+00:00",
     "historical_failures": [
       {
         "code": "scientific_change_in_format_repair",
@@ -4401,9 +4397,7 @@
       "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f": "successor_controls",
       "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
     },
-    "pending_task_ids": [
-      "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34"
-    ],
+    "pending_task_ids": [],
     "source_review_correction": {
       "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
       "successor_task_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review",
@@ -4415,7 +4409,7 @@
     },
     "new56_unknown_hold_microusd": 643806,
     "provided_extraction_source_review_complete": true,
-    "whole_run_blocked": false,
+    "whole_run_blocked": true,
     "same_frozen_recovery": {
       "original_exit": "provider whole-call TimeoutError escaped host after recording unknown",
       "pause_verified_committed": true,
@@ -4450,14 +4444,10 @@
     },
     "new_core_source_reviews": 9,
     "candidate_check_correction": {
-      "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f",
-      "successor_task_ids": [
-        "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f",
-        "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34"
-      ],
-      "state": "native_full_resubmission_in_progress",
-      "assessment_committed": false,
-      "original_responses_failures_preserved": true
+      "status": "ended_without_formal_assessment",
+      "last_task_id": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc",
+      "scientific_verdict": null,
+      "boundary": "The run stopped after the recorded correction chain; no new operation, recovery or run was started for this audit."
     },
     "same_host_confirmed_connection_recovery": {
       "operation_id": "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34/worker/0",
@@ -4474,6 +4464,21 @@
         "send_count": 1,
         "hold": 643806
       }
+    },
+    "scientific_coverage_audit": {
+      "status": "diagnostic_not_scientific_verdict",
+      "candidate_id": "proposal-977025410c38c5fd9dda2fce",
+      "version": 1,
+      "search_fetch_in_run": 0,
+      "historical_campaign_searches": {
+        "ok": 16,
+        "empty": 4,
+        "failed": 6
+      },
+      "source_faithfulness_is_not_extraction_or_candidate_sufficiency": true,
+      "implementation_feature": "P333-X41",
+      "new_real_calls": 0,
+      "monitor_status": "PAUSED"
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

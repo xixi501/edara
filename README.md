@@ -1,5 +1,9 @@
 # E-DARA-autoresearch
 
+## P333-X41：沿现有 Gate 核验科研覆盖与贡献
+
+显式新契约 `scientific_coverage_contract="edara.scientific-coverage/v1"` 在现有提取回执、六维材料覆盖、候选评估和十四项 rubrics 中绑定真实探索、具体模块、逐字段主张及知识增量。兼容历史搜索可只读精确复用；来源 accepted、主题归属、原子或关系数量都不能替代候选审查。新方法与有独立信息增量的机制研究都可接受，科学充分性仍由独立 Reviewer 判断。最终源码201个不同节点分批通过，失败与补验保留；离线验收及适用源码见 [X41 记录](evaluation/manifests/p333-scientific-coverage-v1.json)。旧冻结运行不追溯套用新规则；没有启动新真实运行。
+
 ## 当前状态：第56次已兼容接续，推进候选
 
 第56次已实际复用第55次的5份解析、24项提取及10份精确范围审查，补齐19个原提取对象的独立来源审查并提交综合anchor，已进入候选阶段。X39及只读修复共同[67项验收](evaluation/manifests/p333-historical-review-eligibility-v1.json)、X40兼容接续[205个不同节点的分批验收](evaluation/manifests/p333-scientific-continuation-v1.json)均有源码绑定。一次候选请求超时成为unknown后，56已按原冻结resume1恢复独立工作，未知请求未重发、预留保留。尚无完整受审Proposal；当前精确版本与运行证据见[计划](docs/plan.md)和[运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。

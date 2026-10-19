@@ -48,23 +48,27 @@ def unique_readings(readings):
     return [dict(body, context_span_ids=neighbors.get(key, [])) for key, body in unique.items()]
 
 
-_SHARED_FIELDS = {"dependencies", "read_set"}
+_SHARED_FIELDS_V2 = {"dependencies", "read_set"}
+_SHARED_FIELDS = _SHARED_FIELDS_V2 | {"original_reviews", "candidates"}
 _DEPENDENCY_ENCODING = (
-    "sha256-canonical-list/v2: Recursively, each dependencies_ref or read_set_ref names the complete "
+    "sha256-canonical-list/v3: Recursively, each dependencies_ref, read_set_ref, original_reviews_ref "
+    "or candidates_ref names the complete "
     "original list in dependency_sets. Expand at its original field; all entries and their order apply. "
     "Shared lists may themselves contain these references. Each SHA256 binds the fully restored canonical "
     "list. This changes no source, review, citation, task binding or authority.")
 
 
 def restore_dependencies(context):
-    """Restore the complete prepared context, checking old v1 and recursive v2."""
+    """Restore complete input; each encoding keeps its original field rules."""
     encoding, shared = context.get("dependency_encoding"), context.get("dependency_sets")
     if encoding is None and shared is None:
         return context
     if (not isinstance(encoding, str) or not isinstance(shared, dict) or not shared
-            or not encoding.startswith(("sha256-canonical-list/v1:", "sha256-canonical-list/v2:"))):
+            or not encoding.startswith(("sha256-canonical-list/v1:", "sha256-canonical-list/v2:",
+                                        "sha256-canonical-list/v3:"))):
         raise FrameworkError("context_coverage", "Invalid shared provenance encoding")
-    fields = {"dependencies"} if encoding.startswith("sha256-canonical-list/v1:") else _SHARED_FIELDS
+    fields = ({"dependencies"} if encoding.startswith("sha256-canonical-list/v1:") else
+              _SHARED_FIELDS_V2 if encoding.startswith("sha256-canonical-list/v2:") else _SHARED_FIELDS)
     references = {field + "_ref": field for field in fields}
     restored, active, used = {}, set(), set()
 

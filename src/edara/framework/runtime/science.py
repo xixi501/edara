@@ -79,8 +79,10 @@ def acquisition_output(task, repo, schema):
                     raise ValueError("gap_results.span_ids must be explicitly requested and actually delivered; use [] when unable/unresolved without new evidence")
             if reading_feedback:
                 problem, _ = _source_read_problem(task, repo, self)
-                if problem:
-                    raise ValueError(_source_read_instruction(problem))
+                mappings = _module_mapping_problem(task, repo, self)
+                if problem or mappings:
+                    raise ValueError("\n".join(item for item in (
+                        _source_read_instruction(problem) if problem else None, mappings) if item))
             return self
 
     def feedback(error):
@@ -234,7 +236,29 @@ def _source_read_problem(task, repo, draft):
         reads = repo._science_reads(db, task.task_id)
         # An acquire task can gain source grants through its recorded fetches.
         package = package.model_copy(update={"source_ids": tuple(sorted(authorized))})
-        return _unread_screening_context(package, draft, reads), sorted(read.span_id for read in reads)
+        problem = _unread_screening_context(package, draft, reads)
+        from ..storage.science_submission import extraction_mapping_diagnostics
+        mappings = extraction_mapping_diagnostics(repo, db, task, package, draft, reads)
+        missing = sorted({span for item in mappings if item["code"] == "unread_source"
+                          for span in item["required_span_ids"]})
+        if missing:
+            problem = (problem + "; " if problem else "") + "Unread mapped-object source spans: " + ", ".join(missing)
+        return problem, sorted(read.span_id for read in reads)
+
+
+def _module_mapping_problem(task, repo, draft):
+    from ..storage.science_submission import extraction_mapping_diagnostics
+    with repo.workspace.connection() as db:
+        package = repo._package(db, task)
+        mappings = extraction_mapping_diagnostics(repo, db, task, package, draft,
+                                                  repo._science_reads(db, task.task_id))
+    defects = [item for item in mappings if item["code"] == "module_mapping"]
+    if defects:
+        return ("Mapped scientific objects must cite at least one of their module's exact source spans. "
+                "Correct your module declarations using the authorized objects and original sources; "
+                "do not invent citations or reread already delivered text solely to change the read count. "
+                + json.dumps(defects, sort_keys=True, ensure_ascii=False))
+    return None
 
 
 class SourceReadFeedbackState(ScienceAgentState):
@@ -382,6 +406,9 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         problem, _ = await asyncio.to_thread(_source_read_problem, task, repo, draft)
         if problem:
             raise FrameworkError("unread_source", "Final draft still cites unread source text: " + problem)
+        mappings = await asyncio.to_thread(_module_mapping_problem, task, repo, draft)
+        if mappings:
+            raise FrameworkError("invalid_model_output", mappings)
     return ScienceResult(draft=draft,
         read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
         call_ids=await asyncio.to_thread(calls.ids, task.task_id))

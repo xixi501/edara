@@ -40,7 +40,7 @@ def test_nested_reviews_and_artifact_dependencies_share_one_complete_list_withou
     original = deepcopy(context)
     encoded = share_dependencies(context)
     assert context == original
-    assert encoded["dependency_encoding"].startswith("sha256-canonical-list/v2:")
+    assert encoded["dependency_encoding"].startswith("sha256-canonical-list/v3:")
     assert set(encoded["dependency_sets"]) == {identity(reads)}
     assert encoded["dependency_sets"][identity(reads)] == reads
     assert all(item["read_set_ref"] == identity(reads)
@@ -80,6 +80,41 @@ def test_old_v1_provenance_context_restores_and_can_be_extended_recursively():
                 "package": old["package"]}
     assert restore_dependencies(old) == original
     assert restore_dependencies(share_dependencies(old)) == original
+
+
+def test_repeated_original_reviews_and_search_candidates_share_complete_lists():
+    reads = provenance()
+    reviews = [{"review_id": "original", "verdict": "insufficient", "read_set": reads,
+                "reason": "Unresolved conditions and original counterevidence remain binding."}]
+    candidates = [{"record_id": str(index), "record_type": "peer-review" if index == 0 else "journal-article",
+                   "title": "An unadopted result", "abstract": "Original provider text " * 40}
+                  for index in range(4)]
+    context = {"package": {"acquisition_outcomes": [
+        {"intent": {"original_reviews": deepcopy(reviews)}, "candidates": deepcopy(candidates)},
+        {"intent": {"original_reviews": deepcopy(reviews)}, "candidates": deepcopy(candidates)}]},
+        "scientific_exploration": {"candidates": deepcopy(candidates)},
+        "reversed": {"candidates": list(reversed(candidates))}}
+    original = deepcopy(context)
+    encoded = share_dependencies(context)
+    assert encoded["dependency_encoding"].startswith("sha256-canonical-list/v3:")
+    assert encoded["package"]["acquisition_outcomes"][0]["intent"]["original_reviews_ref"] == identity(reviews)
+    assert encoded["scientific_exploration"]["candidates_ref"] == identity(candidates)
+    assert encoded["reversed"]["candidates"] == list(reversed(candidates))
+    assert restore_dependencies(encoded) == original and context == original
+    assert len(canonical(encoded)) < len(canonical(context))
+    assert share_dependencies(encoded) == encoded
+    tampered = deepcopy(encoded)
+    tampered["dependency_sets"][identity(candidates)][0]["record_type"] = "journal-article"
+    with pytest.raises(FrameworkError, match="hash"):
+        restore_dependencies(tampered)
+
+
+def test_v2_does_not_reinterpret_new_v3_field_names():
+    reads = provenance()
+    context = {"package": {"read_set_ref": identity(reads), "candidates_ref": "literal-v2-data"},
+        "dependency_sets": {identity(reads): reads},
+        "dependency_encoding": "sha256-canonical-list/v2: complete nested lists."}
+    assert restore_dependencies(context) == {"package": {"read_set": reads, "candidates_ref": "literal-v2-data"}}
 
 
 @pytest.mark.parametrize("defect", ["missing", "tampered", "conflict", "cycle", "unused", "version"])

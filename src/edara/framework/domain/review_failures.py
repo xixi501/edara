@@ -6,6 +6,7 @@ The validator inventory test requires a decision for newly introduced codes.
 """
 
 CORRECTABLE = frozenset({
+    "model_output_truncated",
     "invalid_model_output", "scientific_change_in_format_repair", "unactionable_review",
     "format_repair_ineligible", "format_repair_exhausted", "review_scope", "version_mismatch",
     "condition_coverage", "interaction_coverage", "review_coverage", "incomplete_assessment",

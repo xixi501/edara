@@ -159,6 +159,68 @@ def reviewer_extraction_modules(repo, db, target_id):
     return [result[key] for key in sorted(result)]
 
 
+def extraction_mapping_diagnostics(repo, db, task, package, draft, reads):
+    """Read-only source bindings shared by Agent feedback and final submission.
+
+    A module mapping is an author's declaration. Report a bad declaration to
+    that author without adding citations, removing mappings or changing claims.
+    Authorization and stale-object errors remain hard failures.
+    """
+    if (task.work_kind != "extract" or package.scientific_coverage_contract != SCIENTIFIC_COVERAGE_CONTRACT
+            or draft.extraction_coverage is None):
+        return []
+    actual = {read.span_id for read in reads}
+    documents = {document.document_id: document for document in repo._documents(db, task)}
+    authorized = {span.span_id for document in documents.values() for span in document.spans}
+    requirements = {(item.source_id, item.document_id) for item in package.extraction_requirements or ()}
+    objects = {kind: {} for kind in ("atom", "statement", "relation")}
+    for kind, drafts in (("atom", draft.atoms), ("statement", draft.statements), ("relation", draft.relations)):
+        for item in drafts:
+            objects[kind].setdefault(item.key, item)  # Submission admits the first occurrence, never a later shadow.
+    result = []
+
+    def check(module, path, identity, cited):
+        if not cited <= authorized:
+            raise FrameworkError("scope_violation", "Mapped object cites a source outside this task's document grant")
+        missing = cited - actual
+        if missing:
+            result.append({"code": "unread_source", "path": path, "object_id": identity,
+                           "required_span_ids": sorted(missing)})
+        if not cited.intersection(module.span_ids):
+            result.append({"code": "module_mapping", "path": path, "object_id": identity,
+                           "object_span_ids": sorted(cited), "module_span_ids": list(module.span_ids)})
+
+    for index, module in enumerate(draft.extraction_coverage):
+        document = documents.get(module.document_id)
+        if ((module.source_id, module.document_id) not in requirements or document is None
+                or document.source_id != module.source_id):
+            raise FrameworkError("unbound_source", "Extraction module is outside its frozen source/document scope")
+        if not set(module.span_ids) <= {span.span_id for span in document.spans}:
+            raise FrameworkError("scope_violation", "Module cites a source span outside its exact authorized document")
+        for kind, keys in (("atom", module.atom_keys), ("statement", module.statement_keys),
+                           ("relation", module.relation_keys)):
+            if len(keys) != len(set(keys)) or not set(keys) <= objects[kind].keys():
+                raise FrameworkError("unbound_artifact", "Module mapping requires objects from this exact extraction draft")
+            for position, key in enumerate(keys):
+                item = objects[kind][key]
+                if kind == "relation":
+                    if item.atom_key not in objects["atom"] or item.statement_key not in objects["statement"]:
+                        raise FrameworkError("unbound_source", "Relationship endpoints must identify submitted objects")
+                    cited = set(objects["atom"][item.atom_key].span_ids) | set(objects["statement"][item.statement_key].span_ids)
+                else:
+                    cited = set(item.span_ids)
+                check(module, f"extraction_coverage.{index}.{kind}_keys.{position}", key, cited)
+        if len(module.artifact_ids) != len(set(module.artifact_ids)) or not set(module.artifact_ids) <= set(package.artifact_ids):
+            raise FrameworkError("unbound_artifact", "Reused module objects must belong to the task's frozen readable artifacts")
+        for position, identity in enumerate(module.artifact_ids):
+            artifact = repo._artifact(db, identity)
+            if artifact["kind"] not in objects or not repo._artifact_current(db, artifact):
+                raise FrameworkError("stale_dependency", "Reused module evidence must be a current scientific object")
+            check(module, f"extraction_coverage.{index}.artifact_ids.{position}", identity,
+                  repo._artifact_spans(db, identity))
+    return result
+
+
 class ScienceSubmission:
     def _artifact(self, db, artifact_id):
         row = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?", (self.run_id, artifact_id)).fetchone()
@@ -267,6 +329,10 @@ class ScienceSubmission:
             return []
         if draft.extraction_coverage is None or not draft.extraction_coverage:
             raise FrameworkError("invalid_model_output", "Extraction must declare relevant concrete modules and any unresolved coverage")
+        mapping_defects = extraction_mapping_diagnostics(self, db, task, package, draft, reads)
+        if mapping_defects:
+            code = "unread_source" if any(item["code"] == "unread_source" for item in mapping_defects) else "invalid_model_output"
+            raise FrameworkError(code, "Extraction module source mappings are invalid: " + dump(mapping_defects))
         documents = {doc.document_id: doc for doc in self._documents(db, task)}
         actual_reads = {read.span_id: read for read in reads}
         requirements = {(item.source_id, item.document_id): set(item.module_ids)
@@ -312,8 +378,6 @@ class ScienceSubmission:
             for artifact_id in sorted({key for values in mapped.values() for key in values}):
                 artifact = self._artifact(db, artifact_id)
                 cited = self._artifact_spans(db, artifact_id)
-                if not cited <= actual_reads.keys() or not cited.intersection(module.span_ids):
-                    raise FrameworkError("unread_source", "Mapped objects require fresh source readings and a citation to this module")
                 raw = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?", (self.run_id, artifact_id)).fetchone()[0]
                 bindings.append({"artifact_id": artifact_id, "kind": artifact["kind"],
                                  "content_sha256": digest(json.loads(raw)), "span_ids": sorted(cited)})

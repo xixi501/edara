@@ -114,6 +114,64 @@ def _reply(repo, row):
     return data.get("content", "")  # Quote opaque text; never execute or repair expressions.
 
 
+def _completed_truncation(repo, db, task, row):
+    """Describe a billed raw truncation without fabricating a scientific reply."""
+    from langchain_core.messages import messages_from_dict
+    from ..domain.live import Metering, PreparedModelCall, RawModelResponse
+    from ..providers.live import _body, meter_response, parse_response, verify_prepared_call
+    from .live_binding import config_for, select_profile
+
+    if (repo.workspace.identity["mode"] != "live" or row["kind"] != "model"
+            or row["phase"] != "received" or row["cost"] is None or row["hold"] or row["slot_active"]
+            or row["send_count"] < 1 or row["response_ref"]):
+        return None
+    raw_row = db.execute("SELECT reference FROM operation_raw_responses WHERE operation_id=?",
+                         (row["operation_id"],)).fetchone()
+    meter_row = db.execute("SELECT data FROM operation_metering WHERE operation_id=?",
+                           (row["operation_id"],)).fetchone()
+    if raw_row is None or meter_row is None:
+        return None
+    try:
+        request = repo.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+        saved_task = json.loads(db.execute("SELECT data FROM tasks WHERE run_id=? AND task_id=?",
+            (repo.run_id, task.task_id)).fetchone()[0])
+        purpose, profile = select_profile(config_for(repo, db), task, request.get("model_identity"))
+        prepared = PreparedModelCall.model_validate(request["prepared_call"])
+        raw = RawModelResponse.model_validate(repo.blobs.get(ScopedBlob.model_validate_json(raw_row[0])))
+        metering = Metering.model_validate_json(meter_row[0])
+        if (purpose != "reviewer" or request.get("purpose") != purpose or request.get("task") != saved_task
+                or request.get("provider_mode") != "live" or prepared.account_id != row["account_id"]
+                or prepared.rate_group != row["rate_group"] or prepared.quote.model_dump(mode="json") != json.loads(row["quote"])
+                or raw.request_fingerprint != prepared.request_fingerprint
+                or metering.status != "metered" or metering.cost_microusd != row["cost"]
+                or metering.input_tokens > prepared.input_bound or metering.output_tokens > prepared.output_limit
+                or profile.capacity_policy == "max_available/v1" and not isinstance(request.get("capacity_parameters"), dict)
+                or meter_response(raw, profile) != metering):
+            return None
+        verify_prepared_call(profile, prepared, messages=messages_from_dict(request["messages"]),
+            tools=request["tools"], parameters=request.get("capacity_parameters"))
+        try:
+            parse_response(raw, prepared=prepared, tools=request["tools"], operation_id=row["operation_id"])
+        except FrameworkError as error:
+            if error.code != "model_output_truncated":
+                return None
+        else:
+            return None
+        body = _body(raw)
+        message = body["choices"][0]["message"]
+        if message.get("role") != "assistant" or not isinstance(message.get("content") or "", str):
+            return None
+    except (KeyError, TypeError, ValueError, AttributeError, FrameworkError):
+        return None
+    usage = body["usage"]
+    return {"raw_response": json.loads(raw_row[0]), "request_fingerprint": prepared.request_fingerprint,
+        "metering": metering.model_dump(mode="json"), "output_limit": prepared.output_limit,
+        "completion_tokens": usage["completion_tokens"],
+        "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0),
+        "payload": {"status": "no_complete_formal_submission", "content": message.get("content") or "",
+                    "tool_calls": message.get("tool_calls") or []}}
+
+
 def original(repo, db, task_id):
     owner, task = _review_owner(repo, db, task_id)
     if owner.run_id != repo.run_id:
@@ -144,11 +202,15 @@ def original(repo, db, task_id):
         return None
     repair = db.execute("SELECT * FROM format_repairs WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
     row = (db.execute("SELECT * FROM operations WHERE operation_id=?", (repair["original_operation_id"],)).fetchone()
-           if repair else db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' "
-               "AND response_ref IS NOT NULL ORDER BY rowid DESC LIMIT 1", (repo.run_id, task_id)).fetchone())
+           if repair and failure["code"] != "model_output_truncated" else db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' "
+               + ("" if failure["code"] == "model_output_truncated" else "AND response_ref IS NOT NULL ")
+               + "ORDER BY rowid DESC LIMIT 1", (repo.run_id, task_id)).fetchone())
     if row is None or row["phase"] != "received" or row["task_id"] != task_id:
         return None
-    payload = _reply(repo, row)
+    truncated = _completed_truncation(repo, db, task, row) if failure["code"] == "model_output_truncated" else None
+    if failure["code"] == "model_output_truncated" and truncated is None:
+        return None
+    payload = truncated["payload"] if truncated else _reply(repo, row)
     read_feedback = None
     if payload is None and failure["code"] == "invalid_model_output":
         from langchain_core.messages import messages_from_dict
@@ -169,7 +231,7 @@ def original(repo, db, task_id):
         if isinstance(value, str):
             from ..providers.live import _json
             value = _json(value)
-        if read_feedback is None:
+        if read_feedback is None and truncated is None:
             draft = validate_draft(value, task)
             from ..design.rules import require_actionable_review
             require_actionable_review(draft)
@@ -182,7 +244,7 @@ def original(repo, db, task_id):
     bindings = [{"artifact_id": key, "content_hash": repo._any_artifact(db, key)["content_hash"]}
                 for key in task.input_artifact_ids]
     feedback = {"schema_version": FEEDBACK, "original_task_id": task_id, "root_task_id": root.task_id,
-        "original_operation_id": row["operation_id"], "original_response": json.loads(row["response_ref"]),
+        "original_operation_id": row["operation_id"], "original_response": json.loads(row["response_ref"]) if row["response_ref"] else None,
         "original_payload": payload, "diagnostics": diagnostics, "original_package_sha256": digest(package.model_dump(mode="json")),
         "original_source_reads": [read.model_dump(mode="json") for read in repo._science_reads(db, task_id)],
         "input_bindings": bindings, "rubrics_sha256": digest(package.rubrics),
@@ -190,8 +252,17 @@ def original(repo, db, task_id):
     from ..design.review_structure import structural_diagnostics
     # Keep diagnostics (and therefore _grant_key) unchanged. Supplemental facts
     # cannot purchase another correction or change the original failure.
-    feedback["structural_diagnostics"] = structural_diagnostics(value,
-        [repo._any_artifact(db, key) for key in task.input_artifact_ids])
+    feedback["structural_diagnostics"] = ([] if truncated else structural_diagnostics(value,
+        [repo._any_artifact(db, key) for key in task.input_artifact_ids]))
+    if truncated:
+        feedback["delivery_failure"] = {"schema_version": "edara.review-delivery-failure/v1",
+            "kind": "completed_truncation", **{key: value for key, value in truncated.items() if key != "payload"}}
+        feedback["original_raw_response"] = truncated["raw_response"]
+        feedback["instruction"] += (
+            " The provider completed a billed response but truncated it at the saved output limit; no complete formal review exists. "
+            "The delivery_failure records completion and reasoning usage. Do not treat private reasoning or partial output as a verdict. "
+            "Use the unchanged complete materials and rules to finish one concise complete structured review directly, "
+            "including every required judgment; the model and output ceiling are unchanged.")
     if read_feedback is not None:
         feedback["read_argument_feedback"] = read_feedback
     if repair:

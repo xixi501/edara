@@ -29,7 +29,8 @@ def test_validator_error_inventory_has_explicit_disposition(module):
 @pytest.mark.parametrize("code", sorted(CORRECTABLE))
 def test_classifier_consumes_frozen_feedback_taxonomy(code):
     state = observation(active_failures=[{"code": code}], review_submission_codes=sorted(CORRECTABLE))
-    assert _classify_signal(state, None, None)["category"] == "engineering_protocol"
+    expected = "engineering_capacity" if code == "model_output_truncated" else "engineering_protocol"
+    assert _classify_signal(state, None, None)["category"] == expected
 
 
 def test_unclassified_failure_is_not_silently_retried_or_classified():

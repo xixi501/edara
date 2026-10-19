@@ -136,12 +136,29 @@ def _tool_receipts(state, selected):
     return list(rows.values())
 
 
+def _complete_history_cutoff(messages):
+    """Capacity pressure may archive a whole large batch, never half a pair."""
+    for index, message in enumerate(messages):
+        if not isinstance(message, AIMessage) or not message.tool_calls:
+            continue
+        expected = {call["id"] for call in message.tool_calls}
+        received = set()
+        for following in messages[index + 1:]:
+            if not isinstance(following, ToolMessage):
+                break
+            received.add(following.tool_call_id)
+        if not expected <= received:
+            return index
+    return len(messages)
+
+
 class RecordedSummarization(SummarizationMiddleware):
     state_schema = ScienceAgentState
 
     def __init__(self, repo, task, calls, model, summary_backend=None,
                  trigger=("messages", 12), keep=("messages", 4)):
         self.repo, self.task, self.calls = repo, task, calls
+        self.worker_model = model
         from ..providers.model_factory import backend_for
         self.backend = summary_backend or backend_for(repo, task, purpose="summary")
         # The custom callable branch avoids default retry/overflow trimming paths.
@@ -151,6 +168,70 @@ class RecordedSummarization(SummarizationMiddleware):
 
     async def _unused_summarizer(self, messages):
         raise FrameworkError("missing_operation", "Summary must be bound to checkpointed state")
+
+    def _capacity_pressure(self, state):
+        """Rehearse the next complete wire using this task's saved wire contract.
+
+        This pure preview never claims an operation or admits spending. The
+        actual send still takes its current budget from the normal ledger.
+        The first request has no replay template; its normal boundary remains
+        authoritative, including when mandatory material alone cannot fit.
+        """
+        from ..providers.model_factory import maximum_capacity
+        backend = getattr(self.worker_model, "backend", None)
+        prefix = getattr(self.worker_model, "operation_prefix", None)
+        ordinal, pending = state.get("call_sequence", 0), state.get("pending_operation_id")
+        if not maximum_capacity(backend) or not prefix:
+            return False, {}
+        if pending != f"{prefix}/{ordinal}":
+            raise FrameworkError("operation_conflict", "Capacity preview differs from the checkpointed worker identity")
+        repository = self.calls.repository
+        with repository.workspace.connection() as db:
+            # An immutable request already exists: native replay, not a new
+            # summary or today's capacity decision, determines its messages.
+            if db.execute("SELECT 1 FROM operations WHERE operation_id=?", (pending,)).fetchone():
+                return False, None
+            if ordinal < 1:
+                return False, {}
+            row = db.execute("SELECT run_id,task_id,request_ref FROM operations WHERE operation_id=?",
+                             (f"{prefix}/{ordinal - 1}",)).fetchone()
+        if row is None:
+            return False, {}
+        if (row["run_id"], row["task_id"]) != (self.task.run_id, self.task.task_id):
+            raise FrameworkError("identity_conflict", "Capacity template belongs to another task or run")
+        saved = repository.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+        if (saved.get("task") != self.task.model_dump(mode="json")
+                or saved.get("model_identity") != backend._llm_type):
+            raise FrameworkError("identity_conflict", "Capacity template changed its saved task or model")
+        from ..domain.live import PreparedModelCall
+        from ..providers.live import prepare_call, verify_prepared_call
+        profile = backend.model_profile
+        previous = messages_from_dict(saved["messages"])
+        verify_prepared_call(profile, PreparedModelCall.model_validate(saved["prepared_call"]),
+            messages=previous, tools=saved["tools"], parameters=saved.get("capacity_parameters"))
+        indexes = [index for index, message in enumerate(previous)
+            if isinstance(message, HumanMessage) and message.id == f"{prefix}/{ordinal - 1}/materials"]
+        if len(indexes) != 1 or any(not isinstance(message, SystemMessage) for message in previous[:indexes[0]]):
+            # Callers without the native MandatoryContext wrapper cannot prove
+            # the current prompt/schema from this saved request.
+            return False, {}
+        context = state.get("prepared_context")
+        if (state.get("prepared_context_operation_id") != pending or not isinstance(context, dict)):
+            return False, {}  # No complete current input to rehearse exactly.
+        material = HumanMessage(content=canonical(context).decode(), id=f"{pending}/materials")
+        messages = [*previous[:indexes[0]], material, *state["messages"]]
+        budget = {"schema_version": "edara.framework-capacity-budget/v1", "operation_id": pending,
+            "run_id": self.task.run_id, "task_id": self.task.task_id,
+            "campaign_id": "capacity-only-not-admitted", "task_calls_remaining": 1,
+            "available_microusd": 2**63 - 1, "purpose": "context-only; not spend authorization"}
+        try:
+            prepared = prepare_call(profile, messages, saved["tools"],
+                parameters=saved.get("capacity_parameters"), capacity_budget=budget)
+        except FrameworkError as error:
+            if error.code != "context_capacity":
+                raise
+            return True, {}
+        return prepared.output_limit < profile.max_output_tokens, {}
 
     def _saved_correction_messages(self, operation_id, fallback):
         repository = self.calls.repository
@@ -212,11 +293,15 @@ class RecordedSummarization(SummarizationMiddleware):
             raise FrameworkError("missing_operation", "Identity middleware must run before summarization")
         # Reuse framework selection and AI/tool-pair boundaries, not its transport.
         messages = state["messages"]
-        if not self._should_summarize(messages, self.token_counter(messages)):
-            return None
-        cutoff = self._determine_cutoff_index(messages)
+        pressure, context_update = await asyncio.to_thread(self._capacity_pressure, state)
+        if context_update is None:
+            return None  # Existing request must keep its original replay input.
+        if not pressure and not self._should_summarize(messages, self.token_counter(messages)):
+            return context_update or None
+        cutoff = (_complete_history_cutoff(messages) if pressure
+                  else self._determine_cutoff_index(messages))
         if cutoff <= 0:
-            return None
+            return context_update or None
         selected, preserved = self._partition_messages(messages, cutoff)
         digest = hashlib.sha256(canonical(messages_to_dict(selected))).hexdigest()
         operation_id = f"{pending}/summary/{digest}"
@@ -258,7 +343,7 @@ class RecordedSummarization(SummarizationMiddleware):
         from langchain_core.messages import RemoveMessage
         from langgraph.graph.message import REMOVE_ALL_MESSAGES
         known = state.get("summary_operation_ids", [])
-        return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES),
+        return {**context_update, "messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES),
                               *self._build_new_messages(memory), *preserved],
                 "summary_tool_results": receipts,
                 "summary_operation_ids": list(dict.fromkeys([*known, *summary_operations])),
@@ -308,5 +393,5 @@ class MandatoryContext(AgentMiddleware):
 def science_middleware(repo, task, calls, model, summary_backend=None, *,
                        summary_trigger=("messages", 12), summary_keep=("messages", 4)):
     return [DurableCallIdentity(task, model.operation_prefix),
-            RecordedSummarization(repo, task, calls, model, summary_backend, summary_trigger, summary_keep),
-            MandatoryContext(repo, task)]
+            MandatoryContext(repo, task),
+            RecordedSummarization(repo, task, calls, model, summary_backend, summary_trigger, summary_keep)]

@@ -33,7 +33,7 @@ def test_actual_request_delivery_must_be_intact(defect, code):
         blobs=SimpleNamespace(get=lambda _: payload),
         _science_reads=lambda *_: [SimpleNamespace(**source["ref"])])
     reads = [SimpleNamespace(artifact_id="candidate", content_hash=record["content_hash"])]
-    task = SimpleNamespace(task_id="review")
+    task = SimpleNamespace(task_id="review", work_kind="review_proposal")
     if code:
         with pytest.raises(FrameworkError) as caught:
             ProposalContext._prepared_artifact_coverage(repo, None, task, ["received-call"], reads)

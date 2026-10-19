@@ -8,7 +8,7 @@
 
 最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
 
-启动早期实际完成7次检索（5ok、2empty，均结算消费），查询涉及LangSplat、开放词汇3D分割、CLIP特征蒸馏/跨视角一致性及相关综述；已补充解析《Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space》全文。当前处于阅读/补证，正式science和assessment为0，不能把全文取得或读集计数称为科学通过。最新保存快照spent179804、held516486微美元，owner持锁、无当前任务失败。监测`20261019-01`已启用，旧监测`e-dara-56`仍暂停。实时进展以pilot.latest_observed且run_id相同为准。
+独立运行最近核验（2026-10-19T09:37:37Z）：实际完成7次检索（5ok、2empty，均结算消费），已补充解析《Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space》全文；共6份解析、169条读回执，正式science和assessment仍为0。提取worker/41的HTTP前ConnectError初次加3次恢复耗尽（not_sent/send4/hold0），补证任务另因双远程调用被拒。原host已退出，冻结原生pause已提交，owner锁空闲；本轮spent334668、held0微美元，生成可用29665332微美元，原fetch unknown不改。监测20261019-01已暂停。远程批次反馈修复56d288b已通过41项离线测试（3专项+38相邻），未热改或部署；根路径401只证明当前连通，不能重置冻结重试额度。原任务、响应、checkpoint和费用保留。
 
 ### 上一次工程接续交付（历史）
 

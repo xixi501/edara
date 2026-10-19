@@ -1908,6 +1908,37 @@
           }
         ]
       }
+    },
+    "acquisition_remote_batch_feedback": {
+      "status": "offline_passed_not_deployed",
+      "git_commit": "56d288bbb669f4f436f172f9614571f7314c2cc5",
+      "source_version": "69b02d19ff685638c1fc7660e31834a27ec3ac163591e21ee742c64efa21a9c2",
+      "unique_tests": 41,
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-remote-batch-feedback-final.xml",
+          "sha256": "63b4dfd524bb7ca731ccf3c3e619c4e4cdd2a64617c71ccdd3a99b6487533614",
+          "passed": 3
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-remote-batch-adjacent.xml",
+          "sha256": "c37d72ab59101071a3963c9d40bb6b1a982f321f659e32553951f581609f46ef",
+          "passed": 38
+        }
+      ],
+      "covered": [
+        "Authorized native acquire remote batch executes nothing, returns bound per-call errors, then same task submits one action.",
+        "Saved rejected response survives checkpoint interruption without additional sends, accounting or grant.",
+        "Unauthorized second action blocks whole batch; adjacent local read/scope/source feedback regressions pass."
+      ],
+      "retained_failed_development_evidence": {
+        "file": "E-DARA-framework-data/tmp/user/p333-remote-batch-feedback-dev.xml",
+        "result": "2 failed, 1 passed; fake sender lacked a working_summary response; corrected fixture and reran all three."
+      },
+      "limitations": [
+        "Current independent run remains on original frozen d9331ba2 source; no deployment or real scientific success claimed.",
+        "Does not reopen exhausted not_sent attempts, change unknown or grant old failed task new execution permission."
+      ]
     }
   }
 }

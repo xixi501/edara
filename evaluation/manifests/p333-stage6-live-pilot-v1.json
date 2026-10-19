@@ -4869,29 +4869,35 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T09:07:59.422297+00:00",
+    "observed_at": "2026-10-19T09:37:37.634604+00:00",
     "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
     "campaign_id": "independent-proposal-20261019-01",
     "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
     "mode": "independent_research",
-    "paused": false,
+    "paused": true,
     "stopped": false,
-    "owner_os_lock": "held",
-    "frozen_python_process_verified": true,
-    "control_snapshot_verified": false,
+    "owner_os_lock": "free",
+    "frozen_python_process_verified": false,
+    "control_snapshot_verified": true,
     "counts": {
       "decisions": 4,
-      "sources": 7,
       "documents": 6,
-      "science_reads": 131,
+      "proposal_artifacts": 1,
       "science_artifacts": 0,
+      "science_reads": 169,
       "science_reviews": 0,
-      "proposal_artifacts": 1
+      "sources": 7
     },
-    "current_failures": [],
-    "campaign_spent_microusd": 179804,
-    "campaign_held_microusd": 516486,
-    "generation_available_microusd": 29303710,
+    "current_failures": [
+      {
+        "code": "invalid_model_output",
+        "message": "Only local reads may be batched; every other tool requires exactly one call",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire"
+      }
+    ],
+    "campaign_spent_microusd": 334668,
+    "campaign_held_microusd": 0,
+    "generation_available_microusd": 29665332,
     "budget_microusd": {
       "generation": 30000000,
       "evaluation": 0,
@@ -4973,7 +4979,44 @@
       "sha256": "1f625a4003c6a43a8f9bac9dc1b5b8274e2a460d4146b0808714302a5ec86397"
     },
     "automation_id": "20261019-01",
-    "recording_scope": "Only the independent workspace; original input PDFs freshly parsed, settled/consumed actual searches verified. Counts and acquisition are not scientific acceptance."
+    "recording_scope": "Only the independent workspace; original input PDFs freshly parsed, settled/consumed actual searches verified. Counts and acquisition are not scientific acceptance.",
+    "resource_waits": [
+      {
+        "code": "outcome_unknown",
+        "diagnostic": "Literature response unavailable after request: ConnectError",
+        "hold": 0,
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
+        "slot_active": 0,
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire"
+      },
+      {
+        "code": "not_sent",
+        "diagnostic": "{\"confirmed_unsent_recovery\":{\"failed_send_count\":4,\"max_additional_retries\":3,\"policy\":\"edara.confirmed-unsent-recovery/v1\",\"recorded_at\":1792401323.8507688,\"retry_at\":null},\"exception_class\":\"ConnectError\",\"original_diagnostic\":\"{\\\"exception_class\\\":\\\"ConnectError\\\",\\\"phase\\\":\\\"connect\\\",\\\"rule_version\\\":\\\"edara.connect-before-http/v1\\\"}\",\"phase\":\"connect\",\"rule_version\":\"edara.connect-before-http/v1\"}\n",
+        "hold": 0,
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract/worker/41",
+        "slot_active": 0,
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract"
+      }
+    ],
+    "monitor_status": "PAUSED",
+    "engineering_pause": {
+      "reason": "Confirmed HTTP-before-send ConnectError exhausted initial plus three frozen automatic retries; acquire native remote-batch feedback needs development fix.",
+      "operation_send_count": 4,
+      "same_transport_root_probe_status": 401,
+      "probe_limit": "Unauthenticated root GET only; not model endpoint recovery proof or retry permission.",
+      "development_fix_deployed": false,
+      "evidence": {
+        "file": "E-DARA-framework-data/runs/independent-research-20261019-01/paused-engineering-evidence.json",
+        "sha256": "03367c83db2a2050781d70ea532ef9de88027739f90b344617b02bf0676eb032"
+      },
+      "offline_fix": {
+        "git_commit": "56d288b",
+        "source_version": "69b02d19ff685638c1fc7660e31834a27ec3ac163591e21ee742c64efa21a9c2",
+        "passed": 41,
+        "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
+        "field": "maintenance.acquisition_remote_batch_feedback"
+      }
+    }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

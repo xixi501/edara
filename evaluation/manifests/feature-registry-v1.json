@@ -23903,10 +23903,155 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
         "schema_version": "edara.completed-review-feedback-acceptance/v1",
-        "sha256": "de3b6c18a6f2ded04c775681742b9e2d77c558ca75bb35e02e9af8731f063ac6",
+        "sha256": "ef4da713a04f7c598f806a4d4f13ad3b0846f9a3901ed643d32188e469825425",
         "verdict": "passed",
         "verdict_field": "status"
       }
+    },
+    {
+      "feature_id": "P333-X43",
+      "title": "Explicit materials-only scientific validation within native continuation",
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "problem": "The user authorized one new scientific validation scope reusing only original literature and exact parsing, while preserving the public research identity, original subjects, unknown sends and cumulative budget. Existing full X40 continuation activates old science and does not require this scope to execute a new search.",
+      "expected_behavior": "Prepare/create share one explicit default-off materials_only_validation mode and stable validation_scope. First activation keeps literature, parsing and control identity but no old generated science/read receipts. Scope must perform actual settled consumed search before extraction and then use the existing X41 scientific Gates. Later engineering continuation retains new scope results and cannot restart materials-only or refresh old grants/unknown.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "12cf78485b4f4f324a3a597e808ba3b4a8841389",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "3a9c13a4080a6cec5dd8c46d4d29c3ebb9ba27403efb8a6d082c58a980988cc1"
+          },
+          {
+            "path": "src/edara/framework/profiles/live.py",
+            "sha256": "6b7dffc799c168f04f1bd653b9b54c424009b7c57c29df43407c730e422e8831"
+          },
+          {
+            "path": "src/edara/framework/storage/continuation_compatibility.py",
+            "sha256": "4980398cdbd774f8b016e878eee9f4d9cb4cc4c1955c3da0804200f08e20958f"
+          },
+          {
+            "path": "src/edara/framework/storage/scientific_continuation.py",
+            "sha256": "87c08dd9022177ad06fa7ede2a4b336a86ab4b159d83f2bf6ba78ac64183a1fe"
+          },
+          {
+            "path": "src/edara/framework/storage/science_repository.py",
+            "sha256": "01f30555013b6277e13981eb53a50dadc4b71637d1868e53fd287547a4827e6a"
+          },
+          {
+            "path": "src/edara/framework/storage/scientific_coverage.py",
+            "sha256": "8bca2b3dee8b258a9009360cfa07abe182d48340f630b1bbf15c270f8718bb36"
+          },
+          {
+            "path": "src/edara/framework/storage/research_memory.py",
+            "sha256": "a429cb2808d51111cc1999ce508d8a6cdb0baa5498d3078553412fc4ef2aaed7"
+          },
+          {
+            "path": "tools/framework_live_attempt.py",
+            "sha256": "c2e3bbff788fdd7f3d437692799c44ad49e1da34a42e8574127eed57695a6190"
+          }
+        ],
+        "input_bundle_sha256": "1e96ea43dfdc44dfa59b1a525f3185e4da4fbf803018a9ddc26541e4526bd8fa",
+        "observation": "Run59 and monitoring are paused. Forty operations received, current hold0. Campaign spent35015341 and historical held1889751 microusd. No new formal scientific result in59."
+      },
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X32",
+          "P333-X40",
+          "P333-X41",
+          "P333-X42"
+        ]
+      },
+      "consumers": [
+        "Native prepare/create and X40 atomic lineage handoff",
+        "EvidenceGap/AcquisitionRequest/SourceWork menus and submission",
+        "Research-memory visibility and original scientific selection Gates"
+      ],
+      "implementation": {
+        "boundary": "Use existing metadata, transaction, lineage, budget and stage projection; no scheduler, recovery framework, novel scorer or second fact store.",
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/profiles/live.py",
+          "src/edara/framework/storage/continuation_compatibility.py",
+          "src/edara/framework/storage/scientific_continuation.py",
+          "src/edara/framework/storage/science_repository.py",
+          "src/edara/framework/storage/scientific_coverage.py",
+          "src/edara/framework/storage/research_memory.py",
+          "tools/framework_live_attempt.py"
+        ],
+        "commits": []
+      },
+      "non_goals": [
+        "No real startup, external evaluation or paid model call in this implementation delivery.",
+        "No invalidation or rewriting of old scientific conclusions merely because they are not activated.",
+        "No new B subject or retry grant to bypass original unknown."
+      ],
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_materials_only_validation.py::test_materials_only_keeps_control_identity"
+        ],
+        "metrics": [
+          {
+            "metric_id": "materials_only_activation",
+            "evidence_field": "checks.materials_only_activation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "stable_validation_scope",
+            "evidence_field": "checks.stable_validation_scope",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "actual_search_before_science",
+            "evidence_field": "checks.actual_search_before_science",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "unknown_and_budget_preserved",
+            "evidence_field": "checks.unknown_and_budget_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "scientific_gates_not_replaced",
+            "evidence_field": "checks.scientific_gates_not_replaced",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Read-only run59 state and isolated fake-provider production tests; no old run replay."
+        }
+      },
+      "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      },
+      "result": null
     }
   ],
   "registry_id": "edara-public-features",

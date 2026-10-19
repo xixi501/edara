@@ -433,7 +433,7 @@
   },
   "maintenance": {
     "first_delivery": {
-      "status": "identified_not_implemented",
+      "status": "in_progress",
       "observed_source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
       "prior201_tests_preserved": true,
       "findings": {
@@ -448,7 +448,11 @@
       "automatic_monitoring_paused": true,
       "user_requested_discussion_before_further_work": true,
       "source_changes": 0,
-      "new_tests_run": 0
+      "new_tests_run": 0,
+      "implementation_authorized": true,
+      "baseline_commit": "12cf78485b4f4f324a3a597e808ba3b4a8841389",
+      "registered_at": "2026-10-19T06:17:35.097752+00:00",
+      "new_run_start_authorized": false
     }
   }
 }

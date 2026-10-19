@@ -109,6 +109,22 @@ def collect(repo, expected_source):
         if not observation.stopped:
             pending.add(repo.root_task().task_id)
         waits = [r for r in waits if r["code"] == "outcome_unknown" or r["task_id"] in pending]
+        # A compatible successor owns new execution, not the predecessor's
+        # unresolved send. Keep its exact local scope visible to monitoring
+        # without copying operations or classifying unrelated history as live.
+        known = {row["operation_id"] for row in waits}
+        for view in observation.research:
+            for item in view.get("proposal", {}).get("unresolved_operations", ()):
+                if item["operation_id"] in known:
+                    continue
+                row = watch.execute("SELECT run_id,operation_id,task_id,phase AS code,diagnostic,hold,slot_active "
+                    "FROM operations WHERE operation_id=?", (item["operation_id"],)).fetchone()
+                if (row is None or row["run_id"] != item["run_id"] or row["task_id"] != item["task_id"]
+                        or row["code"] != "outcome_unknown" or row["hold"] != item["held_microusd"]):
+                    return {"verified": False, "reason": "snapshot_changed"}
+                waits.append({**dict(row), "inherited": row["run_id"] != repo.run_id,
+                              "subject_id": item["subject_id"], "work_kind": item["work_kind"]})
+                known.add(item["operation_id"])
         legal = repo.legal_actions(observation)
         menu_evidence = None
         if observation.stopped:

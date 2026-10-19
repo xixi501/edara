@@ -139,7 +139,7 @@ def test_snapshot_launcher_keeps_frozen_interpreter_source_and_collector_binding
     result = attempt._read_control_snapshot(tmp_path, identity)
     arguments, kwargs = calls[0]
     collector = attempt.Path(attempt.__file__).with_name("framework_live_snapshot.py")
-    assert arguments == [str(python), "-I", "-B", str(collector), "--workspace", identity["workspace"],
+    assert arguments == [str(python), "-X", "utf8", "-I", "-B", str(collector), "--workspace", identity["workspace"],
         "--run-id", identity["run_id"], "--source-version", identity["source_version"]]
     assert kwargs["check"] is True
     assert result["collector_sha256"] == hashlib.sha256(collector.read_bytes()).hexdigest()

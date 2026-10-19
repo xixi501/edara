@@ -18,13 +18,78 @@ def enabled(repo, db, target_id):
     return json.loads(repo._question(db, target_id)["data"]).get("review_loop_contract") == VERSION
 
 
+def _origin_repo(repo, run_id):
+    if run_id == repo.run_id:
+        return repo
+    from .proposal_repository import ProposalRepository
+    return ProposalRepository(repo.workspace, run_id, verify=False)
+
+
+def _inherited_tasks(repo, db, target_id=None):
+    """Only tasks sealed in this branch's continuation ancestry are visible."""
+    from .scientific_continuation import _manifest, _row
+    current, seen, tasks = repo, set(), {}
+    while True:
+        if current.run_id in seen:
+            raise FrameworkError("identity_conflict", "Inherited review ancestry contains a cycle")
+        seen.add(current.run_id)
+        manifest = _manifest(current, db)
+        if manifest is None:
+            break
+        source = _origin_repo(repo, manifest["source_run_id"])
+        if source._info(db)["campaign_id"] != repo._info(db)["campaign_id"]:
+            raise FrameworkError("identity_conflict", "Inherited review crosses campaign authority")
+        for entry in manifest.get("unsubmitted_tasks", ()):
+            if entry.get("work_kind") not in REVIEW_KINDS:
+                continue
+            for proof in entry.get("proof_refs", ()):
+                _row(db, proof)
+            owner = _origin_repo(repo, entry.get("origin_run_id") or entry.get("run_id") or source.run_id)
+            identity = entry.get("original_task_id") or entry["task_id"]
+            if not any(proof["table"] == "tasks" and proof["key"] == {"run_id":owner.run_id, "task_id":identity}
+                       for proof in entry.get("proof_refs", ())):
+                raise FrameworkError("identity_conflict", "Inherited review lacks its exact original task proof")
+            task = owner._task(db, identity)
+            if (entry.get("work_kind") != task.work_kind
+                    or entry.get("subject_id", task.subject_id) != task.subject_id):
+                raise FrameworkError("identity_conflict", "Inherited review changed its original scientific scope")
+            if task.role != "reviewer" or target_id is not None and task.target_id != target_id:
+                continue
+            if owner._goal(db, task.target_id)["lineage_id"] != repo._goal(db, task.target_id)["lineage_id"]:
+                continue
+            tasks[task.task_id] = (owner, task)
+        current = source
+    return list(tasks.values())
+
+
+def _review_owner(repo, db, task_id):
+    if db.execute("SELECT 1 FROM tasks WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone():
+        return repo, repo._task(db, task_id)
+    for owner, task in _inherited_tasks(repo, db):
+        if task.task_id == task_id:
+            return owner, task
+    raise FrameworkError("unauthorized", "Review predecessor is outside the exact continuation ancestry")
+
+
+def inherited_review_feedback(repo, db, target_id):
+    """Read original uncommitted opportunities; never grant old tasks execution."""
+    result = []
+    for owner, task in _inherited_tasks(repo, db, target_id):
+        feedback = original(owner, db, task.task_id)
+        if feedback is not None:
+            result.append({**feedback, "origin_run_id": owner.run_id,
+                "target_id":task.target_id, "subject_id":task.subject_id, "work_kind":task.work_kind,
+                "challenge_of":task.challenge_of, "input_ids":list(task.input_artifact_ids)})
+    return result
+
+
 def opportunity_root(repo, db, task):
     seen = set()
     while task.correction_of:
         if task.task_id in seen:
             raise FrameworkError("corrupt_state", "Review correction ancestry is cyclic")
         seen.add(task.task_id)
-        parent = repo._task(db, task.correction_of)
+        repo, parent = _review_owner(repo, db, task.correction_of)
         if (parent.role, parent.work_kind, parent.subject_id, parent.input_artifact_ids, parent.challenge_of) != (
                 task.role, task.work_kind, task.subject_id, task.input_artifact_ids, task.challenge_of):
             raise FrameworkError("review_scope", "Correction changed its original independent review opportunity")
@@ -34,7 +99,7 @@ def opportunity_root(repo, db, task):
 
 def _package(repo, db, task):
     from ..domain.proposal import ProposalTaskPackage
-    row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()
+    row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=?", (task.run_id, task.task_id)).fetchone()
     return ProposalTaskPackage.model_validate_json(row[0]) if row else None
 
 
@@ -50,7 +115,10 @@ def _reply(repo, row):
 
 
 def original(repo, db, task_id):
-    task = repo._task(db, task_id)
+    owner, task = _review_owner(repo, db, task_id)
+    if owner.run_id != repo.run_id:
+        feedback = original(owner, db, task_id)
+        return {**feedback, "origin_run_id": owner.run_id} if feedback is not None else None
     if task.role != "reviewer" or task.work_kind not in REVIEW_KINDS or not enabled(repo, db, task.target_id):
         return None
     if repo._receipt(db, task_id) is not None:
@@ -81,17 +149,30 @@ def original(repo, db, task_id):
     if row is None or row["phase"] != "received" or row["task_id"] != task_id:
         return None
     payload = _reply(repo, row)
+    read_feedback = None
+    if payload is None and failure["code"] == "invalid_model_output":
+        from langchain_core.messages import messages_from_dict
+        from .readonly_tools import read_argument_feedback
+        reply = repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
+        response = messages_from_dict([reply])[0]
+        read_feedback = read_argument_feedback(response, task, repo, inspect_only=True)
+        if read_feedback is not None:
+            # This is the original rejected tool proposal, never a scientific
+            # verdict or fabricated read receipt. The whole batch did not run.
+            payload = {"tool_calls": response.tool_calls}
     if payload is None:
         return None
-    diagnostics = [{"code": failure["code"], "message": failure["message"]}]
+    diagnostics = (read_feedback["diagnostics"] if read_feedback is not None else
+                   [{"code": failure["code"], "message": failure["message"]}])
     try:
         value = payload
         if isinstance(value, str):
             from ..providers.live import _json
             value = _json(value)
-        draft = validate_draft(value, task)
-        from ..design.rules import require_actionable_review
-        require_actionable_review(draft)
+        if read_feedback is None:
+            draft = validate_draft(value, task)
+            from ..design.rules import require_actionable_review
+            require_actionable_review(draft)
     except (ValueError, FrameworkError) as error:
         cause = error.__cause__
         diagnostics = ([{"path": list(item["loc"]), "code": item["type"], "message": item["msg"]}
@@ -111,6 +192,8 @@ def original(repo, db, task_id):
     # cannot purchase another correction or change the original failure.
     feedback["structural_diagnostics"] = structural_diagnostics(value,
         [repo._any_artifact(db, key) for key in task.input_artifact_ids])
+    if read_feedback is not None:
+        feedback["read_argument_feedback"] = read_feedback
     if repair:
         from .format_repair import effective_attempt_operation
         repair_data = json.loads(repair["data"])
@@ -156,8 +239,9 @@ def _grant_key(repo, db, task, feedback):
 
 
 def _children(repo, db, task_id):
-    return [repo._task(db, row[0]) for row in db.execute("SELECT task_id FROM tasks WHERE run_id=? "
-        "AND json_extract(data,'$.correction_of')=?", (repo.run_id, task_id))]
+    return [_origin_repo(repo, row[0])._task(db, row[1]) for row in db.execute(
+        "SELECT t.run_id,t.task_id FROM tasks t JOIN runs r USING(run_id) WHERE r.campaign_id=? "
+        "AND json_extract(t.data,'$.correction_of')=?", (repo._info(db)["campaign_id"], task_id))]
 
 
 def handled(repo, db, task_id, seen=()):
@@ -170,8 +254,9 @@ def handled(repo, db, task_id, seen=()):
     package = _package(repo, db, child)
     if package is None or not package.review_submission_feedback or package.review_submission_feedback["original_task_id"] != task_id:
         return False
-    receipt = repo._receipt(db, child.task_id)
-    return bool(receipt and receipt.status == "recorded" or handled(repo, db, child.task_id, (*seen, task_id)))
+    owner = _origin_repo(repo, child.run_id)
+    receipt = owner._receipt(db, child.task_id)
+    return bool(receipt and receipt.status == "recorded" or handled(owner, db, child.task_id, (*seen, task_id)))
 
 
 def current(repo, db, task, feedback):
@@ -195,6 +280,11 @@ def current(repo, db, task, feedback):
         return False
     from ..domain.science import ReadRecord
     reads = tuple(ReadRecord.model_validate(value) for value in feedback["original_source_reads"])
+    if feedback.get("origin_run_id") and feedback["origin_run_id"] != repo.run_id:
+        actual = {span.span_id: (document.document_id, span.text_sha256)
+                  for document in repo._target_documents(db, task.target_id) for span in document.spans}
+        if any(actual.get(read.span_id) != (read.document_id, read.text_sha256) for read in reads):
+            return False
     records = {key:repo._any_artifact(db,key) for key in package.artifact_ids}
     live_reads = repo._live_source_reads(db, package, records, reads)
     return repo._reads_current(db, [read.model_dump(mode="json") for read in live_reads])
@@ -205,46 +295,54 @@ def states(repo, db, target_id):
         return []
     from .source_review_feedback import _remaining
     result = []
-    for row in db.execute("SELECT task_id FROM failures WHERE run_id=?", (repo.run_id,)):
-        task = repo._task(db, row[0])
+    tasks = [(repo, repo._task(db, row[0])) for row in db.execute("SELECT task_id FROM failures WHERE run_id=?", (repo.run_id,))]
+    tasks.extend(_inherited_tasks(repo, db, target_id))
+    for owner, task in tasks:
         if task.target_id != target_id:
             continue
         feedback = original(repo, db, task.task_id)
         if feedback is None:
             continue
         children = _children(repo, db, task.task_id)
-        remaining = _remaining(repo, db, task)
-        used = db.execute("SELECT 1 FROM metadata WHERE key=?", (_grant_key(repo, db, task, feedback),)).fetchone()
+        remaining = _remaining(owner, db, task)
+        used = db.execute("SELECT 1 FROM metadata WHERE key=?", (_grant_key(owner, db, task, feedback),)).fetchone()
         status = ("handled" if handled(repo, db, task.task_id) else "superseded" if not current(repo, db, task, feedback) else "in_correction" if children else
                   "available" if remaining and not used and current(repo, db, task, feedback) else "unavailable")
         result.append({"original_task_id": task.task_id, "root_task_id": feedback["root_task_id"], "status": status,
             "work_kind": task.work_kind, "subject_id": task.subject_id, "input_ids": list(task.input_artifact_ids),
             "challenge_of": task.challenge_of, "remaining": remaining, "diagnostics": feedback["diagnostics"],
-            "feedback_sha256": digest(feedback), "successor_task_ids": [t.task_id for t in children]})
+            "feedback_sha256": digest(feedback), "successor_task_ids": [t.task_id for t in children],
+            **({"origin_run_id":owner.run_id} if owner.run_id != repo.run_id else {})})
     return result
 
 
 def corrected_package(repo, db, parent, task, feedback):
     package = _package(repo, db, parent)
+    inherited = parent.run_id != repo.run_id
+    if inherited:
+        package = repo._make_proposal_package(db, task)
     reads = feedback["original_source_reads"]
     if any(read["document_id"] not in package.document_ids for read in reads):
         raise FrameworkError("review_scope", "Original review read outside its frozen document authority")
-    return package.model_copy(update={"task_id":task.task_id, "package_id":task.package_id,
+    package = package.model_copy(update={"task_id":task.task_id, "package_id":task.package_id,
         "required_span_ids":tuple(sorted(set(package.required_span_ids) | {r["span_id"] for r in reads})),
-        "review_submission_feedback":feedback})
+        "review_submission_feedback":None})
+    if inherited:
+        feedback = {**feedback, "continuation_package_sha256": digest(package.model_dump(mode="json"))}
+    return package.model_copy(update={"review_submission_feedback":feedback})
 
 
 def admit(repo, db, task, offer):
     from .source_review_feedback import _remaining
-    parent = repo._task(db, task.correction_of)
+    owner, parent = _review_owner(repo, db, task.correction_of)
     feedback = original(repo, db, parent.task_id)
-    remaining = _remaining(repo, db, parent)
+    remaining = _remaining(owner, db, parent)
     if (feedback is None or digest(feedback) != offer["feedback_sha256"] or not remaining
             or _children(repo, db, parent.task_id) or not current(repo, db, parent, feedback)
             or (task.work_kind, task.subject_id, task.input_artifact_ids, task.challenge_of) !=
                (parent.work_kind, parent.subject_id, parent.input_artifact_ids, parent.challenge_of)):
         raise FrameworkError("stale_dependency", "Review resubmission no longer matches its original failure")
-    key = _grant_key(repo, db, parent, feedback)
+    key = _grant_key(owner, db, parent, feedback)
     if db.execute("SELECT 1 FROM metadata WHERE key=?", (key,)).fetchone():
         raise FrameworkError("review_no_progress", "The same scientific inputs and submission defect already used this correction")
     scope = task.task_id + ":review-correction"
@@ -264,9 +362,19 @@ def require_binding(repo, db, task, package):
     feedback = package.review_submission_feedback
     if not task.correction_of or feedback is None:
         raise FrameworkError("review_scope", "Review correction lacks its bound original submission")
-    parent = repo._task(db, task.correction_of)
-    expected = corrected_package(repo, db, parent, task, feedback)
-    if (package != expected or feedback != original(repo, db, parent.task_id)
+    _, parent = _review_owner(repo, db, task.correction_of)
+    if parent.run_id == repo.run_id:
+        expected = corrected_package(repo, db, parent, task, feedback)
+        matches = package == expected and feedback == original(repo, db, parent.task_id)
+    else:
+        base = package.model_copy(update={"review_submission_feedback":None})
+        origin = {key:value for key,value in feedback.items() if key != "continuation_package_sha256"}
+        matches = (feedback.get("continuation_package_sha256") == digest(base.model_dump(mode="json"))
+            and origin == original(repo, db, parent.task_id)
+            and (task.role,task.work_kind,task.subject_id,task.input_artifact_ids,task.challenge_of) ==
+                (parent.role,parent.work_kind,parent.subject_id,parent.input_artifact_ids,parent.challenge_of)
+            and {read["span_id"] for read in origin["original_source_reads"]} <= set(package.required_span_ids))
+    if (not matches
             or [child.task_id for child in _children(repo, db, parent.task_id)] != [task.task_id]):
         raise FrameworkError("review_scope", "Review correction has conflicting original bindings")
 

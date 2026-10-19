@@ -289,7 +289,9 @@ def test_opt_in_schemas_and_live_settings_keep_original_topic_identity():
                 seed_sources=public["references"], scientific_coverage_contract=SCIENTIFIC_COVERAGE_CONTRACT)
     value = settings(LiveRunConfig.model_validate(base), PARSER)
     assert value["question"] == value["problem"]["question"] == public["topic"]
-    assert "independently informative mechanism" in value["problem"]["research_type"]
+    legacy = settings(LiveRunConfig.model_validate({**base, "scientific_coverage_contract": None}), PARSER)
+    assert value["problem"] == legacy["problem"]
+    assert "independently informative mechanism" in value["goal"]
     assert value["material_coverage_required"]
     assert "extraction_coverage" in science_schema("extract", scientific_coverage=True)["required"]
     assert "extraction_coverage" not in science_schema("extract")["properties"]

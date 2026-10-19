@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from ..domain.contracts import FrameworkError
 from ..domain.coverage import SourceScreening
 from ..domain.live import LiveRunConfig
+from ..domain.proposal import ArtifactRead, HypothesisCandidate, ProposalDraft, ProposalTaskPackage
 from ..domain.science import (AtomDraft, DocumentRevision, EvidenceGap, EvidenceRelation,
     ParsedDocument, ParserIdentity, ReadRecord, ReviewRecord, ScienceDraft, Source,
     SourceCandidate, StatementDraft, TaskPackage)
@@ -26,8 +27,9 @@ from .science_sources import digest
 
 
 VERSION = "edara.scientific-continuation-plan/v1"
-STAGES = ("parsed", "screening", "atom", "statement", "relation", "source_review")
-ARTIFACT_STAGES = {"source_screening": "screening", "atom": "atom", "statement": "statement", "relation": "relation"}
+STAGES = ("parsed", "screening", "atom", "statement", "relation", "anchor", "gap_resolution", "source_review", "candidate")
+ARTIFACT_STAGES = {"source_screening": "screening", **{kind: kind for kind in
+    ("atom", "statement", "relation", "anchor", "gap_resolution")}}
 ROW_KEYS = {
     "runs": ("run_id",), "questions": ("run_id", "target_id"), "proposal_goals": ("run_id", "target_id"),
     "proposal_artifacts": ("run_id", "artifact_id"), "proposal_heads": ("run_id", "family_id"),
@@ -44,19 +46,36 @@ ROW_KEYS = {
     "tasks": ("run_id", "task_id"), "packages": ("run_id", "package_id"),
     "science_reads": ("run_id", "task_id", "span_id"), "commits": ("run_id", "commit_id"),
     "science_commits": ("run_id", "task_id"), "failures": ("run_id", "task_id"),
+    "proposal_commits": ("run_id", "task_id"), "proposal_reads": ("run_id", "task_id", "artifact_id"),
+    "proposal_dependencies": ("run_id", "artifact_id", "dependency_id", "kind"),
     "consumption": ("operation_id",), "operations": ("operation_id",),
+    "operation_scopes": ("operation_id", "scope_id"), "tools": ("run_id", "operation_id"),
     "operation_raw_responses": ("operation_id",), "operation_metering": ("operation_id",),
     "attempts": ("operation_id", "number"), "format_repairs": ("run_id", "task_id"),
+    "scopes": ("scope_id",),
     "metadata": ("key",),
 }
 AUDITED_PROVENANCE_CONSUMERS = {
     "edara/framework/context/builder.py", "edara/framework/storage/material_coverage.py",
     "edara/framework/storage/science_submission.py", "edara/framework/storage/science_sources.py",
+    # X41 adds opt-in declarations and independent coverage/contribution duties.
+    # Existing immutable drafts still undergo the native schema, response and
+    # exact dependency checks below. A changed interpretation must instead name
+    # the affected stage in the operator's complete per-file declaration.
+    "edara/framework/domain/science.py", "edara/framework/domain/science_output.py",
+    "edara/framework/domain/coverage.py", "edara/framework/storage/proposal_context.py",
+    "edara/framework/domain/proposal.py", "edara/framework/domain/proposal_output.py",
+    "edara/framework/design/rules.py", "edara/framework/storage/proposal_submission.py",
+    "edara/framework/storage/contribution_review.py", "edara/framework/storage/review_pairs.py",
+    "edara/framework/storage/review_workflow.py", "edara/framework/evaluation/proposal.py",
 }
 SCIENCE_VALIDATORS = {
     "domain/science.py", "domain/science_output.py", "domain/coverage.py", "domain/contracts.py",
     "storage/science_sources.py", "storage/science_submission.py", "storage/review_diagnostics.py",
     "storage/material_coverage.py", "storage/proposal_context.py", "context/builder.py",
+    "domain/proposal.py", "domain/proposal_output.py", "design/rules.py", "storage/proposal_submission.py",
+    "storage/contribution_review.py", "storage/review_pairs.py", "storage/review_workflow.py",
+    "storage/proposal_facts.py", "evaluation/proposal.py",
     "literature/parser.py", "literature/docling_child.py",
 }
 
@@ -177,7 +196,7 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
         owner = run_id if owner is None else owner
         if owner not in owners:
             _fail("Scientific provenance escaped its verified continuation chain")
-        values = [dict(row) for row in db.execute("SELECT * FROM " + table + " WHERE run_id=?" + where, (owner, *args))]
+        values = [dict(row) for row in db.execute("SELECT * FROM " + table + " WHERE run_id=?" + where + " ORDER BY rowid", (owner, *args))]
         for row in values:
             key = {name: row[name] for name in keys}
             reference = {"table": table, "key": key, "row_sha256": digest(row)}
@@ -209,7 +228,7 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             blob(json.loads(operation["response_ref"]))
         # These operation-keyed tables intentionally have no run_id column.
         # Ownership was checked by the operations query before this lookup.
-        for table in ("operation_raw_responses", "operation_metering", "attempts"):
+        for table in ("operation_raw_responses", "operation_metering", "attempts", "operation_scopes"):
             for evidence in db.execute("SELECT * FROM " + table + " WHERE operation_id=?", (operation["operation_id"],)):
                 evidence = dict(evidence)
                 key = {name: evidence[name] for name in ROW_KEYS[table]}
@@ -230,7 +249,7 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
         proof[("metadata", digest(key))] = {"table": "metadata", "key": key, "row_sha256": digest(link)}
         blob(json.loads(link["value"])["manifest"])
         for projected in continuation["projected_rows"]:
-            if projected["table"] in {"science_artifacts", "science_reviews", "documents", "source_revisions"}:
+            if projected["table"] in {"science_artifacts", "science_reviews", "documents", "source_revisions", "proposal_artifacts", "proposal_dependencies"}:
                 _row(db, projected)
     questions = rows("questions", ("run_id", "target_id"))
     if len(questions) != 1 or questions[0]["target_id"] != target:
@@ -243,12 +262,15 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
     if json.loads(question["data"])["question"] != problem["question"]:
         _fail("The original source question requires an explicit compatible target configuration", "continuation_problem_mismatch")
     proposals = rows("proposal_artifacts", ("run_id", "artifact_id"))
-    if any(row["kind"] != "problem_anchor" for row in proposals):
-        _fail("Proposal-stage continuation is not implemented", "unsupported_continuation_stage")
+    if any(row["kind"] not in {"problem_anchor", "candidate"} for row in proposals):
+        _fail("This continuation adapter supports proposal anchors and candidates, not later proposal judgments", "unsupported_continuation_stage")
     for row in proposals:
         value = json.loads(row["data"])
         if blob(value["content"]) != value["data"]:
-            _fail("Original problem-anchor content binding changed")
+            _fail("Original proposal content binding changed")
+        if value["content_hash"] != row["content_hash"] or value["content_hash"] != digest(value["data"]):
+            _fail("Original proposal content hash changed")
+    proposal_edges = rows("proposal_dependencies", ROW_KEYS["proposal_dependencies"])
     for table, keys in (("proposal_heads", ("run_id", "family_id")),
             ("proposal_invalidations", ("run_id", "artifact_id", "cause_id")),
             ("science_gaps", ("run_id", "gap_id")), ("failures", ("run_id", "task_id"))):
@@ -331,10 +353,10 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
                 proof[("metadata", digest(key))] = {"table": "metadata", "key": key, "row_sha256": digest(dict(link))}
                 blob(json.loads(link["value"])["manifest"])
                 for projected in manifest["projected_rows"]:
-                    if projected["table"] in {"science_artifacts", "science_reviews", "documents", "source_revisions"}:
+                    if projected["table"] in {"science_artifacts", "science_reviews", "documents", "source_revisions", "proposal_artifacts", "proposal_dependencies"}:
                         _row(db, projected)
                 verified_manifests.add(owner.run_id)
-            for table in ("packages", "commits", "science_commits"):
+            for table in ("packages", "commits", "science_commits", "proposal_commits"):
                 rows(table, ROW_KEYS[table], " AND task_id=?", (task_id,), owner=owner.run_id)
             task_cache[actor_key] = actor(original_id, original)
             return task_cache[actor_key]
@@ -344,7 +366,8 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
         package_rows = rows("packages", ("run_id", "package_id"), " AND task_id=?", (task_id,), owner=owner.run_id)
         if len(package_rows) != 1:
             _fail("Scientific provenance lost its frozen package")
-        package = TaskPackage.model_validate_json(package_rows[0]["data"])
+        package_type = ProposalTaskPackage if task.work_kind in {"candidate", "revise_candidate"} else TaskPackage
+        package = package_type.model_validate_json(package_rows[0]["data"])
         if package.run_id != owner.run_id or package.task_id != task_id or package.package_id != task.package_id:
             _fail("Original package identity changed")
         read_rows = rows("science_reads", ("run_id", "task_id", "span_id"), " AND task_id=?", (task_id,), owner=owner.run_id)
@@ -369,18 +392,33 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
                 blob(original.raw, True); blob(original.text); blob(original.structure)
         commits = rows("commits", ("run_id", "commit_id"), " AND task_id=?", (task_id,), owner=owner.run_id)
         science_commits = rows("science_commits", ("run_id", "task_id"), " AND task_id=?", (task_id,), owner=owner.run_id)
+        proposal_commits = rows("proposal_commits", ROW_KEYS["proposal_commits"], " AND task_id=?", (task_id,), owner=owner.run_id)
         repairs = rows("format_repairs", ROW_KEYS["format_repairs"], " AND task_id=?", (task_id,), owner=owner.run_id)
         receipt = draft = response = None
-        if bool(commits) != bool(science_commits) or len(commits) > 1:
+        is_proposal = isinstance(package, ProposalTaskPackage)
+        scientific_commits = proposal_commits if is_proposal else science_commits
+        if (bool(commits) != bool(scientific_commits) or len(commits) > 1
+                or (science_commits if is_proposal else proposal_commits)):
             _fail("Scientific commit and receipt disagree")
         if commits:
             receipt = Receipt.model_validate_json(commits[0]["data"])
             if (receipt.run_id != owner.run_id or receipt.task_id != task_id or receipt.commit_id != commits[0]["commit_id"]
-                    or commits[0]["fingerprint"] != science_commits[0]["fingerprint"]):
+                    or commits[0]["fingerprint"] != scientific_commits[0]["fingerprint"]):
                 _fail("Original scientific receipt identity changed")
-            draft = ScienceDraft.model_validate(blob(receipt.content))
+            draft = (ProposalDraft if is_proposal else ScienceDraft).model_validate(blob(receipt.content))
             if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
                 _fail("Original actor role and scientific output disagree")
+            if is_proposal:
+                artifact_read_rows = rows("proposal_reads", ROW_KEYS["proposal_reads"], " AND task_id=?", (task_id,), owner=owner.run_id)
+                for reading_row in artifact_read_rows:
+                    reading = ArtifactRead.model_validate_json(reading_row["data"])
+                    if reading.artifact_id != reading_row["artifact_id"] or reading.artifact_id not in package.artifact_ids:
+                        _fail("Original proposal actual-read binding changed")
+                    original = owner._any_artifact(db, reading.artifact_id)
+                    if reading.content_hash != original["content_hash"] or reading.kind != original["kind"]:
+                        _fail("Original proposal read differs from its immutable source object")
+                if not set(task.input_artifact_ids) <= {row["artifact_id"] for row in artifact_read_rows}:
+                    _fail("Original proposal omitted a mandatory actual artifact read")
             consumed = rows("consumption", ("operation_id",), " AND owner_id=?", (receipt.commit_id,), owner=owner.run_id)
             call_ids = []
             for consumed_row in consumed:
@@ -393,6 +431,12 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
                 operation_evidence(operation)
                 call_ids.append(operation["operation_id"])
             response = owner._bind_response(db, task_id, call_ids, draft)
+            if is_proposal and owner.workspace.identity["mode"] == "live":
+                # Recheck the saved delivered package, exact artifact payloads
+                # and source text without invoking the context builder or
+                # recording any fresh reads in the real source workspace.
+                owner._prepared_artifact_coverage(db, task, call_ids,
+                    tuple(ArtifactRead.model_validate_json(row["data"]) for row in artifact_read_rows))
             from .format_repair import original_request, repair_row_for_operation, scientific_object, semantic_form
             from langchain_core.messages import messages_from_dict
             for repair in repairs:
@@ -460,7 +504,7 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
 
     artifact_rows = rows("science_artifacts", ("run_id", "artifact_id"))
     if any(row["kind"] not in ARTIFACT_STAGES for row in artifact_rows):
-        _fail("Only parsed, screened and extracted source evidence can continue", "unsupported_continuation_stage")
+        _fail("An unsupported source-evidence artifact requires a compatible adapter", "unsupported_continuation_stage")
     rows("artifact_targets", ("run_id", "artifact_id", "target_id"))
     authors = rows("artifact_tasks", ("run_id", "artifact_id", "task_id"))
     for row in authors:
@@ -469,7 +513,9 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
         actor(row["task_id"])
     records = {row["artifact_id"]: json.loads(row["data"]) for row in artifact_rows}
     artifacts, by_artifact = [], {}
-    for row in sorted(artifact_rows, key=lambda value: (value["kind"] == "relation", value["artifact_id"])):
+    order = {kind: index for index, kind in enumerate(("source_screening", "atom", "statement", "relation", "anchor", "gap_resolution"))}
+    positions = {row["artifact_id"]: index for index, row in enumerate(artifact_rows)}
+    for row in sorted(artifact_rows, key=lambda value: (min(order[value["kind"]], 4), positions[value["artifact_id"]])):
         identity, kind = row["artifact_id"], row["kind"]
         record = records[identity]
         if any(record.get(key) != row[key] for key in ("artifact_id", "task_id", "kind")):
@@ -496,7 +542,7 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
                     or any(read.document_id != screened.document_id for read in dependencies)):
                 _fail("Author screening changed its original source/document binding")
             document_ids = sorted(set(document_ids) | {data["document_id"]})
-        else:
+        elif kind == "relation":
             relation = EvidenceRelation.model_validate({**data, "artifact_id": identity, "run_id": run_id, "task_id": task.task_id})
             from ..domain.science import RelationDraft
             item = RelationDraft.model_validate({key: data[key] for key in RelationDraft.model_fields})
@@ -510,12 +556,30 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             if relation.target_id != target or relation.question_revision != package.question_revision:
                 _fail("Relation question binding changed")
             document_ids = sorted(set(document_ids))
-        if (kind == "relation" and dependencies != reads or kind != "relation"
+        else:
+            if draft is None or draft.kind != {"anchor": "synthesize", "gap_resolution": "resolve_gap"}[kind]:
+                _fail("The synthesis object has no committed original scientific response")
+            expected = {"target_id": task.target_id, "question": package.question,
+                "question_revision": package.question_revision, "evidence_revision": package.evidence_revision,
+                "text": draft.text, "conclusion": draft.conclusion,
+                "evidence_artifact_ids": list(draft.artifact_ids),
+                "span_ids": sorted({span for key in draft.artifact_ids for span in repo._artifact_spans(db, key)}),
+                "document_scope_ids": list(package.document_ids)}
+            if kind == "gap_resolution":
+                expected.update(gap_ids=[gap.gap_id for gap in package.gaps if gap.status == "open"], resolved=draft.gap_resolved)
+            if data != expected or not set(draft.artifact_ids) <= by_artifact.keys():
+                _fail("The synthesis object differs from its exact original evidence, scope or response")
+            if not set(draft.artifact_ids) <= set(package.eligible_evidence_ids or package.artifact_ids):
+                _fail("The synthesis adopted evidence outside its original authorized scope")
+            item, declared = None, ()
+            if any(by_artifact[key]["status"] != "retained" for key in draft.artifact_ids):
+                reasons.append({"code": "invalidated_evidence", "detail": "An adopted synthesis dependency changed"})
+        if (kind in {"relation", "anchor", "gap_resolution"} and dependencies != reads or kind not in {"relation", "anchor", "gap_resolution"}
                 and {read.span_id for read in dependencies} != set(item.span_ids)):
             _fail("Scientific dependencies differ from the original adopted source set")
         if receipt is None:
             reasons.append({"code": "uncommitted_draft", "detail": "No formal scientific receipt"})
-        elif item not in declared:
+        elif kind not in {"anchor", "gap_resolution"} and item not in declared:
             _fail("Scientific artifact is absent from its committed original response")
         elif receipt.status not in {"recorded", "partial"}:
             reasons.append({"code": "unaccepted_submission", "detail": receipt.status})
@@ -532,6 +596,8 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             for endpoint in (data["atom_id"], data["statement_id"]):
                 if by_artifact[endpoint]["status"] != "retained":
                     reasons.append({"code": "invalidated_endpoint", "detail": endpoint})
+        elif kind in {"anchor", "gap_resolution"}:
+            deps = [*deps, *data["evidence_artifact_ids"]]
         planned = {"original_id": identity, "stage": stage, "status": "invalidated" if reasons else "retained",
             "reasons": reasons, "dependencies": deps,
             "proof_refs": [ref("science_artifacts", {"run_id": run_id, "artifact_id": identity})]}
@@ -596,33 +662,159 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             "dependencies": [review.artifact_id], "verdict": review.verdict, "eligible": not reasons,
             "proof_refs": [review_proof]})
 
+    proposal_items = []
+    proposal_records = {row["artifact_id"]: json.loads(row["data"]) for row in proposals}
+    for row in proposals:
+        record = proposal_records[row["artifact_id"]]
+        identity, kind = row["artifact_id"], row["kind"]
+        if any(record.get(key) != row[key] for key in ("artifact_id", "family_id", "version", "task_id", "subject_id", "kind")):
+            _fail("A proposal version differs from its indexed original identity")
+        if record["target_id"] != target or record["rules_version"] != "proposal-rules/v1":
+            _fail("The original proposal target/rules binding changed")
+        reasons = list(impacts["candidate"]) if kind == "candidate" else []
+        dependencies = []
+        for edge in (edge for edge in proposal_edges if edge["artifact_id"] == identity):
+            if edge["kind"] == "artifact":
+                key = edge["dependency_id"]
+                if key not in by_artifact and key not in proposal_records:
+                    _fail("A proposal dependency lost its original object")
+                source_record = records.get(key, proposal_records.get(key))
+                if digest(source_record["data"]) != edge["fingerprint"]:
+                    _fail("A proposal dependency fingerprint changed")
+                dependencies.append(key)
+                if key in by_artifact and by_artifact[key]["status"] != "retained":
+                    reasons.append({"code": "invalidated_candidate_dependency", "detail": key})
+            elif edge["kind"] == "problem":
+                if edge["dependency_id"] != target or edge["fingerprint"] != digest(problem):
+                    _fail("A proposal problem dependency changed")
+            elif edge["kind"] == "evidence_projection":
+                if edge["fingerprint"] != repo._evidence_view(db, target, record.get("projection_atoms", ())).fingerprint:
+                    reasons.append({"code": "stale_evidence_projection", "detail": identity})
+            else:
+                _fail("An unsupported proposal dependency requires an explicit compatibility adapter")
+        if not repo._proposal_current(db, record):
+            reasons.append({"code": "stale_proposal", "detail": "The original exact version is no longer current"})
+        if kind == "problem_anchor":
+            creators = rows("tasks", ROW_KEYS["tasks"], " AND task_id=?", (row["task_id"],))
+            if len(creators) != 1:
+                _fail("The original problem anchor lost its preparation actor")
+            task = repo._task(db, row["task_id"])
+            if task.role != "policy" or task.target_id not in {None, "root", target}:
+                _fail("The original problem anchor changed its preparation authority")
+            from .scientific_continuation import original_actor
+            inherited = original_actor(repo, db, task.task_id)
+            if inherited is not None:
+                owner, original_id = inherited
+                owners[owner.run_id] = owner
+                rows("tasks", ROW_KEYS["tasks"], " AND task_id=?", (original_id,), owner=owner.run_id)
+                if owner._task(db, original_id).role != "policy":
+                    _fail("The inherited problem preparation actor is not the original Policy")
+        if kind == "candidate":
+            origin, task, package, reads, receipt, draft, _ = actor(row["task_id"])
+            value = HypothesisCandidate.model_validate(record["data"])
+            if receipt is None or receipt.status != "recorded" or draft.candidate != value:
+                _fail("A candidate has no exact formally committed original author response")
+            if (record["source_reads"] != [read.model_dump(mode="json") for read in reads]
+                    or record["subject_id"] != task.subject_id or package.subject_id != task.subject_id):
+                _fail("A candidate lost its original source reads or subject authorization")
+            material_ids = {key for use in value.material_uses for key in (use.atom_id, *use.evidence_ids)}
+            if material_ids != set(dependencies):
+                _fail("A candidate's exact declared material dependency set changed")
+            if record["subject_id"] not in {subject["subject_id"] for subject in json.loads(goals[0]["data"])["subjects"]}:
+                _fail("A candidate escaped its original research subject")
+            from ..design.rules import bind_materials
+            bound = bind_materials(value, [repo._any_artifact(db, key) for key in material_ids])
+            if record["bound_materials"] != [item.model_dump(mode="json") for item in bound]:
+                _fail("The candidate's original conditions and limitations binding changed")
+            if any(not repo._artifact_usable(db, repo._artifact(db, key)) for key in material_ids):
+                reasons.append({"code": "unqualified_candidate_material", "detail": identity})
+        proposal_items.append({"original_id": identity, "stage": kind,
+            "status": "invalidated" if reasons else "retained", "reasons": reasons,
+            "dependencies": sorted(set(dependencies)),
+            "proof_refs": [ref("proposal_artifacts", {"run_id": run_id, "artifact_id": identity})]})
+
     gaps = []
     for row in rows("science_gaps", ("run_id", "gap_id")):
         gap = EvidenceGap.model_validate_json(row["data"])
         if gap.target_id != target or gap.gap_id != row["gap_id"]:
             _fail("Original gap identity changed")
-        if gap.status != "open":
-            _fail("Resolved-gap continuation is not implemented", "unsupported_continuation_stage")
+        reasons = []
+        if gap.status == "resolved":
+            resolution = records.get(gap.resolution_id)
+            if (resolution is None or resolution["kind"] != "gap_resolution"
+                    or gap.gap_id not in resolution["data"]["gap_ids"] or not resolution["data"]["resolved"]):
+                _fail("The resolved gap lost its exact formally reviewed resolution")
+            if not repo._artifact_usable(db, repo._artifact(db, gap.resolution_id)):
+                _fail("The resolved gap has no original independent accepted source review")
+            if (by_artifact[gap.resolution_id]["status"] != "retained"
+                    or not any(item["eligible"] and item["verdict"] == "accepted"
+                        and gap.resolution_id in item["dependencies"] for item in reviews)):
+                reasons.append({"code": "invalidated_gap_resolution", "detail": gap.resolution_id})
         if not set(gap.affected_ids) <= by_artifact.keys() or not set(gap.original_review_ids) <= {row["original_id"] for row in reviews}:
             _fail("An unresolved gap lost its exact affected object or original judgment")
-        gaps.append({"original_id": gap.gap_id, "stage": "obligation", "status": "retained", "reasons": [],
-            "dependencies": [*gap.affected_ids, *gap.original_review_ids],
+        gaps.append({"original_id": gap.gap_id, "stage": "obligation", "status": "invalidated" if reasons else "retained", "reasons": reasons,
+            "dependencies": [*gap.affected_ids, *gap.original_review_ids, *([gap.resolution_id] if gap.resolution_id else [])],
             "proof_refs": [ref("science_gaps", {"run_id": run_id, "gap_id": gap.gap_id})]})
     unsubmitted = []
-    for row in db.execute("SELECT t.task_id,f.code FROM tasks t LEFT JOIN commits c USING(run_id,task_id) "
+    pending_rows = [(dict(row), repo) for row in db.execute("SELECT t.task_id,f.code FROM tasks t LEFT JOIN commits c USING(run_id,task_id) "
             "LEFT JOIN failures f USING(run_id,task_id) WHERE t.run_id=? AND c.task_id IS NULL "
-            "AND json_extract(t.data,'$.role')!='policy' ORDER BY t.task_id", (run_id,)):
+            "AND json_extract(t.data,'$.role')!='policy' ORDER BY t.task_id", (run_id,))]
+    seen_pending = {(owner.run_id, row["task_id"]) for row, owner in pending_rows}
+    for historical in (continuation or {}).get("unsubmitted_tasks", ()):
+        origin_id = historical.get("origin_run_id", historical.get("source_run_id", continuation["source_run_id"]))
+        original_id = historical.get("original_task_id", historical["task_id"])
+        if (origin_id, original_id) in seen_pending:
+            continue
+        bindings = [db.execute("SELECT lineage_id FROM research_run_bindings WHERE run_id=? AND target_id=?",
+                              (identity, target)).fetchone() for identity in (run_id, origin_id)]
+        if not all(bindings) or bindings[0][0] != bindings[1][0]:
+            _fail("An inherited unsubmitted operation escaped the original research lineage")
+        from .proposal_repository import ProposalRepository
+        owner = owners.setdefault(origin_id, ProposalRepository(repo.workspace, origin_id, verify=False))
+        if db.execute("SELECT 1 FROM commits WHERE run_id=? AND task_id=?", (origin_id, original_id)).fetchone():
+            _fail("An inherited unsubmitted task changed after its compatible handoff")
+        failure = db.execute("SELECT code FROM failures WHERE run_id=? AND task_id=?", (origin_id, original_id)).fetchone()
+        pending_rows.append(({"task_id": original_id, "code": failure[0] if failure else None}, owner))
+        seen_pending.add((origin_id, original_id))
+    for row, pending_owner in pending_rows:
         task_id = row["task_id"]
-        rows("tasks", ROW_KEYS["tasks"], " AND task_id=?", (task_id,))
-        rows("packages", ROW_KEYS["packages"], " AND task_id=?", (task_id,))
-        rows("science_reads", ROW_KEYS["science_reads"], " AND task_id=?", (task_id,))
-        rows("format_repairs", ROW_KEYS["format_repairs"], " AND task_id=?", (task_id,))
-        operations = rows("operations", ROW_KEYS["operations"], " AND task_id=?", (task_id,))
+        for table in ("tasks", "packages", "science_reads", "proposal_reads", "format_repairs", "failures", "tools"):
+            rows(table, ROW_KEYS[table], " AND task_id=?", (task_id,), owner=pending_owner.run_id)
+        task = pending_owner._task(db, task_id)
+        from .scientific_continuation import original_actor
+        inherited_actor = original_actor(pending_owner, db, task_id)
+        origin, original_task = pending_owner, task
+        if inherited_actor is not None:
+            origin, original_task, *_ = actor(task_id, pending_owner)
+            rows("failures", ROW_KEYS["failures"], " AND task_id=?", (original_task.task_id,), owner=origin.run_id)
+            rows("proposal_reads", ROW_KEYS["proposal_reads"], " AND task_id=?", (original_task.task_id,), owner=origin.run_id)
+        operations = rows("operations", ROW_KEYS["operations"], " AND task_id=?", (original_task.task_id,), owner=origin.run_id)
         for operation in operations:
             operation_evidence(operation)
-        unsubmitted.append({"task_id": task_id, "receipt_status": None, "failure_code": row["code"],
+        scope, visited = original_task.budget_scope_id, set()
+        while scope:
+            if scope in visited:
+                _fail("Original task budget ancestry contains a cycle")
+            visited.add(scope)
+            budget = db.execute("SELECT * FROM scopes WHERE scope_id=?", (scope,)).fetchone()
+            if budget is None or budget["campaign_id"] != info["campaign_id"]:
+                _fail("An unsubmitted operation lost its original cumulative budget scope")
+            key = {"scope_id": scope}
+            proof[("scopes", digest(key))] = {"table": "scopes", "key": key, "row_sha256": digest(dict(budget))}
+            scope = budget["parent_id"]
+        unsubmitted.append({"task_id": task_id, "origin_run_id": origin.run_id,
+            "original_task_id": original_task.task_id, "subject_id": task.subject_id, "work_kind": task.work_kind,
+            "receipt_status": None, "failure_code": row["code"],
+            "operation_phases": [{"operation_id": op["operation_id"], "phase": op["phase"],
+                "send_count": op["send_count"], "hold_microusd": op["hold"]} for op in operations],
             "status": "not_inherited", "operation_refs": [ref("operations", {"operation_id": op["operation_id"]}) for op in operations],
-            "proof_refs": [ref("tasks", {"run_id": run_id, "task_id": task_id})]})
+            "proof_refs": [ref("tasks", {"run_id": pending_owner.run_id, "task_id": task_id})]})
+    for saved in db.execute("SELECT * FROM metadata WHERE key LIKE 'review-correction:%'"):
+        value = json.loads(saved["value"])
+        if value.get("run_id") in owners:
+            key = {"key": saved["key"]}
+            proof[("metadata", digest(key))] = {"table": "metadata", "key": key,
+                "row_sha256": digest(dict(saved))}
     ordered_proof = sorted(proof.values(), key=lambda value: (value["table"], digest(value["key"])))
     ordered_blobs = sorted(blobs.values(), key=lambda value: (value["run_id"], value["kind"], value["sha256"]))
     row_order = {}
@@ -630,13 +822,15 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
         row_order[table] = [{name: row[name] for name in ROW_KEYS[table]}
             for row in db.execute("SELECT * FROM " + table + " WHERE run_id=? ORDER BY rowid", (run_id,))
             if (table, digest({name: row[name] for name in ROW_KEYS[table]})) in proof]
-    all_items = [*documents, *artifacts, *reviews, *gaps]
+    all_items = [*documents, *artifacts, *reviews, *gaps, *proposal_items]
     body = {"schema_version": VERSION, "source_run_id": run_id, "target_id": target,
         "source_state": {"question_revision": question["revision"],
-            "evidence_revision": question["evidence_revision"], "no_progress": question["no_progress"]},
+            "evidence_revision": question["evidence_revision"], "no_progress": question["no_progress"],
+            "goal": json.loads(goals[0]["data"])},
         "compatibility_inputs": {"target_config": config.model_dump(mode="json"), "target_parser": parser.model_dump(mode="json"),
             "target_sources": targets, "source_identity": source_identity, "changes": list(changes)},
-        "documents": documents, "artifacts": artifacts, "reviews": reviews, "gaps": gaps, "unsubmitted_tasks": unsubmitted,
+        "documents": documents, "artifacts": artifacts, "reviews": reviews, "gaps": gaps,
+        "proposals": proposal_items, "unsubmitted_tasks": unsubmitted,
         "provenance_rows": ordered_proof, "blobs": ordered_blobs, "row_order": row_order,
         "source_snapshot_sha256": digest({"rows": ordered_proof, "blobs": ordered_blobs, "row_order": row_order}),
         "counts": {stage: {status: sum(item["stage"] == stage and item["status"] == status for item in all_items)

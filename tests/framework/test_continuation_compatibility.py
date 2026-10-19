@@ -179,14 +179,16 @@ def test_unsubmitted_work_is_listed_without_becoming_scientific_progress(source)
     assert not any(item["stage"] == "anchor" for item in result["artifacts"])
 
 
-def test_unsupported_later_scientific_stage_does_not_silently_start_fresh(source):
+def test_committed_synthesis_continues_without_restarting_source_extraction(source):
     fixture, _ = source
     fixture.repo.pause(False)
     fixture.execute(fixture.dispatch("synthesize"))
     fixture.repo.pause(True)
-    with pytest.raises(FrameworkError) as error:
-        plan(source)
-    assert error.value.code == "unsupported_continuation_stage"
+    before = fixture.calls.rows(), len(fixture.sent), fixture.calls.ledger.summary()
+    result = plan(source)
+    assert any(item["stage"] == "anchor" and item["status"] == "retained" for item in result["artifacts"])
+    assert all(item["status"] == "retained" for item in result["artifacts"])
+    assert (fixture.calls.rows(), len(fixture.sent), fixture.calls.ledger.summary()) == before
 
 
 @pytest.mark.parametrize("path", ["edara/framework/context/builder.py", "edara/framework/storage/material_coverage.py",

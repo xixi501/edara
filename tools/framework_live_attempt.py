@@ -1967,7 +1967,7 @@ def start_run(run_dir: Path) -> dict[str, Any]:
     )
     environment = _project_environment(data_root)
     process = subprocess.run(
-        [str(python), "-I", "-B", str(run_dir / "start.py")],
+        [str(python), "-X", "utf8", "-I", "-B", str(run_dir / "start.py")],
         cwd=run_dir,
         env=environment,
         check=False,
@@ -1986,7 +1986,7 @@ def _read_control_snapshot(run_dir: Path, identity: dict[str, Any]) -> dict[str,
     if not python.is_file():
         return {"verified": False, "reason": "frozen_interpreter_missing"}
     try:
-        completed = subprocess.run([str(python), "-I", "-B",
+        completed = subprocess.run([str(python), "-X", "utf8", "-I", "-B",
             str(Path(__file__).with_name("framework_live_snapshot.py")),
             "--workspace", identity["workspace"], "--run-id", identity["run_id"],
             "--source-version", identity["source_version"]], capture_output=True, text=True,
@@ -1997,7 +1997,7 @@ def _read_control_snapshot(run_dir: Path, identity: dict[str, Any]) -> dict[str,
             return {"verified": False, "reason": result.get("reason", "snapshot_identity_mismatch") if isinstance(result, dict) else "invalid_snapshot"}
         result["collector_sha256"] = hashlib.sha256(Path(__file__).with_name("framework_live_snapshot.py").read_bytes()).hexdigest()
         return result
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         return {"verified": False, "reason": type(error).__name__ + ": " + str(error)}
 
 

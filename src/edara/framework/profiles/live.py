@@ -121,11 +121,13 @@ def settings(config, parser_config):
     if missing:
         raise FrameworkError("model_not_ready", "Live settings require complete endpoint capacity and pricing evidence for every configured role")
     problem, briefs = _outline(public)
+    goal = "Produce and independently review a research Proposal addressing the public topic: " + public["topic"]
     if config.scientific_coverage_contract:
-        problem["research_type"] = (
-            "Evidence-grounded new method or independently informative mechanism study. "
-            "The topic defines the research area, not a source-attribution proposition to prove.")
-        problem["success_conditions"].append(
+        # Execution requirements may evolve without renaming the research
+        # identity used by the existing lineage and compatibility checks.
+        goal += (
+            ". Develop a new method or independently informative mechanism study; "
+            "the topic defines the research area, not a source-attribution proposition to prove. "
             "Independently assess scoped literature exploration, relevant mechanism and experiment coverage, "
             "and the candidate's specific knowledge increment under the existing rubrics. "
             "Source faithfulness and topic classification alone do not meet this goal.")
@@ -144,7 +146,7 @@ def settings(config, parser_config):
         "review_loop_contract": "edara.proposal-review-loop/v1",
         "evidence_work_contract": "edara.evidence-work/v1",
         "public_case_sha256": config.public_case_sha256, "input_case_setting": public["setting"],
-        "goal": "Produce and independently review a research Proposal addressing the public topic: " + public["topic"],
+        "goal": goal,
         "question": public["topic"], "conditions": [], "problem": problem, "design_briefs": briefs,
         "providers": list(config.retrieval.providers) if config.material_protocol.supplemental_search else [],
         "material_protocol": config.material_protocol.model_dump(mode="json"),

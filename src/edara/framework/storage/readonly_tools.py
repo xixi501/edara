@@ -93,6 +93,69 @@ def validate_read_batch(response, task, repo, available_tools):
     repo.record_readonly_batch(task, response.tool_calls)
 
 
+def read_argument_feedback(response, task, repo, *, inspect_only=False):
+    """Return only local-read argument defects, with no execution or new grant.
+
+    Check the whole batch, including every otherwise valid call's authority,
+    before allowing native ToolNode feedback. A missing argument is not a
+    scientific rejection and does not authorize a guessed source/artifact ID.
+    """
+    calls = response.tool_calls
+    if (response.invalid_tool_calls or not calls
+            or any(call.get("name") not in LOCAL_READ_INPUTS for call in calls)
+            or len(calls) > 1 and response.response_metadata.get("response_protocol") == "single_action_json/v1"):
+        return None
+    identities = [call.get("id") for call in calls]
+    if (any(not isinstance(key, str) or not key.strip() for key in identities)
+            or len(set(identities)) != len(identities)):
+        return None
+    if any(call["name"] not in task.allowed_capabilities for call in calls):
+        return None
+    diagnostics, invalid = [], set()
+    for index, call in enumerate(calls):
+        try:
+            LOCAL_READ_INPUTS[call["name"]].model_validate(call["args"])
+        except ValidationError as error:
+            invalid.add(index)
+            diagnostics.extend({"path": ["tool_calls", index, "args", *item["loc"]],
+                "tool": call["name"], "code": item["type"], "message": item["msg"]}
+                for item in error.errors(include_input=False, include_context=False, include_url=False))
+    if not diagnostics:
+        return None
+    with repo.workspace.connection() as db:
+        db.execute("BEGIN")
+        package = repo._package(db, task)
+        if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?",
+                      (repo.run_id, task.task_id)).fetchone()[0]:
+            raise FrameworkError("cancelled", "A cancelled task cannot receive read feedback")
+        if not inspect_only:
+            repo.check_dispatch_dependencies(db, task)
+        selector = json.loads(repo._question(db, task.target_id)["data"]).get("selector", "lexical")
+        if len(calls) > 1 and any(call["name"] == "locate" for call in calls) and (package.selector != "lexical" or selector != "lexical"):
+            return None
+        pending = 0
+        for index, call in enumerate(calls):
+            if index not in invalid:
+                try:
+                    authorize_read(repo, db, task, call["name"], call["args"])
+                except FrameworkError as error:
+                    if error.code in {"scope_violation", "unauthorized", "unavailable_capability"}:
+                        return None
+                    raise
+            old = db.execute("SELECT task_id,name,args FROM tools WHERE run_id=? AND operation_id=?",
+                (repo.run_id, f"{task.task_id}/{call['id']}")).fetchone()
+            if old is not None and tuple(old) != (task.task_id, call["name"], dump(call["args"])):
+                raise FrameworkError("identity_conflict", "Tool identity changed")
+            pending += old is None
+        count = db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?",
+                           (repo.run_id, task.task_id)).fetchone()[0]
+        if task.resources.max_tool_calls is not None and count + pending > task.resources.max_tool_calls:
+            raise FrameworkError("resource_limit", "Entire rejected read batch exceeds the remaining tool allowance")
+        return {"error": "invalid_local_read_arguments", "diagnostics": diagnostics,
+            "batch_executed": False, "source_text_delivered": False, "artifact_content_delivered": False,
+            "instruction": "No read in this batch executed. Correct the reported argument fields and resubmit using exact authorized IDs from the task package or locate. Do not invent identifiers or change scientific judgments to repair a read call."}
+
+
 def missing_span_feedback(response, task, repo):
     """Classify a nonexistent local key, never an authority or quota failure.
 
@@ -153,8 +216,8 @@ def rejected_span_message(request, task, repo):
     response = next((message for message in reversed(messages) if isinstance(message, AIMessage)), None)
     if response is None or not any(call == request.tool_call for call in response.tool_calls):
         return None
-    feedback = missing_span_feedback(response, task, repo)
+    feedback = read_argument_feedback(response, task, repo) or missing_span_feedback(response, task, repo)
     if feedback is None:
         return None
     return ToolMessage(content=json.dumps(feedback, ensure_ascii=False, sort_keys=True),
-        tool_call_id=request.tool_call["id"], name="read_span", status="error")
+        tool_call_id=request.tool_call["id"], name=request.tool_call["name"], status="error")

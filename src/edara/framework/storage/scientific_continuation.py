@@ -9,7 +9,8 @@ from collections import defaultdict
 import json
 
 from ..domain.contracts import FrameworkError, ResourceScope
-from ..domain.science import BinaryBlob, DocumentRevision, Source, TaskPackage
+from ..domain.proposal import PROPOSAL_KINDS, ProposalTaskPackage
+from ..domain.science import BinaryBlob, DocumentRevision, EvidenceGap, Source, TaskPackage
 from ..domain.workspace import ScopedBlob, Task
 from .binary import BinaryBlobs
 from .run_repository import RunBlobs
@@ -21,7 +22,7 @@ VERSION = "edara.scientific-continuation/v1"
 IMMUTABLE_PROJECTIONS = frozenset({
     "tasks", "packages", "commits", "science_commits", "documents", "document_receipts",
     "source_revisions", "source_aliases", "science_artifacts", "artifact_targets", "artifact_tasks",
-    "science_reviews", "extraction_documents",
+    "science_reviews", "extraction_documents", "proposal_artifacts", "proposal_dependencies", "proposal_commits",
 })
 
 
@@ -153,6 +154,10 @@ advance; an inherited scientific row or frozen provenance actor may not change.
             repo.binary.get(document.raw)
             repo.blobs.get(document.text)
             repo.blobs.get(document.structure)
+        elif proof["table"] == "proposal_artifacts":
+            value = json.loads(row["data"])
+            if repo.blobs.get(ScopedBlob.model_validate(value["content"])) != value["data"]:
+                raise FrameworkError("identity_conflict", "Inherited proposal content differs from its exact version")
     return manifest
 
 
@@ -209,21 +214,25 @@ def apply_continuation(repo, db, plan):
             rows[table].sort(key=lambda row: positions[digest({key: row[key] for key in keys})])
     documents = {item["original_id"]: item for item in plan["documents"]}
     artifacts = {item["original_id"]: item for item in plan["artifacts"]}
+    proposals = {item["original_id"]: item for item in plan.get("proposals", ())}
     reviews = {item["original_id"]: item for item in plan["reviews"]}
     active_docs = {key for key, item in documents.items() if item["status"] == "retained"}
     actor_ids = {row["task_id"] for row in rows["science_artifacts"]} | {
         row["task_id"] for row in rows["science_reviews"]} | {row["task_id"] for row in rows["artifact_tasks"]} | {
-        row["task_id"] for row in rows["extraction_documents"]}
+        row["task_id"] for row in rows["extraction_documents"]} | {
+        row["task_id"] for row in rows["proposal_artifacts"] if row["artifact_id"] in proposals}
     actor_map = {identity: repo.run_id + ":inherited:" + digest([source.run_id, identity])[:24]
                  for identity in sorted(actor_ids)}
     manifest = {"schema_version": VERSION, "run_id": repo.run_id, "source_run_id": source.run_id,
         "target_id": plan["target_id"], "plan_sha256": plan["plan_sha256"],
         "plan": repo.blobs.put(plan).model_dump(mode="json"), "actors": {}, "original_reviews": {},
+        "original_proposals": {},
         "invalidated_artifact_ids": sorted(key for key, item in artifacts.items() if item["status"] != "retained"),
         "invalidated_document_ids": sorted(set(documents) - active_docs),
-        "retained_readings": [], "unsubmitted_tasks": plan.get("unsubmitted_tasks", []),
+        "retained_readings": [], "unsubmitted_tasks": [
+            {"source_run_id": source.run_id, **item} for item in plan.get("unsubmitted_tasks", [])],
         "id_map": {"sources": {}, "documents": {}, "spans": {}, "artifacts": {}, "reviews": {},
-                   "gaps": {}, "actors": actor_map}, "projected_rows": []}
+                   "proposals": {}, "gaps": {}, "actors": actor_map}, "projected_rows": []}
 
     def put(table, value, *, actor=None):
         # Table and columns are an internal fixed projection, never SQL supplied
@@ -262,13 +271,16 @@ def apply_continuation(repo, db, plan):
         manifest["actors"][identity] = {"original_task_id": row["task_id"],
             "meaning": "Cancelled provenance actor; no execution, reading or sending authority.",
             "original_rows": [proof for proof in plan["provenance_rows"] if proof["table"] in {
-                "tasks", "packages", "commits", "science_commits"} and _row(db, proof).get("task_id") == row["task_id"]],
+                "tasks", "packages", "commits", "science_commits", "proposal_commits"}
+                and _row(db, proof).get("task_id") == row["task_id"]],
             "projected_rows": []}
         put("tasks", {"run_id": repo.run_id, "task_id": identity, "data": dump(projected), "cancelled": 1}, actor=identity)
     for row in rows["packages"]:
         if row["task_id"] in actor_map:
             identity = actor_map[row["task_id"]]
-            package = TaskPackage.model_validate_json(row["data"]).model_copy(update={
+            original_task = source._task(db, row["task_id"])
+            package_type = ProposalTaskPackage if original_task.work_kind in PROPOSAL_KINDS else TaskPackage
+            package = package_type.model_validate_json(row["data"]).model_copy(update={
                 "run_id": repo.run_id, "task_id": identity, "package_id": identity + ":package"})
             put("packages", {"run_id": repo.run_id, "package_id": package.package_id,
                 "task_id": identity, "data": dump(package)}, actor=identity)
@@ -284,6 +296,10 @@ def apply_continuation(repo, db, plan):
         if row["task_id"] in actor_map:
             identity = actor_map[row["task_id"]]
             put("science_commits", {**row, "run_id": repo.run_id, "task_id": identity}, actor=identity)
+    for row in rows["proposal_commits"]:
+        if row["task_id"] in actor_map:
+            identity = actor_map[row["task_id"]]
+            put("proposal_commits", {**row, "run_id": repo.run_id, "task_id": identity}, actor=identity)
 
     for row in rows["sources"]:
         value = Source.model_validate_json(row["data"]).model_copy(update={"run_id": repo.run_id})
@@ -340,9 +356,47 @@ def apply_continuation(repo, db, plan):
                        for item in plan["artifacts"])
         if row["document_id"] in active_docs and not affected:
             put("extraction_documents", {**row, "run_id": repo.run_id, "task_id": actor_map[row["task_id"]]})
+
+    if proposals:
+        # create_proposal_run has only installed its fresh problem anchor at
+        # this point. Replace that initialization inside the same transaction;
+        # no existing execution or scientific version may be overlaid.
+        fresh = list(db.execute("SELECT kind,task_id FROM proposal_artifacts WHERE run_id=?", (repo.run_id,)))
+        if any(row["kind"] != "problem_anchor" or row["task_id"] != repo.run_id + ":policy" for row in fresh):
+            raise FrameworkError("identity_conflict", "Continuation cannot overlay an existing proposal execution")
+        for table in ("proposal_heads", "proposal_dependencies", "proposal_invalidations", "proposal_artifacts"):
+            db.execute("DELETE FROM " + table + " WHERE run_id=?", (repo.run_id,))
+        goal = plan["source_state"]["goal"]
+        db.execute("UPDATE proposal_goals SET lineage_id=?,data=? WHERE run_id=? AND target_id=?",
+                   (goal["lineage_id"], dump(goal), repo.run_id, plan["target_id"]))
+        for row in rows["proposal_artifacts"]:
+            identity = row["artifact_id"]
+            item = proposals[identity]
+            value = json.loads(row["data"])
+            value.update(task_id=actor_map[row["task_id"]], content=local_blob(value["content"]))
+            value["continuation_provenance"] = {"source_run_id": source.run_id,
+                "original_task_id": row["task_id"], "original_artifact_id": identity,
+                "plan_sha256": plan["plan_sha256"], "status": item["status"],
+                "meaning": "Original exact proposal version; no new author execution or scientific acceptance."}
+            put("proposal_artifacts", {**row, "run_id": repo.run_id, "task_id": value["task_id"], "data": dump(value)})
+            manifest["id_map"]["proposals"][identity] = identity
+            manifest["original_proposals"][identity] = {"status": item["status"],
+                "proof": next(proof for proof in item["proof_refs"] if proof["table"] == "proposal_artifacts")}
+        for table in ("proposal_dependencies", "proposal_invalidations", "proposal_heads"):
+            for row in rows[table]:
+                if row["artifact_id"] not in proposals:
+                    continue
+                if table == "proposal_heads" and proposals[row["artifact_id"]]["status"] != "retained":
+                    continue
+                put(table, {**row, "run_id": repo.run_id})
+
     db.execute("DELETE FROM science_gaps WHERE run_id=? AND target_id=?", (repo.run_id, plan["target_id"]))
+    gaps = {item["original_id"]: item for item in plan["gaps"]}
     for row in rows["science_gaps"]:
-        put("science_gaps", {**row, "run_id": repo.run_id})
+        gap = EvidenceGap.model_validate_json(row["data"])
+        if gaps[row["gap_id"]]["status"] != "retained" and gap.status == "resolved":
+            gap = gap.model_copy(update={"status": "open", "resolution_id": None})
+        put("science_gaps", {**row, "run_id": repo.run_id, "data": dump(gap)})
         manifest["id_map"]["gaps"][row["gap_id"]] = row["gap_id"]
     state = plan["source_state"]
     db.execute("UPDATE questions SET revision=?,evidence_revision=?,no_progress=? WHERE run_id=? AND target_id=?",

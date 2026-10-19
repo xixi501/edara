@@ -18,6 +18,28 @@ from .research_progress import progress_view, revision_history, revision_allowed
 class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, ProposalSubmission, ScienceRepository):
     proposal = True
 
+    def _unknown_subject_operations(self, db, target_id):
+        """Keep unresolved sends scoped to their original lineage and subject.
+
+        Continuation retains subject identities. A new run, task or corrected
+        implementation must not silently resample an unknown candidate.
+        """
+        from .research_progress import lineage_for
+        lineage = lineage_for(self, db, target_id)
+        runs = [row[0] for row in db.execute(
+            "SELECT run_id FROM research_run_bindings WHERE lineage_id=?", (lineage,))] if lineage else [self.run_id]
+        result = []
+        for run_id in runs:
+            for row in db.execute("SELECT o.operation_id,o.task_id,o.phase,o.hold,t.data FROM operations o "
+                    "JOIN tasks t ON t.run_id=o.run_id AND t.task_id=o.task_id "
+                    "WHERE o.run_id=? AND o.phase='outcome_unknown'", (run_id,)):
+                task = json.loads(row["data"])
+                if task.get("target_id") == target_id and task.get("work_kind") in PROPOSAL_KINDS:
+                    result.append({"run_id": run_id, "operation_id": row["operation_id"],
+                        "task_id": row["task_id"], "subject_id": task["subject_id"],
+                        "work_kind": task["work_kind"], "phase": row["phase"], "held_microusd": row["hold"]})
+        return result
+
     def _head_records(self, db, target_id):
         return [self._any_artifact(db, r[0]) for r in db.execute(
             "SELECT h.artifact_id FROM proposal_heads h JOIN proposal_artifacts a ON h.run_id=a.run_id AND h.artifact_id=a.artifact_id "
@@ -37,6 +59,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
         from .review_corrections import enabled, states
         loop = enabled(self, db, row["target_id"])
         corrections = states(self, db, row["target_id"]) if loop else []
+        unknown = self._unknown_subject_operations(db, row["target_id"])
         failures -= {r["original_task_id"] for r in corrections if r["status"] in {"handled", "superseded"}}
         for subject in goal["subjects"]:
             own = [a for a in current if a["subject_id"] == subject["subject_id"]]
@@ -44,7 +67,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             candidate = candidates[-1] if candidates else None
             assessments = [a for a in own if a["kind"] == "assessment" and candidate
                            and a["data"]["candidate_id"] == candidate["artifact_id"]]
-            blocked = any(t.task_id in failures and t.subject_id == subject["subject_id"] for t in self._tasks(db))
+            blocked = (any(t.task_id in failures and t.subject_id == subject["subject_id"] for t in self._tasks(db))
+                       or any(item["subject_id"] == subject["subject_id"] for item in unknown))
             previous = [a for a in records if a["subject_id"] == subject["subject_id"] and a["kind"] == "candidate"]
             if view.get("material_coverage") and assessments:
                 from .material_coverage import reassessment_due
@@ -67,6 +91,7 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             "proposal_revision_used": "proposal" in used, "selection": selections[-1] if selections else None,
             "manifest": manifests[-1]["data"] if manifests else None,
             "no_progress": goal.get("no_progress", 0), "review_pairs": review_states,
+            "unresolved_operations": unknown,
             "revision_progress": progress_view(self, db, row["target_id"], evidence_view)}
         from .contribution_review import required as coverage_required, validate_final
         if coverage_required(self, db, row["target_id"]):
@@ -117,6 +142,12 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
 
         def offer(target, subject, kind, inputs=(), challenge_of=None):
             if (target, subject, kind) in busy | failed: return
+            if any(item["subject_id"] == subject and item["work_kind"] == kind
+                   and item["status"] not in {"handled", "superseded"}
+                   for item in p.get("review_submission_feedback", ())): return
+            if any(item["subject_id"] == subject and (item["work_kind"] == kind
+                   or {item["work_kind"], kind} <= {"candidate", "revise_candidate"})
+                   for item in p.get("unresolved_operations", ())): return
             if kind in {"revise_candidate", "revise_proposal"} and not revision_allowed(p, kind, inputs): return
             if challenge_of and any(t.challenge_of == challenge_of for t in observation.tasks): return
             role = "reviewer" if kind in {"check_candidate", "compare_candidates", "review_proposal"} else "design"
@@ -129,6 +160,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             target = view["target_id"]
             for correction in p.get("review_submission_feedback", ()):
                 if correction["status"] != "available" or (target,correction["subject_id"],correction["work_kind"]) in busy:
+                    continue
+                if any(item["subject_id"] == correction["subject_id"]
+                       and item["work_kind"] == correction["work_kind"] for item in p.get("unresolved_operations", ())):
                     continue
                 assignment = Assignment(target_id=target,subject_id=correction["subject_id"],role="reviewer",
                     work_kind=correction["work_kind"],input_ids=tuple(correction["input_ids"]),

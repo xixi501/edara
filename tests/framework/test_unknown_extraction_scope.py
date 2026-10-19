@@ -78,13 +78,16 @@ def test_x41_new_document_module_submits_with_original_unknown_preserved(tmp_pat
     assert ledger.row(op)==before and doc.document_id in repo.observe().research[0]['unextracted_document_ids']
 
 
-def test_preexisting_overlap_is_fenced_at_claim_and_submit(tmp_path,monkeypatch):
+@pytest.mark.parametrize('already_received',[False,True])
+def test_preexisting_overlap_is_fenced_at_claim_and_submit(tmp_path,monkeypatch,already_received):
     repo,_,_,_,ledger,op=unknown_fixture(tmp_path)
     # Reproduce a task admitted by the old menu after the unknown operation.
     with monkeypatch.context() as old:
         old.setattr(scope,'blocked_documents',lambda *a:(set(),[]))
         old.setattr(scope,'require_disjoint',lambda *a:None)
         replacement=authorize(repo,'extract')
+        if already_received:
+            saved(repo,replacement,'prior-paid-response',ScienceDraft(kind='extract',text='Saved draft before the guard, not scientifically submitted.'))
     before=deepcopy(ledger.row(op))
     with pytest.raises(FrameworkError) as error:
         ledger.prepare(replacement.task_id+'/new-request',replacement,{'wrong_retry':True})
@@ -94,7 +97,7 @@ def test_preexisting_overlap_is_fenced_at_claim_and_submit(tmp_path,monkeypatch)
     assert error.value.code=='unresolved_extraction'
     assert ledger.row(op)==before
     with repo.workspace.connection() as db:
-        assert not db.execute('SELECT 1 FROM operations WHERE task_id=?',(replacement.task_id,)).fetchone()
+        assert db.execute('SELECT count(*) FROM operations WHERE task_id=?',(replacement.task_id,)).fetchone()[0]==int(already_received)
     repo.pause(True)
     with own_run(repo.root):pass
     release_leaked_slot(repo.workspace,account_id='fake',operation_id=op,reason='Fixture owner exited; only release the local slot, keep unknown/hold.')

@@ -7,6 +7,10 @@
 
 本轮维护使用现有RecordedSummarization和共享worker投递证明，保护尚未首次送达的新工具批次。Reviewer新配置恢复131072输出，合法动态输出可小于上限；端点真实行为仍未验证。具体实现边界见ARCHITECTURE/OPERATIONS；固定源码测试、配置差异及零发送准备结果登记在X42维护和X43验收。
 
+最近交付（2026-10-19）：生产代码`293e1cb`，运行指纹`bb073b7…`，固定源码352个不同节点最终通过，含59项新增节点；批次为102通过、150通过/9旧夹具失败、48通过、39通过、4通过，受影响模块夹具补验17项通过（含原9失败和8重合负例）。仅补齐旧测试保存的输入消息，生产源码未变；开发失败保留，不称一次全绿。[X42维护](../evaluation/manifests/p333-completed-review-feedback-v1.json)和[X43验收](../evaluation/manifests/p333-materials-validation-v1.json)绑定源码、节点、JUnit和配置。
+
+第60次零发送准备已就绪，冻结`293e1cb/bb073b7…`，40份保存请求容量预览通过，Reviewer实际预览131072输出。仅两项配置差异：Reviewer输出上限及新scientific_validation；模型/价格/low thinking、parser、并行4和原campaign不变。原59继续paused，监测PAUSED；无新run身份、无launch intent、无模型发送。准备前后原账本/unknown/失败/控制状态完全相等（仅采集时间变化），spent35015341、held1889751、生成可用13094908微美元。新scope为`scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94`；后续真实启动仍需明确指令。端点实际128K行为、真实摘要质量和科研充分性均未因离线通过而宣称已验证。
+
 ### 第56至59次兼容工程接续（历史）
 
 X41显式新契约的离线验收已完成。用户随后授权：补齐X40对第56次综合、补证和候选的兼容接续，修复工程停点、离线验证后启用X41并冻结新环境继续。保持原累计预算、失败和未知预留，不从头提取，不盲重发unknown；普通工程修复无需逐项确认。X40后段证据登记于原验收的maintenance，不另造恢复系统。

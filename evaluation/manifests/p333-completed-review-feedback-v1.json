@@ -433,7 +433,7 @@
   },
   "maintenance": {
     "first_delivery": {
-      "status": "in_progress",
+      "status": "passed",
       "observed_source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
       "prior201_tests_preserved": true,
       "findings": {
@@ -446,13 +446,932 @@
       },
       "real_run_paused": true,
       "automatic_monitoring_paused": true,
-      "user_requested_discussion_before_further_work": true,
-      "source_changes": 0,
-      "new_tests_run": 0,
+      "user_requested_discussion_before_further_work": false,
+      "source_changes": 20,
       "implementation_authorized": true,
       "baseline_commit": "12cf78485b4f4f324a3a597e808ba3b4a8841389",
       "registered_at": "2026-10-19T06:17:35.097752+00:00",
-      "new_run_start_authorized": false
+      "new_run_start_authorized": false,
+      "verified_at": "2026-10-19T07:11:52.514473+00:00",
+      "source_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
+      "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+      "test_fixture_commit": "5c5f3a6dc4c318478354dad4346cce142394ca8a",
+      "source_files": [
+        {
+          "path": "src/edara/framework/context/middleware.py",
+          "sha256": "a17ba71ae02fec9fc147cedb190c10a1a89b413d6deee6a06617e036ee59e96a"
+        },
+        {
+          "path": "src/edara/framework/domain/live.py",
+          "sha256": "880d3f23faf995c7c753fda4c4d44a5ff427f9d60af4156b46fc15ea6969f456"
+        },
+        {
+          "path": "src/edara/framework/domain/science.py",
+          "sha256": "93c9dc9a7c6f3d8aae3cb093b69ce99a4b76a22cb18bf3421f9649337765c130"
+        },
+        {
+          "path": "src/edara/framework/profiles/live.py",
+          "sha256": "b659d949a8efaccc59ee16fbf6a429bd69192bd6482e933909f582ce5f9039cf"
+        },
+        {
+          "path": "src/edara/framework/storage/continuation_compatibility.py",
+          "sha256": "13b6c1a0e71071adec029b73c671bd80f21245272f4654cf172b6797513b420c"
+        },
+        {
+          "path": "src/edara/framework/storage/evidence_work.py",
+          "sha256": "6fdc187b4b8fd6eaf9fbe3437ef2ecce4a3f370137464bfc788e1e98f6bee0fc"
+        },
+        {
+          "path": "src/edara/framework/storage/live_repository.py",
+          "sha256": "60e846fa26d035e35d1f93d0458c43e4e438e32d7d6aec8c14979987ca3765f0"
+        },
+        {
+          "path": "src/edara/framework/storage/policy_context.py",
+          "sha256": "6f72f9cdc2afe028efd22afa01d1635b302305d9cf60084b181f02f50d7eac06"
+        },
+        {
+          "path": "src/edara/framework/storage/proposal_context.py",
+          "sha256": "324f639648106941b014119dcd457d162b593455cd897153d0d63a990ba4cd6f"
+        },
+        {
+          "path": "src/edara/framework/storage/proposal_repository.py",
+          "sha256": "a65fb2f2331f82964d9e1399fdb28dbf02e7a4ff65c1d3394c9ebff76275305b"
+        },
+        {
+          "path": "src/edara/framework/storage/proposal_submission.py",
+          "sha256": "028e06905e4f6559c663b0aadd6f5cd7408f68fa020259db3790e7481dd81fc4"
+        },
+        {
+          "path": "src/edara/framework/storage/research_memory.py",
+          "sha256": "f6b2fa0320ed4778de3c1500123d425ff1b854b94b360788309b1a1eed49cfc2"
+        },
+        {
+          "path": "src/edara/framework/storage/review_diagnostics.py",
+          "sha256": "b547e1b94cf2398e3e3bd63a9e2cf76e9860c45e2733cd975732ed3b05958339"
+        },
+        {
+          "path": "src/edara/framework/storage/review_workflow.py",
+          "sha256": "13adfab5e46ba290544e4f1950d979c9e71cfbc7310e2831f7c9615984b3b501"
+        },
+        {
+          "path": "src/edara/framework/storage/science_repository.py",
+          "sha256": "4674757c1407f2cf2150d0aa513dc7141cc79131b77708ccd7e29447bd5a1b51"
+        },
+        {
+          "path": "src/edara/framework/storage/science_submission.py",
+          "sha256": "b0d06c981df288763779c56e7f74c30c7fb96368b3da779407281f92eb6ed1ec"
+        },
+        {
+          "path": "src/edara/framework/storage/scientific_continuation.py",
+          "sha256": "523c83ac3d89a4cb2e5e04dc5a4bf40090eb70c427234a9220731675dad910ba"
+        },
+        {
+          "path": "src/edara/framework/storage/scientific_coverage.py",
+          "sha256": "97d69a1889465e5c420cfbe144545a1bf3979c6d51278d9d2cfaa3e8d5a73759"
+        },
+        {
+          "path": "src/edara/framework/storage/scientific_validation.py",
+          "sha256": "4d1fb9b37e28cf75dd583eb92be895210a95310e85333ddd8d9bdf7492f20069"
+        },
+        {
+          "path": "src/edara/framework/storage/worker_delivery.py",
+          "sha256": "aa27ac7454eff3c519e9c1c29ae414a9ec39cc1e04e31991237fdbb47375ea23"
+        },
+        {
+          "path": "tests/framework/test_author_correction.py",
+          "sha256": "d1ac85fa8d1ce6fbe023725accd7c124911ea64e3725badff43b82b6605db615"
+        },
+        {
+          "path": "tests/framework/test_capacity_pressure_summary.py",
+          "sha256": "3fb4be397bd67d7cd49bb673f0b81406f6b40d0e4fb2002669d3da58dc0937a9"
+        },
+        {
+          "path": "tests/framework/test_context_science.py",
+          "sha256": "c406c37106cf82bafeb509f97b9b9d492952976f2e7f4ad0cbddf4cd46bd8227"
+        },
+        {
+          "path": "tests/framework/test_first_delivery_before_summary.py",
+          "sha256": "5373f1a625963adc8bebb0ca21d97b6db9a9fe30f825d6cd326c638d980b164c"
+        },
+        {
+          "path": "tests/framework/test_materials_only_validation.py",
+          "sha256": "4fab28b62d0427d8ec3f1ae0a7d04274225e95c5bfbb885c36f5f5fc12c46646"
+        },
+        {
+          "path": "tests/framework/test_maximum_live_capacity.py",
+          "sha256": "49fbedaa5da65323946ce229d27c8d20cc61030d209896f31deb6b3166f73440"
+        },
+        {
+          "path": "tests/framework/test_review_completion.py",
+          "sha256": "76f2fe4bc28427afb2d9c0d177dc4f296c63cbfe9b1c3d074a56b69644be04be"
+        },
+        {
+          "path": "tests/framework/test_review_delivery_integrity.py",
+          "sha256": "626c00950900403cf6c92ae983a0d69f65007df924fa970681981f6c27b560f4"
+        },
+        {
+          "path": "tests/framework/test_science_storage.py",
+          "sha256": "f5552b20d26c592b717643c1b4bbe0bb1f169db23fc86b97d3dba54c7f6d09b4"
+        },
+        {
+          "path": "tests/framework/test_scientific_validation_preparation.py",
+          "sha256": "d907cad1a117d7770f8f70f92fa44cc521947ea20abe39218c4fcaa7ac6d92b2"
+        },
+        {
+          "path": "tests/framework/test_summary_contract.py",
+          "sha256": "9961defa4de0957592a79e0cf2f2b262991a2dd9a85cbb0cb2816b0f968f86de"
+        },
+        {
+          "path": "tests/framework/test_summary_feedback.py",
+          "sha256": "e5494d50618684e442fc7f906f9bc88ae21ccd090724395558a3e80d795956d3"
+        },
+        {
+          "path": "tests/framework/test_synthesis_correction.py",
+          "sha256": "d600ed230c7655d06d777c311b4573e60019b9404d39584a814731fa1e33f6b3"
+        },
+        {
+          "path": "tests/framework/test_validation_scientific_flow.py",
+          "sha256": "21d688066422a7ee0a3b06d071482046eec867b9ecb5fd58a36246fd1d88c423"
+        },
+        {
+          "path": "tests/framework/test_validation_scope.py",
+          "sha256": "2297aab20a9e00627028b7206bbd96945c9a0eabdc573fcfb732fa42f9c56c24"
+        },
+        {
+          "path": "tests/framework/test_worker_delivery.py",
+          "sha256": "3f29df92a5fdfaabde98c7151e67ab37e58d0fe758aebde1c80c484b3204ac0e"
+        },
+        {
+          "path": "tests/framework/test_working_memory_refs.py",
+          "sha256": "e34cb6dae019488add7dabe51c31ae67f14721d12a81a9a4f69dad28d818e671"
+        },
+        {
+          "path": "tools/framework_live_attempt.py",
+          "sha256": "948354bd2f8f55d2f44514660d7acc4878b5939a7098fbce7757455b73dac6fe"
+        },
+        {
+          "path": "tests/framework/test_extraction_module_coverage.py",
+          "sha256": "75898acb2e3bdcf79b13e5d27e002ddce9990f6339bd69c02c440c0108a9a056"
+        }
+      ],
+      "distinct_test_nodes_finally_passed": 352,
+      "batches": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x42-first-delivery-final-a.xml",
+          "sha256": "fd1799ad0ea4f7cbb25dca1140eadf837eff20f0a7b08b5fdd920bdda50568e6",
+          "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+          "passed": 102,
+          "failed": 0,
+          "skipped": 0,
+          "nodes": [
+            "tests/framework/test_first_delivery_before_summary.py::test_new_source_and_history_readback_reach_actual_worker_wire_before_summary_and_submit[12]",
+            "tests/framework/test_first_delivery_before_summary.py::test_new_source_and_history_readback_reach_actual_worker_wire_before_summary_and_submit[2]",
+            "tests/framework/test_first_delivery_before_summary.py::test_first_delivery_and_summary_fault_recovery_do_not_repeat_send_reads_or_grants[worker_response]",
+            "tests/framework/test_first_delivery_before_summary.py::test_first_delivery_and_summary_fault_recovery_do_not_repeat_send_reads_or_grants[summary_response]",
+            "tests/framework/test_first_delivery_before_summary.py::test_first_delivery_and_summary_fault_recovery_do_not_repeat_send_reads_or_grants[summary_settlement]",
+            "tests/framework/test_first_delivery_before_summary.py::test_no_received_worker_proof_does_not_archive_unseen_history",
+            "tests/framework/test_first_delivery_before_summary.py::test_argument_error_batch_reaches_worker_before_correction_and_original_source_submission",
+            "tests/framework/test_capacity_pressure_summary.py::test_fresh_tool_batch_is_not_archived_to_fake_capacity",
+            "tests/framework/test_capacity_pressure_summary.py::test_successful_dynamic_output_does_not_trigger_summary_before_first_delivery",
+            "tests/framework/test_capacity_pressure_summary.py::test_true_pressure_archives_received_old_batch_but_delivers_new_batch_whole",
+            "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_response_saved]",
+            "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_settlement]",
+            "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[False]",
+            "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[True]",
+            "tests/framework/test_capacity_pressure_summary.py::test_mandatory_material_alone_cannot_be_summarized_to_fake_capacity",
+            "tests/framework/test_capacity_pressure_summary.py::test_pressure_cutoff_keeps_incomplete_parallel_tool_batch_whole",
+            "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[task]",
+            "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[schema]",
+            "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[system]",
+            "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[profile]",
+            "tests/framework/test_capacity_pressure_summary.py::test_missing_current_mandatory_binding_does_not_claim_an_exact_preview",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[action-json-regression]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[wrong-kind]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[model-owned-index]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[missing-notes]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[nontext-notes]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[blank-notes]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[blank-response]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[markdown]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[json-array]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[duplicate-key]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[nonfinite-json]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[native-call]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[invalid-call]",
+            "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[truncated]",
+            "tests/framework/test_summary_contract.py::test_summary_wire_quotes_history_and_preserves_original_operation_identity",
+            "tests/framework/test_summary_contract.py::test_second_summary_accumulates_only_checkpointed_and_actual_tool_receipts",
+            "tests/framework/test_summary_contract.py::test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee[stop-invalid_summary]",
+            "tests/framework/test_summary_contract.py::test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee[length-model_output_truncated]",
+            "tests/framework/test_summary_feedback.py::test_malformed_summary_feedback_preserves_receipts_and_replays_all_operations",
+            "tests/framework/test_summary_feedback.py::test_multiple_summary_defects_never_execute_model_tool_proposals",
+            "tests/framework/test_summary_feedback.py::test_frozen_bound_exhaustion_preserves_every_response_and_replay_cost",
+            "tests/framework/test_summary_feedback.py::test_summary_correction_capture_recovers_without_another_send[after_response_saved]",
+            "tests/framework/test_summary_feedback.py::test_summary_correction_capture_recovers_without_another_send[after_settlement]",
+            "tests/framework/test_summary_feedback.py::test_summary_correction_transport_state_is_not_replaced_by_another_operation[not_sent]",
+            "tests/framework/test_summary_feedback.py::test_summary_correction_transport_state_is_not_replaced_by_another_operation[outcome_unknown]",
+            "tests/framework/test_summary_feedback.py::test_summary_feedback_respects_existing_budget_admission",
+            "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[None]",
+            "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[after_response_saved]",
+            "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[not_sent]",
+            "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[outcome_unknown]",
+            "tests/framework/test_working_memory_refs.py::test_complete_history_and_tool_receipts_recover_after_two_summaries",
+            "tests/framework/test_working_memory_refs.py::test_working_history_cannot_read_other_task_or_ungranted_blob",
+            "tests/framework/test_working_memory_refs.py::test_invalid_summary_keeps_history_and_replays_without_extra_charge",
+            "tests/framework/test_working_memory_refs.py::test_model_written_receipt_index_cannot_create_a_history_grant",
+            "tests/framework/test_working_memory_refs.py::test_role_without_history_tool_keeps_legacy_tool_bodies",
+            "tests/framework/test_working_memory_refs.py::test_history_grant_cannot_redirect_to_another_valid_same_task_blob[blob]",
+            "tests/framework/test_working_memory_refs.py::test_history_grant_cannot_redirect_to_another_valid_same_task_blob[kind]",
+            "tests/framework/test_maximum_live_capacity.py::test_original_capacity_replays_with_saved_budget_after_other_spending[after_response_saved]",
+            "tests/framework/test_maximum_live_capacity.py::test_original_capacity_replays_with_saved_budget_after_other_spending[after_settlement]",
+            "tests/framework/test_maximum_live_capacity.py::test_original_capacity_replays_with_saved_budget_after_other_spending[None]",
+            "tests/framework/test_maximum_live_capacity.py::test_unknown_hold_is_in_next_budget_and_never_resent",
+            "tests/framework/test_maximum_live_capacity.py::test_wait_rolls_back_operation_scope_and_blob_and_does_not_send",
+            "tests/framework/test_maximum_live_capacity.py::test_budget_limited_output_is_maximal_and_honors_generation_reserve",
+            "tests/framework/test_maximum_live_capacity.py::test_scientific_adapters_ignore_obsolete_small_package_caps[evidence]",
+            "tests/framework/test_maximum_live_capacity.py::test_scientific_adapters_ignore_obsolete_small_package_caps[design]",
+            "tests/framework/test_maximum_live_capacity.py::test_scientific_adapters_ignore_obsolete_small_package_caps[reviewer]",
+            "tests/framework/test_maximum_live_capacity.py::test_policy_adapter_and_outer_timeout_use_same_decision",
+            "tests/framework/test_maximum_live_capacity.py::test_summary_has_its_own_capacity_not_worker_caps",
+            "tests/framework/test_maximum_live_capacity.py::test_preview_is_read_only_and_keeps_original_and_unknown_reservations",
+            "tests/framework/test_maximum_live_capacity.py::test_partial_maximum_configuration_is_rejected",
+            "tests/framework/test_maximum_live_capacity.py::test_parallel_full_hold_waits_then_replans_without_publishing",
+            "tests/framework/test_maximum_live_capacity.py::test_maximum_format_repair_replans_complete_input_but_replays_original",
+            "tests/framework/test_maximum_live_capacity.py::test_six_judge_requests_use_maximum_with_separate_tasks_and_private_previews_denied",
+            "tests/framework/test_maximum_live_capacity.py::test_maximum_truncated_policy_remains_read_only_eligible_predecessor",
+            "tests/framework/test_maximum_live_capacity.py::test_settled_unknown_usage_is_not_a_temporarily_releasable_hold",
+            "tests/framework/test_maximum_live_capacity.py::test_not_sent_retry_keeps_original_and_cannot_bypass_task_budget",
+            "tests/framework/test_maximum_live_capacity.py::test_task_call_limit_is_not_refreshed_by_new_operation_id",
+            "tests/framework/test_context_science.py::test_builder_reads_complete_required_material_and_keeps_gaps",
+            "tests/framework/test_context_science.py::test_required_context_deduplicates_bodies_without_dropping_edges",
+            "tests/framework/test_context_science.py::test_unique_readings_retains_neighbor_only_bodies_and_reconstructs_original_order",
+            "tests/framework/test_context_science.py::test_unique_readings_rejects_conflicting_immutable_delivery[body]",
+            "tests/framework/test_context_science.py::test_unique_readings_rejects_conflicting_immutable_delivery[reference]",
+            "tests/framework/test_context_science.py::test_unique_readings_rejects_conflicting_immutable_delivery[neighbors]",
+            "tests/framework/test_context_science.py::test_capacity_counts_tools_and_does_not_truncate",
+            "tests/framework/test_context_science.py::test_shared_provenance_is_lossless_and_preserves_scientific_context",
+            "tests/framework/test_context_science.py::test_real_framework_summary_identity_and_response_recovery[worker]",
+            "tests/framework/test_context_science.py::test_real_framework_summary_identity_and_response_recovery[summary]",
+            "tests/framework/test_context_science.py::test_summary_failure_has_no_retry_or_trim",
+            "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[None]",
+            "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_response_saved]",
+            "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_settlement]",
+            "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_worker_result]",
+            "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_science_commit]",
+            "tests/framework/test_completed_review_feedback.py::test_same_truncation_cannot_refresh_existing_correction_grant",
+            "tests/framework/test_completed_review_feedback.py::test_valid_scientific_negative_after_delivery_correction_is_not_another_draw",
+            "tests/framework/test_completed_review_feedback.py::test_raw_only_review_feedback_survives_native_x40_continuation",
+            "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[fingerprint]",
+            "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[wire]",
+            "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[metering]",
+            "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unknown]",
+            "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unsettled]"
+          ],
+          "failed_nodes": []
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x43-final-b.xml",
+          "sha256": "078b237ec4ea3518f8343a67421ae30cb49efb6c34edbdc602561abdca13555e",
+          "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+          "passed": 150,
+          "failed": 9,
+          "skipped": 0,
+          "nodes": [
+            "tests/framework/test_materials_only_validation.py::test_delivery_and_activation_changes_require_explicit_impact[review_diagnostics]",
+            "tests/framework/test_materials_only_validation.py::test_delivery_and_activation_changes_require_explicit_impact[worker_delivery]",
+            "tests/framework/test_materials_only_validation.py::test_delivery_and_activation_changes_require_explicit_impact[scientific_validation]",
+            "tests/framework/test_materials_only_validation.py::test_parser_changes_still_require_a_concrete_scientific_stage",
+            "tests/framework/test_materials_only_validation.py::test_materials_only_keeps_control_identity",
+            "tests/framework/test_materials_only_validation.py::test_materials_only_keeps_unknown_subject_and_hold_as_historical_evidence",
+            "tests/framework/test_materials_only_validation.py::test_materials_only_registration_rolls_back_with_original_handoff",
+            "tests/framework/test_materials_only_validation.py::test_validation_engineering_successor_keeps_new_science_and_scope",
+            "tests/framework/test_validation_scope.py::test_initial_pdfs_and_old_search_do_not_skip_scoped_search",
+            "tests/framework/test_validation_scope.py::test_unconfirmed_search_never_satisfies_new_validation[outcome_unknown]",
+            "tests/framework/test_validation_scope.py::test_unconfirmed_search_never_satisfies_new_validation[received_unsettled]",
+            "tests/framework/test_validation_scope.py::test_unconfirmed_search_never_satisfies_new_validation[not_sent]",
+            "tests/framework/test_validation_scope.py::test_materials_mode_rejects_direct_create_and_scope_tampering",
+            "tests/framework/test_validation_scope.py::test_empty_is_only_execution_floor_and_failed_search_is_not_a_proof[empty]",
+            "tests/framework/test_validation_scope.py::test_empty_is_only_execution_floor_and_failed_search_is_not_a_proof[failed]",
+            "tests/framework/test_validation_scope.py::test_old_generated_memory_is_hidden_even_with_cached_index_and_forged_grant",
+            "tests/framework/test_validation_scope.py::test_reviewer_128k_is_actual_recorded_wire_not_only_profile_label",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_compares_original_raw_task_without_adding_defaults",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[explicit_default]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[challenge]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[scope]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[capabilities]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[resources]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[account]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_search_never_ignores_original_authority_differences[task]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_record_type_is_derived_without_rewriting_receipt_or_refreshing_scope[None]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_record_type_is_derived_without_rewriting_receipt_or_refreshing_scope[peer-review]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_record_type_is_derived_without_rewriting_receipt_or_refreshing_scope[component]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_record_type_is_derived_without_rewriting_receipt_or_refreshing_scope[dissertation]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_category_compatibility_keeps_snapshot_and_provider_fields_strict[stored_only]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_category_compatibility_keeps_snapshot_and_provider_fields_strict[explicit_category]",
+            "tests/framework/test_scientific_coverage.py::test_legacy_category_compatibility_keeps_snapshot_and_provider_fields_strict[both_titles]",
+            "tests/framework/test_scientific_coverage.py::test_derived_search_metadata_requires_original_complete_http_binding[None]",
+            "tests/framework/test_scientific_coverage.py::test_derived_search_metadata_requires_original_complete_http_binding[url]",
+            "tests/framework/test_scientific_coverage.py::test_derived_search_metadata_requires_original_complete_http_binding[body]",
+            "tests/framework/test_scientific_coverage.py::test_derived_search_metadata_requires_original_complete_http_binding[incomplete]",
+            "tests/framework/test_scientific_coverage.py::test_exact_search_history_reused_across_runs_without_send_consumption_or_budget_reset",
+            "tests/framework/test_scientific_coverage.py::test_repeating_identical_query_result_preserves_scope_but_keeps_both_exact_receipts",
+            "tests/framework/test_scientific_coverage.py::test_failed_unknown_and_unsettled_searches_cannot_be_exploration_proof[failed]",
+            "tests/framework/test_scientific_coverage.py::test_failed_unknown_and_unsettled_searches_cannot_be_exploration_proof[outcome_unknown]",
+            "tests/framework/test_scientific_coverage.py::test_failed_unknown_and_unsettled_searches_cannot_be_exploration_proof[received_unsettled]",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_exact_bindings_reject_tampering[normalized]",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_exact_bindings_reject_tampering[query]",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_exact_bindings_reject_tampering[response]",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_exact_bindings_reject_tampering[operation]",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_exact_bindings_reject_tampering[campaign]",
+            "tests/framework/test_scientific_coverage.py::test_historical_search_exact_bindings_reject_tampering[consumption]",
+            "tests/framework/test_scientific_coverage.py::test_other_question_and_campaign_searches_are_not_exposed",
+            "tests/framework/test_scientific_coverage.py::test_exploration_requires_exact_current_candidate_proof_and_independent_comparison[None]",
+            "tests/framework/test_scientific_coverage.py::test_exploration_requires_exact_current_candidate_proof_and_independent_comparison[version]",
+            "tests/framework/test_scientific_coverage.py::test_exploration_requires_exact_current_candidate_proof_and_independent_comparison[scope]",
+            "tests/framework/test_scientific_coverage.py::test_exploration_requires_exact_current_candidate_proof_and_independent_comparison[proof]",
+            "tests/framework/test_scientific_coverage.py::test_exploration_requires_exact_current_candidate_proof_and_independent_comparison[screening]",
+            "tests/framework/test_scientific_coverage.py::test_exploration_requires_exact_current_candidate_proof_and_independent_comparison[no_comparison]",
+            "tests/framework/test_scientific_coverage.py::test_missing_exploration_proof_stays_a_real_supplement_gap",
+            "tests/framework/test_scientific_coverage.py::test_actual_empty_search_requires_independently_read_nearest_work_not_a_result_count[False]",
+            "tests/framework/test_scientific_coverage.py::test_actual_empty_search_requires_independently_read_nearest_work_not_a_result_count[True]",
+            "tests/framework/test_scientific_coverage.py::test_unread_nearest_work_cannot_make_empty_exploration_adequate",
+            "tests/framework/test_scientific_coverage.py::test_legacy_coverage_selectability_is_unchanged",
+            "tests/framework/test_scientific_coverage.py::test_actual_candidate_review_requires_exact_read_module_coverage[None]",
+            "tests/framework/test_scientific_coverage.py::test_actual_candidate_review_requires_exact_read_module_coverage[omitted_declared]",
+            "tests/framework/test_scientific_coverage.py::test_actual_candidate_review_requires_exact_read_module_coverage[wrong_span]",
+            "tests/framework/test_scientific_coverage.py::test_actual_candidate_review_requires_exact_read_module_coverage[new_support]",
+            "tests/framework/test_scientific_coverage.py::test_actual_candidate_review_requires_exact_read_module_coverage[deferred_core]",
+            "tests/framework/test_scientific_coverage.py::test_actual_candidate_review_requires_exact_read_module_coverage[gap_without_fact]",
+            "tests/framework/test_scientific_coverage.py::test_reviewer_new_module_gap_is_not_hidden_by_complete_author_directory",
+            "tests/framework/test_scientific_coverage.py::test_module_execution_identity_does_not_refresh_scope_but_original_proof_stays_exact",
+            "tests/framework/test_scientific_coverage.py::test_new_search_invalidates_the_old_frozen_candidate_coverage",
+            "tests/framework/test_scientific_coverage.py::test_existing_unextracted_experiment_cannot_be_deferred_to_future_candidate_validation[pending_experiments]",
+            "tests/framework/test_scientific_coverage_rules.py::test_scientific_coverage_opt_in_preserves_legacy_serialization_and_admission",
+            "tests/framework/test_scientific_coverage_rules.py::test_mechanism_discrimination_and_new_hypothesis_can_pass_without_claiming_observed_success",
+            "tests/framework/test_scientific_coverage_rules.py::test_strict_assessment_cannot_omit_an_early_scientific_duty[rubrics]",
+            "tests/framework/test_scientific_coverage_rules.py::test_strict_assessment_cannot_omit_an_early_scientific_duty[claims]",
+            "tests/framework/test_scientific_coverage_rules.py::test_strict_assessment_cannot_omit_an_early_scientific_duty[contribution]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[prb-01]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[prb-02]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[bas-01]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[bas-02]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[dat-01]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[dat-02]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_labeled_not_applicable[att-02]",
+            "tests/framework/test_scientific_coverage_rules.py::test_core_criterion_cannot_be_deferred_even_with_a_valid_obligation",
+            "tests/framework/test_scientific_coverage_rules.py::test_actual_multi_material_bridge_cannot_be_waived_by_a_replication_label",
+            "tests/framework/test_scientific_coverage_rules.py::test_single_material_requires_bridge_review_without_inventing_self_interactions",
+            "tests/framework/test_scientific_coverage_rules.py::test_relabeling_a_single_material_transfer_cannot_remove_bridge_review[fact]",
+            "tests/framework/test_scientific_coverage_rules.py::test_relabeling_a_single_material_transfer_cannot_remove_bridge_review[inference]",
+            "tests/framework/test_scientific_coverage_rules.py::test_relabeling_a_single_material_transfer_cannot_remove_bridge_review[hypothesis]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-incomplete_assessment0]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-finding_binding0]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-finding_binding1]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-finding_binding2]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-finding_binding3]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-incomplete_assessment1]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-incomplete_assessment2]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-validation_obligation0]",
+            "tests/framework/test_scientific_coverage_rules.py::test_claim_classification_requires_actual_fields_and_complete_scientific_binding[<lambda>-validation_obligation1]",
+            "tests/framework/test_scientific_coverage_rules.py::test_located_claim_cannot_drop_conditions_experimental_context_or_source_dependence[conditions]",
+            "tests/framework/test_scientific_coverage_rules.py::test_located_claim_cannot_drop_conditions_experimental_context_or_source_dependence[experimental_basis]",
+            "tests/framework/test_scientific_coverage_rules.py::test_located_claim_cannot_drop_conditions_experimental_context_or_source_dependence[limitations]",
+            "tests/framework/test_scientific_coverage_rules.py::test_located_claim_cannot_drop_conditions_experimental_context_or_source_dependence[source_independence]",
+            "tests/framework/test_scientific_coverage_rules.py::test_reviewer_reference_defects_stay_in_existing_correctable_feedback_inventory[missing_claim_evidence]",
+            "tests/framework/test_scientific_coverage_rules.py::test_reviewer_reference_defects_stay_in_existing_correctable_feedback_inventory[duplicate_claim_evidence]",
+            "tests/framework/test_scientific_coverage_rules.py::test_reviewer_reference_defects_stay_in_existing_correctable_feedback_inventory[duplicate_nearest_source]",
+            "tests/framework/test_scientific_coverage_rules.py::test_reviewer_reference_defects_stay_in_existing_correctable_feedback_inventory[duplicate_nearest_evidence]",
+            "tests/framework/test_scientific_coverage_rules.py::test_later_analysis_duty_can_be_deferred_only_with_an_exact_bound_obligation",
+            "tests/framework/test_scientific_coverage_rules.py::test_missing_nearest_work_is_a_recordable_blocking_gap_not_an_accepted_contribution",
+            "tests/framework/test_scientific_coverage_rules.py::test_unmet_early_criterion_requires_located_blocking_finding_and_prevents_selection",
+            "tests/framework/test_scientific_coverage_rules.py::test_comparison_and_final_review_cannot_bypass_new_early_requirements",
+            "tests/framework/test_scientific_coverage_rules.py::test_final_deferred_duty_accepts_exact_inspected_scientific_versions[candidate-v1]",
+            "tests/framework/test_scientific_coverage_rules.py::test_final_deferred_duty_accepts_exact_inspected_scientific_versions[method-v1]",
+            "tests/framework/test_scientific_coverage_rules.py::test_final_deferred_duty_accepts_exact_inspected_scientific_versions[plan-v1]",
+            "tests/framework/test_scientific_coverage_rules.py::test_final_deferred_duty_accepts_exact_inspected_scientific_versions[share]",
+            "tests/framework/test_scientific_coverage_rules.py::test_extraction_modules_are_concrete_modules_and_can_reuse_prior_read_science",
+            "tests/framework/test_extraction_module_coverage.py::test_initial_gap_is_a_material_coverage_need_not_the_raw_topic",
+            "tests/framework/test_extraction_module_coverage.py::test_author_module_receipt_retains_source_versions_exclusions_and_pending_work",
+            "tests/framework/test_extraction_module_coverage.py::test_incremental_module_reuses_existing_atom_without_regenerating_it_and_replays_once",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unread]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[wrong_source]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[duplicate]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[missing]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unknown_mapping]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unmapped_object]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[uncertain]",
+            "tests/framework/test_extraction_module_coverage.py::test_parsing_limited_module_keeps_gap_without_repeated_extraction_offer",
+            "tests/framework/test_extraction_module_coverage.py::test_unchanged_pending_module_does_not_refresh_its_extraction_work",
+            "tests/framework/test_extraction_module_coverage.py::test_module_receipt_and_objects_share_submission_rollback_then_idempotent_recovery",
+            "tests/framework/test_extraction_module_coverage.py::test_module_metadata_cannot_rewrite_the_saved_author_declaration",
+            "tests/framework/test_extraction_module_coverage.py::test_module_mapping_cannot_be_swapped_with_another_read_source_object",
+            "tests/framework/test_extraction_module_coverage.py::test_scientific_object_key_cannot_shadow_the_typed_module_receipt_binding",
+            "tests/framework/test_extraction_module_coverage.py::test_legacy_extraction_and_initial_gap_keep_their_original_contract",
+            "tests/framework/test_research_memory.py::test_search_exposes_origin_and_prioritizes_actual_research_links",
+            "tests/framework/test_research_memory.py::test_disabled_memory_creates_no_store",
+            "tests/framework/test_research_memory.py::test_native_store_rebuild_and_task_bound_read",
+            "tests/framework/test_research_memory.py::test_old_accepted_is_rechecked_and_summary_becomes_stale",
+            "tests/framework/test_research_memory.py::test_cross_topic_reference_is_advisory_and_requires_new_grant",
+            "tests/framework/test_research_memory.py::test_old_source_version_is_read_without_instantiating_old_runtime",
+            "tests/framework/test_research_memory.py::test_committed_proposal_index_preserves_version_and_family",
+            "tests/framework/test_research_memory.py::test_exact_content_change_is_rejected_after_grant",
+            "tests/framework/test_research_memory.py::test_blind_and_private_filter_before_matching_and_read",
+            "tests/framework/test_research_memory.py::test_old_source_review_objection_remains_searchable_readable_and_summarized[False]",
+            "tests/framework/test_research_memory.py::test_old_source_review_objection_remains_searchable_readable_and_summarized[True]",
+            "tests/framework/test_research_memory.py::test_blind_source_memory_hides_review_search_read_summary_and_cache",
+            "tests/framework/test_research_memory.py::test_invalid_summary_cannot_supply_references_and_is_not_resent[not-json]",
+            "tests/framework/test_research_memory.py::test_invalid_summary_cannot_supply_references_and_is_not_resent[{\"kind\": \"working_summary\", \"notes\": \"wrong\", \"references\": [\"forged\"]}]",
+            "tests/framework/test_research_memory.py::test_summary_interruption_replays_same_response_and_cost[after_response_saved]",
+            "tests/framework/test_research_memory.py::test_summary_interruption_replays_same_response_and_cost[after_settlement]",
+            "tests/framework/test_research_memory.py::test_summary_unknown_is_not_resent",
+            "tests/framework/test_research_memory.py::test_engineering_memory_retains_original_unknown_reservation",
+            "tests/framework/test_research_memory.py::test_engineering_repair_and_successor_references_expire_summary",
+            "tests/framework/test_research_memory.py::test_summary_capacity_failure_leaves_no_owner_or_operation",
+            "tests/framework/test_research_memory.py::test_old_consumer_cannot_start_summary_under_new_source",
+            "tests/framework/test_research_memory.py::test_policy_summary_authorization_requires_exact_owner_and_reference[missing_owner]",
+            "tests/framework/test_research_memory.py::test_policy_summary_authorization_requires_exact_owner_and_reference[forged_reference]",
+            "tests/framework/test_research_memory.py::test_policy_summary_authorization_requires_exact_owner_and_reference[forged_content]",
+            "tests/framework/test_research_memory.py::test_policy_summary_authorization_requires_exact_owner_and_reference[wrong_model]",
+            "tests/framework/test_research_memory.py::test_live_summary_respects_its_smaller_frozen_output_allowance",
+            "tests/framework/test_research_memory.py::test_summary_not_sent_explicit_recovery_and_index_rebuild",
+            "tests/framework/test_research_memory.py::test_summary_cache_reuse_across_tasks_keeps_original_cost_owner",
+            "tests/framework/test_research_memory.py::test_pagination_retains_old_counterevidence"
+          ],
+          "failed_nodes": [
+            "tests/framework/test_extraction_module_coverage.py::test_author_module_receipt_retains_source_versions_exclusions_and_pending_work",
+            "tests/framework/test_extraction_module_coverage.py::test_incremental_module_reuses_existing_atom_without_regenerating_it_and_replays_once",
+            "tests/framework/test_extraction_module_coverage.py::test_parsing_limited_module_keeps_gap_without_repeated_extraction_offer",
+            "tests/framework/test_extraction_module_coverage.py::test_unchanged_pending_module_does_not_refresh_its_extraction_work",
+            "tests/framework/test_extraction_module_coverage.py::test_module_receipt_and_objects_share_submission_rollback_then_idempotent_recovery",
+            "tests/framework/test_extraction_module_coverage.py::test_module_metadata_cannot_rewrite_the_saved_author_declaration",
+            "tests/framework/test_extraction_module_coverage.py::test_module_mapping_cannot_be_swapped_with_another_read_source_object",
+            "tests/framework/test_extraction_module_coverage.py::test_scientific_object_key_cannot_shadow_the_typed_module_receipt_binding",
+            "tests/framework/test_extraction_module_coverage.py::test_legacy_extraction_and_initial_gap_keep_their_original_contract"
+          ]
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-validation-operator-final.xml",
+          "sha256": "aa50b3b5a0ff4c7865f1ec9e405ebb007468efac18028f961948d3c80d9d137a",
+          "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+          "passed": 48,
+          "failed": 0,
+          "skipped": 0,
+          "nodes": [
+            "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[materials_only_validation]",
+            "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[compatible_science]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[missing_plan]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[scope]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[origin]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[mode]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[hash]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[omitted_config]",
+            "tests/framework/test_scientific_validation_preparation.py::test_legacy_preparation_has_no_validation_fields_or_mutated_input",
+            "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[None]",
+            "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[materials_only_validation]",
+            "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[compatible_science]",
+            "tests/framework/test_scientific_validation_preparation.py::test_validation_requires_existing_continuation_flag_before_environment_work",
+            "tests/framework/test_scientific_validation_preparation.py::test_frozen_creation_uses_existing_plan_gate_for_validation_scope",
+            "tests/framework/test_paused_handoff_preparation.py::test_handoff_flag_defaults_off_and_requires_exact_predecessor",
+            "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
+            "tests/framework/test_paused_handoff_preparation.py::test_prepare_rejects_ineligible_paused_run_before_expensive_freeze",
+            "tests/framework/test_paused_handoff_preparation.py::test_preparation_proof_uses_normal_readonly_identity_without_changing_ledger",
+            "tests/framework/test_paused_handoff_preparation.py::test_prepare_cannot_select_older_stopped_run_while_paused_current_exists",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[False]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[True]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_template_without_explicit_creation_anchor",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_creation_rejects_changed_proof_before_handoff_writes",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[None]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[mode]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[proof_hash]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[stored_proof]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[False]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[True]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_configuration_string_path_can_be_read_by_preparation",
+            "tests/framework/test_scientific_continuation_preparation.py::test_generated_start_binds_scientific_plan_to_creation_and_reentry",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[None]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[file]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[extra]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[run]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[source]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_continuation_mode_requires_successful_scientific_precheck",
+            "tests/framework/test_scientific_continuation_preparation.py::test_live_preparation_cannot_silently_regenerate_committed_science",
+            "tests/framework/test_scientific_continuation_preparation.py::test_continuation_source_boundary_uses_frozen_interpreter_without_execution",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[None]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[plan_file]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[projected_artifact]",
+            "tests/framework/test_continuation_exploration_preflight.py::test_x41_preflight_binds_exact_history_and_create_rechecks_it_without_sending",
+            "tests/framework/test_continuation_exploration_preflight.py::test_original_search_identity_error_fails_x41_preparation_before_creation",
+            "tests/framework/test_continuation_exploration_preflight.py::test_zero_send_root_identity_pause_hands_off_without_resetting_original_unknown",
+            "tests/framework/test_continuation_exploration_preflight.py::test_zero_send_wire_preview_reads_only_sealed_ancestor_requests",
+            "tests/framework/test_continuation_exploration_preflight.py::test_ancestor_wire_preview_cannot_replace_predecessor_or_change_sealed_proof[different_predecessor]",
+            "tests/framework/test_continuation_exploration_preflight.py::test_ancestor_wire_preview_cannot_replace_predecessor_or_change_sealed_proof[changed_operation_proof]"
+          ],
+          "failed_nodes": []
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-delivery-consumers-final.xml",
+          "sha256": "d4b183489cdfa18b14f1e7c863377633a47bd1ab40946a49948010c4df4e9b6d",
+          "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+          "passed": 39,
+          "failed": 0,
+          "skipped": 0,
+          "nodes": [
+            "tests/framework/test_worker_delivery.py::test_actual_science_worker_delivery_submits_and_recovers_once[None]",
+            "tests/framework/test_worker_delivery.py::test_actual_science_worker_delivery_submits_and_recovers_once[after_response_saved]",
+            "tests/framework/test_worker_delivery.py::test_actual_science_worker_delivery_submits_and_recovers_once[after_worker_result]",
+            "tests/framework/test_worker_delivery.py::test_extract_read_receipt_and_nonworker_copies_do_not_prove_delivery[summary]",
+            "tests/framework/test_worker_delivery.py::test_extract_read_receipt_and_nonworker_copies_do_not_prove_delivery[metadata]",
+            "tests/framework/test_worker_delivery.py::test_extract_read_receipt_and_nonworker_copies_do_not_prove_delivery[working_history]",
+            "tests/framework/test_worker_delivery.py::test_candidate_assessment_uses_actual_wire_and_resume_does_not_resend",
+            "tests/framework/test_worker_delivery.py::test_saved_worker_binding_and_nonworker_exclusions[wire]",
+            "tests/framework/test_worker_delivery.py::test_saved_worker_binding_and_nonworker_exclusions[task]",
+            "tests/framework/test_worker_delivery.py::test_saved_worker_binding_and_nonworker_exclusions[purpose]",
+            "tests/framework/test_worker_delivery.py::test_saved_worker_binding_and_nonworker_exclusions[phase]",
+            "tests/framework/test_worker_delivery.py::test_saved_worker_binding_and_nonworker_exclusions[kind]",
+            "tests/framework/test_worker_delivery.py::test_saved_worker_binding_and_nonworker_exclusions[repair]",
+            "tests/framework/test_worker_delivery.py::test_unsuccessful_transport_cannot_prove_delivery_or_refresh_reservation[http_rejected]",
+            "tests/framework/test_worker_delivery.py::test_unsuccessful_transport_cannot_prove_delivery_or_refresh_reservation[unknown]",
+            "tests/framework/test_worker_delivery.py::test_single_action_actual_source_delivery_survives_summary_and_tool_feedback[False]",
+            "tests/framework/test_worker_delivery.py::test_single_action_actual_source_delivery_survives_summary_and_tool_feedback[True]",
+            "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[None-None]",
+            "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[artifact-artifact_delivery]",
+            "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[binding-artifact_delivery]",
+            "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[source-source_delivery]",
+            "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[source_type-source_delivery]",
+            "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[package-unbound_package]",
+            "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit[None]",
+            "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit[after_response_saved]",
+            "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit[after_worker_result]",
+            "tests/framework/test_source_read_feedback.py::test_source_read_feedback_stops_without_new_actual_reads_and_does_not_refresh_on_resume",
+            "tests/framework/test_source_read_feedback.py::test_source_read_feedback_does_not_swallow_foreign_source_scope",
+            "tests/framework/test_review_completion.py::test_changed_source_defect_can_be_corrected_without_resetting_original_allowance",
+            "tests/framework/test_review_completion.py::test_repeated_earlier_defect_does_not_authorize_another_correction",
+            "tests/framework/test_review_completion.py::test_new_omission_cannot_hide_an_unfixed_uncertain_source_defect",
+            "tests/framework/test_review_completion.py::test_author_and_policy_receive_complete_frozen_rubrics_in_actual_requests",
+            "tests/framework/test_review_completion.py::test_source_declaration_feedback_requires_original_text_in_bound_request[None]",
+            "tests/framework/test_review_completion.py::test_source_declaration_feedback_requires_original_text_in_bound_request[missing_body]",
+            "tests/framework/test_review_completion.py::test_source_declaration_feedback_requires_original_text_in_bound_request[changed_body]",
+            "tests/framework/test_review_completion.py::test_source_declaration_feedback_requires_original_text_in_bound_request[wire_missing]",
+            "tests/framework/test_live_candidate_recovery.py::test_nonempty_acquisition_candidate_submission_uses_projected_frozen_package",
+            "tests/framework/test_live_candidate_recovery.py::test_second_candidate_format_failure_is_delivered_to_bound_reviewer_and_recovers[after_response_saved]",
+            "tests/framework/test_live_candidate_recovery.py::test_second_candidate_format_failure_is_delivered_to_bound_reviewer_and_recovers[after_worker_result]"
+          ],
+          "failed_nodes": []
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-validation-flow-final.xml",
+          "sha256": "3c9e738097b1642648aa31b78a94b645a5b1c8c4aa3476cfa8d04dc21cd7d783",
+          "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+          "passed": 4,
+          "failed": 0,
+          "skipped": 0,
+          "nodes": [
+            "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[None]",
+            "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[known_ablation]",
+            "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[wrong_method]",
+            "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[unsupported_transfer]"
+          ],
+          "failed_nodes": []
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x43-final-b-fixture-recheck.xml",
+          "sha256": "4df947342a6d308c05b286669b2d402d2d51d11d847e745a37d128bfb4344c62",
+          "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+          "passed": 17,
+          "failed": 0,
+          "skipped": 0,
+          "nodes": [
+            "tests/framework/test_extraction_module_coverage.py::test_initial_gap_is_a_material_coverage_need_not_the_raw_topic",
+            "tests/framework/test_extraction_module_coverage.py::test_author_module_receipt_retains_source_versions_exclusions_and_pending_work",
+            "tests/framework/test_extraction_module_coverage.py::test_incremental_module_reuses_existing_atom_without_regenerating_it_and_replays_once",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unread]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[wrong_source]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[duplicate]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[missing]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unknown_mapping]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unmapped_object]",
+            "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[uncertain]",
+            "tests/framework/test_extraction_module_coverage.py::test_parsing_limited_module_keeps_gap_without_repeated_extraction_offer",
+            "tests/framework/test_extraction_module_coverage.py::test_unchanged_pending_module_does_not_refresh_its_extraction_work",
+            "tests/framework/test_extraction_module_coverage.py::test_module_receipt_and_objects_share_submission_rollback_then_idempotent_recovery",
+            "tests/framework/test_extraction_module_coverage.py::test_module_metadata_cannot_rewrite_the_saved_author_declaration",
+            "tests/framework/test_extraction_module_coverage.py::test_module_mapping_cannot_be_swapped_with_another_read_source_object",
+            "tests/framework/test_extraction_module_coverage.py::test_scientific_object_key_cannot_shadow_the_typed_module_receipt_binding",
+            "tests/framework/test_extraction_module_coverage.py::test_legacy_extraction_and_initial_gap_keep_their_original_contract"
+          ],
+          "failed_nodes": []
+        }
+      ],
+      "checks": {
+        "actual_worker_wire": true,
+        "first_delivery_before_summary": true,
+        "real_capacity_trigger": true,
+        "cumulative_delivery_and_recovery": true,
+        "reviewer131072_actual_wire": true,
+        "no_new_grant_or_unknown_resend": true
+      },
+      "boundary": "Current maintenance only; original201-node source binding and original live failure stay above unchanged. Same final source tested in batches; nine storage fixture failures repaired with17-node supplement.",
+      "failed_and_intermediate_checks": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-first-delivery-dev-a.xml",
+          "sha256": "7b8e83cb0cf8c1a41236e00f2a70001ae8176818374b8a1c888cda0c25d98df0",
+          "classification": "New live transport fixture used Policy instead of genuine scientific worker; fixture corrected."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-first-delivery-dev-b.xml",
+          "sha256": "e9418e14db1113523d3d9d899c722662a357337def84192386e00ac6d0e951bf",
+          "classification": "Mock HTTP client factory fixture corrected; no real provider used."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-consumers-a.xml",
+          "sha256": "9e802446648226dcec84caa50466e467c555d22eec08ebdc930759b2becc5f8a",
+          "classification": "New fixture attempted extraction before native acquisition."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-consumers-b.xml",
+          "sha256": "e13928f2f53eb80c83c14d11128b96455f5fd05aef8d227a49712f18d4d5ad53",
+          "classification": "Old all-fail stop assertion conflicted with existing independent legal work; assert no extra correction grant/task instead."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-consumers-c.xml",
+          "sha256": "05b2e76af2eac02f518b56f4086a58ba4b6ec5b3ca3db4a16eef26bb0e7d7688",
+          "classification": "Old synthesis fixture reviewed only four of six assigned objects; corrected native review batches."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-delivery-final.xml",
+          "sha256": "70838e5ae7344701985f4f67d3f9dbafcf31070d790337c49745f7a5c01993f2",
+          "classification": "Exclude known repair before checking raw response; extra legacy single-action suite lacked acquisition. That suite is not claimed as passed."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-protocol-supplement.xml",
+          "sha256": "c650f602888c896761a628b8d562c6830f19812dce9009b5333821725a53e869",
+          "classification": "New mock responder treated acquisition_intent dict as an attribute."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-protocol-supplement2.xml",
+          "sha256": "e2c1a0b831e3f4b3cff81fc21caa4a7f45bde59849e0f9dc7054a062ba380fe1",
+          "classification": "Gap fixture confused automatic adjacent receipts with explicitly requested reads."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-protocol-supplement3.xml",
+          "sha256": "2cea82ce3b9dafef79700a42d877ffa4c8201760d8a527b4f8fe199da3481a18",
+          "classification": "Acquisition schema feedback uses native ToolStrategy, not obsolete format lane."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-protocol-final.xml",
+          "sha256": "b59f055be88195cefd5fc1636367c77915d4d05ac53109495cf02c083ac95cf1",
+          "classification": "Fixture assumed ToolStrategy feedback status=error rather than its actual not-submitted content."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-worker-single-action-feedback.xml",
+          "sha256": "873f4fc693514617a99c9a7c64afcb26c97f829c0be9998bdcb7da2f402a3a6b",
+          "classification": "New counting assertion included search/fetch payloads as model AI data."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-validation-flow-a.xml",
+          "sha256": "6aeba924adb84813308594fd6560c88b6b7c3f2fb03be86554f02ad5c136cdba",
+          "classification": "Fixture omitted native Policy close_gaps; Gate correctly preserved unresolved obligation."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x43-materials-initial.xml",
+          "sha256": "4799ceca19f71c2a8f54ae70f9bf0e2326da3299f26c3f5d4520708f3bbc49de",
+          "classification": "Final fixture assertion tried to read original task via a new run; permission correctly rejected."
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x43-scope-dev.xml",
+          "sha256": "cceca1d3938fc08ac9d3745291b0be353827879529fd7127282b15fb23799078",
+          "classification": "Fixture compared all campaign source-work rows instead of preserving original rows while new authorized scope adds its work."
+        }
+      ],
+      "final_regression_repair": {
+        "batch": "p333-x43-final-b.xml",
+        "passed": 150,
+        "failed": 9,
+        "cause": "The old extraction-module storage fixture saved a response without original model input. The new delivery Gate correctly rejected it before module validation.",
+        "change": "Only test_extraction_module_coverage.module_response now saves the frozen package, already-read source bodies and authorized artifacts; it creates no reads and relaxes no Gate.",
+        "supplement": {
+          "file": "E-DARA-framework-data/tmp/user/p333-x43-final-b-fixture-recheck.xml",
+          "sha256": "4df947342a6d308c05b286669b2d402d2d51d11d847e745a37d128bfb4344c62"
+        },
+        "supplement_passed": 17,
+        "production_source_unchanged": true
+      },
+      "zero_send_preparation": {
+        "attempt": 60,
+        "status": "ready_not_started",
+        "run_id": null,
+        "frozen_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
+        "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+        "config_sha256": "282707f907f0bb0d7cd3249cb5d72f2811d7345c0f13cf70dfc6a81c43cbf1a0",
+        "configuration_changes": [
+          {
+            "field": "models.reviewer.max_output_tokens",
+            "before": 32768,
+            "after": 131072
+          },
+          {
+            "field": "scientific_validation",
+            "before": null,
+            "after": {
+              "mode": "materials_only_validation",
+              "origin_run_id": "46bfe6dea10641d3992896a90deb75fa",
+              "validation_scope": "scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94"
+            }
+          }
+        ],
+        "initial_activation": {
+          "boundary": "Counts describe this sealed source plan's activation, not new scientific progress. Earlier inactive science remains in the original run and ancestry proofs. Engineering successors keep the same validation_scope; original fees, unknown holds and subject authority remain unchanged.",
+          "compatibility_counts": {
+            "anchor": {
+              "invalidated": 0,
+              "retained": 1
+            },
+            "atom": {
+              "invalidated": 0,
+              "retained": 6
+            },
+            "candidate": {
+              "invalidated": 0,
+              "retained": 1
+            },
+            "gap_resolution": {
+              "invalidated": 0,
+              "retained": 1
+            },
+            "obligation": {
+              "invalidated": 0,
+              "retained": 1
+            },
+            "parsed": {
+              "invalidated": 0,
+              "retained": 5
+            },
+            "relation": {
+              "invalidated": 0,
+              "retained": 8
+            },
+            "screening": {
+              "invalidated": 0,
+              "retained": 5
+            },
+            "source_review": {
+              "invalidated": 0,
+              "retained": 20
+            },
+            "statement": {
+              "invalidated": 0,
+              "retained": 5
+            }
+          },
+          "counts": {
+            "anchor": {
+              "active": 0,
+              "historical": 1,
+              "invalidated": 0
+            },
+            "atom": {
+              "active": 0,
+              "historical": 6,
+              "invalidated": 0
+            },
+            "candidate": {
+              "active": 0,
+              "historical": 1,
+              "invalidated": 0
+            },
+            "gap_resolution": {
+              "active": 0,
+              "historical": 1,
+              "invalidated": 0
+            },
+            "obligation": {
+              "active": 0,
+              "historical": 1,
+              "invalidated": 0
+            },
+            "parsed": {
+              "active": 5,
+              "historical": 0,
+              "invalidated": 0
+            },
+            "problem_anchor": {
+              "active": 1,
+              "historical": 0,
+              "invalidated": 0
+            },
+            "relation": {
+              "active": 0,
+              "historical": 8,
+              "invalidated": 0
+            },
+            "screening": {
+              "active": 0,
+              "historical": 5,
+              "invalidated": 0
+            },
+            "source_review": {
+              "active": 0,
+              "historical": 20,
+              "invalidated": 0
+            },
+            "statement": {
+              "active": 0,
+              "historical": 5,
+              "invalidated": 0
+            }
+          },
+          "mode": "materials_only_validation",
+          "model_requests": 0,
+          "new_live_runs_created": 0,
+          "origin_run_id": "46bfe6dea10641d3992896a90deb75fa",
+          "requested_mode": "materials_only_validation",
+          "scientific_continuation_plan_sha256": "8457ebeca246833c8fd787001dbbed61c4505509606581cec62a24b97abab0d1",
+          "validation_scope": "scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94"
+        },
+        "wire_previews": 40,
+        "reviewer_wire_preview": {
+          "input_bound": 716242,
+          "original_operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
+          "output_limit": 131072,
+          "purpose": "reviewer",
+          "quote_microusd": 139779,
+          "request_fingerprint": "9a2e6531d85266f0fb7cd4124676453b2e801fd1fad01732d40ef3c2ff5b0652",
+          "request_owner_run_id": "46bfe6dea10641d3992896a90deb75fa",
+          "sends": 0,
+          "status": "ready",
+          "wire_sha256": "cc6f754bd5aa2a42e424b3caa75461b341737824ee408a7e6b85cac0201b1cd9"
+        },
+        "checks": {
+          "complete_zero_send_preview": true,
+          "consistent_sqlite_backup": true,
+          "installed_source": true,
+          "new_live_runs_created": true,
+          "predecessor_eligibility": true,
+          "previous_owner_exited": true,
+          "scientific_continuation": true,
+          "service_and_budget_checked": true,
+          "source_and_material_binding": true
+        },
+        "model_requests": 0,
+        "new_live_runs_created": 0,
+        "launch_intent_present": false,
+        "run_identity_present": false,
+        "campaign": {
+          "generation_limit_microusd": 50000000,
+          "evaluation_limit_microusd": 6000000,
+          "total_limit_microusd": 56000000,
+          "spent_microusd": 35015341,
+          "unknown_held_microusd": 1889751,
+          "generation_available_microusd": 13094908
+        },
+        "ledger_unchanged_except_capture_time": true,
+        "monitoring_status": "PAUSED",
+        "run59_paused": true,
+        "artifacts": [
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/prepare-result.json",
+            "sha256": "2c18d2f18a909c3b45679e032d6f249f46258f621c35883ebddc2b776274b337"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/release-ready.json",
+            "sha256": "473461d45e5b5ee1f46e7b198c374055450793241d8ef80ceca71ad34fe971de"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/installed-package.json",
+            "sha256": "237a51e9a3114870f15d3e5c2151adebcef3ab0d24bac09bf965c1c65187097f"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/installed-preview.json",
+            "sha256": "5b5051c99bd876bb718d9205b26118c9e46c7e4a42e19755f609ec9211dacd5c"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/scientific-continuation.json",
+            "sha256": "14132acd17aa7350cdcdf5f913fb17ef4392589e7dbeff5c230be8d3dd766307"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/wire-preview.json",
+            "sha256": "58f0a06ab06fd6d6cbe5cb03b5aba1842993e611cc87ebb83db171ab10bbe3ba"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/materials-preparation.json",
+            "sha256": "20dc8b58d42785a6571bcec6117de814e632166b10eed51383c01f3c6420c0cc"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/ledger-snapshot-before.json",
+            "sha256": "f7465f0b3688d3edc5aef75d2af42fcd27295118ca03bd0eb4f70731ee0593a4"
+          },
+          {
+            "file": "E-DARA-framework-data/tmp/user/p333-x43/ledger-after-preparation.json",
+            "sha256": "03533d0dc59b533b9d25a17cba63c358172a727e60dd153d4db372771fa6936d"
+          }
+        ],
+        "endpoint_empirically_verified": false,
+        "capability_basis": "Existing user-authorized upstream documentation; AutoDL endpoint not tested by this delivery.",
+        "official_reference": "https://docs.z.ai/guides/vlm/glm-5.3-flash",
+        "real_start_requires_new_explicit_instruction": true
+      },
+      "new_test_nodes": 59,
+      "test_nodes_run": 352
     }
   }
 }

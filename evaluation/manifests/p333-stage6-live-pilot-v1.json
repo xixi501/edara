@@ -4856,7 +4856,7 @@
   "latest_observed": {
     "attempt": 59,
     "run_id": "46bfe6dea10641d3992896a90deb75fa",
-    "observed_at": "2026-10-19T05:55:33.670569+00:00",
+    "observed_at": "2026-10-19T07:11:52.514473+00:00",
     "paused": true,
     "stopped": false,
     "control_snapshot_verified": true,
@@ -5004,7 +5004,7 @@
     "generation_available_microusd": 13094908,
     "proposal_status": "not_complete",
     "external_evaluation_status": "not_run",
-    "recording_scope": "Frozen paused snapshot, actual process/OS-lock check and consistent read-only SQL; no new formal science results. Task receipts alone do not prove worker source delivery.",
+    "recording_scope": "Frozen59 remains paused; native read-only observe and real Python process check, unchanged pre/post preparation ledger; prospective60 has no run identity, launch intent or model requests.",
     "evidence": {
       "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
       "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
@@ -5015,8 +5015,8 @@
     "discussion_stop": {
       "user_requested_discussion_stop": true,
       "automatic_monitoring": "PAUSED",
-      "implementation": "not_started",
-      "new_run": "not_started",
+      "implementation": "offline_verified",
+      "new_run": "attempt60_prepared_not_started",
       "formal_new_scientific_results": 0,
       "run_cost_microusd": 317635,
       "all40_operations_received": true,
@@ -5058,8 +5058,9 @@
         "endpoint_empirically_verified": false,
         "budget_increase": false
       },
-      "next_step": "Discuss output/delivery fixes and a new scoped scientific validation run before implementation or startup; no automatic continuation."
-    }
+      "next_step": "Wait for explicit startup instruction; no automatic continuation, resume or external evaluation."
+    },
+    "prepared_attempt": 60
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -5143,12 +5144,12 @@
     }
   ],
   "pending_decision": {
-    "action": "Continue same frozen56 under native guards while independent legal work progresses. Never resend or replace the unknown candidate request. A new-source engineering successor still requires exact scientific-stage compatibility.",
-    "automatic_continuation": true,
-    "next_attempt_authorized": true,
-    "explicit_resume_required": false,
+    "action": "Await explicit instruction before starting the prepared material-only validation attempt60. Do not resume59 or enable monitoring automatically.",
+    "automatic_continuation": false,
+    "next_attempt_authorized": false,
+    "explicit_resume_required": true,
     "external_evaluation_authorized": false,
-    "next_attempt_scope": "Only if a proven source repair requires a new frozen engineering successor; never to reset scientific rejection or retries."
+    "next_attempt_scope": "Only the sealed scientific-validation scope from59, same campaign budget and original unknown subjects."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -5228,9 +5229,9 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "ordinary_engineering": "Fix generally, verify offline, resume same frozen environment if possible; otherwise use native compatible handoff.",
-    "unknown": "Never blindly resend or replace originalB; continue independent legal work while available. Pause/report external reconciliation only when safe legal work is exhausted.",
-    "scientific": "Preserve insufficiency, independent review and rubrics; no quota reset or fabricated completion."
+    "preparation": "Offline implementation and zero-send freeze only; actual startup requires a later explicit user instruction.",
+    "unknown": "Keep original B and all historical unknown reservations; never replace or blindly resend.",
+    "scientific": "Retain six-dimensional coverage, independent14rubric review and two-candidate completion; report incomplete when budget or unknown prevents adequate work."
   },
   "historical_stop_boundaries": [
     {
@@ -5422,5 +5423,221 @@
     "applied_to_run56_frozen_environment": false,
     "same_frozen_resume_uses_original_guard": true,
     "new_scientific_attempt_created": false
+  },
+  "materials_validation_preparation": {
+    "feature_id": "P333-X43",
+    "acceptance_manifest": "evaluation/manifests/p333-materials-validation-v1.json",
+    "attempt": 60,
+    "status": "ready_not_started",
+    "run_id": null,
+    "frozen_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
+    "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+    "config_sha256": "282707f907f0bb0d7cd3249cb5d72f2811d7345c0f13cf70dfc6a81c43cbf1a0",
+    "configuration_changes": [
+      {
+        "field": "models.reviewer.max_output_tokens",
+        "before": 32768,
+        "after": 131072
+      },
+      {
+        "field": "scientific_validation",
+        "before": null,
+        "after": {
+          "mode": "materials_only_validation",
+          "origin_run_id": "46bfe6dea10641d3992896a90deb75fa",
+          "validation_scope": "scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94"
+        }
+      }
+    ],
+    "initial_activation": {
+      "boundary": "Counts describe this sealed source plan's activation, not new scientific progress. Earlier inactive science remains in the original run and ancestry proofs. Engineering successors keep the same validation_scope; original fees, unknown holds and subject authority remain unchanged.",
+      "compatibility_counts": {
+        "anchor": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "atom": {
+          "invalidated": 0,
+          "retained": 6
+        },
+        "candidate": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "gap_resolution": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "obligation": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "parsed": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "relation": {
+          "invalidated": 0,
+          "retained": 8
+        },
+        "screening": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "source_review": {
+          "invalidated": 0,
+          "retained": 20
+        },
+        "statement": {
+          "invalidated": 0,
+          "retained": 5
+        }
+      },
+      "counts": {
+        "anchor": {
+          "active": 0,
+          "historical": 1,
+          "invalidated": 0
+        },
+        "atom": {
+          "active": 0,
+          "historical": 6,
+          "invalidated": 0
+        },
+        "candidate": {
+          "active": 0,
+          "historical": 1,
+          "invalidated": 0
+        },
+        "gap_resolution": {
+          "active": 0,
+          "historical": 1,
+          "invalidated": 0
+        },
+        "obligation": {
+          "active": 0,
+          "historical": 1,
+          "invalidated": 0
+        },
+        "parsed": {
+          "active": 5,
+          "historical": 0,
+          "invalidated": 0
+        },
+        "problem_anchor": {
+          "active": 1,
+          "historical": 0,
+          "invalidated": 0
+        },
+        "relation": {
+          "active": 0,
+          "historical": 8,
+          "invalidated": 0
+        },
+        "screening": {
+          "active": 0,
+          "historical": 5,
+          "invalidated": 0
+        },
+        "source_review": {
+          "active": 0,
+          "historical": 20,
+          "invalidated": 0
+        },
+        "statement": {
+          "active": 0,
+          "historical": 5,
+          "invalidated": 0
+        }
+      },
+      "mode": "materials_only_validation",
+      "model_requests": 0,
+      "new_live_runs_created": 0,
+      "origin_run_id": "46bfe6dea10641d3992896a90deb75fa",
+      "requested_mode": "materials_only_validation",
+      "scientific_continuation_plan_sha256": "8457ebeca246833c8fd787001dbbed61c4505509606581cec62a24b97abab0d1",
+      "validation_scope": "scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94"
+    },
+    "wire_previews": 40,
+    "reviewer_wire_preview": {
+      "input_bound": 716242,
+      "original_operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
+      "output_limit": 131072,
+      "purpose": "reviewer",
+      "quote_microusd": 139779,
+      "request_fingerprint": "9a2e6531d85266f0fb7cd4124676453b2e801fd1fad01732d40ef3c2ff5b0652",
+      "request_owner_run_id": "46bfe6dea10641d3992896a90deb75fa",
+      "sends": 0,
+      "status": "ready",
+      "wire_sha256": "cc6f754bd5aa2a42e424b3caa75461b341737824ee408a7e6b85cac0201b1cd9"
+    },
+    "checks": {
+      "complete_zero_send_preview": true,
+      "consistent_sqlite_backup": true,
+      "installed_source": true,
+      "new_live_runs_created": true,
+      "predecessor_eligibility": true,
+      "previous_owner_exited": true,
+      "scientific_continuation": true,
+      "service_and_budget_checked": true,
+      "source_and_material_binding": true
+    },
+    "model_requests": 0,
+    "new_live_runs_created": 0,
+    "launch_intent_present": false,
+    "run_identity_present": false,
+    "campaign": {
+      "generation_limit_microusd": 50000000,
+      "evaluation_limit_microusd": 6000000,
+      "total_limit_microusd": 56000000,
+      "spent_microusd": 35015341,
+      "unknown_held_microusd": 1889751,
+      "generation_available_microusd": 13094908
+    },
+    "ledger_unchanged_except_capture_time": true,
+    "monitoring_status": "PAUSED",
+    "run59_paused": true,
+    "artifacts": [
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/prepare-result.json",
+        "sha256": "2c18d2f18a909c3b45679e032d6f249f46258f621c35883ebddc2b776274b337"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/release-ready.json",
+        "sha256": "473461d45e5b5ee1f46e7b198c374055450793241d8ef80ceca71ad34fe971de"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/installed-package.json",
+        "sha256": "237a51e9a3114870f15d3e5c2151adebcef3ab0d24bac09bf965c1c65187097f"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/installed-preview.json",
+        "sha256": "5b5051c99bd876bb718d9205b26118c9e46c7e4a42e19755f609ec9211dacd5c"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/scientific-continuation.json",
+        "sha256": "14132acd17aa7350cdcdf5f913fb17ef4392589e7dbeff5c230be8d3dd766307"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/wire-preview.json",
+        "sha256": "58f0a06ab06fd6d6cbe5cb03b5aba1842993e611cc87ebb83db171ab10bbe3ba"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/materials-preparation.json",
+        "sha256": "20dc8b58d42785a6571bcec6117de814e632166b10eed51383c01f3c6420c0cc"
+      },
+      {
+        "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/ledger-snapshot-before.json",
+        "sha256": "f7465f0b3688d3edc5aef75d2af42fcd27295118ca03bd0eb4f70731ee0593a4"
+      },
+      {
+        "file": "E-DARA-framework-data/tmp/user/p333-x43/ledger-after-preparation.json",
+        "sha256": "03533d0dc59b533b9d25a17cba63c358172a727e60dd153d4db372771fa6936d"
+      }
+    ],
+    "endpoint_empirically_verified": false,
+    "capability_basis": "Existing user-authorized upstream documentation; AutoDL endpoint not tested by this delivery.",
+    "official_reference": "https://docs.z.ai/guides/vlm/glm-5.3-flash",
+    "real_start_requires_new_explicit_instruction": true
   }
 }

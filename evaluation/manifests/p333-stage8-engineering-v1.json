@@ -406,5 +406,17 @@
     "manifest_sha256": "02b784de8612fca0e5492e7676feeedee62b533968bfa657fc67e02ff6a62bb8",
     "repository_commit": "3e3cb2d",
     "boundary": "Previous structure/installed-control progress retained in Git; final terminal binding follows."
+  },
+  "maintenance": {
+    "framework_convergence": {
+      "status": "in_progress",
+      "baseline_commit": "a025370d9b3869695df9fa363912bba8705ed516",
+      "historical_plan_blob": "215ae98a06f7e59845e381497d56b67b04c3040a",
+      "scope": "Framework-only current entry; retain necessary pure rules, retire legacy execution and its exclusive consumers; validate offline without touching real runs.",
+      "current_stage": 1,
+      "actual_paid_cost_microusd": 0,
+      "deployment": false,
+      "old_evidence_unchanged": true
+    }
   }
 }

@@ -18365,6 +18365,15 @@
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
+      },
+      "maintenance": {
+        "framework_convergence": {
+          "status": "in_progress",
+          "contract_change": "Current distribution supports edara-framework only; historical edara-agent restores through pinned legacy packages. Preserve useful domain capabilities, remove redundant legacy execution and exclusive consumers after dependency inventory.",
+          "baseline_commit": "a025370d9b3869695df9fa363912bba8705ed516",
+          "evidence": "evaluation/manifests/p333-stage8-engineering-v1.json#maintenance.framework_convergence",
+          "live_execution_authorized": false
+        }
       }
     },
     {

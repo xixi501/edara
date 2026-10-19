@@ -79,10 +79,12 @@ def acquisition_output(task, repo, schema):
                     raise ValueError("gap_results.span_ids must be explicitly requested and actually delivered; use [] when unable/unresolved without new evidence")
             if reading_feedback:
                 problem, _ = _source_read_problem(task, repo, self)
+                catalogue = _catalog_screening_instruction(
+                    _catalog_screening_ids(task, package, self, repo.documents(task)))
                 mappings = _module_mapping_problem(task, repo, self)
-                if problem or mappings:
+                if problem or catalogue or mappings:
                     raise ValueError("\n".join(item for item in (
-                        _source_read_instruction(problem) if problem else None, mappings) if item))
+                        _source_read_instruction(problem) if problem else None, catalogue, mappings) if item))
             return self
 
     def feedback(error):
@@ -187,10 +189,36 @@ class ToolAuthorization(AgentMiddleware):
         return result
 
 
-def _unread_screening_context(package, draft, reads):
+def _catalog_screening_ids(task, package, draft, documents):
+    """Recognize only frozen, unavailable metadata; never grant scientific reads."""
+    if task.work_kind not in {"acquire", "extract"} or not package.material_coverage:
+        return ()
+    parsed = {document.source_id for document in documents}
+    unavailable = {source["source_id"] for source in package.material_coverage.get("sources", ())
+                   if source.get("parsed") is False and "document_id" in source
+                   and source["document_id"] is None and source["source_id"] not in parsed}
+    return tuple(sorted({screening.source_id for screening in draft.source_screenings
+                         if screening.source_id in unavailable and screening.basis == "catalog"
+                         and not screening.span_ids}))
+
+
+def _catalog_screening_instruction(source_ids):
+    if not source_ids:
+        return None
+    return ("These frozen catalogue entries have no authorized parsed document: " + ", ".join(source_ids)
+            + ". Author source_screenings require a parsed source; metadata alone cannot be submitted as an author "
+            "reading choice. Correct those declarations in this same draft and preserve unavailable material as an "
+            "unresolved limitation or gap. Do not invent spans, treat missing fulltext as scientific exclusion, or "
+            "change the independent Reviewer's coverage judgment. Already delivered source text need not be read "
+            "again merely to correct these catalogue declarations.")
+
+
+def _unread_screening_context(package, draft, reads, *, catalogue_ids=()):
     """Return exact screen/required spans the worker cited without reading."""
 
-    citations = (*draft.source_screenings, *(draft.extraction_coverage or ()))
+    citations = (*(screening for screening in draft.source_screenings
+                   if not (screening.source_id in catalogue_ids and screening.basis == "catalog"
+                           and not screening.span_ids)), *(draft.extraction_coverage or ()))
     if citations:
         read_ids = {read.span_id for read in reads}
         missing = []
@@ -222,8 +250,11 @@ def _source_read_problem(task, repo, draft):
         package = repo._package(db, task)  # Also checks exact saved task identity.
         documents = repo._documents(db, task)
         authorized = set(package.source_ids) | {doc.source_id for doc in documents}
+        catalogue_ids = _catalog_screening_ids(task, package, draft, documents)
         citations = (*draft.source_screenings, *(draft.extraction_coverage or ()))
-        if any(item.source_id not in authorized for item in citations):
+        if (any(item.source_id not in authorized and not (item.source_id in catalogue_ids
+                and item.basis == "catalog" and not item.span_ids) for item in draft.source_screenings)
+                or any(item.source_id not in authorized for item in draft.extraction_coverage or ())):
             raise FrameworkError("scope_violation", "Source screening exceeds this task's source grant")
         owners = {span.span_id: doc.source_id for doc in documents for span in doc.spans}
         if any(span in owners and owners[span] != item.source_id
@@ -236,7 +267,7 @@ def _source_read_problem(task, repo, draft):
         reads = repo._science_reads(db, task.task_id)
         # An acquire task can gain source grants through its recorded fetches.
         package = package.model_copy(update={"source_ids": tuple(sorted(authorized))})
-        problem = _unread_screening_context(package, draft, reads)
+        problem = _unread_screening_context(package, draft, reads, catalogue_ids=catalogue_ids)
         from ..storage.science_submission import extraction_mapping_diagnostics
         mappings = extraction_mapping_diagnostics(repo, db, task, package, draft, reads)
         missing = sorted({span for item in mappings if item["code"] == "unread_source"
@@ -369,6 +400,11 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     if isinstance(backend, LiveModelDescriptor):
         prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     package = repo.package(task)
+    if task.work_kind in {"acquire", "extract"} and package.material_coverage:
+        prompt["author_screening_scope"] = (
+            "The coverage directory also lists unavailable catalogue sources. Author source_screenings require an "
+            "authorized parsed document; an unparsed entry remains an unresolved material gap, not an author "
+            "exclusion or a reading receipt. The independent Reviewer assesses its coverage separately.")
     output_schema = draft_schema(task.work_kind, material_coverage=bool(package.material_coverage),
         scientific_coverage=bool(package.scientific_coverage_contract),
         eligible_evidence_ids=package.eligible_evidence_ids,
@@ -406,6 +442,10 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         problem, _ = await asyncio.to_thread(_source_read_problem, task, repo, draft)
         if problem:
             raise FrameworkError("unread_source", "Final draft still cites unread source text: " + problem)
+        catalogue = _catalog_screening_instruction(
+            _catalog_screening_ids(task, package, draft, await asyncio.to_thread(repo.documents, task)))
+        if catalogue:
+            raise FrameworkError("invalid_model_output", catalogue)
         mappings = await asyncio.to_thread(_module_mapping_problem, task, repo, draft)
         if mappings:
             raise FrameworkError("invalid_model_output", mappings)

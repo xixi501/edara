@@ -24012,8 +24012,32 @@
           "src/edara/framework/storage/scientific_coverage.py",
           "src/edara/framework/storage/scientific_validation.py",
           "src/edara/framework/storage/worker_delivery.py",
-          "tools/framework_live_attempt.py"
-        ]
+          "tools/framework_live_attempt.py",
+          "src/edara/framework/storage/execution_maintenance.py",
+          "tests/framework/test_source_read_feedback.py",
+          "tests/framework/test_science_worker_screening_feedback.py",
+          "tests/framework/test_catalog_feedback_maintenance.py"
+        ],
+        "maintenance": {
+          "catalog_screening_feedback": {
+            "status": "implemented_pending_final_validation",
+            "observed_source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
+            "problem": "A complete extract draft included a catalog-only excluded source visible in its frozen material coverage, but the author parsed-source gate aborted before same-task feedback.",
+            "change": "Return precise existing ToolStrategy feedback only for a frozen catalog source with no document, catalog basis and no spans; preserve parsed-only author submission, actual reading requirements and independent Reviewer coverage.",
+            "boundaries": [
+              "No automatic draft editing or scientific acceptance.",
+              "Foreign sources, module document bindings and missing actual reads retain their existing checks.",
+              "No grant refresh, new scheduler, unknown resend or changes to frozen packages.",
+              "Any live recovery must use a separately verified existing maintenance or compatibility path; no deployment claimed by this registration."
+            ],
+            "acceptance": [
+              "Same-task fake worker receives exact feedback and can submit a corrected source-bound draft.",
+              "Foreign/mixed sources and catalog-as-read proofs remain rejected.",
+              "Original response, request, budget scope, cumulative sends and checkpoint replay are preserved."
+            ],
+            "source_binding_guard": "Existing execution-maintenance accepts catalog_screening_guards only after proving the exact saved settled normal-worker draft, task, actual wire and frozen unavailable catalogue entry; whole-draft foreign source/module checks still apply. This guard changes only the execution binding and creates no task replay or transport grant, so an already pending successor continues its own checkpoint."
+          }
+        }
       },
       "non_goals": [
         "No unknown resend or fee-hold release.",

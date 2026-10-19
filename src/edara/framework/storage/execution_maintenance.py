@@ -30,7 +30,7 @@ EXECUTION_FILES = {
     "framework/storage/execution_maintenance.py",
     "framework/storage/extraction_scope.py", "framework/storage/science_submission.py",
     "framework/storage/model_recovery_adapter.py", "framework/storage/live_calls.py",
-    "framework/providers/live.py", "framework/runtime/host.py", "framework/version.py",
+    "framework/providers/live.py", "framework/runtime/host.py", "framework/runtime/science.py", "framework/version.py",
     "framework/providers/recovery_policy.py",
     # Removed paths remain explicit migration inputs, never runtime imports.
     "agent/model_recovery.py", "llm/transfer_diagnostics.py", "artifacts.py", "errors.py",
@@ -144,6 +144,48 @@ def _snapshot(repo, db):
     return {"database": database, "checkpoint": checkpoint_hash}
 
 
+def _catalog_screening_guard(repo, db, task_id):
+    """Prove a saved execution-feedback defect without reopening its failed task."""
+    from langchain_core.messages import AIMessage, messages_from_dict
+    from ..domain.workspace import ScopedBlob
+    from ..domain.science_output import validate_draft
+    from ..runtime.science import _catalog_screening_ids, _source_read_problem
+    from .worker_delivery import verified_worker_request
+
+    task = repo._task(db, task_id)
+    failure = db.execute("SELECT * FROM failures WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
+    row = db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' ORDER BY rowid DESC LIMIT 1",
+                     (repo.run_id, task_id)).fetchone()
+    if (task.work_kind not in {"acquire", "extract"} or task.role != "evidence" or not failure
+            or failure["code"] != "scope_violation"
+            or failure["message"] != "Source screening exceeds this task's source grant"
+            or repo.is_cancelled(task_id)
+            or db.execute("SELECT 1 FROM commits WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
+            or not row or row["phase"] != "received" or row["cost"] is None or row["hold"]
+            or not row["response_ref"]):
+        raise FrameworkError("maintenance_ineligible", "Catalogue feedback needs its exact uncommitted, settled author failure")
+    if verified_worker_request(repo, task, row, db=db) is None:
+        raise FrameworkError("maintenance_ineligible", "Catalogue feedback needs the original normal worker request and response")
+    response = messages_from_dict([repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))])[0]
+    if (not isinstance(response, AIMessage) or response.invalid_tool_calls or len(response.tool_calls) != 1
+            or response.tool_calls[0]["name"] != "ScienceDraft"):
+        raise FrameworkError("maintenance_ineligible", "Catalogue feedback needs a complete saved ScienceDraft")
+    package = repo._package(db, task)
+    draft = validate_draft(response.tool_calls[0]["args"], task,
+        material_coverage=bool(package.material_coverage), scientific_coverage=bool(package.scientific_coverage_contract),
+        eligible_evidence_ids=package.eligible_evidence_ids)
+    sources = _catalog_screening_ids(task, package, draft, repo._documents(db, task))
+    if not sources:
+        raise FrameworkError("maintenance_ineligible", "Saved draft has no frozen unavailable catalogue screening defect")
+    # Whole-draft authorization still rejects a foreign source hidden alongside
+    # a known catalogue item. Reading/mapping feedback remains the worker's job.
+    _source_read_problem(task, repo, draft)
+    return {"task_id": task_id, "failure": dict(failure), "operation_id": row["operation_id"],
+            "request_ref": row["request_ref"], "response_ref": row["response_ref"],
+            "send_count": row["send_count"], "cost_microusd": row["cost"],
+            "package_sha256": sha(package.model_dump(mode="json")), "catalog_source_ids": list(sources)}
+
+
 def _preview(repo, db, specification):
     from .resources import _confirmed_recovery
     from .readonly_tools import remote_batch_feedback
@@ -217,6 +259,10 @@ def _preview(repo, db, specification):
         if not facts or db.execute('SELECT 1 FROM commits WHERE run_id=? AND task_id=?', (repo.run_id, task_id)).fetchone():
             raise FrameworkError('maintenance_ineligible', 'An extraction fence needs an exact uncommitted overlapping task and unresolved original operation')
         extraction_guards.append({'task_id':task_id, 'package_sha256':sha(package.model_dump(mode='json')), 'unresolved':facts})
+    catalog_guards = [_catalog_screening_guard(repo, db, task_id)
+                      for task_id in specification.get("catalog_screening_guards", [])]
+    if len(catalog_guards) != len({item["task_id"] for item in catalog_guards}):
+        raise FrameworkError("maintenance_ineligible", "Duplicate catalogue feedback targets")
     unknown_recovery = []
     for operation_id in specification.get('unknown_operations', []):
         from . import model_recovery_adapter as adapter
@@ -249,12 +295,13 @@ def _preview(repo, db, specification):
             prospective[identity]=prospective.get(identity,0)+amount
             if prospective[identity]>remaining:
                 raise FrameworkError('resource_limit','Combined recovery reservations exceed an existing budget scope')
-    if not grants and not replay and not extraction_guards and not unknown_recovery:
+    if not grants and not replay and not extraction_guards and not catalog_guards and not unknown_recovery:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
             "snapshot": _snapshot(repo, db), "specification": specification, "source_proof": source_proof,
             "grants": grants, "replay": replay,
-            **({'extraction_guards':extraction_guards} if extraction_guards else {})}
+            **({'extraction_guards':extraction_guards} if extraction_guards else {}),
+            **({'catalog_screening_guards':catalog_guards} if catalog_guards else {})}
     if unknown_recovery:
         from .model_recovery_adapter import AUTOMATIC_POLICY
         body.update(unknown_recovery=unknown_recovery,model_recovery_policy=dict(AUTOMATIC_POLICY),

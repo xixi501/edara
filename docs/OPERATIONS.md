@@ -85,6 +85,8 @@ edara-framework maintenance-apply --workspace <workspace> --run-id <run-id> --in
 
 维护要求 paused、非终态、owner 已退出且没有活跃发送或未结算响应。specification 绑定原源码、完整 inventory、运行依赖、逐文件兼容依据、诊断、修复证据及精确操作。跨源码时必须提供 `original_source_root`，指向原冻结包的 `edara` 目录；同源码可省略。程序只读原 Python 字节，不执行旧代码，按原指纹布局与运行依赖验证 `from_source`，再从同一批字节核对 inventory。`apply` 及幂等应用都会重新核验，因此必须保留原冻结字节；伪造清单、文件损坏和越界链接均拒绝。仅已审计执行文件可变化；科学 schema、parser 或依赖变化走完整兼容接续，不能热改旧冻结包。
 
+`catalog_screening_guards` 仅接收已保存、完整结算的作者稿及其精确目录筛选失败：冻结材料目录中有该来源、没有解析文档，稿中使用 `catalog` 与空引用，且全稿没有其他越权绑定。预览同时验证原 task、正常 worker 请求及真实 wire；unknown、未结算、格式修复引文和混合越权均不能借此准入。此 guard 只更新执行绑定，不生成失败任务 replay、重试 grant 或新任务；已有后继从自己的 checkpoint 继续，旧稿、失败和费用全部保留。
+
 开发树的 P24-X18 适配通过 `unknown_operations` 和 `enable_model_recovery=true` 明确授权同 run 的有限传输恢复。它保留原 task、operation、request、checkpoint 和累计次数，旧未知预留逐 attempt 保存，新尝试另行预留和结算；总准入包含原 hold 与新请求上界。历史无传输证据的断流须显式诊断，后续自动恢复须有绑定 dispatch 的证据。本轮固定源码离线验收已完成，尚未冻结、应用或恢复真实 unknown，详见 [X43 适配记录](../evaluation/manifests/p333-materials-validation-v1.json)。
 
 账户槽与资金 hold 是不同资源。只有核验 owner 和真实请求进程已退出后，才可按原 `account-limits --release-leaked` 接口释放精确本地槽，填写 account、operation 和原因；此动作不退费用、不解决 unknown，也不授予重发。部分 headers／正文只能支持诊断，不能冒充完整模型答案或服务商账单。

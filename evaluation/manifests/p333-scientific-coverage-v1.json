@@ -921,5 +921,27 @@
     "Module evidence must inspect mapped objects; same-paper generic evidence cannot substitute for a specific missing module.",
     "Development fixture errors and a concurrent-source test-version mismatch are retained; gates were not weakened to obtain passes.",
     "Interrupt fixture now blocks sibling requests before sending; genuinely unknown sends remain protected rather than being retried."
-  ]
+  ],
+  "maintenance": {
+    "legacy_search_contract": {
+      "status": "passed",
+      "implementation_commit": "c89a7c7a11349de5ea2eb24d725410b98ba20e58",
+      "verification_commit": "3cefadbc8aee6f0dd66ba637944e54202385a462",
+      "runtime_source_version": "47f13616cc8d9a55479acd14a969ee19508eb0b45632783e6a49b7b9c9b57ac4",
+      "evidence": "evaluation/manifests/p333-scientific-continuation-v1.json#maintenance.startup_search_task_binding",
+      "checks": {
+        "raw_task_snapshot_preserved": true,
+        "legacy_record_type_bound_to_original_http": true,
+        "actual_authority_and_provider_fields_remain_strict": true,
+        "failed_searches_not_promoted": true,
+        "metadata_does_not_refresh_scope": true,
+        "prepare_and_create_share_search_preflight": true,
+        "zero_send_engineering_handoff_preserves_unknown": true,
+        "wire_preview_uses_only_sealed_ancestor_requests": true,
+        "no_new_predecessor_or_operation_for_preview": true
+      },
+      "scientific_model_quality": "not_verified",
+      "boundary": "Preserve original grants/receipts; derive only the absent record_type from the original HTTP. Original failed/unknown responses cannot become exploration proof."
+    }
+  }
 }

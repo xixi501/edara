@@ -415,5 +415,20 @@
     "Mandatory material that is itself too large remains an explicit capacity failure; after an earlier call the pressure path may spend one recorded summary before that final rejection.",
     "The original candidateB unknown remains unresolved; no newrun, task, subject or operation may replace it.",
     "Source accepted remains source-faithfulness only; extraction coverage, contribution and current candidate acceptance still need independent review."
-  ]
+  ],
+  "actual_initial_activation": {
+    "attempt": 59,
+    "run_id": "46bfe6dea10641d3992896a90deb75fa",
+    "source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
+    "frozen_commit": "3662af7bd6726845cbb27433a23d4cd2a7512030",
+    "config_bytes_equal_to58": true,
+    "original_rows_unchanged": 3599,
+    "actual_raw_delivery_correction_bound": true,
+    "parent_scope": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
+    "evidence": {
+      "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
+      "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
+    },
+    "coverage": "Actual dispatch and exact original raw feedback only; no completed assessment or scientific sufficiency claimed."
+  }
 }

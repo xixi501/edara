@@ -4576,8 +4576,10 @@
       "original_unknown_holds_microusd": 1889751,
       "monitoring": {
         "automation_id": "e-dara-56",
-        "name": "E-DARA 第58次兼容接续监督",
-        "status": "ACTIVE"
+        "name": "E-DARA 第59次兼容接续监督",
+        "status": "ACTIVE",
+        "target_run_id": "46bfe6dea10641d3992896a90deb75fa",
+        "observing_this_attempt": false
       },
       "memory_validation": {
         "active_search_read": "not_yet_observed",
@@ -4608,6 +4610,175 @@
         "source_gate": "Two OVS/ContrastiveLift relations mapped into LERF module without citation intersection; all references already read. No scientific draft altered.",
         "capacity": "Mandatory context and one9-tool batch exceeded full wire capacity before message-count summary trigger; no required evidence trimmed."
       }
+    },
+    {
+      "attempt": 59,
+      "run_id": "46bfe6dea10641d3992896a90deb75fa",
+      "source_commit": "3662af7bd6726845cbb27433a23d4cd2a7512030",
+      "source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
+      "predecessor_run_id": "a5beb5770c2e474fb820a3859720db01",
+      "paused": false,
+      "stopped": false,
+      "proposal_status": "not_complete",
+      "external_evaluation_status": "not_run",
+      "experiments": "not_run",
+      "automatic_continuation": false,
+      "engineering_continuation_authorized": true,
+      "counts": {
+        "decisions": 1,
+        "sources": 5,
+        "documents": 5,
+        "science_reads": 166,
+        "science_artifacts": 26,
+        "science_reviews": 20,
+        "proposal_artifacts": 2
+      },
+      "inherited_scientific_stages": {
+        "anchor": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "atom": {
+          "invalidated": 0,
+          "retained": 6
+        },
+        "candidate": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "gap_resolution": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "obligation": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "parsed": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "relation": {
+          "invalidated": 0,
+          "retained": 8
+        },
+        "screening": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "source_review": {
+          "invalidated": 0,
+          "retained": 20
+        },
+        "statement": {
+          "invalidated": 0,
+          "retained": 5
+        }
+      },
+      "formal_candidate_assessments": 0,
+      "completed_proposals": 0,
+      "continuation_plan_sha256": "2cd65823e6ca6fb8495642fe46fe4a8d042a98d0bc82027a2bb5cc0c070b45a6",
+      "original_rows_unchanged": 3599,
+      "operations": [
+        {
+          "operation_id": "46bfe6dea10641d3992896a90deb75fa:policy/policy/0/0",
+          "task_id": "46bfe6dea10641d3992896a90deb75fa:policy",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 7591,
+          "hold": 0
+        },
+        {
+          "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
+          "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
+          "kind": "model",
+          "phase": "dispatching",
+          "send_count": 1,
+          "cost": null,
+          "hold": 98849
+        }
+      ],
+      "current_failures": [],
+      "actual_reviewer_correction": [
+        {
+          "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
+          "work_kind": "check_candidate",
+          "correction_of": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+          "budget_scope_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b:review-correction",
+          "original_operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
+          "original_raw_response": {
+            "run_id": "a5beb5770c2e474fb820a3859720db01",
+            "sha256": "8a8ef2623acccc28a8b20fa527e5f0a491fc0c370c05009321e8fbf1fcd4500a",
+            "size_bytes": 172600
+          },
+          "delivery_failure": {
+            "completion_tokens": 32768,
+            "kind": "completed_truncation",
+            "metering": {
+              "cached_input_tokens": 0,
+              "cost_microusd": 43103,
+              "diagnostic": null,
+              "input_tokens": 247640,
+              "output_tokens": 32768,
+              "pricing_version": "autodl-standard-20261016-cfets-20261014-v1",
+              "status": "metered"
+            },
+            "output_limit": 32768,
+            "raw_response": {
+              "run_id": "a5beb5770c2e474fb820a3859720db01",
+              "sha256": "8a8ef2623acccc28a8b20fa527e5f0a491fc0c370c05009321e8fbf1fcd4500a",
+              "size_bytes": 172600
+            },
+            "reasoning_tokens": 32768,
+            "request_fingerprint": "7089cfcced5bb6e8ea051e2f28db4123a9861b3c0dd2862ea6ef697a9941ed45",
+            "schema_version": "edara.review-delivery-failure/v1"
+          },
+          "required_span_count": 144,
+          "new_task_read_receipts": 166,
+          "budget_scope": {
+            "parent_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
+            "limit_microusd": 48621820,
+            "call_limit": 0
+          },
+          "request": {
+            "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
+            "phase": "dispatching",
+            "send_count": 1,
+            "request_sha256": "86fc748f2c102129560047516b94ee6dffb31fd01baf5ce86ab95795fe5547ea",
+            "output_limit": 32768,
+            "input_bound": 716241,
+            "assessment_required": [
+              "candidate_id",
+              "conditions",
+              "interactions",
+              "reason",
+              "material_coverage",
+              "rubrics",
+              "claims",
+              "contribution"
+            ]
+          }
+        }
+      ],
+      "original_unknown_holds_microusd": 1889751,
+      "monitoring": {
+        "automation_id": "e-dara-56",
+        "name": "E-DARA 第59次兼容接续监督",
+        "status": "ACTIVE",
+        "target_run_id": "46bfe6dea10641d3992896a90deb75fa"
+      },
+      "memory_validation": {
+        "active_search_read": "not_yet_observed",
+        "summary_cache_hit": "not_yet_observed",
+        "historical_query_preflight": "Original16ok+4empty receipts reused; not active model retrieval or novelty approval"
+      },
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
+          "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -4631,21 +4802,22 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 58,
-    "run_id": "a5beb5770c2e474fb820a3859720db01",
-    "observed_at": "2026-10-19T05:04:44.565695+00:00",
-    "paused": true,
+    "attempt": 59,
+    "run_id": "46bfe6dea10641d3992896a90deb75fa",
+    "observed_at": "2026-10-19T05:31:11.039423+00:00",
+    "paused": false,
     "stopped": false,
     "control_snapshot_verified": true,
-    "frozen_python_process_verified": false,
-    "owner_os_lock": "free",
+    "frozen_python_process_verified": true,
+    "owner_os_lock": "held",
     "counts": {
+      "decisions": 1,
+      "sources": 5,
       "documents": 5,
+      "science_reads": 166,
       "science_artifacts": 26,
       "science_reviews": 20,
-      "science_reads": 270,
-      "proposal_artifacts": 2,
-      "decisions": 4
+      "proposal_artifacts": 2
     },
     "inherited_scientific_stages": {
       "anchor": {
@@ -4689,40 +4861,56 @@
         "retained": 5
       }
     },
-    "current_failures": [
-      {
-        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
-        "code": "model_output_truncated",
-        "message": "Provider explicitly truncated this saved response"
-      },
-      {
-        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract",
-        "code": "unread_source",
-        "message": "Mapped objects require fresh source readings and a citation to this module"
-      },
-      {
-        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:2:method:extract",
-        "code": "context_capacity",
-        "message": "Complete wire input leaves no positive output capacity; no material was trimmed"
-      }
-    ],
+    "current_failures": [],
     "actual_reviewer_correction": [
       {
-        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
-        "correction_of": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc",
-        "scientific_coverage_contract": "edara.scientific-coverage/v1",
-        "budget_scope_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
-        "budget_parent": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc:review-correction",
-        "required_span_count": 123,
-        "new_task_read_receipts": 144,
-        "request": {
-          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
-          "phase": "received",
-          "send_count": 1,
-          "request_sha256": "15fd4f5100d893b420dcf4de14b4a8d8af94a6da0d0fbc81bf57369e2274d77e",
+        "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
+        "work_kind": "check_candidate",
+        "correction_of": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+        "budget_scope_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b:review-correction",
+        "original_operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
+        "original_raw_response": {
+          "run_id": "a5beb5770c2e474fb820a3859720db01",
+          "sha256": "8a8ef2623acccc28a8b20fa527e5f0a491fc0c370c05009321e8fbf1fcd4500a",
+          "size_bytes": 172600
+        },
+        "delivery_failure": {
+          "completion_tokens": 32768,
+          "kind": "completed_truncation",
+          "metering": {
+            "cached_input_tokens": 0,
+            "cost_microusd": 43103,
+            "diagnostic": null,
+            "input_tokens": 247640,
+            "output_tokens": 32768,
+            "pricing_version": "autodl-standard-20261016-cfets-20261014-v1",
+            "status": "metered"
+          },
           "output_limit": 32768,
-          "input_bound": 796243,
-          "strict_assessment_schema_fields": [
+          "raw_response": {
+            "run_id": "a5beb5770c2e474fb820a3859720db01",
+            "sha256": "8a8ef2623acccc28a8b20fa527e5f0a491fc0c370c05009321e8fbf1fcd4500a",
+            "size_bytes": 172600
+          },
+          "reasoning_tokens": 32768,
+          "request_fingerprint": "7089cfcced5bb6e8ea051e2f28db4123a9861b3c0dd2862ea6ef697a9941ed45",
+          "schema_version": "edara.review-delivery-failure/v1"
+        },
+        "required_span_count": 144,
+        "new_task_read_receipts": 166,
+        "budget_scope": {
+          "parent_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
+          "limit_microusd": 48621820,
+          "call_limit": 0
+        },
+        "request": {
+          "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
+          "phase": "dispatching",
+          "send_count": 1,
+          "request_sha256": "86fc748f2c102129560047516b94ee6dffb31fd01baf5ce86ab95795fe5547ea",
+          "output_limit": 32768,
+          "input_bound": 716241,
+          "assessment_required": [
             "candidate_id",
             "conditions",
             "interactions",
@@ -4731,48 +4919,35 @@
             "rubrics",
             "claims",
             "contribution"
-          ],
-          "strict_schema_location": [
-            "6",
-            "function",
-            "parameters",
-            "properties",
-            "assessment"
-          ],
-          "cost_microusd": 43103,
-          "hold_microusd": 0
+          ]
         }
       }
     ],
     "resource_waits": [
       {
-        "code": "outcome_unknown",
-        "inherited": true,
+        "run_id": "c02e48f9745641aca4d641226dacce25",
         "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
-        "hold_microusd": 643806
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5",
+        "code": "outcome_unknown",
+        "diagnostic": "",
+        "hold": 643806,
+        "slot_active": 1,
+        "inherited": true,
+        "subject_id": "c02e48f9745641aca4d641226dacce25:candidate:1",
+        "work_kind": "candidate"
       }
     ],
-    "whole_run_blocked": true,
-    "campaign_spent_microusd": 34697706,
-    "campaign_held_microusd": 1889751,
+    "whole_run_blocked": false,
+    "campaign_spent_microusd": 34705297,
+    "campaign_held_microusd": 1988600,
     "historical_unknown_holds_microusd": 1889751,
-    "generation_available_microusd": 13412543,
+    "generation_available_microusd": 13306103,
     "proposal_status": "not_complete",
     "external_evaluation_status": "not_run",
-    "recording_scope": "SQL current snapshot plus frozen observer/source/OS owner verification; inherited counts are not new progress, read receipts/request preparation are not scientific acceptance.",
-    "engineering_maintenance": {
-      "status": "in_progress",
-      "reason": "Settled reasoning-only review truncation; cross-source module mapping lacked native feedback; subsequent complete-input capacity failure. Cooperative frozen pause verified, all11 current operations received and hold0.",
-      "review_output": {
-        "finish_reason": "length",
-        "prompt_tokens": 247640,
-        "completion_tokens": 32768,
-        "reasoning_tokens": 32768,
-        "formal_content_chars": 0,
-        "tool_calls": 0
-      },
-      "source_gate": "Two OVS/ContrastiveLift relations mapped into LERF module without citation intersection; all references already read. No scientific draft altered.",
-      "capacity": "Mandatory context and one9-tool batch exceeded full wire capacity before message-count summary trigger; no required evidence trimmed."
+    "recording_scope": "Consistent read-only SQL, repeated frozen snapshot, native original-row proofs and real process/owner verification. Inherited artifacts/reviews and new read receipts are not scientific acceptance.",
+    "evidence": {
+      "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
+      "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

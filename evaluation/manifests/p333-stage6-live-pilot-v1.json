@@ -3895,11 +3895,11 @@
       "automatic_continuation": true,
       "engineering_continuation_authorized": true,
       "counts": {
-        "decisions": 18,
+        "decisions": 19,
         "documents": 5,
         "proposal_artifacts": 2,
         "science_artifacts": 26,
-        "science_reads": 890,
+        "science_reads": 991,
         "science_reviews": 20,
         "sources": 5
       },
@@ -3943,7 +3943,7 @@
         {
           "attempts": 1,
           "cost": null,
-          "held": 74655,
+          "held": 83113,
           "kind": "model",
           "operations": 1,
           "phase": "dispatching"
@@ -3957,11 +3957,11 @@
           "phase": "outcome_unknown"
         },
         {
-          "attempts": 57,
-          "cost": 666571,
+          "attempts": 63,
+          "cost": 732949,
           "held": 0,
           "kind": "model",
-          "operations": 56,
+          "operations": 61,
           "phase": "received"
         },
         {
@@ -3973,8 +3973,8 @@
           "phase": "received"
         }
       ],
-      "usage_cost_microusd": 671619,
-      "reserved_microusd": 718461,
+      "usage_cost_microusd": 737997,
+      "reserved_microusd": 726919,
       "current_failures": [
         {
           "code": "outcome_unknown",
@@ -4141,6 +4141,18 @@
         {
           "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-owner-delivery.json",
           "sha256": "a998aedd55ac39ddc19c3a5abcfd0a040ce4cdb2de08b7cdd5cd48b61d8a54af"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261019T001659Z.json",
+          "sha256": "651539fd091b515caf88e14737d02ea446b6635e611767b22664d0a2c9ac3b2f"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261019T001659Z-recheck.json",
+          "sha256": "605f0437eb281e00d10f295ba3413cfb4dd8408233fe2132b7fae467d1702803"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261019T001659Z-connection.json",
+          "sha256": "788278631592f38c79cb3d10e487c8e1e6f35510a98899d80bd73111a2a906cd"
         }
       ],
       "source_review_verdicts": {
@@ -4162,14 +4174,20 @@
           "code": "invalid_model_output",
           "message": "ProposalDraft for check_candidate failed validation: kind: Field required; assessment: Input should be a valid dictionary or instance of CandidateAssessment",
           "task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f"
+        },
+        {
+          "code": "invalid_model_output",
+          "message": "ProposalDraft for check_candidate failed validation: assessment.material_coverage.dimensions.0.dimension: Field required; assessment.material_coverage.dimensions.1.dimension: Field required; assessment.material_coverage.dimensions.2.dimension: Field required; assessment.material_coverage.dimensions.3.dimension: Field required; assessment.material_coverage.dimensions.4.dimension: Field required; assessment.material_coverage.dimensions.5.dimension: Field required; assessment.reason: Field required",
+          "task_id": "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f"
         }
       ],
       "inactive_failures": {
         "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f": "successor_controls",
+        "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f": "successor_controls",
         "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
       },
       "pending_task_ids": [
-        "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f"
+        "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34"
       ],
       "source_review_correction": {
         "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
@@ -4227,7 +4245,33 @@
         "original_51_through55_holds_microusd": 1245945,
         "new56_unknown_hold_microusd": 643806
       },
-      "new_core_source_reviews": 9
+      "new_core_source_reviews": 9,
+      "candidate_check_correction": {
+        "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f",
+        "successor_task_ids": [
+          "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f",
+          "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34"
+        ],
+        "state": "native_full_resubmission_in_progress",
+        "assessment_committed": false,
+        "original_responses_failures_preserved": true
+      },
+      "same_host_confirmed_connection_recovery": {
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34/worker/0",
+        "phases": [
+          "not_sent",
+          "received"
+        ],
+        "send_count": 2,
+        "cost_microusd": 19034,
+        "holds_cleared_only_for_confirmed_not_sent": true,
+        "unknown_preserved": {
+          "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+          "phase": "outcome_unknown",
+          "send_count": 1,
+          "hold": 643806
+        }
+      }
     }
   ],
   "budget_microusd": {
@@ -4251,18 +4295,18 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T00:09:32.707882+00:00",
+    "observed_at": "2026-10-19T00:18:21.089212+00:00",
     "attempt": 56,
     "run_id": "c02e48f9745641aca4d641226dacce25",
     "paused": false,
     "stopped": false,
     "proposal_status": "candidate_check_in_progress_with_isolated_unknown",
     "counts": {
-      "decisions": 18,
+      "decisions": 19,
       "documents": 5,
       "proposal_artifacts": 2,
       "science_artifacts": 26,
-      "science_reads": 890,
+      "science_reads": 991,
       "science_reviews": 20,
       "sources": 5,
       "candidates": 1,
@@ -4300,9 +4344,9 @@
       }
     },
     "new_source_reviews": 10,
-    "campaign_spent_microusd": 34368887,
-    "campaign_held_microusd": 1964406,
-    "generation_available_microusd": 13666707,
+    "campaign_spent_microusd": 34435265,
+    "campaign_held_microusd": 1972864,
+    "generation_available_microusd": 13591871,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "source_review_verdicts": {
@@ -4329,7 +4373,7 @@
       }
     ],
     "control_snapshot_verified": true,
-    "owner_audited_at": "2026-10-19T00:10:56.931945+00:00",
+    "owner_audited_at": "2026-10-19T00:19:48.489318+00:00",
     "historical_failures": [
       {
         "code": "scientific_change_in_format_repair",
@@ -4345,14 +4389,20 @@
         "code": "invalid_model_output",
         "message": "ProposalDraft for check_candidate failed validation: kind: Field required; assessment: Input should be a valid dictionary or instance of CandidateAssessment",
         "task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f"
+      },
+      {
+        "code": "invalid_model_output",
+        "message": "ProposalDraft for check_candidate failed validation: assessment.material_coverage.dimensions.0.dimension: Field required; assessment.material_coverage.dimensions.1.dimension: Field required; assessment.material_coverage.dimensions.2.dimension: Field required; assessment.material_coverage.dimensions.3.dimension: Field required; assessment.material_coverage.dimensions.4.dimension: Field required; assessment.material_coverage.dimensions.5.dimension: Field required; assessment.reason: Field required",
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f"
       }
     ],
     "inactive_failures": {
       "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f": "successor_controls",
+      "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f": "successor_controls",
       "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
     },
     "pending_task_ids": [
-      "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f"
+      "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34"
     ],
     "source_review_correction": {
       "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
@@ -4398,7 +4448,33 @@
       "original_51_through55_holds_microusd": 1245945,
       "new56_unknown_hold_microusd": 643806
     },
-    "new_core_source_reviews": 9
+    "new_core_source_reviews": 9,
+    "candidate_check_correction": {
+      "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f",
+      "successor_task_ids": [
+        "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f",
+        "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34"
+      ],
+      "state": "native_full_resubmission_in_progress",
+      "assessment_committed": false,
+      "original_responses_failures_preserved": true
+    },
+    "same_host_confirmed_connection_recovery": {
+      "operation_id": "c02e48f9745641aca4d641226dacce25:decision:18:9a29026d358a9c34/worker/0",
+      "phases": [
+        "not_sent",
+        "received"
+      ],
+      "send_count": 2,
+      "cost_microusd": 19034,
+      "holds_cleared_only_for_confirmed_not_sent": true,
+      "unknown_preserved": {
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+        "phase": "outcome_unknown",
+        "send_count": 1,
+        "hold": 643806
+      }
+    }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

@@ -10,7 +10,7 @@
 
 用户随后明确：先补工程修复后的成果兼容接续，不启动空成果的新run；闭环通过后可自主继续，并根据真实工程问题通用修复、恢复，不逐项询问。X40复用现有创建事务、谱系交接和依赖校验，区分旧agent阶段恢复与framework checkpoint。205个不同节点已分批最终通过：首批193通过、3个旧材料夹具被既有谱系规则拦截；修正材料客户端后36项补验通过（33项重合），生产源码未变。开发批次的空列表工具协议和format lineage校验遗漏已修，失败证据保留。首次零发送准备另暴露配置路径str/Path边界，修复后10项工具补验通过（9个新节点），失败准备独立保留，没有改用新attempt重置。第56次使用同一配置及累计预算兼容接续，不修改55冻结环境。[验收记录](../evaluation/manifests/p333-scientific-continuation-v1.json)绑定源码和证据。
 
-最近监测（2026-10-19T00:09:32.707882+00:00）：56原19个提取对象均完成独立来源审查并accepted（10继承＋9新增），8relation可采用；综合anchor、gap_resolution及1candidate已正式提交，gap_resolution又完成独立review（全run来源审查总20）。当前独立Reviewer正check_candidate，尚无正式assessment或完整Proposal。候选B的worker/1超时后unknown仍send1/raw0/hold643806；旧host因裸TimeoutError退出，经协作暂停核实后已用原冻结resume.py 1恢复，未发送候选A原worker/2从send1到2即received，未重发任何收到的响应。局部unknown继续隔离，独立合法工作正常持锁推进。spent34368887、held1964406微美元（旧1245945＋56unknown643806＋在途74655），生成可用13666707，外评未动。X35维护修复 `4e01315` 只将provider截止超时转为已有任务内unknown异常，32个不同fake节点分批通过，原119项仍保留原源码绑定；没有热改56或新开run，冻结仍e1edaf2/e5e3e45。后续换源码必须先适配56新增anchor/gap_resolution/candidate的兼容接续，不得退回重新生成。监测 `e-dara-56` 活跃。
+最近监测（2026-10-19T00:18:21.089212+00:00）：56原19个提取对象的来源审查均accepted（10继承＋9新增），8relation可采用；综合anchor、gap_resolution及1candidate已正式提交，补证独立审查后全run来源审查总20。候选检查16/17的稿件因结构缺项未正式提交，原稿/诊断保留，已有完整重提18在运行，原生分类为successor_controls；尚无assessment或完整Proposal。检查18的worker/0另遇HTTP前ConnectError，原host按原deadline自动恢复，同op由send1到2即received、cost19034，未刷新额度。B仍unknown/send1/raw0/hold643806，原历史预留1245945不动；当前局部阻断不影响独立合法审查。spent34435265、held1972864（另有在途83113），生成可用13591871微美元，外评未动。仍用56原冻结resume1正常持锁，无新run/热改。开发deadline隔离修复4e01315已有32项分批验收，证据保留原119项版本边界；若以后换源码，必须先扩展新增科学阶段兼容接续。监测e-dara-56活跃。
 
 ## P333-X35 与第54次启动（历史）
 

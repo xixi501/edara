@@ -23732,6 +23732,126 @@
         "verdict": "passed",
         "verdict_field": "maintenance.legacy_search_contract.status"
       }
+    },
+    {
+      "feature_id": "P333-X42",
+      "title": "Bound feedback for settled truncated independent review without a formal submission",
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "problem": "Run58 received a fully metered HTTP200 length response: all32768 output tokens were reasoning and no formal assessment existed. The existing feedback reader required response_ref and therefore locked the same independent review scope. Separate extraction mapping feedback and context pressure defects are repaired in their existing consumers.",
+      "expected_behavior": "Allow the existing same-scope review feedback protocol to reference an exact settled raw truncation without inventing a scientific draft. Reuse original correction grants and cumulative scope; repeated same-defect truncation cannot refresh the opportunity. Preserve raw responses, charges, unknown holds, source readings, full required materials and all scientific Gates.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e5c493793dcbf801e5533370bc6585910d51751e",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/storage/review_corrections.py",
+            "sha256": "855f86a3d46c9b9b51f7b5dd0bf966b4d61c242b4138783e7a7f1bbc6d1bd59f"
+          },
+          {
+            "path": "src/edara/framework/domain/review_failures.py",
+            "sha256": "ee2deab087bc841bb0535d657a0d10ace54c07935df28cc0859efe7f1635ee03"
+          },
+          {
+            "path": "src/edara/framework/context/builder.py",
+            "sha256": "ac6cb18a1d2e60589a52c598b06d3fbfeed0928aa5a6a5d9ca656097754e37d8"
+          },
+          {
+            "path": "src/edara/framework/runtime/science.py",
+            "sha256": "f5a2ce16f0838ba7e16a5aeb0c7142b869149f4b68819bc0bf68cf49b2ef05c0"
+          },
+          {
+            "path": "src/edara/framework/storage/science_submission.py",
+            "sha256": "dee56e92227a4f2922f35720b6619cf10f56ce9d488f15fcc3dfda8806b968f9"
+          }
+        ],
+        "input_bundle_sha256": "6f939e7f9ad04ff0e0664cf4d71eabf8fc5ebaefb74c8d06628bb302e29deb44",
+        "observation": "Run58 cooperatively paused after confirmed truncation, invalid cross-source module mappings and subsequent complete-input capacity failure. No scientific conclusion or completed assessment."
+      },
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain"
+        ],
+        "feature_ids": [
+          "P333-X18",
+          "P333-X32",
+          "P333-X40",
+          "P333-X41"
+        ]
+      },
+      "consumers": [
+        "Existing independent reviewer correction menu and budget scopes",
+        "Frozen compatible continuation",
+        "Actual structured-output submission and consumption"
+      ],
+      "implementation": {
+        "boundary": "Extend original review feedback only; no new recovery scheduler or RepairAttempt system. Existing X32 context and X41 module feedback are repaired alongside it.",
+        "paths": [
+          "src/edara/framework/storage/review_corrections.py",
+          "src/edara/framework/domain/review_failures.py",
+          "src/edara/framework/context/builder.py",
+          "src/edara/framework/runtime/science.py",
+          "src/edara/framework/storage/science_submission.py"
+        ],
+        "commits": []
+      },
+      "non_goals": [
+        "No unknown resend or fee-hold release.",
+        "No acceptance of private reasoning, reduction of required source material or output capacity.",
+        "No changes to old frozen environments or scientific verdicts."
+      ],
+      "acceptance": {
+        "fixed_tests": [],
+        "metrics": [
+          {
+            "metric_id": "raw_truncation_exact_binding",
+            "evidence_field": "checks.raw_truncation_exact_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "same_defect_grant_not_refreshed",
+            "evidence_field": "checks.same_defect_grant_not_refreshed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_submission_and_cumulative_cost",
+            "evidence_field": "checks.independent_submission_and_cumulative_cost",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "lossless_context_and_mapping_feedback",
+            "evidence_field": "checks.lossless_context_and_mapping_feedback",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Read-only real evidence informs isolated fake-provider tests; no old run replay."
+        }
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      },
+      "result": null
     }
   ],
   "registry_id": "edara-public-features",

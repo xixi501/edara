@@ -24020,7 +24020,7 @@
         ],
         "maintenance": {
           "catalog_screening_feedback": {
-            "status": "implemented_pending_final_validation",
+            "status": "validated_and_applied_to_exact_run",
             "observed_source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
             "problem": "A complete extract draft included a catalog-only excluded source visible in its frozen material coverage, but the author parsed-source gate aborted before same-task feedback.",
             "change": "Return precise existing ToolStrategy feedback only for a frozen catalog source with no document, catalog basis and no spans; preserve parsed-only author submission, actual reading requirements and independent Reviewer coverage.",
@@ -24035,7 +24035,11 @@
               "Foreign/mixed sources and catalog-as-read proofs remain rejected.",
               "Original response, request, budget scope, cumulative sends and checkpoint replay are preserved."
             ],
-            "source_binding_guard": "Existing execution-maintenance accepts catalog_screening_guards only after proving the exact saved settled normal-worker draft, task, actual wire and frozen unavailable catalogue entry; whole-draft foreign source/module checks still apply. This guard changes only the execution binding and creates no task replay or transport grant, so an already pending successor continues its own checkpoint."
+            "source_binding_guard": "Existing execution-maintenance accepts catalog_screening_guards only after proving the exact saved settled normal-worker draft, task, actual wire and frozen unavailable catalogue entry; whole-draft foreign source/module checks still apply. This guard changes only the execution binding and creates no task replay or transport grant, so an already pending successor continues its own checkpoint.",
+            "source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+            "evidence_location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
+            "evidence_field": "maintenance.catalog_screening_feedback",
+            "distinct_nodes_finally_passed": 89
           }
         }
       },
@@ -24050,7 +24054,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
         "schema_version": "edara.completed-review-feedback-acceptance/v1",
-        "sha256": "5c36d234d5cdcd87dd53732ca9e51a12a85136e9b91ed7b8f674d7cbd4fe69cd",
+        "sha256": "4300b11d6650efe69f7431cefa00c89e6feaa94d12e9d8a75f477dfa84326a58",
         "verdict": "passed",
         "verdict_field": "maintenance.first_delivery.status"
       },

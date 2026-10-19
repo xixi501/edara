@@ -4869,7 +4869,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T16:16:36.238990+00:00",
+    "observed_at": "2026-10-19T17:06:58.266499+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
@@ -4879,12 +4879,12 @@
     "owner_os_lock": "held",
     "frozen_python_process_verified": true,
     "control_snapshot_verified": true,
-    "source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
+    "source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
     "counts": {
-      "decisions": 1,
-      "sources": 8,
-      "documents": 7,
-      "science_reads": 15,
+      "decisions": 4,
+      "sources": 11,
+      "documents": 10,
+      "science_reads": 537,
       "science_artifacts": 0,
       "science_reviews": 0,
       "proposal_artifacts": 1
@@ -4893,46 +4893,70 @@
       {
         "kind": "fetch",
         "phase": "received",
-        "operations": 3,
-        "attempts": 3,
+        "operations": 6,
+        "attempts": 6,
         "cost": 0,
         "held": 0
       },
       {
         "kind": "model",
+        "phase": "dispatching",
+        "operations": 1,
+        "attempts": 1,
+        "cost": null,
+        "held": 523388
+      },
+      {
+        "kind": "model",
         "phase": "received",
-        "operations": 16,
-        "attempts": 16,
-        "cost": 40851,
+        "operations": 99,
+        "attempts": 103,
+        "cost": 753939,
         "held": 0
       },
       {
         "kind": "search",
         "phase": "received",
-        "operations": 1,
-        "attempts": 1,
+        "operations": 3,
+        "attempts": 3,
         "cost": 0,
         "held": 0
       },
       {
         "kind": "summary",
         "phase": "received",
-        "operations": 3,
-        "attempts": 3,
-        "cost": 4846,
+        "operations": 61,
+        "attempts": 62,
+        "cost": 103843,
         "held": 0
       }
     ],
     "campaign": {
-      "spent_microusd": 45697,
-      "held_microusd": 0
+      "spent_microusd": 857782,
+      "held_microusd": 523388
     },
-    "current_failures": [],
+    "current_failures": [
+      {
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:0:method:acquire",
+        "code": "scope_violation",
+        "message": "Location document lies outside the task package"
+      },
+      {
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:1:method:extract",
+        "code": "scope_violation",
+        "message": "Source screening exceeds this task's source grant"
+      },
+      {
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:2:method:extract",
+        "code": "scope_violation",
+        "message": "Source screening exceeds this task's source grant"
+      }
+    ],
     "pending_task_ids": [
-      "4ee7e52b4ead42db8059459cb82c0a3c:decision:0:method:acquire"
+      "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract"
     ],
     "automation_status": "ACTIVE",
-    "note": "Fresh phase4 validation; no old scientific state imported. Search/fetch/read counts are not scientific acceptance. Old run remains paused with original spent/unknown holds."
+    "note": "Same run resumed under verified maintenance-01 source; existing decision3 continues its checkpoint. Old decision0/1/2 failures remain unchanged, not new failures. First resumed host hit database locking with all responses saved; same-source resume2 is now active. No new retry/task replay grant, no current unknown; formal science and independent reviews remain unsubmitted."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -5830,6 +5854,63 @@
       "explicit_resume_required": false,
       "external_evaluation_authorized": false,
       "next_attempt_scope": "No new scientific trial automatically. Engineering repairs use this independent scope and preserve its own results/budget; never attach old campaigns."
-    }
+    },
+    "catalog_screening_maintenance": {
+      "status": "applied_and_existing_task_resumed",
+      "observed_source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
+      "original_failure_task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:1:method:extract",
+      "original_response_sha256": "67014f1372a84823bad28312d618d08c3d2487571b56f1f861edcfe8a87e03d9",
+      "original_response_cost_microusd": 25686,
+      "original_send_count": 1,
+      "guard_rejected_mixed_draft": "4ee7e52b4ead42db8059459cb82c0a3c:decision:2:method:extract",
+      "mixed_draft_reason": "Unparsed GAGS source also declared a fabricated doc-unknown-gags module; not eligible as a pure catalogue screening repair target.",
+      "continue_pending_task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract",
+      "retry_grants_added": 0,
+      "task_replay_grants_added": 0,
+      "scientific_gate_unchanged": true,
+      "protected_tables_equal": 79,
+      "checkpoint_bytes_equal": true,
+      "old_frozen_source_rejected": true,
+      "original_operations_equal_after_resume": 145,
+      "actual_worker_scope_instruction_delivered": true,
+      "distinct_fake_nodes_finally_passed": 89,
+      "resume_sequence": 2,
+      "new_failure_task_ids": [],
+      "source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+      "scientific_acceptance_claimed": false,
+      "evidence": [
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/maintenance-receipt.json",
+          "sha256": "1d3bfeb3d0b3de4e1f6e7c6ee75e05c78769365d3c1a3d771a012dd7c95d1c4a"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/activation-proof.json",
+          "sha256": "6c5347943d44cd1a5c5483c6c83abfb637526f564ed439f89fee2d403fdee6e7"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/offline-validation.json",
+          "sha256": "df86ae97ccc04b25d9d80919e444097c56033f5a67106841542565184b6d0f03"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/resume-2-observation.json",
+          "sha256": "7843b3e864d6a4b05cb00bb8705fc40554a2720420862fe700e5e17308c2c014"
+        }
+      ],
+      "first_resume_exit": {
+        "code": "execution_error",
+        "message": "database is locked",
+        "response_state": "all received, no unsettled or unknown",
+        "spent_microusd": 644152,
+        "held_microusd": 0,
+        "followup": "cooperative pause, verify owner release, same frozen resume.py 2; existing requests retained"
+      }
+    },
+    "active_source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+    "active_git_commit": "e48fce3c3b2f57d30f5eced6efe6e1ebe62f544a",
+    "active_runtime_root": "runs/phase4-proposal-validation-20261019-01/maintenance-01"
   }
 }

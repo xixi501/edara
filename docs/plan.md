@@ -171,7 +171,7 @@ Agent整理“具体主张—原文位置—适用条件—独立意见—修订
 
 实现提交`5246dfb`，固定源码`f114ad69…`分批共379项通过、1项Windows文件符号链接权限跳过；并非执行了全部测试。独立科研起点＋X41＋memory组合链路完成fake Proposal及中断/终态幂等恢复。原容量夹具失败、修改及补验全部留存。干净离线wheel安装、唯一入口、完整源码闭包及fake演示通过。
 
-阶段4新run于2026-10-20实际启动：冻结源码f114ad69…、Git cf165fc，独立空workspace/campaign/scope，模型、价格、Docling身份及并行设置不变。五份PDF已在本次新缓存重新解析；预览与实际首Policy请求均未导入旧run和旧scope。新账本从零开始，上限25443362微美元；旧spent3537602及held1019036微美元只作总体额度核算。最近只读启动核验已见真实检索、7份解析、15次读取，无活动失败，仍无正式science提取或独立Review；这些是过程记录，不是科学接受。运行与费用以pilot同run的latest_observed为准，继续沿合法菜单向受审Proposal推进。
+阶段4新run于2026-10-20实际启动，已完成本轮真实检索并从五份原文扩至10份解析。两份提取稿暴露了未解析目录条目的作者筛选反馈缺口；修复保留parsed-only科学Gate，固定源码89项定向检查分批通过后，经同run维护由f114ad69…切至a11927fb…（实现Git e48fce3）。79张保护表、原metadata及checkpoint在维护前后全相等，原145条操作在恢复后仍一致；未授task replay或retry，不重放失败稿。首次恢复遇到数据库锁退出，响应均已保存、无unknown，已按同源码resume 2继续原decision3 checkpoint并核实owner及真实进程。最近只读基线为2026-10-19T17:06:58Z：spent857782、正常在途hold523388微美元，正式science/Review仍0，不宣称科学接受；上限25443362及旧账本费用/unknown保持。后续实时状态以pilot同run的latest_observed为准。
 
 ## 执行与证据
 

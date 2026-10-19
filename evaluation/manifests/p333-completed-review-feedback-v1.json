@@ -1966,6 +1966,121 @@
         "test_nodes_run": 354
       },
       "current_source_unresolved_test_failures": 0
+    },
+    "catalog_screening_feedback": {
+      "status": "passed",
+      "recorded_at": "2026-10-19T16:57:21.384618+00:00",
+      "source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+      "source_commit": "e48fce3c3b2f57d30f5eced6efe6e1ebe62f544a",
+      "boundary": "Targeted live-configuration fake-provider tests in isolated workspaces; no full-suite or scientific-success claim.",
+      "source_files": {
+        "src/edara/framework/runtime/science.py": "d24d9864aceac0eefe53814b3e03b40740a6e25df1c73b0ff596089072768c52",
+        "src/edara/framework/storage/execution_maintenance.py": "35207d3afb4075afb6c27e1c11b11fc82231081d4de241d21c1ec06feaf9b3c6",
+        "tests/framework/test_source_read_feedback.py": "581a6b61063b8ed6958cce9d8a72757c9320b53935c3cd063591a05e1ee94f75",
+        "tests/framework/test_science_worker_screening_feedback.py": "6f32db24c3f8485bc1ab4af6700287a1350c680856b311c098c4d9a0befb924c",
+        "tests/framework/test_catalog_feedback_maintenance.py": "d2a99f509b1153f12a3bcd24d184b993183e2385b26926b72518bd3efab0e4fe",
+        "tests/framework/test_execution_maintenance.py": "7a96a8fb9b243acf994d7054c0be98284b52c2a77ef0f689d70bb11e2ec8f205",
+        "tests/framework/test_module_mapping_feedback.py": "d5cdc0b6cb358ba46a20a2bf07fc39a5cc257ca7d8bd7e5abc6ba124b0492f1f",
+        "tests/framework/test_screening_output_contract.py": "a27079818ac151e7eb0abd9ee15d3141b2d3b8fd3c3cb53a5d0c37a33e9ff007",
+        "tests/framework/test_material_coverage.py": "c44c17f2ac0b9a9c67bb99d61f000ba781820ed1e312206a3058bfbbb4aa8931"
+      },
+      "fixed_source_validation": {
+        "command": "python tools/test_runner.py run -- tests/framework/test_source_read_feedback.py tests/framework/test_science_worker_screening_feedback.py tests/framework/test_catalog_feedback_maintenance.py tests/framework/test_execution_maintenance.py tests/framework/test_module_mapping_feedback.py tests/framework/test_screening_output_contract.py tests/framework/test_material_coverage.py -q",
+        "first_passed": 87,
+        "first_failed": 2,
+        "first_session": "23e5077816c8",
+        "followup_passed": 2,
+        "followup_nodes": [
+          "tests/framework/test_module_mapping_feedback.py::test_module_mapping_diagnostics_are_shared_with_submit_without_fake_read_progress",
+          "tests/framework/test_screening_output_contract.py::test_live_recorded_missing_basis_keeps_raw_fee_and_never_sends_a_repair"
+        ],
+        "distinct_nodes_finally_passed": 89,
+        "runtime_source_changed_during_followup": false,
+        "failure_resolution": "Existing fixtures lacked actual source/package delivery or a required acquisition field; fixtures repaired without relaxing runtime Gates."
+      },
+      "development_checks": [
+        {
+          "scope": "native source feedback",
+          "passed": 12,
+          "failed": 7,
+          "failed_session": "1ef7d7c9c42c",
+          "resolution": "Ledger response shape and stale SimpleNamespace/diagnostic fixtures corrected; seven targeted nodes passed."
+        },
+        {
+          "scope": "explicit X41 worker and two interruption boundaries",
+          "passed": 3,
+          "failed": 0
+        },
+        {
+          "scope": "exact source-only maintenance and rejection cases",
+          "passed": 16,
+          "failed": 0
+        }
+      ],
+      "checks": {
+        "same_task_native_feedback": true,
+        "x41_extraction_modules_preserved": true,
+        "foreign_and_mixed_scope_rejected": true,
+        "catalog_is_not_read_or_acceptance": true,
+        "actual_wire_and_original_response_bound": true,
+        "pending_successor_checkpoint_no_resend": true,
+        "no_task_replay_or_retry_grant": true,
+        "old_failure_fees_and_unknown_preserved": true,
+        "source_authenticated_maintenance": true
+      },
+      "actual_activation": {
+        "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+        "campaign_id": "phase4-proposal-validation-20261019-01",
+        "same_run": true,
+        "from_source": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
+        "to_source": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+        "guard_task_suffix": "decision:1:method:extract",
+        "continued_task_suffix": "decision:3:method:extract",
+        "protected_tables_equal": 79,
+        "checkpoint_bytes_equal": true,
+        "original_operation_rows_equal_after_resume": 145,
+        "old_frozen_source_rejected": true,
+        "configuration_unchanged": true,
+        "task_replay_grants_added": 0,
+        "retry_grants_added": 0,
+        "evidence": [
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/installed-package.json",
+            "sha256": "eeef834a89fe35373bbb755388c4c1bf71cbbc7f64b81b0dfbfd08546dc8ca0b"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/maintenance-preview-validated.json",
+            "sha256": "580aff060cb0f4e01bb68343650423ea0ccc5bd4482c6d1658767ce3dd702cfe"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/maintenance-receipt.json",
+            "sha256": "1d3bfeb3d0b3de4e1f6e7c6ee75e05c78769365d3c1a3d771a012dd7c95d1c4a"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/activation-proof.json",
+            "sha256": "6c5347943d44cd1a5c5483c6c83abfb637526f564ed439f89fee2d403fdee6e7"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-01/offline-validation.json",
+            "sha256": "df86ae97ccc04b25d9d80919e444097c56033f5a67106841542565184b6d0f03"
+          }
+        ],
+        "subsequent_runtime_event": {
+          "code": "execution_error",
+          "message": "database is locked",
+          "scope": "first resumed host exited after two new worker responses; original request rows preserved",
+          "spent_microusd": 644152,
+          "held_microusd": 0,
+          "inflight_or_unknown": false,
+          "action": "Cooperative pause, confirmed owner release and same frozen source resume.py 2; no new allowance or run."
+        },
+        "scientific_acceptance_claimed": false
+      }
     }
   }
 }

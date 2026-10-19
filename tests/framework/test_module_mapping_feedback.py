@@ -30,11 +30,11 @@ from edara.framework.storage.resources import ResourceLedger
 from edara.framework.storage.user_materials import prepare_user_materials
 from edara.framework.storage.workspace import Workspace
 from live_candidate_fixture import wire_messages
-from test_extraction_module_coverage import setup, module, atom, read_required, submit
+from test_extraction_module_coverage import setup, module, atom, read_required, submit, module_response
 from test_live_execution import Clock
 from test_live_profile import public_case, PARSER
 from test_live_provider import config
-from test_science_storage import authorize, saved
+from test_science_storage import authorize
 from test_user_materials import Parser
 
 
@@ -257,7 +257,7 @@ def test_module_mapping_diagnostics_are_shared_with_submit_without_fake_read_pro
     message = AIMessage(content="", tool_calls=[{"name": "ScienceDraft", "id": "mapping", "args": draft.model_dump(mode="json")}])
     state = {"messages": [message], "source_read_feedback_reads": [read.span_id for read in repo.science_reads(task.task_id)]}
     assert asyncio.run(SourceReadFeedbackMiddleware(task, repo).aafter_model(state, None)) == {"source_read_feedback": None}
-    call = saved(repo, task, "bad-mapping", draft)
+    call = module_response(repo, task, "bad-mapping", draft)
     result = ScienceResult(draft=draft, read_set=repo.science_reads(task.task_id), call_ids=(call,))
     with pytest.raises(FrameworkError) as submission:
         repo.submit(task, result)

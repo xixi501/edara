@@ -122,7 +122,7 @@ def test_live_recorded_missing_basis_keeps_raw_fee_and_never_sends_a_repair(tmp_
     omitted.pop("basis")
     original = {"kind": "acquire", "text": "Source catalogue screening", "source_screenings": [omitted]}
     repo, task, _, requests = setup_agent(tmp_path, monkeypatch,
-        invalid={"tool": "ScienceDraft", "arguments": deepcopy(original)})
+        invalid={"tool": "ScienceDraft", "arguments": deepcopy(original)}, bound_acquisition=True)
     assert repo.package(task).material_coverage
     calls = AsyncCalls(repo)
     with pytest.raises(FrameworkError) as failure:

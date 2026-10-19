@@ -8,7 +8,7 @@
 
 最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
 
-独立运行最近核验：原run `4d533adbc813449ba4b5ac84aa7a598f` 在maintenance-02冻结源码`8f2bbb4/48584c2f…`继续，工作历史批次及连续维护54项定向测试通过（开发夹具6项失败、修正后6通过，最终54全过，原证据保留）。原acquire/worker/24仍send1/cost2283，两段task专属历史已完整进入worker/25真实wire，未新增科研读集证明；79张受保护表维护前后相等，无新增unsent grant，原checkpoint/unknown/费用保留。新解析Hi-LSplat使全文共7份；原extract task3的uncertain_source未绕过，原生task4继续提取。监测20261019-01沿同run更新；正式成果与实时预算以pilot.latest_observed为准，不将恢复、读取或全文数当科学通过。
+独立运行最近核验：同run `4d533adbc813449ba4b5ac84aa7a598f` 在maintenance-02（8f2bbb4/48584c2f…）持续执行，owner锁与冻结Python父子进程已确认。累计11次已接收检索、9份解析；新补充《Tackling View-Dependent Semantics in 3D Language Gaussian Splatting》和《Gen-LangSplat: Generalized Language Gaussian Splatting with Pre-Trained Feature Compression》，尚无正式science、来源review或候选assessment，全文取得不等于科学采用。原extract task3 uncertain_source保留，原生task4继续；历史批次恢复后无新增维护失败记录，原fetch unknown仍send1/hold0。原生控制快照两次snapshot_changed，不当工程故障或无失败证明；单事务统计、预算及监测基线已更新至pilot.latest_observed。
 
 ### 上一次工程接续交付（历史）
 

@@ -4869,7 +4869,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T10:37:21.706990+00:00",
+    "observed_at": "2026-10-19T10:41:11.314190+00:00",
     "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
     "campaign_id": "independent-proposal-20261019-01",
     "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
@@ -4881,17 +4881,17 @@
     "control_snapshot_verified": false,
     "counts": {
       "decisions": 5,
-      "documents": 8,
-      "proposal_artifacts": 1,
+      "sources": 10,
+      "documents": 9,
+      "science_reads": 504,
       "science_artifacts": 0,
-      "science_reads": 454,
       "science_reviews": 0,
-      "sources": 9
+      "proposal_artifacts": 1
     },
     "current_failures": null,
-    "campaign_spent_microusd": 1593098,
-    "campaign_held_microusd": 1035179,
-    "generation_available_microusd": 27371723,
+    "campaign_spent_microusd": 1801693,
+    "campaign_held_microusd": 1043967,
+    "generation_available_microusd": 27154340,
     "budget_microusd": {
       "generation": 30000000,
       "evaluation": 0,
@@ -5013,6 +5013,128 @@
       "preview_id": "07d3b0ac25ebf9c198872dda8879a1675ac4fe0259ae426d247357ca896105cf",
       "snapshot_file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/resumed-observation.json",
       "snapshot_sha256": "3c06b4a01e349392b39ed0b6e3d10ec6eeeff847ea3f0e31e4ff5e7ec5abf27f"
+    },
+    "control_snapshot_note": "Native collector encountered concurrent snapshot_changed twice. Transactional counts/accounting and actual owner/process checked separately; no claim of zero active failures.",
+    "recent_literature_progress": {
+      "searches": [
+        {
+          "search_id": "search-4f281547144c253b3708880b",
+          "query": "language embedded radiance field 3D open-vocabulary segmentation",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-c490ae1f75a4ed33606d8820",
+          "query": "LangSplat 3D Gaussian splatting language field open-vocabulary 3D object localization",
+          "status": "empty",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-b954460284a57c69fa1e493a",
+          "query": "LangSplat",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-b9bf657a6f0dbab04530830c",
+          "query": "3D open-vocabulary segmentation benchmark evaluating language field multi-scale ambiguity",
+          "status": "empty",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-323870f6e390a8d03791cf8b",
+          "query": "open-vocabulary 3D scene understanding language field survey",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-470c60d14927014aa1219759",
+          "query": "CLIP feature distillation dense 3D feature field rendering view consistency",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-f8bb9b8f8a2636e552936ca4",
+          "query": "open-vocabulary 3D scene understanding language field Gaussian splatting 3D segmentation",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-dfec181c98e8f0ec1e2f7bb9",
+          "query": "3D language Gaussian splatting open-vocabulary querying view consistency failure analysis",
+          "status": "empty",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-d65a8b2be03af984bd11388a",
+          "query": "open-vocabulary 3D scene understanding CLIP feature distillation evaluation protocol limitations",
+          "status": "empty",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-d9b075db623ac790c2b3891b",
+          "query": "language Gaussian splatting 3D",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        },
+        {
+          "search_id": "search-7a673d8383a6c9a947475096",
+          "query": "LangSplat 3D language Gaussian splatting open-vocabulary querying scene-wise language autoencoder",
+          "status": "ok",
+          "phase": "received",
+          "cost": 0,
+          "consumed": true
+        }
+      ],
+      "new_documents": [
+        {
+          "document_id": "doc-376e30dfd145e21e603edcab",
+          "titles": [
+            "Gen-LangSplat: Generalized Language Gaussian Splatting with Pre-Trained Feature Compression"
+          ]
+        },
+        {
+          "document_id": "doc-da9776a63845c07566be27c9",
+          "titles": [
+            "Tackling View-Dependent Semantics in 3D Language Gaussian Splatting"
+          ]
+        }
+      ],
+      "unknown_preserved": [
+        {
+          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
+          "phase": "outcome_unknown",
+          "send_count": 1,
+          "hold": 0
+        },
+        {
+          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
+          "phase": "outcome_unknown",
+          "send_count": 1,
+          "hold": 540803
+        }
+      ],
+      "scientific_acceptance": "No formal science artifact or independent review yet."
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

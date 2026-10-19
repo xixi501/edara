@@ -4856,7 +4856,7 @@
   "latest_observed": {
     "attempt": 59,
     "run_id": "46bfe6dea10641d3992896a90deb75fa",
-    "observed_at": "2026-10-19T07:11:52.514473+00:00",
+    "observed_at": "2026-10-19T07:43:54.498645+00:00",
     "paused": true,
     "stopped": false,
     "control_snapshot_verified": true,
@@ -5430,8 +5430,8 @@
     "attempt": 60,
     "status": "ready_not_started",
     "run_id": null,
-    "frozen_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
-    "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+    "frozen_commit": "04aaa5831457db96f854ec5ce11aad595c5e694e",
+    "source_version": "c20f22e514e18e00a119231bb62f39d6b412abcab5358911dbdb86de23419aee",
     "config_sha256": "282707f907f0bb0d7cd3249cb5d72f2811d7345c0f13cf70dfc6a81c43cbf1a0",
     "configuration_changes": [
       {
@@ -5555,7 +5555,7 @@
       "new_live_runs_created": 0,
       "origin_run_id": "46bfe6dea10641d3992896a90deb75fa",
       "requested_mode": "materials_only_validation",
-      "scientific_continuation_plan_sha256": "8457ebeca246833c8fd787001dbbed61c4505509606581cec62a24b97abab0d1",
+      "scientific_continuation_plan_sha256": "ce991acf62c8e1b862289c878b197311dfe8cf9ee95d07b9e62e0e338dd64050",
       "validation_scope": "scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94"
     },
     "wire_previews": 40,
@@ -5600,23 +5600,23 @@
     "artifacts": [
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/prepare-result.json",
-        "sha256": "2c18d2f18a909c3b45679e032d6f249f46258f621c35883ebddc2b776274b337"
+        "sha256": "f4185d915231dba78eb1b1eb96c8bbb8e52f8118b481331a7ce866017fccc773"
       },
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/release-ready.json",
-        "sha256": "473461d45e5b5ee1f46e7b198c374055450793241d8ef80ceca71ad34fe971de"
+        "sha256": "c8a0b51376af83b51a8d70c685ca2c3be7a1661018e6e659a4f1d53b428ffb0a"
       },
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/installed-package.json",
-        "sha256": "237a51e9a3114870f15d3e5c2151adebcef3ab0d24bac09bf965c1c65187097f"
+        "sha256": "8cfdc8ff57d47acef79a34997d278e690a51a8e9b4be4f899f61f5f9adb72e66"
       },
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/installed-preview.json",
-        "sha256": "5b5051c99bd876bb718d9205b26118c9e46c7e4a42e19755f609ec9211dacd5c"
+        "sha256": "a327945a2641f901bbf8a67b6c50d1a51af9593fab1bf66f82ec0f81cf09b62e"
       },
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/scientific-continuation.json",
-        "sha256": "14132acd17aa7350cdcdf5f913fb17ef4392589e7dbeff5c230be8d3dd766307"
+        "sha256": "9968159076d297d833cc916b08c7870d9c97a915fdd7e650f72795d76ff45336"
       },
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/wire-preview.json",
@@ -5628,16 +5628,22 @@
       },
       {
         "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/ledger-snapshot-before.json",
-        "sha256": "f7465f0b3688d3edc5aef75d2af42fcd27295118ca03bd0eb4f70731ee0593a4"
+        "sha256": "dbda25bba1da6c5c333515019efb39ac7bc62b58e17a3c477e561844d2775f2f"
       },
       {
-        "file": "E-DARA-framework-data/tmp/user/p333-x43/ledger-after-preparation.json",
-        "sha256": "03533d0dc59b533b9d25a17cba63c358172a727e60dd153d4db372771fa6936d"
+        "file": "E-DARA-framework-data/tmp/user/p333-x43/ledger-after-final-preparation.json",
+        "sha256": "dcb7a0a2c6b90aa6c06e7f80da726bbdb229e82a3e9a0f0166e700ffe473187c"
       }
     ],
     "endpoint_empirically_verified": false,
     "capability_basis": "Existing user-authorized upstream documentation; AutoDL endpoint not tested by this delivery.",
     "official_reference": "https://docs.z.ai/guides/vlm/glm-5.3-flash",
-    "real_start_requires_new_explicit_instruction": true
+    "real_start_requires_new_explicit_instruction": true,
+    "earlier_unstarted_preparation": {
+      "source_version": "bb073b7cf507e9a8372308e91b5f9b131222d77d7369aa1c5843d81ec8d33f1a",
+      "frozen_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
+      "archive": "E-DARA-framework-data/tmp/user/p333-x43/prepare60-before-creation-guard",
+      "reason": "Static native-entry audit found that omitting both scientific_validation and expected_scientific_continuation could replace subjects. No real run was created; the zero-send package was archived and replaced for the same attempt60 and stable scope."
+    }
   }
 }

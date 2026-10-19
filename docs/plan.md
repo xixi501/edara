@@ -7,9 +7,9 @@
 
 本轮维护使用现有RecordedSummarization和共享worker投递证明，保护尚未首次送达的新工具批次。Reviewer新配置恢复131072输出，合法动态输出可小于上限；端点真实行为仍未验证。具体实现边界见ARCHITECTURE/OPERATIONS；固定源码测试、配置差异及零发送准备结果登记在X42维护和X43验收。
 
-最近交付（2026-10-19）：生产代码`293e1cb`，运行指纹`bb073b7…`，固定源码352个不同节点最终通过，含59项新增节点；批次为102通过、150通过/9旧夹具失败、48通过、39通过、4通过，受影响模块夹具补验17项通过（含原9失败和8重合负例）。仅补齐旧测试保存的输入消息，生产源码未变；开发失败保留，不称一次全绿。[X42维护](../evaluation/manifests/p333-completed-review-feedback-v1.json)和[X43验收](../evaluation/manifests/p333-materials-validation-v1.json)绑定源码、节点、JUnit和配置。
+最近交付（2026-10-19）：最终生产提交`04aaa58`，运行指纹`c20f22e…`，99个不同定向节点全部通过（74投递/准备、11激活/入口、13scope/科研流程、1底层同scope缺计划），包含65项本轮新增节点。较早`293e1cb/bb073b7…`上的354项仍保留原版本绑定，其中9个旧输入夹具失败已在原版定向补验解决；不把跨版本和重复补验相加。最终入口审计发现同时省略配置与计划可能换subject，现已在原Proposal创建事务补完整激活校验，四种绕过均拒绝并完整回滚。[X42维护](../evaluation/manifests/p333-completed-review-feedback-v1.json)和[X43验收](../evaluation/manifests/p333-materials-validation-v1.json)记录各版本证据与失败原因。
 
-第60次零发送准备已就绪，冻结`293e1cb/bb073b7…`，40份保存请求容量预览通过，Reviewer实际预览131072输出。仅两项配置差异：Reviewer输出上限及新scientific_validation；模型/价格/low thinking、parser、并行4和原campaign不变。原59继续paused，监测PAUSED；无新run身份、无launch intent、无模型发送。准备前后原账本/unknown/失败/控制状态完全相等（仅采集时间变化），spent35015341、held1889751、生成可用13094908微美元。新scope为`scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94`；后续真实启动仍需明确指令。端点实际128K行为、真实摘要质量和科研充分性均未因离线通过而宣称已验证。
+第60次已在同一编号重新完成零发送冻结，源码`04aaa58/c20f22e…`。先前尚未启动的准备包独立保全，未创建过run或launch intent。新包40份保存请求容量预览通过，Reviewer实际预览131072；逻辑配置仅改变该输出上限并增加scientific_validation，其余模型/价格/low thinking、parser、并行4和原campaign不变。原59继续paused，监测PAUSED，无模型发送；准备前后账本/unknown/失败/控制状态一致（仅采集时间变化）。spent35015341、held1889751、生成可用13094908微美元。scope仍为`scientific-validation:540260d41c4d2fb59ef1c919ad0217efaa91cbac100bf6bbb13dfc6e27f21d94`，后续真实启动需明确指令。端点实际128K、摘要质量和科研充分性尚未真实验证。
 
 ### 第56至59次兼容工程接续（历史）
 

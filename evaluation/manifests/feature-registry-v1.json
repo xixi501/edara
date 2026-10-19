@@ -23828,7 +23828,8 @@
         "commits": [
           "43e0db5c943c387278d3cafbe182b29f914d09c4",
           "293e1cbd773ce24498d14f4b2d3875088578954f",
-          "5c5f3a6dc4c318478354dad4346cce142394ca8a"
+          "5c5f3a6dc4c318478354dad4346cce142394ca8a",
+          "04aaa5831457db96f854ec5ce11aad595c5e694e"
         ]
       },
       "non_goals": [
@@ -23838,20 +23839,8 @@
       ],
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[profile]",
-          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[schema]",
-          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[system]",
-          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[task]",
-          "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[False]",
-          "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[True]",
-          "tests/framework/test_capacity_pressure_summary.py::test_fresh_tool_batch_is_not_archived_to_fake_capacity",
-          "tests/framework/test_capacity_pressure_summary.py::test_mandatory_material_alone_cannot_be_summarized_to_fake_capacity",
-          "tests/framework/test_capacity_pressure_summary.py::test_missing_current_mandatory_binding_does_not_claim_an_exact_preview",
-          "tests/framework/test_capacity_pressure_summary.py::test_pressure_cutoff_keeps_incomplete_parallel_tool_batch_whole",
-          "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_response_saved]",
-          "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_settlement]",
-          "tests/framework/test_capacity_pressure_summary.py::test_successful_dynamic_output_does_not_trigger_summary_before_first_delivery",
-          "tests/framework/test_capacity_pressure_summary.py::test_true_pressure_archives_received_old_batch_but_delivers_new_batch_whole",
+          "tests/framework/test_artifact_first_delivery.py::test_new_artifact_result_is_delivered_whole_before_it_can_be_archived[normal]",
+          "tests/framework/test_artifact_first_delivery.py::test_new_artifact_result_is_delivered_whole_before_it_can_be_archived[pressure]",
           "tests/framework/test_first_delivery_before_summary.py::test_argument_error_batch_reaches_worker_before_correction_and_original_source_submission",
           "tests/framework/test_first_delivery_before_summary.py::test_first_delivery_and_summary_fault_recovery_do_not_repeat_send_reads_or_grants[summary_response]",
           "tests/framework/test_first_delivery_before_summary.py::test_first_delivery_and_summary_fault_recovery_do_not_repeat_send_reads_or_grants[summary_settlement]",
@@ -23859,12 +23848,6 @@
           "tests/framework/test_first_delivery_before_summary.py::test_new_source_and_history_readback_reach_actual_worker_wire_before_summary_and_submit[12]",
           "tests/framework/test_first_delivery_before_summary.py::test_new_source_and_history_readback_reach_actual_worker_wire_before_summary_and_submit[2]",
           "tests/framework/test_first_delivery_before_summary.py::test_no_received_worker_proof_does_not_archive_unseen_history",
-          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[None-None]",
-          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[artifact-artifact_delivery]",
-          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[binding-artifact_delivery]",
-          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[package-unbound_package]",
-          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[source-source_delivery]",
-          "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[source_type-source_delivery]",
           "tests/framework/test_validation_scope.py::test_reviewer_128k_is_actual_recorded_wire_not_only_profile_label",
           "tests/framework/test_worker_delivery.py::test_actual_science_worker_delivery_submits_and_recovers_once[None]",
           "tests/framework/test_worker_delivery.py::test_actual_science_worker_delivery_submits_and_recovers_once[after_response_saved]",
@@ -23966,16 +23949,17 @@
         "commits": [
           "43e0db5c943c387278d3cafbe182b29f914d09c4",
           "293e1cbd773ce24498d14f4b2d3875088578954f",
-          "5c5f3a6dc4c318478354dad4346cce142394ca8a"
+          "5c5f3a6dc4c318478354dad4346cce142394ca8a",
+          "04aaa5831457db96f854ec5ce11aad595c5e694e"
         ],
         "preserve_evidence": true
       },
       "result": {
-        "bound_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
+        "bound_commit": "04aaa5831457db96f854ec5ce11aad595c5e694e",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
         "schema_version": "edara.completed-review-feedback-acceptance/v1",
-        "sha256": "0f4062a17ae41a92a988809f75abe820890db8db902d58b673e98b66a539d69b",
+        "sha256": "5c36d234d5cdcd87dd53732ca9e51a12a85136e9b91ed7b8f674d7cbd4fe69cd",
         "verdict": "passed",
         "verdict_field": "maintenance.first_delivery.status"
       }
@@ -23988,7 +23972,7 @@
       ],
       "status": "accepted",
       "problem": "The user authorized one new scientific validation scope reusing only original literature and exact parsing, while preserving the public research identity, original subjects, unknown sends and cumulative budget. Existing full X40 continuation activates old science and does not require this scope to execute a new search.",
-      "expected_behavior": "Prepare/create share one explicit default-off materials_only_validation mode and stable validation_scope. First activation keeps literature, parsing and control identity but no old generated science/read receipts. Scope must perform actual settled consumed search before extraction and then use the existing X41 scientific Gates. Later engineering continuation retains new scope results and cannot restart materials-only or refresh old grants/unknown.",
+      "expected_behavior": "Prepare/create share one explicit default-off materials_only_validation mode and stable validation_scope. First activation keeps literature, parsing and control identity but no old generated science/read receipts. Scope must perform actual settled consumed search before extraction and then use the existing X41 scientific Gates. Later engineering continuation retains new scope results and cannot restart materials-only or refresh old grants/unknown. Every native Proposal creation entry checks the predecessor validation and applied X40 plan inside its transaction, even when callers omit both live configuration and plan; failure rolls back new run and predecessor binding.",
       "baseline": {
         "branch": "codex/framework-migration",
         "commit": "12cf78485b4f4f324a3a597e808ba3b4a8841389",
@@ -24075,7 +24059,8 @@
         ],
         "commits": [
           "293e1cbd773ce24498d14f4b2d3875088578954f",
-          "5c5f3a6dc4c318478354dad4346cce142394ca8a"
+          "5c5f3a6dc4c318478354dad4346cce142394ca8a",
+          "04aaa5831457db96f854ec5ce11aad595c5e694e"
         ]
       },
       "non_goals": [
@@ -24107,6 +24092,10 @@
           "tests/framework/test_scientific_validation_preparation.py::test_validation_requires_existing_continuation_flag_before_environment_work",
           "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[compatible_science]",
           "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[materials_only_validation]",
+          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[direct_proposal_drop_scope]",
+          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[direct_proposal_missing_plan]",
+          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[drop_both]",
+          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[drop_plan_same_scope]",
           "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[None]",
           "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[known_ablation]",
           "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[unsupported_transfer]",
@@ -24151,6 +24140,12 @@
             "evidence_field": "checks.scientific_gates_not_replaced",
             "operator": "eq",
             "target": true
+          },
+          {
+            "metric_id": "all_creation_entries_scope_and_subjects",
+            "evidence_field": "checks.all_creation_entries_scope_and_subjects",
+            "operator": "eq",
+            "target": true
           }
         ],
         "historical_backtest": {
@@ -24172,16 +24167,17 @@
         "strategy": "git_revert",
         "commits": [
           "293e1cbd773ce24498d14f4b2d3875088578954f",
-          "5c5f3a6dc4c318478354dad4346cce142394ca8a"
+          "5c5f3a6dc4c318478354dad4346cce142394ca8a",
+          "04aaa5831457db96f854ec5ce11aad595c5e694e"
         ],
         "preserve_evidence": true
       },
       "result": {
-        "bound_commit": "293e1cbd773ce24498d14f4b2d3875088578954f",
+        "bound_commit": "04aaa5831457db96f854ec5ce11aad595c5e694e",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-materials-validation-v1.json",
         "schema_version": "edara.materials-validation-acceptance/v1",
-        "sha256": "6c846ea0efeb472c4333acee642addb57c765af9921515bb5e6155927d7bc8bf",
+        "sha256": "4c9cd5a13b4b52af23a8037efbab711e0258881b7557edcc233598641c9c9d3b",
         "verdict": "passed",
         "verdict_field": "status"
       }

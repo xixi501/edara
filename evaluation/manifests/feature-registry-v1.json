@@ -23356,11 +23356,14 @@
       "title": "Continue compatible committed scientific stages through the existing framework handoff",
       "maintenance": {
         "same_run_execution": {
-          "status": "in_progress",
+          "status": "accepted",
           "contract": "edara.execution-maintenance/v1",
           "replaces": "No explicit exhausted confirmed-unsent recovery; source changes require a new run.",
           "behavior": "Explicit paused preview/apply preserves run, tasks, request identities, checkpoints, failures and cumulative accounting; immutable source-compatibility receipt switches only active execution source. Same-operation bounded unsent grants require exact pre-HTTP proof, no raw/metering/hold, unchanged frozen config and request; no implicit renewal. Prior acquire remote-batch failure can resume the saved response after repaired handler validation.",
-          "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.same_run_execution"
+          "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.same_run_execution",
+          "source_version": "4aed9a0e67ba476eaa667eb88b35b95adcbf6c4ae40396a262549e24934c7788",
+          "git_commit": "9c0271ac6eac816a983bf5effff39c43f9e4dfe6",
+          "unique_tests": 57
         }
       }
     },

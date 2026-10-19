@@ -1939,6 +1939,74 @@
         "Current independent run remains on original frozen d9331ba2 source; no deployment or real scientific success claimed.",
         "Does not reopen exhausted not_sent attempts, change unknown or grant old failed task new execution permission."
       ]
+    },
+    "same_run_execution": {
+      "status": "accepted_with_real_resume",
+      "contract": "edara.execution-maintenance/v1",
+      "source_version": "4aed9a0e67ba476eaa667eb88b35b95adcbf6c4ae40396a262549e24934c7788",
+      "git_commit": "9c0271ac6eac816a983bf5effff39c43f9e4dfe6",
+      "unique_tests": 57,
+      "test_evidence": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-maintenance-final.xml",
+          "sha256": "eae901c88b61cb01c13fc9c2514e86917dc20549f903b54ee0d1b40148695a13",
+          "passed": 36
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-maintenance-max-final.xml",
+          "sha256": "264f3bdce53e4eeddb81d0713b05e1fec44735ec3b4e7a6e1e8a0209ec9ba249",
+          "passed": 21
+        }
+      ],
+      "actual_run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+      "preview_id": "6d8e7b14e3899f8bc14317ed6893635af2d30b4060e0e33a0f2ec6249bd14ca7",
+      "preserved_tables": 79,
+      "old_frozen_source_guard_rejected": true,
+      "actual_unsent_resume": {
+        "operation_suffix": ":decision:3:method:extract/worker/41",
+        "send_count_before": 4,
+        "send_count_after": 5,
+        "request_sha256": "decd6f8af659f3b0fa579f120ed5fe63f4c084dd792e3506c1236806eb5039ce",
+        "cost_microusd": 2796,
+        "phase": "received"
+      },
+      "actual_remote_feedback": {
+        "original_operation_suffix": ":decision:2:method:acquire/worker/18",
+        "original_send_count": 1,
+        "original_cost_microusd": 4030,
+        "error_wire_operation_suffix": ":decision:2:method:acquire/worker/19"
+      },
+      "limitations": [
+        "One explicit additional attempt only; same evidence/restart does not renew grants.",
+        "No scientific validity or complete Proposal claimed.",
+        "Original fetch unknown remains send_count1/hold0; no replay."
+      ],
+      "actual_evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/setup-verification.json",
+          "sha256": "21227ac6cb4d838f408bf532ac42be9a057d3eb16023c0b4eac3d795b7979296"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/maintenance-preview.json",
+          "sha256": "4ad443fbe25ba836fefbc2af4cb9cf65752bf0745e8121f4d0c358fac4b124dd"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/maintenance-receipt.json",
+          "sha256": "2cb748ff0415586240abe7f83fb3e4a33a90b6a5b835d1f5eac926ac9165d8ba"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/activation-proof.json",
+          "sha256": "2c3147a5e30b639bb8d66947111ce41e9ff335e4604d2b2303eebfb5d7191474"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/resume-recovery-evidence.json",
+          "sha256": "0c2f3b2c090266e70d5a1af08190f75fb26d583d442381499dc2f6135cded0ec"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/run-identity.json",
+          "sha256": "5dccd80abb6828b98cc1c94588e60ac422d50341f60fe003ecd8d075284f82a6"
+        }
+      ]
     }
   }
 }

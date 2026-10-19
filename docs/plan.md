@@ -8,7 +8,7 @@
 
 最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
 
-独立运行最近核验（2026-10-19T09:37:37Z）：实际完成7次检索（5ok、2empty，均结算消费），已补充解析《Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space》全文；共6份解析、169条读回执，正式science和assessment仍为0。提取worker/41的HTTP前ConnectError初次加3次恢复耗尽（not_sent/send4/hold0），补证任务另因双远程调用被拒。原host已退出，冻结原生pause已提交，owner锁空闲；本轮spent334668、held0微美元，生成可用29665332微美元，原fetch unknown不改。监测20261019-01已暂停。远程批次反馈修复56d288b已通过41项离线测试（3专项+38相邻），未热改或部署；根路径401只证明当前连通，不能重置冻结重试额度。原任务、响应、checkpoint和费用保留。
+独立运行最近核验：原run `4d533adbc813449ba4b5ac84aa7a598f` 已通过X40同run维护恢复，活动冻结源码`9c0271a/4aed9a0e…`，57个不同离线节点通过。原数据库79张受保护表在维护事务前后哈希相等，checkpoint及原冻结包保留，旧源码resume被拒。原extract/worker/41以同请求哈希从send4到send5收到响应（2796微美元）；原acquire/worker/18仍send1，双调用错误实际进入worker/19的wire并沿单调用补证推进。原fetch unknown保持send1/hold0，未重发；原累计30美元预算不刷新。已恢复监测20261019-01，正式科研进展及实时费用以pilot.latest_observed为准；不能把工程恢复或新增全文当作科学通过。
 
 ### 上一次工程接续交付（历史）
 

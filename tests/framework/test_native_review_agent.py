@@ -62,10 +62,24 @@ def native_review(tmp_path, monkeypatch, invalid=None, *, extra_count=1, family=
         kind, task = state["kind"], state["task"]
         message = {"role": "assistant", "content": None, "reasoning_content": "retained-native-fixture-reasoning"}
         if not body.get("tools"):
-            message["content"] = json.dumps({"action": "dispatch", "role": "reviewer" if kind == "review" else "evidence",
-                "work_kind": kind, "targets": ["method"], "reason": "Inspect the bounded source independently."})
+            packet = next(json.loads(m["content"]) for m in body["messages"] if m["role"] == "user"
+                          and m["content"].startswith('{"goal"'))
+            offer = next(dict(item) for item in packet["legal_actions"] if item.get("work_kind") == kind
+                         and (kind != "acquire" or "external_search" in item.get("acquisition_scope", {}).get("methods", ())))
+            scope = offer.pop("acquisition_scope", None)
+            if scope:
+                offer["acquisition"] = {"gap_ids": scope["gap_ids"], "method": "external_search", "target_ids": [],
+                    "expected_change": "Acquire the authorized fixture source for subsequent source-bound extraction and review."}
+            offer["reason"] = "Inspect the bounded source independently."
+            message["content"] = json.dumps(offer)
         elif kind == "acquire":
-            message["tool_calls"] = [call("ScienceDraft", {"kind": "acquire", "text": "The authorized source was acquired."}, "acquired")]
+            draft = {"kind": "acquire", "text": "The authorized fulltext was acquired; its scientific gap still needs extraction and independent review."}
+            intent = repo.package(task).acquisition_intent
+            if intent:
+                draft["gap_results"] = [{"gap_id": identity, "status": "unresolved", "span_ids": [],
+                    "explanation": "Acquisition delivered the original document but did not establish the needed scientific fact."}
+                    for identity in intent["request"]["gap_ids"]]
+            message["tool_calls"] = [call("ScienceDraft", draft, "acquired")]
         elif kind == "extract":
             spans = repo.documents(task)[0].spans
             replies = [m for m in body["messages"] if m["role"] == "tool"]
@@ -100,8 +114,22 @@ def native_review(tmp_path, monkeypatch, invalid=None, *, extra_count=1, family=
                 else:
                     message["tool_calls"] = [action]
             else:
-                assert len(replies) == 1 and replies[0]["tool_call_id"] == "review-read"
-                delivered = json.loads(replies[0]["content"])
+                rejected = [item for item in replies if json.loads(item["content"]).get("error") == "invalid_local_read_arguments"]
+                if invalid == "illegal_arguments" and not any(item["tool_call_id"] == "review-read-corrected" for item in replies):
+                    assert len(replies) == len(rejected) == 1
+                    assert not json.loads(rejected[0]["content"])["batch_executed"]
+                    assert extra not in {read.span_id for read in repo.science_reads(task.task_id)}
+                    message["tool_calls"] = [call("read_span", {"span_id": extra}, "review-read-corrected")]
+                    value = {"model": body["model"], "choices": [{"finish_reason": "tool_calls", "message": message}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}}
+                    return httpx.Response(200, stream=httpx.ByteStream(json.dumps(value).encode()))
+                read_id = "review-read-corrected" if invalid == "illegal_arguments" else "review-read"
+                reading = next(item for item in replies if item["tool_call_id"] == read_id)
+                assert len(replies) == (2 if invalid in {"mixed_calls", "illegal_arguments"} else 1)
+                if invalid == "mixed_calls":
+                    located = json.loads(next(item["content"] for item in replies if item["tool_call_id"] == "review-locate"))
+                    assert located["spans"] and all("text" not in span for span in located["spans"])
+                delivered = json.loads(reading["content"])
                 assert delivered["ref"]["span_id"] == extra and delivered["text"] == extra_text
                 assert extra in {read.span_id for read in repo.science_reads(task.task_id)}
                 prior = next(m for m in body["messages"] if m.get("tool_calls"))
@@ -166,7 +194,7 @@ def test_glm_native_review_reads_real_tool_result_and_preserves_history_and_repl
     assert calls.rows() == stable and len(requests) == sends
 
 
-@pytest.mark.parametrize("invalid", ["mixed_calls", "illegal_arguments", "simulated_result"])
+@pytest.mark.parametrize("invalid", ["simulated_result"])
 def test_invalid_native_review_preserves_raw_cost_without_tool_effect_or_replay_send(tmp_path, monkeypatch, invalid):
     repo, task, calls, requests, wires = native_review(tmp_path, monkeypatch, invalid=invalid)
     before = len(requests)
@@ -186,3 +214,32 @@ def test_invalid_native_review_preserves_raw_cost_without_tool_effect_or_replay_
     with pytest.raises(FrameworkError) as replay:
         worker(repo, task, AsyncCalls(repo))
     assert replay.value.code == failure.value.code and calls.rows() == stable and len(requests) == before + 1
+
+
+@pytest.mark.parametrize("invalid", ["mixed_calls", "illegal_arguments"])
+def test_local_native_reads_preserve_scope_and_correct_only_argument_shape(tmp_path, monkeypatch, invalid):
+    repo, task, calls, requests, wires = native_review(tmp_path, monkeypatch, invalid=invalid)
+    before, spent = len(requests), calls.ledger.summary()["spent_microusd"]
+    result = worker(repo, task, calls)
+    assert {item.verdict for item in result.draft.reviews} == {"insufficient"}
+    assert repo.documents(task)[0].spans[-1].span_id in {read.span_id for read in result.read_set}
+    receipt = repo.submit(task, result)
+    assert receipt.status == "recorded"
+    count = 3 if invalid == "illegal_arguments" else 2
+    rows = [row for row in calls.rows() if row["task_id"] == task.task_id]
+    assert len(rows) == len(wires) == count and len(requests) == before + count
+    assert all(row["send_count"] == 1 and row["cost_microusd"] == 140
+               and row["reserved_microusd"] == 0 and row["consumed_by"] == (receipt.commit_id,) for row in rows)
+    assert calls.ledger.summary()["spent_microusd"] == spent + count * 140
+    with repo.workspace.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM format_repairs WHERE task_id=?", (task.task_id,)).fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM tools WHERE task_id=?", (task.task_id,)).fetchone()[0] == (1 if invalid == "illegal_arguments" else 2)
+    first = calls.ledger.row(task.task_id + "/worker/0")["response"]["data"]["tool_calls"]
+    if invalid == "illegal_arguments":
+        assert first[0]["args"]["unapproved_field"] is True
+    else:
+        assert [item["name"] for item in first] == ["read_span", "locate"]
+    stable = calls.rows(), calls.ledger.summary(), len(requests)
+    assert worker(repo, task, AsyncCalls(repo)) == result
+    assert repo.submit(task, result) == receipt
+    assert (calls.rows(), calls.ledger.summary(), len(requests)) == stable

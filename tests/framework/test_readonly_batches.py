@@ -282,7 +282,9 @@ def test_native_batch_forced_summary_preserves_receipts_constraints_and_replay(t
         settings = json.loads(repo._question(db, task.target_id)["data"])
         settings.update(summary_trigger=4, summary_keep=2)
         db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id=?", (dump(settings), repo.run_id, task.target_id))
-    expected = repo.package(task).model_dump(mode="json")
+    from edara.framework.context.builder import context_package
+    stored_package = repo.package(task)
+    expected = context_package(task, stored_package).model_dump(mode="json")
     originals = repo.artifacts(task)
     spans = repo.documents(task)[0].spans[-10:]
     proposed = calls_for(spans, "summarized-read")
@@ -366,6 +368,7 @@ def test_native_batch_forced_summary_preserves_receipts_constraints_and_replay(t
     assert {item.verdict for item in result.draft.reviews} == {"insufficient"}
     receipt = repo.submit(task, result)
     assert receipt.status == "recorded" and len(tool_rows(repo, task)) == 11
+    assert repo.package(task) == stored_package
     rows = [row for row in calls.rows() if row["task_id"] == task.task_id]
     assert len(rows) == 5 and sum(row["kind"] == "summary" for row in rows) == 2
     assert all(row["send_count"] == 1 and row["cost_microusd"] == 140 for row in rows)

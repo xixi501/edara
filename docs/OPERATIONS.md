@@ -16,6 +16,8 @@
 
 外评额度0不会导致生成配置not_ready：相关角色标disabled，技术能力校验与真实0额度禁发分别处理。模型/价格/容量沿用户授权的冻结配置，不因独立新建而忽略实际准入。运行开始前仍核对新workspace账本零费用、零预留、零旧运行。
 
+独立运行的远程批次错误可在新源码中沿原ToolNode反馈纠正，整批零执行且不获得新scope。已冻结运行不能热改。confirmed_unsent_recovery/v1 的初次发送加3次连接恢复耗尽后，普通resume不会刷新次数；无凭据根路径连通性检查只证明当时DNS/TLS可达，不证明模型端点恢复，也不是额外发送授权。保留原not_sent/unknown、费用和checkpoint，不能换operation或新run逃避耗尽记录。
+
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
 使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。

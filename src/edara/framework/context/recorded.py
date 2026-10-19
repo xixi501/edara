@@ -73,8 +73,9 @@ class ScienceRecordedModel(BaseChatModel):
                 self.validate_response(response)
             except FrameworkError as error:
                 if error.code in {"scope_violation", "invalid_model_output"}:
-                    from ..storage.readonly_tools import missing_span_feedback, read_argument_feedback
+                    from ..storage.readonly_tools import missing_span_feedback, read_argument_feedback, remote_batch_feedback
                     if (read_argument_feedback(response, self.task, self.calls.repository) is not None
+                            or error.code == "invalid_model_output" and remote_batch_feedback(response, self.task, self.calls.repository) is not None
                             or error.code == "scope_violation" and missing_span_feedback(response, self.task, self.calls.repository) is not None):
                         # ToolNode returns one bound error per original call;
                         # the original provider message and fee remain intact.

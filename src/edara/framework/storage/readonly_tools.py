@@ -216,8 +216,39 @@ def rejected_span_message(request, task, repo):
     response = next((message for message in reversed(messages) if isinstance(message, AIMessage)), None)
     if response is None or not any(call == request.tool_call for call in response.tool_calls):
         return None
-    feedback = read_argument_feedback(response, task, repo) or missing_span_feedback(response, task, repo)
+    feedback = (read_argument_feedback(response, task, repo) or missing_span_feedback(response, task, repo)
+                or remote_batch_feedback(response, task, repo))
     if feedback is None:
         return None
     return ToolMessage(content=json.dumps(feedback, ensure_ascii=False, sort_keys=True),
         tool_call_id=request.tool_call["id"], name=request.tool_call["name"], status="error")
+
+
+def remote_batch_feedback(response, task, repo):
+    """Reject the whole authorized remote batch through the existing ToolNode.
+
+    A native model may propose several valid acquisitions at once. None is
+    executed here: each original call receives a bound error and the same task
+    can submit a single action using its existing budget. Scope and argument
+    errors remain hard failures, not permission to guess or partially execute.
+    """
+    calls = response.tool_calls
+    if (task.work_kind != "acquire" or response.invalid_tool_calls or len(calls) < 2
+            or response.response_metadata.get("response_protocol") == "single_action_json/v1"
+            or any(call.get("name") not in {"search", "acquire"} for call in calls)):
+        return None
+    identities = [call.get("id") for call in calls]
+    if any(not isinstance(key, str) or not key.strip() for key in identities) or len(set(identities)) != len(identities):
+        return None
+    from ..runtime.science import authorize
+    for call in calls:
+        authorize(task, repo, call["name"], call["args"])
+    with repo.workspace.connection() as db:
+        repo._package(db, task)
+        repo.check_dispatch_dependencies(db, task)
+        if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?",
+                      (repo.run_id, task.task_id)).fetchone()[0]:
+            raise FrameworkError("cancelled", "A cancelled task cannot receive tool feedback")
+    return {"error": "remote_tools_require_single_call", "batch_executed": False,
+        "source_text_delivered": False, "artifact_content_delivered": False,
+        "instruction": "No search or acquisition in this batch executed. Submit exactly one authorized remote tool call in the next turn, then inspect its result before the next action. Keep the original task, scope and budget; no scientific draft was submitted."}

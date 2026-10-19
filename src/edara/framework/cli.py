@@ -95,6 +95,11 @@ def _parser() -> Parser:
         if command == "inspect":
             child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation", "study", "resource", "commitment", "study_job", "repair", "spec", "analysis_spec", "implementation", "result", "analysis", "verification", "result_review", "report", "report_review", "report_snapshot", "delivery", "export_operation", "compilation"), required=True)
             child.add_argument("--id")
+    for name in ("maintenance-preview", "maintenance-apply"):
+        maintenance = commands.add_parser(name, help="Explicit paused same-run execution maintenance; never sends.")
+        maintenance.add_argument("--workspace", type=Path, required=True)
+        maintenance.add_argument("--run-id", required=True)
+        maintenance.add_argument("--input", type=Path, required=True)
     verify = commands.add_parser("verify-delivery", help="Verify a sealed delivery without running agents.")
     verify.add_argument("--directory", type=Path, required=True)
     compiler = commands.add_parser("compiler-check", help="Check the pinned local PDF compiler resources.")
@@ -150,6 +155,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         args = _parser().parse_args(argv)
         from .storage.workspace import Workspace
+
+        if args.command in {"maintenance-preview", "maintenance-apply"}:
+            from .storage.execution_maintenance import preview, apply
+            repository = Workspace(args.workspace).run(args.run_id)
+            _print((preview if args.command == "maintenance-preview" else apply)(repository, json.loads(args.input.read_bytes())))
+            return 0
 
         if args.command == "verify-delivery":
             from .reporting.export import verify_bundle

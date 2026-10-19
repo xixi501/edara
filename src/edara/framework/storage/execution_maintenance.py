@@ -1,0 +1,177 @@
+"""Explicit same-run maintenance of the execution binding and unsent allowance.
+
+No graph, request, scientific result or accounting record is reconstructed here.
+The paused preview is sealed against the existing database and checkpoints.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from ..domain.contracts import FrameworkError
+from ..version import source_version, _runtime_dependencies
+from .blobs import canonical
+from .run_repository import dump
+from .research_progress import _existing_owner_lock, require_current_execution
+
+VERSION = "edara.execution-maintenance/v1"
+PREFIX = "execution-maintenance:"
+# Only the audited execution changes in this maintenance are eligible. A new
+# scientific/schema/parser change must use the full X40 compatibility workflow.
+EXECUTION_FILES = {
+    "framework/cli.py", "framework/context/recorded.py",
+    "framework/storage/readonly_tools.py", "framework/storage/resources.py",
+    "framework/storage/run_repository.py", "framework/storage/science_repository.py",
+    "framework/storage/execution_maintenance.py",
+}
+
+
+def sha(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def inventory(root):
+    root = Path(root)
+    paths = [* (root / "framework").rglob("*.py"), *(root / n for n in ("artifacts.py", "path_utils.py", "errors.py"))]
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+
+
+def runtime_identity():
+    return {"python": list(sys.version_info[:3]), "dependencies": _runtime_dependencies()}
+
+
+def _get(db, key):
+    row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _snapshot(repo, db):
+    # A whole-workspace digest deliberately rejects concurrent budget/state
+    # changes; the preview stores hashes, never credentials or source contents.
+    database = hashlib.sha256("\n".join(db.iterdump()).encode()).hexdigest()
+    checkpoint = repo.root / "checkpoints.sqlite"
+    if checkpoint.exists():
+        with sqlite3.connect(checkpoint.as_uri() + "?mode=ro", uri=True) as connection:
+            connection.execute("PRAGMA query_only=ON")
+            checkpoint_hash = hashlib.sha256("\n".join(connection.iterdump()).encode()).hexdigest()
+    else:
+        checkpoint_hash = None
+    return {"database": database, "checkpoint": checkpoint_hash}
+
+
+def _preview(repo, db, specification):
+    from .resources import _confirmed_recovery
+    from .readonly_tools import remote_batch_feedback
+    from langchain_core.messages import messages_from_dict
+    require_current_execution(repo, db)
+    info = repo._info(db)
+    if not info["paused"] or info["stopped"]:
+        raise FrameworkError("maintenance_ineligible", "Maintenance requires a paused, nonterminal run")
+    if db.execute("SELECT 1 FROM operations WHERE run_id=? AND (phase IN ('dispatching','received_unsettled') OR slot_active<>0)", (repo.run_id,)).fetchone():
+        raise FrameworkError("maintenance_ineligible", "An operation is active or unsettled")
+    if not specification.get("reason", "").strip() or not specification.get("repair_evidence", "").strip():
+        raise FrameworkError("maintenance_ineligible", "An explicit diagnosis and repair evidence are required")
+    if specification.get("from_source") != info["source_version"]:
+        raise FrameworkError("source_version_mismatch", "Maintenance source does not match the current execution binding")
+    if specification.get("original_runtime") != runtime_identity():
+        raise FrameworkError("maintenance_ineligible", "Dependency or Python changes require the full compatibility workflow")
+    original = specification.get("original_inventory", {})
+    current = inventory(Path(__file__).parents[2])
+    if not original or not isinstance(original, dict):
+        raise FrameworkError("maintenance_ineligible", "The frozen source inventory is required")
+    changed = sorted(k for k in original.keys() | current.keys() if original.get(k) != current.get(k))
+    reasons = specification.get("compatible_changes", {})
+    if set(reasons) != set(changed) or not set(changed) <= EXECUTION_FILES or any(not str(v).strip() for v in reasons.values()):
+        raise FrameworkError("maintenance_ineligible", "Every changed execution file needs an audited compatibility reason; scientific changes are excluded")
+    grants = []
+    for operation_id in specification.get("unsent_operations", []):
+        row = repo._operation(db, operation_id)
+        fact = _confirmed_recovery(repo, db, row)
+        previous = _get(db, PREFIX + "unsent:" + operation_id)
+        if previous:
+            prior = _get(db, previous["receipt"])
+            if prior["plan"]["specification"]["repair_evidence"] == specification["repair_evidence"]:
+                raise FrameworkError("maintenance_ineligible", "The same repair evidence cannot renew an exhausted grant")
+        task = repo._task(db, row["task_id"])
+        if (fact is None or not fact["exhausted"] or task.work_kind == "external_evaluation"
+                or db.execute("SELECT 1 FROM commits WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()
+                or repo.is_cancelled(task.task_id)):
+            raise FrameworkError("maintenance_ineligible", "Only an exhausted proven pre-HTTP unsent operation is eligible")
+        grants.append({"operation_id": operation_id, "request_ref": row["request_ref"], "send_count": row["send_count"],
+                       "max_send_count": row["send_count"] + 1, "diagnostic": row["diagnostic"]})
+    replay = []
+    for task_id in specification.get("remote_batch_tasks", []):
+        task = repo._task(db, task_id)
+        failure = db.execute("SELECT * FROM failures WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
+        row = db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' ORDER BY rowid DESC LIMIT 1", (repo.run_id, task_id)).fetchone()
+        if (not failure or failure["code"] != "invalid_model_output" or not row or row["phase"] != "received"
+                or row["cost"] is None or row["hold"] or not row["response_ref"]):
+            raise FrameworkError("maintenance_ineligible", "Remote feedback recovery requires its settled original response")
+        from ..domain.workspace import ScopedBlob
+        response = messages_from_dict([repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))])[0]
+        if remote_batch_feedback(response, task, repo) is None or _get(db, PREFIX + "task:" + task_id):
+            raise FrameworkError("maintenance_ineligible", "The exact task is not an unrecovered authorized remote-batch failure")
+        replay.append({"task_id": task_id, "failure": dict(failure), "operation_id": row["operation_id"], "response_ref": row["response_ref"]})
+    if len(grants) != len({r['operation_id'] for r in grants}) or len(replay) != len({r['task_id'] for r in replay}):
+        raise FrameworkError("maintenance_ineligible", "Duplicate maintenance targets")
+    if not grants and not replay:
+        raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
+    body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
+            "snapshot": _snapshot(repo, db), "specification": specification, "grants": grants, "replay": replay}
+    return {**body, "preview_id": sha(body)}
+
+
+def preview(repo, specification):
+    with _existing_owner_lock(repo.workspace, repo.run_id), repo.workspace.connection() as db:
+        db.execute("BEGIN")
+        return _preview(repo, db, specification)
+
+
+def apply(repo, plan):
+    key = PREFIX + "receipt:" + plan.get("preview_id", "")
+    with _existing_owner_lock(repo.workspace, repo.run_id), repo.workspace.transaction() as db:
+        old = _get(db, key)
+        if old is not None:
+            if old["plan"] != plan or plan["to_source"] != source_version():
+                raise FrameworkError("identity_conflict", "Maintenance receipt differs")
+            return old
+        if _preview(repo, db, plan["specification"]) != plan:
+            raise FrameworkError("snapshot_changed", "Maintenance preview changed; prepare again without sending")
+        now = float(repo.workspace.clock())
+        receipt = {"plan": plan, "applied_at": now}
+        db.execute("INSERT INTO metadata VALUES (?,?)", (key, dump(receipt)))
+        for grant in plan["grants"]:
+            grant_key = PREFIX + "unsent:" + grant["operation_id"]
+            # Retain all earlier grants as immutable receipts. The lookup is an
+            # active pointer, never an attempt counter or a new operation.
+            db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)", (grant_key, dump({**grant, "receipt": key, "retry_at": now + 5})))
+        for replay in plan["replay"]:
+            db.execute("INSERT INTO metadata VALUES (?,?)", (PREFIX + "task:" + replay["task_id"], dump({**replay, "receipt": key})))
+        # runs.source_version is the active execution binding. Its original
+        # value and every transition are retained in immutable maintenance facts;
+        # old frozen packages fail their existing source-version guard.
+        db.execute("UPDATE runs SET source_version=? WHERE run_id=?", (plan["to_source"], repo.run_id))
+        return receipt
+
+
+def unsent_grant(repo, db, row, fact):
+    grant = _get(db, PREFIX + "unsent:" + row["operation_id"])
+    if grant is None:
+        return fact
+    receipt = _get(db, grant["receipt"])
+    if (not receipt or receipt["plan"]["to_source"] != source_version()
+            or grant["request_ref"] != row["request_ref"] or row["send_count"] < grant["send_count"]):
+        raise FrameworkError("identity_conflict", "Unsent grant no longer matches its execution/request")
+    return {**fact, "exhausted": row["send_count"] >= grant["max_send_count"], "retry_at": grant["retry_at"], "maintenance_receipt": grant["receipt"]}
+
+
+def recovered_task(db, task_id):
+    return _get(db, PREFIX + "task:" + task_id) is not None and _get(db, PREFIX + "failed-again:" + task_id) is None
+
+
+def record_recovery_failure(db, task_id, code, message):
+    if _get(db, PREFIX + "task:" + task_id) is not None:
+        db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (PREFIX + "failed-again:" + task_id, dump({"code": code, "message": message})))

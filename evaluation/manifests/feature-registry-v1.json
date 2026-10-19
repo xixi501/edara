@@ -23353,7 +23353,16 @@
         "cross-stage"
       ],
       "status": "accepted",
-      "title": "Continue compatible committed scientific stages through the existing framework handoff"
+      "title": "Continue compatible committed scientific stages through the existing framework handoff",
+      "maintenance": {
+        "same_run_execution": {
+          "status": "in_progress",
+          "contract": "edara.execution-maintenance/v1",
+          "replaces": "No explicit exhausted confirmed-unsent recovery; source changes require a new run.",
+          "behavior": "Explicit paused preview/apply preserves run, tasks, request identities, checkpoints, failures and cumulative accounting; immutable source-compatibility receipt switches only active execution source. Same-operation bounded unsent grants require exact pre-HTTP proof, no raw/metering/hold, unchanged frozen config and request; no implicit renewal. Prior acquire remote-batch failure can resume the saved response after repaired handler validation.",
+          "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.same_run_execution"
+        }
+      }
     },
     {
       "feature_id": "P333-X41",

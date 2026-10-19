@@ -348,6 +348,8 @@ class RunRepository:
     def report_failure(self,task_id,code,message):
         with self.workspace.transaction() as db:
             self._task(db,task_id)
+            from .execution_maintenance import record_recovery_failure
+            record_recovery_failure(db,task_id,code,message)
             db.execute("INSERT OR IGNORE INTO failures VALUES (?,?,?,?)",(self.run_id,task_id,code,message))
             self._event(db,task_id,"failed",task_id+":"+code)
 

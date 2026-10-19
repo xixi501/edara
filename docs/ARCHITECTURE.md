@@ -10,6 +10,8 @@
 
 ## P333-X43：独立科研起点与材料接续
 
+X40的`execution-maintenance/v1`在现有metadata记录不可变维护回执、同操作一次性未发送恢复授权及精确已结算工具反馈恢复依据。原LangGraph checkpoint和AsyncCalls直接继续，未创建新run、调度器或尝试账本。`runs.source_version`在显式暂停维护事务中作为活动执行绑定切换；原版本留在原冻结目录和回执链，旧包会被既有source guard阻止。整份预览绑定原数据库/checkpoint、Python/依赖、配置与逐文件执行兼容性；科学契约变化不适用这一窄维护入口。confirmed-unsent grant不更改send_count、原request或attempt，未知及费用预留保持。已保存远程批次失败在验证新handler后恢复原任务；原failures行保留，后续失败追加metadata并恢复阻断。科学结果仍只能由原正式submit和独立Review产生。
+
 
 `scientific_validation.mode=independent_research`是用户明确授权的新科研运行：只允许在空workspace、无前驱时创建，原Proposal事务生成新的问题谱系和两个subject。配置不允许origin_run_id；现有metadata将稳定scope绑定第一次新run，自己的后续工程接续才沿X40保留该scope成果。新workspace没有旧科学记录、记忆、读集、checkpoint、操作或费用。旧工作区unknown仍按原记录处理，但不是新候选的身份约束；不能将此独立模式作为同工作区自动刷机会的入口。
 

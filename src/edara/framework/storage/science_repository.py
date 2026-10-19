@@ -166,7 +166,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         info = self._info(db)
         tasks = tuple(self._task(db, r[0]) for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? AND json_extract(data,'$.work_kind')!='external_evaluation' ORDER BY rowid", (self.run_id,)))
         finished = {r[0] for r in db.execute("SELECT task_id FROM commits WHERE run_id=?", (self.run_id,))}
-        blocked = tuple(r[0] for r in db.execute("SELECT task_id FROM failures WHERE run_id=?", (self.run_id,)))
+        from .execution_maintenance import recovered_task
+        blocked = tuple(r[0] for r in db.execute("SELECT task_id FROM failures WHERE run_id=?", (self.run_id,)) if not recovered_task(db, r[0]))
         cancelled = {r[0] for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? AND cancelled=1", (self.run_id,))}
         pending = tuple(t.task_id for t in tasks if t.role != "policy" and t.task_id not in finished | set(blocked) | cancelled)
         views = tuple(self._view(db, r) for r in db.execute("SELECT * FROM questions WHERE run_id=? ORDER BY target_id", (self.run_id,)))

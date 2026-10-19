@@ -79,8 +79,10 @@ def _confirmed_recovery(repo, db, row):
     if (policy is None or not isinstance(record, dict) or record["policy"] != policy.policy
             or record["failed_send_count"] != row["send_count"]):
         return None
-    return {"operation_id": row["operation_id"], "retry_at": record["retry_at"], "send_count": row["send_count"],
+    fact = {"operation_id": row["operation_id"], "retry_at": record["retry_at"], "send_count": row["send_count"],
             "exhausted": row["send_count"] >= 1 + policy.max_additional_retries, "policy": policy.policy}
+    from .execution_maintenance import unsent_grant
+    return unsent_grant(repo, db, row, fact)
 
 
 class ResourceLedger:

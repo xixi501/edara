@@ -16,7 +16,11 @@
 
 外评额度0不会导致生成配置not_ready：相关角色标disabled，技术能力校验与真实0额度禁发分别处理。模型/价格/容量沿用户授权的冻结配置，不因独立新建而忽略实际准入。运行开始前仍核对新workspace账本零费用、零预留、零旧运行。
 
-独立运行的远程批次错误可在新源码中沿原ToolNode反馈纠正，整批零执行且不获得新scope。已冻结运行不能热改。confirmed_unsent_recovery/v1 的初次发送加3次连接恢复耗尽后，普通resume不会刷新次数；无凭据根路径连通性检查只证明当时DNS/TLS可达，不证明模型端点恢复，也不是额外发送授权。保留原not_sent/unknown、费用和checkpoint，不能换operation或新run逃避耗尽记录。
+独立运行的远程批次错误可在新源码中沿原ToolNode反馈纠正，整批零执行且不获得新scope。已冻结包不能热改。confirmed_unsent_recovery/v1 的初次发送加3次连接恢复耗尽后，普通resume不会刷新次数；无凭据根路径连通性检查只证明当时DNS/TLS可达，不证明模型端点恢复，也不是额外发送授权。
+
+X40维护`edara.execution-maintenance/v1`补充显式同run恢复：先在独立目录冻结已验证的新包，通过`maintenance-preview --workspace ... --run-id ... --input specification.json`生成零发送预览，再将原预览传给`maintenance-apply`。两入口都持有原owner锁，检查paused/nonterminal、无活跃发送或未结算响应。specification列出原source、完整原文件inventory、Python/依赖版本、每个执行文件差异的兼容依据、诊断和修复证据、精确unsent_operations与remote_batch_tasks。仅已审计执行文件可变化；科学schema、parser或依赖变化继续走完整X40适配。
+
+应用在同一事务内保存不可变维护回执并切换`runs.source_version`这一活动执行绑定，原值、原冻结包及全部过渡保留；旧包的原有source guard拒绝resume。原run/task/operation、请求、checkpoint、费用、unknown、科学成果和纠错scope不复制、不重建。对已证明HTTP前失败且无raw/计量/hold的耗尽操作，只授予一次额外发送，send_count继续累加；同预览重复应用幂等，同修复证据不能再次续额。默认自动策略仍是原3次，不因restart或兄弟任务结束续额。原批次错误仅在新handler验证整批授权后解除当前阻断，重放已有已结算响应；原failure不删除，恢复后新失败另行追加并重新阻断。应用前后数据库/checkpoint变化会拒绝过期预览，不能用此入口重发unknown或通过科学Gate。
 
 ## P333-X43：仅原材料科研验证的准备与启动边界
 

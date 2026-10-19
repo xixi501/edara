@@ -1353,6 +1353,15 @@
         "Final B:56pass/7fixture failures before readbatch, because its old Policy fixture omitted acquisition. Fixed against the actual granted menu and reported unresolved acquisition gaps.",
         "Native supplement:10pass/1 outdated stored-package equality assertion; switched to the existing context_package projection, kept stored package unchanged, then the failing node passed."
       ]
+    },
+    "startup_search_task_binding": {
+      "status": "in_progress",
+      "baseline_commit": "b9e1ef15c55263939b81804c02a262501718f70a",
+      "actual_run_id": "55e9a48782034c9299b519db58ad7d90",
+      "observed_failure": "identity_conflict before the first model send: current Task defaults were compared against an exact legacy raw authorization snapshot.",
+      "scope": "Compare original raw task JSON without rewriting history; preflight X41 historical search facts in the existing compatibility plan. Treat identity_conflict as an engineering classification only, never as model-correctable authority. Preserve zero-send paused startup failure through native handoff.",
+      "validation_status": "not_run",
+      "model_requests": 0
     }
   }
 }

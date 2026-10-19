@@ -23399,7 +23399,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-scientific-continuation-v1.json",
         "schema_version": "edara.scientific-continuation-acceptance/v1",
-        "sha256": "0ca854d0f104e586ac0c7f7eaf8b39d9189079cf39733614d3bcc41619651e47",
+        "sha256": "ff76b9fc1657628cd9b0bf7897447ba44fd626df3563e909cc2a1a4a0edba42e",
         "verdict": "passed",
         "verdict_field": "maintenance.later_scientific_stages.status"
       },
@@ -23417,7 +23417,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "in_progress",
       "title": "Continue compatible committed scientific stages through the existing framework handoff"
     },
     {

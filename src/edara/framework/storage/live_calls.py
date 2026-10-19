@@ -40,7 +40,13 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
         raw = RawModelResponse.model_validate(row["raw_response"])
     else:
         try:
-            raw = await asyncio.wait_for(send_raw(prepared, profile), timeout=request_timeout(profile, prepared))
+            try:
+                raw = await asyncio.wait_for(send_raw(prepared, profile), timeout=request_timeout(profile, prepared))
+            except TimeoutError as error:
+                # The request may already have reached the provider. Let the
+                # existing unknown ledger path retain its hold, and give the
+                # host its task-local failure type instead of a process exit.
+                raise FrameworkError("outcome_unknown", "Provider request deadline elapsed before a complete raw response was captured; no automatic resend") from error
             await calls._fault("after_dispatch", operation_id)
             raw = RawModelResponse.model_validate(raw)
             if raw.request_fingerprint != prepared.request_fingerprint:

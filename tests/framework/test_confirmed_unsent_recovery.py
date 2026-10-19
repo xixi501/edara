@@ -324,3 +324,145 @@ def test_worker_working_summary_wait_survives_sibling_completion(tmp_path, monke
     '{"rule_version":"other","rule_version":"edara.connect-before-http/v1","phase":"connect","exception_class":"ConnectError"}'])
 def test_malformed_diagnostic_is_not_a_recovery_proof(reason):
     assert confirmed_unsent_diagnostic(reason) is None
+
+
+def test_provider_deadline_preserves_unknown_cause_hold_and_received_response_on_restart(tmp_path, monkeypatch):
+    repo, _, clock = fixture.live_workspace(tmp_path, monkeypatch, timeout_seconds=.01)
+    sends = []
+
+    async def sender(prepared, profile):
+        sends.append(prepared)
+        if len(sends) == 1:
+            body = {"model": profile.model, "choices": [{"finish_reason": "stop", "message": {
+                "role": "assistant", "content": '{"action":"stop","reason":"Saved complete response"}'}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}}
+            return RawModelResponse(status_code=200, headers={}, request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode()).decode())
+        await asyncio.Event().wait()  # The actual outer wait_for deadline fires.
+
+    monkeypatch.setattr(live, "send_raw", sender)
+    calls = AsyncCalls(repo)
+    received = fixture.invoke(calls, "already-received")
+    clock.advance()
+    with pytest.raises(FrameworkError) as expired:
+        fixture.invoke(calls, "provider-deadline")
+    assert expired.value.code == "outcome_unknown"
+    assert isinstance(expired.value.__cause__, TimeoutError)
+    unknown = calls.ledger.row("provider-deadline")
+    assert unknown["phase"] == "outcome_unknown" and unknown["send_count"] == 1
+    assert unknown["reserved_microusd"] == unknown["quote"]["cost_bound_microusd"] > 0
+    assert unknown["cost_microusd"] is None and unknown["response"] is None and "raw_response" not in unknown
+    assert unknown["slot_active"] and unknown["attempts"][0]["phase"] == "outcome_unknown"
+    assert "deadline" in unknown["diagnostic"]
+    before = calls.rows(), calls.ledger.summary()
+    reopened = ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)
+    resumed = AsyncCalls(reopened)
+    assert fixture.invoke(resumed, "already-received") == received
+    with pytest.raises(FrameworkError) as blocked:
+        fixture.invoke(resumed, "provider-deadline")
+    assert blocked.value.code == "outcome_unknown"
+    assert len(sends) == 2 and (resumed.rows(), resumed.ledger.summary()) == before
+
+
+def test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers(tmp_path, monkeypatch):
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from edara.framework.runtime.control import control_graph
+    from edara.framework.providers.science_fake import visible
+    from live_candidate_fixture import LiveCandidateFixture, wire_messages
+
+    enable(monkeypatch)
+    live_fixture = LiveCandidateFixture(tmp_path, monkeypatch)
+    for kind in ("acquire", "extract", "review", "synthesize"):
+        live_fixture.execute(live_fixture.dispatch(kind))
+    sibling = live_fixture.dispatch("candidate")
+    timed_out = live_fixture.dispatch("candidate")
+    repo, calls, clock = live_fixture.repo, live_fixture.calls, live_fixture.clock
+    original_sender = live.send_raw
+    sends = {sibling.task_id: [], timed_out.task_id: []}
+    failed_request, retried_request, all_sent = [], [], []
+
+    async def sender(prepared, profile):
+        all_sent.append(prepared)
+        if profile.profile_id == "policy":
+            body = {"model": profile.model, "choices": [{"finish_reason": "stop", "message": {
+                "role": "assistant", "content": '{"action":"wait","reason":"Wait for the two authorized candidate tasks"}'}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}}
+            return RawModelResponse(status_code=200, headers={}, request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode()).decode())
+        _, context, _ = visible(wire_messages(prepared.body["messages"]))
+        task_id = context.get("package", {}).get("task_id")
+        if task_id in sends:
+            sends[task_id].append(prepared)
+            number = len(sends[task_id])
+            if task_id == timed_out.task_id and number == 2:
+                await asyncio.Event().wait()
+            if task_id == sibling.task_id and number == 2:
+                failed_request.append(prepared)
+                raise FrameworkError("not_sent", PROOF)
+            if task_id == sibling.task_id and number == 3:
+                retried_request.append(prepared)
+        return await original_sender(prepared, profile)
+
+    original_timeout = live.request_timeout
+    def timeout(profile, prepared):
+        if profile.profile_id != "policy":
+            _, context, _ = visible(wire_messages(prepared.body["messages"]))
+            if context.get("package", {}).get("task_id") == timed_out.task_id and len(sends[timed_out.task_id]) == 1:
+                return .01
+        return original_timeout(profile, prepared)
+    monkeypatch.setattr(live, "request_timeout", timeout)
+    monkeypatch.setattr(live, "send_raw", sender)
+    before = calls.ledger.summary()["spent_microusd"]
+    existing_ids = {row["operation_id"] for row in calls.rows()}
+
+    async def exercise():
+        async def noop(*_):
+            pass
+        with repo.workspace.connection() as db:
+            ordinal = db.execute("SELECT COUNT(*) FROM decisions WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+        async with AsyncSqliteSaver.from_conn_string(str(repo.root / "checkpoints.sqlite")) as saver:
+            graph = control_graph(repo, calls, saver, noop)
+            await graph.ainvoke({"round_index": ordinal}, {"configurable": {"thread_id": repo.run_id + "/control"}}, durability="sync")
+
+        async def hook(boundary, task_id):
+            if boundary == "after_science_commit" and task_id == sibling.task_id:
+                # Let the real sibling timeout be reported before ending the
+                # fixture; the host itself remains responsible for isolation.
+                repo.pause(True)
+        advancing_sleep(monkeypatch, clock)
+        return await asyncio.wait_for(host.run(repo, calls, resume=True, hooks=hook), timeout=60)
+
+    output = asyncio.run(exercise())
+    assert output["observation"]["paused"], output["resource_waits"]
+    assert repo.receipt(sibling.task_id).status == "recorded"
+    assert repo.receipt(timed_out.task_id) is None
+    with repo.workspace.connection() as db:
+        failure = db.execute("SELECT code FROM failures WHERE run_id=? AND task_id=?", (repo.run_id, timed_out.task_id)).fetchone()
+    assert failure is not None and failure[0] == "outcome_unknown"
+    assert len(sends[timed_out.task_id]) == 2
+    bad = calls.ledger.row(timed_out.task_id + "/worker/1")
+    first = calls.ledger.row(timed_out.task_id + "/worker/0")
+    assert bad["phase"] == "outcome_unknown" and bad["send_count"] == 1 and bad["slot_active"]
+    assert bad["cost_microusd"] is None and bad["reserved_microusd"] == bad["quote"]["cost_bound_microusd"] > 0
+    assert bad["response"] is None and "raw_response" not in bad
+    assert first["phase"] == "received" and first["send_count"] == 1 and first["cost_microusd"] == 140
+    assert len(failed_request) == len(retried_request) == 1
+    assert failed_request[0].request_fingerprint == retried_request[0].request_fingerprint
+    repaired = calls.ledger.row(sibling.task_id + "/worker/1")
+    assert repaired["phase"] == "received" and repaired["send_count"] == 2 and repaired["cost_microusd"] == 140
+    assert [attempt["phase"] for attempt in repaired["attempts"]] == ["not_sent", "received"]
+    assert confirmed_unsent_diagnostic(repaired["attempts"][0]["diagnostic"])["original_diagnostic"] == PROOF
+    remaining = [row for row in calls.rows() if row["operation_id"] not in existing_ids]
+    # Every successful fake response reports 100 input and 10 output tokens:
+    # the one confirmed-unsent attempt and one unknown attempt are uncharged.
+    assert len(remaining) == len(all_sent) - 1
+    assert all(row["cost_microusd"] == 140 for row in remaining if row["phase"] == "received")
+    assert calls.ledger.summary()["spent_microusd"] == before + 140 * (len(all_sent) - 2)
+    assert calls.ledger.summary()["held_microusd"] == bad["reserved_microusd"]
+    receipt = repo.receipt(sibling.task_id)
+    owned = [row for row in calls.rows() if row["task_id"] == sibling.task_id]
+    assert all(row["consumed_by"] == (receipt.commit_id,) for row in owned)
+    snapshot, sent = calls.rows(), {identity: len(values) for identity, values in sends.items()}
+    reopened = ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)
+    asyncio.run(host.run(reopened, AsyncCalls(reopened), resume=True))
+    assert calls.rows() == snapshot and {identity: len(values) for identity, values in sends.items()} == sent

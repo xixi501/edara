@@ -250,8 +250,10 @@ def test_whole_call_timeout_keeps_reservation_even_without_a_phase_error(tmp_pat
         await asyncio.Event().wait()
 
     mock_http_sender(monkeypatch, handler)
-    with pytest.raises(TimeoutError):
+    with pytest.raises(FrameworkError) as timed_out:
         invoke(calls, "overall-timeout")
+    assert timed_out.value.code == "outcome_unknown"
+    assert isinstance(timed_out.value.__cause__, TimeoutError)
     row = calls.ledger.row("overall-timeout")
     assert row["phase"] == "outcome_unknown" and row["reserved_microusd"] > 0 and row["slot_active"]
     assert row["send_count"] == len(requests) == 1 and row["cost_microusd"] is None

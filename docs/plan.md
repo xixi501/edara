@@ -6,6 +6,10 @@
 
 第60次在首次模型发送前因历史Reviewer收集器跨越材料激活边界而退出；run `297a7999ff6e4632ac0fec7b2d6ae932` 已用原冻结API暂停并保存真实unauthorized错误，operations=0，旧campaign spent35015341/held1889751微美元不变。将修复该一般性边界遗漏，并在现有LiveRunConfig、Proposal创建事务、SourceWork、LangGraph和准备工具内支持独立新建，不另建恢复或科研系统。
 
+最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
+
+启动早期实际完成7次检索（5ok、2empty，均结算消费），查询涉及LangSplat、开放词汇3D分割、CLIP特征蒸馏/跨视角一致性及相关综述；已补充解析《Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space》全文。当前处于阅读/补证，正式science和assessment为0，不能把全文取得或读集计数称为科学通过。最新保存快照spent179804、held516486微美元，owner持锁、无当前任务失败。监测`20261019-01`已启用，旧监测`e-dara-56`仍暂停。实时进展以pilot.latest_observed且run_id相同为准。
+
 ### 上一次工程接续交付（历史）
 
 ## 当前：第59次暂停，实施X42投递维护和X43材料起点验证

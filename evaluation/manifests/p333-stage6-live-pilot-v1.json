@@ -4831,6 +4831,21 @@
         },
         "next_step": "Discuss output/delivery fixes and a new scoped scientific validation run before implementation or startup; no automatic continuation."
       }
+    },
+    {
+      "attempt": 60,
+      "run_id": "297a7999ff6e4632ac0fec7b2d6ae932",
+      "paused": true,
+      "stopped": false,
+      "operations": 0,
+      "cost_microusd": 0,
+      "failure": {
+        "code": "unauthorized",
+        "stage": "initial observation before model send",
+        "message": "Artifact is outside this run",
+        "cause": "Historical Reviewer traversal passed the materials-only activation boundary."
+      },
+      "user_decision": "Abandon engineering continuation; start fully independent research in a new workspace with separately authorized30USD."
     }
   ],
   "budget_microusd": {
@@ -4854,213 +4869,111 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 59,
-    "run_id": "46bfe6dea10641d3992896a90deb75fa",
-    "observed_at": "2026-10-19T07:43:54.498645+00:00",
-    "paused": true,
+    "observed_at": "2026-10-19T09:07:59.422297+00:00",
+    "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+    "campaign_id": "independent-proposal-20261019-01",
+    "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
+    "mode": "independent_research",
+    "paused": false,
     "stopped": false,
-    "control_snapshot_verified": true,
-    "frozen_python_process_verified": false,
-    "owner_os_lock": "free",
+    "owner_os_lock": "held",
+    "frozen_python_process_verified": true,
+    "control_snapshot_verified": false,
     "counts": {
-      "decisions": 2,
-      "sources": 5,
-      "documents": 5,
-      "science_reads": 239,
-      "science_artifacts": 26,
-      "science_reviews": 20,
-      "proposal_artifacts": 2
+      "decisions": 4,
+      "sources": 7,
+      "documents": 6,
+      "science_reads": 131,
+      "science_artifacts": 0,
+      "science_reviews": 0,
+      "proposal_artifacts": 1
     },
-    "inherited_scientific_stages": {
-      "anchor": {
-        "invalidated": 0,
-        "retained": 1
-      },
-      "atom": {
-        "invalidated": 0,
-        "retained": 6
-      },
-      "candidate": {
-        "invalidated": 0,
-        "retained": 1
-      },
-      "gap_resolution": {
-        "invalidated": 0,
-        "retained": 1
-      },
-      "obligation": {
-        "invalidated": 0,
-        "retained": 1
-      },
-      "parsed": {
-        "invalidated": 0,
-        "retained": 5
-      },
-      "relation": {
-        "invalidated": 0,
-        "retained": 8
-      },
-      "screening": {
-        "invalidated": 0,
-        "retained": 5
-      },
-      "source_review": {
-        "invalidated": 0,
-        "retained": 20
-      },
-      "statement": {
-        "invalidated": 0,
-        "retained": 5
-      }
+    "current_failures": [],
+    "campaign_spent_microusd": 179804,
+    "campaign_held_microusd": 516486,
+    "generation_available_microusd": 29303710,
+    "budget_microusd": {
+      "generation": 30000000,
+      "evaluation": 0,
+      "total": 30000000
     },
-    "current_failures": [
+    "search_status_counts": {
+      "ok": 5,
+      "empty": 2,
+      "failed": 0
+    },
+    "query_scope_evidence": [
       {
-        "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
-        "code": "model_output_truncated",
-        "message": "Provider explicitly truncated this saved response"
+        "provider": "arxiv",
+        "query": "language embedded radiance field 3D open-vocabulary segmentation",
+        "status": "ok",
+        "results": 5,
+        "consumed": true,
+        "settled": true
+      },
+      {
+        "provider": "arxiv",
+        "query": "LangSplat 3D Gaussian splatting language field open-vocabulary 3D object localization",
+        "status": "empty",
+        "results": 0,
+        "consumed": true,
+        "settled": true
+      },
+      {
+        "provider": "arxiv",
+        "query": "LangSplat",
+        "status": "ok",
+        "results": 10,
+        "consumed": true,
+        "settled": true
+      },
+      {
+        "provider": "arxiv",
+        "query": "3D open-vocabulary segmentation benchmark evaluating language field multi-scale ambiguity",
+        "status": "empty",
+        "results": 0,
+        "consumed": true,
+        "settled": true
+      },
+      {
+        "provider": "arxiv",
+        "query": "open-vocabulary 3D scene understanding language field survey",
+        "status": "ok",
+        "results": 1,
+        "consumed": true,
+        "settled": true
+      },
+      {
+        "provider": "arxiv",
+        "query": "CLIP feature distillation dense 3D feature field rendering view consistency",
+        "status": "ok",
+        "results": 1,
+        "consumed": true,
+        "settled": true
+      },
+      {
+        "provider": "arxiv",
+        "query": "open-vocabulary 3D scene understanding language field Gaussian splatting 3D segmentation",
+        "status": "ok",
+        "results": 13,
+        "consumed": true,
+        "settled": true
       }
     ],
-    "actual_reviewer_correction": [
-      {
-        "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
-        "work_kind": "check_candidate",
-        "correction_of": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
-        "budget_scope_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b:review-correction",
-        "original_operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
-        "original_raw_response": {
-          "run_id": "a5beb5770c2e474fb820a3859720db01",
-          "sha256": "8a8ef2623acccc28a8b20fa527e5f0a491fc0c370c05009321e8fbf1fcd4500a",
-          "size_bytes": 172600
-        },
-        "delivery_failure": {
-          "completion_tokens": 32768,
-          "kind": "completed_truncation",
-          "metering": {
-            "cached_input_tokens": 0,
-            "cost_microusd": 43103,
-            "diagnostic": null,
-            "input_tokens": 247640,
-            "output_tokens": 32768,
-            "pricing_version": "autodl-standard-20261016-cfets-20261014-v1",
-            "status": "metered"
-          },
-          "output_limit": 32768,
-          "raw_response": {
-            "run_id": "a5beb5770c2e474fb820a3859720db01",
-            "sha256": "8a8ef2623acccc28a8b20fa527e5f0a491fc0c370c05009321e8fbf1fcd4500a",
-            "size_bytes": 172600
-          },
-          "reasoning_tokens": 32768,
-          "request_fingerprint": "7089cfcced5bb6e8ea051e2f28db4123a9861b3c0dd2862ea6ef697a9941ed45",
-          "schema_version": "edara.review-delivery-failure/v1"
-        },
-        "required_span_count": 144,
-        "new_task_read_receipts": 166,
-        "budget_scope": {
-          "parent_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
-          "limit_microusd": 48621820,
-          "call_limit": 0
-        },
-        "request": {
-          "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
-          "phase": "received",
-          "send_count": 1,
-          "request_sha256": "86fc748f2c102129560047516b94ee6dffb31fd01baf5ce86ab95795fe5547ea",
-          "output_limit": 32768,
-          "input_bound": 716241,
-          "assessment_required": [
-            "candidate_id",
-            "conditions",
-            "interactions",
-            "reason",
-            "material_coverage",
-            "rubrics",
-            "claims",
-            "contribution"
-          ],
-          "cost_microusd": 41918,
-          "hold_microusd": 0
-        }
-      }
-    ],
-    "resource_waits": [
-      {
-        "run_id": "c02e48f9745641aca4d641226dacce25",
-        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
-        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5",
-        "code": "outcome_unknown",
-        "diagnostic": "",
-        "hold": 643806,
-        "slot_active": 1,
-        "inherited": true,
-        "subject_id": "c02e48f9745641aca4d641226dacce25:candidate:1",
-        "work_kind": "candidate"
-      }
-    ],
-    "whole_run_blocked": false,
-    "campaign_spent_microusd": 35015341,
-    "campaign_held_microusd": 1889751,
-    "historical_unknown_holds_microusd": 1889751,
-    "generation_available_microusd": 13094908,
     "proposal_status": "not_complete",
-    "external_evaluation_status": "not_run",
-    "recording_scope": "Frozen59 remains paused; native read-only observe and real Python process check, unchanged pre/post preparation ledger; prospective60 has no run identity, launch intent or model requests.",
+    "external_evaluation_status": "disabled_zero_budget",
+    "old_candidate_or_unknown_imported": false,
+    "new_extra_fulltext": {
+      "title": "Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space",
+      "record_id": "http://arxiv.org/abs/2408.07416v3",
+      "scientific_adoption": "not_verified"
+    },
     "evidence": {
-      "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
-      "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
+      "file": "E-DARA-framework-data/runs/independent-research-20261019-01/independent-start-evidence.json",
+      "sha256": "1f625a4003c6a43a8f9bac9dc1b5b8274e2a460d4146b0808714302a5ec86397"
     },
-    "pending_task_ids": [
-      "46bfe6dea10641d3992896a90deb75fa:decision:1:method:extract"
-    ],
-    "discussion_stop": {
-      "user_requested_discussion_stop": true,
-      "automatic_monitoring": "PAUSED",
-      "implementation": "offline_verified",
-      "new_run": "attempt60_prepared_not_started",
-      "formal_new_scientific_results": 0,
-      "run_cost_microusd": 317635,
-      "all40_operations_received": true,
-      "current_run_hold_microusd": 0,
-      "review_delivery": {
-        "finish_reason": "length",
-        "prompt_tokens": 237673,
-        "completion_tokens": 32768,
-        "reasoning_tokens": 32768,
-        "formal_content_chars": 0,
-        "tool_calls": 0,
-        "same_defect_feedback_status": "unavailable"
-      },
-      "source_delivery": {
-        "worker_requests": 18,
-        "task_reads": 73,
-        "exact_source_bodies_delivered": 62,
-        "undelivered_source_bodies": 11,
-        "cause": "Premature summary sought full endpoint output rather than native maximum feasible output and archived fresh batches before their first worker request.",
-        "gate_gap": "Source submission checks request sources for review, while extraction primarily checks program read receipts; existing delivery verification must distinguish science worker calls from summaries."
-      },
-      "unsubmitted_science_draft": {
-        "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:1:method:extract/worker/11",
-        "response_sha256": "50f9353b0bd47d643f447d06b05c669d4aad28fa7799cc0122c2effd3994a367",
-        "draft_sha256": "8bcfe8c8ca3fde71e09975c8471d5fcef180281adf7a2e6ed41d6483b6383019",
-        "atoms": 6,
-        "statements": 5,
-        "relations": 10,
-        "modules": 10,
-        "formally_submitted": false
-      },
-      "capacity_audit": {
-        "frozen_limit": 32768,
-        "previous_upstream_authorized_limit": 131072,
-        "candidate_enabled": false,
-        "candidate_only_change": "models.reviewer.max_output_tokens",
-        "quote_microusd": 139779,
-        "same_grant_unavailable": true,
-        "endpoint_empirically_verified": false,
-        "budget_increase": false
-      },
-      "next_step": "Wait for explicit startup instruction; no automatic continuation, resume or external evaluation."
-    },
-    "prepared_attempt": 60
+    "automation_id": "20261019-01",
+    "recording_scope": "Only the independent workspace; original input PDFs freshly parsed, settled/consumed actual searches verified. Counts and acquisition are not scientific acceptance."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -5144,12 +5057,12 @@
     }
   ],
   "pending_decision": {
-    "action": "Await explicit instruction before starting the prepared material-only validation attempt60. Do not resume59 or enable monitoring automatically.",
-    "automatic_continuation": false,
+    "action": "Supervise the explicitly started independent research run through native legal scientific work.",
+    "automatic_continuation": true,
     "next_attempt_authorized": false,
-    "explicit_resume_required": true,
+    "explicit_resume_required": false,
     "external_evaluation_authorized": false,
-    "next_attempt_scope": "Only the sealed scientific-validation scope from59, same campaign budget and original unknown subjects."
+    "next_attempt_scope": "No new scientific trial automatically. Engineering repairs use this independent scope and preserve its own results/budget; never attach old campaigns."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -5229,9 +5142,10 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "preparation": "Offline implementation and zero-send freeze only; actual startup requires a later explicit user instruction.",
-    "unknown": "Keep original B and all historical unknown reservations; never replace or blindly resend.",
-    "scientific": "Retain six-dimensional coverage, independent14rubric review and two-candidate completion; report incomplete when budget or unknown prevents adequate work."
+    "engineering": "Authorized minimal repair and isolated validation, preserve frozen environment and current independent scope.",
+    "unknown": "Only this new workspace operations affect its scientific work; do not blindly resend its unresolved requests or clear reservations.",
+    "scientific": "Do not lower coverage/contribution or two-candidate gates; stop honestly on completion, exhausted resources or legitimate insufficiency.",
+    "budget": "Independent generation30USD, evaluation0; no automatic increase."
   },
   "historical_stop_boundaries": [
     {
@@ -5645,5 +5559,52 @@
       "archive": "E-DARA-framework-data/tmp/user/p333-x43/prepare60-before-creation-guard",
       "reason": "Static native-entry audit found that omitting both scientific_validation and expected_scientific_continuation could replace subjects. No real run was created; the zero-send package was archived and replaced for the same attempt60 and stable scope."
     }
+  },
+  "independent_research": {
+    "status": "started",
+    "workspace": "E-DARA-framework-data/independent-research/20261019-01/workspace",
+    "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
+    "campaign": "independent-proposal-20261019-01",
+    "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+    "predecessor_run_id": null,
+    "fresh_docling_documents": 5,
+    "imported_old_science": 0,
+    "imported_old_operations": 0,
+    "new_budget_microusd": {
+      "generation": 30000000,
+      "evaluation": 0,
+      "total": 30000000
+    },
+    "first_ledger": {
+      "spent": 0,
+      "held": 0
+    },
+    "automation_id": "20261019-01",
+    "evidence": {
+      "file": "E-DARA-framework-data/runs/independent-research-20261019-01/independent-start-evidence.json",
+      "sha256": "1f625a4003c6a43a8f9bac9dc1b5b8274e2a460d4146b0808714302a5ec86397"
+    },
+    "source_commit": "03c827a12792677be6818e5b260cab2ab3a0d338",
+    "source_version": "d9331ba2b9243def6a5aab28a799a58d021e1d5fc1e7ee182431f84646ecab26",
+    "validation_scope": "scientific-validation:9b24f7ea83ff5abeb9a99e83ebfa548ef0452486b4a015763042a8bfc66c39e9",
+    "new_subjects": [
+      {
+        "brief": "Develop a hypothesis that preserves the selected source mechanisms and their applicability conditions as closely as possible; explain its testable contribution to the public topic.",
+        "subject_id": "4d533adbc813449ba4b5ac84aa7a598f:candidate:0"
+      },
+      {
+        "brief": "Develop a distinct, testable adaptation or combination for the same public topic; make changed assumptions, directed interactions and discriminating validation explicit.",
+        "subject_id": "4d533adbc813449ba4b5ac84aa7a598f:candidate:1"
+      }
+    ],
+    "binding": {
+      "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+      "target_id": "method",
+      "lineage_id": "research-b0b33d384d4ebcaca03faccf69bfe1244ebfc637dacdbcf5e5cd7d7064d958fc",
+      "binding_kind": "current",
+      "predecessor_run_id": null
+    },
+    "old_workspaces_untouched_by_new_execution": true,
+    "authorization": "User explicitly approved independent restart, generation30 USD, and then immediate paid startup."
   }
 }

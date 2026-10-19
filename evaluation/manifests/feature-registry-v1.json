@@ -23970,7 +23970,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "problem": "The user authorized one new scientific validation scope reusing only original literature and exact parsing, while preserving the public research identity, original subjects, unknown sends and cumulative budget. Existing full X40 continuation activates old science and does not require this scope to execute a new search.",
       "expected_behavior": "Prepare/create share one explicit default-off materials_only_validation mode and stable validation_scope. First activation keeps literature, parsing and control identity but no old generated science/read receipts. Scope must perform actual settled consumed search before extraction and then use the existing X41 scientific Gates. Later engineering continuation retains new scope results and cannot restart materials-only or refresh old grants/unknown. Every native Proposal creation entry checks the predecessor validation and applied X40 plan inside its transaction, even when callers omit both live configuration and plan; failure rolls back new run and predecessor binding. User amendment: an explicitly independent_research mode starts only in an empty workspace with no predecessor and new native A/B identities, its own budget, fresh parser cache and mandatory scoped search. It never inherits prior science, memory, operation identities or reservations. Engineering continuation of that new independent scope still preserves its own new results. Materials-only review traversal stops at its activation boundary instead of walking into historical-only ancestors.",
       "baseline": {
@@ -24055,12 +24055,15 @@
           "src/edara/framework/storage/review_workflow.py",
           "src/edara/framework/storage/science_submission.py",
           "src/edara/framework/storage/scientific_validation.py",
-          "src/edara/framework/storage/worker_delivery.py"
+          "src/edara/framework/storage/worker_delivery.py",
+          "src/edara/framework/storage/review_corrections.py",
+          "tools/framework_initial_preview.py"
         ],
         "commits": [
           "293e1cbd773ce24498d14f4b2d3875088578954f",
           "5c5f3a6dc4c318478354dad4346cce142394ca8a",
-          "04aaa5831457db96f854ec5ce11aad595c5e694e"
+          "04aaa5831457db96f854ec5ce11aad595c5e694e",
+          "03c827a12792677be6818e5b260cab2ab3a0d338"
         ]
       },
       "non_goals": [
@@ -24070,80 +24073,63 @@
       ],
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_materials_only_validation.py::test_delivery_and_activation_changes_require_explicit_impact[review_diagnostics]",
-          "tests/framework/test_materials_only_validation.py::test_delivery_and_activation_changes_require_explicit_impact[scientific_validation]",
-          "tests/framework/test_materials_only_validation.py::test_delivery_and_activation_changes_require_explicit_impact[worker_delivery]",
-          "tests/framework/test_materials_only_validation.py::test_materials_only_keeps_control_identity",
-          "tests/framework/test_materials_only_validation.py::test_materials_only_keeps_unknown_subject_and_hold_as_historical_evidence",
-          "tests/framework/test_materials_only_validation.py::test_materials_only_registration_rolls_back_with_original_handoff",
-          "tests/framework/test_materials_only_validation.py::test_parser_changes_still_require_a_concrete_scientific_stage",
-          "tests/framework/test_materials_only_validation.py::test_validation_engineering_successor_keeps_new_science_and_scope",
-          "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[None]",
-          "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[compatible_science]",
-          "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[materials_only_validation]",
-          "tests/framework/test_scientific_validation_preparation.py::test_frozen_creation_uses_existing_plan_gate_for_validation_scope",
-          "tests/framework/test_scientific_validation_preparation.py::test_legacy_preparation_has_no_validation_fields_or_mutated_input",
-          "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[hash]",
-          "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[missing_plan]",
-          "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[mode]",
-          "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[omitted_config]",
-          "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[origin]",
-          "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[scope]",
-          "tests/framework/test_scientific_validation_preparation.py::test_validation_requires_existing_continuation_flag_before_environment_work",
-          "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[compatible_science]",
-          "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[materials_only_validation]",
-          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[direct_proposal_drop_scope]",
-          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[direct_proposal_missing_plan]",
-          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[drop_both]",
-          "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[drop_plan_same_scope]",
-          "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[None]",
-          "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[known_ablation]",
-          "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[unsupported_transfer]",
-          "tests/framework/test_validation_scientific_flow.py::test_new_scope_search_extraction_evidence_and_independent_contribution_review[wrong_method]",
-          "tests/framework/test_validation_scope.py::test_empty_is_only_execution_floor_and_failed_search_is_not_a_proof[empty]",
-          "tests/framework/test_validation_scope.py::test_empty_is_only_execution_floor_and_failed_search_is_not_a_proof[failed]",
-          "tests/framework/test_validation_scope.py::test_initial_pdfs_and_old_search_do_not_skip_scoped_search",
-          "tests/framework/test_validation_scope.py::test_materials_mode_rejects_direct_create_and_scope_tampering",
-          "tests/framework/test_validation_scope.py::test_old_generated_memory_is_hidden_even_with_cached_index_and_forged_grant",
-          "tests/framework/test_validation_scope.py::test_reviewer_128k_is_actual_recorded_wire_not_only_profile_label",
-          "tests/framework/test_validation_scope.py::test_unconfirmed_search_never_satisfies_new_validation[not_sent]",
-          "tests/framework/test_validation_scope.py::test_unconfirmed_search_never_satisfies_new_validation[outcome_unknown]",
-          "tests/framework/test_validation_scope.py::test_unconfirmed_search_never_satisfies_new_validation[received_unsettled]"
+          "tests/framework/test_independent_research.py::test_independent_both_candidates_receive_new_grants_after_scientific_evidence",
+          "tests/framework/test_independent_research.py::test_independent_creation_refuses_used_workspace_and_old_origin",
+          "tests/framework/test_independent_research.py::test_independent_material_preparation_rejects_old_cache",
+          "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[False]",
+          "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[True]",
+          "tests/framework/test_independent_research.py::test_independent_prepare_uses_no_predecessor_or_historical_wire[False]",
+          "tests/framework/test_independent_research.py::test_independent_prepare_uses_no_predecessor_or_historical_wire[True]",
+          "tests/framework/test_independent_research.py::test_independent_run_has_new_subjects_budget_and_real_scoped_search",
+          "tests/framework/test_independent_research.py::test_independent_scope_keeps_its_own_new_science_on_engineering_continuation",
+          "tests/framework/test_independent_research.py::test_materials_boundary_stops_ancestor_review_feedback_traversal"
         ],
         "metrics": [
           {
-            "metric_id": "materials_only_activation",
-            "evidence_field": "checks.materials_only_activation",
+            "metric_id": "independent_empty_workspace",
+            "evidence_field": "maintenance.independent_research.checks.independent_empty_workspace",
             "operator": "eq",
             "target": true
           },
           {
-            "metric_id": "stable_validation_scope",
-            "evidence_field": "checks.stable_validation_scope",
+            "metric_id": "new_native_subjects",
+            "evidence_field": "maintenance.independent_research.checks.new_native_subjects",
             "operator": "eq",
             "target": true
           },
           {
-            "metric_id": "actual_search_before_science",
-            "evidence_field": "checks.actual_search_before_science",
+            "metric_id": "fresh_search_before_extraction",
+            "evidence_field": "maintenance.independent_research.checks.fresh_search_before_extraction",
             "operator": "eq",
             "target": true
           },
           {
-            "metric_id": "unknown_and_budget_preserved",
-            "evidence_field": "checks.unknown_and_budget_preserved",
+            "metric_id": "no_historical_memory_or_operation_import",
+            "evidence_field": "maintenance.independent_research.checks.no_historical_memory_or_operation_import",
             "operator": "eq",
             "target": true
           },
           {
-            "metric_id": "scientific_gates_not_replaced",
-            "evidence_field": "checks.scientific_gates_not_replaced",
+            "metric_id": "evaluation_zero_budget_disabled_and_blocked",
+            "evidence_field": "maintenance.independent_research.checks.evaluation_zero_budget_disabled_and_blocked",
             "operator": "eq",
             "target": true
           },
           {
-            "metric_id": "all_creation_entries_scope_and_subjects",
-            "evidence_field": "checks.all_creation_entries_scope_and_subjects",
+            "metric_id": "zero_send_initial_native_policy_preview",
+            "evidence_field": "maintenance.independent_research.checks.zero_send_initial_native_policy_preview",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "same_scope_engineering_continuation",
+            "evidence_field": "maintenance.independent_research.checks.same_scope_engineering_continuation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "materials_review_traversal_boundary",
+            "evidence_field": "maintenance.independent_research.checks.materials_review_traversal_boundary",
             "operator": "eq",
             "target": true
           }
@@ -24168,18 +24154,19 @@
         "commits": [
           "293e1cbd773ce24498d14f4b2d3875088578954f",
           "5c5f3a6dc4c318478354dad4346cce142394ca8a",
-          "04aaa5831457db96f854ec5ce11aad595c5e694e"
+          "04aaa5831457db96f854ec5ce11aad595c5e694e",
+          "03c827a12792677be6818e5b260cab2ab3a0d338"
         ],
         "preserve_evidence": true
       },
       "result": {
-        "bound_commit": "04aaa5831457db96f854ec5ce11aad595c5e694e",
+        "bound_commit": "03c827a12792677be6818e5b260cab2ab3a0d338",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-materials-validation-v1.json",
         "schema_version": "edara.materials-validation-acceptance/v1",
-        "sha256": "4c9cd5a13b4b52af23a8037efbab711e0258881b7557edcc233598641c9c9d3b",
+        "sha256": "e6ef89b7a07bf0e219d24225987ac67c6ad367913b6fe5ac2dac0b3d0a7b34d3",
         "verdict": "passed",
-        "verdict_field": "status"
+        "verdict_field": "maintenance.independent_research.status"
       }
     }
   ],

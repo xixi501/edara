@@ -1568,5 +1568,346 @@
     "superseding_finding": "Static native-entry audit found that omitting both scientific_validation and expected_scientific_continuation could replace subjects. No real run was created; the zero-send package was archived and replaced for the same attempt60 and stable scope.",
     "new_test_nodes": 61
   },
-  "current_source_unresolved_test_failures": 0
+  "current_source_unresolved_test_failures": 0,
+  "maintenance": {
+    "independent_research": {
+      "status": "passed",
+      "verified_at": "2026-10-19T08:52:29.576070+00:00",
+      "source_commit": "03c827a12792677be6818e5b260cab2ab3a0d338",
+      "source_version": "d9331ba2b9243def6a5aab28a799a58d021e1d5fc1e7ee182431f84646ecab26",
+      "source_files": [
+        {
+          "path": "src/edara/framework/domain/live.py",
+          "sha256": "deffffd77fd77d2d4d60c889527ef102b4bcba00b3ab5e5fa5eb788b2649b59a"
+        },
+        {
+          "path": "src/edara/framework/profiles/live.py",
+          "sha256": "ff844ff4b3536ab53c8c352f17b686a9ddb2b7716bd858708f597a4244cbe1d7"
+        },
+        {
+          "path": "src/edara/framework/storage/live_repository.py",
+          "sha256": "e3c4b8fd53dcedf5573e2d52505a34a56a60be84afb199a2160980e346d8ac4c"
+        },
+        {
+          "path": "src/edara/framework/storage/review_corrections.py",
+          "sha256": "69bcb7df257af9a630d5428ea4d83804769c44b9a6846addcbe223b6e59049a9"
+        },
+        {
+          "path": "src/edara/framework/storage/scientific_validation.py",
+          "sha256": "94bb5d4ad9b2ba99dae9f645800001879ba276c6fb7da4b4f9d2666ebf225065"
+        },
+        {
+          "path": "tests/framework/test_independent_research.py",
+          "sha256": "9d60d6fef245259ef854e2638619254087583f25ac33a8f083b8a6793f18c5c5"
+        },
+        {
+          "path": "tools/framework_initial_preview.py",
+          "sha256": "e4f361041029c91b91f8731ae2eec4a3873f54a81d1bfc18f8196509e4c450f8"
+        },
+        {
+          "path": "tools/framework_live_attempt.py",
+          "sha256": "22daeeed3c4f1e9b22d32a7683e56f84ec627180cbb58352723618eaa6582186"
+        }
+      ],
+      "batches": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-independent-fixed-final-a.xml",
+          "sha256": "b74075c5d6aad0490471c813832a9483beb8c6c0932e61ba0cc62450f969e5af",
+          "source_version": "d9331ba2b9243def6a5aab28a799a58d021e1d5fc1e7ee182431f84646ecab26",
+          "passed": 38,
+          "failed": 2,
+          "nodes": [
+            "tests/framework/test_independent_research.py::test_independent_run_has_new_subjects_budget_and_real_scoped_search",
+            "tests/framework/test_independent_research.py::test_independent_creation_refuses_used_workspace_and_old_origin",
+            "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[False]",
+            "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[True]",
+            "tests/framework/test_independent_research.py::test_independent_scope_keeps_its_own_new_science_on_engineering_continuation",
+            "tests/framework/test_independent_research.py::test_materials_boundary_stops_ancestor_review_feedback_traversal",
+            "tests/framework/test_independent_research.py::test_independent_material_preparation_rejects_old_cache",
+            "tests/framework/test_independent_research.py::test_independent_prepare_uses_no_predecessor_or_historical_wire[False]",
+            "tests/framework/test_independent_research.py::test_independent_prepare_uses_no_predecessor_or_historical_wire[True]",
+            "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[materials_only_validation]",
+            "tests/framework/test_scientific_validation_preparation.py::test_zero_send_validation_preview_uses_shared_activation_counts_and_stable_scope[compatible_science]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[missing_plan]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[scope]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[origin]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[mode]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[hash]",
+            "tests/framework/test_scientific_validation_preparation.py::test_preview_never_derives_a_new_scope_or_silently_changes_activation[omitted_config]",
+            "tests/framework/test_scientific_validation_preparation.py::test_legacy_preparation_has_no_validation_fields_or_mutated_input",
+            "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[None]",
+            "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[materials_only_validation]",
+            "tests/framework/test_scientific_validation_preparation.py::test_existing_prepare_flow_displays_sealed_activation_without_send_or_shared_ledger_change[compatible_science]",
+            "tests/framework/test_scientific_validation_preparation.py::test_validation_requires_existing_continuation_flag_before_environment_work",
+            "tests/framework/test_scientific_validation_preparation.py::test_frozen_creation_uses_existing_plan_gate_for_validation_scope",
+            "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[drop_both]",
+            "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[drop_plan_same_scope]",
+            "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[direct_proposal_drop_scope]",
+            "tests/framework/test_validation_creation_boundary.py::test_native_creation_cannot_drop_scoped_handoff[direct_proposal_missing_plan]",
+            "tests/framework/test_scientific_coverage_integration.py::test_existing_host_reaches_reviewed_proposal_and_idempotent_resume",
+            "tests/framework/test_scientific_coverage_integration.py::test_module_omission_retains_original_gap_and_prevents_selection",
+            "tests/framework/test_scientific_coverage_integration.py::test_no_exploration_cannot_be_replaced_by_topic_or_source_acceptance",
+            "tests/framework/test_scientific_coverage_integration.py::test_module_gap_incremental_extraction_independent_review_and_resume_close_existing_chain",
+            "tests/framework/test_scientific_coverage_integration.py::test_opt_in_schemas_and_live_settings_keep_original_topic_identity",
+            "tests/framework/test_scientific_coverage_integration.py::test_scientific_revision_reassesses_exact_replacement_and_preserves_objections",
+            "tests/framework/test_live_profile.py::test_ready_preview_uses_public_topic_and_explicit_augmented_retrieval_limits",
+            "tests/framework/test_live_profile.py::test_missing_autodl_endpoint_capacity_and_price_remain_not_ready",
+            "tests/framework/test_live_profile.py::test_private_case_fields_are_rejected_without_echoing_their_values",
+            "tests/framework/test_live_profile.py::test_seed_sources_cannot_import_old_scientific_outcomes_or_replace_references",
+            "tests/framework/test_live_profile.py::test_shared_profile_identity_cannot_name_different_prepared_parameters",
+            "tests/framework/test_live_profile.py::test_legacy_projection_whitelists_nonsecret_fields_without_promoting_old_caps",
+            "tests/framework/test_live_profile.py::test_parser_configuration_gap_is_explicit_without_accessing_a_path"
+          ],
+          "failed_nodes": [
+            "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[False]",
+            "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[True]"
+          ]
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-independent-fixed-final-b.xml",
+          "sha256": "41b41616a9169f856fb9e28c80fb2a6e6e2879d49f90eaac10fa4a58019bb20c",
+          "source_version": "d9331ba2b9243def6a5aab28a799a58d021e1d5fc1e7ee182431f84646ecab26",
+          "passed": 35,
+          "failed": 0,
+          "nodes": [
+            "tests/framework/test_paused_handoff_preparation.py::test_handoff_flag_defaults_off_and_requires_exact_predecessor",
+            "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
+            "tests/framework/test_paused_handoff_preparation.py::test_prepare_rejects_ineligible_paused_run_before_expensive_freeze",
+            "tests/framework/test_paused_handoff_preparation.py::test_preparation_proof_uses_normal_readonly_identity_without_changing_ledger",
+            "tests/framework/test_paused_handoff_preparation.py::test_prepare_cannot_select_older_stopped_run_while_paused_current_exists",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[False]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[True]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_template_without_explicit_creation_anchor",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_creation_rejects_changed_proof_before_handoff_writes",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[None]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[mode]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[proof_hash]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[stored_proof]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[False]",
+            "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[True]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_configuration_string_path_can_be_read_by_preparation",
+            "tests/framework/test_scientific_continuation_preparation.py::test_generated_start_binds_scientific_plan_to_creation_and_reentry",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[None]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[file]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[extra]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[run]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_predecessor_source_manifest_is_verified_not_assumed[source]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_continuation_mode_requires_successful_scientific_precheck",
+            "tests/framework/test_scientific_continuation_preparation.py::test_live_preparation_cannot_silently_regenerate_committed_science",
+            "tests/framework/test_scientific_continuation_preparation.py::test_continuation_source_boundary_uses_frozen_interpreter_without_execution",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[None]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[plan_file]",
+            "tests/framework/test_scientific_continuation_preparation.py::test_frozen_launcher_reentry_uses_the_existing_scientific_branch[projected_artifact]",
+            "tests/framework/test_continuation_exploration_preflight.py::test_x41_preflight_binds_exact_history_and_create_rechecks_it_without_sending",
+            "tests/framework/test_continuation_exploration_preflight.py::test_original_search_identity_error_fails_x41_preparation_before_creation",
+            "tests/framework/test_continuation_exploration_preflight.py::test_zero_send_root_identity_pause_hands_off_without_resetting_original_unknown",
+            "tests/framework/test_continuation_exploration_preflight.py::test_zero_send_wire_preview_reads_only_sealed_ancestor_requests",
+            "tests/framework/test_continuation_exploration_preflight.py::test_ancestor_wire_preview_cannot_replace_predecessor_or_change_sealed_proof[different_predecessor]",
+            "tests/framework/test_continuation_exploration_preflight.py::test_ancestor_wire_preview_cannot_replace_predecessor_or_change_sealed_proof[changed_operation_proof]",
+            "tests/framework/test_completed_review_feedback.py::test_raw_only_review_feedback_survives_native_x40_continuation"
+          ],
+          "failed_nodes": []
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-independent-zero-evaluation-final2.xml",
+          "sha256": "d61367e333c3b0e3b54ba16e300e3ef385e6044490ae541e4d3ebb781b3eb52d",
+          "source_version": "d9331ba2b9243def6a5aab28a799a58d021e1d5fc1e7ee182431f84646ecab26",
+          "passed": 2,
+          "failed": 0,
+          "nodes": [
+            "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[False]",
+            "tests/framework/test_independent_research.py::test_independent_native_initial_wire_is_zero_send_without_old_inputs[True]"
+          ],
+          "failed_nodes": []
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-independent-two-candidates.xml",
+          "sha256": "9d24ef018df757975d5d4d5f9083e80d188a7b02524b40a112c10e026fcfcbae",
+          "source_version": "d9331ba2b9243def6a5aab28a799a58d021e1d5fc1e7ee182431f84646ecab26",
+          "passed": 1,
+          "failed": 0,
+          "nodes": [
+            "tests/framework/test_independent_research.py::test_independent_both_candidates_receive_new_grants_after_scientific_evidence"
+          ],
+          "failed_nodes": []
+        }
+      ],
+      "distinct_test_nodes_finally_passed": 76,
+      "checks": {
+        "independent_empty_workspace": true,
+        "new_native_subjects": true,
+        "fresh_search_before_extraction": true,
+        "no_historical_memory_or_operation_import": true,
+        "evaluation_zero_budget_disabled_and_blocked": true,
+        "zero_send_initial_native_policy_preview": true,
+        "same_scope_engineering_continuation": true,
+        "materials_review_traversal_boundary": true
+      },
+      "authorization": {
+        "new_generation_budget_microusd": 30000000,
+        "new_evaluation_budget_microusd": 0,
+        "old_campaign_budget_transfer": false,
+        "predecessor": null,
+        "scientific_mode": "independent_research"
+      },
+      "current_preparation": {
+        "status": "started",
+        "workspace": "E-DARA-framework-data/independent-research/20261019-01/workspace",
+        "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
+        "campaign": "independent-proposal-20261019-01",
+        "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+        "predecessor_run_id": null,
+        "fresh_docling_documents": 5,
+        "imported_old_science": 0,
+        "imported_old_operations": 0,
+        "new_budget_microusd": {
+          "generation": 30000000,
+          "evaluation": 0,
+          "total": 30000000
+        },
+        "first_ledger": {
+          "spent": 0,
+          "held": 0
+        },
+        "automation_id": "20261019-01",
+        "evidence": {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/independent-start-evidence.json",
+          "sha256": "1f625a4003c6a43a8f9bac9dc1b5b8274e2a460d4146b0808714302a5ec86397"
+        }
+      },
+      "original_run60_failure": {
+        "run_id": "297a7999ff6e4632ac0fec7b2d6ae932",
+        "code": "unauthorized",
+        "message": "Artifact is outside this run",
+        "phase": "initial observation before model calls",
+        "operations": 0,
+        "paused": true,
+        "cause": "Inherited Reviewer traversal walked past a materials-only activation boundary into old candidate feedback.",
+        "trace": {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt60/operator-start.stderr.log",
+          "sha256": "8eea5d4f5fedba985658d2b904504d642039fa9e5c8c2db012bdc86d15b765cd"
+        },
+        "old_campaign_spent_microusd": 35015341,
+        "old_campaign_held_microusd": 1889751
+      },
+      "deduplication": "40-node A(38 passed,2 old test call/exception assertions failed),35-node B,2-node corrected assertion supplement,1 new two-candidate node;76 distinct finally passed. Production fingerprint stayed fixed for these batches. Prior99/354/201 are not counted.",
+      "development_failures": [
+        {
+          "file": "p333-independent-dev.xml",
+          "cause": "Initial preview needed explicit handling of fixed versus max_available allocation."
+        },
+        {
+          "file": "p333-independent-final-a.xml",
+          "cause": "Zero evaluation budget wrongly prevented max-available configuration readiness; fixed with disabled-role technical preview. Concurrent development source change correctly rejected one resumed fixture."
+        },
+        {
+          "file": "p333-independent-fixed-final-a.xml",
+          "cause": "New zero-budget test used an obsolete explicit output_limit in maximum mode and omitted legacy resource_wait from budget refusal assertions; only test fixed."
+        }
+      ],
+      "boundary": "Offline native control/submission tests with fake providers; current fresh source parsing is local and model-free. No real research completeness or external evaluation is claimed.",
+      "actual_activation": {
+        "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+        "initial_searches": [
+          {
+            "provider": "arxiv",
+            "query": "language embedded radiance field 3D open-vocabulary segmentation",
+            "status": "ok",
+            "results": 5,
+            "consumed": true,
+            "settled": true
+          },
+          {
+            "provider": "arxiv",
+            "query": "LangSplat 3D Gaussian splatting language field open-vocabulary 3D object localization",
+            "status": "empty",
+            "results": 0,
+            "consumed": true,
+            "settled": true
+          },
+          {
+            "provider": "arxiv",
+            "query": "LangSplat",
+            "status": "ok",
+            "results": 10,
+            "consumed": true,
+            "settled": true
+          },
+          {
+            "provider": "arxiv",
+            "query": "3D open-vocabulary segmentation benchmark evaluating language field multi-scale ambiguity",
+            "status": "empty",
+            "results": 0,
+            "consumed": true,
+            "settled": true
+          },
+          {
+            "provider": "arxiv",
+            "query": "open-vocabulary 3D scene understanding language field survey",
+            "status": "ok",
+            "results": 1,
+            "consumed": true,
+            "settled": true
+          },
+          {
+            "provider": "arxiv",
+            "query": "CLIP feature distillation dense 3D feature field rendering view consistency",
+            "status": "ok",
+            "results": 1,
+            "consumed": true,
+            "settled": true
+          },
+          {
+            "provider": "arxiv",
+            "query": "open-vocabulary 3D scene understanding language field Gaussian splatting 3D segmentation",
+            "status": "ok",
+            "results": 13,
+            "consumed": true,
+            "settled": true
+          }
+        ],
+        "owner_lock_held": true,
+        "control_verified": false,
+        "latest_counts": {
+          "decisions": 4,
+          "sources": 7,
+          "documents": 6,
+          "science_reads": 131,
+          "science_artifacts": 0,
+          "science_reviews": 0,
+          "proposal_artifacts": 1
+        },
+        "current_spent_microusd": 179804,
+        "current_held_microusd": 516486,
+        "scientific_completeness_claimed": false,
+        "new_extra_fulltext": {
+          "title": "Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space",
+          "record_id": "http://arxiv.org/abs/2408.07416v3",
+          "scientific_adoption": "not_verified"
+        },
+        "frozen_files": [
+          {
+            "file": "E-DARA-framework-data/runs/independent-research-20261019-01/run-identity.json",
+            "sha256": "b912d9eb930f3597603f13fba680d4ee498f163e908b1a11d91a43cf692d561d"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/independent-research-20261019-01/release-ready.json",
+            "sha256": "fb4d6734385d60fbb1c4ef7252210576dff792f35da72e07eaef646733866faa"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/independent-research-20261019-01/setup-verification.json",
+            "sha256": "1655aac71ef2a95f9ff21897200f0231df74ba0ec1f0b3bf1e099aa622f95ef9"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/independent-research-20261019-01/materials-preparation.json",
+            "sha256": "33d1e0c02150c2d45a71795ce221176bebbe64c154f8290a29f36c062fa29729"
+          },
+          {
+            "file": "E-DARA-framework-data/runs/independent-research-20261019-01/initial-policy-request.json",
+            "sha256": "5d4ffe65c3f1fb4d9f14c2fa66cbe2d204ff480f589755d3c03b4e8185c8d230"
+          }
+        ]
+      }
+    }
+  }
 }

@@ -8,7 +8,7 @@
 
 最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
 
-独立运行最近核验：同run `4d533adbc813449ba4b5ac84aa7a598f` 在maintenance-02（8f2bbb4/48584c2f…）持续执行，owner锁与冻结Python父子进程已确认。累计11次已接收检索、9份解析；新补充《Tackling View-Dependent Semantics in 3D Language Gaussian Splatting》和《Gen-LangSplat: Generalized Language Gaussian Splatting with Pre-Trained Feature Compression》，尚无正式science、来源review或候选assessment，全文取得不等于科学采用。原extract task3 uncertain_source保留，原生task4继续；历史批次恢复后无新增维护失败记录，原fetch unknown仍send1/hold0。原生控制快照两次snapshot_changed，不当工程故障或无失败证明；单事务统计、预算及监测基线已更新至pilot.latest_observed。
+独立运行最近核验：同run `4d533adbc813449ba4b5ac84aa7a598f` 已在maintenance-03（7849d95/d86bcd65…）继续；unknown提取范围约束98+18+1共117个记录节点通过。原task4/worker49 ReadError为真正unknown，send1/hold540803微美元不变；owner退出后仅通过原生接口释放本地slot。第5轮选择实际stale无task；真正重叠第6轮已付费3次、未提交，先前无发送判断已更正，错误ID维护预检被拒且记录保留。约束生效后第6轮无新增发送；第7轮包仅含Gen-LangSplat与视角依赖语义两份独立文档及其模块义务，原7份占用范围仍不完整。80张受保护表维护前后哈希相等，无新retry grant；原unknown/费用/失败/checkpoint保留。5项source_screening仅作者筛选，非原子或独立科学接受。持续监测同run，费用与阶段以pilot.latest_observed为准；独立工作耗尽时不得换ID或新run替代unknown。
 
 ### 上一次工程接续交付（历史）
 

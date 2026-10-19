@@ -23374,8 +23374,12 @@
           }
         },
         "unknown_extraction_scope": {
-          "status": "in_progress",
-          "behavior": "Keep unresolved model/summary extraction ownership scoped to exact document content and parser identity across lineage. Menu, package, send and submit reject overlapping replacement tasks; unrelated new documents may still be extracted. Preserve old tasks, unknown fees and checkpoints; no new retry grant."
+          "status": "accepted",
+          "behavior": "Keep unresolved model/summary extraction ownership scoped to exact document content and parser identity across lineage. Menu, package, send and submit reject overlapping replacement tasks; unrelated new documents may still be extracted. Preserve old tasks, unknown fees and checkpoints; no new retry grant.",
+          "source_version": "d86bcd6534285902911b8bb87f94f099118743746243a41ce2259b1588ea9b48",
+          "git_commit": "7849d95493a51cb081fb88dcfe4797612c2aa0f8",
+          "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.unknown_extraction_scope",
+          "unique_recorded_tests": 117
         }
       }
     },

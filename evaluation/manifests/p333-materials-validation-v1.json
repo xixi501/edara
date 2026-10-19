@@ -2055,6 +2055,84 @@
           "sha256": "58977020628337b77bdccf599edefb995ad2bb999e20027c6e46ce60df70cd22"
         }
       ]
+    },
+    "unknown_extraction_scope": {
+      "status": "accepted_with_real_scope_fence",
+      "source_version": "d86bcd6534285902911b8bb87f94f099118743746243a41ce2259b1588ea9b48",
+      "git_commit": "7849d95493a51cb081fb88dcfe4797612c2aa0f8",
+      "unique_recorded_tests": 117,
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-unknown-extract-final.xml",
+          "sha256": "e061d7fbeba107e782bf320cf8cdfc80f050353b94761dfa3e0d3bc16332e1e0",
+          "passed": 98
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-unknown-extract-x41-final.xml",
+          "sha256": "6226bd4986e457a2eb20383565c8184b9fda1dc6baca0a1dafb75b2b50baa54b",
+          "passed": 18
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-unknown-extract-received-final.xml",
+          "sha256": "a28f09bfd506ab540800e18e0ac1885862a72441c94ddd4fc8f5e2e479c9d2a2",
+          "passed": 1
+        }
+      ],
+      "development_evidence": {
+        "file": "E-DARA-framework-data/tmp/user/p333-unknown-extract-dev.xml",
+        "result": "1 failed, 4 passed: simulated unknown held a local slot; used existing audited slot release before maintenance. Five then passed. Final98+18+received-case1 passed on d86bcd source."
+      },
+      "actual_run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+      "preserved_tables": 80,
+      "new_retry_grants": 0,
+      "unknown_operation_suffix": ":decision:4:method:extract/worker/49",
+      "unknown_send_count": 1,
+      "unknown_hold_microusd": 540803,
+      "overlap_task_suffix": ":decision:6:method:extract",
+      "overlap_received_operations_preserved": 3,
+      "overlap_cost_microusd_preserved": 25088,
+      "independent_task_suffix": ":decision:7:method:extract",
+      "independent_documents": [
+        "doc-376e30dfd145e21e603edcab",
+        "doc-da9776a63845c07566be27c9"
+      ],
+      "operator_correction": "Decision5 was stale and had no task. Initial wrong task-id preview rejected without mutation; actual decision6 had three received requests before cooperative pause, not zero. Corrected preview and added paid-response fence test.",
+      "limitations": [
+        "Unknown original remains unresolved and keeps its original scientific scope and fee hold.",
+        "New independent extraction does not complete original seven-document coverage.",
+        "Five source_screening objects are author choices, not atoms or independent acceptance."
+      ],
+      "actual_evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/maintenance-preview.json",
+          "sha256": "eefb288408f6158f6ac5e48df44642febb8c9fd8e0ac657aa2190a985ef98e36"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/maintenance-receipt.json",
+          "sha256": "841d4c0eea83cd4368e7a285eb7ed0e34d1cf27a67469204d6367486c7163906"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/activation-proof.json",
+          "sha256": "62d76e1ea3ecc1eaa07b223db48cf778eef404a17467304c4a7e94578dab7e26"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/extraction-scope-evidence.json",
+          "sha256": "91ee975d8fe479711eaf523a6fa9d64dce22c3fdf62341f1304cf5a8faa0bb7d"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/run-identity.json",
+          "sha256": "225d2f0cd2aa28ef6adf7971560aa80d45b9eec725d77e000d9da18175484a81"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/maintenance-specification-rejected-task-id.json",
+          "sha256": "3da002c818001b194732aa9d1423487b2d5956f6630880447bd93605d324d21f"
+        }
+      ],
+      "slot_release": {
+        "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/extract-unknown-slot-release.json",
+        "sha256": "fdafdd7301aa3a4bdf34ec58a2d7ab6a8dfa86a9a804c24351fcfadf05294a5f",
+        "only_slot_changed": true
+      }
     }
   }
 }

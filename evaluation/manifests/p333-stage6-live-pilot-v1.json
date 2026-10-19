@@ -4869,7 +4869,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T10:41:11.314190+00:00",
+    "observed_at": "2026-10-19T11:17:38.139877+00:00",
     "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
     "campaign_id": "independent-proposal-20261019-01",
     "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
@@ -4878,20 +4878,36 @@
     "stopped": false,
     "owner_os_lock": "held",
     "frozen_python_process_verified": true,
-    "control_snapshot_verified": false,
+    "control_snapshot_verified": true,
     "counts": {
-      "decisions": 5,
-      "sources": 10,
+      "decisions": 8,
       "documents": 9,
-      "science_reads": 504,
-      "science_artifacts": 0,
+      "proposal_artifacts": 1,
+      "science_artifacts": 5,
+      "science_reads": 625,
       "science_reviews": 0,
-      "proposal_artifacts": 1
+      "sources": 10
     },
-    "current_failures": null,
-    "campaign_spent_microusd": 1801693,
-    "campaign_held_microusd": 1043967,
-    "generation_available_microusd": 27154340,
+    "current_failures": [
+      {
+        "code": "uncertain_source",
+        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract"
+      },
+      {
+        "code": "outcome_unknown",
+        "message": "Model response unavailable after dispatch: ReadError",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract"
+      },
+      {
+        "code": "unresolved_extraction",
+        "message": "Unresolved extraction response owns overlapping source content; preserve operation and hold: 4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:6:method:extract"
+      }
+    ],
+    "campaign_spent_microusd": 1995048,
+    "campaign_held_microusd": 1087227,
+    "generation_available_microusd": 26917725,
     "budget_microusd": {
       "generation": 30000000,
       "evaluation": 0,
@@ -4974,7 +4990,24 @@
     },
     "automation_id": "20261019-01",
     "recording_scope": "Only the independent workspace; original input PDFs freshly parsed, settled/consumed actual searches verified. Counts and acquisition are not scientific acceptance.",
-    "resource_waits": null,
+    "resource_waits": [
+      {
+        "code": "outcome_unknown",
+        "diagnostic": "Literature response unavailable after request: ConnectError",
+        "hold": 0,
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
+        "slot_active": 0,
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire"
+      },
+      {
+        "code": "outcome_unknown",
+        "diagnostic": "Model response unavailable after dispatch: ReadError",
+        "hold": 540803,
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
+        "slot_active": 0,
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract"
+      }
+    ],
     "monitor_status": "ACTIVE",
     "engineering_pause": {
       "reason": "Confirmed HTTP-before-send ConnectError exhausted initial plus three frozen automatic retries; acquire native remote-batch feedback needs development fix.",
@@ -4995,8 +5028,8 @@
       },
       "resolved_by": "maintenance.same_run_execution"
     },
-    "source_version": "48584c2f07a4497d747edd99e39129bf0a4b7445b0429b871003980693a06a98",
-    "frozen_directory": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02",
+    "source_version": "d86bcd6534285902911b8bb87f94f099118743746243a41ce2259b1588ea9b48",
+    "frozen_directory": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03",
     "maintenance_resume": {
       "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
       "field": "maintenance.same_run_execution",
@@ -5135,6 +5168,13 @@
         }
       ],
       "scientific_acceptance": "No formal science artifact or independent review yet."
+    },
+    "unknown_extraction_scope_resume": {
+      "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
+      "field": "maintenance.unknown_extraction_scope",
+      "preview_id": "e364778ab005c8a7db4fa1122a6675ab10c38e47a58e976ea317200567cd7140",
+      "snapshot_file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/resumed-observation.json",
+      "snapshot_sha256": "3252564cfe22ba4c4b6c2e94223cfc72b033489e0c4adf52381a7be3b00ae652"
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

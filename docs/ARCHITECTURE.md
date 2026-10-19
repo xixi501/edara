@@ -22,7 +22,11 @@
 
 科学内容和原读证据保留真实来源，source/document/span/artifact/review ID有精确映射；本地外键使用不可执行的provenance actor，并明确原作者/Reviewer。新任务的 `science_reads` 初始为空，独立Reviewer仍须实际读取。审查只有在原对象、来源、验证器和独立性范围复核通过后继续有效；原负评和未解决gap不会因失效而丢弃。局部失效沿实际依赖传播，兼容文档与成果继续保留；原始记录、operations、consumption和checkpoint不复制成新的执行或计费。
 
-首版适配第55次实际拥有的解析、来源筛选、atom、statement、relation及来源审查；该前驱当时没有候选或综合结论。第56次后来生成的anchor、gap_resolution和candidate不能据此宣称已被首版接续适配覆盖；若后续必须换源码，先扩展对应兼容验证，不能丢弃后重新生成。遇尚未适配的阶段时明确拒绝。接续使用原交接资格和创建事务；重复创建恢复校验已投影的不可变事实，正常后续head、补证和新审查仍可推进。没有另建调度器、checkpoint存储或恢复框架。
+首版仅适配第55次的来源阶段。后段扩展复用同一计划、谱系和创建事务，核验正式anchor、gap_resolution及精确candidate的原响应、receipt、读集、材料条件、问题身份和依赖。resolved gap须保留原独立来源审查及适用范围；按实际提交顺序验证依赖，不假定综合必然先于补证结论。候选保留原ID、family、version和内容哈希，新的X41覆盖与贡献资格仍须独立评估。已有失效不因新投影复活，尚未适配的更后阶段仍明确拒绝。
+
+执行要求可更新，但不改原ProblemAnchor的谱系身份。未提交Reviewer稿只延续其精确失败、原纠错机会和剩余scope；新纠正任务使用当前契约包，旧read仅成为必读义务，不冒充新任务已读。原unknown保留真实operation和subject范围限制，换run或task不能重采样；独立合法工作可继续。再次工程接续沿原始owner证明回溯，不依赖复制旧operations、费用或checkpoint。
+
+授权本地只读批次中的参数结构错误通过原ToolNode反馈：完整保留原AI调用及费用，整批零执行，不替模型补ID。权限、身份、资源或输入完整性错误不会包装成普通参数纠错。已保存旧失败可进入原Reviewer反馈链；没有新的恢复账本、调度器或科学接受通道。
 
 ## P333-X39：首次来源审查与历史失败
 

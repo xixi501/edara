@@ -1,0 +1,419 @@
+{
+  "schema_version": "edara.completed-review-feedback-acceptance/v1",
+  "feature_id": "P333-X42",
+  "status": "passed",
+  "accepted_at": "2026-10-19T05:20:03.012288+00:00",
+  "boundary": "Offline contract/control/accounting verification plus read-only original-run compatibility; no real summary quality, scientific sufficiency, complete Proposal or live repair success claimed.",
+  "source_commit": "43e0db5c943c387278d3cafbe182b29f914d09c4",
+  "source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
+  "source_files": [
+    {
+      "path": "src/edara/framework/context/builder.py",
+      "sha256": "37e7062e881a2f78b8b0aefcf62a802dfde469a5e11530e26c4f831a29c83d01"
+    },
+    {
+      "path": "src/edara/framework/context/middleware.py",
+      "sha256": "64ef715c24762072d8c817f0755671386bbaba641f6268ed3c4aa250e18b031d"
+    },
+    {
+      "path": "src/edara/framework/domain/review_failures.py",
+      "sha256": "788e0610799ee9ff4183bfa841e8dad46129c7d0680006b100de4dbc08358814"
+    },
+    {
+      "path": "src/edara/framework/providers/model_factory.py",
+      "sha256": "573c2563a36678c3314da705ec26cbb5eb83e3a1cea1fdd765365c11373a2936"
+    },
+    {
+      "path": "src/edara/framework/runtime/science.py",
+      "sha256": "6023e8e36b55c7de6db7ee8b3a596d1ed0813f8fe6e0fbd0b7cfe234581882a4"
+    },
+    {
+      "path": "src/edara/framework/storage/review_corrections.py",
+      "sha256": "9836dde37370cd8c42b6423bee057a1d28d5c64ef87d34c4e7fa4d5bb5b34df6"
+    },
+    {
+      "path": "src/edara/framework/storage/science_submission.py",
+      "sha256": "2e29221cf3cee66e06bf17027d6dade02815137f20077e21499d050318825bbb"
+    },
+    {
+      "path": "tests/framework/test_capacity_pressure_summary.py",
+      "sha256": "92cadfac6744234c9af41a4b69fc5424f27382718f2ead2d855a16b588190e70"
+    },
+    {
+      "path": "tests/framework/test_completed_review_feedback.py",
+      "sha256": "f61a76f4c781c7b1eec508f3551a1bbbc0f28c9edc22b708faecc15b6dac2c2f"
+    },
+    {
+      "path": "tests/framework/test_module_mapping_feedback.py",
+      "sha256": "cc086580e4e68d79ed8a37ec4ab46f40bd0690ae1b66f48ce66395c889ece250"
+    },
+    {
+      "path": "tests/framework/test_review_delivery_integrity.py",
+      "sha256": "4c326210ab93def653c2ca1dffbd43a435a0516c0001a4cab71a8d47be3036e7"
+    },
+    {
+      "path": "tests/framework/test_review_failure_routes.py",
+      "sha256": "2b64f64aa8950f6c84f895a02833aea41878189d37025e715a29de5b191ba243"
+    },
+    {
+      "path": "tests/framework/test_shared_read_sets.py",
+      "sha256": "311403bb8dd63616abf5e2bd54447d16ece762b92b8b1a0ee65047f07f6ac308"
+    }
+  ],
+  "checks": {
+    "raw_truncation_exact_binding": true,
+    "same_defect_grant_not_refreshed": true,
+    "independent_submission_and_cumulative_cost": true,
+    "lossless_context_and_mapping_feedback": true
+  },
+  "batches": [
+    {
+      "batch": "a",
+      "file": "E-DARA-framework-data/tmp/user/p333-x42-final-a.xml",
+      "sha256": "a05f454b46b49888e30f4bc47f7935dd075e9cd81e5ca107fb8c3bdef9207d07",
+      "passed": 108,
+      "failed": 0,
+      "nodes": [
+        "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[None]",
+        "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_response_saved]",
+        "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_settlement]",
+        "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_worker_result]",
+        "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_science_commit]",
+        "tests/framework/test_completed_review_feedback.py::test_same_truncation_cannot_refresh_existing_correction_grant",
+        "tests/framework/test_completed_review_feedback.py::test_valid_scientific_negative_after_delivery_correction_is_not_another_draw",
+        "tests/framework/test_completed_review_feedback.py::test_raw_only_review_feedback_survives_native_x40_continuation",
+        "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[fingerprint]",
+        "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[wire]",
+        "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[metering]",
+        "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unknown]",
+        "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unsettled]",
+        "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[None]",
+        "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_response_saved]",
+        "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_worker_result]",
+        "tests/framework/test_module_mapping_feedback.py::test_module_mapping_diagnostics_are_shared_with_submit_without_fake_read_progress",
+        "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_artifact]",
+        "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_source]",
+        "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_module_citation]",
+        "tests/framework/test_capacity_pressure_summary.py::test_pressure_below_message_trigger_summarizes_whole_batch_and_preserves_full_output",
+        "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_response_saved]",
+        "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_settlement]",
+        "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[False]",
+        "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[True]",
+        "tests/framework/test_capacity_pressure_summary.py::test_mandatory_material_alone_cannot_be_summarized_to_fake_capacity",
+        "tests/framework/test_capacity_pressure_summary.py::test_pressure_cutoff_keeps_incomplete_parallel_tool_batch_whole",
+        "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[task]",
+        "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[schema]",
+        "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[system]",
+        "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[profile]",
+        "tests/framework/test_capacity_pressure_summary.py::test_missing_current_mandatory_binding_does_not_claim_an_exact_preview",
+        "tests/framework/test_shared_read_sets.py::test_nested_reviews_and_artifact_dependencies_share_one_complete_list_without_losing_fields",
+        "tests/framework/test_shared_read_sets.py::test_nested_shared_lists_bind_fully_restored_values_and_preserve_order",
+        "tests/framework/test_shared_read_sets.py::test_old_v1_provenance_context_restores_and_can_be_extended_recursively",
+        "tests/framework/test_shared_read_sets.py::test_repeated_original_reviews_and_search_candidates_share_complete_lists",
+        "tests/framework/test_shared_read_sets.py::test_v2_does_not_reinterpret_new_v3_field_names",
+        "tests/framework/test_shared_read_sets.py::test_invalid_provenance_encoding_fails_without_returning_partial_context[missing]",
+        "tests/framework/test_shared_read_sets.py::test_invalid_provenance_encoding_fails_without_returning_partial_context[tampered]",
+        "tests/framework/test_shared_read_sets.py::test_invalid_provenance_encoding_fails_without_returning_partial_context[conflict]",
+        "tests/framework/test_shared_read_sets.py::test_invalid_provenance_encoding_fails_without_returning_partial_context[cycle]",
+        "tests/framework/test_shared_read_sets.py::test_invalid_provenance_encoding_fails_without_returning_partial_context[unused]",
+        "tests/framework/test_shared_read_sets.py::test_invalid_provenance_encoding_fails_without_returning_partial_context[version]",
+        "tests/framework/test_shared_read_sets.py::test_unencoded_conflicting_reference_is_never_silently_reinterpreted",
+        "tests/framework/test_shared_read_sets.py::test_builder_keeps_frozen_package_and_actual_mandatory_reads_after_nested_sharing",
+        "tests/framework/test_shared_read_sets.py::test_real_prepared_package_check_restores_nested_history_and_still_rejects_omissions",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[design/rules.py]",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[domain/proposal_output.py]",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[domain/screening_output.py]",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[storage/proposal_submission.py]",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[storage/material_coverage.py]",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[storage/review_pairs.py]",
+        "tests/framework/test_review_failure_routes.py::test_validator_error_inventory_has_explicit_disposition[storage/proposal_context.py]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[candidate_blocked]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[comparison_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[comparison_scope]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[condition_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[finding_binding]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[format_repair_exhausted]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[format_repair_ineligible]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[incomplete_assessment]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[incomplete_comparison]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[incomplete_obligation]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[interaction_conflict]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[interaction_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[invalid_model_output]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[invalid_source_screening]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[material_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[missing_evidence_gap]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[missing_obligation]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[model_output_truncated]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[review_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[review_resolution_conflict]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[review_scope]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[rubric_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[scientific_change_in_format_repair]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unactionable_review]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unbound_artifact]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unbound_condition]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unbound_obligation]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unread_artifact]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unread_source]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unreviewed_evidence]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[unreviewed_resolution]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[validation_obligation]",
+        "tests/framework/test_review_failure_routes.py::test_classifier_consumes_frozen_feedback_taxonomy[version_mismatch]",
+        "tests/framework/test_review_failure_routes.py::test_unclassified_failure_is_not_silently_retried_or_classified",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[artifact_delivery]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[artifact_kind]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[context_coverage]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[finding_conflict]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[identity_conflict]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[proposal_schema_mismatch]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[review_conflict]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[rubric_binding]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[source_delivery]",
+        "tests/framework/test_review_failure_routes.py::test_input_integrity_is_an_engineering_stop_without_feedback[unbound_package]",
+        "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[None-None]",
+        "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[artifact-artifact_delivery]",
+        "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[binding-artifact_delivery]",
+        "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[source-source_delivery]",
+        "tests/framework/test_review_delivery_integrity.py::test_actual_request_delivery_must_be_intact[package-unbound_package]",
+        "tests/framework/test_live_format_repair.py::test_truncation_unknown_and_incomplete_content_do_not_trigger_a_repair[truncated]",
+        "tests/framework/test_live_format_repair.py::test_truncation_unknown_and_incomplete_content_do_not_trigger_a_repair[unknown]",
+        "tests/framework/test_live_format_repair.py::test_truncation_unknown_and_incomplete_content_do_not_trigger_a_repair[incomplete_json]",
+        "tests/framework/test_maximum_live_capacity.py::test_scientific_adapters_ignore_obsolete_small_package_caps[evidence]",
+        "tests/framework/test_maximum_live_capacity.py::test_scientific_adapters_ignore_obsolete_small_package_caps[design]",
+        "tests/framework/test_maximum_live_capacity.py::test_scientific_adapters_ignore_obsolete_small_package_caps[reviewer]"
+      ]
+    },
+    {
+      "batch": "b",
+      "file": "E-DARA-framework-data/tmp/user/p333-x42-final-b.xml",
+      "sha256": "60ce3fd8b7eecbe0b2e26d3072b2a0b7c0ce63e96adacb7956a63df0b7b99029",
+      "passed": 93,
+      "failed": 0,
+      "nodes": [
+        "tests/framework/test_extraction_module_coverage.py::test_initial_gap_is_a_material_coverage_need_not_the_raw_topic",
+        "tests/framework/test_extraction_module_coverage.py::test_author_module_receipt_retains_source_versions_exclusions_and_pending_work",
+        "tests/framework/test_extraction_module_coverage.py::test_incremental_module_reuses_existing_atom_without_regenerating_it_and_replays_once",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unread]",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[wrong_source]",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[duplicate]",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[missing]",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unknown_mapping]",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unmapped_object]",
+        "tests/framework/test_extraction_module_coverage.py::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[uncertain]",
+        "tests/framework/test_extraction_module_coverage.py::test_parsing_limited_module_keeps_gap_without_repeated_extraction_offer",
+        "tests/framework/test_extraction_module_coverage.py::test_unchanged_pending_module_does_not_refresh_its_extraction_work",
+        "tests/framework/test_extraction_module_coverage.py::test_module_receipt_and_objects_share_submission_rollback_then_idempotent_recovery",
+        "tests/framework/test_extraction_module_coverage.py::test_module_metadata_cannot_rewrite_the_saved_author_declaration",
+        "tests/framework/test_extraction_module_coverage.py::test_module_mapping_cannot_be_swapped_with_another_read_source_object",
+        "tests/framework/test_extraction_module_coverage.py::test_scientific_object_key_cannot_shadow_the_typed_module_receipt_binding",
+        "tests/framework/test_extraction_module_coverage.py::test_legacy_extraction_and_initial_gap_keep_their_original_contract",
+        "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit[None]",
+        "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit[after_response_saved]",
+        "tests/framework/test_source_read_feedback.py::test_two_source_read_defects_recover_in_same_task_and_submit[after_worker_result]",
+        "tests/framework/test_source_read_feedback.py::test_source_read_feedback_stops_without_new_actual_reads_and_does_not_refresh_on_resume",
+        "tests/framework/test_source_read_feedback.py::test_source_read_feedback_does_not_swallow_foreign_source_scope",
+        "tests/framework/test_scientific_coverage_output.py::test_frozen_package_integrity_is_not_model_format_feedback[extract-ScienceDraft]",
+        "tests/framework/test_scientific_coverage_output.py::test_frozen_package_integrity_is_not_model_format_feedback[check_candidate-ProposalDraft]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[missing-material_coverage]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[missing-rubrics]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[missing-claims]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[missing-contribution]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[missing-material_coverage.exploration]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[missing-material_coverage.module_coverage]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[null-material_coverage]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[null-rubrics]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[null-claims]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[null-contribution]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[null-material_coverage.exploration]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_proposal_fields_are_required_by_schema_runtime_and_format_contract[null-material_coverage.module_coverage]",
+        "tests/framework/test_scientific_coverage_output.py::test_complete_negative_assessment_remains_a_valid_output_without_becoming_selectable",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_extract_module_receipt_is_checked_before_format_acceptance[missing]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_extract_module_receipt_is_checked_before_format_acceptance[null]",
+        "tests/framework/test_scientific_coverage_output.py::test_strict_extract_module_receipt_is_checked_before_format_acceptance[empty]",
+        "tests/framework/test_scientific_coverage_output.py::test_legacy_output_schema_does_not_advertise_opt_in_fields_or_definitions",
+        "tests/framework/test_scientific_coverage_output.py::test_module_contract_and_unread_sources_use_native_original_task_feedback",
+        "tests/framework/test_continuation_later_stages.py::test_planner_preserves_synthesis_resolved_gap_and_exact_candidate",
+        "tests/framework/test_continuation_later_stages.py::test_planner_invalidates_only_affected_later_dependencies",
+        "tests/framework/test_continuation_later_stages.py::test_planner_rejects_candidate_condition_binding_tamper",
+        "tests/framework/test_continuation_later_stages.py::test_unknown_candidate_scope_and_original_hold_are_proven_without_send",
+        "tests/framework/test_scientific_continuation.py::test_native_continuation_keeps_extraction_reviews_and_requires_new_reviewer_reads",
+        "tests/framework/test_scientific_continuation.py::test_invalidated_statement_keeps_original_atom_and_reopens_only_affected_work",
+        "tests/framework/test_scientific_continuation.py::test_invalidated_review_preserves_negative_objection_without_reextracting",
+        "tests/framework/test_scientific_continuation.py::test_projection_failure_rolls_back_binding_and_retries_without_duplicate_facts",
+        "tests/framework/test_scientific_continuation.py::test_second_continuation_traces_actual_actors_across_projection_and_new_reviews",
+        "tests/framework/test_scientific_continuation.py::test_scientific_order_preserves_latest_verdict_and_earlier_negative_gap",
+        "tests/framework/test_scientific_continuation.py::test_reordered_original_rows_invalidate_the_sealed_plan_without_changing_payloads",
+        "tests/framework/test_scientific_continuation.py::test_continuation_reentry_rejects_changed_inherited_scientific_rows[artifact]",
+        "tests/framework/test_scientific_continuation.py::test_continuation_reentry_rejects_changed_inherited_scientific_rows[review]",
+        "tests/framework/test_context_package_projection.py::test_candidate_check_drops_acquisition_work_reports",
+        "tests/framework/test_context_package_projection.py::test_review_drops_acquisition_work_reports",
+        "tests/framework/test_context_package_projection.py::test_candidate_check_keeps_its_correction_feedback",
+        "tests/framework/test_context_package_projection.py::test_other_tasks_keep_acquisition_work_reports",
+        "tests/framework/test_context_package_projection.py::test_empty_acquisition_reports_are_unchanged",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[action-json-regression]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[wrong-kind]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[model-owned-index]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[missing-notes]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[nontext-notes]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[blank-notes]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[blank-response]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[markdown]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[json-array]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[duplicate-key]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[nonfinite-json]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[native-call]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[invalid-call]",
+        "tests/framework/test_summary_contract.py::test_invalid_summary_exhausts_bound_and_replays_saved_responses_without_extra_charge[truncated]",
+        "tests/framework/test_summary_contract.py::test_summary_wire_quotes_history_and_preserves_original_operation_identity",
+        "tests/framework/test_summary_contract.py::test_second_summary_accumulates_only_checkpointed_and_actual_tool_receipts",
+        "tests/framework/test_summary_contract.py::test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee[stop-invalid_summary]",
+        "tests/framework/test_summary_contract.py::test_live_worker_rejects_action_summary_before_new_tool_use_and_replays_raw_fee[length-model_output_truncated]",
+        "tests/framework/test_summary_feedback.py::test_malformed_summary_feedback_preserves_receipts_and_replays_all_operations",
+        "tests/framework/test_summary_feedback.py::test_multiple_summary_defects_never_execute_model_tool_proposals",
+        "tests/framework/test_summary_feedback.py::test_frozen_bound_exhaustion_preserves_every_response_and_replay_cost",
+        "tests/framework/test_summary_feedback.py::test_summary_correction_capture_recovers_without_another_send[after_response_saved]",
+        "tests/framework/test_summary_feedback.py::test_summary_correction_capture_recovers_without_another_send[after_settlement]",
+        "tests/framework/test_summary_feedback.py::test_summary_correction_transport_state_is_not_replaced_by_another_operation[not_sent]",
+        "tests/framework/test_summary_feedback.py::test_summary_correction_transport_state_is_not_replaced_by_another_operation[outcome_unknown]",
+        "tests/framework/test_summary_feedback.py::test_summary_feedback_respects_existing_budget_admission",
+        "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[None]",
+        "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[after_response_saved]",
+        "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[not_sent]",
+        "tests/framework/test_summary_feedback.py::test_live_worker_summary_feedback_submit_consumption_and_recovery[outcome_unknown]",
+        "tests/framework/test_summary_history_bound.py::test_short_history_is_quoted_unchanged",
+        "tests/framework/test_summary_history_bound.py::test_long_history_keeps_newest_complete_messages",
+        "tests/framework/test_summary_history_bound.py::test_oversized_single_message_becomes_metadata_not_content"
+      ]
+    }
+  ],
+  "distinct_test_nodes_finally_passed": 201,
+  "fixed_test_nodes": [
+    "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[profile]",
+    "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[schema]",
+    "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[system]",
+    "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[task]",
+    "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[False]",
+    "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[True]",
+    "tests/framework/test_capacity_pressure_summary.py::test_mandatory_material_alone_cannot_be_summarized_to_fake_capacity",
+    "tests/framework/test_capacity_pressure_summary.py::test_missing_current_mandatory_binding_does_not_claim_an_exact_preview",
+    "tests/framework/test_capacity_pressure_summary.py::test_pressure_below_message_trigger_summarizes_whole_batch_and_preserves_full_output",
+    "tests/framework/test_capacity_pressure_summary.py::test_pressure_cutoff_keeps_incomplete_parallel_tool_batch_whole",
+    "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_response_saved]",
+    "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_settlement]",
+    "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[None]",
+    "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_response_saved]",
+    "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_science_commit]",
+    "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_settlement]",
+    "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_worker_result]",
+    "tests/framework/test_completed_review_feedback.py::test_raw_only_review_feedback_survives_native_x40_continuation",
+    "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[fingerprint]",
+    "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[metering]",
+    "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unknown]",
+    "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unsettled]",
+    "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[wire]",
+    "tests/framework/test_completed_review_feedback.py::test_same_truncation_cannot_refresh_existing_correction_grant",
+    "tests/framework/test_completed_review_feedback.py::test_valid_scientific_negative_after_delivery_correction_is_not_another_draw",
+    "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[None]",
+    "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_response_saved]",
+    "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_worker_result]",
+    "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_artifact]",
+    "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_module_citation]",
+    "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_source]",
+    "tests/framework/test_module_mapping_feedback.py::test_module_mapping_diagnostics_are_shared_with_submit_without_fake_read_progress"
+  ],
+  "scientific_continuation": {
+    "source_run_id": "a5beb5770c2e474fb820a3859720db01",
+    "plan_sha256": "2cd65823e6ca6fb8495642fe46fe4a8d042a98d0bc82027a2bb5cc0c070b45a6",
+    "file": "E-DARA-framework-data/tmp/user/p333-x42/continuation-preflight.json",
+    "sha256": "e3631dbaabc0382e18ecca4bef49f6d9f79cbf84505655f2f220e776a58d35b0",
+    "counts": {
+      "parsed": {
+        "retained": 5,
+        "invalidated": 0
+      },
+      "screening": {
+        "retained": 5,
+        "invalidated": 0
+      },
+      "atom": {
+        "retained": 6,
+        "invalidated": 0
+      },
+      "statement": {
+        "retained": 5,
+        "invalidated": 0
+      },
+      "relation": {
+        "retained": 8,
+        "invalidated": 0
+      },
+      "anchor": {
+        "retained": 1,
+        "invalidated": 0
+      },
+      "gap_resolution": {
+        "retained": 1,
+        "invalidated": 0
+      },
+      "source_review": {
+        "retained": 20,
+        "invalidated": 0
+      },
+      "candidate": {
+        "retained": 1,
+        "invalidated": 0
+      },
+      "obligation": {
+        "retained": 1,
+        "invalidated": 0
+      }
+    },
+    "unsubmitted_tasks": 10,
+    "database_writes": 0,
+    "model_calls": 0,
+    "changes_file": "E-DARA-framework-data/tmp/user/p333-x42/continuation-changes.json",
+    "changes_sha256": "621aa43a9e7a3d997e00cad199a82bd3faaba9941577fb9aa153742184677929"
+  },
+  "real_failure_basis": {
+    "run58_review_finish_reason": "length",
+    "prompt_tokens": 247640,
+    "completion_tokens": 32768,
+    "reasoning_tokens": 32768,
+    "formal_content_chars": 0,
+    "tool_calls": 0,
+    "mapping_error": "Two fully read OVS/ContrastiveLift relations had no citation intersection with declared LERF module; original draft unchanged.",
+    "capacity": "11 messages (one completed9-tool batch) exceeded complete wire capacity before the12-message trigger.",
+    "run58_cost_microusd": 199888,
+    "campaign_spent_microusd": 34697706,
+    "unknown_holds_microusd": 1889751
+  },
+  "failed_and_intermediate_checks": [
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x42-module-feedback.xml",
+      "sha256": "bdc22c72818c32adc51dae8beacaf2f702897db354d9154adcb79cf2f5131e26",
+      "classification": "Three parser fixture injection failures; fixture corrected; old result not final-source acceptance."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x42-route-boundaries.xml",
+      "sha256": "6b0c91647c74b9f9eb7e66a87a425a35c44ee78353d2a616676167ed5cc5322f",
+      "classification": "59 passed and3 outdated projected-package fixture failures; corrected authorized work_kind fixture."
+    },
+    {
+      "file": "E-DARA-framework-data/tmp/user/p333-x42-native-continuation-first.xml",
+      "sha256": "08646eb6f82b20baf9b78313568c29b983966b24e085cb931bffe4f55c6e72a3",
+      "classification": "Source manifest changed between native plan/create during concurrent development; correct identity protection, not weakened."
+    }
+  ],
+  "other_process_failures": [
+    "Initial final-suite launch denied temporary directory permissions before pytest; rerun with authorized host access.",
+    "First compatibility declaration wrongly used empty scientific impacts and was rejected by native planner. Blanket eligibility amendment was rejected by automatic review and not executed. Read-only proofs then justified only2 audited eligibility consumers; all7 remained separately declared and native planner passed."
+  ],
+  "limitations": [
+    "No full historical suite or historical run replay. Prior213/85 nodes remain bound to their own source versions and are not added here.",
+    "A second same-defect truncation cannot obtain another grant. Prompt feedback does not guarantee real provider output.",
+    "Mandatory material that is itself too large remains an explicit capacity failure; after an earlier call the pressure path may spend one recorded summary before that final rejection.",
+    "The original candidateB unknown remains unresolved; no newrun, task, subject or operation may replace it.",
+    "Source accepted remains source-faithfulness only; extraction coverage, contribution and current candidate acceptance still need independent review."
+  ]
+}

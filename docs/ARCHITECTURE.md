@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X42：已结算截断响应的原范围反馈
+
+当前 framework 的独立 Reviewer 若收到已结算的完整 HTTP 响应，但 provider 明确以 `length` 结束且没有完整正式稿，沿原 `review_corrections` 延续同一评审机会。程序核验原 task、wire、raw fingerprint、计量及精确输入版本，反馈引用原 raw 和交付统计，不将私有推理伪装成正式稿或重新注入。纠正仍使用原模型、完整必读材料及输出上限；正式提交经过原科学 Gate。相同科学快照及同一截断缺陷共用原 grant，不能因 operation、run、统计或诊断措辞变化刷新机会；unknown、未结算及正式科学负评不进入此入口。
+
+相邻上下文和 X41 模块修复继续使用原消费者：重复的依赖、读集、来源候选与原审查列表按完整列表哈希共享，恢复时检查顺序、嵌套引用及内容；工作历史的容量压力通过原记录摘要和完整 AI/tool 批次外置处理，必需材料独立保留。模块映射校验区分真正缺读与已读对象被映射到不相交模块；后者由原 ToolStrategy 返回具体定位，模型自行修订，不要求无意义的新读取，也不由程序删改科学声明。
+
 ## P333-X41：补接原有科研覆盖和贡献审查
 
 新环境须显式启用 `edara.scientific-coverage/v1`；缺省不改变旧包、旧输出、原接受范围和旧恢复契约。继续使用 LangGraph、现有来源账本、提取、补证、六维 `MaterialCoverageReview`、`CandidateAssessment`、`RubricJudgment`、独立盲挑战和 Proposal manifest，不新增评分、科研 Agent 或评审账本。

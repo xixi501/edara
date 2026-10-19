@@ -4361,7 +4361,7 @@
       "source_commit": "c0401a7fbbc45a2bc2f0a0ecfda14a210475b8de",
       "source_version": "47f13616cc8d9a55479acd14a969ee19508eb0b45632783e6a49b7b9c9b57ac4",
       "predecessor_run_id": "55e9a48782034c9299b519db58ad7d90",
-      "paused": false,
+      "paused": true,
       "stopped": false,
       "proposal_status": "not_complete",
       "external_evaluation_status": "not_run",
@@ -4372,9 +4372,9 @@
         "documents": 5,
         "science_artifacts": 26,
         "science_reviews": 20,
-        "science_reads": 144,
+        "science_reads": 270,
         "proposal_artifacts": 2,
-        "decisions": 1
+        "decisions": 4
       },
       "inherited_scientific_stages": {
         "anchor": {
@@ -4424,7 +4424,6 @@
       "operations": [
         {
           "operation_id": "a5beb5770c2e474fb820a3859720db01:policy/policy/0/0",
-          "task_id": "a5beb5770c2e474fb820a3859720db01:policy",
           "kind": "model",
           "phase": "received",
           "send_count": 1,
@@ -4433,15 +4432,102 @@
         },
         {
           "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
-          "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
           "kind": "model",
-          "phase": "dispatching",
+          "phase": "received",
           "send_count": 1,
-          "cost": null,
-          "hold": 108366
+          "cost": 43103,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:policy/policy/1/0",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 7208,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract/worker/0",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 74878,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract/worker/1",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 12867,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract/worker/2/summary/64144ae95b2a7a79db49b6fc1fd3ba19e1f215616e95c2ed2cf34c231f37b1d2",
+          "kind": "summary",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 2108,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract/worker/2",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 5988,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract/worker/3",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 29758,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:policy/policy/2/0",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 6731,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:2:method:extract/worker/0",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 3451,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:policy/policy/3/0",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 6255,
+          "hold": 0
         }
       ],
-      "current_failures": [],
+      "current_failures": [
+        {
+          "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+          "code": "model_output_truncated",
+          "message": "Provider explicitly truncated this saved response"
+        },
+        {
+          "task_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract",
+          "code": "unread_source",
+          "message": "Mapped objects require fresh source readings and a citation to this module"
+        },
+        {
+          "task_id": "a5beb5770c2e474fb820a3859720db01:decision:2:method:extract",
+          "code": "context_capacity",
+          "message": "Complete wire input leaves no positive output capacity; no material was trimmed"
+        }
+      ],
       "actual_reviewer_correction": [
         {
           "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
@@ -4507,7 +4593,21 @@
           "file": "E-DARA-framework-data/tmp/user/p333-x40-run57/preservation-after-continuation.json",
           "sha256": "73af2c9bd717389b3661d50a900ffa31ad075063043b03ee4564b53538ca9c21"
         }
-      ]
+      ],
+      "engineering_maintenance": {
+        "status": "in_progress",
+        "reason": "Settled reasoning-only review truncation; cross-source module mapping lacked native feedback; subsequent complete-input capacity failure. Cooperative frozen pause verified, all11 current operations received and hold0.",
+        "review_output": {
+          "finish_reason": "length",
+          "prompt_tokens": 247640,
+          "completion_tokens": 32768,
+          "reasoning_tokens": 32768,
+          "formal_content_chars": 0,
+          "tool_calls": 0
+        },
+        "source_gate": "Two OVS/ContrastiveLift relations mapped into LERF module without citation intersection; all references already read. No scientific draft altered.",
+        "capacity": "Mandatory context and one9-tool batch exceeded full wire capacity before message-count summary trigger; no required evidence trimmed."
+      }
     }
   ],
   "budget_microusd": {
@@ -4533,19 +4633,19 @@
   "latest_observed": {
     "attempt": 58,
     "run_id": "a5beb5770c2e474fb820a3859720db01",
-    "observed_at": "2026-10-19T04:47:28.449510+00:00",
-    "paused": false,
+    "observed_at": "2026-10-19T05:04:44.565695+00:00",
+    "paused": true,
     "stopped": false,
     "control_snapshot_verified": true,
-    "frozen_python_process_verified": true,
-    "owner_os_lock": "held",
+    "frozen_python_process_verified": false,
+    "owner_os_lock": "free",
     "counts": {
       "documents": 5,
       "science_artifacts": 26,
       "science_reviews": 20,
-      "science_reads": 144,
+      "science_reads": 270,
       "proposal_artifacts": 2,
-      "decisions": 1
+      "decisions": 4
     },
     "inherited_scientific_stages": {
       "anchor": {
@@ -4589,7 +4689,23 @@
         "retained": 5
       }
     },
-    "current_failures": [],
+    "current_failures": [
+      {
+        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+        "code": "model_output_truncated",
+        "message": "Provider explicitly truncated this saved response"
+      },
+      {
+        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:1:method:extract",
+        "code": "unread_source",
+        "message": "Mapped objects require fresh source readings and a citation to this module"
+      },
+      {
+        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:2:method:extract",
+        "code": "context_capacity",
+        "message": "Complete wire input leaves no positive output capacity; no material was trimmed"
+      }
+    ],
     "actual_reviewer_correction": [
       {
         "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
@@ -4601,7 +4717,7 @@
         "new_task_read_receipts": 144,
         "request": {
           "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
-          "phase": "dispatching",
+          "phase": "received",
           "send_count": 1,
           "request_sha256": "15fd4f5100d893b420dcf4de14b4a8d8af94a6da0d0fbc81bf57369e2274d77e",
           "output_limit": 32768,
@@ -4622,7 +4738,9 @@
             "parameters",
             "properties",
             "assessment"
-          ]
+          ],
+          "cost_microusd": 43103,
+          "hold_microusd": 0
         }
       }
     ],
@@ -4634,14 +4752,28 @@
         "hold_microusd": 643806
       }
     ],
-    "whole_run_blocked": false,
-    "campaign_spent_microusd": 34505359,
-    "campaign_held_microusd": 1998117,
+    "whole_run_blocked": true,
+    "campaign_spent_microusd": 34697706,
+    "campaign_held_microusd": 1889751,
     "historical_unknown_holds_microusd": 1889751,
-    "generation_available_microusd": 13496524,
+    "generation_available_microusd": 13412543,
     "proposal_status": "not_complete",
     "external_evaluation_status": "not_run",
-    "recording_scope": "SQL current snapshot plus frozen observer/source/OS owner verification; inherited counts are not new progress, read receipts/request preparation are not scientific acceptance."
+    "recording_scope": "SQL current snapshot plus frozen observer/source/OS owner verification; inherited counts are not new progress, read receipts/request preparation are not scientific acceptance.",
+    "engineering_maintenance": {
+      "status": "in_progress",
+      "reason": "Settled reasoning-only review truncation; cross-source module mapping lacked native feedback; subsequent complete-input capacity failure. Cooperative frozen pause verified, all11 current operations received and hold0.",
+      "review_output": {
+        "finish_reason": "length",
+        "prompt_tokens": 247640,
+        "completion_tokens": 32768,
+        "reasoning_tokens": 32768,
+        "formal_content_chars": 0,
+        "tool_calls": 0
+      },
+      "source_gate": "Two OVS/ContrastiveLift relations mapped into LERF module without citation intersection; all references already read. No scientific draft altered.",
+      "capacity": "Mandatory context and one9-tool batch exceeded full wire capacity before message-count summary trigger; no required evidence trimmed."
+    }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

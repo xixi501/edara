@@ -4,9 +4,9 @@
 
 显式新契约 `scientific_coverage_contract="edara.scientific-coverage/v1"` 在现有提取回执、六维材料覆盖、候选评估和十四项 rubrics 中绑定真实探索、具体模块、逐字段主张及知识增量。兼容历史搜索可只读精确复用；来源 accepted、主题归属、原子或关系数量都不能替代候选审查。新方法与有独立信息增量的机制研究都可接受，科学充分性仍由独立 Reviewer 判断。首轮201个不同节点分批通过，适用源码及补验见 [X41 记录](evaluation/manifests/p333-scientific-coverage-v1.json)。新契约通过兼容工程后继启用，旧冻结运行不追溯套用新规则。
 
-## 当前状态：第58次沿原成果运行，X41已启用
+## 当前状态：第58次工程暂停，修复后沿兼容成果接续
 
-第58次已在新冻结环境启用X41，保留5份解析、26项science对象、20份原范围来源审查和1个候选，正在沿原Reviewer纠正机会评估；尚无正式候选评估或完整受审Proposal。第57次的零发送启动异常及原失败保留，未知按原subject限制，不能换ID重采样。X40接续不复制费用、活动旧任务或新读集；X41可补模块目录并映射旧对象，不从头提取，覆盖与贡献必须独立评估。当前源码、兼容清单、累计预算及真实进展以[计划](docs/plan.md)、[X40验收](evaluation/manifests/p333-scientific-continuation-v1.json)和[运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)为准。
+第58次工程暂停，原5份解析、26项science、20份原审查和候选v1均保留。截断评审、模块映射反馈和容量压力已在原机制中修复；共同最终源码201项离线测试通过，见[X42验收](evaluation/manifests/p333-completed-review-feedback-v1.json)。X40只读计划保留全部正式成果；未提交稿不算assessment或新证据，原unknown与预算不变。完成新冻结环境检查后按既有授权继续，真实阶段以[计划](docs/plan.md)和[运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)为准。
 
 第54次已协作暂停保全，费用 $0.159190、无本轮未结算预留。两个合法记忆读取被旧单工具限制拒绝；一次工作摘要 JSON 非法；提取任务补齐首批漏读后新增引用，又碰到单轮补读上限。未读引用的拒绝正确，不把全运行覆盖目录算作当前任务读取。
 

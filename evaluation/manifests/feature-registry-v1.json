@@ -23739,7 +23739,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "problem": "Run58 received a fully metered HTTP200 length response: all32768 output tokens were reasoning and no formal assessment existed. The existing feedback reader required response_ref and therefore locked the same independent review scope. Separate extraction mapping feedback and context pressure defects are repaired in their existing consumers.",
       "expected_behavior": "Allow the existing same-scope review feedback protocol to reference an exact settled raw truncation without inventing a scientific draft. Reuse original correction grants and cumulative scope; repeated same-defect truncation cannot refresh the opportunity. Preserve raw responses, charges, unknown holds, source readings, full required materials and all scientific Gates.",
       "baseline": {
@@ -23792,13 +23792,23 @@
       "implementation": {
         "boundary": "Extend original review feedback only; no new recovery scheduler or RepairAttempt system. Existing X32 context and X41 module feedback are repaired alongside it.",
         "paths": [
-          "src/edara/framework/storage/review_corrections.py",
-          "src/edara/framework/domain/review_failures.py",
           "src/edara/framework/context/builder.py",
+          "src/edara/framework/context/middleware.py",
+          "src/edara/framework/domain/review_failures.py",
+          "src/edara/framework/providers/model_factory.py",
           "src/edara/framework/runtime/science.py",
-          "src/edara/framework/storage/science_submission.py"
+          "src/edara/framework/storage/review_corrections.py",
+          "src/edara/framework/storage/science_submission.py",
+          "tests/framework/test_capacity_pressure_summary.py",
+          "tests/framework/test_completed_review_feedback.py",
+          "tests/framework/test_module_mapping_feedback.py",
+          "tests/framework/test_review_delivery_integrity.py",
+          "tests/framework/test_review_failure_routes.py",
+          "tests/framework/test_shared_read_sets.py"
         ],
-        "commits": []
+        "commits": [
+          "43e0db5c943c387278d3cafbe182b29f914d09c4"
+        ]
       },
       "non_goals": [
         "No unknown resend or fee-hold release.",
@@ -23806,7 +23816,40 @@
         "No changes to old frozen environments or scientific verdicts."
       ],
       "acceptance": {
-        "fixed_tests": [],
+        "fixed_tests": [
+          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[profile]",
+          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[schema]",
+          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[system]",
+          "tests/framework/test_capacity_pressure_summary.py::test_capacity_template_requires_exact_current_task_profile_and_original_wire[task]",
+          "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[False]",
+          "tests/framework/test_capacity_pressure_summary.py::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[True]",
+          "tests/framework/test_capacity_pressure_summary.py::test_mandatory_material_alone_cannot_be_summarized_to_fake_capacity",
+          "tests/framework/test_capacity_pressure_summary.py::test_missing_current_mandatory_binding_does_not_claim_an_exact_preview",
+          "tests/framework/test_capacity_pressure_summary.py::test_pressure_below_message_trigger_summarizes_whole_batch_and_preserves_full_output",
+          "tests/framework/test_capacity_pressure_summary.py::test_pressure_cutoff_keeps_incomplete_parallel_tool_batch_whole",
+          "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_response_saved]",
+          "tests/framework/test_capacity_pressure_summary.py::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_settlement]",
+          "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[None]",
+          "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_response_saved]",
+          "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_science_commit]",
+          "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_settlement]",
+          "tests/framework/test_completed_review_feedback.py::test_completed_truncation_feedback_decide_submit_and_recovery[after_worker_result]",
+          "tests/framework/test_completed_review_feedback.py::test_raw_only_review_feedback_survives_native_x40_continuation",
+          "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[fingerprint]",
+          "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[metering]",
+          "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unknown]",
+          "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[unsettled]",
+          "tests/framework/test_completed_review_feedback.py::test_raw_truncation_requires_exact_settled_original_proof[wire]",
+          "tests/framework/test_completed_review_feedback.py::test_same_truncation_cannot_refresh_existing_correction_grant",
+          "tests/framework/test_completed_review_feedback.py::test_valid_scientific_negative_after_delivery_correction_is_not_another_draw",
+          "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[None]",
+          "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_response_saved]",
+          "tests/framework/test_module_mapping_feedback.py::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_worker_result]",
+          "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_artifact]",
+          "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_module_citation]",
+          "tests/framework/test_module_mapping_feedback.py::test_module_feedback_does_not_hide_authorization_errors[foreign_source]",
+          "tests/framework/test_module_mapping_feedback.py::test_module_mapping_diagnostics_are_shared_with_submit_without_fake_read_progress"
+        ],
         "metrics": [
           {
             "metric_id": "raw_truncation_exact_binding",
@@ -23841,6 +23884,8 @@
         }
       },
       "authoritative_docs": [
+        "README.md",
+        "CHANGELOG.md",
         "docs/ARCHITECTURE.md",
         "docs/OPERATIONS.md",
         "docs/plan.md",
@@ -23848,10 +23893,20 @@
       ],
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "43e0db5c943c387278d3cafbe182b29f914d09c4"
+        ],
         "preserve_evidence": true
       },
-      "result": null
+      "result": {
+        "bound_commit": "43e0db5c943c387278d3cafbe182b29f914d09c4",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
+        "schema_version": "edara.completed-review-feedback-acceptance/v1",
+        "sha256": "ebed4cb2a0af53eed589b689bd0b6a486d93afd18a7b7b5269b3761e4d049f5a",
+        "verdict": "passed",
+        "verdict_field": "status"
+      }
     }
   ],
   "registry_id": "edara-public-features",

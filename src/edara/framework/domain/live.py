@@ -88,6 +88,9 @@ class LiveRunConfig(Contract):
     memory_contract: Literal["edara.research-memory/v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Explicit new-run memory and context contract; absent preserves the frozen legacy behavior.")
+    scientific_coverage_contract: Literal["edara.scientific-coverage/v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Explicit source-module coverage, search provenance and early contribution review; absent preserves the frozen legacy contract.")
     confirmed_unsent_recovery: ConfirmedUnsentRecovery | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Opt-in bounded automatic recovery only for proven connect-before-HTTP failures; original operations, accounting and checkpoints are reused.")

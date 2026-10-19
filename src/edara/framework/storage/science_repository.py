@@ -8,10 +8,11 @@ from ..domain.contracts import FrameworkError, ResourceScope
 from ..domain.workspace import Task, Observation, Target, Event, Receipt, Decision, DecisionDraft, ScopedBlob
 from ..domain.science import TaskPackage, EvidenceGap, DocumentRevision, SelectionCandidate
 from ..domain.memory import MEMORY_CAPABILITIES, augment_capabilities
+from ..domain.coverage import SCIENTIFIC_COVERAGE_CONTRACT
 from ..version import source_version
 from .run_repository import RunRepository, dump
 from .science_sources import ScienceSources, digest
-from .science_submission import ScienceSubmission
+from .science_submission import ScienceSubmission, extraction_modules, extraction_requirements, reviewer_extraction_modules
 from .binary import BinaryBlobs
 
 
@@ -142,6 +143,15 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             rereads = pending_extractions(self, db, target_id)
             result["pending_extract_span_ids"] = sorted({key for item in rereads for key in item["span_ids"]})
             result["excluded_initial_supplement_due"] = excluded_initial_supplement_due(self, db, target_id, coverage)
+        if question.get("scientific_coverage_contract") == SCIENTIFIC_COVERAGE_CONTRACT:
+            from .reread_evidence import pending_extractions
+            modules = extraction_modules(self, db, target_id)
+            requirements = extraction_requirements(self, db, target_id, modules=modules,
+                                                  rereads=pending_extractions(self, db, target_id))
+            result.update(scientific_coverage_contract=SCIENTIFIC_COVERAGE_CONTRACT,
+                extraction_modules=modules, pending_extraction_modules=requirements,
+                unresolved_extraction_modules=[item for item in modules if item["status"] in {"pending", "parsing_limited"}],
+                unextracted_document_ids=sorted({item["document_id"] for item in requirements}))
         return result
 
     def _observe(self, db):
@@ -251,6 +261,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
 
     def _make_package(self, db, task, question):
         settings = json.loads(question["data"])
+        scientific_coverage = settings.get("scientific_coverage_contract") == SCIENTIFIC_COVERAGE_CONTRACT
         role_limits = settings.get("role_limits", {}).get(task.role, {})
         docs = self._target_documents(db, task.target_id)
         artifacts = self._target_artifacts(db, task.target_id)
@@ -264,6 +275,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             )
         else:
             selected = [a for a in artifacts if self._artifact_usable(db, a)]
+            if scientific_coverage and task.work_kind == "extract":
+                # Existing source objects remain reusable without re-authoring;
+                # the new task must read their actual citations before mapping.
+                selected = [a for a in artifacts if a["kind"] in {"atom", "statement", "relation"}
+                            and self._artifact_current(db, a)]
         counter = [a for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"} and self._artifact_current(db, a)]
         gaps = self._gaps(db, task.target_id)
         from .material_coverage import material_state, supplement_gaps
@@ -290,9 +306,26 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                         item["gap"]["gap_id"]: item["gap"] for item in rereads}.values())
                     context_ids = tuple(sorted({key for item in rereads for key in item["context_artifact_ids"]}))
                     coverage["reread_extractions"] = rereads
+        module_requirements = None
+        reviewer_modules = []
+        if scientific_coverage:
+            modules = extraction_modules(self, db, task.target_id)
+            coverage = {**(coverage or {}), "extraction_modules": modules,
+                "module_coverage_meaning": "Author declarations do not establish independent coverage sufficiency. "
+                    "Declare concrete relevant mechanisms/experiments and explicit exclusions or unresolved reading/parsing limits; "
+                    "do not replace a module with a paper-wide abstract or require a fixed number of atoms."}
+            if task.work_kind == "extract":
+                module_requirements = tuple(extraction_requirements(self, db, task.target_id,
+                    modules=modules, rereads=rereads))
+                wanted = {(item["source_id"], item["document_id"], module)
+                          for item in module_requirements for module in item["module_ids"]}
+                reviewer_modules = [item for item in reviewer_extraction_modules(self, db, task.target_id)
+                    if (item["source_id"], item["document_id"], item["module_id"]) in wanted]
+                coverage["reviewer_module_requirements"] = reviewer_modules
         affected = {key for gap in gaps if gap.status == "open" for key in gap.affected_ids}
         objections = [a for a in artifacts if a["artifact_id"] in affected]
         mandatory = {key for item in rereads for key in item["span_ids"]}
+        mandatory.update(key for item in reviewer_modules for key in item["span_ids"])
         for a in [*selected, *counter, *(a for a in objections if self._artifact_current(db, a))]:
             mandatory.update(self._artifact_spans(db, a["artifact_id"]))
         required = set(mandatory)
@@ -321,6 +354,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
             gaps=gaps, material_coverage=coverage, context_artifact_ids=context_ids, source_ids=tuple(sorted({d.source_id for d in docs})),
+            scientific_coverage_contract=SCIENTIFIC_COVERAGE_CONTRACT if scientific_coverage else None,
+            extraction_requirements=module_requirements,
             acquisition_outcomes=tuple(outcomes(self, db, task.target_id)),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
@@ -640,7 +675,14 @@ def create_science_run(workspace, profile_name, campaign_id, account_id="fake", 
         config = {k: v for k, v in settings.items() if k not in {"fixtures"}}
         config["eligible_evidence_contract"] = "edara.eligible-evidence/v1"
         db.execute("INSERT INTO questions(run_id,target_id,data) VALUES (?,?,?)", (run_id, "method", dump(config)))
-        gap = EvidenceGap(gap_id=run_id + ":gap:method", target_id="method", description="Applicability requires source-bound evidence and independent review", needed_fact=settings["question"])
+        if settings.get("scientific_coverage_contract") == "edara.scientific-coverage/v1":
+            gap = EvidenceGap(gap_id=run_id + ":gap:method", target_id="method",
+                description="Source-material coverage for candidate design has not yet been independently established",
+                needed_fact="Identify source-bound mechanisms, experiments, results, conditions, limitations and relevant baselines, "
+                    "then independently assess their coverage for candidate design. Available source files and a public topic "
+                    "do not establish scientific adequacy; candidate-specific claims require their own evidence after proposal.")
+        else:
+            gap = EvidenceGap(gap_id=run_id + ":gap:method", target_id="method", description="Applicability requires source-bound evidence and independent review", needed_fact=settings["question"])
         db.execute("INSERT INTO science_gaps VALUES (?,?,?,?)", (run_id, gap.gap_id, "method", dump(gap)))
         if initialize is not None:
             initialize(ScienceRepository(workspace, run_id, verify=False), db)

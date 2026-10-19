@@ -110,6 +110,43 @@ class ReviewFinding(Contract):
     judgment_keys: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
+class RubricJudgment(Contract):
+    criterion_id: str
+    applicability: Literal["applicable", "not_applicable", "deferred"]
+    rating: Literal["not_met", "major_gap", "stage_adequate", "well_supported"]
+    reason: str = Field(min_length=1)
+    artifact_ids: tuple[str, ...]
+    obligation_keys: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ClaimAssessment(Contract):
+    location: str = Field(min_length=1, description="Exact scalar field path within candidate.data, such as mechanism, predictions.0 or material_uses.0.adaptation.")
+    kind: Literal["fact", "inference", "hypothesis"]
+    reason: str = Field(min_length=1)
+    evidence_ids: tuple[str, ...] = ()
+    obligation_keys: tuple[str, ...] = ()
+    material_keys: tuple[str, ...] = ()
+    conditions: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+    experimental_basis: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    limitations: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_independence: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class NearestWorkComparison(Contract):
+    source_id: str
+    evidence_ids: tuple[str, ...] = Field(min_length=1)
+    candidate_locations: tuple[str, ...] = Field(min_length=1)
+    commonality: str = Field(min_length=1)
+    difference: str = Field(min_length=1)
+
+
+class ContributionAssessment(Contract):
+    nearest_work: tuple[NearestWorkComparison, ...]
+    knowledge_gain: str = Field(min_length=1, description="Specific information gained relative to inspected nearest work, including valuable replication, mechanism discrimination or boundary tests; not a novelty score.")
+    reason: str = Field(min_length=1)
+    needed_fact: str | None = None
+
+
 class CandidateAssessment(Contract):
     candidate_id: str
     material_coverage: MaterialCoverageReview | None = None
@@ -120,6 +157,9 @@ class CandidateAssessment(Contract):
     reason: str
     resolved_finding_keys: tuple[str, ...] = ()
     resolution_evidence: tuple[str, ...] = ()
+    rubrics: tuple[RubricJudgment, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+    claims: tuple[ClaimAssessment, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+    contribution: ContributionAssessment | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CandidateComparison(Contract):
@@ -164,14 +204,6 @@ class ValidationPlan(Contract):
     interpretation_rules: tuple[str, ...]
     obligations: tuple[ValidationObligation, ...]
     experiment_status: Literal["not_run"] = "not_run"
-
-
-class RubricJudgment(Contract):
-    criterion_id: str
-    applicability: Literal["applicable", "not_applicable", "deferred"]
-    rating: Literal["not_met", "major_gap", "stage_adequate", "well_supported"]
-    reason: str = Field(min_length=1)
-    artifact_ids: tuple[str, ...]
 
 
 class ProposalReview(Contract):

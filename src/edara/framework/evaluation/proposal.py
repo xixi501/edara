@@ -151,6 +151,8 @@ def project_proposal(repo, manifest_id, public_case):
             if review_task.role != "reviewer" or not {candidate["artifact_id"], method["artifact_id"], plan["artifact_id"]} <= actual_reads:
                 _fail("Independent review or challenge lacks its actual scientific input")
             validate_review(record["data"], actual_reads)
+            from ..storage.contribution_review import validate_final
+            validate_final(repo, db, record)
         blockers = tuple(dict.fromkeys(f["key"] for record in pair(repo, db, review)
                                       for f in record["data"]["findings"] if f["blocking"]))
         expected_status = "open_issues" if blockers else "accepted"

@@ -68,6 +68,23 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             "manifest": manifests[-1]["data"] if manifests else None,
             "no_progress": goal.get("no_progress", 0), "review_pairs": review_states,
             "revision_progress": progress_view(self, db, row["target_id"], evidence_view)}
+        from .contribution_review import required as coverage_required, validate_final
+        if coverage_required(self, db, row["target_id"]):
+            from .review_pairs import require_selection
+            qualified = False
+            if manifests:
+                manifest = manifests[-1]["data"]
+                try:
+                    require_selection(self, db, self._any_artifact(db, manifest["comparison_id"]), manifest["candidate_id"])
+                    final = self._any_artifact(db, manifest["review_id"]) if manifest["review_id"] else None
+                    if final:
+                        for item in pair(self, db, final):
+                            validate_final(self, db, item)
+                        qualified = True
+                except FrameworkError:
+                    qualified = False
+            view["proposal"].update(scientific_coverage_contract="edara.scientific-coverage/v1",
+                                    scientific_coverage_ready=qualified)
         if loop:
             from .review_workflow import resources
             view["proposal"].update(review_loop_contract="edara.proposal-review-loop/v1",

@@ -3,10 +3,160 @@ from __future__ import annotations
 
 import json
 from ..domain.contracts import FrameworkError
+from ..domain.coverage import SCIENTIFIC_COVERAGE_CONTRACT
 from ..domain.science import ScienceResult, ReviewRecord, DocumentRevision, EvidenceGap
-from ..domain.workspace import Receipt, ReceiptItem
+from ..domain.workspace import Receipt, ReceiptItem, ScopedBlob
 from .science_sources import digest
 from .run_repository import dump
+
+
+def extraction_modules(repo, db, target_id):
+    """Current author declarations, never an independent coverage verdict."""
+    if json.loads(repo._question(db, target_id)["data"]).get("scientific_coverage_contract") != SCIENTIFIC_COVERAGE_CONTRACT:
+        return []
+    documents = {doc.document_id: doc for doc in repo._target_documents(db, target_id)}
+    latest = {}
+    rows = db.execute("SELECT m.value,t.task_id FROM metadata m JOIN tasks t "
+        "ON m.key='extraction-coverage:'||t.task_id WHERE t.run_id=? "
+        "AND json_extract(t.data,'$.target_id')=? ORDER BY t.rowid", (repo.run_id, target_id))
+    for row in rows:
+        value = json.loads(row["value"])
+        if (value.get("schema_version") != SCIENTIFIC_COVERAGE_CONTRACT or value.get("run_id") != repo.run_id
+                or value.get("task_id") != row["task_id"] or value.get("target_id") != target_id):
+            raise FrameworkError("identity_conflict", "Extraction coverage lost its original task binding")
+        for item in value["modules"]:
+            if item.get("coverage_sha256") != digest({key: field for key, field in item.items() if key != "coverage_sha256"}):
+                raise FrameworkError("identity_conflict", "Extraction module receipt changed")
+            document = documents.get(item["document_id"])
+            if document is None or item["document_fingerprint"] != digest(document.model_dump(mode="json")):
+                continue  # Preserve historical declarations without accepting stale source versions.
+            latest[(item["source_id"], item["document_id"], item["module_id"])] = item
+    return [latest[key] for key in sorted(latest)]
+
+
+def verify_extraction_module(repo, db, item):
+    """Verify a frozen author receipt without requiring it to remain latest."""
+    if item.get("coverage_sha256") != digest({key: value for key, value in item.items() if key != "coverage_sha256"}):
+        raise FrameworkError("identity_conflict", "Frozen extraction module changed")
+    saved = db.execute("SELECT value FROM metadata WHERE key=?", ("extraction-coverage:" + item["author_task_id"],)).fetchone()
+    row = db.execute("SELECT data FROM commits WHERE run_id=? AND task_id=?",
+                     (repo.run_id, item["author_task_id"])).fetchone()
+    if saved is None or row is None or item not in json.loads(saved[0])["modules"]:
+        raise FrameworkError("identity_conflict", "Frozen extraction module lacks its original author receipt")
+    receipt = Receipt.model_validate_json(row[0])
+    if (receipt.commit_id != item["receipt_id"] or receipt.content.model_dump(mode="json") != item["receipt_content"]
+            or receipt.status not in {"recorded", "partial"}):
+        raise FrameworkError("identity_conflict", "Frozen extraction module differs from its committed receipt")
+    key = f"module:{item['source_id']}:{item['module_id']}"
+    entries = [entry for entry in receipt.items if entry.key == key and entry.status == "recorded" and entry.detail is not None]
+    try:
+        binding = json.loads(entries[0].detail) if len(entries) == 1 else None
+    except (TypeError, ValueError):
+        binding = None
+    if binding != {"author_status": item["status"], "coverage_sha256": item["coverage_sha256"],
+                   "independently_accepted": False}:
+        raise FrameworkError("identity_conflict", "Frozen extraction module differs from its original committed coverage binding")
+    draft = repo.blobs.get(receipt.content)
+    declaration = next((module for module in draft.get("extraction_coverage") or ()
+        if (module["source_id"], module["document_id"], module["module_id"]) ==
+           (item["source_id"], item["document_id"], item["module_id"])), None)
+    if declaration is None or any(declaration[key] != item[key] for key in (
+            "source_id", "document_id", "module_id", "module_kind", "status", "reason", "span_ids")):
+        raise FrameworkError("identity_conflict", "Frozen extraction module does not match the saved author's declaration")
+    document_row = db.execute("SELECT data FROM documents WHERE run_id=? AND document_id=?",
+                              (repo.run_id, item["document_id"])).fetchone()
+    document = DocumentRevision.model_validate_json(document_row[0]) if document_row else None
+    if document is None or digest(document.model_dump(mode="json")) != item["document_fingerprint"]:
+        raise FrameworkError("identity_conflict", "Frozen extraction module lost its exact document version")
+    spans = {span.span_id: span for span in document.spans}
+    if (not set(item["span_ids"]) <= spans.keys() or item["source_references"] !=
+            [spans[key].model_dump(mode="json") for key in item["span_ids"]]):
+        raise FrameworkError("identity_conflict", "Frozen extraction module source references changed")
+    reads = {read.span_id: read for read in repo._science_reads(db, item["author_task_id"])}
+    if any(key not in reads or reads[key].document_id != document.document_id
+           or reads[key].text_sha256 != spans[key].text_sha256 for key in item["span_ids"]):
+        raise FrameworkError("identity_conflict", "Frozen extraction module lost its original actual read set")
+    for binding in item["artifact_bindings"]:
+        original = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
+                              (repo.run_id, binding["artifact_id"])).fetchone()
+        if (original is None or digest(json.loads(original[0])) != binding["content_sha256"]
+                or not set(binding["span_ids"]) <= reads.keys()):
+            raise FrameworkError("identity_conflict", "Frozen extraction module object mapping changed")
+    return item
+
+
+def extraction_requirements(repo, db, target_id, *, modules=None, rereads=()):
+    """Use the existing extraction frontier; blocked parsing needs new source work."""
+    modules = extraction_modules(repo, db, target_id) if modules is None else modules
+    documents = repo._target_documents(db, target_id)
+    renewed = {span for item in rereads for span in item["span_ids"]}
+    reviewer = reviewer_extraction_modules(repo, db, target_id)
+    result = []
+    for document in documents:
+        declared = [item for item in modules if item["document_id"] == document.document_id]
+        available = {span.span_id for span in document.spans}
+        pending = [item["module_id"] for item in declared
+            if item["status"] == "pending" and item["progressed"]
+            or item["status"] in {"pending", "parsing_limited"}
+            and bool((renewed & available) - set(item["span_ids"]))]
+        for needed in reviewer:
+            if needed["document_id"] != document.document_id:
+                continue
+            prior = next((item for item in declared if item["module_id"] == needed["module_id"]), None)
+            committed = (db.execute("SELECT rowid FROM commits WHERE run_id=? AND task_id=?",
+                (repo.run_id, prior["author_task_id"])).fetchone() if prior else None)
+            # Author progress after this review can satisfy the extraction work,
+            # but never resolves the independent review's scientific gap.
+            addressed = committed and committed[0] > needed["review_commit_order"]
+            if not addressed:
+                pending.append(needed["module_id"])
+        if not declared or pending:
+            result.append({"source_id": document.source_id, "document_id": document.document_id,
+                           "module_ids": sorted(set(pending))})
+    return result
+
+
+def reviewer_extraction_modules(repo, db, target_id):
+    """Read exact omissions from formal assessments through their original gaps."""
+    documents = {doc.document_id: doc for doc in repo._target_documents(db, target_id)}
+    result = {}
+    for gap in repo._gaps(db, target_id):
+        if gap.status != "open":
+            continue
+        for review_id in gap.original_review_ids:
+            row = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND artifact_id=? "
+                "AND kind IN ('assessment','assessment_challenge')", (repo.run_id, review_id)).fetchone()
+            if row is None:
+                continue
+            record = json.loads(row[0])
+            body = record["data"]
+            if record["target_id"] != target_id or not db.execute(
+                    "SELECT 1 FROM proposal_heads WHERE run_id=? AND artifact_id=?",
+                    (repo.run_id, body["candidate_id"])).fetchone():
+                continue
+            if repo.blobs.get(ScopedBlob.model_validate(record["content"])) != body:
+                raise FrameworkError("identity_conflict", "Module omission lost its original independent assessment")
+            commit = db.execute("SELECT c.rowid,t.data FROM commits c JOIN tasks t USING(run_id,task_id) "
+                "WHERE c.run_id=? AND c.task_id=?", (repo.run_id, record["task_id"])).fetchone()
+            if commit is None or json.loads(commit["data"])["role"] != "reviewer":
+                raise FrameworkError("identity_conflict", "Module omission requires a committed independent Reviewer")
+            for item in (body.get("material_coverage") or {}).get("module_coverage") or ():
+                identity = "gap-coverage-" + digest([repo.run_id, body["candidate_id"],
+                    "module:" + item["source_id"] + ":" + item["module_id"]])[:24]
+                if item["judgment"] != "gap" or gap.gap_id != identity:
+                    continue
+                document = documents.get(item["document_id"])
+                if document is None or document.source_id != item["source_id"]:
+                    continue  # The old source objection remains historical, not a new-version read grant.
+                refs = {span.span_id for span in document.spans}
+                if not item["span_ids"] or not set(item["span_ids"]) <= refs:
+                    raise FrameworkError("identity_conflict", "Module omission lost its exact original source citations")
+                key = (item["source_id"], item["document_id"], item["module_id"])
+                proof = {**item, "gap_id": gap.gap_id, "review_id": review_id,
+                    "review_commit_order": commit[0], "assessment_content_sha256": digest(body)}
+                if key not in result or result[key]["review_commit_order"] < commit[0]:
+                    result[key] = proof
+    return [result[key] for key in sorted(result)]
 
 
 class ScienceSubmission:
@@ -109,6 +259,103 @@ class ScienceSubmission:
         return digest([docs, [(a["artifact_id"], a["review_status"]) for a in artifacts],
                        [g.model_dump(mode="json") for g in self._gaps(db, target_id)]])
 
+    def _record_extraction_modules(self, db, task, package, draft, reads, content, submitted_ids):
+        enabled = package.scientific_coverage_contract == SCIENTIFIC_COVERAGE_CONTRACT
+        if not enabled:
+            if draft.extraction_coverage is not None:
+                raise FrameworkError("unauthorized", "Module coverage requires its frozen scientific-coverage contract")
+            return []
+        if draft.extraction_coverage is None or not draft.extraction_coverage:
+            raise FrameworkError("invalid_model_output", "Extraction must declare relevant concrete modules and any unresolved coverage")
+        documents = {doc.document_id: doc for doc in self._documents(db, task)}
+        actual_reads = {read.span_id: read for read in reads}
+        requirements = {(item.source_id, item.document_id): set(item.module_ids)
+                        for item in package.extraction_requirements or ()}
+        baseline = {(item["source_id"], item["document_id"], item["module_id"]): item
+                    for item in (package.material_coverage or {}).get("extraction_modules", ())}
+        declared, items, covered = set(), [], set()
+        for module in draft.extraction_coverage:
+            identity = (module.source_id, module.document_id, module.module_id)
+            pair = identity[:2]
+            document = documents.get(module.document_id)
+            if (identity in declared or pair not in requirements or document is None
+                    or document.source_id != module.source_id):
+                raise FrameworkError("unbound_source", "Extraction module is duplicated or outside its frozen source/document scope")
+            previous = baseline.get(identity)
+            if previous is not None and module.module_id not in requirements[pair]:
+                raise FrameworkError("invalid_model_output", "An already covered module is not assigned for extraction again")
+            declared.add(identity)
+            refs = {span.span_id: span for span in document.spans}
+            if (len(module.span_ids) != len(set(module.span_ids)) or not set(module.span_ids) <= refs.keys()
+                    or not set(module.span_ids) <= actual_reads.keys()):
+                raise FrameworkError("unread_source", "Module citations require exact source spans actually read by this task")
+            if any(actual_reads[key].text_sha256 != refs[key].text_sha256
+                    or actual_reads[key].document_id != module.document_id
+                    or (actual_reads[key].run_id, actual_reads[key].task_id) != (self.run_id, task.task_id)
+                    for key in module.span_ids):
+                raise FrameworkError("unbound_source", "Module source content differs from the task's actual readings")
+            if not module.reason.strip():
+                raise FrameworkError("invalid_model_output", "Module dispositions require a concrete reason")
+            mapped = {kind: [] for kind in ("atom", "statement", "relation")}
+            for kind, keys in (("atom", module.atom_keys), ("statement", module.statement_keys), ("relation", module.relation_keys)):
+                if len(keys) != len(set(keys)) or not set(keys) <= submitted_ids[kind].keys():
+                    raise FrameworkError("unbound_artifact", "Module mapping requires admitted objects from this exact extraction draft")
+                mapped[kind].extend(submitted_ids[kind][key] for key in keys)
+            if len(module.artifact_ids) != len(set(module.artifact_ids)) or not set(module.artifact_ids) <= set(package.artifact_ids):
+                raise FrameworkError("unbound_artifact", "Reused module objects must belong to the task's frozen readable artifacts")
+            for artifact_id in module.artifact_ids:
+                artifact = self._artifact(db, artifact_id)
+                if artifact["kind"] not in mapped or not self._artifact_current(db, artifact):
+                    raise FrameworkError("stale_dependency", "Reused module evidence must be a current scientific object")
+                mapped[artifact["kind"]].append(artifact_id)
+            bindings = []
+            for artifact_id in sorted({key for values in mapped.values() for key in values}):
+                artifact = self._artifact(db, artifact_id)
+                cited = self._artifact_spans(db, artifact_id)
+                if not cited <= actual_reads.keys() or not cited.intersection(module.span_ids):
+                    raise FrameworkError("unread_source", "Mapped objects require fresh source readings and a citation to this module")
+                raw = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?", (self.run_id, artifact_id)).fetchone()[0]
+                bindings.append({"artifact_id": artifact_id, "kind": artifact["kind"],
+                                 "content_sha256": digest(json.loads(raw)), "span_ids": sorted(cited)})
+            if module.status == "extracted" and (not bindings or not module.span_ids):
+                raise FrameworkError("invalid_model_output", "Extracted modules require explicit source-bound scientific objects")
+            if module.status == "extracted" and any(refs[key].uncertain for key in module.span_ids):
+                raise FrameworkError("uncertain_source", "An extracted module requires reliable citations; preserve parsing limits explicitly")
+            document_fingerprint = digest(document.model_dump(mode="json"))
+            progress = digest([document_fingerprint, module.module_id, module.status,
+                               sorted(module.span_ids), bindings])
+            item = {"source_id": module.source_id, "document_id": module.document_id,
+                "module_id": module.module_id, "module_kind": module.module_kind,
+                "status": module.status, "reason": module.reason, "span_ids": list(module.span_ids),
+                **{kind + "_ids": sorted(set(values)) for kind, values in mapped.items()},
+                "artifact_ids": [item["artifact_id"] for item in bindings],
+                "artifact_bindings": bindings, "source_revision": document.source_revision,
+                "raw_sha256": document.raw.sha256, "text_sha256": document.text.sha256,
+                "parser_sha256": digest(document.parser.model_dump(mode="json")),
+                "document_fingerprint": document_fingerprint,
+                "source_references": [refs[key].model_dump(mode="json") for key in module.span_ids],
+                "author_task_id": task.task_id, "receipt_id": task.task_id + ":result",
+                "receipt_content": content.model_dump(mode="json"), "progress_fingerprint": progress,
+                "progressed": previous is None or previous["progress_fingerprint"] != progress,
+                "meaning": "Author-declared module coverage; not independent scientific acceptance."}
+            item["coverage_sha256"] = digest(item)
+            items.append(item)
+            covered.add(pair)
+        if covered != requirements.keys() or any(
+                not {(source, document, key) for key in expected} <= declared
+                for (source, document), expected in requirements.items()):
+            raise FrameworkError("invalid_model_output", "Module receipt must preserve every assigned source and outstanding module")
+        if not {identity for values in submitted_ids.values() for identity in values.values()} <= {
+                identity for item in items for identity in item["artifact_ids"]}:
+            raise FrameworkError("unbound_artifact", "Every newly extracted scientific object needs an explicit module mapping")
+        self._check_task(db, task)
+        db.execute("INSERT INTO metadata VALUES (?,?)", ("extraction-coverage:" + task.task_id, dump({
+            "schema_version": SCIENTIFIC_COVERAGE_CONTRACT, "run_id": self.run_id,
+            "task_id": task.task_id, "target_id": task.target_id, "modules": items})))
+        return [ReceiptItem(key=f"module:{item['source_id']}:{item['module_id']}", status="recorded",
+            detail=dump({"author_status": item["status"], "coverage_sha256": item["coverage_sha256"],
+                         "independently_accepted": False})) for item in items]
+
     def submit(self, task, result):
         result = ScienceResult.model_validate(result)
         fingerprint = digest(result.model_dump(mode="json"))
@@ -160,7 +407,7 @@ class ScienceSubmission:
                 if draft.kind == "extract":
                     if not reads and (draft.atoms or draft.statements):
                         raise FrameworkError("unread_source", "Extraction requires original text")
-                    atom_ids, statement_ids, submitted = {}, {}, 0
+                    atom_ids, statement_ids, relation_ids, submitted = {}, {}, {}, 0
                     for kind, drafts, ids in (("atom", draft.atoms, atom_ids), ("statement", draft.statements, statement_ids)):
                         for item in drafts:
                             if item.key in ids or not set(item.span_ids) <= read_ids:
@@ -180,7 +427,7 @@ class ScienceSubmission:
                         seen.add(relation.key)
                         data = relation.model_dump(mode="json") | {"atom_id": atom_ids[relation.atom_key], "statement_id": statement_ids[relation.statement_key],
                             "target_id": task.target_id, "question_revision": package.question_revision}
-                        self._put_artifact(db, task, "relation", data, reads)
+                        relation_ids[relation.key] = self._put_artifact(db, task, "relation", data, reads)
                         submitted += 1
                         item_results.append(ReceiptItem(key=relation.key, status="recorded"))
                     rejected = [item for item in item_results if item.status == "rejected"]
@@ -188,6 +435,8 @@ class ScienceSubmission:
                         raise FrameworkError(rejected[0].code, "Scientific submission was not committed: " +
                             dump([item.model_dump(mode="json") for item in rejected]))
                     partial = bool(rejected)
+                    item_results.extend(self._record_extraction_modules(db, task, package, draft, reads, content,
+                        {"atom": atom_ids, "statement": statement_ids, "relation": relation_ids}))
                     for doc_id in {r.document_id for r in reads}:
                         db.execute("INSERT OR IGNORE INTO extraction_documents VALUES (?,?,?,?)", (self.run_id, doc_id, task.task_id, task.target_id))
                 elif draft.kind == "review":

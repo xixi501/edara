@@ -44,16 +44,28 @@ def forbidden_fields(kind, *, material_coverage=False):
     return tuple(fields)
 
 
-def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, acquisition_gap_ids=None, review_artifact_ids=None):
+def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, acquisition_gap_ids=None, review_artifact_ids=None, scientific_coverage=False):
     """Express Python's separate_duties validator in the actual tool schema.
 
     Empty defaults remain legal, so old fake model dictionaries need no content
     rewrite. The fields cannot carry another role's scientific work.
     """
     schema = ScienceDraft.model_json_schema()
+    if not scientific_coverage or kind != "extract":
+        schema["properties"].pop("extraction_coverage", None)
     bind_screening_schema(schema)
     schema["description"] = RULES.get(kind, "")
     schema["properties"]["kind"] = {"type": "string", "const": kind}
+    if scientific_coverage and kind == "extract":
+        schema["required"].append("extraction_coverage")
+        field = schema["properties"]["extraction_coverage"]
+        field.pop("default", None)
+        field["anyOf"] = [value for value in field["anyOf"] if value.get("type") != "null"]
+        field["anyOf"][0]["minItems"] = 1
+        schema["description"] += (
+            " Declare concrete relevant mechanism and experiment modules, extracted objects or justified exclusions, "
+            "pending reads and parsing limitations with exact source spans. No fixed modules or atoms per paper are required. "
+            "This author receipt is not an independent sufficiency judgment.")
     if kind == "review":
         schema["required"].append("reviews")
         schema["properties"]["reviews"]["description"] = (
@@ -93,7 +105,7 @@ def draft_schema(kind, *, material_coverage=False, eligible_evidence_ids=None, a
     return schema
 
 
-def validate_draft(value, task, *, material_coverage=False, eligible_evidence_ids=None):
+def validate_draft(value, task, *, material_coverage=False, eligible_evidence_ids=None, scientific_coverage=False):
     if isinstance(value, ScienceDraft):
         value = value.model_dump(mode="json")
     excluded = forbidden_fields(task.work_kind, material_coverage=material_coverage)
@@ -116,6 +128,8 @@ def validate_draft(value, task, *, material_coverage=False, eligible_evidence_id
         raise FrameworkError("invalid_model_output", f"ScienceDraft for {task.work_kind} failed validation: {detail}") from error
     if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
         raise FrameworkError("scope_violation", "Scientific draft exceeds its authorized role and work kind")
+    if scientific_coverage and task.work_kind == "extract" and not draft.extraction_coverage:
+        raise FrameworkError("invalid_model_output", "Scientific extraction requires explicit source-module coverage")
     if draft.kind in {"synthesize", "resolve_gap"} and eligible_evidence_ids is not None and not set(draft.artifact_ids) <= set(eligible_evidence_ids):
         raise FrameworkError("unreviewed_evidence", "Adopted artifact_ids must belong to the frozen eligible_evidence_ids; other readable objects remain objections or gaps")
     return draft

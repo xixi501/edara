@@ -43,11 +43,34 @@ def _material_scope(kind, material_ids):
     return material_ids
 
 
-def draft_schema(kind, *, material_ids=None):
+def draft_schema(kind, *, material_ids=None, scientific_coverage=False):
     required = required_fields(kind)
     schema = ProposalDraft.model_json_schema()
+    if not scientific_coverage:
+        for key in ("rubrics", "claims", "contribution"):
+            schema["$defs"]["CandidateAssessment"]["properties"].pop(key, None)
+        for key in ("exploration", "module_coverage"):
+            schema["$defs"]["MaterialCoverageReview"]["properties"].pop(key, None)
+        schema["$defs"]["RubricJudgment"]["properties"].pop("obligation_keys", None)
     bind_screening_schema(schema, reviewer=True)
     schema["description"] = output_rules(kind)
+    if scientific_coverage and kind == "check_candidate":
+        assessment = schema["$defs"]["CandidateAssessment"]
+        for key in ("material_coverage", "rubrics", "claims", "contribution"):
+            field = assessment["properties"][key]
+            field.pop("default", None)
+            field["anyOf"] = [value for value in field["anyOf"] if value.get("type") != "null"]
+            assessment["required"].append(key)
+        coverage = schema["$defs"]["MaterialCoverageReview"]
+        for key in ("exploration", "module_coverage"):
+            field = coverage["properties"][key]
+            field.pop("default", None)
+            field["anyOf"] = [value for value in field["anyOf"] if value.get("type") != "null"]
+            coverage["required"].append(key)
+        schema["description"] += (
+            " The frozen scientific-coverage contract requires the complete stage-relative rubric, located claims, "
+            "nearest-work contribution comparison, scoped actual exploration and source-module coverage. "
+            "A gap or negative judgment is valid when it retains its concrete finding and supplementation need.")
     scope = _material_scope(kind, material_ids)
     if scope is not None:
         fields = schema["$defs"]["MaterialUseDraft"]["properties"]
@@ -88,7 +111,7 @@ def draft_schema(kind, *, material_ids=None):
     return schema
 
 
-def validate_draft(value, task, *, material_ids=None):
+def validate_draft(value, task, *, material_ids=None, scientific_coverage=False):
     required = required_fields(task.work_kind)
     if isinstance(value, ProposalDraft):
         value = value.model_dump(mode="json")
@@ -129,6 +152,12 @@ def validate_draft(value, task, *, material_ids=None):
         raise FrameworkError("invalid_model_output", f"ProposalDraft for {task.work_kind} failed validation: {detail}") from error
     if draft.kind != task.work_kind:
         raise FrameworkError("scope_violation", "Proposal draft exceeds its authorized role/work kind")
+    if scientific_coverage and task.work_kind == "check_candidate":
+        assessment = draft.assessment
+        if any(getattr(assessment, key) is None for key in ("material_coverage", "rubrics", "claims", "contribution")):
+            raise FrameworkError("invalid_model_output", "Scientific CandidateAssessment requires material_coverage, rubrics, claims and contribution")
+        if assessment.material_coverage.exploration is None or assessment.material_coverage.module_coverage is None:
+            raise FrameworkError("invalid_model_output", "Scientific material coverage requires exploration and module_coverage")
     scope = _material_scope(task.work_kind, material_ids)
     if scope is not None:
         for index, use in enumerate(draft.candidate.material_uses):

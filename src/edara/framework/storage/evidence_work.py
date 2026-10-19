@@ -128,6 +128,9 @@ def record_outcome(repo, db, task, package, draft, reads):
         "explicit_read_span_ids": sorted(delivered), "reliable_view_span_ids": reliable_views,
         "new_document_ids": new_docs, "method_fulfilled": fulfilled, "gap_results": mapped,
         "meaning": "Verified work record plus author explanation; not scientific evidence, approval or gap closure."}
+    from .scientific_coverage import enabled as scientific_enabled
+    if scientific_enabled(json.loads(repo._question(db, task.target_id)["data"])):
+        outcome["method_fulfilled_meaning"] = "The method was attempted; this is not independent exploration adequacy. Failed and unknown results cannot establish coverage."
     db.execute("INSERT INTO metadata VALUES (?,?)", ("evidence-outcome:" + task.task_id, dump(outcome)))
 
 

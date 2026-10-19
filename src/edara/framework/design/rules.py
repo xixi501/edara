@@ -23,6 +23,7 @@ from .rubrics_data import SPEC
 
 RULES_VERSION = "proposal-rules/v1"
 CRITERION_IDS = tuple(item["criterion_id"] for item in SPEC["criteria"])
+EARLY_CORE_CRITERIA = ("prb-01", "prb-02", "bas-01", "bas-02", "dat-01", "dat-02", "att-02")
 _STAGES = {
     "candidate": ("prb-01", "prb-02", "att-01", "att-02", "dat-01", "res-01"),
     "method": ("bas-01", "bas-02", "att-01", "att-02", "dat-01", "dat-02", "res-01", "res-02"),
@@ -146,7 +147,125 @@ def _assessment_obligations(item, obligations, affected):
                  "The obligation must identify the unknown material use or directed pair")
 
 
-def validate_assessment(candidate_record, assessment):
+def required_claim_locations(candidate):
+    """Program-derived scientific fields; the reviewer supplies their meaning."""
+    value = _candidate(candidate)
+    return ("mechanism", *(f"predictions.{i}" for i in range(len(value.predictions))),
+            *(f"material_uses.{i}.{field}" for i in range(len(value.material_uses))
+              for field in ("claim", "adaptation")))
+
+
+def early_required_criteria(candidate, assessment=None):
+    """Every declared adaptation needs review, including a finding of no transfer.
+
+    Applicability does not assert a combination contribution, require self-pairs,
+    or create a validation obligation. Those remain scientific judgments.
+    """
+    if assessment is not None:
+        assessment = CandidateAssessment.model_validate(assessment)
+    if candidate is not None:
+        uses = _candidate(candidate).material_uses
+        bridge = any(_text(use.adaptation) or _text(use.claim) for use in uses)
+    else:
+        bridge = assessment is not None and bool(assessment.conditions)
+    return (*EARLY_CORE_CRITERIA, *(("att-01",) if bridge else ()))
+
+
+def _scientific_location(candidate, location):
+    parts = _path(location, root_kind="candidate")
+    value = candidate["data"]
+    _require(parts and parts[0] not in _NON_SCIENTIFIC_FIELDS,
+             "finding_binding", "A claim must identify scientific candidate content, not a title or identity")
+    for part in parts:
+        if isinstance(value, Mapping) and part in value:
+            value = value[part]
+        elif isinstance(value, (list, tuple)) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            raise FrameworkError("finding_binding", "Claim identifies an unavailable candidate field: " + location)
+    _require(_text(value) and parts[-1] not in _NON_SCIENTIFIC_FIELDS,
+             "finding_binding", "Claim locations must identify concrete scalar scientific fields")
+    return ".".join(parts)
+
+
+def _linked_obligations(keys, obligations, candidate_id, materials, scientific_ids=()):
+    _require(keys, "validation_obligation", "A deferred duty or hypothesis requires a complete validation obligation")
+    _unique(keys, "validation_obligation", "Duplicate validation obligation reference")
+    _require(set(keys) <= obligations.keys(), "validation_obligation", "Unbound validation obligation")
+    for key in keys:
+        affected = set(obligations[key].affected_ids)
+        _require(bool(affected.intersection({candidate_id, *scientific_ids}))
+                 or bool(materials) and bool(affected.intersection(materials)),
+                 "validation_obligation", "Validation must bind the inspected scientific version or its actual material use")
+
+
+def _strict_rubrics(rubrics, findings, obligations, required, candidate_id, materials, *, early=True, scientific_ids=()):
+    _require(rubrics is not None, "rubric_coverage", "Early scientific review requires the complete existing rubric")
+    ids = [item.criterion_id for item in rubrics]
+    _require(len(ids) == len(CRITERION_IDS) and set(ids) == set(CRITERION_IDS),
+             "rubric_coverage", "All fourteen frozen criteria require stage-relative judgments exactly once")
+    for item in rubrics:
+        _require(_text(item.reason), "rubric_coverage", "Applicability, exclusion and deferral need a scientific reason")
+        if item.criterion_id in required:
+            _require(item.applicability == "applicable", "rubric_coverage",
+                     "Current core scientific duties cannot be excluded or deferred: " + item.criterion_id)
+        if item.applicability == "applicable":
+            _require(item.artifact_ids and (not early or candidate_id in item.artifact_ids), "rubric_coverage",
+                     "Scientific judgments must inspect their exact scientific content")
+            if item.rating in {"not_met", "major_gap"}:
+                _require(any(f.blocking and f.criterion_id == item.criterion_id for f in findings),
+                         "finding_binding", "An unmet current-stage criterion requires a located blocking finding")
+        if item.applicability == "deferred":
+            _linked_obligations(item.obligation_keys, obligations, candidate_id, materials, scientific_ids)
+        elif item.obligation_keys:
+            _linked_obligations(item.obligation_keys, obligations, candidate_id, materials, scientific_ids)
+
+
+def _validate_scientific_assessment(candidate, assessment, obligations):
+    uses = {use.key for use in _candidate(candidate).material_uses}
+    _strict_rubrics(assessment.rubrics, assessment.findings, obligations,
+                   early_required_criteria(candidate, assessment), candidate["artifact_id"], uses)
+    _require(assessment.claims is not None, "incomplete_assessment",
+             "Scientific review must distinguish located facts, inferences and hypotheses")
+    locations = []
+    for claim in assessment.claims:
+        location = _scientific_location(candidate, claim.location)
+        locations.append(location)
+        _require(set(claim.material_keys) <= uses, "unbound_condition", "Claim references a different material use")
+        _unique(claim.material_keys, "unbound_condition", "Duplicate claim material reference")
+        _unique(claim.evidence_ids, "incomplete_assessment", "Duplicate claim evidence reference")
+        _require(_text(claim.reason) and claim.conditions and all(_text(x) for x in claim.conditions)
+                 and claim.limitations and all(_text(x) for x in claim.limitations)
+                 and _text(claim.experimental_basis) and _text(claim.source_independence),
+                 "incomplete_assessment", "Each located claim needs conditions, experimental basis, limitations and source dependence")
+        _require(claim.evidence_ids, "incomplete_assessment",
+                 "Every claim needs inspected scientific premises; citations supporting a hypothesis are not proof of its outcome")
+        if claim.kind == "hypothesis" or claim.obligation_keys:
+            _linked_obligations(claim.obligation_keys, obligations, candidate["artifact_id"], set(claim.material_keys))
+    _unique(locations, "incomplete_assessment", "Each scientific field receives one explicit claim assessment")
+    _require(set(required_claim_locations(candidate)) <= set(locations), "incomplete_assessment",
+             "Claim review must cover the mechanism, predictions and each material's claim and adaptation")
+    contribution = assessment.contribution
+    _require(contribution is not None and _text(contribution.knowledge_gain) and _text(contribution.reason),
+             "incomplete_assessment", "Contribution needs an explicit knowledge increment relative to nearest work")
+    _unique([item.source_id for item in contribution.nearest_work], "incomplete_assessment", "Nearest work cannot duplicate one source")
+    for neighbour in contribution.nearest_work:
+        _require(_text(neighbour.source_id) and neighbour.evidence_ids and _text(neighbour.commonality)
+                 and _text(neighbour.difference) and _normal(neighbour.commonality) != _normal(neighbour.difference),
+                 "incomplete_assessment", "Nearest work needs source-bound commonality and an explicit difference")
+        _unique(neighbour.evidence_ids, "incomplete_assessment", "Duplicate nearest-work evidence reference")
+        matched = [_scientific_location(candidate, item) for item in neighbour.candidate_locations]
+        _unique(matched, "finding_binding", "Duplicate nearest-work location")
+    if not contribution.nearest_work or contribution.needed_fact:
+        _require(_text(contribution.needed_fact), "incomplete_assessment", "Missing nearest-work evidence must remain an explicit gap")
+        _require(any(f.blocking and f.criterion_id == "prb-02" and f.required_action == "supplement"
+                     for f in assessment.findings), "finding_binding",
+                 "A nearest-work gap requires a blocking contribution finding and supplementation")
+        _require(next(item for item in assessment.rubrics if item.criterion_id == "prb-02").rating
+                 in {"not_met", "major_gap"}, "rubric_coverage", "Contribution cannot be adequate while its comparison evidence is missing")
+
+
+def validate_assessment(candidate_record, assessment, *, strict=False):
     assessment = CandidateAssessment.model_validate(assessment)
     uses = _bound_materials(candidate_record)
     _require(assessment.candidate_id == candidate_record["artifact_id"], "version_mismatch",
@@ -172,9 +291,11 @@ def validate_assessment(candidate_record, assessment):
                      "interaction_conflict", "No-interaction cannot also declare affected conditions or unresolved obligations")
         _assessment_obligations(item, obligations, (item.from_key, item.to_key))
     _validate_findings(assessment.findings, {candidate_record["artifact_id"]})
+    if strict:
+        _validate_scientific_assessment(candidate_record, assessment, obligations)
 
 
-def assessment_selectable(assessment):
+def assessment_selectable(assessment, *, strict=False):
     """Admission needs this predicate AND validated coverage/current dependencies."""
     assessment = CandidateAssessment.model_validate(assessment)
     obligations = _obligations(assessment.obligations)
@@ -183,10 +304,21 @@ def assessment_selectable(assessment):
             return False
         affected = (item.material_key,) if hasattr(item, "material_key") else (item.from_key, item.to_key)
         _assessment_obligations(item, obligations, affected)
+    if strict:
+        if assessment.rubrics is None or assessment.claims is None or assessment.contribution is None:
+            return False
+        _strict_rubrics(assessment.rubrics, assessment.findings, obligations,
+            early_required_criteria(None, assessment), assessment.candidate_id,
+            {item.material_key for item in assessment.conditions})
+        if any(item.applicability == "applicable" and item.rating in {"not_met", "major_gap"}
+               for item in assessment.rubrics):
+            return False
+        if assessment.contribution.needed_fact or not assessment.contribution.nearest_work:
+            return False
     return not any(finding.blocking for finding in assessment.findings)
 
 
-def validate_comparison(comparison, candidate_records, assessment_records):
+def validate_comparison(comparison, candidate_records, assessment_records, *, strict=False):
     comparison = CandidateComparison.model_validate(comparison)
     candidates, assessments = _record_index(candidate_records), _record_index(assessment_records)
     _unique(comparison.candidate_ids, "comparison_coverage", "Comparison requires two distinct candidate versions")
@@ -197,14 +329,14 @@ def validate_comparison(comparison, candidate_records, assessment_records):
         record = assessments[assessment_id]
         _current(record)
         _require(record["kind"] == "assessment", "artifact_kind", "Expected an independent candidate assessment")
-        validate_assessment(candidates[candidate_id], record["data"])
+        validate_assessment(candidates[candidate_id], record["data"], strict=strict)
     _require(all(_text(reason) for reason in comparison.reasons), "incomplete_comparison", "Comparison reasons cannot be blank")
     if comparison.preferred_candidate_id is not None:
         _require(comparison.preferred_candidate_id in candidates, "version_mismatch", "Preferred candidate is outside this comparison")
     if comparison.recommendation == "select":
         _require(comparison.preferred_candidate_id is not None, "incomplete_comparison", "Selection advice must name an exact candidate version")
         index = comparison.candidate_ids.index(comparison.preferred_candidate_id)
-        _require(assessment_selectable(assessments[comparison.assessment_ids[index]]["data"]),
+        _require(assessment_selectable(assessments[comparison.assessment_ids[index]]["data"], strict=strict),
                  "candidate_blocked", "A candidate with unresolved critical contradictions cannot be selected")
         _require(not any(item.blocking and item.artifact_id == comparison.preferred_candidate_id
                          for item in comparison.findings), "candidate_blocked",
@@ -299,7 +431,7 @@ def _validate_findings(findings, allowed_ids):
     return findings
 
 
-def validate_review(review, allowed_artifact_ids):
+def validate_review(review, allowed_artifact_ids, *, strict=False, obligations=(), candidate=None):
     review = ProposalReview.model_validate(review)
     allowed = set(allowed_artifact_ids)
     _require({review.candidate_id, review.method_id, review.plan_id} <= allowed,
@@ -321,6 +453,13 @@ def validate_review(review, allowed_artifact_ids):
     if review.resolved_finding_keys:
         _require(review.resolution_evidence and all(_text(item) for item in review.resolution_evidence),
                  "finding_binding", "Independent resolution judgments require explicit evidence")
+    if strict:
+        _require(candidate is not None and candidate["artifact_id"] == review.candidate_id,
+                 "version_mismatch", "Strict final review requires its actual candidate version")
+        _strict_rubrics(review.rubrics, review.findings, _obligations(obligations),
+            early_required_criteria(candidate), review.candidate_id,
+            {use.key for use in _candidate(candidate).material_uses}, early=False,
+            scientific_ids=(review.candidate_id, review.method_id, review.plan_id))
 
 
 def _normal(value):

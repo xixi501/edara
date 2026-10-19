@@ -14,7 +14,8 @@ from .run_repository import dump
 
 
 def enabled(settings):
-    return settings.get("material_coverage_required") is True
+    from .scientific_coverage import enabled as scientific_enabled
+    return settings.get("material_coverage_required") is True or scientific_enabled(settings)
 
 
 def material_state(repo, db, target_id):
@@ -78,7 +79,7 @@ def material_state(repo, db, target_id):
     progress = digest([[s["source_id"], s["document_id"]] for s in sources if s["document_id"]] + [
         [a["artifact_id"], a["review_status"]] for a in artifacts if a["kind"] in {"atom", "statement", "relation"}
         and repo._artifact_current(db, a)])
-    return {"required": True, "sources": sources, "fingerprint": fingerprint, "progress_fingerprint": progress,
+    state = {"required": True, "sources": sources, "fingerprint": fingerprint, "progress_fingerprint": progress,
         "required_reference_ids": settings.get("material_protocol", {}).get("required_reference_ids", []),
         "dimensions": list(COVERAGE_DIMENSIONS),
         "counts": {"sources": len(sources), "documents": len(documents),
@@ -91,6 +92,13 @@ def material_state(repo, db, target_id):
                   "Adequate requires current reviewed evidence. A gap identifies a concrete needed_fact and prevents selection. "
                   "Deferred is only a testable scientific unknown with a complete candidate validation obligation; unread "
                   "mechanisms, baselines and related work cannot be deferred. Source faithfulness is not design sufficiency.")}
+    from .scientific_coverage import enabled as scientific_enabled, search_catalog, modules_scope
+    if scientific_enabled(settings):
+        from .science_submission import extraction_modules
+        state["scientific_exploration"] = search_catalog(repo, db, target_id)
+        state["extraction_modules"] = extraction_modules(repo, db, target_id)
+        state["progress_fingerprint"] = digest([progress, state["scientific_exploration"]["scope_fingerprint"], modules_scope(state["extraction_modules"])])
+    return state
 
 
 def review_checklist(inputs, evidence_ids, work_kind):
@@ -164,11 +172,29 @@ def scoped_source_state(repo, db, assessment):
         and screenings[identity]["reason"].strip())
     pending_unavailable = sorted(set(unavailable) - set(excluded_unavailable))
     current = not missing and not changed
-    return {"required": True, "current": current, "selectable": current and not pending_unavailable,
+    from .scientific_coverage import enabled as scientific_enabled, search_catalog, catalog_current, modules_scope
+    search_changed = False
+    candidate_gaps = []
+    if scientific_enabled(settings):
+        from .science_submission import extraction_modules, verify_extraction_module
+        frozen_coverage = (json.loads(row[0]).get("material_coverage") or {}) if row else {}
+        for module in frozen_coverage.get("extraction_modules", ()):
+            verify_extraction_module(repo, db, module)
+        search_changed = not catalog_current(frozen_coverage.get("scientific_exploration"), search_catalog(repo, db, assessment["target_id"]))
+        modules_changed = (frozen_coverage.get("extraction_modules") is None or modules_scope(frozen_coverage["extraction_modules"])
+            != modules_scope(extraction_modules(repo, db, assessment["target_id"])))
+        current = current and not search_changed and not modules_changed
+        affected = {candidate["artifact_id"], *(use["atom_id"] for use in candidate["data"]["material_uses"]),
+                    *(identity for use in candidate["data"]["material_uses"] for identity in use["evidence_ids"])}
+        candidate_gaps = [gap.gap_id for gap in repo._gaps(db, assessment["target_id"])
+                          if gap.status == "open" and (not gap.affected_ids or affected.intersection(gap.affected_ids))]
+    return {"required": True, "current": current, "selectable": current and not pending_unavailable and not candidate_gaps,
         "source_ids": sorted(sources), "unreviewed_source_ids": missing,
         "changed_source_ids": changed, "unavailable_source_ids": unavailable,
         "independently_excluded_unavailable_ids": excluded_unavailable,
         "pending_unavailable_source_ids": pending_unavailable,
+        **({"search_scope_changed": search_changed, "module_scope_changed": modules_changed,
+            "unresolved_candidate_gap_ids": candidate_gaps} if scientific_enabled(settings) else {}),
         "unavailable_meaning": "Required scoped material is unavailable; this is not scientific counterevidence."}
 
 
@@ -233,27 +259,39 @@ def validate_coverage(repo, db, task, package, assessment, records, reads):
             affected = {assessment.candidate_id, *(c.material_key for c in assessment.conditions)}
             if any(not affected.intersection(obligations[key].affected_ids) for key in item.obligation_keys):
                 raise FrameworkError("validation_obligation", "Deferred coverage must bind its actual candidate or material use")
+    from .scientific_coverage import enabled as scientific_enabled, validate_exploration, validate_modules
+    if scientific_enabled(json.loads(repo._question(db, task.target_id)["data"])):
+        validate_exploration(repo, db, task, package, assessment, coverage, records)
+        validate_modules(repo, db, task, package, assessment, coverage, records, reads)
 
 
 def selectable(assessment):
     coverage = assessment.get("material_coverage")
-    return bool(coverage) and all(d["judgment"] != "gap" for d in coverage["dimensions"])
+    if not coverage or any(d["judgment"] == "gap" for d in coverage["dimensions"]):
+        return False
+    if coverage.get("exploration") is not None or coverage.get("module_coverage") is not None:
+        return bool(coverage.get("exploration") and coverage["exploration"]["judgment"] == "adequate"
+            and coverage.get("module_coverage") and all(item["judgment"] != "gap" for item in coverage["module_coverage"]))
+    return True
 
 
 def record_gaps(repo, db, task, assessment_id, assessment):
     coverage = assessment.material_coverage
     if coverage is None:
         return
-    for item in coverage.dimensions:
-        if item.judgment != "gap":
-            continue
-        identity = "gap-coverage-" + digest([repo.run_id, assessment.candidate_id, item.dimension])[:24]
+    entries = [(item.dimension, item, (assessment.candidate_id,)) for item in coverage.dimensions if item.judgment == "gap"]
+    from .scientific_coverage import enabled as scientific_enabled
+    if scientific_enabled(json.loads(repo._question(db, task.target_id)["data"])):
+        entries.extend(("module:" + item.source_id + ":" + item.module_id, item,
+            (assessment.candidate_id, item.source_id)) for item in coverage.module_coverage or () if item.judgment == "gap")
+    for key, item, affected in entries:
+        identity = "gap-coverage-" + digest([repo.run_id, assessment.candidate_id, key])[:24]
         # One scientific dimension keeps its identity even if a rereview phrases
         # the same missing fact differently. Original review records stay intact.
         old = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (repo.run_id, identity)).fetchone()
         original_reviews = EvidenceGap.model_validate_json(old[0]).original_review_ids if old else ()
         gap = EvidenceGap(gap_id=identity, target_id=task.target_id, description=item.reason,
-            needed_fact=item.needed_fact, affected_ids=(assessment.candidate_id,), original_review_ids=tuple(dict.fromkeys((*original_reviews, assessment_id))))
+            needed_fact=item.needed_fact, affected_ids=affected, original_review_ids=tuple(dict.fromkeys((*original_reviews, assessment_id))))
         db.execute("INSERT INTO science_gaps VALUES (?,?,?,?) ON CONFLICT(run_id,gap_id) DO UPDATE SET data=excluded.data",
                    (repo.run_id, identity, task.target_id, dump(gap)))
 

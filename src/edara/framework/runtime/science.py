@@ -65,6 +65,8 @@ def acquisition_output(task, repo, schema):
 
         @model_validator(mode="after")
         def complete_report(self):
+            if package.scientific_coverage_contract and task.work_kind == "extract" and not self.extraction_coverage:
+                raise ValueError("extraction_coverage must declare the relevant source modules and their current extraction status")
             if expected is not None and (len(self.gap_results) != len(expected)
                     or {item.gap_id for item in self.gap_results} != expected):
                 raise ValueError("gap_results must cover exactly once every assigned gap_id: " + repr(sorted(expected)))
@@ -152,9 +154,11 @@ def validate_batch(response: AIMessage, task, repo):
     package = repo.package(task) if repo is not None else None
     try:
         validate_draft(call["args"], task, material_coverage=bool(package.material_coverage) if package else False,
+                       scientific_coverage=bool(package.scientific_coverage_contract) if package else False,
                        eligible_evidence_ids=package.eligible_evidence_ids if package else None)
     except FrameworkError as error:
-        if error.code == "invalid_model_output" and package is not None and package.acquisition_intent is not None:
+        if error.code == "invalid_model_output" and package is not None and (
+                package.acquisition_intent is not None or package.scientific_coverage_contract and task.work_kind == "extract"):
             # BoundReport supplies a recorded ToolMessage for incomplete report
             # content. Scope/duty violations still fail above; no format call
             # is allowed to invent the missing scientific explanation.
@@ -184,17 +188,18 @@ class ToolAuthorization(AgentMiddleware):
 def _unread_screening_context(package, draft, reads):
     """Return exact screen/required spans the worker cited without reading."""
 
-    if draft.source_screenings:
+    citations = (*draft.source_screenings, *(draft.extraction_coverage or ()))
+    if citations:
         read_ids = {read.span_id for read in reads}
         missing = []
         authorized = set(package.source_ids)
-        for screening in draft.source_screenings:
+        for screening in citations:
             if screening.source_id not in authorized:
                 missing.append(screening.source_id)
                 continue
             missing.extend(span for span in screening.span_ids if span not in read_ids)
         if missing:
-            return "Unread source-screening citations: " + ", ".join(sorted(set(missing)))
+            return "Unread source-screening or module citations: " + ", ".join(sorted(set(missing)))
     read_ids = {read.span_id for read in reads}
     required = sorted(set(package.required_span_ids) - read_ids)
     if required:
@@ -215,12 +220,17 @@ def _source_read_problem(task, repo, draft):
         package = repo._package(db, task)  # Also checks exact saved task identity.
         documents = repo._documents(db, task)
         authorized = set(package.source_ids) | {doc.source_id for doc in documents}
-        if any(item.source_id not in authorized for item in draft.source_screenings):
+        citations = (*draft.source_screenings, *(draft.extraction_coverage or ()))
+        if any(item.source_id not in authorized for item in citations):
             raise FrameworkError("scope_violation", "Source screening exceeds this task's source grant")
         owners = {span.span_id: doc.source_id for doc in documents for span in doc.spans}
         if any(span in owners and owners[span] != item.source_id
-               for item in draft.source_screenings for span in item.span_ids):
+               for item in citations for span in item.span_ids):
             raise FrameworkError("scope_violation", "Source screening cites a different source")
+        revisions = {span.span_id: doc.document_id for doc in documents for span in doc.spans}
+        if any(span in revisions and revisions[span] != item.document_id
+               for item in draft.extraction_coverage or () for span in item.span_ids):
+            raise FrameworkError("scope_violation", "Module citation belongs to another document revision")
         reads = repo._science_reads(db, task.task_id)
         # An acquire task can gain source grants through its recorded fetches.
         package = package.model_copy(update={"source_ids": tuple(sorted(authorized))})
@@ -249,9 +259,11 @@ class SourceReadFeedbackMiddleware(AgentMiddleware):
         try:
             draft = validate_draft(response.tool_calls[0]["args"], self.task,
                 material_coverage=bool(package.material_coverage),
+                scientific_coverage=bool(package.scientific_coverage_contract),
                 eligible_evidence_ids=package.eligible_evidence_ids)
         except FrameworkError as error:
-            if error.code == "invalid_model_output" and package.acquisition_intent is not None:
+            if error.code == "invalid_model_output" and (package.acquisition_intent is not None
+                    or package.scientific_coverage_contract and self.task.work_kind == "extract"):
                 return None  # Existing incomplete acquisition-report feedback.
             raise
         problem, reads = await asyncio.to_thread(_source_read_problem, self.task, self.repo, draft)
@@ -334,6 +346,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         prompt.update(instructions=worker_instructions(task), prompt_version="live-scientific-role/v1")
     package = repo.package(task)
     output_schema = draft_schema(task.work_kind, material_coverage=bool(package.material_coverage),
+        scientific_coverage=bool(package.scientific_coverage_contract),
         eligible_evidence_ids=package.eligible_evidence_ids,
         review_artifact_ids=package.review_artifact_ids if task.work_kind == "review" else None,
         acquisition_gap_ids=package.acquisition_intent["request"]["gap_ids"] if package.acquisition_intent else None)
@@ -363,6 +376,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     if value is None:
         raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
     draft = validate_draft(value, task, material_coverage=bool(repo.package(task).material_coverage),
+                           scientific_coverage=bool(package.scientific_coverage_contract),
                            eligible_evidence_ids=repo.package(task).eligible_evidence_ids)
     if task.work_kind in {"acquire", "extract"}:
         problem, _ = await asyncio.to_thread(_source_read_problem, task, repo, draft)

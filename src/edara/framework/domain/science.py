@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 from .contracts import Contract
 from .workspace import ScopedBlob
-from .coverage import SourceScreening
+from .coverage import SourceScreening, ExtractionModuleCoverage, ExtractionModuleRequirement
 
 
 class BinaryBlob(ScopedBlob):
@@ -153,6 +153,7 @@ class ScienceDraft(Contract):
     kind: Literal["acquire", "extract", "review", "synthesize", "resolve_gap"]
     text: str = Field(min_length=1)
     source_screenings: tuple[SourceScreening, ...] = ()
+    extraction_coverage: tuple[ExtractionModuleCoverage, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
     atoms: tuple[AtomDraft, ...] = ()
     statements: tuple[StatementDraft, ...] = ()
     relations: tuple[RelationDraft, ...] = ()
@@ -165,6 +166,8 @@ class ScienceDraft(Contract):
 
     @model_validator(mode="after")
     def separate_duties(self):
+        if self.kind != "extract" and self.extraction_coverage is not None:
+            raise ValueError("Only extraction supplies source-module coverage receipts")
         if self.kind != "acquire" and self.gap_results:
             raise ValueError("Only acquisition reports gap-specific execution outcomes")
         if self.kind not in {"acquire", "extract"} and self.source_screenings:
@@ -302,6 +305,8 @@ class AuthorSubmissionFeedback(Contract):
 
 
 class TaskPackage(Contract):
+    scientific_coverage_contract: Literal["edara.scientific-coverage/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    extraction_requirements: tuple[ExtractionModuleRequirement, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
     package_id: str
     run_id: str
     task_id: str

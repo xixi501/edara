@@ -25,6 +25,8 @@ class ProposalSubmission:
                 if old[0] != fingerprint: raise FrameworkError("identity_conflict", "Proposal submission identity changed")
                 return self._receipt(db, task.task_id)
             package = self._package(db, task)
+            from .contribution_review import required as coverage_required
+            scientific_coverage = coverage_required(self, db, task.target_id)
             draft = result.draft
             reviewer = draft.kind in {"check_candidate", "compare_candidates", "review_proposal"}
             if draft.kind != task.work_kind or reviewer != (task.role == "reviewer"):
@@ -109,7 +111,10 @@ class ProposalSubmission:
                     if draft.revision: self._record_revision(db, task, draft.revision, created, findings)
                 elif draft.kind == "check_candidate":
                     candidate = require(draft.assessment.candidate_id, "candidate")
-                    rules.validate_assessment(candidate, draft.assessment)
+                    rules.validate_assessment(candidate, draft.assessment, strict=scientific_coverage)
+                    if scientific_coverage:
+                        from .contribution_review import validate_evidence
+                        validate_evidence(self, db, draft.assessment, records)
                     from .material_coverage import validate_coverage
                     validate_coverage(self, db, task, package, draft.assessment, records, reads)
                     if any(not set(item.evidence_ids) <= actual_ids for item in (*draft.assessment.conditions, *draft.assessment.interactions)):
@@ -134,7 +139,11 @@ class ProposalSubmission:
                         require_ready(self, db, assessment)
                     if set(task.input_artifact_ids) != {a["artifact_id"] for a in candidates + assessments}:
                         raise FrameworkError("comparison_scope", "Comparison must cover exactly both frozen candidates and assessments")
-                    rules.validate_comparison(draft.comparison, candidates, assessments)
+                    rules.validate_comparison(draft.comparison, candidates, assessments, strict=scientific_coverage)
+                    if scientific_coverage:
+                        from .contribution_review import require_assessment
+                        for assessment in assessments:
+                            require_assessment(self, db, assessment)
                     if draft.comparison.recommendation == "select":
                         require_ready(self, db, next(a for a in assessments if a["data"]["candidate_id"] ==
                                       draft.comparison.preferred_candidate_id), approval=True)
@@ -205,7 +214,9 @@ class ProposalSubmission:
                     for key, kind in ((draft.review.candidate_id, "candidate"), (draft.review.method_id, "method"), (draft.review.plan_id, "plan")):
                         require(key, kind)
                         if key not in task.input_artifact_ids: raise FrameworkError("review_scope", "Final review is not bound to its exact authorized proposal")
-                    rules.validate_review(draft.review, actual_ids)
+                    rules.validate_review(draft.review, actual_ids, strict=scientific_coverage,
+                        candidate=records[draft.review.candidate_id],
+                        obligations=records[draft.review.plan_id]["data"]["obligations"])
                     self._validate_findings(draft.review.findings, actual_ids)
                     self._check_resolution_coverage(draft.review, records, history, package)
                     review_id = put("proposal_review", draft.review.model_dump(mode="json"))
@@ -292,9 +303,20 @@ class ProposalSubmission:
         from .review_pairs import pair, ready, challenge
         reviews = pair(self, db, review) if review else ()
         second = challenge(self, db, review) if review else None
+        scientific_ready = True
+        from .contribution_review import required as coverage_required
+        if coverage_required(self, db, target_id):
+            from .review_pairs import require_selection
+            from .contribution_review import validate_final
+            try:
+                require_selection(self, db, self._any_artifact(db, selection["data"]["comparison_id"]), chosen)
+                for item in reviews:
+                    validate_final(self, db, item)
+            except FrameworkError:
+                scientific_ready = False
         findings = tuple(dict.fromkeys(f["key"] for r in reviews for f in r["data"]["findings"] if f["blocking"]))
         obligations = plan["data"]["obligations"] if plan else next((a["data"]["obligations"] for a in records if a["kind"] == "assessment" and a["data"]["candidate_id"] == chosen), [])
-        manifest = ProposalManifest(status="review_incomplete" if review is None or not ready(self, db, review) else "open_issues" if findings else "accepted",
+        manifest = ProposalManifest(status="review_incomplete" if not scientific_ready or review is None or not ready(self, db, review) else "open_issues" if findings else "accepted",
             anchor_id=self._goal(db, target_id)["anchor_id"], candidate_id=chosen,
             comparison_id=selection["data"]["comparison_id"], selection_id=selection["artifact_id"],
             method_id=method["artifact_id"] if method else None, plan_id=plan["artifact_id"] if plan else None,

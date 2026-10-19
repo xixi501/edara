@@ -59,7 +59,17 @@ def pair(repo, db, primary):
 def state(repo, db, primary):
     records = pair(repo, db, primary)
     complete = primary["current"] and (not proposed_pass(primary) or len(records) == 2)
-    return {"ready": complete, "passed": complete and all(proposed_pass(r) for r in records),
+    from .contribution_review import assessment_current, validate_final
+    qualified = True
+    for record in records:
+        if base_kind(record) == "assessment":
+            qualified &= assessment_current(repo, db, record)
+        elif base_kind(record) == "proposal_review":
+            try:
+                validate_final(repo, db, record)
+            except FrameworkError:
+                qualified = False
+    return {"ready": complete, "passed": complete and qualified and all(proposed_pass(r) for r in records),
             "review_ids": [r["artifact_id"] for r in records]}
 
 
@@ -72,7 +82,7 @@ def ready(repo, db, primary):
 
 
 def passed(repo, db, primary):
-    return ready(repo, db, primary) and all(proposed_pass(r) for r in pair(repo, db, primary))
+    return state(repo, db, primary)["passed"]
 
 
 def require_ready(repo, db, primary, *, approval=False):
@@ -92,6 +102,9 @@ def require_selection(repo, db, comparison, candidate_id):
     if len(matches) != 1:
         raise FrameworkError("review_conflict", "Selection requires one exact assessment of its candidate")
     require_ready(repo, db, matches[0], approval=True)
+    from .contribution_review import require_assessment
+    for record in pair(repo, db, matches[0]):
+        require_assessment(repo, db, record, approval=True)
 
 
 def challenge_package(repo, db, task, *, check_current=False):

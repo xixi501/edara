@@ -55,7 +55,9 @@ def validate_batch(response: AIMessage, task, repo, *, material_ids=None):
     if call["name"] != "ProposalDraft":
         authorize(task, repo, call["name"], call["args"])
         return
-    draft = validate_draft(call["args"], task, material_ids=material_ids)
+    package = repo.package(task) if repo is not None else None
+    draft = validate_draft(call["args"], task, material_ids=material_ids,
+        scientific_coverage=bool(package.scientific_coverage_contract) if package else False)
     if repo is not None and repo.runtime_settings().get("review_loop_contract"):
         from ..design.rules import require_actionable_review
         require_actionable_review(draft)
@@ -104,6 +106,7 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     from ..context.recorded import ScienceRecordedModel
     from ..providers.model_factory import backend_for, LiveModelDescriptor, worker_instructions
     material_ids = repo.candidate_material_ids(task)
+    package = await asyncio.to_thread(repo.package, task)
 
     async def read_artifact(artifact_id: str):
         return await asyncio.to_thread(repo.read_artifact, task, artifact_id)
@@ -160,7 +163,8 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
     agent = create_agent(model, tools=tools,
         system_prompt=json.dumps(prompt),
         middleware=[*middleware, ToolAuthorization(task, repo)],
-        response_format=ToolStrategy(draft_schema(task.work_kind, material_ids=material_ids), handle_errors=False),
+        response_format=ToolStrategy(draft_schema(task.work_kind, material_ids=material_ids,
+            scientific_coverage=bool(package.scientific_coverage_contract)), handle_errors=False),
         checkpointer=checkpointer, name=f"proposal_{task.work_kind}")
     config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
               "recursion_limit": graph_recursion_limit(task.resources, 12, 32)}
@@ -183,7 +187,8 @@ async def execute_proposal_worker(task, repo, calls, checkpointer):
         value = output.get("structured_response")
         if value is None:
             raise FrameworkError("invalid_model_output", "Worker ended without a structured proposal draft")
-        draft = validate_draft(value, task, material_ids=material_ids)
+        draft = validate_draft(value, task, material_ids=material_ids,
+            scientific_coverage=bool(package.scientific_coverage_contract))
         problem = _revision_scope_problem(task, draft, repo)
         if correction == 0 and problem is not None:
             feedback = {"messages": [HumanMessage(

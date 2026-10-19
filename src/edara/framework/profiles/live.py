@@ -121,6 +121,14 @@ def settings(config, parser_config):
     if missing:
         raise FrameworkError("model_not_ready", "Live settings require complete endpoint capacity and pricing evidence for every configured role")
     problem, briefs = _outline(public)
+    if config.scientific_coverage_contract:
+        problem["research_type"] = (
+            "Evidence-grounded new method or independently informative mechanism study. "
+            "The topic defines the research area, not a source-attribution proposition to prove.")
+        problem["success_conditions"].append(
+            "Independently assess scoped literature exploration, relevant mechanism and experiment coverage, "
+            "and the candidate's specific knowledge increment under the existing rubrics. "
+            "Source faithfulness and topic classification alone do not meet this goal.")
     limits = {}
     for role in GENERATION_ROLES:
         model = config.models[role]
@@ -132,6 +140,7 @@ def settings(config, parser_config):
     proposal_limit = min(limits[role]["input_token_limit"] for role in ("design", "reviewer", "summary"))
     return {"live": True, "setting": config.setting, "case_id": config.case_id,
         **({"memory_contract": config.memory_contract} if config.memory_contract else {}),
+        **({"scientific_coverage_contract": config.scientific_coverage_contract} if config.scientific_coverage_contract else {}),
         "review_loop_contract": "edara.proposal-review-loop/v1",
         "evidence_work_contract": "edara.evidence-work/v1",
         "public_case_sha256": config.public_case_sha256, "input_case_setting": public["setting"],
@@ -139,7 +148,7 @@ def settings(config, parser_config):
         "question": public["topic"], "conditions": [], "problem": problem, "design_briefs": briefs,
         "providers": list(config.retrieval.providers) if config.material_protocol.supplemental_search else [],
         "material_protocol": config.material_protocol.model_dump(mode="json"),
-        "material_coverage_required": config.material_protocol.initial_materials == "user_provided",
+        "material_coverage_required": bool(config.scientific_coverage_contract) or config.material_protocol.initial_materials == "user_provided",
         "query_terms": [r["title"] for r in config.seed_sources],
         "query_scope": "goal", "query_scope_context": {"topic": public["topic"], "seed_titles": [r["title"] for r in config.seed_sources],
                         "reformulation_allowed": True, "gap_binding_required": True},
@@ -213,6 +222,7 @@ def execution_preview(config, ready):
         return result
     config = LiveRunConfig.model_validate(config)
     result.update(material_protocol=config.material_protocol.model_dump(mode="json"),
+        **({"scientific_coverage_contract": config.scientific_coverage_contract} if config.scientific_coverage_contract else {}),
         budget={"kind": "hard_caps_not_estimates", "campaign_microusd": config.campaign_limit_microusd,
             "generation_microusd": config.generation_limit_microusd, "evaluation_microusd": config.evaluation_limit_microusd,
             "generation_includes": ["policy", "evidence", "design", "reviewer", "summary", "explicit_format_repair"],

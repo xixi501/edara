@@ -122,6 +122,11 @@ class ProposalContext:
         from ..design.rules import rubric_context
         if package.rubrics != rubric_context(task.work_kind):
             raise FrameworkError("rubric_binding", "Task package changed its complete frozen Rubrics")
+        from .contribution_review import required as coverage_required
+        from ..domain.coverage import SCIENTIFIC_COVERAGE_CONTRACT
+        expected = SCIENTIFIC_COVERAGE_CONTRACT if coverage_required(self, db, task.target_id) else None
+        if package.scientific_coverage_contract != expected:
+            raise FrameworkError("unbound_package", "Scientific coverage contract differs from the frozen question")
         if task.correction_of:
             from .review_corrections import require_binding
             require_binding(self, db, task, package)
@@ -212,6 +217,31 @@ class ProposalContext:
         brief = subject["brief"] if subject else "Develop and independently review the selected exact research design."
         review_findings, finding_sources = finding_projection([self._any_artifact(db, key) for key in ids])
         from .evidence_work import outcomes
+        from .contribution_review import enabled as coverage_enabled, evidence_sources
+        strict = coverage_enabled(settings)
+        checklist = review_checklist(inputs, [key for key in ids if not self._is_proposal(db, key)
+            and self._artifact_usable(db, self._artifact(db, key))], task.work_kind) if coverage is not None or task.role == "reviewer" else {}
+        if strict:
+            from ..design.rules import required_claim_locations
+            from .scientific_coverage import candidate_scope
+            checklist["scientific_coverage"] = {
+                "contract": settings["scientific_coverage_contract"],
+                "candidate_scopes": {item["artifact_id"]: candidate_scope(item, coverage["scientific_exploration"])
+                                     for item in inputs if item["kind"] == "candidate"},
+                "claim_locations": {item["artifact_id"]: sorted(required_claim_locations(item))
+                                    for item in inputs if item["kind"] == "candidate"},
+                "source_dependencies": {key: sorted(evidence_sources(self, db, self._artifact(db, key)))
+                                        for key in ids if not self._is_proposal(db, key)},
+                "instructions": (
+                    "Use all original rubrics stage-relatively. Assess each located claim as existing fact, supported inference or "
+                    "untested hypothesis, preserving conditions, experimental scope, limitations and shared-source dependence. "
+                    "Multiple atoms from one paper are not independent replications; bounds are not experimental counterevidence. "
+                    "Compare nearest work, the specific difference and knowledge increment. Both a new method and an independently "
+                    "informative mechanism study can qualify; renaming, more components or repeating a known ablation cannot qualify alone. "
+                    "Review relevant modules and exclusions, not atom counts. Check existing methods, experiments and competing baselines "
+                    "before deferring new experiments. A completed empty search proves only the query outcome, not absence of prior work. "
+                    "When evidence is insufficient, preserve a located finding, coverage gap or testable validation obligation; "
+                    "do not turn topic classification or source-faithfulness acceptance into candidate approval.")}
         return ProposalTaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
             target_id=task.target_id, subject_id=task.subject_id, goal_lineage_id=goal["lineage_id"],
             question=settings["question"], question_revision=question["revision"], evidence_revision=question["evidence_revision"],
@@ -223,6 +253,7 @@ class ProposalContext:
             acquisition_outcomes=tuple(outcomes(self, db, task.target_id)),
             required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
             context_contract="edara.research-memory/v1" if memory_context else None,
+            scientific_coverage_contract=settings.get("scientific_coverage_contract"),
             mandatory_artifact_ids=mandatory if memory_context else None,
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
             allowed_providers=(), query_terms=(),
@@ -233,9 +264,7 @@ class ProposalContext:
             historical_artifact_ids=tuple(sorted(historical)), dependency_findings=tuple(dependency_findings),
             review_obligations=obligations([self._any_artifact(db, key) for key in ids]),
             review_findings=review_findings, finding_sources=finding_sources,
-            review_checklist=review_checklist(inputs, [key for key in ids if not self._is_proposal(db, key)
-                and self._artifact_usable(db, self._artifact(db, key))], task.work_kind)
-                if coverage is not None or task.role == "reviewer" else {})
+            review_checklist=checklist)
 
     def _live_source_reads(self, db, package, records, reads):
         historical, live = set(), set()

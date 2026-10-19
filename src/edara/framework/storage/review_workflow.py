@@ -124,6 +124,7 @@ def resources(repo, db):
 def complete(view):
     p=view["proposal"]; manifest=p.get("manifest")
     return bool(manifest and manifest["status"]=="accepted" and manifest.get("method_id")
+        and p.get("scientific_coverage_ready", True)
         and manifest.get("plan_id") and manifest.get("challenge_id")
         and p["review_pairs"].get(manifest.get("review_id"),{}).get("passed"))
 

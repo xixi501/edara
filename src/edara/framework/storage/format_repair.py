@@ -76,14 +76,16 @@ def _contract_error(calls, task, response, validator=None, operation_id=None):
     if tool is not None and tool != expected_tool:
         return FrameworkError("invalid_model_output",
             f"Repaired output uses {tool!r} but task {task.work_kind!r} authorizes {expected_tool!r}")
+    # Frozen input damage is not a draft defect for the model to repair.
+    package = calls.repository.package(task) if expected_tool in {"ProposalDraft", "ScienceDraft"} else None
     try:
         if expected_tool == "ProposalDraft":
             from ..domain.proposal_output import validate_draft
-            validate_draft(value, task)
+            validate_draft(value, task, scientific_coverage=bool(package.scientific_coverage_contract))
         elif expected_tool == "ScienceDraft":
             from ..domain.science_output import validate_draft
-            package = calls.repository.package(task)
             validate_draft(value, task, material_coverage=bool(package.material_coverage),
+                           scientific_coverage=bool(package.scientific_coverage_contract),
                            eligible_evidence_ids=package.eligible_evidence_ids)
         elif expected_tool == "StudyDraft":
             draft = StudyDraft.model_validate(value)

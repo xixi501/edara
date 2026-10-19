@@ -42,6 +42,8 @@ def setup(tmp_path):
     backend = SummaryReply(AIMessage(content=VALID_SUMMARY, response_metadata={"simulation_cost_microusd": 20}))
     middleware = RecordedSummarization(repo, task, calls, WorkingMemoryFakeModel(), summary_backend=backend,
         trigger=("messages", 2), keep=("messages", 1))
+    # Exact-history unit tests start after delivery; native wires prove that boundary elsewhere.
+    middleware._delivered_history_cutoff = lambda state, previous: len(state["messages"])
     return repo, task, calls, backend, middleware
 
 

@@ -1,11 +1,9 @@
 """Frozen task packages and actual prepared-request coverage for design work."""
 from __future__ import annotations
 
-import hashlib
 import json
 from ..domain.contracts import FrameworkError
 from ..domain.proposal import ArtifactRead, PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage, ReviewFinding
-from ..domain.workspace import ScopedBlob
 from .science_sources import digest
 from .run_repository import dump
 
@@ -137,6 +135,9 @@ class ProposalContext:
         return package
 
     def _make_proposal_package(self, db, task, *, historical_ids=()):
+        if task.work_kind != "external_evaluation":
+            from .scientific_validation import require_search
+            require_search(self, db, task.target_id)
         from .review_pairs import REVIEW_KINDS, challenge, challenge_package, obligations, finding_projection
         if task.challenge_of:
             return challenge_package(self, db, task, check_current=True)
@@ -254,6 +255,7 @@ class ProposalContext:
             required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
             context_contract="edara.research-memory/v1" if memory_context else None,
             scientific_coverage_contract=settings.get("scientific_coverage_contract"),
+            validation_scope=(settings.get("scientific_validation") or {}).get("validation_scope"),
             mandatory_artifact_ids=mandatory if memory_context else None,
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
             allowed_providers=(), query_terms=(),
@@ -275,48 +277,19 @@ class ProposalContext:
         return tuple(r for r in reads if r.span_id not in historical - live)
 
     def _prepared_artifact_coverage(self, db, task, call_ids, reads):
-        found, spans, packages = set(), set(), []
+        from .worker_delivery import collect_worker_delivery, require_sources, require_package
+        delivery = collect_worker_delivery(self, db, task, call_ids)
         package = self._package(db, task)
-
-        def scan(value):
-            if isinstance(value, dict):
-                if value.get("kind") == "task_package":
-                    from ..context.builder import restore_dependencies
-                    value = restore_dependencies(value)
-                if value.get("artifact_id") and value.get("content_hash") and "data" in value:
-                    identity = value["artifact_id"]
-                    if identity in set(package.artifact_ids) | set(package.context_artifact_ids):
-                        original = self._any_artifact(db, identity)
-                        if (digest(value["data"]) == original["content_hash"] == value["content_hash"]
-                                and value.get("bound_materials", []) == original.get("bound_materials", [])):
-                            found.add((identity, value["content_hash"]))
-                if value.get("kind") == "task_package" and "package" in value:
-                    packages.append(value["package"])
-                if isinstance(value.get("ref"), dict) and isinstance(value.get("text"), str):
-                    ref = value["ref"]
-                    actual_hash = hashlib.sha256(value["text"].encode()).hexdigest()
-                    if ref.get("text_sha256") == actual_hash:
-                        spans.add((ref.get("span_id"), actual_hash))
-                for child in value.values(): scan(child)
-            elif isinstance(value, (list, tuple)):
-                for child in value: scan(child)
-            elif isinstance(value, str) and value.lstrip().startswith(("{", "[")):
-                try: child = json.loads(value)
-                except ValueError: return
-                if not isinstance(child, str): scan(child)
-
-        for call_id in call_ids:
-            row = self._operation(db, call_id, task.task_id)
-            scan(self.blobs.get(ScopedBlob.model_validate_json(row["request_ref"])))
-        missing = {(r.artifact_id, r.content_hash) for r in reads} - found
-        if missing:
-            raise FrameworkError("artifact_delivery", "A claimed artifact read was never delivered in an actual prepared model request")
-        from ..context.builder import context_package
-        expected_package = context_package(task, package).model_dump(mode="json")
-        if not packages or any(p != expected_package for p in packages):
-            raise FrameworkError("unbound_package", "Prepared proposal requests must contain their complete frozen task package")
-        if {(r.span_id, r.text_sha256) for r in self._science_reads(db, task.task_id)} - spans:
-            raise FrameworkError("source_delivery", "Actual proposal requests lack the immutable source text in the claimed read set")
+        for read in reads:
+            original = self._any_artifact(db, read.artifact_id)
+            supplied = delivery.artifacts.get(read.artifact_id, ())
+            if not any(digest(value["data"]) == original["content_hash"] == read.content_hash
+                       and value.get("content_hash") == read.content_hash
+                       and value.get("bound_materials", []) == original.get("bound_materials", [])
+                       for value in supplied):
+                raise FrameworkError("artifact_delivery", "A claimed artifact read was never delivered unchanged to a scientific worker")
+        require_package(delivery, task, package)
+        require_sources(delivery, self._science_reads(db, task.task_id))
 
     def authorize_operation(self, task, kind, request, db=None):
         if task.work_kind not in PROPOSAL_KINDS:

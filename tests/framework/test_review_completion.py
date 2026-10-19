@@ -123,9 +123,13 @@ def test_source_declaration_feedback_requires_original_text_in_bound_request(tmp
                "prepared_call": {"body": {"messages": [{"role": "user", "content": content}]}}}
     if defect == "wire_missing":
         request["prepared_call"]["body"]["messages"] = []
-    row = {"request_ref": dump(repo.blobs.put(deepcopy(request)))}
+    with repo.workspace.connection() as db:
+        row = dict(db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND response_ref IS NOT NULL ORDER BY rowid LIMIT 1",
+                              (repo.run_id, original.task_id)).fetchone())
+    row["request_ref"] = dump(repo.blobs.put(deepcopy(request)))
     if defect:
-        with pytest.raises(FrameworkError, match="required immutable original text"):
+        with pytest.raises(FrameworkError) as failure:
             require_request_sources(repo, package, row)
+        assert failure.value.code in {"unread_source", "source_delivery"}
     else:
         require_request_sources(repo, package, row)

@@ -26,6 +26,25 @@ IMMUTABLE_PROJECTIONS = frozenset({
 })
 
 
+def activates_stage(plan, stage):
+    """One projection rule shared by application and zero-send presentation."""
+    return ((plan.get("activation") or {}).get("mode") != "materials_only_validation"
+            or stage in {"parsed", "problem_anchor"})
+
+
+def activation_counts(plan):
+    """Count this source plan's activation, not all ancestral scientific work."""
+    result = {}
+    for group in ("documents", "artifacts", "reviews", "gaps", "proposals"):
+        for item in plan.get(group, ()):
+            stage = item["stage"]
+            counts = result.setdefault(stage, {"active": 0, "historical": 0, "invalidated": 0})
+            status = ("historical" if not activates_stage(plan, stage) else
+                      "active" if item["status"] == "retained" else "invalidated")
+            counts[status] += 1
+    return result
+
+
 def _key(run_id):
     return "scientific-continuation:" + run_id
 
@@ -212,14 +231,17 @@ def apply_continuation(repo, db, plan):
             if any(digest({key: row[key] for key in keys}) not in positions for row in rows[table]):
                 raise FrameworkError("identity_conflict", "A scientific projection row lost its original order")
             rows[table].sort(key=lambda row: positions[digest({key: row[key] for key in keys})])
+    activation = plan.get("activation")
+    materials_only = bool(activation and activation["mode"] == "materials_only_validation")
     documents = {item["original_id"]: item for item in plan["documents"]}
-    artifacts = {item["original_id"]: item for item in plan["artifacts"]}
-    proposals = {item["original_id"]: item for item in plan.get("proposals", ())}
+    artifacts = {item["original_id"]: item for item in plan["artifacts"] if activates_stage(plan, item["stage"])}
+    proposals = {item["original_id"]: item for item in plan.get("proposals", ())
+                 if activates_stage(plan, item["stage"])}
     reviews = {item["original_id"]: item for item in plan["reviews"]}
     active_docs = {key for key, item in documents.items() if item["status"] == "retained"}
-    actor_ids = {row["task_id"] for row in rows["science_artifacts"]} | {
+    actor_ids = ({row["task_id"] for row in rows["science_artifacts"]} | {
         row["task_id"] for row in rows["science_reviews"]} | {row["task_id"] for row in rows["artifact_tasks"]} | {
-        row["task_id"] for row in rows["extraction_documents"]} | {
+        row["task_id"] for row in rows["extraction_documents"]} if not materials_only else set()) | {
         row["task_id"] for row in rows["proposal_artifacts"] if row["artifact_id"] in proposals}
     actor_map = {identity: repo.run_id + ":inherited:" + digest([source.run_id, identity])[:24]
                  for identity in sorted(actor_ids)}
@@ -230,9 +252,17 @@ def apply_continuation(repo, db, plan):
         "invalidated_artifact_ids": sorted(key for key, item in artifacts.items() if item["status"] != "retained"),
         "invalidated_document_ids": sorted(set(documents) - active_docs),
         "retained_readings": [], "unsubmitted_tasks": [
-            {"source_run_id": source.run_id, **item} for item in plan.get("unsubmitted_tasks", [])],
+            {"source_run_id": source.run_id, **item} for item in plan.get("unsubmitted_tasks", [])
+            if not materials_only and item.get("activation") != "historical"],
         "id_map": {"sources": {}, "documents": {}, "spans": {}, "artifacts": {}, "reviews": {},
                    "proposals": {}, "gaps": {}, "actors": actor_map}, "projected_rows": []}
+    if activation is not None:
+        manifest["activation"] = activation
+    historical_pending = [{"source_run_id": source.run_id, **item, "activation": "historical"}
+                          for item in plan.get("unsubmitted_tasks", [])
+                          if materials_only or item.get("activation") == "historical"]
+    if historical_pending:
+        manifest["historical_unsubmitted_tasks"] = historical_pending
 
     def put(table, value, *, actor=None):
         # Table and columns are an internal fixed projection, never SQL supplied
@@ -330,6 +360,8 @@ def apply_continuation(repo, db, plan):
     initialize_continuation_materials(repo, db, plan)
 
     for row in rows["science_artifacts"]:
+        if row["artifact_id"] not in artifacts:
+            continue
         value = json.loads(row["data"])
         item = artifacts[row["artifact_id"]]
         value["task_id"] = actor_map[row["task_id"]]
@@ -339,24 +371,33 @@ def apply_continuation(repo, db, plan):
         put("science_artifacts", {**row, "run_id": repo.run_id, "task_id": value["task_id"], "data": dump(value)})
         manifest["id_map"]["artifacts"][row["artifact_id"]] = row["artifact_id"]
     for row in rows["artifact_targets"]:
-        put("artifact_targets", {**row, "run_id": repo.run_id})
+        if row["artifact_id"] in artifacts:
+            put("artifact_targets", {**row, "run_id": repo.run_id})
     for row in rows["artifact_tasks"]:
-        put("artifact_tasks", {**row, "run_id": repo.run_id, "task_id": actor_map[row["task_id"]]})
-    for item in plan["reviews"]:
+        if row["artifact_id"] in artifacts:
+            put("artifact_tasks", {**row, "run_id": repo.run_id, "task_id": actor_map[row["task_id"]]})
+    for item in (() if materials_only else plan["reviews"]):
         manifest["original_reviews"][item["original_id"]] = {"status": item["status"],
             "proof": next(proof for proof in item["proof_refs"] if proof["table"] == "science_reviews")}
         manifest["id_map"]["reviews"][item["original_id"]] = item["original_id"]
     for row in rows["science_reviews"]:
         item = reviews[row["review_id"]]
-        if item["status"] == "retained":
+        if not materials_only and item["status"] == "retained":
             put("science_reviews", {**row, "run_id": repo.run_id, "task_id": actor_map[row["task_id"]]})
     for row in rows["extraction_documents"]:
         # A changed object/source reopens only its affected document frontier.
         affected = any(item["status"] != "retained" and row["document_id"] in item["dependencies"]
                        for item in plan["artifacts"])
-        if row["document_id"] in active_docs and not affected:
+        if not materials_only and row["document_id"] in active_docs and not affected:
             put("extraction_documents", {**row, "run_id": repo.run_id, "task_id": actor_map[row["task_id"]]})
 
+    # The public question and the original subject identities are control
+    # authorization, not generated scientific results. In particular, an
+    # unknown candidate operation must retain its exact subject after a
+    # materials-only activation instead of receiving a new candidate slot.
+    goal = plan["source_state"]["goal"]
+    db.execute("UPDATE proposal_goals SET lineage_id=?,data=? WHERE run_id=? AND target_id=?",
+               (goal["lineage_id"], dump(goal), repo.run_id, plan["target_id"]))
     if proposals:
         # create_proposal_run has only installed its fresh problem anchor at
         # this point. Replace that initialization inside the same transaction;
@@ -366,11 +407,10 @@ def apply_continuation(repo, db, plan):
             raise FrameworkError("identity_conflict", "Continuation cannot overlay an existing proposal execution")
         for table in ("proposal_heads", "proposal_dependencies", "proposal_invalidations", "proposal_artifacts"):
             db.execute("DELETE FROM " + table + " WHERE run_id=?", (repo.run_id,))
-        goal = plan["source_state"]["goal"]
-        db.execute("UPDATE proposal_goals SET lineage_id=?,data=? WHERE run_id=? AND target_id=?",
-                   (goal["lineage_id"], dump(goal), repo.run_id, plan["target_id"]))
         for row in rows["proposal_artifacts"]:
             identity = row["artifact_id"]
+            if identity not in proposals:
+                continue
             item = proposals[identity]
             value = json.loads(row["data"])
             value.update(task_id=actor_map[row["task_id"]], content=local_blob(value["content"]))
@@ -393,6 +433,8 @@ def apply_continuation(repo, db, plan):
     db.execute("DELETE FROM science_gaps WHERE run_id=? AND target_id=?", (repo.run_id, plan["target_id"]))
     gaps = {item["original_id"]: item for item in plan["gaps"]}
     for row in rows["science_gaps"]:
+        if materials_only:
+            continue
         gap = EvidenceGap.model_validate_json(row["data"])
         if gaps[row["gap_id"]]["status"] != "retained" and gap.status == "resolved":
             gap = gap.model_copy(update={"status": "open", "resolution_id": None})
@@ -402,10 +444,13 @@ def apply_continuation(repo, db, plan):
     db.execute("UPDATE questions SET revision=?,evidence_revision=?,no_progress=? WHERE run_id=? AND target_id=?",
         (state["question_revision"], state["evidence_revision"], state["no_progress"], repo.run_id, plan["target_id"]))
     retained = {}
-    for reading in proven_readings:
+    for reading in (() if materials_only else proven_readings):
         if reading["document_id"] in active_docs:
             retained[digest(reading)] = reading
     manifest["retained_readings"] = [retained[key] for key in sorted(retained)]
+    if activation is not None:
+        from .scientific_validation import register_activation
+        register_activation(repo, db, source, plan["compatibility_inputs"]["target_config"], activation)
     final_rows = []
     for proof in manifest["projected_rows"]:
         # Registering the explicit target papers may extend a source catalogue

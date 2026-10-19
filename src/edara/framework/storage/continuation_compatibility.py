@@ -68,6 +68,11 @@ AUDITED_PROVENANCE_CONSUMERS = {
     "edara/framework/design/rules.py", "edara/framework/storage/proposal_submission.py",
     "edara/framework/storage/contribution_review.py", "edara/framework/storage/review_pairs.py",
     "edara/framework/storage/review_workflow.py", "edara/framework/evaluation/proposal.py",
+    # Actual delivery and explicit activation affect present eligibility. A
+    # declaration must still bind the exact reviewed diff; this never exempts
+    # changed source/schema/parser semantics from their affected stages.
+    "edara/framework/storage/review_diagnostics.py", "edara/framework/storage/worker_delivery.py",
+    "edara/framework/storage/scientific_validation.py",
 }
 SCIENCE_VALIDATORS = {
     "domain/science.py", "domain/science_output.py", "domain/coverage.py", "domain/contracts.py",
@@ -76,6 +81,7 @@ SCIENCE_VALIDATORS = {
     "domain/proposal.py", "domain/proposal_output.py", "design/rules.py", "storage/proposal_submission.py",
     "storage/contribution_review.py", "storage/review_pairs.py", "storage/review_workflow.py",
     "storage/proposal_facts.py", "evaluation/proposal.py",
+    "storage/worker_delivery.py", "storage/scientific_validation.py",
     "literature/parser.py", "literature/docling_child.py",
 }
 
@@ -188,6 +194,11 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             or source_identity["new_runtime"] != current_runtime_identity()):
         _fail("The compatibility plan does not describe the current package/runtime", "continuation_source_mismatch")
     run_id, target = repo.run_id, "method"
+    from .scientific_validation import activation_mode
+    mode = activation_mode(repo, db, config)
+    materials_only = mode == "materials_only_validation"
+    activation = ({**config.scientific_validation.model_dump(mode="json"), "mode": mode}
+                  if config.scientific_validation is not None else None)
     proof, blobs, owners = {}, {}, {run_id: repo}
 
     def rows(table, keys, where="", args=(), *, owner=None):
@@ -431,12 +442,24 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
                 operation_evidence(operation)
                 call_ids.append(operation["operation_id"])
             response = owner._bind_response(db, task_id, call_ids, draft)
-            if is_proposal and owner.workspace.identity["mode"] == "live":
+            if is_proposal and owner.workspace.identity["mode"] == "live" and not materials_only:
                 # Recheck the saved delivered package, exact artifact payloads
                 # and source text without invoking the context builder or
                 # recording any fresh reads in the real source workspace.
                 owner._prepared_artifact_coverage(db, task, call_ids,
                     tuple(ArtifactRead.model_validate_json(row["data"]) for row in artifact_read_rows))
+            if not is_proposal and activation is not None and not materials_only:
+                from .scientific_validation import configuration
+                source_validation = configuration(owner, db, target)
+                if source_validation and source_validation["validation_scope"] == activation["validation_scope"]:
+                    # New results of this validation must satisfy the current
+                    # actual-worker delivery contract before another engineering
+                    # branch activates them. Earlier, non-activated scientific
+                    # history is only audited, never retrospectively rejudged.
+                    from .worker_delivery import collect_worker_delivery, require_package, require_sources
+                    delivered = collect_worker_delivery(owner, db, task, call_ids)
+                    require_package(delivered, task, package)
+                    require_sources(delivered, reads)
             from .format_repair import original_request, repair_row_for_operation, scientific_object, semantic_form
             from langchain_core.messages import messages_from_dict
             for repair in repairs:
@@ -645,7 +668,7 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             ScienceDraft(kind="review", text=draft.text, reviews=(judgment,)))
         if defects and not impacts["source_review"] and not inherited_invalid:
             _fail("Original committed review fails source coverage/quality checks: " + defects[0].code)
-        if origin.workspace.identity["mode"] == "live":
+        if origin.workspace.identity["mode"] == "live" and not materials_only:
             require_request_package(origin, db, task, package, response)
             require_request_sources(origin, package, response)
         reasons = list(impacts["source_review"])
@@ -760,9 +783,14 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             "LEFT JOIN failures f USING(run_id,task_id) WHERE t.run_id=? AND c.task_id IS NULL "
             "AND json_extract(t.data,'$.role')!='policy' ORDER BY t.task_id", (run_id,))]
     seen_pending = {(owner.run_id, row["task_id"]) for row, owner in pending_rows}
-    for historical in (continuation or {}).get("unsubmitted_tasks", ()):
+    historical_only = set()
+    prior_pending = [*(continuation or {}).get("unsubmitted_tasks", ()),
+                     *(continuation or {}).get("historical_unsubmitted_tasks", ())]
+    for historical in prior_pending:
         origin_id = historical.get("origin_run_id", historical.get("source_run_id", continuation["source_run_id"]))
         original_id = historical.get("original_task_id", historical["task_id"])
+        if historical.get("activation") == "historical":
+            historical_only.add((origin_id, original_id))
         if (origin_id, original_id) in seen_pending:
             continue
         bindings = [db.execute("SELECT lineage_id FROM research_run_bindings WHERE run_id=? AND target_id=?",
@@ -802,16 +830,28 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             key = {"scope_id": scope}
             proof[("scopes", digest(key))] = {"table": "scopes", "key": key, "row_sha256": digest(dict(budget))}
             scope = budget["parent_id"]
-        unsubmitted.append({"task_id": task_id, "origin_run_id": origin.run_id,
+        item = {"task_id": task_id, "origin_run_id": origin.run_id,
             "original_task_id": original_task.task_id, "subject_id": task.subject_id, "work_kind": task.work_kind,
             "receipt_status": None, "failure_code": row["code"],
             "operation_phases": [{"operation_id": op["operation_id"], "phase": op["phase"],
                 "send_count": op["send_count"], "hold_microusd": op["hold"]} for op in operations],
             "status": "not_inherited", "operation_refs": [ref("operations", {"operation_id": op["operation_id"]}) for op in operations],
-            "proof_refs": [ref("tasks", {"run_id": pending_owner.run_id, "task_id": task_id})]})
+            "proof_refs": [ref("tasks", {"run_id": pending_owner.run_id, "task_id": task_id})]}
+        if (origin.run_id, original_task.task_id) in historical_only:
+            item["activation"] = "historical"
+        unsubmitted.append(item)
     for saved in db.execute("SELECT * FROM metadata WHERE key LIKE 'review-correction:%'"):
         value = json.loads(saved["value"])
         if value.get("run_id") in owners:
+            key = {"key": saved["key"]}
+            proof[("metadata", digest(key))] = {"table": "metadata", "key": key,
+                "row_sha256": digest(dict(saved))}
+    if activation is not None:
+        if mode == "compatible_science":
+            saved = db.execute("SELECT * FROM metadata WHERE key=?",
+                               (activation["validation_scope"],)).fetchone()
+            if saved is None:
+                _fail("Validation continuation lost its original activation", "identity_conflict")
             key = {"key": saved["key"]}
             proof[("metadata", digest(key))] = {"table": "metadata", "key": key,
                 "row_sha256": digest(dict(saved))}
@@ -842,4 +882,6 @@ def _plan(repo, db, *, target_config, target_parser, target_sources, source_iden
             "fingerprint": catalog["fingerprint"], "scope_fingerprint": catalog["scope_fingerprint"],
             "searches": [{key: item[key] for key in ("run_id", "search_id", "proof_sha256")}
                 for item in catalog["searches"]]}
+    if activation is not None:
+        body["activation"] = activation
     return {**body, "plan_sha256": digest(body)}

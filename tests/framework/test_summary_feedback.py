@@ -44,6 +44,8 @@ def fixture(tmp_path, *answers, repairs=5, fault=None):
     calls, backend = AsyncCalls(repo, fault=fault), Replies(*answers)
     middleware = RecordedSummarization(view, task, calls, WorkingMemoryFakeModel(),
         summary_backend=backend, trigger=("messages", 2), keep=("messages", 1))
+    # This unit fixture tests summary feedback after delivery, not worker delivery.
+    middleware._delivered_history_cutoff = lambda state, previous: len(state["messages"])
     messages, receipts = history()
     state = {"messages": messages, "pending_operation_id": task.task_id + "/worker/1"}
     return repo, task, calls, backend, middleware, state, receipts

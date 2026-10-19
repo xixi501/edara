@@ -172,6 +172,8 @@ def test_summary_has_its_own_capacity_not_worker_caps(tmp_path, monkeypatch):
     sent = install_sender(monkeypatch, ('{"kind":"working_summary","notes":"Preserve unresolved questions"}', "stop", 10))
     backend = backend_for(repo, task)
     summary = RecordedSummarization(repo, task, AsyncCalls(repo), backend, trigger=("messages", 3), keep=("messages", 1))
+    # Summary allocation unit test; its quoted synthetic history was already delivered.
+    summary._delivered_history_cutoff = lambda state, previous: len(state["messages"])
     messages = [HumanMessage(content="Question " * 100), AIMessage(content="Working answer"),
         HumanMessage(content="More evidence " * 100), AIMessage(content="Unresolved"), HumanMessage(content="Continue")]
     result = asyncio.run(summary.abefore_model({"messages": messages, "pending_operation_id": "worker/0"}, None))

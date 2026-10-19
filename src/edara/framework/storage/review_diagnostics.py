@@ -1,125 +1,36 @@
 """Exact source-review submission defects; never rewrite a model's judgments."""
-import hashlib
 import json
 
 from ..domain.contracts import FrameworkError
 from ..domain.science import SourceReviewDiagnostic
-from ..domain.workspace import ScopedBlob
 from .run_repository import dump
 
 
 def require_request_package(repo, db, task, package, response_row):
-    """An opaque review cannot declare its scope; verify the actual task input."""
-    from ..context.builder import context_package, restore_dependencies
-    expected_package = context_package(task, package).model_dump(mode="json")
-    request = repo.blobs.get(ScopedBlob.model_validate_json(response_row["request_ref"]))
-    def contexts(messages):
-        result = []
-        for message in messages:
-            data = message.get("data", {})
-            content = (data.get("content") if message.get("type") == "human" else
-                message.get("content") if message.get("role") == "user" else None)
-            if not isinstance(content, str):
-                continue
-            try:
-                value = json.loads(content)
-            except ValueError:
-                continue
-            if isinstance(value, dict) and value.get("kind") == "task_package":
-                result.append(restore_dependencies(value))
-        return result
-    packets = contexts(request.get("messages", ()))
-    wire = request.get("prepared_call", {}).get("body", {}).get("messages")
-    if wire is not None:
-        packets.extend(contexts(wire))
-    expected_count = 2 if wire is not None else 1
-    if len(packets) != expected_count or any(value.get("package") != expected_package for value in packets):
-        raise FrameworkError("unbound_package", "Original source-review request differs from its frozen package")
-    for packet in packets:
-        records = {a["artifact_id"]: a for a in packet.get("artifacts", ())}
-        for identity in package.review_artifact_ids:
-            row = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?", (repo.run_id,identity)).fetchone()
-            original = json.loads(row[0]) if row else {}
-            supplied = records.get(identity, {})
-            if not original or any(supplied.get(key) != value for key,value in original.items()):
-                raise FrameworkError("unread_artifact", "Original review object was not delivered unchanged")
+    """An opaque review cannot declare its scope; verify actual worker inputs."""
+    from .worker_delivery import delivery_for_response, require_package
+    delivery = delivery_for_response(repo, db, task, response_row)
+    require_package(delivery, task, package)
+    for identity in package.review_artifact_ids:
+        row = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?",
+                         (repo.run_id, identity)).fetchone()
+        original = json.loads(row[0]) if row else {}
+        if not original or not any(all(supplied.get(key) == value for key, value in original.items())
+                                   for supplied in delivery.artifacts.get(identity, ())):
+            raise FrameworkError("unread_artifact", "Original review object was not delivered unchanged to a scientific worker")
 
 
 def require_request_sources(repo, package, response_row):
-    """The saved request must contain literal source bodies, not just read IDs."""
-    request = repo.blobs.get(ScopedBlob.model_validate_json(response_row["request_ref"]))
-    found = set()
-
-    def source_body(value):
-        if not isinstance(value, dict):
-            return
-        ref, body = value.get("ref"), value.get("text")
-        if isinstance(ref, dict) and isinstance(body, str):
-            actual = hashlib.sha256(body.encode()).hexdigest()
-            if ref.get("run_id") == repo.run_id and ref.get("text_sha256") == actual:
-                found.add((ref.get("span_id"), actual))
-        neighbors = value.get("context", ())
-        for neighbor in neighbors if isinstance(neighbors, (tuple, list)) else ():
-            source_body(neighbor)
-
-    def memory_receipts(value):
-        if (not isinstance(value, dict) or set(value) != {"kind", "notes", "tool_results"}
-                or value.get("kind") != "working_memory" or not isinstance(value["tool_results"], list)):
-            return
-        for receipt in value["tool_results"]:
-            if (isinstance(receipt, dict) and receipt.get("name") == "read_span"
-                    and receipt.get("status") == "success" and receipt.get("tool_call_id")):
-                source_body(receipt.get("content"))
-
-    def scan(value):
-        if isinstance(value, dict):
-            data = value.get("data")
-            content = data.get("content") if value.get("type") == "human" and isinstance(data, dict) else value.get("content") if value.get("role") == "user" else None
-            if isinstance(content, str) and content.startswith("Here is a summary of the conversation to date:\n\n"):
-                try:
-                    memory_receipts(json.loads(content.removeprefix("Here is a summary of the conversation to date:\n\n")))
-                except ValueError:
-                    pass
-                return
-            if value.get("kind") == "working_memory":
-                return  # Only the controlled human/user summary envelope supplies receipts.
-            if value.get("kind") == "working_summary":
-                return
-            ref, body = value.get("ref"), value.get("text")
-            if isinstance(ref, dict) and isinstance(body, str):
-                actual = hashlib.sha256(body.encode()).hexdigest()
-                if ref.get("run_id") == repo.run_id and ref.get("text_sha256") == actual:
-                    found.add((ref.get("span_id"), actual))
-            for child in value.values():
-                scan(child)
-        elif isinstance(value, list):
-            for child in value:
-                scan(child)
-        elif isinstance(value, str) and value.lstrip().startswith(("{", "[")):
-            try:
-                parsed = json.loads(value)
-            except ValueError:
-                return
-            if not isinstance(parsed, str):
-                scan(parsed)
-
-    scan(request.get("messages", ()))
-    # The provider-facing prepared body is separately checked when present.
-    prepared = request.get("prepared_call")
-    body = prepared.get("body") if isinstance(prepared, dict) else None
-    transport = body.get("messages") if isinstance(body, dict) else None
-    if repo.workspace.identity["mode"] == "live" and (not isinstance(transport, list) or not transport):
-        raise FrameworkError("unread_source", "The bound live request lacks its actual wire messages")
-    model_sources = found.copy()
-    if transport is not None:
-        found.clear()
-        scan(transport)
-        model_sources.intersection_update(found)
-    with repo.workspace.connection() as connection:
-        required = {(span.span_id, span.text_sha256) for document in repo._documents(connection, repo._task(connection, package.task_id))
-                    for span in document.spans if span.span_id in package.required_span_ids}
-    if {key for key, _ in required} != set(package.required_span_ids) or not required <= model_sources:
-        raise FrameworkError("unread_source", "The bound final request lacks required immutable original text")
+    """Actual received worker requests, never summary or repair inputs, prove reads."""
+    from .worker_delivery import delivery_for_response, require_sources
+    with repo.workspace.connection() as db:
+        task = repo._task(db, package.task_id)
+        delivery = delivery_for_response(repo, db, task, response_row)
+        required = [span for document in repo._documents(db, task) for span in document.spans
+                    if span.span_id in package.required_span_ids]
+        if {span.span_id for span in required} != set(package.required_span_ids):
+            raise FrameworkError("unread_source", "Required sources lost their exact authorized document version")
+        require_sources(delivery, required, code="unread_source")
 
 
 def diagnose(repo, db, task, package, draft):

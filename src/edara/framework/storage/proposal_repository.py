@@ -93,6 +93,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             "no_progress": goal.get("no_progress", 0), "review_pairs": review_states,
             "unresolved_operations": unknown,
             "revision_progress": progress_view(self, db, row["target_id"], evidence_view)}
+        from .scientific_validation import candidate_admissions
+        if view.get("scientific_validation"):
+            view["proposal"]["validation_candidate_admissions"] = candidate_admissions(self, db, row["target_id"])
         from .contribution_review import required as coverage_required, validate_final
         if coverage_required(self, db, row["target_id"]):
             from .review_pairs import require_selection
@@ -148,6 +151,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             if any(item["subject_id"] == subject and (item["work_kind"] == kind
                    or {item["work_kind"], kind} <= {"candidate", "revise_candidate"})
                    for item in p.get("unresolved_operations", ())): return
+            if kind == "candidate" and any(item["subject_id"] == subject and
+                    item["evidence_fingerprint"] == p["evidence_view"]["fingerprint"]
+                    for item in p.get("validation_candidate_admissions", ())): return
             if kind in {"revise_candidate", "revise_proposal"} and not revision_allowed(p, kind, inputs): return
             if challenge_of and any(t.challenge_of == challenge_of for t in observation.tasks): return
             role = "reviewer" if kind in {"check_candidate", "compare_candidates", "review_proposal"} else "design"
@@ -172,6 +178,9 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
             science_observation = observation.model_copy(update={"blocked_task_ids": science_failures})
             literature_actions = [a for a in super().legal_actions(science_observation)
                                   if a.get("action") == "dispatch" and target in a.get("targets", ())]
+            if view.get("scientific_validation") and not view["scientific_validation"]["search_completed"]:
+                actions.extend(literature_actions)
+                continue
             if not view["synthesis_current"] and not any(a["kind"] == "candidate" for a in p["artifacts"]):
                 actions.extend(literature_actions)
                 continue
@@ -454,6 +463,8 @@ class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, Propos
                         raise FrameworkError("stale_dependency", "Assignment input was not current in the Policy observation")
                     if assignment.work_kind == "candidate" and old_view["proposal"]["evidence_view"]["fingerprint"] != package.evidence_view.fingerprint:
                         raise FrameworkError("stale_dependency", "Initial design evidence changed before admission")
+                    from .scientific_validation import reserve_candidate
+                    reserve_candidate(self, db, task, package.evidence_view.fingerprint)
                     db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
                     task_ids.append(task_id)
             elif draft.action == "select":

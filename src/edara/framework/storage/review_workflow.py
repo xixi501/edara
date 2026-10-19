@@ -60,6 +60,10 @@ def source_work(repo, db, target_id, kind, request=None, *, _snapshot=None):
         # cannot refresh this opportunity. Only its explicit evidence map can.
         state = {"kind": kind, "question": state["question"], "gaps": state["gaps"],
             "method": request["method"], "mapped_evidence": mapped}
+    from .scientific_validation import configuration
+    validation = configuration(repo, db, target_id)
+    if validation is not None:
+        state["validation_scope"] = validation["validation_scope"]
     lineage = lineage_for(repo,db,target_id) or repo._info(db)["campaign_id"] + ":" + target_id
     key = "proposal-source-work:" + lineage + ":" + digest(state)
     return key,state

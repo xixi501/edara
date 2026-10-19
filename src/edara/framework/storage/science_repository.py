@@ -152,6 +152,14 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 extraction_modules=modules, pending_extraction_modules=requirements,
                 unresolved_extraction_modules=[item for item in modules if item["status"] in {"pending", "parsing_limited"}],
                 unextracted_document_ids=sorted({item["document_id"] for item in requirements}))
+        from .scientific_validation import state as validation_state
+        validation = validation_state(self, db, target_id)
+        if validation is not None:
+            result["scientific_validation"] = validation
+            if not validation["search_completed"]:
+                result["supplement_gap_ids"] = [validation["exploration_gap_id"]]
+                from .review_workflow import acquisition_scopes
+                result.setdefault("source_work_available", {})["acquire"] = bool(acquisition_scopes(self, db, result))
         return result
 
     def _observe(self, db):
@@ -227,6 +235,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 acquire &= (view["supplemental_search"] or bool(view.get("evidence_work_contract"))) and not view["unextracted_document_ids"] and not view.get("pending_extract_span_ids")
                 if not view.get("evidence_work_contract"):
                     acquire &= not view["review_pending"]
+            validation = view.get("scientific_validation")
+            if validation and not validation["search_completed"]:
+                kinds = []
+                acquire = (target, "acquire") not in busy
             if view.get("source_work_available",{}).get("acquire",view["no_progress"] < 2) and acquire and (not view.get("material_coverage") or (target, "acquire") not in busy):
                 kinds.append("acquire")
             for kind in kinds:
@@ -261,6 +273,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
 
     def _make_package(self, db, task, question):
         settings = json.loads(question["data"])
+        if task.work_kind != "acquire":
+            from .scientific_validation import require_search
+            require_search(self, db, task.target_id)
         scientific_coverage = settings.get("scientific_coverage_contract") == SCIENTIFIC_COVERAGE_CONTRACT
         role_limits = settings.get("role_limits", {}).get(task.role, {})
         docs = self._target_documents(db, task.target_id)
@@ -349,8 +364,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             if item["kind"] == "relation":
                 allowed_ids.update((item["data"]["atom_id"], item["data"]["statement_id"]))
         return TaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
+            validation_scope=(settings.get("scientific_validation") or {}).get("validation_scope"),
             target_id=task.target_id, question=settings["question"], question_revision=question["revision"],
-            evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
+            evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence") + (
+                ("Rebuild this validation's scientific objects from original literature; prior generated outcomes are not answers.",
+                 "Synthesis must identify the concrete research object/task, inspected nearest work, unresolved mechanism, testable distinction and limits with exact source evidence; topic membership is not the contribution.")
+                if settings.get("scientific_validation") else ()),
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
             gaps=gaps, material_coverage=coverage, context_artifact_ids=context_ids, source_ids=tuple(sorted({d.source_id for d in docs})),

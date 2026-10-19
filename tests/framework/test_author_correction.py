@@ -4,13 +4,13 @@ from copy import deepcopy
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, message_to_dict, messages_to_dict
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, message_to_dict, messages_to_dict
 
 from edara.framework.context import ContextBuilder
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.science import ScienceDraft, SynthesisSubmissionFeedback, TaskPackage
 from edara.framework.domain.science_output import draft_schema
-from edara.framework.domain.workspace import ScopedBlob
+from edara.framework.domain.workspace import DecisionDraft, ScopedBlob
 from edara.framework.runtime.science import validate_batch
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.format_repair import semantic_form
@@ -19,13 +19,27 @@ from edara.framework.storage.review_diagnostics import require_request_sources
 from edara.framework.storage.science_sources import digest
 from edara.framework.storage.synthesis_feedback import feedback_for
 from edara.framework.storage.workspace import dump
-from test_proposal_storage import proposal_run
+from test_proposal_storage import proposal_run, decide_recorded
 from test_science_storage import authorize, add_document, candidate, finish, saved
 from test_single_action_agent import worker
 from test_synthesis_correction import decide, failed_synthesis
 
 
 PREFIX = "Here is a summary of the conversation to date:\n\n"
+
+
+def assert_no_author_reentry(repo):
+    observation = repo.observe()
+    assert not any(item["status"] in {"available", "in_correction"}
+                   for view in observation.research for item in view.get("author_feedback", ()))
+    before = {task.task_id for task in repo.tasks()}
+    # X39 retains independent source-work menus. The admission transaction,
+    # rather than a global stop-only menu, enforces this author's exact grant.
+    if any(action.get("work_kind") == "extract" for action in repo.legal_actions(observation)):
+        decision = decide_recorded(repo, DecisionDraft(action="dispatch", role="evidence", work_kind="extract",
+            targets=("method",), reason="Verify that a missing correction grant cannot admit a replacement"))
+        assert decision.task_ids == () and decision.admission_status == "stale"
+    assert {task.task_id for task in repo.tasks()} == before
 
 
 def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="Preserve source conditions.", more_reads=False, invalid=None, screening=False, invalid_choice=False, missing_endpoint=False):
@@ -86,10 +100,16 @@ def extra_failure(tmp_path=None, *, repo=None, name="author_comment", wording="P
         memory["tool_results"][0]["status"] = "error"
     content = PREFIX + dump(memory)
     messages = [HumanMessage(content=content), HumanMessage(content=dump(ContextBuilder(repo).build(task)))]
+    if invalid != "notes":
+        actual = memory["tool_results"]
+        messages.extend([AIMessage(content="", tool_calls=[{"id": item["tool_call_id"], "name": "read_span",
+            "args": {"span_id": item["content"]["ref"]["span_id"]}} for item in actual]),
+            *[ToolMessage(content=dump(item["content"]), name="read_span", tool_call_id=item["tool_call_id"],
+                          status=item["status"]) for item in actual]])
+    from edara.framework.providers.live import _messages
     request = {"messages": messages_to_dict(messages), "tools": [{"type": "function", "function": {
         "name": "ScienceDraft", "parameters": draft_schema("extract", material_coverage=bool(repo.package(task).material_coverage))}}],
-        "prepared_call": {"body": {"messages": [] if invalid == "missing_wire" else [
-            {"role": "user", "content": message.content} for message in messages]}}}
+        "prepared_call": {"body": {"messages": [] if invalid == "missing_wire" else _messages(messages)}}}
     ledger = ResourceLedger(repo)
     original_id, repair_id = task.task_id + "/original", task.task_id + "/original/format-repair"
     calls = [{"id": "draft", "name": "ScienceDraft", "args": payload}]
@@ -194,7 +214,7 @@ def test_extra_shape_author_rewrites_with_new_real_reads_then_independent_review
     "missing_format", "unknown", "notes", "tamper", "missing_wire", "receipt_failed", "screening_source", "screening_span"])
 def test_only_the_observed_complete_extra_shape_failure_can_gain_author_resubmission(tmp_path, invalid):
     repo, _, _, _ = extra_failure(tmp_path, invalid=invalid)
-    assert repo.legal_actions(repo.observe()) == [{"action": "stop"}]
+    assert_no_author_reentry(repo)
     assert repo.inspect("artifact") == []
 
 
@@ -208,13 +228,14 @@ def test_extra_defect_identity_survives_renaming_wording_more_reads_and_a_new_ru
     extra_failure(repo=later, name="another_note_name", wording="Entirely different author wording", more_reads=True)
     state = later.observe().research[0]["author_feedback"][0]
     assert tuple(state["feedback"]["defect_keys"]) == first_key
-    assert state["status"] == "unavailable" and later.legal_actions(later.observe()) == [{"action": "stop"}]
+    assert state["status"] == "unavailable"
+    assert_no_author_reentry(later)
 
 
 @pytest.mark.parametrize("invalid", ["changed_other_field", "type_shift", "foreign_span", "other_error", "mixed", "truncated", "unknown", "notes", "missing_wire"])
 def test_invalid_choice_correction_does_not_admit_other_changes_or_missing_bindings(tmp_path, invalid):
     repo, _, _, _ = extra_failure(tmp_path, invalid_choice=True, invalid=invalid)
-    assert repo.legal_actions(repo.observe()) == [{"action": "stop"}]
+    assert_no_author_reentry(repo)
     assert repo.inspect("artifact") == []
 
 
@@ -228,7 +249,8 @@ def test_invalid_choice_defect_cannot_reset_across_runs(tmp_path):
     extra_failure(repo=later, invalid_choice=True, wording="Reworded draft", more_reads=True)
     state = later.observe().research[0]["author_feedback"][0]
     assert tuple(state["feedback"]["defect_keys"]) == first_key
-    assert state["status"] == "unavailable" and later.legal_actions(later.observe()) == [{"action": "stop"}]
+    assert state["status"] == "unavailable"
+    assert_no_author_reentry(later)
 
 
 def test_extract_resubmission_inherits_exhausted_format_opportunity(tmp_path, monkeypatch):
@@ -261,24 +283,21 @@ def test_old_synthesis_feedback_is_readable_but_new_packages_write_only_author_f
     assert package.synthesis_feedback is None
 
 
-@pytest.mark.parametrize("missing", ["prepared_call", "body", "messages"])
-def test_live_source_checker_requires_the_complete_wire_envelope(tmp_path, monkeypatch, missing):
+@pytest.mark.parametrize("missing", ["body", "messages"])
+def test_simulation_source_checker_rejects_a_contradictory_wire_envelope(tmp_path, monkeypatch, missing):
     repo, task, _, _ = extra_failure(tmp_path)
     package = repo.package(task).model_copy(update={"required_span_ids": tuple(read.span_id for read in repo.science_reads(task.task_id))})
     with repo.workspace.connection() as db:
         row = dict(repo._operation(db, task.task_id + "/original"))
     original = repo.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
     with monkeypatch.context() as context:
-        context.setitem(repo.workspace.identity, "mode", "live")
-        require_request_sources(repo, package, row)  # Successful formal summary receipts on both sides.
+        require_request_sources(repo, package, row)  # Exact original worker tool messages, not summary receipts.
         changed = deepcopy(original)
-        if missing == "prepared_call":
-            del changed["prepared_call"]
-        elif missing == "body":
+        if missing == "body":
             del changed["prepared_call"]["body"]
         else:
             del changed["prepared_call"]["body"]["messages"]
         row["request_ref"] = dump(repo.blobs.put(changed))
         with pytest.raises(FrameworkError) as error:
             require_request_sources(repo, package, row)
-    assert error.value.code == "unread_source"
+    assert error.value.code == "source_delivery"

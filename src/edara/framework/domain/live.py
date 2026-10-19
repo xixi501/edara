@@ -64,6 +64,12 @@ class ConfirmedUnsentRecovery(Contract):
     base_delay_seconds: Literal[5] = 5
 
 
+class ScientificValidation(Contract):
+    mode: Literal["materials_only_validation"]
+    origin_run_id: str = Field(min_length=1)
+    validation_scope: str = Field(pattern=r"^scientific-validation:[0-9a-f]{64}$")
+
+
 class LiveRunConfig(Contract):
     schema_version: Literal["edara.live-proposal-config/v1"] = "edara.live-proposal-config/v1"
     case_id: str
@@ -91,12 +97,17 @@ class LiveRunConfig(Contract):
     scientific_coverage_contract: Literal["edara.scientific-coverage/v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Explicit source-module coverage, search provenance and early contribution review; absent preserves the frozen legacy contract.")
+    scientific_validation: ScientificValidation | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Explicit one-time materials-only scientific validation; later engineering continuations preserve this scope's new results.")
     confirmed_unsent_recovery: ConfirmedUnsentRecovery | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Opt-in bounded automatic recovery only for proven connect-before-HTTP failures; original operations, accounting and checkpoints are reused.")
 
     @model_validator(mode="after")
     def isolated_limits(self):
+        if self.scientific_validation is not None and self.scientific_coverage_contract is None:
+            raise ValueError("Scientific validation requires the scientific-coverage contract")
         if self.generation_limit_microusd + self.evaluation_limit_microusd > self.campaign_limit_microusd:
             raise ValueError("Generation and evaluation must fit the shared campaign")
         if not {"policy", "evidence", "design", "reviewer", "summary", "judge_a", "judge_b"} <= self.models.keys():

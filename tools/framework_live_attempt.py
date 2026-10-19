@@ -1218,6 +1218,41 @@ def _scientific_continuation_proof(workspace, predecessor_run_id, configuration,
             target_sources=rows, source_identity=source_identity, changes=changes)
 
 
+def _scientific_validation_preview(configuration, continuation):
+    """Display activation from the existing sealed plan; never infer a new scope."""
+    requested = configuration.get("scientific_validation")
+    activation = continuation.get("activation") if isinstance(continuation, dict) else None
+    if requested is None:
+        if activation is not None:
+            raise ToolFailure("Validation activation is absent from its frozen configuration",
+                              code="continuation_identity_conflict")
+        return None
+    if not isinstance(continuation, dict):
+        raise ToolFailure("Scientific validation requires the existing compatible continuation plan",
+                          code="scientific_continuation_required")
+    from edara.framework.domain.live import ScientificValidation
+    from edara.framework.storage.science_sources import digest
+    try:
+        value = ScientificValidation.model_validate(requested).model_dump(mode="json")
+    except ValueError as error:
+        raise ToolFailure("Scientific validation configuration is invalid", code="configuration_preview_invalid") from error
+    if (not isinstance(activation, dict)
+            or activation.get("mode") not in {"materials_only_validation", "compatible_science"}
+            or activation != {**value, "mode": activation.get("mode")}
+            or continuation.get("compatibility_inputs", {}).get("target_config", {}).get("scientific_validation") != value
+            or continuation.get("plan_sha256") != digest({k: v for k, v in continuation.items() if k != "plan_sha256"})):
+        raise ToolFailure("Scientific validation preview differs from its sealed continuation plan",
+                          code="continuation_identity_conflict")
+    from edara.framework.storage.scientific_continuation import activation_counts
+    return {**activation, "requested_mode": value["mode"], "counts": activation_counts(continuation),
+        "compatibility_counts": continuation.get("counts", {}),
+        "scientific_continuation_plan_sha256": continuation["plan_sha256"],
+        "model_requests": 0, "new_live_runs_created": 0,
+        "boundary": "Counts describe this sealed source plan's activation, not new scientific progress. "
+            "Earlier inactive science remains in the original run and ancestry proofs. "
+            "Engineering successors keep the same validation_scope; original fees, unknown holds and subject authority remain unchanged."}
+
+
 def _generate_operator_scripts(
     data_root: Path, run_dir: Path, attempt: int, *, handoff_paused_predecessor: bool = False,
     continue_compatible_predecessor: bool = False,
@@ -1451,8 +1486,12 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
 
         # Reject an ineligible predecessor before a wheel, environment or
         # dependency installation is built. A paused flag alone is not proof.
+        template_configuration = _read_json(config_template)
+        if template_configuration.get("scientific_validation") is not None and not continue_compatible:
+            raise ToolFailure("Scientific validation requires --continue-compatible-predecessor and its frozen plan",
+                              code="scientific_continuation_required")
         initial_predecessor = _predecessor_proof(workspace, arguments.campaign,
-            arguments.predecessor_run_id, _read_json(config_template),
+            arguments.predecessor_run_id, template_configuration,
             handoff_paused_predecessor=handoff_paused_predecessor)
         _write_json(target / "predecessor-precheck.json", initial_predecessor)
         result["predecessor_precheck"] = initial_predecessor
@@ -1649,6 +1688,9 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
                 arguments.papers_manifest, source_identity, changes)
             _write_json(target / "scientific-continuation.json", continuation)
             result["scientific_continuation"] = continuation
+        validation_preview = _scientific_validation_preview(configuration, continuation)
+        if validation_preview is not None:
+            result["scientific_validation"] = validation_preview
         materials = _verify_materials(manifest_path, parser_cache)
         _write_json(target / "materials-preparation.json", materials)
         configuration_preview = _configuration_preview(
@@ -1659,6 +1701,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             Path(configuration_record["parser_path"]),
             manifest_path,
         )
+        if validation_preview is not None:
+            configuration_preview["scientific_validation"] = validation_preview
         _write_json(target / "installed-preview.json", configuration_preview)
         preview_ready = (
             configuration_preview.get("status") == "ready"
@@ -1864,6 +1908,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             "predecessor_run_id": arguments.predecessor_run_id,
             "handoff_paused_predecessor": handoff_paused_predecessor,
             "continue_compatible_predecessor": continue_compatible,
+            **({"scientific_validation": validation_preview} if validation_preview is not None else {}),
             "scientific_continuation_sha256": _sha256(target / "scientific-continuation.json") if continue_compatible else None,
             "predecessor_proof": predecessor_proof,
             "campaign_before": final["campaign_before"],

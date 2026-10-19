@@ -246,8 +246,12 @@ def test_real_framework_summary_identity_and_response_recovery(tmp_path, fault_w
     def build(checkpointer):
         model = ScienceRecordedModel(task=task, calls=calls, backend=ProgressFake(),
                                      operation_prefix=f"{task.task_id}/worker")
-        return create_agent(model, tools=[look], middleware=science_middleware(view, task, calls, model,
-                            summary_trigger=("messages", 4), summary_keep=("messages", 2)),
+        middleware = science_middleware(view, task, calls, model,
+                            summary_trigger=("messages", 4), summary_keep=("messages", 2))
+        # This synthetic policy-role fixture tests checkpoint identity, not scientific delivery.
+        next(item for item in middleware if isinstance(item, RecordedSummarization))._delivered_history_cutoff = (
+            lambda state, previous: len(state["messages"]))
+        return create_agent(model, tools=[look], middleware=middleware,
                             checkpointer=checkpointer)
 
     async def run():
@@ -294,6 +298,8 @@ def test_summary_failure_has_no_retry_or_trim(tmp_path):
 
     middleware = RecordedSummarization(view, task, FailingCalls(), WorkingMemoryFakeModel(),
                                        trigger=("messages", 2), keep=("messages", 1))
+    # Summary transport failure unit test starts with already delivered history.
+    middleware._delivered_history_cutoff = lambda state, previous: len(state["messages"])
     assert middleware.trim_tokens_to_summarize is None
     messages = [HumanMessage(content="complete history " * 200, id="h1"),
                 AIMessage(content="intermediate", id="a1"), HumanMessage(content="next", id="h2")]

@@ -28,15 +28,17 @@ def failed_synthesis(tmp_path=None, *, repo=None, wording="Rejected source mecha
     finish(repo, acquisition)
     extract(repo, document=good)
     extract(repo, document=bad)
-    reviewer, draft = review(repo)
     uncertain = {span.span_id for span in bad.spans}
-    with repo.workspace.connection() as db:
-        blocked = {item.artifact_id for item in draft.reviews if repo._artifact_spans(db, item.artifact_id) & uncertain}
-    draft = draft.model_copy(update={"reviews": tuple(item.model_copy(update={
-        "verdict": "insufficient" if item.artifact_id in blocked else "accepted",
-        "reason": "Original source positions remain uncertain" if item.artifact_id in blocked else "Independent reliable source support"})
-        for item in draft.reviews)})
-    finish(repo, reviewer, draft)
+    blocked = set()
+    while repo.observe().research[0]["review_pending"]:
+        reviewer, draft = review(repo)
+        with repo.workspace.connection() as db:
+            blocked.update(item.artifact_id for item in draft.reviews if repo._artifact_spans(db, item.artifact_id) & uncertain)
+        draft = draft.model_copy(update={"reviews": tuple(item.model_copy(update={
+            "verdict": "insufficient" if item.artifact_id in blocked else "accepted",
+            "reason": "Original source positions remain uncertain" if item.artifact_id in blocked else "Independent reliable source support"})
+            for item in draft.reviews)})
+        finish(repo, reviewer, draft)
     original = authorize(repo, "synthesize")
     ContextBuilder(repo).build(original)
     bad_draft = ScienceDraft(kind="synthesize", text=wording,

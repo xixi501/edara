@@ -305,6 +305,7 @@ class AuthorSubmissionFeedback(Contract):
 
 
 class TaskPackage(Contract):
+    validation_scope: str | None = Field(default=None, exclude_if=lambda value: value is None)
     scientific_coverage_contract: Literal["edara.scientific-coverage/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     extraction_requirements: tuple[ExtractionModuleRequirement, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
     package_id: str

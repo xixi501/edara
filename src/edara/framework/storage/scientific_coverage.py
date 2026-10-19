@@ -155,16 +155,25 @@ def search_catalog(repo, db, target_id, *, target_config=None):
     from ..domain.live import LiveRunConfig
     config = LiveRunConfig.model_validate(target_config) if target_config is not None else config_for(repo, db)
     forbidden = set(config.retrieval.forbidden_identity_hashes) if config else set()
+    validation = (config.scientific_validation.model_dump(mode="json") if config and config.scientific_validation
+                  else settings.get("scientific_validation") if target_config is None else None)
+    validation_scope = validation["validation_scope"] if validation else None
     facts = []
     for row in db.execute("SELECT s.* FROM searches s JOIN runs r USING(run_id) JOIN tasks t USING(run_id,task_id) "
             "WHERE r.campaign_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY s.run_id,s.search_id",
             (repo._info(db)["campaign_id"], target_id)):
+        if validation_scope:
+            from .scientific_validation import run_scope
+            if run_scope(db, row["run_id"], target_id) != validation_scope:
+                continue  # Prior exploration remains audit history, not this validation's input.
         fact = _search_fact(repo, db, row, settings["question"], forbidden)
         if fact is not None:
             facts.append(fact)
     value = {"contract": VERSION, "target_id": target_id, "question_sha256": digest(settings["question"]),
         "searches": facts,
         "meaning": "Verified historical query facts, not novelty or sufficiency. Timestamps are send times, not publication-date coverage. Empty results do not establish absence of prior work."}
+    if validation_scope:
+        value["validation_scope"] = validation_scope
     value["scope_fingerprint"] = search_scope(value)
     return {**value, "fingerprint": digest(value)}
 
@@ -173,7 +182,10 @@ def search_scope(catalog):
     """Equivalent requests/results do not buy new scientific progress."""
     facts = {digest([item["provider"], item["query"], item["status"], item["candidates"]])
              for item in catalog["searches"]}
-    return digest([catalog["target_id"], catalog["question_sha256"], sorted(facts)])
+    basis = [catalog["target_id"], catalog["question_sha256"], sorted(facts)]
+    if catalog.get("validation_scope"):
+        basis.append(catalog["validation_scope"])
+    return digest(basis)
 
 
 def catalog_current(frozen, current):
@@ -205,6 +217,8 @@ def candidate_scope(candidate, catalog):
 
 
 def validate_exploration(repo, db, task, package, assessment, coverage, records):
+    from .scientific_validation import require_search
+    require_search(repo, db, task.target_id)
     frozen = (package.material_coverage or {}).get("scientific_exploration")
     if not catalog_current(frozen, search_catalog(repo, db, task.target_id)):
         raise FrameworkError("stale_dependency", "Exploration facts changed from the Reviewer frozen package")

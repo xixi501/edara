@@ -432,6 +432,9 @@ class ScienceSubmission:
                     raise FrameworkError("identity_conflict", "Scientific submission identity changed")
                 return self._receipt(db, task.task_id)
             package = self._package(db, task)
+            if task.work_kind != "acquire":
+                from .scientific_validation import require_search
+                require_search(self, db, task.target_id)
             draft = result.draft
             from .synthesis_feedback import require_current as require_synthesis_current
             require_synthesis_current(self, db, task, package)
@@ -441,9 +444,10 @@ class ScienceSubmission:
             if result.read_set != reads:
                 raise FrameworkError("unbound_source", "Submitted dependencies differ from the actual delivered spans")
             response_row = self._bind_response(db, task.task_id, result.call_ids, draft)
-            if draft.kind == "review" and self.workspace.identity["mode"] == "live":
-                from .review_diagnostics import require_request_sources
-                require_request_sources(self, package, response_row)
+            from .worker_delivery import collect_worker_delivery, require_sources, require_package
+            delivery = collect_worker_delivery(self, db, task, result.call_ids)
+            require_sources(delivery, reads)
+            require_package(delivery, task, package)
             if hasattr(self, "_validate_science_context"):
                 self._validate_science_context(db, task, result.call_ids)
             cancelled = bool(db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0])

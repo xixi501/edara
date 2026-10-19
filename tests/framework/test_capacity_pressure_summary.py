@@ -5,13 +5,11 @@ from copy import deepcopy
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, messages_to_dict
-from langgraph.graph.message import add_messages
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from edara.framework.context.builder import ContextBuilder
 from edara.framework.context.middleware import RecordedSummarization, _complete_history_cutoff
 from edara.framework.context.recorded import ScienceRecordedModel
-from edara.framework.context.working_history import read_working_history
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import RawModelResponse
 from edara.framework.domain.science import TaskPackage
@@ -56,7 +54,7 @@ def setup(tmp_path, monkeypatch, *, mandatory_bytes=45000):
     return repo, task, calls, model, middleware, clock
 
 
-def sender(monkeypatch, *, fail_worker_one=False):
+def sender(monkeypatch, *, fail_worker_one=False, worker_one_actions=None):
     sent = []
     async def send(prepared, profile):
         sent.append(prepared)
@@ -70,6 +68,11 @@ def sender(monkeypatch, *, fail_worker_one=False):
             message = {"role": "assistant", "content": json.dumps({"kind": "working_summary",
                 "notes": "The shift limitation remains unresolved. Exact receipts can be reread."})}
             finish = "stop"
+        elif operation.endswith("/worker/1") and worker_one_actions is not None:
+            message = {"role": "assistant", "content": "Read the new exact results.", "tool_calls": [
+                {"id": call["id"], "type": "function", "function": {"name": call["name"],
+                    "arguments": json.dumps(call["args"])}} for call in worker_one_actions]}
+            finish = "tool_calls"
         else:
             if fail_worker_one:
                 raise RuntimeError("fixture request left the transport without a captured response")
@@ -90,7 +93,7 @@ def messages_for(model, state):
         *state["messages"]]
 
 
-def first_request(repo, task, model):
+def first_request(repo, task, model, *, source_bytes=20000):
     context = ContextBuilder(repo).build(task)
     state = {"messages": [HumanMessage(content="Continue from the complete mandatory evidence.", id="initial-question")],
         "prepared_context": context, "call_sequence": 0,
@@ -99,7 +102,7 @@ def first_request(repo, task, model):
         messages_for(model, state)))
     messages = [*state["messages"], response, *[ToolMessage(name="read_span", tool_call_id=f"read-{index}", id=f"receipt-{index}",
         content=json.dumps({"ref": {"span_id": f"span-{index}", "text_sha256": "a" * 64},
-            "text": f"Exact original body {index} " + "S" * 20000,
+            "text": f"Exact original body {index} " + "S" * source_bytes,
             "context": [{"ref": {"span_id": f"neighbor-{index}"}, "text": "Original neighbor"}]}))
         for index in range(9)]]
     return {"messages": messages, "call_sequence": 1,
@@ -107,7 +110,7 @@ def first_request(repo, task, model):
         "prepared_context_operation_id": model.operation_prefix + "/1", "prepared_context": context}
 
 
-def test_pressure_below_message_trigger_summarizes_whole_batch_and_preserves_full_output(tmp_path, monkeypatch):
+def test_fresh_tool_batch_is_not_archived_to_fake_capacity(tmp_path, monkeypatch):
     repo, task, calls, model, middleware, clock = setup(tmp_path, monkeypatch)
     sent = sender(monkeypatch)
     state = first_request(repo, task, model)
@@ -117,33 +120,74 @@ def test_pressure_below_message_trigger_summarizes_whole_batch_and_preserves_ful
     pressure, prepared = middleware._capacity_pressure(state)
     assert pressure and prepared == {} and state["prepared_context"]["package"] == package
     assert calls.rows() == before and len(sent) == 1  # Preview never admits or sends.
-    clock.advance()
-    result = asyncio.run(middleware.abefore_model(state, None))
-    current = {**state, **result, "messages": add_messages(state["messages"], result["messages"])}
-    assert len(result["summary_tool_results"]) == 9
-    for receipt, original in zip(result["summary_tool_results"], state["messages"][2:]):
-        assert read_working_history(repo, task, receipt["reference_id"])["content"] == messages_to_dict([original])[0]
-    assert not any(isinstance(message, (AIMessage, ToolMessage)) for message in current["messages"])
-    clock.advance()
-    final = asyncio.run(model.model_copy(update={"operation_id": state["pending_operation_id"]}).ainvoke(
-        messages_for(model, current)))
-    assert final.content == '{"result":"saved"}'
-    assert len(sent) == 3 and all(request.output_limit == 70000 for request in sent)
-    assert sent[-1].input_bound < 80000
-    assert calls.ledger.summary()["spent_microusd"] == 420
-    assert calls.ledger.summary()["held_microusd"] == 0
+    with pytest.raises(FrameworkError) as failure:
+        asyncio.run(middleware.abefore_model(state, None))
+    assert failure.value.code == "context_capacity"
+    assert calls.rows() == before and len(sent) == 1
     assert repo.package(task).model_dump(mode="json") == package
     assert repo.science_reads(task.task_id) == ()  # Working history cannot create scientific reads.
-    rows = calls.rows()
+
+
+def test_successful_dynamic_output_does_not_trigger_summary_before_first_delivery(tmp_path, monkeypatch):
+    repo, task, calls, model, middleware, clock = setup(tmp_path, monkeypatch, mandatory_bytes=130000)
+    sent = sender(monkeypatch)
+    state = first_request(repo, task, model, source_bytes=400)
+    assert sent[0].output_limit < 70000
+    assert middleware._capacity_pressure(state) == (False, {})
     assert asyncio.run(middleware.abefore_model(state, None)) is None
-    assert calls.rows() == rows and len(sent) == 3
+    clock.advance()
+    asyncio.run(model.model_copy(update={"operation_id": state["pending_operation_id"]}).ainvoke(messages_for(model, state)))
+    delivered = [message for message in sent[1].body["messages"] if message["role"] == "tool"]
+    assert len(delivered) == 9
+    assert [message["content"] for message in delivered] == [message.content for message in state["messages"][2:]]
+    assert len(sent) == 2 and all(request.output_limit < 70000 for request in sent)
+
+
+def test_true_pressure_archives_received_old_batch_but_delivers_new_batch_whole(tmp_path, monkeypatch):
+    from langgraph.graph.message import add_messages
+    repo, task, calls, model, middleware, clock = setup(tmp_path, monkeypatch)
+    actions = [{"id": f"fresh-{index}", "name": "read_span", "args": {"span_id": f"new-span-{index}"}}
+               for index in range(2)]
+    sent = sender(monkeypatch, worker_one_actions=actions)
+    old = first_request(repo, task, model, source_bytes=10000)
+    assert asyncio.run(middleware.abefore_model(old, None)) is None
+    clock.advance()
+    response = asyncio.run(model.model_copy(update={"operation_id": old["pending_operation_id"]}).ainvoke(messages_for(model, old)))
+    assert len([item for item in sent[1].body["messages"] if item["role"] == "tool"]) == 9
+    fresh = [ToolMessage(name="read_span", tool_call_id=call["id"], id=call["id"] + "-result",
+        content=json.dumps({"ref": {"span_id": call["args"]["span_id"]},
+            "text": f"NEW-UNCONSUMED-{index}:" + "F" * 55000})) for index, call in enumerate(actions)]
+    state = {**old, "messages": [*old["messages"], response, *fresh], "call_sequence": 2,
+        "pending_operation_id": model.operation_prefix + "/2", "prepared_context_operation_id": model.operation_prefix + "/2"}
+    assert middleware._capacity_pressure(state) == (True, {})
+    clock.advance()
+    result = asyncio.run(middleware.abefore_model(state, None))
+    assert len(result["summary_tool_results"]) == 9
+    assert result["messages"][-2:] == fresh
+    assert "NEW-UNCONSUMED" not in json.dumps(sent[2].body)
+    current = {**state, **result, "messages": add_messages(state["messages"], result["messages"])}
+    clock.advance()
+    asyncio.run(model.model_copy(update={"operation_id": state["pending_operation_id"]}).ainvoke(messages_for(model, current)))
+    actual = [item for item in sent[3].body["messages"] if item["role"] == "tool"]
+    assert [item["content"] for item in actual] == [message.content for message in fresh]
+    assert calls.ledger.summary()["spent_microusd"] == 560 and calls.ledger.summary()["held_microusd"] == 0
+    before = calls.rows()
+    assert asyncio.run(middleware.abefore_model(state, None)) is None
+    assert calls.rows() == before and len(sent) == 4 and repo.science_reads(task.task_id) == ()
 
 
 @pytest.mark.parametrize("boundary", ["after_response_saved", "after_settlement"])
 def test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget(tmp_path, monkeypatch, boundary):
     repo, task, calls, model, middleware, clock = setup(tmp_path, monkeypatch)
     sent = sender(monkeypatch)
-    state = first_request(repo, task, model)
+    state = first_request(repo, task, model, source_bytes=12000)
+    # First deliver these complete results in a received normal worker wire.
+    clock.advance()
+    asyncio.run(model.model_copy(update={"operation_id": state["pending_operation_id"]}).ainvoke(messages_for(model, state)))
+    state = {**state, "messages": [*state["messages"], HumanMessage(content="New unconsumed continuation", id="next")],
+        "call_sequence": 2, "pending_operation_id": model.operation_prefix + "/2",
+        "prepared_context_operation_id": model.operation_prefix + "/2"}
+    middleware.keep = ("messages", 0)
     original = deepcopy(state)
     def crash(at, operation):
         if at == boundary and "/summary/" in operation:
@@ -157,10 +201,11 @@ def test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget(t
     rows = calls.rows()
     assert asyncio.run(middleware.abefore_model(state, None))["summary_operation_ids"] == result["summary_operation_ids"]
     assert state == original and calls.rows() == rows
-    assert len(sent) == 2 and len(rows) == 2
-    assert calls.ledger.summary()["spent_microusd"] == 280
+    assert len(sent) == 3 and len(rows) == 3
+    assert calls.ledger.summary()["spent_microusd"] == 420
     assert calls.ledger.summary()["held_microusd"] == 0
     assert len(result["summary_tool_results"]) == 9
+    assert result["messages"][-1] == state["messages"][-1]
 
 
 @pytest.mark.parametrize("unknown", [False, True])

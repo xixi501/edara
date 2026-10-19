@@ -36,7 +36,7 @@ def project_observation(observation):
             "documents_count", "review_pending", "unextracted_document_ids", "pending_extract_span_ids",
             "synthesis_current", "conclusion", "no_progress", "source_work_available",
             "accepted_relations", "accepted_resolutions", "pending_materials", "last_search_status",
-            "unavailable_review_object_ids") if key in view}
+            "unavailable_review_object_ids", "scientific_validation") if key in view}
         if view.get("material_coverage"):
             coverage = view["material_coverage"]
             item["material_coverage"] = {key: coverage[key] for key in (

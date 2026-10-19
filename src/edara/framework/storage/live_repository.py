@@ -76,6 +76,10 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
                     handoff_paused_predecessor=False, expected_predecessor_eligibility=None,
                     expected_scientific_continuation=None):
     config = LiveRunConfig.model_validate(config)
+    if config.scientific_validation is not None and (
+            predecessor_run_id is None or expected_scientific_continuation is None):
+        raise FrameworkError("invalid_continuation_changes",
+            "Scientific validation requires its sealed native predecessor and compatibility plan")
     if workspace.identity["mode"] != "live":
         raise FrameworkError("invalid_accounting", "A real run requires a separately created live workspace")
     ready = validate_live_configuration(config, parser_config)

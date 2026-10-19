@@ -167,7 +167,19 @@ def add_document(repo, task, item=None, label="document", parse=None):
 
 def finish(repo, task, draft=None, label="result"):
     draft = draft or ScienceDraft(kind=task.work_kind, text="Acquired all available authorized material")
-    call = saved(repo, task, label, draft)
+    # This is a logical simulation request, not live wire evidence. Preserve
+    # exactly the fixture's existing reads; building context here would create
+    # missing reads and hide tests of unread-source rejection.
+    from edara.framework.context.builder import context_package
+    package = repo.package(task)
+    reads = {read.span_id for read in repo.science_reads(task.task_id)}
+    readings = [{"ref": span.model_dump(mode="json"),
+                 "text": repo.blobs.get(document.text)[span.start:span.end]}
+                for document in repo.documents(task) for span in document.spans if span.span_id in reads]
+    packet = {"kind": "task_package", "package": context_package(task, package).model_dump(mode="json"),
+              "mandatory_spans": readings, "artifacts": repo.artifacts(task) if package.artifact_ids else []}
+    call = saved(repo, task, label, draft, request={"task": task.model_dump(mode="json"),
+        "provider_mode": "fake", "messages": messages_to_dict([HumanMessage(content=json.dumps(packet))])})
     result = ScienceResult(draft=draft, read_set=repo.science_reads(task.task_id), call_ids=(call,))
     return repo.submit(task, result), result
 

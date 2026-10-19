@@ -25,6 +25,9 @@ class ProposalSubmission:
                 if old[0] != fingerprint: raise FrameworkError("identity_conflict", "Proposal submission identity changed")
                 return self._receipt(db, task.task_id)
             package = self._package(db, task)
+            if task.work_kind != "external_evaluation":
+                from .scientific_validation import require_search
+                require_search(self, db, task.target_id)
             from .contribution_review import required as coverage_required
             scientific_coverage = coverage_required(self, db, task.target_id)
             draft = result.draft

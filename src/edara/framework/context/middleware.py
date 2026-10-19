@@ -169,49 +169,71 @@ class RecordedSummarization(SummarizationMiddleware):
     async def _unused_summarizer(self, messages):
         raise FrameworkError("missing_operation", "Summary must be bound to checkpointed state")
 
-    def _capacity_pressure(self, state):
-        """Rehearse the next complete wire using this task's saved wire contract.
-
-        This pure preview never claims an operation or admits spending. The
-        actual send still takes its current budget from the normal ledger.
-        The first request has no replay template; its normal boundary remains
-        authoritative, including when mandatory material alone cannot fit.
-        """
-        from ..providers.model_factory import maximum_capacity
+    def _worker_input(self, state):
+        """Use only this task's actual preceding scientific worker request."""
         backend = getattr(self.worker_model, "backend", None)
         prefix = getattr(self.worker_model, "operation_prefix", None)
         ordinal, pending = state.get("call_sequence", 0), state.get("pending_operation_id")
-        if not maximum_capacity(backend) or not prefix:
-            return False, {}
+        if backend is None or not prefix:
+            return {}
         if pending != f"{prefix}/{ordinal}":
-            raise FrameworkError("operation_conflict", "Capacity preview differs from the checkpointed worker identity")
+            raise FrameworkError("operation_conflict", "Summary differs from the checkpointed worker identity")
         repository = self.calls.repository
         with repository.workspace.connection() as db:
-            # An immutable request already exists: native replay, not a new
-            # summary or today's capacity decision, determines its messages.
-            if db.execute("SELECT 1 FROM operations WHERE operation_id=?", (pending,)).fetchone():
-                return False, None
+            current = db.execute("SELECT run_id,task_id FROM operations WHERE operation_id=?", (pending,)).fetchone()
+            if current:
+                if (current["run_id"], current["task_id"]) != (self.task.run_id, self.task.task_id):
+                    raise FrameworkError("identity_conflict", "Pending worker request belongs to another task or run")
+                return {"immutable": True}
             if ordinal < 1:
-                return False, {}
-            row = db.execute("SELECT run_id,task_id,request_ref FROM operations WHERE operation_id=?",
+                return {}
+            row = db.execute("SELECT * FROM operations WHERE operation_id=?",
                              (f"{prefix}/{ordinal - 1}",)).fetchone()
         if row is None:
+            return {}
+        from ..storage.worker_delivery import verified_worker_request
+        saved = verified_worker_request(repository, self.task, row)
+        if saved is None:
+            return {}
+        if saved.get("model_identity") != backend._llm_type:
+            raise FrameworkError("identity_conflict", "Summary worker model differs from its saved request")
+        if getattr(backend, "model_profile", None) is not None:
+            from ..storage.live_binding import select_profile
+            _, frozen = select_profile(repository.live_config(), self.task, saved["model_identity"])
+            if backend.model_profile != frozen:
+                raise FrameworkError("identity_conflict", "Summary worker profile differs from its frozen configuration")
+        return {"request": saved, "messages": messages_from_dict(saved["messages"])}
+
+    def _delivered_history_cutoff(self, state, previous):
+        """Never replace a message the worker has not received with a reference."""
+        messages = state["messages"]
+        delivered = {canonical(value) for value in messages_to_dict(previous.get("messages", []))}
+        for index, value in enumerate(messages_to_dict(messages)):
+            if canonical(value) not in delivered:
+                return min(_complete_history_cutoff(messages), self._find_safe_cutoff_point(messages, index))
+        return _complete_history_cutoff(messages)
+
+    def _capacity_pressure(self, state, previous=None):
+        """Pure complete-wire feasibility preview; dynamic output is legitimate.
+
+        The normal ledger still admits the actual summary and worker budgets.
+        This preview never claims an operation or admits spending.
+        """
+        from ..providers.model_factory import maximum_capacity
+        previous = self._worker_input(state) if previous is None else previous
+        if previous.get("immutable"):
+            return False, None
+        backend = getattr(self.worker_model, "backend", None)
+        if not maximum_capacity(backend) or "request" not in previous:
             return False, {}
-        if (row["run_id"], row["task_id"]) != (self.task.run_id, self.task.task_id):
-            raise FrameworkError("identity_conflict", "Capacity template belongs to another task or run")
-        saved = repository.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
-        if (saved.get("task") != self.task.model_dump(mode="json")
-                or saved.get("model_identity") != backend._llm_type):
-            raise FrameworkError("identity_conflict", "Capacity template changed its saved task or model")
-        from ..domain.live import PreparedModelCall
-        from ..providers.live import prepare_call, verify_prepared_call
+        saved, original = previous["request"], previous["messages"]
+        prefix = self.worker_model.operation_prefix
+        ordinal, pending = state.get("call_sequence", 0), state.get("pending_operation_id")
         profile = backend.model_profile
-        previous = messages_from_dict(saved["messages"])
-        verify_prepared_call(profile, PreparedModelCall.model_validate(saved["prepared_call"]),
-            messages=previous, tools=saved["tools"], parameters=saved.get("capacity_parameters"))
-        indexes = [index for index, message in enumerate(previous)
+        from ..providers.live import prepare_call
+        indexes = [index for index, message in enumerate(original)
             if isinstance(message, HumanMessage) and message.id == f"{prefix}/{ordinal - 1}/materials"]
-        if len(indexes) != 1 or any(not isinstance(message, SystemMessage) for message in previous[:indexes[0]]):
+        if len(indexes) != 1 or any(not isinstance(message, SystemMessage) for message in original[:indexes[0]]):
             # Callers without the native MandatoryContext wrapper cannot prove
             # the current prompt/schema from this saved request.
             return False, {}
@@ -219,19 +241,19 @@ class RecordedSummarization(SummarizationMiddleware):
         if (state.get("prepared_context_operation_id") != pending or not isinstance(context, dict)):
             return False, {}  # No complete current input to rehearse exactly.
         material = HumanMessage(content=canonical(context).decode(), id=f"{pending}/materials")
-        messages = [*previous[:indexes[0]], material, *state["messages"]]
+        messages = [*original[:indexes[0]], material, *state["messages"]]
         budget = {"schema_version": "edara.framework-capacity-budget/v1", "operation_id": pending,
             "run_id": self.task.run_id, "task_id": self.task.task_id,
             "campaign_id": "capacity-only-not-admitted", "task_calls_remaining": 1,
             "available_microusd": 2**63 - 1, "purpose": "context-only; not spend authorization"}
         try:
-            prepared = prepare_call(profile, messages, saved["tools"],
+            prepare_call(profile, messages, saved["tools"],
                 parameters=saved.get("capacity_parameters"), capacity_budget=budget)
         except FrameworkError as error:
             if error.code != "context_capacity":
                 raise
             return True, {}
-        return prepared.output_limit < profile.max_output_tokens, {}
+        return False, {}  # max_available selects the maximum feasible output.
 
     def _saved_correction_messages(self, operation_id, fallback):
         repository = self.calls.repository
@@ -293,16 +315,22 @@ class RecordedSummarization(SummarizationMiddleware):
             raise FrameworkError("missing_operation", "Identity middleware must run before summarization")
         # Reuse framework selection and AI/tool-pair boundaries, not its transport.
         messages = state["messages"]
-        pressure, context_update = await asyncio.to_thread(self._capacity_pressure, state)
+        previous = await asyncio.to_thread(self._worker_input, state)
+        pressure, context_update = await asyncio.to_thread(self._capacity_pressure, state, previous)
         if context_update is None:
             return None  # Existing request must keep its original replay input.
         if not pressure and not self._should_summarize(messages, self.token_counter(messages)):
             return context_update or None
         cutoff = (_complete_history_cutoff(messages) if pressure
                   else self._determine_cutoff_index(messages))
+        cutoff = min(cutoff, self._delivered_history_cutoff(state, previous))
         if cutoff <= 0:
+            if pressure:
+                raise FrameworkError("context_capacity", "Complete mandatory material and undelivered worker history exceed capacity; no new tool result was hidden")
             return context_update or None
         selected, preserved = self._partition_messages(messages, cutoff)
+        if pressure and (await asyncio.to_thread(self._capacity_pressure, {**state, "messages": preserved}, previous))[0]:
+            raise FrameworkError("context_capacity", "Complete mandatory material and undelivered worker history exceed capacity; no new tool result was hidden")
         digest = hashlib.sha256(canonical(messages_to_dict(selected))).hexdigest()
         operation_id = f"{pending}/summary/{digest}"
         from .working_history import enabled, compact_history, pinned_obligations

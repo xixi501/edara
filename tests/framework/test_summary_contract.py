@@ -43,6 +43,9 @@ def summarizer(tmp_path, response):
     calls, backend = AsyncCalls(repo), SummaryReply(response)
     middleware = RecordedSummarization(RepositoryView(task), task, calls, WorkingMemoryFakeModel(),
         summary_backend=backend, trigger=("messages", 2), keep=("messages", 1))
+    # Parser-only fixture: all quoted history is assumed previously delivered.
+    # First scientific delivery is tested with real saved worker wires separately.
+    middleware._delivered_history_cutoff = lambda state, previous: len(state["messages"])
     middleware.repo.live_config = lambda: SimpleNamespace(max_format_repairs_per_task=1)
     return repo, task, calls, backend, middleware
 

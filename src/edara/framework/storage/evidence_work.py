@@ -21,13 +21,20 @@ def enabled(repo, db, target):
 
 
 def outcomes(repo, db, target):
+    from .scientific_validation import configuration, run_scope
+    validation = configuration(repo, db, target)
     return [json.loads(row[0]) for row in db.execute(
-        "SELECT m.value FROM tasks t JOIN metadata m ON m.key='evidence-outcome:'||t.task_id "
+        "SELECT m.value,t.run_id FROM tasks t JOIN metadata m ON m.key='evidence-outcome:'||t.task_id "
         "JOIN runs r ON r.run_id=t.run_id WHERE r.campaign_id=? AND json_extract(t.data,'$.target_id')=? "
-        "ORDER BY t.rowid", (repo._info(db)["campaign_id"], target))]
+        "ORDER BY t.rowid", (repo._info(db)["campaign_id"], target))
+        if validation is None or run_scope(db, row[1], target) == validation["validation_scope"]]
 
 
 def scope(view):
+    validation = view.get("scientific_validation")
+    if validation and not validation["search_completed"]:
+        return {"gap_ids": [validation["exploration_gap_id"]], "methods": ["external_search"],
+            "meaning": "This authorized validation must first execute scoped literature search; old history and local PDFs do not satisfy this execution obligation."}
     return {"gap_ids": [g["gap_id"] for g in view["gaps"] if g["status"] == "open"],
         "methods": ["reread", "external_search", "reliable_view"] if view.get("supplemental_search", True)
             else ["reread", "reliable_view"],
@@ -38,6 +45,11 @@ def bind(repo, db, task, package, draft, decision_id):
     if task.work_kind != "acquire" or not enabled(repo, db, task.target_id):
         return package
     request = draft.acquisition
+    from .scientific_validation import state as validation_state
+    validation = validation_state(repo, db, task.target_id)
+    if validation and not validation["search_completed"] and (request is None or
+            request.method != "external_search" or set(request.gap_ids) != {validation["exploration_gap_id"]}):
+        raise FrameworkError("illegal_action", "The first validation acquisition must bind its actual search obligation")
     gaps = {g.gap_id: g for g in repo._gaps(db, task.target_id) if g.status == "open"}
     if request is None or len(set(request.gap_ids)) != len(request.gap_ids) or not set(request.gap_ids) <= gaps.keys():
         raise FrameworkError("illegal_action", "Acquisition requires an explicit current gap-bound Policy request")

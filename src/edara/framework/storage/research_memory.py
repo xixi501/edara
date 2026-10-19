@@ -223,12 +223,16 @@ def _entries(repo):
     records = []
     with repo.workspace.connection() as db:
         db.execute("BEGIN")
+        from .scientific_validation import memory_runs
+        allowed_runs = memory_runs(repo, db)
         for table in ("science_artifacts", "proposal_artifacts", "failures"):
             key = "task_id" if table == "failures" else "artifact_id"
             rows = db.execute(f"SELECT r.run_id,r.{key} FROM {table} r JOIN tasks t "
                 "ON r.run_id=t.run_id AND r.task_id=t.task_id "
                 "WHERE json_extract(t.data,'$.work_kind')!='external_evaluation' ORDER BY r.run_id,r.rowid").fetchall()
             for row in rows:
+                if allowed_runs is not None and row[0] not in allowed_runs:
+                    continue
                 records.append(_origin(repo, db, table, row[0], row[1], source_identity=source_identity)[0])
     return records
 
@@ -251,8 +255,9 @@ async def rebuild_index(repo):
             "memory_ids": [entry["memory_id"] for entry in entries]}
 
 
-def _visible(task, entry):
-    return not task.challenge_of or entry["blind_safe"]
+def _visible(task, entry, allowed_runs=None):
+    return ((allowed_runs is None or entry["reference"]["run_id"] in allowed_runs)
+            and (not task.challenge_of or entry["blind_safe"]))
 
 
 def _public(task, entry):
@@ -272,6 +277,9 @@ def _visible_keywords(task, entry):
 async def search_memory(repo, task, query="", kind="all", limit=10, offset=0):
     _authorize(repo, task, "search_memory")
     options = SearchMemoryInput(query=query, kind=kind, limit=limit, offset=offset)
+    from .scientific_validation import memory_runs
+    with repo.workspace.connection() as db:
+        allowed_runs = memory_runs(repo, db)
     indexed = await rebuild_index(repo)
     valid = set(indexed["memory_ids"])
     candidates = []
@@ -283,7 +291,7 @@ async def search_memory(repo, task, query="", kind="all", limit=10, offset=0):
         while True:
             page = await store.asearch(_namespace(repo, "entries"), filter=filters, limit=100, offset=start)
             # Visibility precedes lexical scoring, including old derived rows.
-            candidates.extend(item.value for item in page if item.key in valid and _visible(task, item.value))
+            candidates.extend(item.value for item in page if item.key in valid and _visible(task, item.value, allowed_runs))
             if len(page) < 100:
                 break
             start += len(page)
@@ -318,9 +326,11 @@ def _read(repo, task, memory_id):
     with repo.workspace.connection() as db:
         db.execute("BEGIN")
         entry, content, reviews = _origin(repo, db, reference["table"], reference["run_id"], reference["object_id"])
+        from .scientific_validation import memory_runs
+        allowed_runs = memory_runs(repo, db)
     if entry["reference"] != reference:
         raise FrameworkError("stale_memory", "Original memory content changed; search again for its exact version")
-    if not _visible(task, entry):
+    if not _visible(task, entry, allowed_runs):
         raise FrameworkError("unauthorized", "Memory is hidden from this independent challenge")
     receipt = {"reference": reference, "current": entry["current"],
                "state_fingerprint": _summary_fingerprint(task, entry)}
@@ -411,7 +421,8 @@ def authorize_summary_request(repo, db, task, request):
     if grant is None or json.loads(grant[0]) != reference:
         raise FrameworkError("unauthorized", "Summary requires this task's exact memory grant")
     entry, content, reviews = _origin(repo, db, reference["table"], reference["run_id"], reference["object_id"])
-    if entry["reference"] != reference or not _visible(task, entry):
+    from .scientific_validation import memory_runs
+    if entry["reference"] != reference or not _visible(task, entry, memory_runs(repo, db)):
         raise FrameworkError("unauthorized", "Summary reference changed or is hidden from this task")
     cache_id, backend = _summary_cache(repo, task, entry)
     if payload["cache_id"] != cache_id or request.get("model_identity") != backend._llm_type:

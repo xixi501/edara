@@ -23207,6 +23207,150 @@
       ],
       "status": "accepted",
       "title": "Continue compatible committed scientific stages through the existing framework handoff"
+    },
+    {
+      "feature_id": "P333-X41",
+      "title": "Bind research coverage and contribution review to the existing scientific gates",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Source-faithfulness acceptance and topic-gap closure do not establish extraction sufficiency, scoped literature exploration, or a candidate knowledge contribution. Existing material coverage and rubric gates need exact early evidence bindings.",
+      "expected_behavior": "Opt-in scientific coverage contract extends extraction receipts, independent six-dimension material coverage, CandidateAssessment and existing RubricJudgment. Historical completed searches can be referenced without resend; module coverage, located claim status and contribution checks feed existing selection and completion gates. Preserve all legacy records and scientific review independence.",
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "0c6fb7a467159b8313e1956954a6527b1ea0c612",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/coverage.py",
+            "sha256": "9fd5fcab62a9ee375a5d9717d669b3ffd1d99d421edb68dfc9b2b248d9127fb4"
+          },
+          {
+            "path": "src/edara/framework/domain/proposal.py",
+            "sha256": "396fb22d270add41aee0f5d2b581a9487fb00461eadb1f0394cadf9dd8a47c7d"
+          },
+          {
+            "path": "src/edara/framework/design/rules.py",
+            "sha256": "587eb7147d6333a8fcdd4fb13b05ed8cbe89a950af557cd05b6ae83b6a38625f"
+          },
+          {
+            "path": "src/edara/framework/storage/material_coverage.py",
+            "sha256": "46aed8f9dba72805a1b7ea2d2edd198961fa46395ec4f3c08891da157c8fe166"
+          },
+          {
+            "path": "src/edara/framework/storage/proposal_submission.py",
+            "sha256": "efedddb7fbddc08c5a32decb908098bdc93e93405546099ce0b942c501df0a25"
+          }
+        ],
+        "input_bundle_sha256": "f7dacf8ae9be1c364de757ee0f28adc0c8f2ec3884cd54a30ff946ac1080688b",
+        "observation": "Read-only run56 audit: stopped with one candidate, no formal assessment/comparison or complete Proposal; source-faithfulness acceptance does not establish research coverage or contribution."
+      },
+      "consumers": [
+        "Extraction and material coverage",
+        "Candidate assessment and existing selection",
+        "Existing fourteen-rubric final review and exact Proposal eligibility"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X32",
+          "P333-X40"
+        ],
+        "components": [
+          "langgraph",
+          "langchain"
+        ]
+      },
+      "implementation": {
+        "boundary": "Extend existing contracts, source/read-set validators and gates; no NoveltyAgent, score, retry ledger or recovery framework.",
+        "paths": [
+          "src/edara/framework/domain/coverage.py",
+          "src/edara/framework/domain/proposal.py",
+          "src/edara/framework/design/rules.py",
+          "src/edara/framework/storage/material_coverage.py",
+          "src/edara/framework/storage/proposal_submission.py",
+          "src/edara/framework/storage/scientific_coverage.py",
+          "src/edara/framework/storage/contribution_review.py",
+          "tests/framework/test_scientific_coverage_integration.py"
+        ],
+        "commits": []
+      },
+      "non_goals": [
+        "No paid model request or new real run.",
+        "No rewriting old runs, source reviews, responses, failures, costs or unknown holds.",
+        "No count-based scientific acceptance or mandatory atoms-per-paper."
+      ],
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_scientific_coverage_integration.py::test_existing_host_reaches_reviewed_proposal_and_idempotent_resume",
+          "tests/framework/test_scientific_coverage_integration.py::test_module_gap_incremental_extraction_independent_review_and_resume_close_existing_chain"
+        ],
+        "metrics": [
+          {
+            "metric_id": "actual_search_and_history_binding",
+            "evidence_field": "checks.actual_search_and_history_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "specific_modules_and_incremental_extraction",
+            "evidence_field": "checks.specific_modules_and_incremental_extraction",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "located_claims_and_knowledge_increment",
+            "evidence_field": "checks.located_claims_and_knowledge_increment",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "existing_rubrics_and_obligations",
+            "evidence_field": "checks.existing_rubrics_and_obligations",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "shared_selection_and_completion_gates",
+            "evidence_field": "checks.shared_selection_and_completion_gates",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "idempotent_recovery_and_accounting",
+            "evidence_field": "checks.idempotent_recovery_and_accounting",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "legacy_contract_and_original_records_preserved",
+            "evidence_field": "checks.legacy_contract_and_original_records_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline fake-provider fixtures; existing run56 audit is diagnostic, not a new scientific judgment."
+        }
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      },
+      "result": null
     }
   ],
   "registry_id": "edara-public-features",

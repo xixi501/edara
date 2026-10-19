@@ -1280,6 +1280,65 @@ def _scientific_validation_preview(configuration, continuation):
             "Engineering successors keep the same validation_scope; original fees, unknown holds and subject authority remain unchanged."}
 
 
+def _resume_result_capture(content: str) -> str:
+    """Keep the CLI's original diagnostics when it returns errors on stderr."""
+    before = '''with contextlib.redirect_stdout(io.StringIO()) as output:
+    result = main(["resume", "--workspace", identity["workspace"], "--run-id", repo.run_id, "--provider", "live"])
+text = output.getvalue()
+atomic_write_bytes(root / f"resume-{sequence}-stdout.jsonl", text.encode("utf-8"))
+atomic_write_bytes(root / f"resume-{sequence}-result.json", canonical(json.loads(text)))
+print(text, end="", flush=True)
+raise SystemExit(result)
+'''
+    after = '''with contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+    result = main(["resume", "--workspace", identity["workspace"], "--run-id", repo.run_id, "--provider", "live"])
+text, errors = output.getvalue(), diagnostics.getvalue()
+stdout_name, stderr_name = f"resume-{sequence}-stdout.jsonl", f"resume-{sequence}-stderr.log"
+atomic_write_bytes(root / stdout_name, text.encode("utf-8"))
+atomic_write_bytes(root / stderr_name, errors.encode("utf-8"))
+
+def cli_objects(raw):
+    # The CLI emits one top-level JSON object. Warnings can surround it on stderr.
+    decoder, values, offset = json.JSONDecoder(), [], 0
+    for line in raw.splitlines(keepends=True):
+        if line.startswith("{"):
+            try:
+                value, _ = decoder.raw_decode(raw[offset:])
+            except ValueError:
+                pass
+            else:
+                if isinstance(value, dict):
+                    values.append(value)
+        offset += len(line)
+    return values
+
+candidates = [(stream, value) for stream, raw in (("stdout", text), ("stderr", errors))
+              for value in cli_objects(raw)]
+exit_code = result
+if len(candidates) == 1:
+    stream, payload = candidates[0]
+    if payload.get("error") is not None:
+        exit_code = result or 1
+    elif result:
+        payload["error"] = {"code": "cli_execution_failed",
+            "message": "CLI returned a nonzero exit code; inspect the preserved stdout and stderr."}
+else:
+    stream = None
+    payload = {"run_id": repo.run_id, "error": {"code": "invalid_cli_output",
+        "message": "CLI did not emit exactly one JSON result; inspect the preserved stdout and stderr."}}
+    exit_code = result or 1
+payload["operator_execution"] = {"cli_exit_code": result, "exit_code": exit_code,
+    "result_stream": stream, "stdout_file": stdout_name, "stderr_file": stderr_name}
+atomic_write_bytes(root / f"resume-{sequence}-result.json", canonical(payload))
+print(text, end="", flush=True)
+print(errors, end="", file=sys.stderr, flush=True)
+raise SystemExit(exit_code)
+'''
+    if content.count(before) != 1:
+        raise ToolFailure("Attempt31 resume.py result capture anchor changed", code="operator_template_changed")
+    return content.replace(before, after, 1)
+
+
 def _generate_operator_scripts(
     data_root: Path, run_dir: Path, attempt: int, *, handoff_paused_predecessor: bool = False,
     continue_compatible_predecessor: bool = False,
@@ -1404,6 +1463,8 @@ def _generate_operator_scripts(
                     f'{indent}    db.execute("BEGIN")\n'
                     f'{indent}    verify_continuation(repo, db, continuation)\n')
                 content = content[:start] + verification + content[start:]
+        if name == "resume.py":
+            content = _resume_result_capture(content)
         destination = run_dir / name
         destination.write_text(content, encoding="utf-8", newline="\n")
         compile(content, str(destination), "exec")

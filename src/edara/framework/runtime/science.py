@@ -170,11 +170,48 @@ def validate_batch(response: AIMessage, task, repo):
         raise
 
 
+def _local_read_names(task, repo):
+    names = set(LOCAL_READ_INPUTS)
+    # A single locate may use a remote selector. Only lexical locations share
+    # the local receipt queue; remote cancellation and transport stay native.
+    if "locate" in task.allowed_capabilities and repo.package(task).selector != "lexical":
+        names.remove("locate")
+    return names
+
+
+async def _serialized_local_read(lock, invoke):
+    async with lock:
+        pending = asyncio.create_task(invoke())
+        cancelled = False
+        while not pending.done():
+            try:
+                await asyncio.shield(pending)
+            except asyncio.CancelledError:
+                # Cancelling to_thread does not stop its SQLite thread. Drain
+                # this local operation before another tool can acquire the lock.
+                cancelled = True
+            except BaseException:
+                if not cancelled:
+                    raise
+        if cancelled:
+            if not pending.cancelled():
+                pending.exception()  # Consume a concurrent failure before cancellation propagates.
+            raise asyncio.CancelledError
+        return pending.result()
+
+
 class ToolAuthorization(AgentMiddleware):
     def __init__(self, task, repo):
         self.task, self.repo = task, repo
+        self._local_reads = asyncio.Lock()
+        self._local_names = _local_read_names(task, repo)
 
     async def awrap_tool_call(self, request, handler):
+        if request.tool_call["name"] in self._local_names:
+            return await _serialized_local_read(self._local_reads, lambda: self._execute(request, handler))
+        return await self._execute(request, handler)
+
+    async def _execute(self, request, handler):
         from ..storage.readonly_tools import rejected_span_message
         rejected = await asyncio.to_thread(rejected_span_message, request, self.task, self.repo)
         if rejected is not None:

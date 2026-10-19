@@ -182,8 +182,20 @@ def main():
     return identity
 '''
     (template / "start.py").write_text(start, encoding="utf-8")
-    for name in ("resume.py", "observe.py"):
-        (template / name).write_text('"""Attempt 31: immutable fixture"""\n', encoding="utf-8")
+    (template / "observe.py").write_text('"""Attempt 31: immutable fixture"""\n', encoding="utf-8")
+    (template / "resume.py").write_text('''"""Attempt 31: immutable fixture"""
+import contextlib
+import io
+import json
+import sys
+with contextlib.redirect_stdout(io.StringIO()) as output:
+    result = main(["resume", "--workspace", identity["workspace"], "--run-id", repo.run_id, "--provider", "live"])
+text = output.getvalue()
+atomic_write_bytes(root / f"resume-{sequence}-stdout.jsonl", text.encode("utf-8"))
+atomic_write_bytes(root / f"resume-{sequence}-result.json", canonical(json.loads(text)))
+print(text, end="", flush=True)
+raise SystemExit(result)
+''', encoding="utf-8")
     return data, template
 
 
@@ -217,6 +229,67 @@ def test_generate_refuses_template_without_explicit_creation_anchor(tmp_path):
     target.mkdir()
     with pytest.raises(attempt.ToolFailure) as error:
         attempt._generate_operator_scripts(data, target, 52, handoff_paused_predecessor=True)
+    assert error.value.code == "operator_template_changed"
+
+
+@pytest.mark.parametrize("cli_code,stdout,stderr,expected_code,expected_error,stream", [
+    (0, '{"run_id":"fixture","stopped":false}\n', 'RuntimeWarning: fixture\n', 0, None, "stdout"),
+    (3, "", 'RuntimeWarning: fixture\n{"error":{"code":"execution_error","message":"database is locked"}}\n',
+     3, "execution_error", "stderr"),
+    (3, "", 'RuntimeWarning: fixture\n{\n  "error": {"code":"execution_error","message":"locked"}\n}\nLater warning\n',
+     3, "execution_error", "stderr"),
+    (3, 'partial non-JSON text\n', 'original CLI diagnostic\n', 3, "invalid_cli_output", None),
+    (0, "", 'original CLI diagnostic\n', 1, "invalid_cli_output", None),
+    (0, '{"error":{"code":"execution_error","message":"bad return code"}}\n', "",
+     1, "execution_error", "stdout"),
+    (3, '{"run_id":"fixture","stopped":false}\n', 'nonzero CLI diagnostic\n',
+     3, "cli_execution_failed", "stdout"),
+    (0, '{"run_id":"fixture"}\n{"run_id":"other"}\n', "", 1, "invalid_cli_output", None),
+])
+def test_generated_resume_preserves_cli_result_and_diagnostics(
+    tmp_path, cli_code, stdout, stderr, expected_code, expected_error, stream,
+):
+    from types import SimpleNamespace
+    import sys
+    data, template = operator_templates(tmp_path)
+    original = (template / "resume.py").read_bytes()
+    target = tmp_path / "resume-output"
+    target.mkdir()
+    attempt._generate_operator_scripts(data, target, 60)
+    invocations = []
+
+    def fake_main(arguments):
+        invocations.append(arguments)
+        print(stdout, end="")
+        print(stderr, end="", file=sys.stderr)
+        return cli_code
+
+    namespace = {"root": target, "sequence": 2, "repo": SimpleNamespace(run_id="fixture"),
+        "identity": {"workspace": "unused-fake-workspace"}, "main": fake_main,
+        "atomic_write_bytes": lambda path, content: path.write_bytes(content),
+        "canonical": attempt._canonical}
+    with pytest.raises(SystemExit) as stopped:
+        exec(compile((target / "resume.py").read_text(encoding="utf-8"), str(target / "resume.py"), "exec"), namespace)
+    assert stopped.value.code == expected_code
+    assert invocations == [["resume", "--workspace", "unused-fake-workspace", "--run-id", "fixture", "--provider", "live"]]
+    assert (template / "resume.py").read_bytes() == original
+    assert (target / "resume-2-stdout.jsonl").read_bytes() == stdout.encode("utf-8")
+    assert (target / "resume-2-stderr.log").read_bytes() == stderr.encode("utf-8")
+    saved = json.loads((target / "resume-2-result.json").read_bytes())
+    assert saved.get("error", {}).get("code") == expected_error
+    if expected_error == "execution_error":
+        assert saved["error"]["message"] in {"database is locked", "locked", "bad return code"}
+    assert saved["operator_execution"] == {"cli_exit_code": cli_code, "exit_code": expected_code,
+        "result_stream": stream, "stdout_file": "resume-2-stdout.jsonl", "stderr_file": "resume-2-stderr.log"}
+
+
+def test_generate_refuses_changed_resume_result_capture(tmp_path):
+    data, template = operator_templates(tmp_path)
+    (template / "resume.py").write_text("print('unrecognized resume wrapper')\n", encoding="utf-8")
+    target = tmp_path / "changed-resume"
+    target.mkdir()
+    with pytest.raises(attempt.ToolFailure) as error:
+        attempt._generate_operator_scripts(data, target, 60)
     assert error.value.code == "operator_template_changed"
 
 

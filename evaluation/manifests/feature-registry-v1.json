@@ -24040,6 +24040,20 @@
             "evidence_location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
             "evidence_field": "maintenance.catalog_screening_feedback",
             "distinct_nodes_finally_passed": 89
+          },
+          "local_read_lock_contention": {
+            "status": "registered",
+            "observed_source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+            "problem": "Two settled worker responses spawned 32/35 native local read nodes; checkpointed tool errors record database is locked and sibling cancellations, with partial ToolMessages preserved. Summary/model response delivery and Store were not the failed nodes.",
+            "change": "Keep atomic batch admission, native ToolNode and exact tool identities; serialize task-local local-read execution outside SQLite rather than raising global busy timeouts or retrying model sends. Preserve normal host task parallelism and remote tool behavior.",
+            "recovery": "Use source-authenticated same-run maintenance with an exact settled batch plus safe checkpoint error proof; add no task replay or model retry grant, then resume the existing worker checkpoint to complete remaining tools.",
+            "acceptance": [
+              "Deterministic isolated native read-batch contention reproducer with real SQLite transactions.",
+              "Science and Proposal local batches retain all tool results and authorization, allow cancellation, and do not overlap local read bodies.",
+              "Partial tool completion resumes without a new model send or changed prior fees/requests.",
+              "Wrong checkpoint, ordinary scope failures, unknown/unsettled responses and mixed/foreign tools cannot obtain maintenance eligibility.",
+              "Operator error capture preserves the original CLI error rather than masking it with empty-stdout JSON parsing."
+            ]
           }
         }
       },

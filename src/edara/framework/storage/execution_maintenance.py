@@ -30,7 +30,8 @@ EXECUTION_FILES = {
     "framework/storage/execution_maintenance.py",
     "framework/storage/extraction_scope.py", "framework/storage/science_submission.py",
     "framework/storage/model_recovery_adapter.py", "framework/storage/live_calls.py",
-    "framework/providers/live.py", "framework/runtime/host.py", "framework/runtime/science.py", "framework/version.py",
+    "framework/providers/live.py", "framework/runtime/host.py", "framework/runtime/science.py",
+    "framework/runtime/proposal.py", "framework/version.py",
     "framework/providers/recovery_policy.py",
     # Removed paths remain explicit migration inputs, never runtime imports.
     "agent/model_recovery.py", "llm/transfer_diagnostics.py", "artifacts.py", "errors.py",
@@ -186,6 +187,98 @@ def _catalog_screening_guard(repo, db, task_id):
             "package_sha256": sha(package.model_dump(mode="json")), "catalog_source_ids": list(sources)}
 
 
+def _local_read_batch_guard(repo, db, target):
+    """Bind a settled local batch to its latest failed native tool checkpoint."""
+    import ormsgpack
+    from langchain_core.messages import AIMessage, messages_from_dict
+    from ..domain.workspace import ScopedBlob
+    from .readonly_tools import LOCAL_READ_INPUTS, admit_batch
+    from .worker_delivery import verified_worker_request
+
+    if (not isinstance(target, dict) or set(target) != {"operation_id", "checkpoint_id", "error_task_id"}
+            or any(not isinstance(value, str) or not value for value in target.values())):
+        raise FrameworkError("maintenance_ineligible", "A local read guard requires exact operation and checkpoint error identities")
+    row = repo._operation(db, target["operation_id"])
+    task = repo._task(db, row["task_id"])
+    latest = db.execute("SELECT operation_id FROM operations WHERE run_id=? AND task_id=? AND kind='model' ORDER BY rowid DESC LIMIT 1",
+                        (repo.run_id, task.task_id)).fetchone()
+    if (not latest or latest[0] != row["operation_id"] or row["phase"] != "received" or row["cost"] is None
+            or row["hold"] or not row["response_ref"] or repo.is_cancelled(task.task_id)
+            or db.execute("SELECT 1 FROM commits WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()
+            or db.execute("SELECT 1 FROM failures WHERE run_id=? AND task_id=?", (repo.run_id, task.task_id)).fetchone()):
+        raise FrameworkError("maintenance_ineligible", "Local read recovery needs the pending task's last settled worker response")
+    if verified_worker_request(repo, task, row, db=db) is None:
+        raise FrameworkError("maintenance_ineligible", "Local read recovery needs an original normal worker wire")
+    response = messages_from_dict([repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))])[0]
+    if (not isinstance(response, AIMessage) or response.invalid_tool_calls or len(response.tool_calls) < 2
+            or any(call["name"] not in LOCAL_READ_INPUTS for call in response.tool_calls)):
+        raise FrameworkError("maintenance_ineligible", "Only an admitted local read batch can use this guard")
+    admit_batch(repo, task, response.tool_calls, inspect_only=True)
+    for call in response.tool_calls:
+        admitted = db.execute("SELECT task_id,name,args FROM tools WHERE run_id=? AND operation_id=?",
+                              (repo.run_id, task.task_id + "/" + call["id"])).fetchone()
+        if admitted is None or tuple(admitted) != (task.task_id, call["name"], dump(call["args"])):
+            raise FrameworkError("maintenance_ineligible", "The complete original read batch must already be admitted")
+    checkpoint = repo.root / "checkpoints.sqlite"
+    if not checkpoint.is_file():
+        raise FrameworkError("maintenance_ineligible", "A saved native worker checkpoint is required")
+    thread = f"{repo.run_id}/worker/{task.task_id}"
+    with sqlite3.connect(checkpoint.as_uri() + "?mode=ro", uri=True) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("BEGIN")
+        saved = connection.execute("SELECT checkpoint_id,type,checkpoint FROM checkpoints WHERE thread_id=? AND checkpoint_ns='' ORDER BY checkpoint_id DESC LIMIT 1",
+                                   (thread,)).fetchone()
+        error = connection.execute("SELECT task_path,type,value FROM writes WHERE thread_id=? AND checkpoint_ns='' AND checkpoint_id=? AND task_id=? AND idx=-1 AND channel='__error__'",
+                                   (thread, target["checkpoint_id"], target["error_task_id"])).fetchone()
+    if not saved or saved["checkpoint_id"] != target["checkpoint_id"] or not error:
+        raise FrameworkError("maintenance_ineligible", "Local read error must belong to the latest exact worker checkpoint")
+    marker = object()
+
+    def saved_ai_message(code, data):
+        # Read only the known Pydantic AIMessage envelope as primitive data.
+        # Do not run JsonPlus constructors, revive Send objects or load pickle.
+        if code != 5:
+            return None
+        fields = ormsgpack.unpackb(data, ext_hook=lambda *_: None, option=ormsgpack.OPT_NON_STR_KEYS)
+        if (isinstance(fields, (list, tuple)) and len(fields) == 4
+                and fields[:2] == ["langchain_core.messages.ai", "AIMessage"]
+                and isinstance(fields[2], dict)):
+            return marker, fields[2]
+        return None
+
+    try:
+        checkpoint_data = (ormsgpack.unpackb(saved["checkpoint"], ext_hook=saved_ai_message,
+                           option=ormsgpack.OPT_NON_STR_KEYS) if saved["type"] == "msgpack" else {})
+        channels = checkpoint_data.get("channel_values", {})
+        messages = channels.get("messages", [])
+        originals = [item[1] for item in messages if isinstance(item, tuple) and len(item) == 2 and item[0] is marker]
+        same_batch = (channels.get("prepared_context_operation_id") == row["operation_id"] and bool(originals)
+                      and not originals[-1].get("invalid_tool_calls")
+                      and originals[-1].get("tool_calls") == response.tool_calls)
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        same_batch = False
+    if not same_batch:
+        raise FrameworkError("maintenance_ineligible", "Checkpoint's exact original AI tool batch differs from the settled response")
+    match = re.fullmatch(r"~__pregel_push, [0-9]{10}, ([0-9]{10})", error["task_path"] or "")
+    try:
+        # Native LangGraph stores exceptions here as strings. Never revive a
+        # checkpoint object, extension constructor or pickle to diagnose it.
+        message = ormsgpack.unpackb(error["value"]) if error["type"] == "msgpack" else None
+    except (ValueError, TypeError):
+        message = None
+    if (not match or int(match[1]) >= len(response.tool_calls)
+            or type(message) is not str or message != "OperationalError('database is locked')"):
+        raise FrameworkError("maintenance_ineligible", "Checkpoint does not prove the exact local read lock failure")
+    return {**target, "task_id": task.task_id, "thread_id": thread,
+            "tool_call_id": response.tool_calls[int(match[1])]["id"], "batch_size": len(response.tool_calls),
+            "request_ref": row["request_ref"], "response_ref": row["response_ref"],
+            "send_count": row["send_count"], "cost_microusd": row["cost"],
+            "tool_batch_sha256": sha(response.tool_calls),
+            "checkpoint_sha256": hashlib.sha256(saved["checkpoint"]).hexdigest(),
+            "error_sha256": hashlib.sha256(error["value"]).hexdigest()}
+
+
 def _preview(repo, db, specification):
     from .resources import _confirmed_recovery
     from .readonly_tools import remote_batch_feedback
@@ -263,6 +356,10 @@ def _preview(repo, db, specification):
                       for task_id in specification.get("catalog_screening_guards", [])]
     if len(catalog_guards) != len({item["task_id"] for item in catalog_guards}):
         raise FrameworkError("maintenance_ineligible", "Duplicate catalogue feedback targets")
+    local_read_guards = [_local_read_batch_guard(repo, db, target)
+                        for target in specification.get("local_read_batch_guards", [])]
+    if len(local_read_guards) != len({item["task_id"] for item in local_read_guards}):
+        raise FrameworkError("maintenance_ineligible", "Duplicate local read checkpoint targets")
     unknown_recovery = []
     for operation_id in specification.get('unknown_operations', []):
         from . import model_recovery_adapter as adapter
@@ -295,13 +392,14 @@ def _preview(repo, db, specification):
             prospective[identity]=prospective.get(identity,0)+amount
             if prospective[identity]>remaining:
                 raise FrameworkError('resource_limit','Combined recovery reservations exceed an existing budget scope')
-    if not grants and not replay and not extraction_guards and not catalog_guards and not unknown_recovery:
+    if not grants and not replay and not extraction_guards and not catalog_guards and not local_read_guards and not unknown_recovery:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
             "snapshot": _snapshot(repo, db), "specification": specification, "source_proof": source_proof,
             "grants": grants, "replay": replay,
             **({'extraction_guards':extraction_guards} if extraction_guards else {}),
-            **({'catalog_screening_guards':catalog_guards} if catalog_guards else {})}
+            **({'catalog_screening_guards':catalog_guards} if catalog_guards else {}),
+            **({'local_read_batch_guards':local_read_guards} if local_read_guards else {})}
     if unknown_recovery:
         from .model_recovery_adapter import AUTOMATIC_POLICY
         body.update(unknown_recovery=unknown_recovery,model_recovery_policy=dict(AUTOMATIC_POLICY),

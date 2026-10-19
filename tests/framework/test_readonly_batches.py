@@ -44,16 +44,16 @@ def tool_limit(repo, task, limit):
     return task
 
 
-def batch_worker(tmp_path, monkeypatch, *, invalid=None, locate=False):
+def batch_worker(tmp_path, monkeypatch, *, invalid=None, locate=False, count=10):
     client = httpx.AsyncClient
-    repo, task, calls, requests, _ = native_review(tmp_path, monkeypatch, extra_count=10,
+    repo, task, calls, requests, _ = native_review(tmp_path, monkeypatch, extra_count=count,
         family="deepseek" if locate else "glm")
-    task = tool_limit(repo, task, 9 if invalid == "over_budget" else 10)
+    task = tool_limit(repo, task, count - 1 if invalid == "over_budget" else count)
     with repo.workspace.transaction() as db:
         settings = json.loads(repo._question(db, task.target_id)["data"])
         settings["summary_trigger"] = 100  # Inspect the complete native ToolMessage round trip.
         db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id=?", (dump(settings), repo.run_id, task.target_id))
-    spans = repo.documents(task)[0].spans[-10:]
+    spans = repo.documents(task)[0].spans[-count:]
     proposals = calls_for(spans)
     if locate:
         proposals = [{"id": f"locate-{i}", "name": "locate", "args": {

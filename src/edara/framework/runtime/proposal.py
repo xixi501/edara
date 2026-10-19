@@ -25,6 +25,7 @@ from ..storage.readonly_tools import (ReadArtifactInput, ReadSpanInput, LocateIn
     authorize_read, validate_read_batch)
 from ..domain.memory import SearchMemoryInput, ReadMemoryInput, ReadWorkingHistoryInput
 from ..context.working_history import authorize_memory_tool, memory_tool_definitions
+from .science import _local_read_names, _serialized_local_read
 
 
 MEMORY_INPUTS = {"search_memory": SearchMemoryInput, "read_memory": ReadMemoryInput,
@@ -66,8 +67,15 @@ def validate_batch(response: AIMessage, task, repo, *, material_ids=None):
 class ToolAuthorization(AgentMiddleware):
     def __init__(self, task, repo):
         self.task, self.repo = task, repo
+        self._local_reads = asyncio.Lock()
+        self._local_names = _local_read_names(task, repo)
 
     async def awrap_tool_call(self, request, handler):
+        if request.tool_call["name"] in self._local_names:
+            return await _serialized_local_read(self._local_reads, lambda: self._execute(request, handler))
+        return await self._execute(request, handler)
+
+    async def _execute(self, request, handler):
         from ..storage.readonly_tools import rejected_span_message
         rejected = await asyncio.to_thread(rejected_span_message, request, self.task, self.repo)
         if rejected is not None:

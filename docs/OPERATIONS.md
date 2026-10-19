@@ -87,6 +87,10 @@ edara-framework maintenance-apply --workspace <workspace> --run-id <run-id> --in
 
 `catalog_screening_guards` 仅接收已保存、完整结算的作者稿及其精确目录筛选失败：冻结材料目录中有该来源、没有解析文档，稿中使用 `catalog` 与空引用，且全稿没有其他越权绑定。预览同时验证原 task、正常 worker 请求及真实 wire；unknown、未结算、格式修复引文和混合越权均不能借此准入。此 guard 只更新执行绑定，不生成失败任务 replay、重试 grant 或新任务；已有后继从自己的 checkpoint 继续，旧稿、失败和费用全部保留。
 
+`local_read_batch_guards` 绑定原 `operation_id`、最新 worker `checkpoint_id` 和 `error_task_id`。只有完整结算的正常 worker 本地读取批次、全部既有工具准入记录，以及该 checkpoint 保存的工具节点 `database is locked` 错误共同成立时，才允许部署已验收的本地执行修复。它不生成任务重放或传输重试额度；原 checkpoint 继续未完成工具，已保存的模型响应和成功 ToolMessage 复用。未知响应、未结算、非本地工具、错误 checkpoint 或普通 scope 拒绝不能借此恢复。
+
+新生成的 `resume.py` 分别保存 stdout、stderr 与原 CLI 退出码。CLI 的错误JSON即使只写入stderr，也会保留为失败结果；警告不取代错误，空或非JSON输出产生明确的包装器诊断，不再用空stdout解析错误掩盖原故障。旧冻结脚本不热改，读取旧运行时仍应核对其原stderr。
+
 开发树的 P24-X18 适配通过 `unknown_operations` 和 `enable_model_recovery=true` 明确授权同 run 的有限传输恢复。它保留原 task、operation、request、checkpoint 和累计次数，旧未知预留逐 attempt 保存，新尝试另行预留和结算；总准入包含原 hold 与新请求上界。历史无传输证据的断流须显式诊断，后续自动恢复须有绑定 dispatch 的证据。本轮固定源码离线验收已完成，尚未冻结、应用或恢复真实 unknown，详见 [X43 适配记录](../evaluation/manifests/p333-materials-validation-v1.json)。
 
 账户槽与资金 hold 是不同资源。只有核验 owner 和真实请求进程已退出后，才可按原 `account-limits --release-leaked` 接口释放精确本地槽，填写 account、operation 和原因；此动作不退费用、不解决 unknown，也不授予重发。部分 headers／正文只能支持诊断，不能冒充完整模型答案或服务商账单。

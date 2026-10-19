@@ -28,11 +28,17 @@ X40维护`edara.execution-maintenance/v1`补充显式同run恢复：先在独立
 
 2026-10-19 provider核查：独立run的extract decision4/worker49使用DeepSeek `/chat/completions`、`stream=false`，本地仅有请求和一次发送记录，raw/计量为0、没有服务端request ID。当前`send_raw`只在完整body返回后保存headers和body，ReadError前可能收到的部分记录未持久化，不能据此断言未推理或未收费。已实际调用官方`GET /user/balance`，HTTP200但只返回账户余额，无单请求用量；控制台停在登录页，未取得单笔对账证据。公开Chat API文档未发现取回结果接口或幂等保证；Responses文档明确stateless且不支持store/previous_response_id，不能靠换端点找回旧Chat响应。官方10分钟未开始推理即断开规则不能证明本次ReadError未计费。原540803微美元预留未改。
 
-后续恢复应复用原operation/attempts，不能把范围保护当永久科研封锁：优先接回与原请求有可核验绑定的完整响应或provider单笔对账证明；只有账单而无正文时不得伪造RawModelResponse或科学结果。若原结果无法取回，设计有界、显式的同operation传输恢复：原attempt继续unknown并保留原费用预留，新attempt单独占用预算、次数累加，仍使用原请求、任务和checkpoint，不获得新科学纠错机会。provider未提供幂等保证时必须承认可能重复计费；资金准入同时覆盖原未知预留及新尝试上界。当前账本按operation维护hold/cost、结算会清hold，因此该路径尚不能直接启用：需先补按attempt核算及幂等结算，并验证新响应结算不释放旧未知预留。未来请求应在headers到达和连接结束时保存分阶段传输证据；部分正文不能冒充完整结果。本次仅完成核查和设计，未重发该unknown或联系provider。
+后续恢复应复用原operation/attempts，不能把范围保护当永久科研封锁：优先接回与原请求有可核验绑定的完整响应或provider单笔对账证明；只有账单而无正文时不得伪造RawModelResponse或科学结果。若原结果无法取回，设计有界、显式的同operation传输恢复：原attempt继续unknown并保留原费用预留，新attempt单独占用预算、次数累加，仍使用原请求、任务和checkpoint，不获得新科学纠错机会。provider未提供幂等保证时必须承认可能重复计费；资金准入同时覆盖原未知预留及新尝试上界。审计时冻结账本按operation维护hold/cost、结算会清hold，不能直接启用该路径；本次开发适配已补逐attempt未知凭证和聚合hold，核心测试验证新结算保留旧预留，尚未部署。未来请求应在headers到达和连接结束时保存分阶段传输证据；部分正文不能冒充完整结果。原provider核查没有重发unknown或联系provider；后续适配进度见下文，真实unknown仍未重发。
 
 核查依据：[Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[余额接口](https://api-docs.deepseek.com/api/get-user-balance/)、[Responses兼容边界](https://api-docs.deepseek.com/guides/responses_api/)、[连接保活规则](https://api-docs.deepseek.com/quick_start/rate_limit/)。
 
-更正与复用基线：旧`edara.agent`的P24-X18已经实现断网恢复，并已由native_loop调用。`connection_recovery.py`保留未发送连接的持久等待窗口；`model_recovery.py`提供显式recover_unknown_dispatch及有效v2下的有界自动替代，保留原request_ref/逻辑operation、previous_ref链与累计次数；`llm/budget.py`按reservation/attempt保留billing_uncertain，并单独结算新尝试。2026-10-19定向重跑5项测试通过，覆盖同输入独立计费、旧未知预留、恢复耗尽及重启幂等。当前framework的AsyncCalls/ResourceLedger/host未接入这些旧机制，不能把此集成缺口表述成全项目没有断网恢复。下一步应复用旧规则和测试，适配当前SQLite操作账本与LangGraph checkpoint；不能直接对framework工作区运行旧AgentStateStoreV2命令，也不另建第三套恢复流程。旧传输replacement有新call_id，但仍绑定原operation/request_ref、旧调用、次数及预算，不是换科研任务绕过unknown。
+更正与复用基线：旧`edara.agent`的P24-X18已经实现断网恢复，并已由native_loop调用。`connection_recovery.py`保留未发送连接的持久等待窗口；`model_recovery.py`提供显式recover_unknown_dispatch及有效v2下的有界自动替代，保留原request_ref/逻辑operation、previous_ref链与累计次数；`llm/budget.py`按reservation/attempt保留billing_uncertain，并单独结算新尝试。2026-10-19定向重跑5项测试通过，覆盖同输入独立计费、旧未知预留、恢复耗尽及重启幂等。审计时的冻结framework尚未接入这些旧机制，不能把此集成缺口表述成全项目没有断网恢复。本次开发适配已复用旧规则，接入当前SQLite操作账本与LangGraph checkpoint，尚待最终相邻回归和部署；不能直接对framework工作区运行旧AgentStateStoreV2命令，也不另建第三套恢复流程。旧传输replacement有新call_id，但仍绑定原operation/request_ref、旧调用、次数及预算，不是换科研任务绕过unknown。
+
+收尾状态（2026-10-19）：用户要求先结束当前工程工作并讨论计划。真实run与自动监测均已暂停；适配仅在开发仓库，最终源码15项核心fake测试通过。另83项为执行期间源码变化的中间回归、71项为此前修订，不能合并称最终全量验收。尚未冻结、应用或恢复原unknown。已成功替代后的旧attempt仅账单对账尚无接入；缺少传输证据的整次取消不自动获得恢复资格。证据见X43验收的`maintenance.p24_x18_framework_adapter`。
+
+当前适配入口复用`maintenance-preview/apply`：specification的`unknown_operations`列出精确未完成研究模型/摘要操作，`enable_model_recovery=true`明确启用同run后续P24-X18恢复。只允许暂停、owner退出、无在途/未结算原响应的状态应用；已有unknown本地slot须先经原接口核验释放，绝不释放其资金hold。预览核对原task、request_ref、attempt、诊断、完整原请求与旧费用，再检查原预留加全部新请求上界是否同时满足原campaign/task/scope预算。旧无部分捕获证据的ReadError/RemoteProtocolError须显式诊断；以后自动恢复必须有绑定该次dispatch的实际传输证据。原恢复链不能重复授权，工作完成/取消、已收到响应或明确provider拒绝均不能重采样。
+
+恢复继续原run/task/operation与checkpoint，send_count和attempts只追加。旧未知预留逐尝试保存为billing_uncertain并继续汇总到operation.hold；新结算不能抹掉它。unknown操作当前phase在新发送/结果到达后可改变，但原attempt及不可变未知凭证不改，`uncertain_model_attempts`单列尚未对账金额。普通观测不得仅按operation.phase推断未知费用已消失。相同请求恢复可能再次计费，资金准入按两者同时发生处理；两次替代耗尽后保全，不无限自动续额。未来断流headers与部分正文存入绑定原请求的blob，可辅助provider查询，但不是完整科学结果或计费凭证。
 
 ## P333-X43：仅原材料科研验证的准备与启动边界
 

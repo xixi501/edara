@@ -305,12 +305,20 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
     if not credential:
         raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
     transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
+    chunks, length, status, headers = [], 0, None, {}
+    def transfer_evidence(error):
+        partial=b''.join(chunks)
+        return {'request_fingerprint':prepared.request_fingerprint,'phase':'body' if status is not None else 'response_headers',
+            'http_status':status,'headers':headers,'error_type':type(error).__name__,
+            'partial_response_base64':base64.b64encode(partial).decode('ascii'),
+            'received_bytes':len(partial),'received_sha256':hashlib.sha256(partial).hexdigest()}
     try:
         async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False,
                                      timeout=timeout) as client:
             async with client.stream("POST", prepared.endpoint, content=wire,
                     headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json", "Accept": "application/json", "Accept-Encoding": "identity"}) as response:
-                chunks, length = [], 0
+                status=response.status_code
+                headers={key:value for key,value in response.headers.items() if key.casefold() not in {'authorization','proxy-authorization','cookie','set-cookie'}}
                 async for chunk in response.aiter_raw():
                     length += len(chunk)
                     if length > MAX_RESPONSE_BYTES:
@@ -328,7 +336,9 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
                       "exception_class": type(error).__name__}
         raise FrameworkError("not_sent", _canonical(diagnostic).decode("utf-8")) from None
     except httpx.HTTPError as error:
-        raise FrameworkError("outcome_unknown", "Model response unavailable after dispatch: " + type(error).__name__) from error
+        failure=FrameworkError("outcome_unknown", "Model response unavailable after dispatch: " + type(error).__name__)
+        failure.transfer_evidence=transfer_evidence(error)
+        raise failure from error
 
 
 def _body(raw):

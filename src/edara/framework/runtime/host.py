@@ -165,6 +165,12 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 except FrameworkError as exc:
                     if exc.code == "not_sent":
                         control_wait = await not_sent_wait(root_task_id, exc)
+                    elif exc.code == 'outcome_unknown':
+                        from ..storage.model_recovery_adapter import wait_for_task
+                        control_wait = await asyncio.to_thread(wait_for_task,repo,root_task_id)
+                        if control_wait is None:
+                            await asyncio.to_thread(repo.report_failure,root_task_id,exc.code,str(exc))
+                            control_failed=True
                     else:
                         await asyncio.to_thread(repo.report_failure, root_task_id, exc.code, str(exc))
                         control_failed = True
@@ -265,6 +271,13 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                         wait = await not_sent_wait(task_id, exc)
                         if wait is not None:
                             waits[task_id] = wait
+                    elif exc.code == 'outcome_unknown':
+                        from ..storage.model_recovery_adapter import wait_for_task
+                        wait=await asyncio.to_thread(wait_for_task,repo,task_id)
+                        if wait is not None:
+                            waits[task_id]=wait
+                        else:
+                            await asyncio.to_thread(repo.report_failure,task_id,exc.code,str(exc))
                     else:
                         await asyncio.to_thread(repo.report_failure, task_id, exc.code, str(exc))
     finally:

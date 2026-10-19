@@ -2190,6 +2190,100 @@
         "next_work": "Adapt existing semantics and verification cases into framework AsyncCalls/ResourceLedger and LangGraph; no new recovery framework.",
         "live_changes": "none"
       }
+    },
+    "p24_x18_framework_adapter": {
+      "status": "offline_core_passed_not_deployed",
+      "recorded_at": "2026-10-19T12:30:33.370131+00:00",
+      "contract": "edara.framework-model-recovery-adapter/v1",
+      "source_version": "beb9dc4adc709db6b2eab92302e771b010bb4eea6f97d4a4c6188a5bf271e6fa",
+      "reuse": "P24-X18 AUTOMATIC_POLICY/validate_policy/retryable; existing AsyncCalls, attempts, metadata, ResourceLedger, host and X40 execution maintenance. No new scheduler or task identity.",
+      "final_source_core": {
+        "junit_file": "p333-legacy-recovery-adapter-final-core.xml",
+        "sha256": "e44cbd19a369cdcaa4731a8fc5582c6948699be7a460066abc3a2ca7961ee49a",
+        "tests": 15,
+        "failures": 0,
+        "errors": 0,
+        "source_binding": "beb9dc4adc709db6b2eab92302e771b010bb4eea6f97d4a4c6188a5bf271e6fa"
+      },
+      "intermediate_regressions": [
+        {
+          "junit_file": "p333-legacy-recovery-adapter-final-b.xml",
+          "sha256": "1fb18c53911e52965a1105c9801a5ba05da3e03f0337986846a3bc54535fc83b",
+          "tests": 71,
+          "failures": 0,
+          "errors": 0,
+          "source_binding": "Earlier revision before final budget-denial fix; not final-source acceptance"
+        },
+        {
+          "junit_file": "p333-legacy-recovery-adapter-final-a.xml",
+          "sha256": "7998b6cfafef177fa2ee44e579606e9240414c2de843276f69f8918c4611dea3",
+          "tests": 83,
+          "failures": 0,
+          "errors": 0,
+          "source_binding": "Source changed during execution; retained intermediate evidence only, not fixed-source acceptance"
+        }
+      ],
+      "development_evidence": [
+        {
+          "junit_file": "p333-legacy-recovery-adapter-dev.xml",
+          "sha256": "368deb49d05653ebc97c0a0f6f4a0f0724d5c8446db04364bffc134821348567",
+          "tests": 7,
+          "failures": 7,
+          "errors": 0,
+          "source_binding": "Development/fixture revision; not final acceptance"
+        },
+        {
+          "junit_file": "p333-legacy-recovery-adapter-dev2.xml",
+          "sha256": "ac107a875112d207c92652a0ab8bd6d8fd1002e973ae5f4a4eba6b37d5967c42",
+          "tests": 7,
+          "failures": 1,
+          "errors": 0,
+          "source_binding": "Development/fixture revision; not final acceptance"
+        },
+        {
+          "junit_file": "p333-legacy-recovery-adapter-dev3.xml",
+          "sha256": "07e527a2f99bf1691c75bf70f8610446132b541a82926adb8a40bfc2871532e4",
+          "tests": 9,
+          "failures": 0,
+          "errors": 0,
+          "source_binding": "Development/fixture revision; not final acceptance"
+        },
+        {
+          "junit_file": "p333-legacy-recovery-adapter-dev4.xml",
+          "sha256": "221d4dd0f171223b80ebdab95d4d2901ceeffe8c2d18dd0df325cd35bfb92551",
+          "tests": 13,
+          "failures": 0,
+          "errors": 0,
+          "source_binding": "Development/fixture revision; not final acceptance"
+        },
+        {
+          "junit_file": "p333-legacy-summary-recovery-dev.xml",
+          "sha256": "e2fe702fd2f2505e20fe064a7f74ca19611896256f373de2dda98a4f0dc5735a",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "source_binding": "Development/fixture revision; not final acceptance"
+        }
+      ],
+      "invariants": [
+        "Same run/task/operation/request/checkpoint; cumulative sends and bounded two replacement attempts",
+        "Original uncertain attempts and reservations preserved when replacement settles",
+        "Budget denial cannot roll back recorded unknown",
+        "No new scientific correction grant; unknown scope excludes substitute tasks"
+      ],
+      "deployment": {
+        "applied": false,
+        "real_unknown_replayed": false,
+        "monitor": "PAUSED",
+        "reason": "User requested wrap-up before discussing next plan"
+      },
+      "remaining": [
+        "Fixed-final-source adjacent regression and independent review before acceptance",
+        "Frozen package, maintenance preview/application and original task recovery deferred",
+        "Provider billing-only reconciliation after a successful replacement is not implemented; old uncertain holds stay reserved",
+        "Whole-call cancellation without captured transfer evidence does not auto-qualify",
+        "Existing uncertain_source and scope_violation issues require separate diagnosis; transport recovery does not resolve scientific gates"
+      ]
     }
   }
 }

@@ -18,9 +18,13 @@ def unresolved(repo, db, target_id):
         for row in db.execute("SELECT o.operation_id,o.task_id,o.hold,p.data FROM operations o "
                 "JOIN tasks t ON t.run_id=o.run_id AND t.task_id=o.task_id "
                 "JOIN packages p ON p.run_id=t.run_id AND p.task_id=t.task_id "
-                "WHERE o.run_id=? AND o.phase='outcome_unknown' AND o.kind IN ('model','summary') "
+                "WHERE o.run_id=? AND o.phase IN ('outcome_unknown','dispatching','not_sent','received_unsettled') AND o.kind IN ('model','summary') "
                 "AND json_extract(t.data,'$.work_kind')='extract' AND json_extract(t.data,'$.target_id')=?",
                 (owner, target_id)):
+            from .model_recovery_adapter import binding
+            phase = db.execute('SELECT phase FROM operations WHERE operation_id=?',(row['operation_id'],)).fetchone()[0]
+            if phase != 'outcome_unknown' and binding(db,row['operation_id']) is None:
+                continue
             package = json.loads(row['data'])
             keys = []
             for identity in package['document_ids']:
@@ -51,7 +55,9 @@ def conflicts(repo, db, task, package):
         if row is None:
             raise FrameworkError('identity_conflict', 'Extraction lost its frozen document')
         keys.add(document_key(json.loads(row[0])))
-    return [fact for fact in unresolved(repo, db, task.target_id) if keys.intersection(fact['document_keys'])]
+    from .model_recovery_adapter import binding
+    return [fact for fact in unresolved(repo, db, task.target_id) if keys.intersection(fact['document_keys'])
+            and not (fact['run_id']==repo.run_id and fact['task_id']==task.task_id and binding(db,fact['operation_id']) is not None)]
 
 
 def require_disjoint(repo, db, task, package):

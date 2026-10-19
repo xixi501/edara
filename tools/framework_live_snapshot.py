@@ -101,6 +101,12 @@ def collect(repo, expected_source):
                         if row and json.loads(row[0]).get("verdict") == "rejected":
                             scientific.append(identity)
         active = [r for r in history if r["task_id"] in observation.blocked_task_ids and r["task_id"] not in ignored]
+        for index, failure in enumerate(active):
+            if watch.execute('SELECT 1 FROM metadata WHERE key=?',('execution-maintenance:task:'+failure['task_id'],)).fetchone():
+                from edara.framework.storage.execution_maintenance import recovery_failure
+                current = recovery_failure(watch,failure['task_id'])
+                if current:
+                    active[index] = {**failure, **current, 'original_failure':failure}
         waits = [dict(r) for r in watch.execute(
             "SELECT operation_id,task_id,phase AS code,diagnostic,hold,slot_active FROM operations "
             "WHERE run_id=? AND phase IN ('not_sent','outcome_unknown') ORDER BY rowid", (repo.run_id,))]

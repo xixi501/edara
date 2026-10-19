@@ -2209,6 +2209,15 @@ def observe_run(run_dir: Path) -> dict[str, Any]:
             if _table_exists(db, "science_reviews")
             else []
         )
+    with _readonly_connection(database) as db:
+        uncertain_attempts = []
+        for row in db.execute("SELECT value FROM metadata WHERE key LIKE 'model-recovery:uncertain:%'"):
+            item = json.loads(row[0])
+            owner = db.execute('SELECT run_id,phase FROM operations WHERE operation_id=?',(item['operation_id'],)).fetchone()
+            settled = db.execute('SELECT 1 FROM metadata WHERE key=?',('model-recovery:settled:'+item['operation_id']+':'+str(item['attempt']),)).fetchone()
+            if owner and owner['run_id']==identity['run_id'] and not settled:
+                uncertain_attempts.append({'operation_id':item['operation_id'],'attempt':item['attempt'],
+                    'status':'billing_uncertain','held_microusd':item['reserved_microusd'],'logical_operation_phase':owner['phase']})
     returns = sorted(
         [
             *run_dir.glob("generation-result.json"),
@@ -2234,6 +2243,7 @@ def observe_run(run_dir: Path) -> dict[str, Any]:
         "setup_verified": (run_dir / "setup-verification.json").is_file(),
         "proposal_kinds": proposal_kinds,
         "review_verdicts": review_verdicts,
+        "uncertain_model_attempts": uncertain_attempts,
     }
     if returns:
         result["latest_return_file"] = returns[-1].name

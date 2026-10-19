@@ -4869,313 +4869,175 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T11:17:38.139877+00:00",
+    "observed_at": "2026-10-19T12:29:45.875287+00:00",
     "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
     "campaign_id": "independent-proposal-20261019-01",
-    "workspace_id": "ba5b0330570f42e4ae22e326661cfe3e",
     "mode": "independent_research",
-    "paused": false,
+    "paused": true,
     "stopped": false,
-    "owner_os_lock": "held",
-    "frozen_python_process_verified": true,
+    "owner_os_lock": "free",
+    "frozen_python_process_verified": false,
+    "process_check": "No matching frozen Python process via Win32_Process",
     "control_snapshot_verified": true,
     "counts": {
-      "decisions": 8,
+      "decisions": 11,
+      "sources": 10,
       "documents": 9,
-      "proposal_artifacts": 1,
+      "science_reads": 988,
       "science_artifacts": 5,
-      "science_reads": 625,
       "science_reviews": 0,
-      "sources": 10
+      "proposal_artifacts": 1
     },
-    "current_failures": [
+    "proposal_kinds": [
       {
-        "code": "uncertain_source",
-        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract"
-      },
-      {
-        "code": "outcome_unknown",
-        "message": "Model response unavailable after dispatch: ReadError",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract"
-      },
-      {
-        "code": "unresolved_extraction",
-        "message": "Unresolved extraction response owns overlapping source content; preserve operation and hold: 4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:6:method:extract"
+        "kind": "problem_anchor",
+        "count": 1
       }
     ],
-    "campaign_spent_microusd": 1995048,
-    "campaign_held_microusd": 1087227,
-    "generation_available_microusd": 26917725,
-    "budget_microusd": {
-      "generation": 30000000,
-      "evaluation": 0,
-      "total": 30000000
-    },
-    "search_status_counts": {
-      "ok": 5,
-      "empty": 2,
-      "failed": 0
-    },
-    "query_scope_evidence": [
+    "operations": [
       {
-        "provider": "arxiv",
-        "query": "language embedded radiance field 3D open-vocabulary segmentation",
-        "status": "ok",
-        "results": 5,
-        "consumed": true,
-        "settled": true
+        "kind": "fetch",
+        "phase": "outcome_unknown",
+        "operations": 1,
+        "attempts": 1,
+        "cost": null,
+        "held": 0
       },
       {
-        "provider": "arxiv",
-        "query": "LangSplat 3D Gaussian splatting language field open-vocabulary 3D object localization",
-        "status": "empty",
-        "results": 0,
-        "consumed": true,
-        "settled": true
+        "kind": "fetch",
+        "phase": "received",
+        "operations": 5,
+        "attempts": 5,
+        "cost": 0,
+        "held": 0
       },
       {
-        "provider": "arxiv",
-        "query": "LangSplat",
-        "status": "ok",
-        "results": 10,
-        "consumed": true,
-        "settled": true
+        "kind": "model",
+        "phase": "not_sent",
+        "operations": 1,
+        "attempts": 1,
+        "cost": null,
+        "held": 0
       },
       {
-        "provider": "arxiv",
-        "query": "3D open-vocabulary segmentation benchmark evaluating language field multi-scale ambiguity",
-        "status": "empty",
-        "results": 0,
-        "consumed": true,
-        "settled": true
+        "kind": "model",
+        "phase": "outcome_unknown",
+        "operations": 1,
+        "attempts": 1,
+        "cost": null,
+        "held": 540803
       },
       {
-        "provider": "arxiv",
-        "query": "open-vocabulary 3D scene understanding language field survey",
-        "status": "ok",
-        "results": 1,
-        "consumed": true,
-        "settled": true
+        "kind": "model",
+        "phase": "received",
+        "operations": 383,
+        "attempts": 396,
+        "cost": 3151093,
+        "held": 0
       },
       {
-        "provider": "arxiv",
-        "query": "CLIP feature distillation dense 3D feature field rendering view consistency",
-        "status": "ok",
-        "results": 1,
-        "consumed": true,
-        "settled": true
+        "kind": "search",
+        "phase": "received",
+        "operations": 11,
+        "attempts": 11,
+        "cost": 0,
+        "held": 0
       },
       {
-        "provider": "arxiv",
-        "query": "open-vocabulary 3D scene understanding language field Gaussian splatting 3D segmentation",
-        "status": "ok",
-        "results": 13,
-        "consumed": true,
-        "settled": true
+        "kind": "summary",
+        "phase": "outcome_unknown",
+        "operations": 1,
+        "attempts": 1,
+        "cost": null,
+        "held": 478233
+      },
+      {
+        "kind": "summary",
+        "phase": "received",
+        "operations": 250,
+        "attempts": 255,
+        "cost": 386509,
+        "held": 0
       }
     ],
-    "proposal_status": "not_complete",
-    "external_evaluation_status": "disabled_zero_budget",
-    "old_candidate_or_unknown_imported": false,
-    "new_extra_fulltext": {
-      "title": "Rethinking Open-Vocabulary Segmentation of Radiance Fields in 3D Space",
-      "record_id": "http://arxiv.org/abs/2408.07416v3",
-      "scientific_adoption": "not_verified"
+    "campaign": {
+      "spent_microusd": 3537602,
+      "held_microusd": 1019036
     },
-    "evidence": {
-      "file": "E-DARA-framework-data/runs/independent-research-20261019-01/independent-start-evidence.json",
-      "sha256": "1f625a4003c6a43a8f9bac9dc1b5b8274e2a460d4146b0808714302a5ec86397"
-    },
-    "automation_id": "20261019-01",
-    "recording_scope": "Only the independent workspace; original input PDFs freshly parsed, settled/consumed actual searches verified. Counts and acquisition are not scientific acceptance.",
     "resource_waits": [
       {
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire",
         "code": "outcome_unknown",
         "diagnostic": "Literature response unavailable after request: ConnectError",
         "hold": 0,
-        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
-        "slot_active": 0,
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire"
+        "slot_active": 0
       },
       {
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract",
         "code": "outcome_unknown",
         "diagnostic": "Model response unavailable after dispatch: ReadError",
         "hold": 540803,
-        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
-        "slot_active": 0,
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract"
+        "slot_active": 0
+      },
+      {
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract/worker/48/summary/e53239b2c379865d4fbc8e0230d1eab20237dce5c349aa77c95258bc8532e579",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract",
+        "code": "outcome_unknown",
+        "diagnostic": "Model response unavailable after dispatch: RemoteProtocolError",
+        "hold": 478233,
+        "slot_active": 0
+      },
+      {
+        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:policy/policy/11/0",
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:policy",
+        "code": "not_sent",
+        "diagnostic": "{\"confirmed_unsent_recovery\":{\"failed_send_count\":1,\"max_additional_retries\":3,\"policy\":\"edara.confirmed-unsent-recovery/v1\",\"recorded_at\":1792410703.4937696,\"retry_at\":1792410708.4937696},\"exception_class\":\"ConnectError\",\"original_diagnostic\":\"{\\\"exception_class\\\":\\\"ConnectError\\\",\\\"phase\\\":\\\"connect\\\",\\\"rule_version\\\":\\\"edara.connect-before-http/v1\\\"}\",\"phase\":\"connect\",\"rule_version\":\"edara.connect-before-http/v1\"}\n",
+        "hold": 0,
+        "slot_active": 0
       }
     ],
-    "monitor_status": "ACTIVE",
-    "engineering_pause": {
-      "reason": "Confirmed HTTP-before-send ConnectError exhausted initial plus three frozen automatic retries; acquire native remote-batch feedback needs development fix.",
-      "operation_send_count": 4,
-      "same_transport_root_probe_status": 401,
-      "probe_limit": "Unauthenticated root GET only; not model endpoint recovery proof or retry permission.",
-      "development_fix_deployed": true,
-      "evidence": {
-        "file": "E-DARA-framework-data/runs/independent-research-20261019-01/paused-engineering-evidence.json",
-        "sha256": "03367c83db2a2050781d70ea532ef9de88027739f90b344617b02bf0676eb032"
+    "current_failures": [
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract",
+        "code": "uncertain_source",
+        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
       },
-      "offline_fix": {
-        "git_commit": "56d288b",
-        "source_version": "69b02d19ff685638c1fc7660e31834a27ec3ac163591e21ee742c64efa21a9c2",
-        "passed": 41,
-        "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
-        "field": "maintenance.acquisition_remote_batch_feedback"
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract",
+        "code": "outcome_unknown",
+        "message": "Model response unavailable after dispatch: ReadError"
       },
-      "resolved_by": "maintenance.same_run_execution"
-    },
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:6:method:extract",
+        "code": "unresolved_extraction",
+        "message": "Unresolved extraction response owns overlapping source content; preserve operation and hold: 4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49"
+      },
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:7:method:extract",
+        "code": "scope_violation",
+        "message": "Source span lies outside the task package"
+      },
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:8:method:extract",
+        "code": "uncertain_source",
+        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
+      },
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:9:method:extract",
+        "code": "scope_violation",
+        "message": "Location document lies outside the task package"
+      },
+      {
+        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract",
+        "code": "outcome_unknown",
+        "message": "Model response unavailable after dispatch: RemoteProtocolError"
+      }
+    ],
+    "automation_status": "PAUSED",
     "source_version": "d86bcd6534285902911b8bb87f94f099118743746243a41ce2259b1588ea9b48",
-    "frozen_directory": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03",
-    "maintenance_resume": {
-      "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
-      "field": "maintenance.same_run_execution",
-      "preview_id": "6d8e7b14e3899f8bc14317ed6893635af2d30b4060e0e33a0f2ec6249bd14ca7",
-      "same_run": true,
-      "original_request_send_count": 5,
-      "original_batch_response_send_count": 1,
-      "snapshot_file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-01/resumed-observation.json",
-      "snapshot_sha256": "cd401374c7a43c6e5efdb8ccb68604a96a30c0e8b9c68e0b451fe29c646a7562"
-    },
-    "working_history_batch_resume": {
-      "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
-      "field": "maintenance.working_history_batch",
-      "preview_id": "07d3b0ac25ebf9c198872dda8879a1675ac4fe0259ae426d247357ca896105cf",
-      "snapshot_file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/resumed-observation.json",
-      "snapshot_sha256": "3c06b4a01e349392b39ed0b6e3d10ec6eeeff847ea3f0e31e4ff5e7ec5abf27f"
-    },
-    "control_snapshot_note": "Native collector encountered concurrent snapshot_changed twice. Transactional counts/accounting and actual owner/process checked separately; no claim of zero active failures.",
-    "recent_literature_progress": {
-      "searches": [
-        {
-          "search_id": "search-4f281547144c253b3708880b",
-          "query": "language embedded radiance field 3D open-vocabulary segmentation",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-c490ae1f75a4ed33606d8820",
-          "query": "LangSplat 3D Gaussian splatting language field open-vocabulary 3D object localization",
-          "status": "empty",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-b954460284a57c69fa1e493a",
-          "query": "LangSplat",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-b9bf657a6f0dbab04530830c",
-          "query": "3D open-vocabulary segmentation benchmark evaluating language field multi-scale ambiguity",
-          "status": "empty",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-323870f6e390a8d03791cf8b",
-          "query": "open-vocabulary 3D scene understanding language field survey",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-470c60d14927014aa1219759",
-          "query": "CLIP feature distillation dense 3D feature field rendering view consistency",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-f8bb9b8f8a2636e552936ca4",
-          "query": "open-vocabulary 3D scene understanding language field Gaussian splatting 3D segmentation",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-dfec181c98e8f0ec1e2f7bb9",
-          "query": "3D language Gaussian splatting open-vocabulary querying view consistency failure analysis",
-          "status": "empty",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-d65a8b2be03af984bd11388a",
-          "query": "open-vocabulary 3D scene understanding CLIP feature distillation evaluation protocol limitations",
-          "status": "empty",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-d9b075db623ac790c2b3891b",
-          "query": "language Gaussian splatting 3D",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        },
-        {
-          "search_id": "search-7a673d8383a6c9a947475096",
-          "query": "LangSplat 3D language Gaussian splatting open-vocabulary querying scene-wise language autoencoder",
-          "status": "ok",
-          "phase": "received",
-          "cost": 0,
-          "consumed": true
-        }
-      ],
-      "new_documents": [
-        {
-          "document_id": "doc-376e30dfd145e21e603edcab",
-          "titles": [
-            "Gen-LangSplat: Generalized Language Gaussian Splatting with Pre-Trained Feature Compression"
-          ]
-        },
-        {
-          "document_id": "doc-da9776a63845c07566be27c9",
-          "titles": [
-            "Tackling View-Dependent Semantics in 3D Language Gaussian Splatting"
-          ]
-        }
-      ],
-      "unknown_preserved": [
-        {
-          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
-          "phase": "outcome_unknown",
-          "send_count": 1,
-          "hold": 0
-        },
-        {
-          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
-          "phase": "outcome_unknown",
-          "send_count": 1,
-          "hold": 540803
-        }
-      ],
-      "scientific_acceptance": "No formal science artifact or independent review yet."
-    },
-    "unknown_extraction_scope_resume": {
-      "manifest": "evaluation/manifests/p333-materials-validation-v1.json",
-      "field": "maintenance.unknown_extraction_scope",
-      "preview_id": "e364778ab005c8a7db4fa1122a6675ab10c38e47a58e976ea317200567cd7140",
-      "snapshot_file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-03/resumed-observation.json",
-      "snapshot_sha256": "3252564cfe22ba4c4b6c2e94223cfc72b033489e0c4adf52381a7be3b00ae652"
-    }
+    "note": "User requested engineering wrap-up and discussion. Development P24-X18 framework adapter is not deployed. No unknown resend or new run. Five science records are author source_screening, no formal atoms/source reviews/candidate assessments/complete Proposal."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

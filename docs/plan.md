@@ -8,7 +8,7 @@
 
 最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
 
-独立运行最近核验：同run `4d533adbc813449ba4b5ac84aa7a598f` 已在maintenance-03（7849d95/d86bcd65…）继续；unknown提取范围约束98+18+1共117个记录节点通过。原task4/worker49 ReadError为真正unknown，send1/hold540803微美元不变；owner退出后仅通过原生接口释放本地slot。第5轮选择实际stale无task；真正重叠第6轮已付费3次、未提交，先前无发送判断已更正，错误ID维护预检被拒且记录保留。约束生效后第6轮无新增发送；第7轮包仅含Gen-LangSplat与视角依赖语义两份独立文档及其模块义务，原7份占用范围仍不完整。80张受保护表维护前后哈希相等，无新retry grant；原unknown/费用/失败/checkpoint保留。5项source_screening仅作者筛选，非原子或独立科学接受。持续监测同run，费用与阶段以pilot.latest_observed为准；独立工作耗尽时不得换ID或新run替代unknown。
+独立运行最近收尾（2026-10-19）：按用户最新要求暂停run与自动监测，先讨论后续计划，不部署或恢复。原run `4d533adbc813449ba4b5ac84aa7a598f` 仍绑定maintenance-03源码，paused=true/stopped=false，owner锁空闲、无冻结Python请求进程或在途操作。spent3537602、held1019036微美元；原提取unknown540803与摘要unknown478233全部保留，公共fetch unknown hold0，未重发。9份解析、11项已接收检索、5项作者筛选，仍无正式原子、独立来源审查或候选评估。开发已复用旧P24-X18有界恢复，保留原操作/任务/请求、累计次数与旧预留；最终源码15项核心fake测试通过，83/71项中间回归分别保留版本说明，不合称最终验收。尚待最终相邻回归、冻结和维护应用；provider旧attempt仅账单对账及其他来源/范围错误未解决。详见X43 `maintenance.p24_x18_framework_adapter`；此次收尾没有新增科研调用。
 
 ### 上一次工程接续交付（历史）
 

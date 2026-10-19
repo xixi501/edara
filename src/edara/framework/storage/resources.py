@@ -63,8 +63,9 @@ def confirmed_unsent_diagnostic(reason):
 
 
 def _confirmed_recovery(repo, db, row):
+    from .model_recovery_adapter import retained_hold
     if (repo.workspace.identity["mode"] != "live" or row["kind"] not in {"model", "summary"}
-            or row["phase"] != "not_sent" or row["response_ref"] or row["hold"] or row["slot_active"] or row["cost"] is not None
+            or row["phase"] != "not_sent" or row["response_ref"] or row["hold"] != retained_hold(db,row['operation_id']) or row["slot_active"] or row["cost"] is not None
             or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (row["operation_id"],)).fetchone()
             or db.execute("SELECT 1 FROM operation_metering WHERE operation_id=?", (row["operation_id"],)).fetchone()):
         return None
@@ -117,6 +118,8 @@ class ResourceLedger:
             return ref
         from .research_progress import require_current_execution
         require_current_execution(self.repo, db)
+        from .model_recovery_adapter import pending_operation
+        pending_operation(self.repo, db, task, operation_id)
         if self.workspace.identity["mode"] == "live" and kind in {"model", "summary"}:
             prepared = request.get("prepared_call", {})
             if prepared.get("response_protocol", "native") == "native":
@@ -261,13 +264,20 @@ class ResourceLedger:
             return self._claim(db, operation_id)
 
     def _claim(self, db, operation_id):
+        from .model_recovery_adapter import recovery as model_recovery, retained_hold, pending_operation
         row=self._row(db,operation_id)
         if row["response_ref"] or db.execute("SELECT 1 FROM operation_raw_responses WHERE operation_id=?", (operation_id,)).fetchone():
             return Claim(status="received",operation_id=operation_id)
-        if row["phase"] in {"dispatching","outcome_unknown"}:
+        replacement = model_recovery(self.repo,db,row)
+        if row["phase"] == "dispatching" or row['phase']=='outcome_unknown' and replacement is None:
             return Claim(status="unknown",operation_id=operation_id,reason="A prior dispatch may have reached the backend.")
-        if row["phase"] not in {"prepared","not_sent"}:
+        if row["phase"] not in {"prepared","not_sent"} and replacement is None:
             raise FrameworkError("invalid_operation","Operation is not claimable.")
+        if replacement:
+            if replacement['exhausted']:
+                raise FrameworkError('model_recovery_exhausted','P24-X18 bounded replacements exhausted or transfer is ineligible')
+            if self.workspace.clock() < replacement['retry_at']:
+                return Claim(status='waiting',operation_id=operation_id,reason='Persisted P24-X18 recovery backoff',retry_at=replacement['retry_at'])
         recovery = _confirmed_recovery(self.repo, db, row)
         if recovery is not None:
             if recovery["exhausted"]:
@@ -276,6 +286,7 @@ class ResourceLedger:
                 return Claim(status="waiting", operation_id=operation_id,
                     reason="Confirmed-unsent connection recovery is waiting for its persisted deadline", retry_at=recovery["retry_at"])
         task=self.repo._task(db,row["task_id"])
+        pending_operation(self.repo, db, task, operation_id)
         from .research_progress import require_current_execution
         require_current_execution(self.repo, db)
         if hasattr(self.repo, "check_dispatch_dependencies"):
@@ -311,7 +322,7 @@ class ResourceLedger:
         attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
         if task.resources.max_model_calls is not None and (
                 (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls)
-                or (recovery is None and row["send_count"]>=3)):
+                or (recovery is None and replacement is None and row["send_count"]>=3)):
             raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
         if self.workspace.identity["mode"] == "live" and row["kind"] in {"model", "summary"}:
             from .live_binding import config_for
@@ -364,8 +375,8 @@ class ResourceLedger:
                 if sum(event[1] for event in events)+quote.token_bound>limits.tokens_per_minute:
                     return Claim(status="waiting",operation_id=operation_id,reason="Account token window limit.",retry_at=events[0][0]+60 if events else None)
         attempt=row["send_count"]+1
-        changed=db.execute("UPDATE operations SET phase='dispatching',send_count=?,hold=?,slot_active=1,diagnostic=NULL WHERE operation_id=? AND phase IN ('prepared','not_sent')",
-                           (attempt,quote.cost_bound_microusd,operation_id)).rowcount
+        changed=db.execute("UPDATE operations SET phase='dispatching',send_count=?,hold=?,slot_active=1,diagnostic=NULL WHERE operation_id=? AND phase=? AND send_count=?",
+                           (attempt,retained_hold(db,operation_id)+quote.cost_bound_microusd,operation_id,row['phase'],row['send_count'])).rowcount
         if changed!=1: raise FrameworkError("identity_conflict","Operation was claimed concurrently.")
         db.execute("INSERT INTO attempts VALUES (?,?,'dispatching',NULL)",(operation_id,attempt))
         if row["kind"]!="job":
@@ -465,7 +476,9 @@ class ResourceLedger:
                 raise FrameworkError("invalid_accounting", "Metered usage requires a cost")
             if row["cost"] is not None and row["cost"] != cost:
                 raise FrameworkError("identity_conflict", "A settled bill cannot change")
-            db.execute("UPDATE operations SET phase='received',cost=?,hold=0,slot_active=0 WHERE operation_id=?", (cost, operation_id))
+            from .model_recovery_adapter import retained_hold, record_settlement
+            record_settlement(db,row,metering)
+            db.execute("UPDATE operations SET phase='received',cost=?,hold=?,slot_active=0 WHERE operation_id=?", (cost, retained_hold(db,operation_id), operation_id))
             db.execute("UPDATE attempts SET phase='received' WHERE operation_id=? AND number=?", (operation_id, row["send_count"]))
             if metering.input_tokens is not None and metering.output_tokens is not None:
                 db.execute("UPDATE rate_events SET tokens=? WHERE operation_id=? AND number=?",
@@ -484,7 +497,8 @@ class ResourceLedger:
                 return
             if cost_microusd is None: return  # Raw response known; monetary hold remains conservative.
             quote=Quote.model_validate_json(row["quote"])
-            db.execute("UPDATE operations SET phase='received',cost=?,hold=0,slot_active=0 WHERE operation_id=?",(cost_microusd,operation_id))
+            from .model_recovery_adapter import retained_hold
+            db.execute("UPDATE operations SET phase='received',cost=?,hold=?,slot_active=0 WHERE operation_id=?",(cost_microusd,retained_hold(db,operation_id),operation_id))
             db.execute("UPDATE attempts SET phase='received' WHERE operation_id=? AND number=?",(operation_id,row["send_count"]))
             if cost_microusd>quote.cost_bound_microusd:
                 db.execute("UPDATE campaigns SET blocked=1 WHERE campaign_id=?",(row["campaign_id"],))
@@ -509,7 +523,8 @@ class ResourceLedger:
                     reason = dump({**proof, "original_diagnostic": reason, "confirmed_unsent_recovery": {
                         "policy": policy.policy, "max_additional_retries": policy.max_additional_retries,
                         "failed_send_count": row["send_count"], "recorded_at": recorded, "retry_at": retry_at}})
-            db.execute("UPDATE operations SET phase='not_sent',hold=0,slot_active=0,diagnostic=? WHERE operation_id=?",(reason,operation_id))
+            from .model_recovery_adapter import retained_hold
+            db.execute("UPDATE operations SET phase='not_sent',hold=?,slot_active=0,diagnostic=? WHERE operation_id=?",(retained_hold(db,operation_id),reason,operation_id))
             db.execute("UPDATE attempts SET phase='not_sent',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
             # The operation never reached the account, so remove only this attempt's rate reservation.
             db.execute("DELETE FROM rate_events WHERE operation_id=? AND number=?",(operation_id,row["send_count"]))
@@ -551,6 +566,8 @@ class ResourceLedger:
             if row["phase"] not in {"dispatching","outcome_unknown"}: raise FrameworkError("invalid_operation","No uncertain dispatch exists.")
             db.execute("UPDATE operations SET phase='outcome_unknown',diagnostic=? WHERE operation_id=?",(reason,operation_id))
             db.execute("UPDATE attempts SET phase='outcome_unknown',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
+            from .model_recovery_adapter import on_unknown
+            on_unknown(self.repo, db, self._row(db,operation_id))
             if release is not None:
                 from .public_get import commit_release
                 commit_release(db, self._row(db, operation_id), release)
@@ -581,6 +598,12 @@ class ResourceLedger:
                 (self.repo.run_id, row["operation_id"])).fetchone()
             if released:
                 result["public_get_slot_release"] = json.loads(released[0])
+        from .model_recovery_adapter import uncertain_attempts, unsettled_attempts, retained_hold
+        uncertain = uncertain_attempts(db,row['operation_id'])
+        if uncertain:
+            result['uncertain_attempt_history'] = uncertain
+            result['uncertain_attempts'] = unsettled_attempts(db,row['operation_id'])
+            result['uncertain_attempts_held_microusd'] = retained_hold(db,row['operation_id'])
         return result
 
     def rows(self):

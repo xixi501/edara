@@ -27,6 +27,8 @@ EXECUTION_FILES = {
     "framework/storage/run_repository.py", "framework/storage/science_repository.py",
     "framework/storage/execution_maintenance.py",
     "framework/storage/extraction_scope.py", "framework/storage/science_submission.py",
+    "framework/storage/model_recovery_adapter.py", "framework/storage/live_calls.py",
+    "framework/providers/live.py", "framework/runtime/host.py", "framework/version.py",
 }
 
 
@@ -36,7 +38,8 @@ def sha(value):
 
 def inventory(root):
     root = Path(root)
-    paths = [* (root / "framework").rglob("*.py"), *(root / n for n in ("artifacts.py", "path_utils.py", "errors.py"))]
+    paths = [* (root / "framework").rglob("*.py"), *(root / n for n in ("artifacts.py", "path_utils.py", "errors.py",
+        "agent/model_recovery.py", "llm/transfer_diagnostics.py"))]
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
 
@@ -140,11 +143,47 @@ def _preview(repo, db, specification):
         if not facts or db.execute('SELECT 1 FROM commits WHERE run_id=? AND task_id=?', (repo.run_id, task_id)).fetchone():
             raise FrameworkError('maintenance_ineligible', 'An extraction fence needs an exact uncommitted overlapping task and unresolved original operation')
         extraction_guards.append({'task_id':task_id, 'package_sha256':sha(package.model_dump(mode='json')), 'unresolved':facts})
-    if not grants and not replay and not extraction_guards:
+    unknown_recovery = []
+    for operation_id in specification.get('unknown_operations', []):
+        from . import model_recovery_adapter as adapter
+        from .capacity import budget_snapshot
+        from ..domain.workspace import Quote
+        row=repo._operation(db,operation_id)
+        if adapter.binding(db,operation_id):
+            raise FrameworkError('model_recovery_exhausted','An existing replacement chain cannot be reset by maintenance')
+        proof=adapter.prove_unknown(repo,db,row,explicit=True)
+        task=repo._task(db,row['task_id'])
+        budget=budget_snapshot(repo,db,task,operation_id,purpose='recovery-preview')
+        quote=Quote.model_validate_json(row['quote'])
+        if budget['available_microusd'] < quote.cost_bound_microusd or budget['task_calls_remaining']==0:
+            raise FrameworkError('resource_limit','Original uncertain hold plus a new full reservation exceeds the existing budget')
+        unknown_recovery.append({**proof,'budget':budget})
+    if len(unknown_recovery)!=len({r['operation_id'] for r in unknown_recovery}):
+        raise FrameworkError('maintenance_ineligible','Duplicate unknown recovery target')
+    if len(unknown_recovery)!=len({r['task_id'] for r in unknown_recovery}):
+        raise FrameworkError('maintenance_ineligible','One pending logical request per task is required')
+    prospective={}
+    for proof in unknown_recovery:
+        from ..domain.workspace import Quote
+        row=repo._operation(db,proof['operation_id']);amount=Quote.model_validate_json(row['quote']).cost_bound_microusd
+        budget=proof['budget'];campaign=budget['campaign']
+        bounds=[('campaign:'+budget['campaign_id'],campaign['limit_microusd']-campaign['spent_microusd']-campaign['held_microusd'])]
+        bounds.extend(('scope:'+s['scope_id'],s['limit_microusd']-s['spent_microusd']-s['held_microusd']) for s in budget['scopes'])
+        if budget['task_budget_remaining_microusd'] is not None:
+            bounds.append(('task:'+proof['task_id'],budget['task_budget_remaining_microusd']))
+        for identity,remaining in bounds:
+            prospective[identity]=prospective.get(identity,0)+amount
+            if prospective[identity]>remaining:
+                raise FrameworkError('resource_limit','Combined recovery reservations exceed an existing budget scope')
+    if not grants and not replay and not extraction_guards and not unknown_recovery:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
             "snapshot": _snapshot(repo, db), "specification": specification, "grants": grants, "replay": replay,
             **({'extraction_guards':extraction_guards} if extraction_guards else {})}
+    if unknown_recovery:
+        from .model_recovery_adapter import AUTOMATIC_POLICY
+        body.update(unknown_recovery=unknown_recovery,model_recovery_policy=dict(AUTOMATIC_POLICY),
+                    enable_model_recovery=specification.get('enable_model_recovery') is True)
     return {**body, "preview_id": sha(body)}
 
 
@@ -174,6 +213,19 @@ def apply(repo, plan):
             db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)", (grant_key, dump({**grant, "receipt": key, "retry_at": now + 5})))
         for replay in plan["replay"]:
             db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)", (PREFIX + "task:" + replay["task_id"], dump({**replay, "receipt": key})))
+        for proof in plan.get('unknown_recovery', []):
+            from . import model_recovery_adapter as adapter
+            row=repo._operation(db,proof['operation_id'])
+            adapter.authorize(repo,db,row,key)
+            task_key=PREFIX+'task:'+row['task_id']
+            previous=_get(db,task_key)
+            if previous is not None:
+                raise FrameworkError('maintenance_ineligible','Unknown recovery cannot overwrite a prior task recovery binding')
+            db.execute('INSERT INTO metadata VALUES (?,?)',(task_key,dump({'task_id':row['task_id'],'operation_id':row['operation_id'],
+                'receipt':key,'kind':'model_recovery','failure':dict(db.execute('SELECT * FROM failures WHERE run_id=? AND task_id=?',(repo.run_id,row['task_id'])).fetchone() or {})})))
+        if plan.get('enable_model_recovery'):
+            from . import model_recovery_adapter as adapter
+            adapter.put(db,adapter.PREFIX+'enabled:'+repo.run_id,{'receipt':key,'policy':plan['model_recovery_policy']})
         # runs.source_version is the active execution binding. Its original
         # value and every transition are retained in immutable maintenance facts;
         # old frozen packages fail their existing source-version guard.

@@ -59,6 +59,24 @@ def test_preparation_binds_complete_wire_model_parameters_and_upper_quote():
     assert changed.request_fingerprint != prepared.request_fingerprint
 
 
+def test_interrupted_body_preserves_provider_id_partial_bytes_without_secrets(monkeypatch):
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'\n{"id":"provider-original"'
+            raise httpx.ReadError('connection interrupted')
+    original=httpx.AsyncClient
+    monkeypatch.setenv('EDARA_TEST_LIVE_KEY','dummy-credential')
+    monkeypatch.setattr(live.httpx,'AsyncClient',lambda **kw:original(**{**kw,'transport':httpx.MockTransport(
+        lambda request:httpx.Response(200,headers={'x-request-id':'request-original','set-cookie':'private-cookie'},stream=Interrupted()))}))
+    prepared=live.prepare_call(profile(),[HumanMessage(content='Bound source request')],[])
+    with pytest.raises(FrameworkError) as failure:asyncio.run(live.send_raw(prepared,profile()))
+    evidence=failure.value.transfer_evidence
+    assert failure.value.code=='outcome_unknown' and evidence['headers']['x-request-id']=='request-original'
+    assert 'set-cookie' not in evidence['headers'] and 'dummy-credential' not in json.dumps(evidence)
+    assert base64.b64decode(evidence['partial_response_base64'])==b'\n{"id":"provider-original"'
+    assert evidence['request_fingerprint']==prepared.request_fingerprint and evidence['http_status']==200
+
+
 @pytest.mark.parametrize("updates", [{"capability_verified": False}, {"context_window": None}, {"max_output_tokens": None}])
 def test_unverified_capacity_cannot_use_a_fabricated_output_fallback(updates):
     with pytest.raises(FrameworkError) as failure:

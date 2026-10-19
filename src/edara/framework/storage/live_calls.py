@@ -56,6 +56,9 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
             if isinstance(error, FrameworkError) and error.code == "not_sent":
                 await asyncio.to_thread(calls.ledger.not_sent, operation_id, str(error))
             else:
+                if getattr(error, 'transfer_evidence', None) is not None:
+                    from .model_recovery_adapter import record_transfer
+                    await asyncio.to_thread(record_transfer,calls.repository,operation_id,error.transfer_evidence)
                 await asyncio.to_thread(calls.ledger.unknown, operation_id, str(error))
             raise
         await calls._fault("after_response_saved", operation_id)

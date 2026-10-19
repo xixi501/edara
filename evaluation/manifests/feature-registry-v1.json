@@ -23382,11 +23382,18 @@
           "unique_recorded_tests": 117
         },
         "unknown_provider_reconciliation": {
-          "status": "existing_agent_capability_framework_integration_pending",
+          "status": "in_progress",
           "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.unknown_provider_audit",
           "requirement": "Do not make unknown scope protection a permanent lock. Extend existing per-attempt evidence/accounting before an explicit same-operation bounded recovery; preserve the original unknown and hold and forbid new-task bypass.",
-          "reuse": "P24-X18 model_recovery + connection_recovery + LLMBudgetLedger; current SQLite/LangGraph adapter missing",
-          "existing_contract_tests_passed": 5
+          "reuse": "edara.agent.model_recovery AUTOMATIC_POLICY/validate_policy/retryable; LLMBudgetLedger per-attempt billing_uncertain semantics",
+          "existing_contract_tests_passed": 5,
+          "contract": "edara.framework-model-recovery-adapter/v1",
+          "implementation": "Adapt into existing AsyncCalls/ResourceLedger, metadata and attempts; same operation/task/checkpoint, independent uncertain holds included in original budget; no new scheduler or task identity.",
+          "implementation_status": "offline_core_passed_not_deployed",
+          "source_version": "beb9dc4adc709db6b2eab92302e771b010bb4eea6f97d4a4c6188a5bf271e6fa",
+          "final_source_core_tests": 15,
+          "implementation_evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.p24_x18_framework_adapter",
+          "deployment": "Deferred by user wrap-up request; original run and monitoring paused"
         }
       }
     },

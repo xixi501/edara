@@ -4869,175 +4869,70 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T12:29:45.875287+00:00",
-    "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
-    "campaign_id": "independent-proposal-20261019-01",
+    "observed_at": "2026-10-19T16:16:36.238990+00:00",
+    "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+    "campaign_id": "phase4-proposal-validation-20261019-01",
+    "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
     "mode": "independent_research",
-    "paused": true,
+    "paused": false,
     "stopped": false,
-    "owner_os_lock": "free",
-    "frozen_python_process_verified": false,
-    "process_check": "No matching frozen Python process via Win32_Process",
+    "owner_os_lock": "held",
+    "frozen_python_process_verified": true,
     "control_snapshot_verified": true,
+    "source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
     "counts": {
-      "decisions": 11,
-      "sources": 10,
-      "documents": 9,
-      "science_reads": 988,
-      "science_artifacts": 5,
+      "decisions": 1,
+      "sources": 8,
+      "documents": 7,
+      "science_reads": 15,
+      "science_artifacts": 0,
       "science_reviews": 0,
       "proposal_artifacts": 1
     },
-    "proposal_kinds": [
-      {
-        "kind": "problem_anchor",
-        "count": 1
-      }
-    ],
     "operations": [
       {
         "kind": "fetch",
-        "phase": "outcome_unknown",
-        "operations": 1,
-        "attempts": 1,
-        "cost": null,
-        "held": 0
-      },
-      {
-        "kind": "fetch",
         "phase": "received",
-        "operations": 5,
-        "attempts": 5,
+        "operations": 3,
+        "attempts": 3,
         "cost": 0,
         "held": 0
       },
       {
         "kind": "model",
-        "phase": "not_sent",
-        "operations": 1,
-        "attempts": 1,
-        "cost": null,
-        "held": 0
-      },
-      {
-        "kind": "model",
-        "phase": "outcome_unknown",
-        "operations": 1,
-        "attempts": 1,
-        "cost": null,
-        "held": 540803
-      },
-      {
-        "kind": "model",
         "phase": "received",
-        "operations": 383,
-        "attempts": 396,
-        "cost": 3151093,
+        "operations": 16,
+        "attempts": 16,
+        "cost": 40851,
         "held": 0
       },
       {
         "kind": "search",
         "phase": "received",
-        "operations": 11,
-        "attempts": 11,
+        "operations": 1,
+        "attempts": 1,
         "cost": 0,
         "held": 0
       },
       {
         "kind": "summary",
-        "phase": "outcome_unknown",
-        "operations": 1,
-        "attempts": 1,
-        "cost": null,
-        "held": 478233
-      },
-      {
-        "kind": "summary",
         "phase": "received",
-        "operations": 250,
-        "attempts": 255,
-        "cost": 386509,
+        "operations": 3,
+        "attempts": 3,
+        "cost": 4846,
         "held": 0
       }
     ],
     "campaign": {
-      "spent_microusd": 3537602,
-      "held_microusd": 1019036
+      "spent_microusd": 45697,
+      "held_microusd": 0
     },
-    "resource_waits": [
-      {
-        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire",
-        "code": "outcome_unknown",
-        "diagnostic": "Literature response unavailable after request: ConnectError",
-        "hold": 0,
-        "slot_active": 0
-      },
-      {
-        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract",
-        "code": "outcome_unknown",
-        "diagnostic": "Model response unavailable after dispatch: ReadError",
-        "hold": 540803,
-        "slot_active": 0
-      },
-      {
-        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract/worker/48/summary/e53239b2c379865d4fbc8e0230d1eab20237dce5c349aa77c95258bc8532e579",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract",
-        "code": "outcome_unknown",
-        "diagnostic": "Model response unavailable after dispatch: RemoteProtocolError",
-        "hold": 478233,
-        "slot_active": 0
-      },
-      {
-        "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:policy/policy/11/0",
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:policy",
-        "code": "not_sent",
-        "diagnostic": "{\"confirmed_unsent_recovery\":{\"failed_send_count\":1,\"max_additional_retries\":3,\"policy\":\"edara.confirmed-unsent-recovery/v1\",\"recorded_at\":1792410703.4937696,\"retry_at\":1792410708.4937696},\"exception_class\":\"ConnectError\",\"original_diagnostic\":\"{\\\"exception_class\\\":\\\"ConnectError\\\",\\\"phase\\\":\\\"connect\\\",\\\"rule_version\\\":\\\"edara.connect-before-http/v1\\\"}\",\"phase\":\"connect\",\"rule_version\":\"edara.connect-before-http/v1\"}\n",
-        "hold": 0,
-        "slot_active": 0
-      }
+    "current_failures": [],
+    "pending_task_ids": [
+      "4ee7e52b4ead42db8059459cb82c0a3c:decision:0:method:acquire"
     ],
-    "current_failures": [
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract",
-        "code": "uncertain_source",
-        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
-      },
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract",
-        "code": "outcome_unknown",
-        "message": "Model response unavailable after dispatch: ReadError"
-      },
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:6:method:extract",
-        "code": "unresolved_extraction",
-        "message": "Unresolved extraction response owns overlapping source content; preserve operation and hold: 4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49"
-      },
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:7:method:extract",
-        "code": "scope_violation",
-        "message": "Source span lies outside the task package"
-      },
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:8:method:extract",
-        "code": "uncertain_source",
-        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
-      },
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:9:method:extract",
-        "code": "scope_violation",
-        "message": "Location document lies outside the task package"
-      },
-      {
-        "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract",
-        "code": "outcome_unknown",
-        "message": "Model response unavailable after dispatch: RemoteProtocolError"
-      }
-    ],
-    "automation_status": "PAUSED",
-    "source_version": "d86bcd6534285902911b8bb87f94f099118743746243a41ce2259b1588ea9b48",
-    "note": "User requested engineering wrap-up and discussion. Development P24-X18 framework adapter is not deployed. No unknown resend or new run. Five science records are author source_screening, no formal atoms/source reviews/candidate assessments/complete Proposal."
+    "automation_status": "ACTIVE",
+    "note": "Fresh phase4 validation; no old scientific state imported. Search/fetch/read counts are not scientific acceptance. Old run remains paused with original spent/unknown holds."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -5121,12 +5016,12 @@
     }
   ],
   "pending_decision": {
-    "action": "Supervise the explicitly started independent research run through native legal scientific work.",
+    "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+    "action": "Supervise the explicitly authorized phase4 independent run through native legal work to reviewed Proposal or an honest terminal boundary.",
     "automatic_continuation": true,
     "next_attempt_authorized": false,
-    "explicit_resume_required": false,
     "external_evaluation_authorized": false,
-    "next_attempt_scope": "No new scientific trial automatically. Engineering repairs use this independent scope and preserve its own results/budget; never attach old campaigns."
+    "next_attempt_scope": "No automatic new scientific trial; engineering continuation preserves the same scope, results, costs and uncertainty."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -5206,10 +5101,13 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "engineering": "Authorized minimal repair and isolated validation, preserve frozen environment and current independent scope.",
-    "unknown": "Only this new workspace operations affect its scientific work; do not blindly resend its unresolved requests or clear reservations.",
-    "scientific": "Do not lower coverage/contribution or two-candidate gates; stop honestly on completion, exhausted resources or legitimate insufficiency.",
-    "budget": "Independent generation30USD, evaluation0; no automatic increase."
+    "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+    "campaign_id": "phase4-proposal-validation-20261019-01",
+    "engineering": "Authorized general repair, offline validation and same-run/native compatible continuation; never hot-edit the frozen package or reset calls.",
+    "unknown": "Preserve this run uncertain attempts and funds; use only evidence-bound, bounded original-operation recovery. Old run unknowns are separate and unchanged.",
+    "scientific": "Continue native work toward a complete reviewed Proposal; no first-review or 8USD stop. Preserve scientific rejection and unresolved evidence; no gate reduction.",
+    "budget": "Phase4 generation/total25443362 microusd, external evaluation0. Old spent3537602+held1019036 retained; combined authorized total30000000. No automatic increase.",
+    "old_run_disposition": "4d533adbc813449ba4b5ac84aa7a598f and monitor20261019-01 remain paused."
   },
   "historical_stop_boundaries": [
     {
@@ -5669,6 +5567,269 @@
       "predecessor_run_id": null
     },
     "old_workspaces_untouched_by_new_execution": true,
-    "authorization": "User explicitly approved independent restart, generation30 USD, and then immediate paid startup."
+    "authorization": "User explicitly approved independent restart, generation30 USD, and then immediate paid startup.",
+    "phase4_disposition": "Old run remains paused and preserved; not a scientific predecessor of phase4."
+  },
+  "phase4_independent_validation": {
+    "old_run_at_transition": {
+      "observed_at": "2026-10-19T12:29:45.875287+00:00",
+      "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+      "campaign_id": "independent-proposal-20261019-01",
+      "mode": "independent_research",
+      "paused": true,
+      "stopped": false,
+      "owner_os_lock": "free",
+      "frozen_python_process_verified": false,
+      "process_check": "No matching frozen Python process via Win32_Process",
+      "control_snapshot_verified": true,
+      "counts": {
+        "decisions": 11,
+        "sources": 10,
+        "documents": 9,
+        "science_reads": 988,
+        "science_artifacts": 5,
+        "science_reviews": 0,
+        "proposal_artifacts": 1
+      },
+      "proposal_kinds": [
+        {
+          "kind": "problem_anchor",
+          "count": 1
+        }
+      ],
+      "operations": [
+        {
+          "kind": "fetch",
+          "phase": "outcome_unknown",
+          "operations": 1,
+          "attempts": 1,
+          "cost": null,
+          "held": 0
+        },
+        {
+          "kind": "fetch",
+          "phase": "received",
+          "operations": 5,
+          "attempts": 5,
+          "cost": 0,
+          "held": 0
+        },
+        {
+          "kind": "model",
+          "phase": "not_sent",
+          "operations": 1,
+          "attempts": 1,
+          "cost": null,
+          "held": 0
+        },
+        {
+          "kind": "model",
+          "phase": "outcome_unknown",
+          "operations": 1,
+          "attempts": 1,
+          "cost": null,
+          "held": 540803
+        },
+        {
+          "kind": "model",
+          "phase": "received",
+          "operations": 383,
+          "attempts": 396,
+          "cost": 3151093,
+          "held": 0
+        },
+        {
+          "kind": "search",
+          "phase": "received",
+          "operations": 11,
+          "attempts": 11,
+          "cost": 0,
+          "held": 0
+        },
+        {
+          "kind": "summary",
+          "phase": "outcome_unknown",
+          "operations": 1,
+          "attempts": 1,
+          "cost": null,
+          "held": 478233
+        },
+        {
+          "kind": "summary",
+          "phase": "received",
+          "operations": 250,
+          "attempts": 255,
+          "cost": 386509,
+          "held": 0
+        }
+      ],
+      "campaign": {
+        "spent_microusd": 3537602,
+        "held_microusd": 1019036
+      },
+      "resource_waits": [
+        {
+          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire/call_00_L0J9980XQVv50CRoH3np4480/acquire",
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:2:method:acquire",
+          "code": "outcome_unknown",
+          "diagnostic": "Literature response unavailable after request: ConnectError",
+          "hold": 0,
+          "slot_active": 0
+        },
+        {
+          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49",
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract",
+          "code": "outcome_unknown",
+          "diagnostic": "Model response unavailable after dispatch: ReadError",
+          "hold": 540803,
+          "slot_active": 0
+        },
+        {
+          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract/worker/48/summary/e53239b2c379865d4fbc8e0230d1eab20237dce5c349aa77c95258bc8532e579",
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract",
+          "code": "outcome_unknown",
+          "diagnostic": "Model response unavailable after dispatch: RemoteProtocolError",
+          "hold": 478233,
+          "slot_active": 0
+        },
+        {
+          "operation_id": "4d533adbc813449ba4b5ac84aa7a598f:policy/policy/11/0",
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:policy",
+          "code": "not_sent",
+          "diagnostic": "{\"confirmed_unsent_recovery\":{\"failed_send_count\":1,\"max_additional_retries\":3,\"policy\":\"edara.confirmed-unsent-recovery/v1\",\"recorded_at\":1792410703.4937696,\"retry_at\":1792410708.4937696},\"exception_class\":\"ConnectError\",\"original_diagnostic\":\"{\\\"exception_class\\\":\\\"ConnectError\\\",\\\"phase\\\":\\\"connect\\\",\\\"rule_version\\\":\\\"edara.connect-before-http/v1\\\"}\",\"phase\":\"connect\",\"rule_version\":\"edara.connect-before-http/v1\"}\n",
+          "hold": 0,
+          "slot_active": 0
+        }
+      ],
+      "current_failures": [
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:3:method:extract",
+          "code": "uncertain_source",
+          "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
+        },
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract",
+          "code": "outcome_unknown",
+          "message": "Model response unavailable after dispatch: ReadError"
+        },
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:6:method:extract",
+          "code": "unresolved_extraction",
+          "message": "Unresolved extraction response owns overlapping source content; preserve operation and hold: 4d533adbc813449ba4b5ac84aa7a598f:decision:4:method:extract/worker/49"
+        },
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:7:method:extract",
+          "code": "scope_violation",
+          "message": "Source span lies outside the task package"
+        },
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:8:method:extract",
+          "code": "uncertain_source",
+          "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
+        },
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:9:method:extract",
+          "code": "scope_violation",
+          "message": "Location document lies outside the task package"
+        },
+        {
+          "task_id": "4d533adbc813449ba4b5ac84aa7a598f:decision:10:method:extract",
+          "code": "outcome_unknown",
+          "message": "Model response unavailable after dispatch: RemoteProtocolError"
+        }
+      ],
+      "automation_status": "PAUSED",
+      "source_version": "d86bcd6534285902911b8bb87f94f099118743746243a41ce2259b1588ea9b48",
+      "note": "User requested engineering wrap-up and discussion. Development P24-X18 framework adapter is not deployed. No unknown resend or new run. Five science records are author source_screening, no formal atoms/source reviews/candidate assessments/complete Proposal."
+    },
+    "status": "running",
+    "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+    "campaign": "phase4-proposal-validation-20261019-01",
+    "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
+    "source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
+    "git_commit": "cf165fc129286b31a42eb4d83904910bb3ff4e36",
+    "mode": "independent_research",
+    "scope": "scientific-validation:8256deb75daf13971985d35481692b82984e1f039e3a13e5593175f5a6d99604",
+    "budget_microusd": {
+      "generation": 25443362,
+      "evaluation": 0,
+      "total": 25443362
+    },
+    "overall_budget_microusd": {
+      "limit": 30000000,
+      "old_spent": 3537602,
+      "old_held": 1019036,
+      "new_limit": 25443362
+    },
+    "monitor": {
+      "automation_id": "4",
+      "status": "ACTIVE"
+    },
+    "zero_send": {
+      "all_release_checks": true,
+      "fresh_parsed_pdfs": 5,
+      "model_requests": 0,
+      "actual_workspace_runs": 0,
+      "actual_workspace_operations": 0,
+      "old_content_imported": false
+    },
+    "first_actual_policy_request_sha256": "fea711d9848735e2fd0b4faa29d556e14b9e7d942decc521c3c71fe22e3092cd",
+    "claims": {
+      "started": true,
+      "proposal_complete": false,
+      "scientific_value_verified": false
+    },
+    "runtime_root": "runs/phase4-proposal-validation-20261019-01",
+    "evidence": [
+      {
+        "root": "runtime-data",
+        "locator": "runs/phase4-proposal-validation-20261019-01/release-ready.json",
+        "sha256": "6d731ab96cf7d5540d29566a5428311d4781c4664608f4b7ef7ec348188155af"
+      },
+      {
+        "root": "runtime-data",
+        "locator": "runs/phase4-proposal-validation-20261019-01/installed-package.json",
+        "sha256": "fac5a4870dc5a17db1485580418b13758fc3edf9738199139383138d95beffa5"
+      },
+      {
+        "root": "runtime-data",
+        "locator": "runs/phase4-proposal-validation-20261019-01/wire-preview.json",
+        "sha256": "25a0be9f1f9ba56ea157bc6a19b0cce173bbe32158c99cb74c39a395fcca0340"
+      },
+      {
+        "root": "runtime-data",
+        "locator": "runs/phase4-proposal-validation-20261019-01/initial-policy-request.json",
+        "sha256": "7c3db324bcce882c0b103080a69b1191188e08ba02431fc078c3ba8e8319d427"
+      },
+      {
+        "root": "runtime-data",
+        "locator": "independent-research/phase4-20261019-01/prestart-budget-isolation.json",
+        "sha256": "47d2a2edcbc882d448de53dafbb2167b038ba4b41a9e72b63876637952215fae"
+      },
+      {
+        "root": "runtime-data",
+        "locator": "independent-research/phase4-20261019-01/source-preparation.json",
+        "sha256": "4404a4c09651704789f410b843c0d757a461f4c998a51a22c006f4c8563faca0"
+      },
+      {
+        "root": "runtime-data",
+        "locator": "independent-research/phase4-20261019-01/startup-observation.json",
+        "sha256": "1a5706cafd6b0cef9aeeafda42658700ff6158449fb07765f3c05883c18c397d"
+      }
+    ],
+    "prior_stop_boundary": {
+      "engineering": "Authorized minimal repair and isolated validation, preserve frozen environment and current independent scope.",
+      "unknown": "Only this new workspace operations affect its scientific work; do not blindly resend its unresolved requests or clear reservations.",
+      "scientific": "Do not lower coverage/contribution or two-candidate gates; stop honestly on completion, exhausted resources or legitimate insufficiency.",
+      "budget": "Independent generation30USD, evaluation0; no automatic increase."
+    },
+    "prior_pending_decision": {
+      "action": "Supervise the explicitly started independent research run through native legal scientific work.",
+      "automatic_continuation": true,
+      "next_attempt_authorized": false,
+      "explicit_resume_required": false,
+      "external_evaluation_authorized": false,
+      "next_attempt_scope": "No new scientific trial automatically. Engineering repairs use this independent scope and preserve its own results/budget; never attach old campaigns."
+    }
   }
 }

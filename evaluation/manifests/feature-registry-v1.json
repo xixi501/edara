@@ -23148,7 +23148,7 @@
           "P333-X39"
         ]
       },
-      "expected_behavior": "Audit existing recovery mechanisms, then extend existing live handoff with source/config/parser/schema/validator/dependency-bound compatibility. Reuse compatible committed current artifacts and qualified scoped reviews with exact origin mappings; invalidate only affected dependencies, keep unsubmitted drafts separate. Preserve old rows/responses/failures/costs/holds, unknown protections and correction opportunities. Idempotent creation and recovery must not regenerate or charge reused stages.",
+      "expected_behavior": "Audit existing recovery mechanisms, then extend existing live handoff with source/config/parser/schema/validator/dependency-bound compatibility. Reuse compatible committed current artifacts and qualified scoped reviews with exact origin mappings; invalidate only affected dependencies, keep unsubmitted drafts separate. Preserve old rows/responses/failures/costs/holds, unknown protections and correction opportunities. Idempotent creation and recovery must not regenerate or charge reused stages. Extend the existing adapter to committed anchor, gap_resolution and candidate, while preserving original unknown request restrictions and requiring new X41 scientific review.",
       "feature_id": "P333-X40",
       "implementation": {
         "boundary": "Extend existing lineage/create transaction, stage compatibility and normal scientific consumers; no parallel recovery framework, scheduler or copied operation billing.",
@@ -23189,7 +23189,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-scientific-continuation-v1.json",
         "schema_version": "edara.scientific-continuation-acceptance/v1",
-        "sha256": "66a7313479af1e32cd29d2ba322f5067af90809e72b3314ff5b6d876da2f005e",
+        "sha256": "cb3007fd98fa94de25309d6514a78f2a09fb003693d3e45a646aa38f2d56e86d",
         "verdict": "passed",
         "verdict_field": "status"
       },
@@ -23205,7 +23205,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "in_progress",
       "title": "Continue compatible committed scientific stages through the existing framework handoff"
     },
     {

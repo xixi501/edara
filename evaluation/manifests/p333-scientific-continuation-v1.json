@@ -707,5 +707,25 @@
         "sha256": "63168c53b399e9bd4c188315291195ef397deaf17b4d905dda9cb146fa6e1e4e"
       }
     ]
+  },
+  "maintenance": {
+    "later_scientific_stages": {
+      "status": "in_progress",
+      "baseline_commit": "6278f2a",
+      "requested_stages": [
+        "anchor",
+        "gap_resolution",
+        "candidate"
+      ],
+      "contract_change": "Extend the existing compatibility plan and atomic projection to committed synthesis, scoped gap resolutions and exact candidate versions; enable X41 in the successor without treating inherited candidate/source labels as new scientific approval. Preserve local unknown-operation blockers across the execution handoff.",
+      "boundaries": [
+        "No original run/response/failure/checkpoint/cost/hold rewrite.",
+        "No copying old operations or received responses as new sends.",
+        "No replacement request or fresh subject for a genuinely unknown candidate.",
+        "No new recovery, scheduler or RepairAttempt framework."
+      ],
+      "validation_status": "not_run",
+      "test_batches": []
+    }
   }
 }

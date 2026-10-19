@@ -23380,6 +23380,11 @@
           "git_commit": "7849d95493a51cb081fb88dcfe4797612c2aa0f8",
           "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.unknown_extraction_scope",
           "unique_recorded_tests": 117
+        },
+        "unknown_provider_reconciliation": {
+          "status": "investigated_recovery_design_pending",
+          "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.unknown_provider_audit",
+          "requirement": "Do not make unknown scope protection a permanent lock. Extend existing per-attempt evidence/accounting before an explicit same-operation bounded recovery; preserve the original unknown and hold and forbid new-task bypass."
         }
       }
     },

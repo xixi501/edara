@@ -26,6 +26,12 @@ X40维护`edara.execution-maintenance/v1`补充显式同run恢复：先在独立
 
 提取unknown之后发现旧菜单派发重叠任务时，先协作pause保全；`extraction_scope_guards`可将该未提交任务及精确unknown范围绑定到同run维护预览，仅部署准入约束，不授予发送重试、不改旧package。恢复后重叠任务由发送前检查拒绝，原Policy仍可派发不重叠新文献的提取。原全局来源缺口继续阻断后续完成资格；未知结果没有因独立工作继续而被解决。owner已退出且无真实请求进程时，仅可通过原account-limits释放本地泄漏slot，费用hold和unknown不变。不能将ReadError按HTTP前not_sent处理。
 
+2026-10-19 provider核查：独立run的extract decision4/worker49使用DeepSeek `/chat/completions`、`stream=false`，本地仅有请求和一次发送记录，raw/计量为0、没有服务端request ID。当前`send_raw`只在完整body返回后保存headers和body，ReadError前可能收到的部分记录未持久化，不能据此断言未推理或未收费。已实际调用官方`GET /user/balance`，HTTP200但只返回账户余额，无单请求用量；控制台停在登录页，未取得单笔对账证据。公开Chat API文档未发现取回结果接口或幂等保证；Responses文档明确stateless且不支持store/previous_response_id，不能靠换端点找回旧Chat响应。官方10分钟未开始推理即断开规则不能证明本次ReadError未计费。原540803微美元预留未改。
+
+后续恢复应复用原operation/attempts，不能把范围保护当永久科研封锁：优先接回与原请求有可核验绑定的完整响应或provider单笔对账证明；只有账单而无正文时不得伪造RawModelResponse或科学结果。若原结果无法取回，设计有界、显式的同operation传输恢复：原attempt继续unknown并保留原费用预留，新attempt单独占用预算、次数累加，仍使用原请求、任务和checkpoint，不获得新科学纠错机会。provider未提供幂等保证时必须承认可能重复计费；资金准入同时覆盖原未知预留及新尝试上界。当前账本按operation维护hold/cost、结算会清hold，因此该路径尚不能直接启用：需先补按attempt核算及幂等结算，并验证新响应结算不释放旧未知预留。未来请求应在headers到达和连接结束时保存分阶段传输证据；部分正文不能冒充完整结果。本次仅完成核查和设计，未重发该unknown或联系provider。
+
+核查依据：[Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[余额接口](https://api-docs.deepseek.com/api/get-user-balance/)、[Responses兼容边界](https://api-docs.deepseek.com/guides/responses_api/)、[连接保活规则](https://api-docs.deepseek.com/quick_start/rate_limit/)。
+
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
 使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。

@@ -2133,6 +2133,47 @@
         "sha256": "fdafdd7301aa3a4bdf34ec58a2d7ab6a8dfa86a9a804c24351fcfadf05294a5f",
         "only_slot_changed": true
       }
+    },
+    "unknown_provider_audit": {
+      "status": "investigated_recovery_not_implemented",
+      "run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+      "operation_suffix": ":decision:4:method:extract/worker/49",
+      "original_unknown_preserved": {
+        "send_count": 1,
+        "hold_microusd": 540803,
+        "cost_microusd": null
+      },
+      "performed": [
+        "Read-only original request/attempt/raw/metering/log audit.",
+        "Reviewed official DeepSeek Chat, Responses, balance and keep-alive documentation.",
+        "Authenticated documented GET /user/balance returned200; no per-request usage.",
+        "Provider console showed sign-in; no authenticated per-request ledger available."
+      ],
+      "not_performed": [
+        "No model resend, fee settlement or hold release.",
+        "No support message, prompt upload or invented endpoint probing.",
+        "No production code change or live run interruption for this audit."
+      ],
+      "findings": [
+        "Complete HTTP response capture is all-or-nothing; no original provider request ID or partial bytes persisted.",
+        "No documented Chat result retrieval/idempotency guarantee found; Responses explicitly stateless.",
+        "Operation-level settlement currently clears hold; safe additional attempts need original uncertain reservation retained separately."
+      ],
+      "next_required": [
+        "Per-attempt immutable uncertain charges/holds and idempotent settlement within original operation.",
+        "Bounded explicit recovery of unavailable response without a new task, scope or scientific correction grant.",
+        "Transport headers/partial evidence capture and provider proof ingestion; incomplete bytes never scientific output."
+      ],
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/independent-unknown-provider-audit.json",
+          "sha256": "e2174432e3f7ad76049b7f65ea5c819aad26e40b6ebb27ef54c59066bb95a364"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/independent-unknown-provider-case.json",
+          "sha256": "95e58d5f4d647951fa8420ce7a927b2c55fe24d1768dc5a2bb903f40abeda542"
+        }
+      ]
     }
   }
 }

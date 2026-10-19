@@ -3,6 +3,7 @@ import json
 from pydantic import Field, ValidationError
 
 from ..domain.contracts import Contract, FrameworkError
+from ..domain.memory import ReadWorkingHistoryInput
 from ..literature.directory import DEFAULT_LOCATION_PAGE, MAX_LOCATION_PAGE
 from .run_repository import dump
 
@@ -27,7 +28,8 @@ class LocateInput(Contract):
 
 
 LOCAL_READ_INPUTS = {"catalog": EmptyInput, "artifacts": EmptyInput,
-                     "read_span": ReadSpanInput, "read_artifact": ReadArtifactInput, "locate": LocateInput}
+                     "read_span": ReadSpanInput, "read_artifact": ReadArtifactInput, "locate": LocateInput,
+                     "read_working_history": ReadWorkingHistoryInput}
 
 
 def authorize_read(repo, db, task, name, arguments):
@@ -47,15 +49,20 @@ def authorize_read(repo, db, task, name, arguments):
     elif name == "locate" and arguments.get("document_id") is not None:
         if arguments["document_id"] not in {document.document_id for document in repo._documents(db, task)}:
             raise FrameworkError("scope_violation", "Location document lies outside the task package")
+    elif name == "read_working_history":
+        from ..context.working_history import read_working_history
+        # Pure read: verify the exact task grant and full blob before admitting
+        # any call in the batch. This does not create source/artifact receipts.
+        read_working_history(repo, task, arguments["reference_id"])
 
 
-def admit_batch(repo, task, calls):
+def admit_batch(repo, task, calls, *, inspect_only=False):
     """Reserve all new tool identities or none, never claim they were executed."""
     identities = [call.get("id") for call in calls]
     if (not calls or any(not isinstance(key, str) or not key.strip() for key in identities)
             or len(set(identities)) != len(identities)):
         raise FrameworkError("invalid_model_output", "A read batch requires unique stable tool call identities")
-    with repo.workspace.transaction() as db:
+    with (repo.workspace.connection() if inspect_only else repo.workspace.transaction()) as db:
         package = repo._package(db, task)
         selector = json.loads(repo._question(db, task.target_id)["data"]).get("selector", "lexical")
         if any(call["name"] == "locate" for call in calls) and (package.selector != "lexical" or selector != "lexical"):
@@ -80,7 +87,8 @@ def admit_batch(repo, task, calls):
                            (repo.run_id, task.task_id)).fetchone()[0]
         if task.resources.max_tool_calls is not None and count + len(pending) > task.resources.max_tool_calls:
             raise FrameworkError("resource_limit", "Entire read batch exceeds the remaining tool allowance")
-        db.executemany("INSERT INTO tools VALUES (?,?,?,?,?)", pending)
+        if not inspect_only:
+            db.executemany("INSERT INTO tools VALUES (?,?,?,?,?)", pending)
 
 
 def validate_read_batch(response, task, repo, available_tools):

@@ -22,6 +22,8 @@ X40维护`edara.execution-maintenance/v1`补充显式同run恢复：先在独立
 
 应用在同一事务内保存不可变维护回执并切换`runs.source_version`这一活动执行绑定，原值、原冻结包及全部过渡保留；旧包的原有source guard拒绝resume。原run/task/operation、请求、checkpoint、费用、unknown、科学成果和纠错scope不复制、不重建。对已证明HTTP前失败且无raw/计量/hold的耗尽操作，只授予一次额外发送，send_count继续累加；同预览重复应用幂等，同修复证据不能再次续额。默认自动策略仍是原3次，不因restart或兄弟任务结束续额。原批次错误仅在新handler验证整批授权后解除当前阻断，重放已有已结算响应；原failure不删除，恢复后新失败另行追加并重新阻断。应用前后数据库/checkpoint变化会拒绝过期预览，不能用此入口重发unknown或通过科学Gate。
 
+原操作因`read_working_history`批次被旧单调用校验拒绝时，使用同一维护specification的`readonly_batch_tasks`，绑定最近已结算原响应并以只读方式验证整批授权、引用及配额。已有其他维护回执不禁止修复后续不同操作，但不能再次恢复同一个失败操作；每一轮后续失败绑定其维护回执保存。不要删除`failed-again`旧记录或将回读当成新科学读集。
+
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
 使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。

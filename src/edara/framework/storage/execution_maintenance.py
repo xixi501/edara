@@ -103,18 +103,31 @@ def _preview(repo, db, specification):
         grants.append({"operation_id": operation_id, "request_ref": row["request_ref"], "send_count": row["send_count"],
                        "max_send_count": row["send_count"] + 1, "diagnostic": row["diagnostic"]})
     replay = []
-    for task_id in specification.get("remote_batch_tasks", []):
+    for task_id in [*specification.get("remote_batch_tasks", []), *specification.get("readonly_batch_tasks", [])]:
         task = repo._task(db, task_id)
         failure = db.execute("SELECT * FROM failures WHERE run_id=? AND task_id=?", (repo.run_id, task_id)).fetchone()
+        prior_failure = recovery_failure(db, task_id)
+        effective_failure = prior_failure or failure
         row = db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' ORDER BY rowid DESC LIMIT 1", (repo.run_id, task_id)).fetchone()
-        if (not failure or failure["code"] != "invalid_model_output" or not row or row["phase"] != "received"
+        if (not effective_failure or effective_failure["code"] != "invalid_model_output" or not row or row["phase"] != "received"
                 or row["cost"] is None or row["hold"] or not row["response_ref"]):
             raise FrameworkError("maintenance_ineligible", "Remote feedback recovery requires its settled original response")
         from ..domain.workspace import ScopedBlob
         response = messages_from_dict([repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))])[0]
-        if remote_batch_feedback(response, task, repo) is None or _get(db, PREFIX + "task:" + task_id):
+        previous = _get(db, PREFIX + "task:" + task_id)
+        eligible = remote_batch_feedback(response, task, repo) is not None
+        if task_id in specification.get("readonly_batch_tasks", []):
+            from .readonly_tools import LOCAL_READ_INPUTS, admit_batch
+            eligible = (not response.invalid_tool_calls and len(response.tool_calls) > 1
+                and response.response_metadata.get("response_protocol") != "single_action_json/v1"
+                and all(c['name'] in LOCAL_READ_INPUTS for c in response.tool_calls)
+                and effective_failure['message'] == 'Only local reads may be batched; every other tool requires exactly one call')
+            if eligible:
+                admit_batch(repo, task, response.tool_calls, inspect_only=True)
+        if not eligible or previous and (not prior_failure or previous['operation_id'] == row['operation_id']):
             raise FrameworkError("maintenance_ineligible", "The exact task is not an unrecovered authorized remote-batch failure")
-        replay.append({"task_id": task_id, "failure": dict(failure), "operation_id": row["operation_id"], "response_ref": row["response_ref"]})
+        replay.append({"task_id": task_id, "failure": dict(failure), "prior_failure": prior_failure,
+                       "operation_id": row["operation_id"], "response_ref": row["response_ref"]})
     if len(grants) != len({r['operation_id'] for r in grants}) or len(replay) != len({r['task_id'] for r in replay}):
         raise FrameworkError("maintenance_ineligible", "Duplicate maintenance targets")
     if not grants and not replay:
@@ -149,7 +162,7 @@ def apply(repo, plan):
             # active pointer, never an attempt counter or a new operation.
             db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)", (grant_key, dump({**grant, "receipt": key, "retry_at": now + 5})))
         for replay in plan["replay"]:
-            db.execute("INSERT INTO metadata VALUES (?,?)", (PREFIX + "task:" + replay["task_id"], dump({**replay, "receipt": key})))
+            db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?)", (PREFIX + "task:" + replay["task_id"], dump({**replay, "receipt": key})))
         # runs.source_version is the active execution binding. Its original
         # value and every transition are retained in immutable maintenance facts;
         # old frozen packages fail their existing source-version guard.
@@ -169,9 +182,19 @@ def unsent_grant(repo, db, row, fact):
 
 
 def recovered_task(db, task_id):
-    return _get(db, PREFIX + "task:" + task_id) is not None and _get(db, PREFIX + "failed-again:" + task_id) is None
+    return _get(db, PREFIX + "task:" + task_id) is not None and recovery_failure(db, task_id) is None
+
+
+def recovery_failure(db, task_id):
+    binding = _get(db, PREFIX + "task:" + task_id)
+    if binding is None:
+        return None
+    current = _get(db, PREFIX + "failed:" + binding['receipt'] + ":" + task_id)
+    legacy = _get(db, PREFIX + "failed-again:" + task_id)
+    return current or (legacy if legacy != binding.get('prior_failure') else None)
 
 
 def record_recovery_failure(db, task_id, code, message):
-    if _get(db, PREFIX + "task:" + task_id) is not None:
-        db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (PREFIX + "failed-again:" + task_id, dump({"code": code, "message": message})))
+    binding = _get(db, PREFIX + "task:" + task_id)
+    if binding is not None:
+        db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (PREFIX + "failed:" + binding['receipt'] + ":" + task_id, dump({"code": code, "message": message})))

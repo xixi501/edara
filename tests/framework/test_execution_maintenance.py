@@ -161,7 +161,7 @@ def test_recovered_task_new_failure_is_not_hidden(tmp_path,monkeypatch):
     repo,_,_,_=exhausted(tmp_path,monkeypatch); task=repo.root_task()
     repo.report_failure(task.task_id,'invalid_model_output','original failure')
     with repo.workspace.transaction() as db:
-        db.execute('INSERT INTO metadata VALUES (?,?)',(maintenance.PREFIX+'task:'+task.task_id,'{}'))
+        db.execute('INSERT INTO metadata VALUES (?,?)',(maintenance.PREFIX+'task:'+task.task_id,'{"receipt":"fixture"}'))
         assert maintenance.recovered_task(db,task.task_id)
     repo.report_failure(task.task_id,'source_delivery','new failure remains blocking')
     with repo.workspace.connection() as db:

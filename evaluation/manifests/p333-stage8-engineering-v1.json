@@ -3088,7 +3088,8 @@
         "source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
         "junit_file": "p333-convergence-source-proof.xml",
         "passed": 27,
-        "skipped": 1
+        "skipped": 1,
+        "git_commit": "5246dfbebbc11fc044c4ff1ad7894e9bafcf2b5b"
       },
       "real_run_preservation": {
         "run": {
@@ -3832,7 +3833,18 @@
       },
       "registration_finalization_notes": [
         "Final Registry check rejected unsupported maintenance status and mismatched serialization; corrected metadata to the existing status vocabulary and UTF-8 format, without changing production code or old result records."
-      ]
+      ],
+      "git_commit": "5246dfbebbc11fc044c4ff1ad7894e9bafcf2b5b",
+      "test_collection": {
+        "file": "p333-convergence-collection-final.txt",
+        "sha256": "d848fb142c3d2fff77da3a9bcfa3260017f5903fd874669c6ff953cff1f24b95",
+        "collected_nodes": 2307
+      },
+      "registry_validation": {
+        "file": "p333-convergence-registry-final.json",
+        "sha256": "053aea8cb03e9222297f1f0217f1c77bd3d775b45068db1b86daafebd344b5eb",
+        "boundary": "Current references and immutable historical evidence; not a claim that all registered features passed current execution."
+      }
     }
   }
 }

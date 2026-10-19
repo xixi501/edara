@@ -18358,7 +18358,8 @@
           "skipped": 1,
           "source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
           "status": "accepted",
-          "verification_status": "offline_verified"
+          "verification_status": "offline_verified",
+          "git_commit": "5246dfbebbc11fc044c4ff1ad7894e9bafcf2b5b"
         }
       },
       "non_goals": [
@@ -23375,7 +23376,8 @@
           "problem": "The previous inventory was not authenticated to from_source, allowing a current inventory to hide scientific source changes.",
           "source_version": "f114ad69e259c6c99cbc21e9cb576db8158b3250b57575ba56e1ccdfd085a47a",
           "status": "accepted",
-          "verification_status": "offline_verified"
+          "verification_status": "offline_verified",
+          "git_commit": "5246dfbebbc11fc044c4ff1ad7894e9bafcf2b5b"
         },
         "unknown_extraction_scope": {
           "behavior": "Keep unresolved model/summary extraction ownership scoped to exact document content and parser identity across lineage. Menu, package, send and submit reject overlapping replacement tasks; unrelated new documents may still be extracted. Preserve old tasks, unknown fees and checkpoints; no new retry grant.",

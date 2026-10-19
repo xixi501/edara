@@ -4,9 +4,9 @@
 
 显式新契约 `scientific_coverage_contract="edara.scientific-coverage/v1"` 在现有提取回执、六维材料覆盖、候选评估和十四项 rubrics 中绑定真实探索、具体模块、逐字段主张及知识增量。兼容历史搜索可只读精确复用；来源 accepted、主题归属、原子或关系数量都不能替代候选审查。新方法与有独立信息增量的机制研究都可接受，科学充分性仍由独立 Reviewer 判断。首轮201个不同节点分批通过，适用源码及补验见 [X41 记录](evaluation/manifests/p333-scientific-coverage-v1.json)。新契约通过兼容工程后继启用，旧冻结运行不追溯套用新规则。
 
-## 当前状态：第59次兼容接续运行中
+## 当前状态：第59次与自动监测均暂停，待讨论
 
-第59次已在新冻结环境沿原成果继续：5份解析、26项science、20份原审查和候选v1完整保留。截断评审、模块映射反馈和容量压力已在原机制中修复，共同最终源码201项离线测试通过，见[X42验收](evaluation/manifests/p333-completed-review-feedback-v1.json)。实际Reviewer正在原58范围和父预算下纠正评审，尚无正式assessment或完整Proposal。旧unknown不重发、预留不清零；真实阶段见[计划](docs/plan.md)和[运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。
+第59次已按用户要求收尾暂停，自动监测也暂停，未启动新run。5份解析、26项science、20份原审查和候选v1保留，本轮没有新正式科研成果。真实运行揭示X42过早外置新工具结果及提取投递校验缺口，原201项离线测试不能证明这些边界或科研充分性；X42已标为in_progress，新增修复尚未实施。先讨论输出修复与新科研验证run，预算和未知预留保持，详见[计划](docs/plan.md)与[运行记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)。
 
 第54次已协作暂停保全，费用 $0.159190、无本轮未结算预留。两个合法记忆读取被旧单工具限制拒绝；一次工作摘要 JSON 非法；提取任务补齐首批漏读后新增引用，又碰到单轮补读上限。未读引用的拒绝正确，不把全运行覆盖目录算作当前任务读取。
 

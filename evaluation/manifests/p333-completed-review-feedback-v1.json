@@ -430,5 +430,25 @@
       "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
     },
     "coverage": "Actual dispatch and exact original raw feedback only; no completed assessment or scientific sufficiency claimed."
+  },
+  "maintenance": {
+    "first_delivery": {
+      "status": "identified_not_implemented",
+      "observed_source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
+      "prior201_tests_preserved": true,
+      "findings": {
+        "worker_requests": 18,
+        "task_reads": 73,
+        "exact_source_bodies_delivered": 62,
+        "undelivered_source_bodies": 11,
+        "cause": "Premature summary sought full endpoint output rather than native maximum feasible output and archived fresh batches before their first worker request.",
+        "gate_gap": "Source submission checks request sources for review, while extraction primarily checks program read receipts; existing delivery verification must distinguish science worker calls from summaries."
+      },
+      "real_run_paused": true,
+      "automatic_monitoring_paused": true,
+      "user_requested_discussion_before_further_work": true,
+      "source_changes": 0,
+      "new_tests_run": 0
+    }
   }
 }

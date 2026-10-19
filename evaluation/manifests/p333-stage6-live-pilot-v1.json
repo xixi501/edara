@@ -4617,7 +4617,7 @@
       "source_commit": "3662af7bd6726845cbb27433a23d4cd2a7512030",
       "source_version": "ae2ff7d06d53acbb925342fb55dccc7873d3f1e995ebf798a7c1f1c1a191037c",
       "predecessor_run_id": "a5beb5770c2e474fb820a3859720db01",
-      "paused": false,
+      "paused": true,
       "stopped": false,
       "proposal_status": "not_complete",
       "external_evaluation_status": "not_run",
@@ -4625,10 +4625,10 @@
       "automatic_continuation": false,
       "engineering_continuation_authorized": true,
       "counts": {
-        "decisions": 1,
+        "decisions": 2,
         "sources": 5,
         "documents": 5,
-        "science_reads": 166,
+        "science_reads": 239,
         "science_artifacts": 26,
         "science_reviews": 20,
         "proposal_artifacts": 2
@@ -4681,25 +4681,29 @@
       "original_rows_unchanged": 3599,
       "operations": [
         {
-          "operation_id": "46bfe6dea10641d3992896a90deb75fa:policy/policy/0/0",
-          "task_id": "46bfe6dea10641d3992896a90deb75fa:policy",
           "kind": "model",
           "phase": "received",
-          "send_count": 1,
-          "cost": 7591,
-          "hold": 0
+          "operations": 21,
+          "attempts": 21,
+          "cost": 281357,
+          "held": 0
         },
         {
-          "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
-          "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
-          "kind": "model",
-          "phase": "dispatching",
-          "send_count": 1,
-          "cost": null,
-          "hold": 98849
+          "kind": "summary",
+          "phase": "received",
+          "operations": 19,
+          "attempts": 19,
+          "cost": 36278,
+          "held": 0
         }
       ],
-      "current_failures": [],
+      "current_failures": [
+        {
+          "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
+          "code": "model_output_truncated",
+          "message": "Provider explicitly truncated this saved response"
+        }
+      ],
       "actual_reviewer_correction": [
         {
           "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
@@ -4765,7 +4769,7 @@
       "monitoring": {
         "automation_id": "e-dara-56",
         "name": "E-DARA 第59次兼容接续监督",
-        "status": "ACTIVE",
+        "status": "PAUSED",
         "target_run_id": "46bfe6dea10641d3992896a90deb75fa"
       },
       "memory_validation": {
@@ -4778,7 +4782,55 @@
           "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
           "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
         }
-      ]
+      ],
+      "discussion_stop": {
+        "user_requested_discussion_stop": true,
+        "automatic_monitoring": "PAUSED",
+        "implementation": "not_started",
+        "new_run": "not_started",
+        "formal_new_scientific_results": 0,
+        "run_cost_microusd": 317635,
+        "all40_operations_received": true,
+        "current_run_hold_microusd": 0,
+        "review_delivery": {
+          "finish_reason": "length",
+          "prompt_tokens": 237673,
+          "completion_tokens": 32768,
+          "reasoning_tokens": 32768,
+          "formal_content_chars": 0,
+          "tool_calls": 0,
+          "same_defect_feedback_status": "unavailable"
+        },
+        "source_delivery": {
+          "worker_requests": 18,
+          "task_reads": 73,
+          "exact_source_bodies_delivered": 62,
+          "undelivered_source_bodies": 11,
+          "cause": "Premature summary sought full endpoint output rather than native maximum feasible output and archived fresh batches before their first worker request.",
+          "gate_gap": "Source submission checks request sources for review, while extraction primarily checks program read receipts; existing delivery verification must distinguish science worker calls from summaries."
+        },
+        "unsubmitted_science_draft": {
+          "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:1:method:extract/worker/11",
+          "response_sha256": "50f9353b0bd47d643f447d06b05c669d4aad28fa7799cc0122c2effd3994a367",
+          "draft_sha256": "8bcfe8c8ca3fde71e09975c8471d5fcef180281adf7a2e6ed41d6483b6383019",
+          "atoms": 6,
+          "statements": 5,
+          "relations": 10,
+          "modules": 10,
+          "formally_submitted": false
+        },
+        "capacity_audit": {
+          "frozen_limit": 32768,
+          "previous_upstream_authorized_limit": 131072,
+          "candidate_enabled": false,
+          "candidate_only_change": "models.reviewer.max_output_tokens",
+          "quote_microusd": 139779,
+          "same_grant_unavailable": true,
+          "endpoint_empirically_verified": false,
+          "budget_increase": false
+        },
+        "next_step": "Discuss output/delivery fixes and a new scoped scientific validation run before implementation or startup; no automatic continuation."
+      }
     }
   ],
   "budget_microusd": {
@@ -4804,17 +4856,17 @@
   "latest_observed": {
     "attempt": 59,
     "run_id": "46bfe6dea10641d3992896a90deb75fa",
-    "observed_at": "2026-10-19T05:31:11.039423+00:00",
-    "paused": false,
+    "observed_at": "2026-10-19T05:55:33.670569+00:00",
+    "paused": true,
     "stopped": false,
     "control_snapshot_verified": true,
-    "frozen_python_process_verified": true,
-    "owner_os_lock": "held",
+    "frozen_python_process_verified": false,
+    "owner_os_lock": "free",
     "counts": {
-      "decisions": 1,
+      "decisions": 2,
       "sources": 5,
       "documents": 5,
-      "science_reads": 166,
+      "science_reads": 239,
       "science_artifacts": 26,
       "science_reviews": 20,
       "proposal_artifacts": 2
@@ -4861,7 +4913,13 @@
         "retained": 5
       }
     },
-    "current_failures": [],
+    "current_failures": [
+      {
+        "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
+        "code": "model_output_truncated",
+        "message": "Provider explicitly truncated this saved response"
+      }
+    ],
     "actual_reviewer_correction": [
       {
         "task_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b",
@@ -4905,7 +4963,7 @@
         },
         "request": {
           "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:0:c3ce7d046d4ccf6b/worker/0",
-          "phase": "dispatching",
+          "phase": "received",
           "send_count": 1,
           "request_sha256": "86fc748f2c102129560047516b94ee6dffb31fd01baf5ce86ab95795fe5547ea",
           "output_limit": 32768,
@@ -4919,7 +4977,9 @@
             "rubrics",
             "claims",
             "contribution"
-          ]
+          ],
+          "cost_microusd": 41918,
+          "hold_microusd": 0
         }
       }
     ],
@@ -4938,16 +4998,67 @@
       }
     ],
     "whole_run_blocked": false,
-    "campaign_spent_microusd": 34705297,
-    "campaign_held_microusd": 1988600,
+    "campaign_spent_microusd": 35015341,
+    "campaign_held_microusd": 1889751,
     "historical_unknown_holds_microusd": 1889751,
-    "generation_available_microusd": 13306103,
+    "generation_available_microusd": 13094908,
     "proposal_status": "not_complete",
     "external_evaluation_status": "not_run",
-    "recording_scope": "Consistent read-only SQL, repeated frozen snapshot, native original-row proofs and real process/owner verification. Inherited artifacts/reviews and new read receipts are not scientific acceptance.",
+    "recording_scope": "Frozen paused snapshot, actual process/OS-lock check and consistent read-only SQL; no new formal science results. Task receipts alone do not prove worker source delivery.",
     "evidence": {
       "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt59/x42-initial-live-evidence.json",
       "sha256": "bba526a9852d79e2e28441ee3a78407354d77794a2e5d059ae1b8e7c746d113a"
+    },
+    "pending_task_ids": [
+      "46bfe6dea10641d3992896a90deb75fa:decision:1:method:extract"
+    ],
+    "discussion_stop": {
+      "user_requested_discussion_stop": true,
+      "automatic_monitoring": "PAUSED",
+      "implementation": "not_started",
+      "new_run": "not_started",
+      "formal_new_scientific_results": 0,
+      "run_cost_microusd": 317635,
+      "all40_operations_received": true,
+      "current_run_hold_microusd": 0,
+      "review_delivery": {
+        "finish_reason": "length",
+        "prompt_tokens": 237673,
+        "completion_tokens": 32768,
+        "reasoning_tokens": 32768,
+        "formal_content_chars": 0,
+        "tool_calls": 0,
+        "same_defect_feedback_status": "unavailable"
+      },
+      "source_delivery": {
+        "worker_requests": 18,
+        "task_reads": 73,
+        "exact_source_bodies_delivered": 62,
+        "undelivered_source_bodies": 11,
+        "cause": "Premature summary sought full endpoint output rather than native maximum feasible output and archived fresh batches before their first worker request.",
+        "gate_gap": "Source submission checks request sources for review, while extraction primarily checks program read receipts; existing delivery verification must distinguish science worker calls from summaries."
+      },
+      "unsubmitted_science_draft": {
+        "operation_id": "46bfe6dea10641d3992896a90deb75fa:decision:1:method:extract/worker/11",
+        "response_sha256": "50f9353b0bd47d643f447d06b05c669d4aad28fa7799cc0122c2effd3994a367",
+        "draft_sha256": "8bcfe8c8ca3fde71e09975c8471d5fcef180281adf7a2e6ed41d6483b6383019",
+        "atoms": 6,
+        "statements": 5,
+        "relations": 10,
+        "modules": 10,
+        "formally_submitted": false
+      },
+      "capacity_audit": {
+        "frozen_limit": 32768,
+        "previous_upstream_authorized_limit": 131072,
+        "candidate_enabled": false,
+        "candidate_only_change": "models.reviewer.max_output_tokens",
+        "quote_microusd": 139779,
+        "same_grant_unavailable": true,
+        "endpoint_empirically_verified": false,
+        "budget_increase": false
+      },
+      "next_step": "Discuss output/delivery fixes and a new scoped scientific validation run before implementation or startup; no automatic continuation."
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

@@ -23739,7 +23739,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "in_progress",
       "problem": "Run58 received a fully metered HTTP200 length response: all32768 output tokens were reasoning and no formal assessment existed. The existing feedback reader required response_ref and therefore locked the same independent review scope. Separate extraction mapping feedback and context pressure defects are repaired in their existing consumers.",
       "expected_behavior": "Allow the existing same-scope review feedback protocol to reference an exact settled raw truncation without inventing a scientific draft. Reuse original correction grants and cumulative scope; repeated same-defect truncation cannot refresh the opportunity. Preserve raw responses, charges, unknown holds, source readings, full required materials and all scientific Gates.",
       "baseline": {
@@ -23903,7 +23903,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
         "schema_version": "edara.completed-review-feedback-acceptance/v1",
-        "sha256": "7b2ad546e0ec21b71775b4d403c3c0b9a5ff17fc0115c99ff56831202b0ba8f6",
+        "sha256": "de3b6c18a6f2ded04c775681742b9e2d77c558ca75bb35e02e9af8731f063ac6",
         "verdict": "passed",
         "verdict_field": "status"
       }

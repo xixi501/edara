@@ -15,6 +15,7 @@ from .run_repository import dump
 
 
 INTENT = "research-gates-from-original-materials/v1"
+INDEPENDENT_INTENT = "independent-research-from-user-input/v1"
 
 
 def configuration(repo, db, target_id="method"):
@@ -51,14 +52,16 @@ def _record(db, scope):
 
 def _require_record(repo, db, value):
     from .proposal_repository import ProposalRepository
+    independent = value["mode"] == "independent_research"
     record = _record(db, value["validation_scope"])
     if (not isinstance(record, dict) or set(record) != {"schema_version", "intent", "configuration", "first_run_id", "lineage_id"}
-            or record["schema_version"] != "edara.scientific-validation/v1" or record["intent"] != INTENT
+            or record["schema_version"] != "edara.scientific-validation/v1"
+            or record["intent"] != (INDEPENDENT_INTENT if independent else INTENT)
             or record["configuration"] != value
-            or value["validation_scope"] != expected_scope(repo, db, value["origin_run_id"])):
+            or not independent and value["validation_scope"] != expected_scope(repo, db, value["origin_run_id"])):
         raise FrameworkError("identity_conflict", "Scientific validation authorization changed")
     first = ProposalRepository(repo.workspace, record["first_run_id"], verify=False)
-    origin = ProposalRepository(repo.workspace, value["origin_run_id"], verify=False)
+    origin = first if independent else ProposalRepository(repo.workspace, value["origin_run_id"], verify=False)
     origin_goal = origin._goal(db, "method")
     if (configuration(first, db) != value or first._info(db)["campaign_id"] != origin._info(db)["campaign_id"]
             or first._goal(db, "method")["lineage_id"] != record["lineage_id"]
@@ -71,7 +74,7 @@ def _require_record(repo, db, value):
     first_binding = db.execute("SELECT lineage_id,predecessor_run_id FROM research_run_bindings WHERE run_id=? AND target_id='method'",
                                (first.run_id,)).fetchone()
     if (not origin_binding or not first_binding or first_binding[0] != origin_binding[0]
-            or first_binding[1] != origin.run_id):
+            or first_binding[1] != (None if independent else origin.run_id)):
         raise FrameworkError("identity_conflict", "Validation first activation is not its authorized native handoff")
     current, seen = repo.run_id, set()
     while current != first.run_id:
@@ -95,7 +98,7 @@ def activation_mode(repo, db, target_config):
             raise FrameworkError("invalid_continuation_changes", "Continuation cannot drop its scientific validation scope")
         return "compatible_science"
     value = requested.model_dump(mode="json")
-    if requested.validation_scope != expected_scope(repo, db, requested.origin_run_id):
+    if requested.mode == "materials_only_validation" and requested.validation_scope != expected_scope(repo, db, requested.origin_run_id):
         raise FrameworkError("identity_conflict", "Validation scope changed its original problem or material authorization")
     old = _record(db, requested.validation_scope)
     if source is not None:
@@ -103,9 +106,38 @@ def activation_mode(repo, db, target_config):
             raise FrameworkError("identity_conflict", "Engineering continuation must keep the original validation scope")
         _require_record(repo, db, value)
         return "compatible_science"
+    if requested.mode == "independent_research":
+        raise FrameworkError("invalid_continuation_changes", "Independent research starts in an empty workspace without a predecessor")
     if requested.origin_run_id != repo.run_id or old is not None:
         raise FrameworkError("invalid_continuation_changes", "Materials-only validation can be activated once from its exact origin")
     return "materials_only_validation"
+
+
+def _install_exploration_gap(repo, db, scope):
+    gap = EvidenceGap(gap_id=scope + ":exploration", target_id="method",
+        description="This scientific validation has not yet executed and documented scoped literature exploration",
+        needed_fact="Execute literature searches about the public research area, inspect relevant mechanisms, "
+            "recent nearest work, baselines and failure boundaries, and identify a concrete source-grounded "
+            "research question. Search execution alone does not establish novelty or coverage adequacy.")
+    prior = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (repo.run_id, gap.gap_id)).fetchone()
+    if prior is not None and json.loads(prior[0]) != gap.model_dump(mode="json"):
+        raise FrameworkError("identity_conflict", "Initial exploration obligation changed")
+    db.execute("INSERT OR IGNORE INTO science_gaps VALUES (?,?,?,?)", (repo.run_id, gap.gap_id, "method", dump(gap)))
+
+
+def register_independent(repo, db, config):
+    value = config.scientific_validation.model_dump(mode="json")
+    binding = db.execute("SELECT predecessor_run_id FROM research_run_bindings WHERE run_id=? AND target_id='method'",
+                         (repo.run_id,)).fetchone()
+    if (value["mode"] != "independent_research" or configuration(repo, db) != value
+            or db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] != 1
+            or binding is None or binding[0] is not None or _record(db, value["validation_scope"]) is not None):
+        raise FrameworkError("invalid_continuation_changes", "Independent research requires an empty workspace and new native subjects")
+    record = {"schema_version": "edara.scientific-validation/v1", "intent": INDEPENDENT_INTENT,
+        "configuration": value, "first_run_id": repo.run_id,
+        "lineage_id": repo._goal(db, "method")["lineage_id"]}
+    db.execute("INSERT INTO metadata VALUES (?,?)", (value["validation_scope"], dump(record)))
+    _install_exploration_gap(repo, db, value["validation_scope"])
 
 
 def register_activation(repo, db, source_repo, target_config, activation):
@@ -131,15 +163,7 @@ def register_activation(repo, db, source_repo, target_config, activation):
         if old is not None and old != record:
             raise FrameworkError("identity_conflict", "A new run cannot repeat materials-only validation")
         db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (scope, dump(record)))
-        gap = EvidenceGap(gap_id=scope + ":exploration", target_id="method",
-            description="This scientific validation has not yet executed and documented scoped literature exploration",
-            needed_fact="Execute literature searches about the public research area, inspect relevant mechanisms, "
-                "recent nearest work, baselines and failure boundaries, and identify a concrete source-grounded "
-                "research question. Search execution alone does not establish novelty or coverage adequacy.")
-        prior = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (repo.run_id, gap.gap_id)).fetchone()
-        if prior is not None and json.loads(prior[0]) != gap.model_dump(mode="json"):
-            raise FrameworkError("identity_conflict", "Initial exploration obligation changed")
-        db.execute("INSERT OR IGNORE INTO science_gaps VALUES (?,?,?,?)", (repo.run_id, gap.gap_id, "method", dump(gap)))
+        _install_exploration_gap(repo, db, scope)
     elif mode != "compatible_science" or old is None or old["configuration"] != configuration_value:
         raise FrameworkError("identity_conflict", "Continuation lacks its original scientific validation authorization")
 
@@ -158,6 +182,11 @@ def verify_creation(repo, db, predecessor_run_id):
     if previous is not None and value != previous:
         raise FrameworkError("invalid_continuation_changes", "Creation cannot drop or replace its predecessor's validation scope")
     if value is None:
+        return
+    if value["mode"] == "independent_research" and predecessor_run_id is None:
+        record = _require_record(repo, db, value)
+        if record["first_run_id"] != repo.run_id:
+            raise FrameworkError("invalid_continuation_changes", "Independent creation cannot repeat an existing scope")
         return
     from .scientific_continuation import _manifest, verify_continuation
     manifest = _manifest(repo, db)

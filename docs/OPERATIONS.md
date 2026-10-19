@@ -8,6 +8,14 @@
 
 第59次暴露的首次投递缺口已进入本轮维护：压力只由实际context_capacity触发，合法动态输出不触发摘要。常规及压力摘要都只外置已在同任务真实worker wire中投递的完整AI/tool批次，首次原文、制品、历史回读和错误反馈整体保留。Science提交、Proposal提交和纠错诊断共享只读投递校验：来源读集与精确正文哈希、制品内容/条件/版本、冻结包及逻辑messages→wire必须一致；summary、格式修复引文、Policy、私有外评、未发送和unknown不作科研阅读证明。可累计此前真实投递，pending请求始终复用原输入。原201项证据继续绑定原源码，不冒充本次验收。
 
+## 完全独立科研运行（X43独立模式）
+
+用户另行授权新科研与预算时，建立新空workspace和campaign，配置`scientific_validation.mode=independent_research`及新的稳定validation_scope，不设置origin_run_id或predecessor；不能在非空工作区使用此入口。当前授权为生成$30、外评$0、总额$30。旧账本和unknown留在旧工作区；新运行不继承旧candidate subject，不用旧请求的新ID重发，而从新检索、阅读和证据重新设计两个候选。
+
+复用`framework_live_attempt.py prepare`，省略`--predecessor-run-id`、handoff与continuation参数，可用`--run-dir`指定独立命名的冻结目录。PDF清单只含用户原文；parser-cache路径必须新且为空。准备阶段重新解析五篇，并通过独立零发送control预览真实初始Policy消息。随后原start/resume/observe入口及LangGraph、AsyncCalls、科学Gate照常运行。只有本次准备生成的解析缓存可供启动复用，旧解析缓存不参与；不将预览中的影子run/读集/记忆导入实际工作区。
+
+外评额度0不会导致生成配置not_ready：相关角色标disabled，技术能力校验与真实0额度禁发分别处理。模型/价格/容量沿用户授权的冻结配置，不因独立新建而忽略实际准入。运行开始前仍核对新workspace账本零费用、零预留、零旧运行。
+
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
 使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。

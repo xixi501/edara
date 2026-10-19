@@ -791,7 +791,7 @@ def _copy_configuration(
 
 
 def _verify_materials(
-    manifest_path: Path, parser_cache_workspace: Path
+    manifest_path: Path, parser_cache_workspace: Path, *, fresh_parse=False
 ) -> dict[str, Any]:
     manifest = _read_json(manifest_path)
     documents = manifest.get("documents")
@@ -828,6 +828,8 @@ def _verify_materials(
                 "expected_sha256": expected,
             }
         )
+    if fresh_parse and not parser_cache_workspace.exists():
+        parser_cache_workspace.mkdir(parents=True)
     if not parser_cache_workspace.is_dir():
         raise ToolFailure("Parser cache workspace not found", code="parser_cache_missing")
     parser_files = []
@@ -845,7 +847,9 @@ def _verify_materials(
         aggregate.update(b"\0")
         aggregate.update(digest.encode("ascii"))
         aggregate.update(b"\n")
-    if not parser_files:
+    if fresh_parse and parser_files:
+        raise ToolFailure("Independent research requires a new empty parser cache", code="parser_cache_not_empty")
+    if not parser_files and not fresh_parse:
         raise ToolFailure("Parser cache workspace is empty", code="parser_cache_missing")
     return {
         "papers_manifest": str(manifest_path.resolve()),
@@ -1128,6 +1132,23 @@ def _configuration_preview(
     return payload
 
 
+def _independent_wire_preview(run_dir, environment_python, environment, configuration_record, manifest_path, parser_cache):
+    """Build the first native Policy wire in an isolated, zero-operation preview.
+
+    Fresh parsing belongs to this preparation. Only its parser output cache is
+    used at startup; no preview run, memory, read set or operation is imported.
+    """
+    outcome = _logged_command(run_dir, "independent-wire-preview",
+        [environment_python, "-X", "utf8", "-I", "-B", Path(__file__).with_name("framework_initial_preview.py"),
+         "--config", configuration_record["config_path"], "--parser-config", configuration_record["parser_path"],
+         "--papers-manifest", manifest_path, "--parser-cache", parser_cache, "--output", run_dir / "initial-policy-request.json"],
+        cwd=run_dir, environment=environment, timeout=3600)
+    result = json.loads(outcome["process"].stdout)
+    if result.get("sends") != 0 or result.get("operations") != 0 or result.get("status") != "ready":
+        raise ToolFailure("Independent Policy preview did not remain zero-send", code="configuration_preview_invalid")
+    return result
+
+
 def _backup_database(
     source: Path, target: Path, wal_bytes: int
 ) -> dict[str, Any]:
@@ -1222,6 +1243,12 @@ def _scientific_validation_preview(configuration, continuation):
     """Display activation from the existing sealed plan; never infer a new scope."""
     requested = configuration.get("scientific_validation")
     activation = continuation.get("activation") if isinstance(continuation, dict) else None
+    if requested and requested.get("mode") == "independent_research" and continuation is None:
+        from edara.framework.domain.live import ScientificValidation
+        value = ScientificValidation.model_validate(requested).model_dump(mode="json")
+        return {**value, "requested_mode": value["mode"], "predecessor_run_id": None,
+                "model_requests": 0, "new_live_runs_created": 0,
+                "boundary": "New empty workspace, fresh parsing and new native subjects; no prior-run scientific or control state is imported."}
     if requested is None:
         if activation is not None:
             raise ToolFailure("Validation activation is absent from its frozen configuration",
@@ -1418,7 +1445,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
     workspace = Path(arguments.workspace).resolve()
     parser_cache = Path(arguments.parser_cache_workspace).resolve()
     manifest_path = Path(arguments.papers_manifest).resolve()
-    target = _run_dir(data_root, attempt)
+    target = Path(arguments.run_dir).resolve() if getattr(arguments, "run_dir", None) else _run_dir(data_root, attempt)
     handoff_paused_predecessor = bool(getattr(arguments, "handoff_paused_predecessor", False))
     continue_compatible = bool(getattr(arguments, "continue_compatible_predecessor", False))
     if continue_compatible and (not getattr(arguments, "predecessor_run_dir", None)
@@ -1487,7 +1514,10 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         # Reject an ineligible predecessor before a wheel, environment or
         # dependency installation is built. A paused flag alone is not proof.
         template_configuration = _read_json(config_template)
-        if template_configuration.get("scientific_validation") is not None and not continue_compatible:
+        independent = (template_configuration.get("scientific_validation") or {}).get("mode") == "independent_research" and arguments.predecessor_run_id is None
+        if independent and (initial["all_runs"] or handoff_paused_predecessor or continue_compatible):
+            raise ToolFailure("Independent research requires an empty workspace without predecessor or handoff", code="workspace_not_empty")
+        if template_configuration.get("scientific_validation") is not None and not continue_compatible and not independent:
             raise ToolFailure("Scientific validation requires --continue-compatible-predecessor and its frozen plan",
                               code="scientific_continuation_required")
         initial_predecessor = _predecessor_proof(workspace, arguments.campaign,
@@ -1691,7 +1721,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
         validation_preview = _scientific_validation_preview(configuration, continuation)
         if validation_preview is not None:
             result["scientific_validation"] = validation_preview
-        materials = _verify_materials(manifest_path, parser_cache)
+        materials = _verify_materials(manifest_path, parser_cache, fresh_parse=True) if independent else _verify_materials(manifest_path, parser_cache)
         _write_json(target / "materials-preparation.json", materials)
         configuration_preview = _configuration_preview(
             target,
@@ -1739,13 +1769,14 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             "provider_service_request_sent": False,
         })
 
-        requests = _saved_generation_requests(
+        requests = [] if independent else _saved_generation_requests(
             workspace,
             arguments.predecessor_run_id,
             set(configuration["models"]),
             continuation_plan=continuation,
         )
-        wire_preview = _wire_preview(
+        wire_preview = _independent_wire_preview(target, python, environment, configuration_record,
+            manifest_path, parser_cache) if independent else _wire_preview(
             target,
             python,
             environment,
@@ -1755,6 +1786,10 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             requests,
             budget["generation_available_microusd"],
         )
+        if independent:
+            materials = _verify_materials(manifest_path, parser_cache)
+            materials.update(initial_cache_empty=True, parser_cache_origin="created_by_this_independent_preparation")
+            _write_json(target / "materials-preparation.json", materials)
         _write_json(target / "wire-preview.json", wire_preview)
         if wire_preview.get("status") != "ready":
             missing.extend(wire_preview.get("missing") or [{
@@ -1869,6 +1904,8 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             evidence_paths.append(Path(configuration_record["user_authorization"]))
         if continue_compatible:
             evidence_paths.append(target / "scientific-continuation.json")
+        if independent:
+            evidence_paths.append(target / "initial-policy-request.json")
         evidence = {str(path.resolve()): _sha256(path) for path in evidence_paths}
         computed_new_runs = len(
             set(post_backup["prior_run_ids"]) - set(initial["prior_run_ids"])
@@ -2356,7 +2393,8 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--repo", required=True, type=Path)
     prepare.add_argument("--data-root", required=True, type=Path)
     prepare.add_argument("--campaign", required=True)
-    prepare.add_argument("--predecessor-run-id", required=True)
+    prepare.add_argument("--predecessor-run-id")
+    prepare.add_argument("--run-dir", type=Path, help="Explicit new frozen output directory; existing directories are never reused.")
     prepare.add_argument("--handoff-paused-predecessor", action="store_true",
         help="Explicitly authorize a checked quiescent paused predecessor handoff; unknown fees remain reserved.")
     prepare.add_argument("--continue-compatible-predecessor", action="store_true",

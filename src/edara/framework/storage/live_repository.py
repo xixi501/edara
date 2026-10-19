@@ -76,7 +76,9 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
                     handoff_paused_predecessor=False, expected_predecessor_eligibility=None,
                     expected_scientific_continuation=None):
     config = LiveRunConfig.model_validate(config)
-    if config.scientific_validation is not None and (
+    validation = config.scientific_validation
+    independent = validation is not None and validation.mode == "independent_research" and predecessor_run_id is None
+    if validation is not None and not independent and (
             predecessor_run_id is None or expected_scientific_continuation is None):
         raise FrameworkError("invalid_continuation_changes",
             "Scientific validation requires its sealed native predecessor and compatibility plan")
@@ -119,6 +121,11 @@ def create_live_run(workspace, campaign_id, config, parser_config, *, predecesso
         root = root.model_copy(update={"resources": ResourceScope(max_model_calls=None, max_tool_calls=None,
             provider_mode="live", budget_usd=config.generation_limit_microusd / 1_000_000)})
         db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
+        if independent:
+            if handoff_paused_predecessor or expected_scientific_continuation is not None:
+                raise FrameworkError("invalid_continuation_changes", "Independent research cannot activate a predecessor")
+            from .scientific_validation import register_independent
+            register_independent(repo, db, config)
         if expected_scientific_continuation is not None:
             from .proposal_repository import ProposalRepository
             from .continuation_compatibility import plan_continuation

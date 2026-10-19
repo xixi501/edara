@@ -74,6 +74,7 @@ def _model_missing(config):
     missing, previews, identities = [], {}, {}
     for role, model in sorted(config.models.items()):
         prefix = "models." + role
+        evaluation_disabled = role in {"judge_a", "judge_b"} and config.evaluation_limit_microusd == 0
         if model.profile_id in identities and identities[model.profile_id] != model.model_dump(mode="json"):
             missing.append({"field": prefix + ".profile_id", "reason": "One profile identity has different frozen configurations"})
         identities[model.profile_id] = model.model_dump(mode="json")
@@ -94,7 +95,8 @@ def _model_missing(config):
                 budget = {"schema_version": "edara.framework-capacity-budget/v1", "purpose": "configuration_only",
                     "operation_id": "configuration-preview:" + role, "run_id": "not-created", "task_id": role,
                     "campaign_id": "not-admitted", "task_calls_remaining": 1,
-                    "available_microusd": config.evaluation_limit_microusd if role in {"judge_a", "judge_b"} else config.generation_limit_microusd,
+                    "available_microusd": (2**63 - 1 if evaluation_disabled else
+                        config.evaluation_limit_microusd if role in {"judge_a", "judge_b"} else config.generation_limit_microusd),
                     "boundary": "Configured maximum before existing ledger usage; not an actual request or spend authorization."}
             prepared = prepare_call(model, [HumanMessage(content="Configuration-only preview; no request will be sent.")], [], capacity_budget=budget)
         except FrameworkError as error:
@@ -109,6 +111,10 @@ def _model_missing(config):
             if prepared.capacity_decision is not None:
                 previews[role].update(capacity_policy=model.capacity_policy, configuration_only=True,
                     capacity_decision=prepared.capacity_decision, timeout_seconds=prepared.capacity_decision["timeout_seconds"])
+            if evaluation_disabled:
+                previews[role].update(status="disabled", evaluation_budget_microusd=0,
+                    execution_authorized=False, configuration_only=True,
+                    meaning="Technical capacity/pricing validation only; the zero evaluation scope cannot admit a request.")
     return missing, previews
 
 
@@ -132,8 +138,11 @@ def settings(config, parser_config):
             "and the candidate's specific knowledge increment under the existing rubrics. "
             "Source faithfulness and topic classification alone do not meet this goal.")
     if config.scientific_validation:
+        start = (" This is independent research in a new empty workspace; parse the user inputs anew. "
+                 if config.scientific_validation.mode == "independent_research" else
+                 " This authorized scientific validation reuses only original literature and exact parsing. ")
         goal += (
-            " This authorized scientific validation reuses only original literature and exact parsing. "
+            start +
             "First execute scoped external literature search, then rebuild mechanisms, claims, evidence relations "
             "and independent reviews. Define a concrete research question from inspected nearest work and "
             "remaining uncertainty. Previous generated candidates and conclusions are not current answers.")

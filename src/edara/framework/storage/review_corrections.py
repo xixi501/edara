@@ -36,6 +36,11 @@ def _inherited_tasks(repo, db, target_id=None):
         manifest = _manifest(current, db)
         if manifest is None:
             break
+        if (manifest.get("activation") or {}).get("mode") == "materials_only_validation":
+            # Earlier scientific tasks remain audit history, not correction
+            # opportunities. Traversing past this boundary revived old reviews
+            # whose candidate artifacts were deliberately not activated.
+            break
         source = _origin_repo(repo, manifest["source_run_id"])
         if source._info(db)["campaign_id"] != repo._info(db)["campaign_id"]:
             raise FrameworkError("identity_conflict", "Inherited review crosses campaign authority")

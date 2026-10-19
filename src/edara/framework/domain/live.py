@@ -65,9 +65,15 @@ class ConfirmedUnsentRecovery(Contract):
 
 
 class ScientificValidation(Contract):
-    mode: Literal["materials_only_validation"]
-    origin_run_id: str = Field(min_length=1)
+    mode: Literal["materials_only_validation", "independent_research"]
+    origin_run_id: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
     validation_scope: str = Field(pattern=r"^scientific-validation:[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def origin_matches_mode(self):
+        if (self.mode == "materials_only_validation") != (self.origin_run_id is not None):
+            raise ValueError("Materials validation requires an origin; independent research must have none")
+        return self
 
 
 class LiveRunConfig(Contract):

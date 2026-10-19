@@ -8,9 +8,16 @@
 
 第59次暴露的首次投递缺口已进入本轮维护：压力只由实际context_capacity触发，合法动态输出不触发摘要。常规及压力摘要都只外置已在同任务真实worker wire中投递的完整AI/tool批次，首次原文、制品、历史回读和错误反馈整体保留。Science提交、Proposal提交和纠错诊断共享只读投递校验：来源读集与精确正文哈希、制品内容/条件/版本、冻结包及逻辑messages→wire必须一致；summary、格式修复引文、Policy、私有外评、未发送和unknown不作科研阅读证明。可累计此前真实投递，pending请求始终复用原输入。原201项证据继续绑定原源码，不冒充本次验收。
 
-## P333-X43：原材料起点的科研验证作用域
+## P333-X43：独立科研起点与材料接续
 
-默认关闭的`scientific_validation`通过原X40计划和创建事务启用，包含`mode=materials_only_validation`、精确`origin_run_id`与稳定`validation_scope`。scope由本次授权目的、原问题谱系、起点及来源原文/解析身份计算，不含后继run_id、源码或容量。第一次激活仅复制兼容来源和精确文档/span，以及控制用的原公共ProblemAnchor和A/B subject；旧原子、语句、关系、筛选、审查、综合、补证结论和候选留作历史，不激活，也不因此标成失效。旧未提交任务只作历史，不能成为新纠正入口。之后的工程后继必须保留同scope的新成果，不能再次清空科学状态；创建中断沿原原子交接和launch intent恢复。
+
+`scientific_validation.mode=independent_research`是用户明确授权的新科研运行：只允许在空workspace、无前驱时创建，原Proposal事务生成新的问题谱系和两个subject。配置不允许origin_run_id；现有metadata将稳定scope绑定第一次新run，自己的后续工程接续才沿X40保留该scope成果。新workspace没有旧科学记录、记忆、读集、checkpoint、操作或费用。旧工作区unknown仍按原记录处理，但不是新候选的身份约束；不能将此独立模式作为同工作区自动刷机会的入口。
+
+原输入PDF在本次空parser-cache重新解析。准备工具用可丢弃的空预览workspace执行本次导入及原生control到首个AsyncCalls边界，复用ResourceLedger的纯容量预览；不prepare/claim模型操作、不发模型请求。只保留精确首轮wire证据和本次新生成的解析缓存，预览run/记忆/读集不导入实际新run。实际运行重新创建自己的原生身份并重新做实时准入。外评额度为0时配置预览标disabled，技术容量仍校验，真实费用准入仍被0额度拒绝。
+
+以下`materials_only_validation`仍用于显式继承原问题/subject的工程场景，与独立科研起点分开：
+
+默认关闭的`scientific_validation`通过原X40计划和创建事务启用，包含`mode=materials_only_validation`、精确`origin_run_id`与稳定`validation_scope`。scope由本次授权目的、原问题谱系、起点及来源原文/解析身份计算，不含后继run_id、源码或容量。第一次激活仅复制兼容来源和精确文档/span，以及控制用的原公共ProblemAnchor和A/B subject；旧原子、语句、关系、筛选、审查、综合、补证结论和候选留作历史，不激活，也不因此标成失效。旧未提交任务只作历史，不能成为新纠正入口；Reviewer祖先遍历在该材料激活边界终止，不能继续进入更早祖先重新发现旧候选反馈。之后的工程后继必须保留同scope的新成果，不能再次清空科学状态；创建中断沿原原子交接和launch intent恢复。
 
 现有metadata保存一次性激活证明，现有EvidenceGap/AcquisitionRequest/SourceWork承载本scope的启动检索义务。即使有本地PDF，先开放该义务的external_search；真实已收到、结算和消费的ok/empty搜索才满足执行底线。旧搜索仅作审计和去重基线，失败和unknown不满足；空结果不等于充分探索。菜单、任务包及正式提交都检查同一scope。检索结束后沿原提取、独立来源审查、综合、候选A、六维覆盖与十四项rubrics推进。具体问题、最近邻、机制、可检验差异及边界由新的阅读与综合形成，主题归属不能替代贡献。
 

@@ -3,7 +3,9 @@ from copy import deepcopy
 import json
 
 import pytest
+from langchain_core.messages import HumanMessage, messages_to_dict
 
+from edara.framework.context.builder import context_package
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.coverage import ExtractionModuleCoverage, SCIENTIFIC_COVERAGE_CONTRACT
 from edara.framework.domain.science import AtomDraft, ScienceDraft, ScienceResult, StatementDraft
@@ -45,9 +47,24 @@ def atom(document, key="a"):
 
 
 def submit(repo, task, draft):
-    call = saved(repo, task, "module-result", draft)
+    call = module_response(repo, task, "module-result", draft)
     result = ScienceResult(draft=draft, read_set=repo.science_reads(task.task_id), call_ids=(call,))
     return repo.submit(task, result), result, call
+
+
+def module_response(repo, task, label, draft):
+    # Store the logical simulation input as well as its response. Only reads
+    # already performed by this fixture are delivered; an unread-source test
+    # must not gain a read merely by constructing the submission request.
+    package = repo.package(task)
+    reads = {read.span_id for read in repo.science_reads(task.task_id)}
+    readings = [{"ref": span.model_dump(mode="json"),
+                 "text": repo.blobs.get(document.text)[span.start:span.end]}
+                for document in repo.documents(task) for span in document.spans if span.span_id in reads]
+    packet = {"kind": "task_package", "package": context_package(task, package).model_dump(mode="json"),
+              "mandatory_spans": readings, "artifacts": repo.artifacts(task) if package.artifact_ids else []}
+    return saved(repo, task, label, draft, request={"task": task.model_dump(mode="json"),
+        "provider_mode": "fake", "messages": messages_to_dict([HumanMessage(content=json.dumps(packet))])})
 
 
 def receipts(repo):
@@ -152,7 +169,7 @@ def test_bad_module_binding_rolls_back_objects_but_retains_original_paid_respons
     if defect == "unmapped_object": atoms = (atoms[0], atoms[1].model_copy(update={"mechanism": "A distinct recorded mechanism"}))
     draft = ScienceDraft(kind="extract", text="Original failed module declaration is retained.", atoms=atoms,
         extraction_coverage=declarations)
-    call = saved(repo, task, "invalid-module", draft)
+    call = module_response(repo, task, "invalid-module", draft)
     result = ScienceResult(draft=draft, read_set=repo.science_reads(task.task_id), call_ids=(call,))
     with pytest.raises(FrameworkError):
         repo.submit(task, result)
@@ -198,7 +215,7 @@ def test_module_receipt_and_objects_share_submission_rollback_then_idempotent_re
     read_required(repo, task, document.spans[0].span_id)
     draft = ScienceDraft(kind="extract", text="Atomic module receipt fixture.", atoms=(atom(document),),
         extraction_coverage=(module(source, document, atom_keys=("a",)),))
-    call = saved(repo, task, "atomic-module", draft)
+    call = module_response(repo, task, "atomic-module", draft)
     result = ScienceResult(draft=draft, read_set=repo.science_reads(task.task_id), call_ids=(call,))
     consume = repo._consume
     monkeypatch.setattr(repo, "_consume", lambda *_: (_ for _ in ()).throw(RuntimeError("before consumption commit")))

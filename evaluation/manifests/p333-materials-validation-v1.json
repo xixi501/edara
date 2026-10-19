@@ -2007,6 +2007,54 @@
           "sha256": "5dccd80abb6828b98cc1c94588e60ac422d50341f60fe003ecd8d075284f82a6"
         }
       ]
+    },
+    "working_history_batch": {
+      "status": "accepted_with_real_resume",
+      "git_commit": "8f2bbb43b1404b160e512f67117a2e81b1259c56",
+      "source_version": "48584c2f07a4497d747edd99e39129bf0a4b7445b0429b871003980693a06a98",
+      "unique_tests": 54,
+      "evidence": {
+        "file": "E-DARA-framework-data/tmp/user/p333-history-batch-final.xml",
+        "sha256": "2ea4a6862315a780acdd43a806fa56ab03738de6860cd304f9d324485125e643"
+      },
+      "development_failures_retained": {
+        "file": "E-DARA-framework-data/tmp/user/p333-history-batch-dev.xml",
+        "result": "6 fixture failures from using legacy Policy sender with memory projection; isolated worker fixture corrected before first worker request, then 6 passed and final54 passed."
+      },
+      "actual_run_id": "4d533adbc813449ba4b5ac84aa7a598f",
+      "preview_id": "07d3b0ac25ebf9c198872dda8879a1675ac4fe0259ae426d247357ca896105cf",
+      "preserved_tables": 79,
+      "new_unsent_grants": 0,
+      "actual_worker24_send_count": 1,
+      "actual_worker24_cost_microusd": 2283,
+      "actual_worker25_delivered_both_original_history_calls": true,
+      "limitations": [
+        "History is advisory, not a scientific read receipt or scientific acceptance.",
+        "Original extract task3 uncertain_source remains preserved; native task4 continues under the existing gates.",
+        "Original public fetch unknown remains preserved."
+      ],
+      "actual_evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/maintenance-preview.json",
+          "sha256": "9cfe1e70cdf30530a089b45a768ee5f8af7eecbca7b8e0d2e0827994a0125b62"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/maintenance-receipt.json",
+          "sha256": "535308be28c3d88527cdbc7d0fa11f562d45766ac0154fa64f0c104308f2ca1f"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/activation-proof.json",
+          "sha256": "14c61c40427fb7fdeac5056a981a586a0979789fdc91bfa061385f4e78047c5f"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/history-batch-recovery-evidence.json",
+          "sha256": "2b0eaaab99aa03211d50f8db045fa208d1dd48d3328bb0e363a185325dc39986"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/independent-research-20261019-01/maintenance-02/run-identity.json",
+          "sha256": "58977020628337b77bdccf599edefb995ad2bb999e20027c6e46ce60df70cd22"
+        }
+      ]
     }
   }
 }

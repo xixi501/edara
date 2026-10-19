@@ -8,7 +8,7 @@
 
 最近运行核验：独立run `4d533adbc813449ba4b5ac84aa7a598f` 已由用户明确批准启动，workspace/campaign均为`independent-research/20261019-01`对应的新空间，原生predecessor为null，A/B subject都属于本run。冻结`03c827a/d9331ba2…`，76个不同离线节点最终通过；两项新测试调用/异常断言已定向补验，原结果保留。五篇原文在本次空Docling缓存重新解析；新账本从0费用/0预留开始，生成30M、外评0微美元。
 
-独立运行最近核验：原run `4d533adbc813449ba4b5ac84aa7a598f` 已通过X40同run维护恢复，活动冻结源码`9c0271a/4aed9a0e…`，57个不同离线节点通过。原数据库79张受保护表在维护事务前后哈希相等，checkpoint及原冻结包保留，旧源码resume被拒。原extract/worker/41以同请求哈希从send4到send5收到响应（2796微美元）；原acquire/worker/18仍send1，双调用错误实际进入worker/19的wire并沿单调用补证推进。原fetch unknown保持send1/hold0，未重发；原累计30美元预算不刷新。已恢复监测20261019-01，正式科研进展及实时费用以pilot.latest_observed为准；不能把工程恢复或新增全文当作科学通过。
+独立运行最近核验：原run `4d533adbc813449ba4b5ac84aa7a598f` 在maintenance-02冻结源码`8f2bbb4/48584c2f…`继续，工作历史批次及连续维护54项定向测试通过（开发夹具6项失败、修正后6通过，最终54全过，原证据保留）。原acquire/worker/24仍send1/cost2283，两段task专属历史已完整进入worker/25真实wire，未新增科研读集证明；79张受保护表维护前后相等，无新增unsent grant，原checkpoint/unknown/费用保留。新解析Hi-LSplat使全文共7份；原extract task3的uncertain_source未绕过，原生task4继续提取。监测20261019-01沿同run更新；正式成果与实时预算以pilot.latest_observed为准，不将恢复、读取或全文数当科学通过。
 
 ### 上一次工程接续交付（历史）
 

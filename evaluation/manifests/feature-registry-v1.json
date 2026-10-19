@@ -23365,8 +23365,12 @@
           "git_commit": "9c0271ac6eac816a983bf5effff39c43f9e4dfe6",
           "unique_tests": 57,
           "working_history_batch": {
-            "status": "in_progress",
-            "behavior": "Include exact task-granted read_working_history in existing atomic local-read admission. A later distinct saved batch failure can resume through a new audited source-maintenance receipt without deleting earlier failure or renewing an unchanged failed operation."
+            "status": "accepted",
+            "behavior": "Include exact task-granted read_working_history in existing atomic local-read admission. A later distinct saved batch failure can resume through a new audited source-maintenance receipt without deleting earlier failure or renewing an unchanged failed operation.",
+            "git_commit": "8f2bbb43b1404b160e512f67117a2e81b1259c56",
+            "source_version": "48584c2f07a4497d747edd99e39129bf0a4b7445b0429b871003980693a06a98",
+            "unique_tests": 54,
+            "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.working_history_batch"
           }
         }
       }

@@ -10,7 +10,7 @@
 
 ## P333-X43：仅原材料科研验证的准备与启动边界
 
-使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。
+使用原`prepare --continue-compatible-predecessor`、配置模板和逐文件兼容声明，不新增运行入口。模板显式启用`scientific_validation={mode,origin_run_id,validation_scope}`及X41；scope根据精确起点/原问题/初始材料计算。prepare、release和installed-preview报告封存scope及激活/历史数量；实际创建在原事务重核。没有sealed plan或前驱不能直接创建这种run。前驱已有scope时也不能通过同时省略该字段与plan退出验证；底层Proposal创建在同一事务提交前核验实际激活，失败回滚交接。后续工程接续使用同scope、兼容全部新正式成果，不能重复材料模式。
 
 第59次之后本次准备将Reviewer `max_output_tokens`从32768恢复到131072；其余模型、价格、thinking、low reasoning、任务并行和parser保持。依据[上游128K规格](https://docs.z.ai/guides/vlm/glm-5.3-flash)及原授权，AutoDL端点仍未经本轮实测；不能将上游声明写成端点实证。`max_available/v1`按完整wire、预算和timeout实际分配，检查发送的`max_tokens`，合法缩小输出不触发摘要。提高上限不恢复旧已用纠错grant。
 

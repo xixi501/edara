@@ -144,6 +144,31 @@ def register_activation(repo, db, source_repo, target_config, activation):
         raise FrameworkError("identity_conflict", "Continuation lacks its original scientific validation authorization")
 
 
+def verify_creation(repo, db, predecessor_run_id):
+    """Every Proposal creation entry must finish the same atomic activation.
+
+    Checking only a requested live flag would let a caller drop both the flag
+    and plan, replacing the old subjects while keeping the research lineage.
+    This check runs after native initialization, before its transaction commits.
+    """
+    from .proposal_repository import ProposalRepository
+    previous = (configuration(ProposalRepository(repo.workspace, predecessor_run_id, verify=False), db)
+                if predecessor_run_id else None)
+    value = configuration(repo, db)
+    if previous is not None and value != previous:
+        raise FrameworkError("invalid_continuation_changes", "Creation cannot drop or replace its predecessor's validation scope")
+    if value is None:
+        return
+    from .scientific_continuation import _manifest, verify_continuation
+    manifest = _manifest(repo, db)
+    mode = "compatible_science" if previous is not None else "materials_only_validation"
+    if (manifest is None or manifest["source_run_id"] != predecessor_run_id
+            or manifest.get("activation") != {**value, "mode": mode}):
+        raise FrameworkError("invalid_continuation_changes", "Creation requires its applied native scientific validation plan")
+    verify_continuation(repo, db, manifest["plan_sha256"])
+    _require_record(repo, db, value)
+
+
 def state(repo, db, target_id="method"):
     value = configuration(repo, db, target_id)
     if value is None:

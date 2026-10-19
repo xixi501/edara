@@ -599,6 +599,8 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
              expected_predecessor_eligibility=expected_predecessor_eligibility)
         if initialize is not None:
             initialize(repo, db)
+        from .scientific_validation import verify_creation
+        verify_creation(repo, db, predecessor_run_id)
 
     initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id,
         account_id, scope_limit, rate_group, settings=settings, initialize=initialize_proposal)

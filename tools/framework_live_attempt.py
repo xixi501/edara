@@ -860,37 +860,60 @@ def _verify_materials(
 
 
 def _saved_generation_requests(
-    workspace: Path, predecessor_run_id: str, profiles: set[str]
+    workspace: Path, predecessor_run_id: str, profiles: set[str], *, continuation_plan=None
 ) -> list[dict[str, Any]]:
     database = (workspace / "application.sqlite").resolve()
     rows = []
     with _readonly_connection(database) as connection:
         operations = connection.execute(
-            "SELECT operation_id,task_id,kind,request_ref,phase FROM operations "
+            "SELECT run_id,operation_id,task_id,kind,request_ref,phase FROM operations "
             "WHERE run_id=? AND kind IN ('model','summary','decisions') "
             "ORDER BY rowid",
             (predecessor_run_id,),
         ).fetchall()
+        if not operations and continuation_plan is not None:
+            from edara.framework.storage.science_sources import digest
+            from edara.framework.storage.scientific_continuation import _row
+            if (continuation_plan.get("source_run_id") != predecessor_run_id
+                    or continuation_plan.get("plan_sha256") != digest(
+                        {k:v for k,v in continuation_plan.items() if k != "plan_sha256"})):
+                raise ToolFailure("Wire preview requires the exact sealed continuation", code="continuation_identity_conflict")
+            campaign = connection.execute("SELECT campaign_id FROM runs WHERE run_id=?", (predecessor_run_id,)).fetchone()[0]
+            operations = []
+            for proof in continuation_plan["provenance_rows"]:
+                if proof["table"] != "operations":
+                    continue
+                row = _row(connection, proof)
+                if row["campaign_id"] != campaign:
+                    raise ToolFailure("Wire preview history crosses campaign authority", code="continuation_identity_conflict")
+                if row["kind"] in {"model", "summary", "decisions"}:
+                    operations.append(row)
     for operation in operations:
         try:
             reference = json.loads(operation["request_ref"])
             blob = (
                 workspace
                 / "runs"
-                / predecessor_run_id
+                / operation["run_id"]
                 / "blobs"
                 / (str(reference["sha256"]) + ".json")
             )
-            request = _read_json(blob)
+            raw = blob.read_bytes()
+            if (reference.get("run_id") != operation["run_id"]
+                    or len(raw) != reference.get("size_bytes")
+                    or hashlib.sha256(raw).hexdigest() != reference["sha256"]):
+                raise ToolFailure("Saved wire preview request lost its original blob binding", code="continuation_identity_conflict")
+            request = json.loads(raw)
         except (KeyError, TypeError, ValueError, OSError):
             continue
-        if request.get("purpose") not in profiles:
+        if request.get("purpose") not in profiles or request.get("purpose") in {"judge_a", "judge_b"}:
             continue
         if request.get("task", {}).get("work_kind") == "external_evaluation":
             continue
         rows.append(
             {
                 "operation_id": operation["operation_id"],
+                "request_owner_run_id": operation["run_id"],
                 "task_id": operation["task_id"],
                 "kind": operation["kind"],
                 "phase": operation["phase"],
@@ -939,6 +962,7 @@ import json
 import sys
 from langchain_core.messages import messages_from_dict
 from edara.framework.domain.live import LiveRunConfig
+from edara.framework.domain.contracts import FrameworkError
 from edara.framework.providers.live import prepare_call
 
 config = LiveRunConfig.model_validate_json(open(sys.argv[1], "rb").read())
@@ -950,6 +974,7 @@ for row in rows:
     request = row["request"]
     purpose = request.get("purpose")
     item = {"original_operation_id": identity, "purpose": purpose,
+            "request_owner_run_id": row.get("request_owner_run_id"),
             "status": "not_ready", "sends": 0}
     try:
         profile = config.models[purpose]
@@ -979,8 +1004,10 @@ for row in rows:
             messages_from_dict(request["messages"]),
             request.get("tools", []),
             parameters=parameters,
-            capacity_budget=budget,
+            capacity_budget=budget if profile.capacity_policy == "max_available/v1" else None,
         )
+        if prepared.quote.cost_bound_microusd > available:
+            raise FrameworkError("budget_exhausted", "The saved request quote exceeds the remaining generation budget")
         wire = base64.b64decode(prepared.wire_base64, validate=True)
         canonical = json.dumps(
             prepared.body, ensure_ascii=False, sort_keys=True,
@@ -1672,6 +1699,7 @@ def prepare_run(arguments: argparse.Namespace) -> dict[str, Any]:
             workspace,
             arguments.predecessor_run_id,
             set(configuration["models"]),
+            continuation_plan=continuation,
         )
         wire_preview = _wire_preview(
             target,

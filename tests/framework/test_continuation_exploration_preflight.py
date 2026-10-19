@@ -1,6 +1,7 @@
 """Check X41 historical exploration before any successor is allowed to send."""
 from copy import deepcopy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -130,3 +131,61 @@ def test_zero_send_root_identity_pause_hands_off_without_resetting_original_unkn
     with pytest.raises(FrameworkError):
         invoke(AsyncCalls(child), child.root_task().task_id + "/forbidden-after-handoff")
     assert len(fixture.sent) == sent and facts(original) == history and AsyncCalls(grandchild).ledger.summary() == budget
+
+
+def _zero_send_preview_child(tmp_path, monkeypatch):
+    fixture, inputs, _ = stage(tmp_path, monkeypatch, batch=4)
+    enable(fixture, inputs)
+    child = successor(fixture, planned(fixture, inputs))
+    switch(fixture, child)
+    child.report_failure(child.root_task().task_id, "identity_conflict", "Zero-send startup fixture.")
+    with own_run(child.root):
+        pass
+    child.pause(True)
+    return fixture, planned(fixture, inputs_for(fixture, inputs["target_parser"]))
+
+
+def test_zero_send_wire_preview_reads_only_sealed_ancestor_requests(tmp_path, monkeypatch):
+    import os
+    import sys
+    from tools.framework_live_attempt import _saved_generation_requests, _wire_preview
+    fixture, plan = _zero_send_preview_child(tmp_path, monkeypatch)
+    repo = fixture.repo
+    before, budget, sent = facts(repo), fixture.calls.ledger.summary(), len(fixture.sent)
+    profiles = set(fixture.config.models)
+    assert _saved_generation_requests(repo.workspace.root, repo.run_id, profiles) == []
+    requests = _saved_generation_requests(repo.workspace.root, repo.run_id, profiles, continuation_plan=plan)
+    assert requests and all(row["request_owner_run_id"] != repo.run_id for row in requests)
+    assert all(row["purpose"] not in {"judge_a", "judge_b"} for row in requests)
+    proven = {row["key"]["operation_id"] for row in plan["provenance_rows"] if row["table"] == "operations"}
+    assert {row["operation_id"] for row in requests} <= proven
+    preview = tmp_path / "zero-send-preview"
+    (preview / "config").mkdir(parents=True)
+    (preview / "config/config.json").write_text(fixture.config.model_dump_json(), encoding="utf-8")
+    result = _wire_preview(preview, Path(sys.executable), dict(os.environ),
+        fixture.config.model_dump(mode="json"), "shared-campaign", repo.run_id, requests, 1000000)
+    assert result["status"] == "ready" and result["sends"] == 0, result
+    assert result["predecessor_run_id"] == repo.run_id
+    assert all(row["request_owner_run_id"] != repo.run_id for row in result["results"])
+    insufficient = _wire_preview(preview, Path(sys.executable), dict(os.environ),
+        fixture.config.model_dump(mode="json"), "shared-campaign", repo.run_id, requests, 1)
+    assert insufficient["status"] == "not_ready" and insufficient["sends"] == 0
+    assert all(row.get("code") == "budget_exhausted" for row in insufficient["results"])
+    assert facts(repo) == before and fixture.calls.ledger.summary() == budget and len(fixture.sent) == sent
+
+
+@pytest.mark.parametrize("tamper", ["different_predecessor", "changed_operation_proof"])
+def test_ancestor_wire_preview_cannot_replace_predecessor_or_change_sealed_proof(tmp_path, monkeypatch, tamper):
+    from tools.framework_live_attempt import _saved_generation_requests, ToolFailure
+    fixture, plan = _zero_send_preview_child(tmp_path, monkeypatch)
+    original = facts(fixture.repo), fixture.calls.ledger.summary(), len(fixture.sent)
+    changed = deepcopy(plan)
+    if tamper == "different_predecessor":
+        changed["source_run_id"] = "not-the-authorized-predecessor"
+    else:
+        next(row for row in changed["provenance_rows"] if row["table"] == "operations")["row_sha256"] = "0" * 64
+    changed["plan_sha256"] = digest({k:v for k,v in changed.items() if k != "plan_sha256"})
+    with pytest.raises((FrameworkError, ToolFailure)):
+        _saved_generation_requests(fixture.repo.workspace.root, fixture.repo.run_id,
+                                   set(fixture.config.models), continuation_plan=changed)
+    assert (facts(fixture.repo), fixture.calls.ledger.summary(), len(fixture.sent)) == original

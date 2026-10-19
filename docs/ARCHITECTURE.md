@@ -8,7 +8,7 @@
 
 科学内容和原读证据保留真实来源，source/document/span/artifact/review ID有精确映射；本地外键使用不可执行的provenance actor，并明确原作者/Reviewer。新任务的 `science_reads` 初始为空，独立Reviewer仍须实际读取。审查只有在原对象、来源、验证器和独立性范围复核通过后继续有效；原负评和未解决gap不会因失效而丢弃。局部失效沿实际依赖传播，兼容文档与成果继续保留；原始记录、operations、consumption和checkpoint不复制成新的执行或计费。
 
-首版适配第55次实际拥有的解析、来源筛选、atom、statement、relation及来源审查。当前没有候选或综合结论可继承。遇尚未适配的后续科学阶段时明确拒绝，不能悄悄从头生成。接续使用原交接资格和创建事务；重复创建恢复校验已投影的不可变事实，正常后续head、补证和新审查仍可推进。没有另建调度器、checkpoint存储或恢复框架。
+首版适配第55次实际拥有的解析、来源筛选、atom、statement、relation及来源审查；该前驱当时没有候选或综合结论。第56次后来生成的anchor、gap_resolution和candidate不能据此宣称已被首版接续适配覆盖；若后续必须换源码，先扩展对应兼容验证，不能丢弃后重新生成。遇尚未适配的阶段时明确拒绝。接续使用原交接资格和创建事务；重复创建恢复校验已投影的不可变事实，正常后续head、补证和新审查仍可推进。没有另建调度器、checkpoint存储或恢复框架。
 
 ## P333-X39：首次来源审查与历史失败
 
@@ -27,6 +27,8 @@ Policy 保留原完整 AI 工具批次，在执行前核对工具名及唯一 ID
 ## P333-X35：复用现有执行链的连接恢复
 
 新的可选冻结策略只针对账本明确记录的 HTTP 前 `ConnectError` / `ConnectTimeout`。host 使用原 task graph、checkpoint、operation 及 attempts 恢复，并通过现有资源等待安排退避；不会创建另一套调度器或重试账本。计数使用原 `send_count`，截止时间附于原失败诊断和 attempt；重启不刷新额度，其他任务完成不能提前触发。未启用的新策略字段不进入旧配置序列化。
+
+provider整次调用截止时间超时属于 `outcome_unknown`，不获得连接重试资格。`live_calls` 只将包围 `send_raw` 的 `wait_for` 所抛 `TimeoutError` 转为既有 `FrameworkError(outcome_unknown)`，保留cause，再由原账本路径保存未知状态及hold。host按任务记录阻断，独立授权工作可以继续；capture及故障注入中的其它异常不被泛化。已有unknown重入在发送前拒绝，已收到响应仍复用。该修复不增加重试、超时上限或恢复框架，也不热改旧冻结环境。
 
 暂停交接继续由 `predecessor_eligibility`、旧 owner 锁和同一创建事务负责。没有 failure 的已确认连接等待直接引用原 operation 事实；普通健康暂停、活跃发送及未知结果不因此获得资格。旧 run 不继承新策略，也不接管旧 pending task。
 

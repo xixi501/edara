@@ -1,6 +1,6 @@
 # E-DARA 后续演进计划
 
-## 当前执行：第56次已兼容接续，继续独立审查
+## 当前执行：第56次同冻结恢复，推进候选与补证
 
 第54次已启动并自行推进两次 extract，随后控制图停止。已保全的三个问题分别是摘要 JSON 失败没有本地反馈、Policy 拒绝两个合法 read_memory，以及补读后新增缺项时单次外层循环结束。最后一次引用确实未在本任务读取；读取 Gate 保持。修复 X36/X37/X38 复用 RecordedSummarization、ToolNode、Science ToolStrategy、checkpoint 和 MandatoryContext。
 
@@ -10,7 +10,7 @@
 
 用户随后明确：先补工程修复后的成果兼容接续，不启动空成果的新run；闭环通过后可自主继续，并根据真实工程问题通用修复、恢复，不逐项询问。X40复用现有创建事务、谱系交接和依赖校验，区分旧agent阶段恢复与framework checkpoint。205个不同节点已分批最终通过：首批193通过、3个旧材料夹具被既有谱系规则拦截；修正材料客户端后36项补验通过（33项重合），生产源码未变。开发批次的空列表工具协议和format lineage校验遗漏已修，失败证据保留。首次零发送准备另暴露配置路径str/Path边界，修复后10项工具补验通过（9个新节点），失败准备独立保留，没有改用新attempt重置。第56次使用同一配置及累计预算兼容接续，不修改55冻结环境。[验收记录](../evaluation/manifests/p333-scientific-continuation-v1.json)绑定源码和证据。
 
-最近监测（2026-10-18T18:38:56.424771+00:00）：56 `c02e48f9745641aca4d641226dacce25` 正常持锁，兼容保留5份解析、24项制品、10份原审查与1项开放义务。本轮新增7份来源审查accepted，总17；最新statement `artifact-b1dab8b115ebc8e4d21ed147` 的独立Reviewer实际读取47条，精确引用/read_set已核。decision5原格式失败仍保留且handled，decision6完整重提已accepted；无当前工程阻断或资源等待，继续合法待审工作，仍无候选评估/完整Proposal。首次采集遇并发snapshot_changed，重核通过，没有暂停或重发。spent33875833、held1245945微美元，生成可用14878222微美元，旧预留和外评未动。监测 `e-dara-56` 活跃；工程修复优先原冻结resume，换源码先验证兼容接续，不重新提取兼容成果。
+最近监测（2026-10-19T00:09:32.707882+00:00）：56原19个提取对象均完成独立来源审查并accepted（10继承＋9新增），8relation可采用；综合anchor、gap_resolution及1candidate已正式提交，gap_resolution又完成独立review（全run来源审查总20）。当前独立Reviewer正check_candidate，尚无正式assessment或完整Proposal。候选B的worker/1超时后unknown仍send1/raw0/hold643806；旧host因裸TimeoutError退出，经协作暂停核实后已用原冻结resume.py 1恢复，未发送候选A原worker/2从send1到2即received，未重发任何收到的响应。局部unknown继续隔离，独立合法工作正常持锁推进。spent34368887、held1964406微美元（旧1245945＋56unknown643806＋在途74655），生成可用13666707，外评未动。X35维护修复 `4e01315` 只将provider截止超时转为已有任务内unknown异常，32个不同fake节点分批通过，原119项仍保留原源码绑定；没有热改56或新开run，冻结仍e1edaf2/e5e3e45。后续换源码必须先适配56新增anchor/gap_resolution/candidate的兼容接续，不得退回重新生成。监测 `e-dara-56` 活跃。
 
 ## P333-X35 与第54次启动（历史）
 

@@ -220,13 +220,141 @@
   ],
   "maintenance": {
     "provider_deadline_boundary": {
-      "status": "in_progress",
+      "status": "passed",
       "baseline_commit": "209ce8842e87d91f11d63dad7be79d925bbf5773",
       "observed_run": 56,
       "problem": "Outer provider deadline TimeoutError was recorded as outcome_unknown but escaped the host task boundary and interrupted independent work.",
       "required_behavior": "Convert only the wait_for provider TimeoutError into the existing FrameworkError(outcome_unknown), preserving cause, original raw absence, hold and send count. Unknown never resends; independently confirmed not_sent remains on original task/operation/deadline/budget.",
-      "verification": "Pending targeted fake live-adapter and host integration tests; historical119 nodes remain bound to original source.",
-      "frozen_run56_changed": false
+      "verification": "32distinct final fake nodes on the maintenance source; historical119 nodes retain original source binding.",
+      "frozen_run56_changed": false,
+      "registration_commit": "8cb7c47c15bf0857a98844b814fa258e816a1207",
+      "implementation_commit": "4e013156fb26e6e8db667809a57d6c6635a5f3fb",
+      "verification_commit": "4e013156fb26e6e8db667809a57d6c6635a5f3fb",
+      "runtime_source_version": "8dd9496a0e070d2247933828d3ef46bd880284f188857f72fbfff2d3ba275cd4",
+      "distinct_test_nodes_finally_passed": 32,
+      "test_batches": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x35-deadline-adjacent.xml",
+          "sha256": "46e74d8674e61b75183fbe450c9ce34f83f88001a6c55980afaf9d8fb6aad6c2",
+          "tests": 14,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 116.491,
+          "test_nodes": [
+            "tests/framework/test_live_execution.py::test_live_raw_restart_reuses_original_bytes_and_settles_once[after_response_saved]",
+            "tests/framework/test_live_execution.py::test_live_raw_restart_reuses_original_bytes_and_settles_once[after_settlement]",
+            "tests/framework/test_live_execution.py::test_live_campaign_sublimits_survive_new_run_and_restart[generation-13000]",
+            "tests/framework/test_live_execution.py::test_live_campaign_sublimits_survive_new_run_and_restart[evaluation-4000]",
+            "tests/framework/test_live_execution.py::test_new_run_cannot_repartition_a_campaign_with_prior_spending",
+            "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[ConnectError-True]",
+            "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[ConnectTimeout-True]",
+            "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[WriteTimeout-False]",
+            "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[ReadError-False]",
+            "tests/framework/test_live_execution.py::test_actual_live_call_releases_only_confirmed_pre_http_failures[RemoteProtocolError-False]",
+            "tests/framework/test_live_execution.py::test_whole_call_timeout_keeps_reservation_even_without_a_phase_error",
+            "tests/framework/test_live_execution.py::test_legacy_connect_error_text_cannot_reclassify_an_existing_unknown",
+            "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request[worker]",
+            "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request[policy]"
+          ],
+          "source_commit": "4e013156fb26e6e8db667809a57d6c6635a5f3fb",
+          "runtime_source_version": "8dd9496a0e070d2247933828d3ef46bd880284f188857f72fbfff2d3ba275cd4"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-timeout-boundary-final.xml",
+          "sha256": "5f9d5dee70e887286d4fbd3abd6371bb6725f3d5b7ce8a49b3640542988d406f",
+          "tests": 18,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 59.76,
+          "test_nodes": [
+            "tests/framework/test_confirmed_unsent_recovery.py::test_default_configuration_serialization_and_fixed_opt_in",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_confirmed_connect_failure_retries_same_operation",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_recovery_cap_survives_resume_without_new_send",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_restart_retains_remaining_deadline_and_request",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_default_and_unproved_not_sent_stay_suspended[False-{\"exception_class\": \"ConnectError\", \"phase\": \"connect\", \"rule_version\": \"edara.connect-before-http/v1\"}]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_default_and_unproved_not_sent_stay_suspended[True-Credential unavailable]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_default_and_unproved_not_sent_stay_suspended[True-connect failed]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_default_and_unproved_not_sent_stay_suspended[True-{\"rule_version\": \"other\", \"phase\": \"connect\", \"exception_class\": \"ConnectError\"}]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_unknown_and_received_failures_are_never_resent[unknown]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_unknown_and_received_failures_are_never_resent[received-unsettled-400]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_policy_memory_summary_recovers_in_the_original_host_graph",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_worker_working_summary_wait_survives_sibling_completion",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_malformed_diagnostic_is_not_a_recovery_proof[not-json]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_malformed_diagnostic_is_not_a_recovery_proof[{\"rule_version\":\"edara.connect-before-http/v1\",\"phase\":\"connect\",\"exception_class\":[]}]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_malformed_diagnostic_is_not_a_recovery_proof[{\"rule_version\":\"edara.connect-before-http/v1\",\"phase\":\"connect\",\"exception_class\":{}}]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_malformed_diagnostic_is_not_a_recovery_proof[{\"rule_version\":\"other\",\"rule_version\":\"edara.connect-before-http/v1\",\"phase\":\"connect\",\"exception_class\":\"ConnectError\"}]",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_preserves_unknown_cause_hold_and_received_response_on_restart",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers"
+          ],
+          "source_commit": "4e013156fb26e6e8db667809a57d6c6635a5f3fb",
+          "runtime_source_version": "8dd9496a0e070d2247933828d3ef46bd880284f188857f72fbfff2d3ba275cd4"
+        }
+      ],
+      "files": [
+        {
+          "path": "src/edara/framework/storage/live_calls.py",
+          "sha256": "c5c29e5b70feaf52786f0584a4e79a82faef68dee4fa918c0facfbbdf98972ce"
+        },
+        {
+          "path": "tests/framework/test_confirmed_unsent_recovery.py",
+          "sha256": "d34d7fa7c187cd52eb26aff283578ad063ccc2f7b7eb7b8a5c7e420f21ddf861"
+        },
+        {
+          "path": "tests/framework/test_live_execution.py",
+          "sha256": "403e493557ef076b8b5fba0e2ec90c99dd39fe508f22df72cbc7866138e7ffe1"
+        }
+      ],
+      "checks": {
+        "deadline_task_isolated": true,
+        "unknown_raw_hold_send_count_preserved": true,
+        "same_operation_unsent_sibling_recovers": true,
+        "received_and_unknown_restart_no_resend": true,
+        "exact_cost_consumption_and_restart_verified": true
+      },
+      "development_batches": [
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-timeout-boundary-dev1.xml",
+          "sha256": "1c106fc829942b1cad1f8d01f0ba5dacdb8bf5a0464e7ad71f2d7aa14d146a16",
+          "tests": 2,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 17.328,
+          "test_nodes": [
+            "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_preserves_unknown_cause_hold_and_received_response_on_restart",
+            "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers"
+          ]
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-timeout-boundary-dev2.xml",
+          "sha256": "5e640522c0134fcb808bd362d348ad2e70c7d0d8e151d9ca4011b74b0a957c1e",
+          "tests": 1,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 15.432,
+          "test_nodes": [
+            "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers"
+          ]
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-timeout-boundary-dev3.xml",
+          "sha256": "3da7c7e72b02101b9d5064be7735ae0595194ab54b03e8b1412428b94cf85828",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 19.661,
+          "test_nodes": [
+            "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers"
+          ]
+        }
+      ],
+      "development_failure_reason": "The first host fixture made fake Policy jump its clock past the persisted retry deadline; static-clock sleep(0) correctly returned waiting. Removing only the artificial Policy clock jump allowed the original host deadline to advance and the sibling to commit. No host production change.",
+      "historical_119_nodes_not_rerun_on_new_source": true,
+      "real_run_boundary": "Run56 keeps original e5 frozen code. Its native resume1 independently proved guarded unknown/no resend and same-operation not_sent recovery; this is not deployment of this new source."
     }
   }
 }

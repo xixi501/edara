@@ -22268,7 +22268,10 @@
           "tests/framework/test_paused_transport_handoff.py::test_unconfirmed_transport_outcome_keeps_hold_and_cannot_hand_off",
           "tests/framework/test_paused_transport_handoff.py::test_healthy_ordinary_pause_remains_ineligible",
           "tests/framework/test_paused_transport_handoff.py::test_transport_proof_change_is_rejected_before_branch_mutation",
-          "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request"
+          "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_preserves_unknown_cause_hold_and_received_response_on_restart",
+          "tests/framework/test_confirmed_unsent_recovery.py::test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers",
+          "tests/framework/test_live_execution.py::test_whole_call_timeout_keeps_reservation_even_without_a_phase_error"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -22304,6 +22307,36 @@
           {
             "evidence_field": "checks.old_facts_preserved",
             "metric_id": "old_facts_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "deadline_task_isolated",
+            "evidence_field": "maintenance.provider_deadline_boundary.checks.deadline_task_isolated",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "unknown_raw_hold_send_count_preserved",
+            "evidence_field": "maintenance.provider_deadline_boundary.checks.unknown_raw_hold_send_count_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "same_operation_unsent_sibling_recovers",
+            "evidence_field": "maintenance.provider_deadline_boundary.checks.same_operation_unsent_sibling_recovers",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "received_and_unknown_restart_no_resend",
+            "evidence_field": "maintenance.provider_deadline_boundary.checks.received_and_unknown_restart_no_resend",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "exact_cost_consumption_and_restart_verified",
+            "evidence_field": "maintenance.provider_deadline_boundary.checks.exact_cost_consumption_and_restart_verified",
             "operator": "eq",
             "target": true
           }
@@ -22359,13 +22392,14 @@
           "P333-X34"
         ]
       },
-      "expected_behavior": "Opt-in frozen bounded retries reuse the exact confirmed-unsent operation and existing checkpoints/waits; explicit predecessor handoff accepts a proven paused transport wait without fabricating a failure. Unknown outcomes and received operations are never resent. Maintenance target: provider deadline errors use the existing task-scoped outcome_unknown boundary, never not_sent or implicit resend; independent confirmed-unsent work retains its original recovery contract.",
+      "expected_behavior": "Opt-in frozen bounded retries reuse the exact confirmed-unsent operation and existing checkpoints/waits; explicit predecessor handoff accepts a proven paused transport wait without fabricating a failure. Unknown outcomes and received operations are never resent. Provider deadline errors use the existing task-scoped outcome_unknown boundary, never not_sent or implicit resend; independent confirmed-unsent work retains its original recovery contract.",
       "feature_id": "P333-X35",
       "implementation": {
         "boundary": "Reuse existing host, operation send_count, resource waits, ownership and lineage binding; no new scheduler or recovery ledger.",
         "commits": [
           "13b79a4b8f94ad93381ce5fb5baa90fe7fcbeb86",
-          "24fde0fda5f52e182892ea2b4823c13bf8efc801"
+          "24fde0fda5f52e182892ea2b4823c13bf8efc801",
+          "4e013156fb26e6e8db667809a57d6c6635a5f3fb"
         ],
         "paths": [
           "src/edara/framework/domain/live.py",
@@ -22375,7 +22409,8 @@
           "tests/framework/test_confirmed_unsent_recovery.py",
           "tests/framework/test_paused_transport_handoff.py",
           "tests/framework/test_host_not_sent.py",
-          "src/edara/framework/storage/live_calls.py"
+          "src/edara/framework/storage/live_calls.py",
+          "tests/framework/test_live_execution.py"
         ]
       },
       "non_goals": [
@@ -22385,18 +22420,19 @@
       ],
       "problem": "Attempt53 stopped after a proven pre-HTTP ConnectError without response, charge or hold. User now authorizes autonomous engineering recovery and a new run under the existing cumulative budget. Run56 additionally exposed an uncaught provider deadline TimeoutError after its unknown ledger entry, interrupting independent tasks.",
       "result": {
-        "bound_commit": "24fde0fda5f52e182892ea2b4823c13bf8efc801",
+        "bound_commit": "4e013156fb26e6e8db667809a57d6c6635a5f3fb",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-confirmed-unsent-recovery-v1.json",
         "schema_version": "edara.confirmed-unsent-recovery-acceptance/v1",
-        "sha256": "63bd0df911565e2872ae0cb64871248126acbdc952f17e72d308352b2f9492db",
+        "sha256": "3132c91eeaddd53b34a59378cf8f73b682debb1768ab02680427d0e52a386ab5",
         "verdict": "passed",
-        "verdict_field": "status"
+        "verdict_field": "maintenance.provider_deadline_boundary.status"
       },
       "rollback": {
         "commits": [
           "13b79a4b8f94ad93381ce5fb5baa90fe7fcbeb86",
-          "24fde0fda5f52e182892ea2b4823c13bf8efc801"
+          "24fde0fda5f52e182892ea2b4823c13bf8efc801",
+          "4e013156fb26e6e8db667809a57d6c6635a5f3fb"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

@@ -3889,18 +3889,18 @@
       "predecessor_run_id": "fc9b5f52808b4997b2a24cde37147a3c",
       "paused": false,
       "stopped": false,
-      "proposal_status": "source_review_in_progress",
+      "proposal_status": "candidate_check_in_progress_with_isolated_unknown",
       "external_evaluation_status": "not_started",
       "experiments": "not_run",
       "automatic_continuation": true,
       "engineering_continuation_authorized": true,
       "counts": {
-        "decisions": 8,
+        "decisions": 18,
         "documents": 5,
-        "proposal_artifacts": 1,
-        "science_artifacts": 24,
-        "science_reads": 393,
-        "science_reviews": 17,
+        "proposal_artifacts": 2,
+        "science_artifacts": 26,
+        "science_reads": 890,
+        "science_reviews": 20,
         "sources": 5
       },
       "inherited_scientific_stages": {
@@ -3933,25 +3933,55 @@
           "retained": 5
         }
       },
-      "new_source_reviews": 7,
+      "new_source_reviews": 10,
       "new_source_review_verdicts": {
-        "accepted": 7
+        "accepted": 10
       },
       "formal_candidate_assessments": 0,
       "completed_proposals": 0,
       "operation_groups": [
         {
-          "attempts": 28,
-          "cost": 178565,
+          "attempts": 1,
+          "cost": null,
+          "held": 74655,
+          "kind": "model",
+          "operations": 1,
+          "phase": "dispatching"
+        },
+        {
+          "attempts": 1,
+          "cost": null,
+          "held": 643806,
+          "kind": "model",
+          "operations": 1,
+          "phase": "outcome_unknown"
+        },
+        {
+          "attempts": 57,
+          "cost": 666571,
           "held": 0,
           "kind": "model",
-          "operations": 28,
+          "operations": 56,
+          "phase": "received"
+        },
+        {
+          "attempts": 4,
+          "cost": 5048,
+          "held": 0,
+          "kind": "summary",
+          "operations": 4,
           "phase": "received"
         }
       ],
-      "usage_cost_microusd": 178565,
-      "reserved_microusd": 0,
-      "current_failures": [],
+      "usage_cost_microusd": 671619,
+      "reserved_microusd": 718461,
+      "current_failures": [
+        {
+          "code": "outcome_unknown",
+          "message": "Original request may have been sent; no automatic resend",
+          "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
+        }
+      ],
       "continuation_plan_sha256": "f221de5ab6fb2fc2f97b8a9b01c6c456e0509e6b3cdc7e1e13ed600bd56e0e20",
       "original_runs_51_through55_preserved": true,
       "provenance_actors_cancelled": true,
@@ -4031,10 +4061,90 @@
         {
           "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T183623Z-review.json",
           "sha256": "719395b595b0c521a847b889eeea0a552a26efb1a338ca0af66945d9b71ce2f7"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z.json",
+          "sha256": "29efe1dfdfcd5cc9341ddbe08941b66d8af9c3c9a0897a4120c884762c12a4d5"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-recheck.json",
+          "sha256": "a035968c08ec0aa6f277dc82a3fb5bf5e02dde0950767f7f052078cc4b37fc5a"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-stable.json",
+          "sha256": "2f875519213d1f5f688096e419596976bc2bd07d3e3ebeb5eddb1796a3bb2e32"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-stage.json",
+          "sha256": "8015977c0ee2c2a68adff424c8bb543e995be24d892e39e1654fc43f2a121d4a"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-next-stage.json",
+          "sha256": "53648d56accb7b3fbb17e9d7913fa62c6ecdbc99b2a6bd9118398333e7346762"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-ledger.json",
+          "sha256": "a1a95ad4fddd0e7ca92f52ffe374491adf4a4d1298f1e7d913964d68c6983602"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-review.json",
+          "sha256": "6137481f938d1cf60419531eb70e1fa7d570b964d58572d5dd2fbfe4a7fdeb15"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-sources-complete.json",
+          "sha256": "65656b3587555d2d00a7f89c2114675c6adcb5199b09fe0bc7e95fd1d130c7db"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-consumer.json",
+          "sha256": "2fcd067008c31c93c199a1ecb9d5729f8a2d36e1523bf9310d7c7a5bb7d631dd"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-20261018T184024Z-stage-entry.json",
+          "sha256": "f9785a25316f63b517acdbf9c876ad683e6ea07b00f70b35d563f0ed80b28c42"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/monitor-current-after-stage.json",
+          "sha256": "0eb5fbda7fa48a576da8d0f2283b288f459f31f3a664ae797bd810f11c98586e"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/unknown-response-precheck.json",
+          "sha256": "18b189a6469a16953caf3143fd3ad28df22f9658aa7e5b82e55ad4ba56925721"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-monitor.json",
+          "sha256": "338a862c0a4ed8f68958e00bad43de7cf40fca9a9962a581812fb969e7d51043"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-send-proof.json",
+          "sha256": "d05dd686b630cdb20b4d44642cf5bde4236d4a87d155e17adc0880fbfdb721e1"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/generation-error.json",
+          "sha256": "1f27f08121cb927b3a51345d6b8df8efaebfe6bcfa2ab4b2d57662d6526768c7"
+        },
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt56/resume-1-intent.json",
+          "sha256": "9071c68906652b3a7409db0f0cea95c0062679854ef94ba1b62630c203df4b10"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-progress.json",
+          "sha256": "99ce5a9bf86ad7d9e86b692a72abb85c47154d5bd3a4c6979f5d8f46db92118e"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-final-turn.json",
+          "sha256": "633aa0aa480a1059f0239b62f73e7e86b97af2ebfab43eb33f3d8e3680c4f7be"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-delivery-state.json",
+          "sha256": "662905fa24fbb9925b463126639ffe3b7de21023df527fdcf97faf3c9f4ff465"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x39-run56/resume-1-owner-delivery.json",
+          "sha256": "a998aedd55ac39ddc19c3a5abcfd0a040ce4cdb2de08b7cdd5cd48b61d8a54af"
         }
       ],
       "source_review_verdicts": {
-        "accepted": 17
+        "accepted": 20
       },
       "owner_os_lock": "owned",
       "historical_failures": [
@@ -4042,12 +4152,25 @@
           "code": "scientific_change_in_format_repair",
           "message": "Format correction changed substantive scientific content",
           "task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review"
+        },
+        {
+          "code": "outcome_unknown",
+          "message": "Original request may have been sent; no automatic resend",
+          "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
+        },
+        {
+          "code": "invalid_model_output",
+          "message": "ProposalDraft for check_candidate failed validation: kind: Field required; assessment: Input should be a valid dictionary or instance of CandidateAssessment",
+          "task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f"
         }
       ],
       "inactive_failures": {
+        "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f": "successor_controls",
         "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
       },
-      "pending_task_ids": [],
+      "pending_task_ids": [
+        "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f"
+      ],
       "source_review_correction": {
         "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
         "successor_task_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review",
@@ -4056,7 +4179,55 @@
         "scientific_verdict_committed": true,
         "review_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review:review:artifact-b13d76184b7763204e546720",
         "new_task_actual_reads": 64
-      }
+      },
+      "resume_sequence": 1,
+      "provided_extraction_source_review_milestone": {
+        "accepted": 19,
+        "retained_reviews": 10,
+        "new_reviews": 9,
+        "exact_artifact_coverage": {
+          "atom": 6,
+          "statement": 5,
+          "relation": 8
+        },
+        "relations_usable": 8,
+        "boundary_relations_preserved": 4,
+        "synthesis_submitted": true,
+        "does_not_assert_candidate_acceptance_or_proposal": true
+      },
+      "same_frozen_recovery": {
+        "original_exit": "provider whole-call TimeoutError escaped host after recording unknown",
+        "pause_verified_committed": true,
+        "pause_cli_snapshot_error": "GBK printing only, not a failed pause",
+        "resume_sequence": 1,
+        "frozen_code_modified": false,
+        "new_run_created": false,
+        "original_unsent_operation": {
+          "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:0d45ea41282b0615/worker/2",
+          "phase": "received",
+          "send_count": 2,
+          "cost": 23907,
+          "hold": 0,
+          "slot_active": 0,
+          "has_response_ref": true,
+          "raw_response_rows": 1
+        },
+        "original_unknown_operation": {
+          "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+          "phase": "outcome_unknown",
+          "send_count": 1,
+          "cost": null,
+          "hold": 643806,
+          "slot_active": 1,
+          "has_response_ref": false,
+          "raw_response_rows": 0
+        },
+        "whole_run_blocked": false,
+        "independent_legal_work_continues": true,
+        "original_51_through55_holds_microusd": 1245945,
+        "new56_unknown_hold_microusd": 643806
+      },
+      "new_core_source_reviews": 9
     }
   ],
   "budget_microusd": {
@@ -4080,20 +4251,21 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-18T18:38:56.424771+00:00",
+    "observed_at": "2026-10-19T00:09:32.707882+00:00",
     "attempt": 56,
     "run_id": "c02e48f9745641aca4d641226dacce25",
     "paused": false,
     "stopped": false,
-    "proposal_status": "source_review_in_progress",
+    "proposal_status": "candidate_check_in_progress_with_isolated_unknown",
     "counts": {
-      "decisions": 8,
+      "decisions": 18,
       "documents": 5,
-      "proposal_artifacts": 1,
-      "science_artifacts": 24,
-      "science_reads": 393,
-      "science_reviews": 17,
+      "proposal_artifacts": 2,
+      "science_artifacts": 26,
+      "science_reads": 890,
+      "science_reviews": 20,
       "sources": 5,
+      "candidates": 1,
       "candidate_assessments": 0,
       "completed_proposals": 0
     },
@@ -4127,33 +4299,61 @@
         "retained": 5
       }
     },
-    "new_source_reviews": 7,
-    "campaign_spent_microusd": 33875833,
-    "campaign_held_microusd": 1245945,
-    "generation_available_microusd": 14878222,
+    "new_source_reviews": 10,
+    "campaign_spent_microusd": 34368887,
+    "campaign_held_microusd": 1964406,
+    "generation_available_microusd": 13666707,
     "historical_unknown_holds_microusd": 1245945,
     "external_evaluation_status": "not_started",
     "source_review_verdicts": {
-      "accepted": 17
+      "accepted": 20
     },
-    "current_failures": [],
+    "current_failures": [
+      {
+        "code": "outcome_unknown",
+        "message": "Original request may have been sent; no automatic resend",
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
+      }
+    ],
     "owner_os_lock": "owned",
     "frozen_python_process_verified": true,
     "recording_scope": "Retained science distinguished from new submissions; no historical replay.",
-    "resource_waits": [],
+    "resource_waits": [
+      {
+        "code": "outcome_unknown",
+        "diagnostic": "",
+        "hold": 643806,
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+        "slot_active": 1,
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
+      }
+    ],
     "control_snapshot_verified": true,
-    "owner_audited_at": "2026-10-18T18:39:36.254357+00:00",
+    "owner_audited_at": "2026-10-19T00:10:56.931945+00:00",
     "historical_failures": [
       {
         "code": "scientific_change_in_format_repair",
         "message": "Format correction changed substantive scientific content",
         "task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review"
+      },
+      {
+        "code": "outcome_unknown",
+        "message": "Original request may have been sent; no automatic resend",
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5"
+      },
+      {
+        "code": "invalid_model_output",
+        "message": "ProposalDraft for check_candidate failed validation: kind: Field required; assessment: Input should be a valid dictionary or instance of CandidateAssessment",
+        "task_id": "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f"
       }
     ],
     "inactive_failures": {
+      "c02e48f9745641aca4d641226dacce25:decision:16:a8ddf38b3cdbc26f": "successor_controls",
       "c02e48f9745641aca4d641226dacce25:decision:5:method:review": "handled"
     },
-    "pending_task_ids": [],
+    "pending_task_ids": [
+      "c02e48f9745641aca4d641226dacce25:decision:17:6d2e0e28fa750f9f"
+    ],
     "source_review_correction": {
       "original_task_id": "c02e48f9745641aca4d641226dacce25:decision:5:method:review",
       "successor_task_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review",
@@ -4162,7 +4362,43 @@
       "scientific_verdict_committed": true,
       "review_id": "c02e48f9745641aca4d641226dacce25:decision:6:method:review:review:artifact-b13d76184b7763204e546720",
       "new_task_actual_reads": 64
-    }
+    },
+    "new56_unknown_hold_microusd": 643806,
+    "provided_extraction_source_review_complete": true,
+    "whole_run_blocked": false,
+    "same_frozen_recovery": {
+      "original_exit": "provider whole-call TimeoutError escaped host after recording unknown",
+      "pause_verified_committed": true,
+      "pause_cli_snapshot_error": "GBK printing only, not a failed pause",
+      "resume_sequence": 1,
+      "frozen_code_modified": false,
+      "new_run_created": false,
+      "original_unsent_operation": {
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:0d45ea41282b0615/worker/2",
+        "phase": "received",
+        "send_count": 2,
+        "cost": 23907,
+        "hold": 0,
+        "slot_active": 0,
+        "has_response_ref": true,
+        "raw_response_rows": 1
+      },
+      "original_unknown_operation": {
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+        "phase": "outcome_unknown",
+        "send_count": 1,
+        "cost": null,
+        "hold": 643806,
+        "slot_active": 1,
+        "has_response_ref": false,
+        "raw_response_rows": 0
+      },
+      "whole_run_blocked": false,
+      "independent_legal_work_continues": true,
+      "original_51_through55_holds_microusd": 1245945,
+      "new56_unknown_hold_microusd": 643806
+    },
+    "new_core_source_reviews": 9
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -4246,7 +4482,7 @@
     }
   ],
   "pending_decision": {
-    "action": "Continue native56 under active heartbeat. General engineering repairs and compatible continuation are authorized; no repeated confirmation.",
+    "action": "Continue same frozen56 under native guards while independent legal work progresses. Never resend or replace the unknown candidate request. A new-source engineering successor still requires exact scientific-stage compatibility.",
     "automatic_continuation": true,
     "next_attempt_authorized": true,
     "explicit_resume_required": false,
@@ -4333,7 +4569,7 @@
   "current_stop_boundary": {
     "attempt": 56,
     "run_id": "c02e48f9745641aca4d641226dacce25",
-    "reason": "No current stop; compatible stages retained and new independent reviews admitted.",
+    "reason": "No whole-run stop: provider unknown is isolated and guarded; same-frozen resume1 recovered confirmed-unsent sibling and admitted1candidate, independent source-gap review continues.",
     "paused": false,
     "stopped": false,
     "new_runs_authorized": true,
@@ -4519,5 +4755,16 @@
     "actual_inherited_projection_verified": true,
     "original_records_and_fees_preserved": true,
     "new_provider_calls_for_inherited_science": 0
+  },
+  "provider_deadline_maintenance": {
+    "feature_id": "P333-X35",
+    "manifest": "evaluation/manifests/p333-confirmed-unsent-recovery-v1.json",
+    "field": "maintenance.provider_deadline_boundary",
+    "source_commit": "4e013156fb26e6e8db667809a57d6c6635a5f3fb",
+    "runtime_source_version": "8dd9496a0e070d2247933828d3ef46bd880284f188857f72fbfff2d3ba275cd4",
+    "final_distinct_test_nodes": 32,
+    "applied_to_run56_frozen_environment": false,
+    "same_frozen_resume_uses_original_guard": true,
+    "new_scientific_attempt_created": false
   }
 }

@@ -8,7 +8,7 @@
 
 显式PDF交付和累计全文配额检查通过后，继承材料才标记ready；只解析pending部分。原科学内容、原作者/Reviewer及其读集以精确provenance保留，本地actor不可执行。新Reviewer的读集必须来自本任务。失效的旧审查仅作历史判决/异议，不能成为新环境的接受资格；兼容的accepted来源审查也不自动使其依赖完整、可科学采用。
 
-第55次保持原stopped状态。5份解析、24项提取及10份正式来源审查已完成只读兼容复核，仍有9个对象待独立审查、6个accepted relation待statement评审后才可能采用。接续闭环验证后沿原预算继续，不开启空成果分支，不把未提交稿、旧执行checkpoint或旧operation当成新的执行授权。
+第55次保持原stopped状态；其5份解析、24项提取及10份正式来源审查已通过兼容复核并在56实际复用，当时待审9项随后沿原成果完成审查。56新增的综合、补证与候选不在首版适配范围；以后必须换源码时，先补其精确接续，不能开启空成果分支。未提交稿、旧执行checkpoint或旧operation不成为新的执行授权。当前运行状态以计划及pilot账本证据为准。
 
 ## 活跃工作区的只读采集
 
@@ -39,6 +39,10 @@
 新冻结配置显式设置 `confirmed_unsent_recovery={"policy":"edara.confirmed-unsent-recovery/v1","max_additional_retries":3,"base_delay_seconds":5}`，默认不启用且不序列化该字段。每个原 operation 最多增加3次连接尝试，按5、10、20秒退避；这是传输恢复限制，不是整个研究任务的调用次数上限。失败时保存实际下一次可发时间，重启不能重新计时或刷新次数。
 
 只有原账本证明请求未到 HTTP、没有原响应、费用、hold 或活动 slot 的连接故障可在同一 operation 内重试。缺凭据等其他 `not_sent` 仍需定位；`outcome_unknown` 不能换 ID 重发，`received_unsettled` 只能处理已有响应和结算。自动连接重试耗尽后检查真实原因，不能用新 task/run 刷新计数。
+
+整次provider截止超时同样保留unknown及预留；任务内受控异常不能把它改成not_sent。存在局部unknown不等于禁止整个run恢复：先核实原冻结guard在发送前拒绝该操作，独立任务仍有授权、并发槽和累计预算，再用原冻结resume入口继续安全工作。若独立工作也无法推进，则保全并暂停；不得为未知候选另建替代请求。56的resume1实际证明：已收到响应不重发，确认未发送的候选原操作从send1到2即received，另一未知操作仍send1、raw0和原hold。
+
+冻结CLI使用 `-X utf8`。pause可能已经提交后才在快照打印时遇GBK编码错误；退出码1不能证明暂停失败，先只读核对paused、owner及在途操作，不重复操作或发送。开发分支的deadline异常边界修复只供后续冻结源码；56恢复继续使用原包及checkpoint。
 
 ## P333-X34：当时修复后单轮继续（历史）
 

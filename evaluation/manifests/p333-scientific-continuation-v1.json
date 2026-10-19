@@ -1744,7 +1744,68 @@
         "No original normalized candidate or task JSON rewritten; derived metadata is not a paper-quality or novelty judgment.",
         "identity_conflict remains Reviewer INPUT_INTEGRITY, not CORRECTABLE. Scientific/provenance checks still reject actual mismatches.",
         "All actual57 operations remain zero; old unknown reservations and campaign totals unchanged."
-      ]
+      ],
+      "real_continuation_verification": {
+        "attempt": 58,
+        "run_id": "a5beb5770c2e474fb820a3859720db01",
+        "source_commit": "c0401a7fbbc45a2bc2f0a0ecfda14a210475b8de",
+        "source_version": "47f13616cc8d9a55479acd14a969ee19508eb0b45632783e6a49b7b9c9b57ac4",
+        "predecessor_run_id": "55e9a48782034c9299b519db58ad7d90",
+        "plan_sha256": "4d8c2255e49615ab62112340075d685a508d8f3e4de836b4b30d965a67a1a8ef",
+        "retained_counts": {
+          "anchor": {
+            "invalidated": 0,
+            "retained": 1
+          },
+          "atom": {
+            "invalidated": 0,
+            "retained": 6
+          },
+          "candidate": {
+            "invalidated": 0,
+            "retained": 1
+          },
+          "gap_resolution": {
+            "invalidated": 0,
+            "retained": 1
+          },
+          "obligation": {
+            "invalidated": 0,
+            "retained": 1
+          },
+          "parsed": {
+            "invalidated": 0,
+            "retained": 5
+          },
+          "relation": {
+            "invalidated": 0,
+            "retained": 8
+          },
+          "screening": {
+            "invalidated": 0,
+            "retained": 5
+          },
+          "source_review": {
+            "invalidated": 0,
+            "retained": 20
+          },
+          "statement": {
+            "invalidated": 0,
+            "retained": 5
+          }
+        },
+        "original_proof_rows_unchanged": 3147,
+        "original_checkpoints_unchanged": true,
+        "current_x41_wire_schema_verified": true,
+        "reviewer_original_budget_scope_preserved": true,
+        "original_unknown_send_count": 1,
+        "original_unknown_hold_microusd": 643806,
+        "scientific_completion": false,
+        "evidence": {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt58/x40-initial-live-evidence.json",
+          "sha256": "b3edbfd80dd06c5a06df253c0c403fc6ae1c8d97a2787cd57730a358df7ca40b"
+        }
+      }
     }
   }
 }

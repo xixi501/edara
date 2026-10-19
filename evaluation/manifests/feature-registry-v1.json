@@ -23332,7 +23332,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-scientific-continuation-v1.json",
         "schema_version": "edara.scientific-continuation-acceptance/v1",
-        "sha256": "c3d593f324bf7487aa50b021ea9ee79216db05445234ffc9489ccb8ce36f75a0",
+        "sha256": "7db3f13fa31b4c99f820ae05e38e9026a4820f31472e3b40d6c08374f0ec1f3f",
         "verdict": "passed",
         "verdict_field": "maintenance.startup_search_task_binding.status"
       },
@@ -23728,7 +23728,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-scientific-coverage-v1.json",
         "schema_version": "edara.scientific-coverage-acceptance/v1",
-        "sha256": "6875b7285f2e9eb4382f1740a10c493acec84627486140309e22f96e479e0032",
+        "sha256": "7a3f5986da9a2e8490671d562339797ad8c2e1f3daf1aa0d4c5ad4df00b6721d",
         "verdict": "passed",
         "verdict_field": "maintenance.legacy_search_contract.status"
       }

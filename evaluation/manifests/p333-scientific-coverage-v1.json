@@ -941,7 +941,25 @@
         "no_new_predecessor_or_operation_for_preview": true
       },
       "scientific_model_quality": "not_verified",
-      "boundary": "Preserve original grants/receipts; derive only the absent record_type from the original HTTP. Original failed/unknown responses cannot become exploration proof."
+      "boundary": "Preserve original grants/receipts; derive only the absent record_type from the original HTTP. Original failed/unknown responses cannot become exploration proof.",
+      "real_activation": {
+        "attempt": 58,
+        "run_id": "a5beb5770c2e474fb820a3859720db01",
+        "source_version": "47f13616cc8d9a55479acd14a969ee19508eb0b45632783e6a49b7b9c9b57ac4",
+        "actual_current_package_contract": "edara.scientific-coverage/v1",
+        "actual_wire_assessment_required": [
+          "candidate_id",
+          "conditions",
+          "interactions",
+          "reason",
+          "material_coverage",
+          "rubrics",
+          "claims",
+          "contribution"
+        ],
+        "independent_review_status": "dispatching",
+        "scientific_adequacy": "not_yet_verified"
+      }
     }
   }
 }

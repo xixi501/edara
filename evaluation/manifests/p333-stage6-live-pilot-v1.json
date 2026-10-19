@@ -4354,6 +4354,160 @@
           "sha256": "d26d6802a2d88de1f91bb8602a16e8b4778815bdbb3915edc668f62ba21da039"
         }
       ]
+    },
+    {
+      "attempt": 58,
+      "run_id": "a5beb5770c2e474fb820a3859720db01",
+      "source_commit": "c0401a7fbbc45a2bc2f0a0ecfda14a210475b8de",
+      "source_version": "47f13616cc8d9a55479acd14a969ee19508eb0b45632783e6a49b7b9c9b57ac4",
+      "predecessor_run_id": "55e9a48782034c9299b519db58ad7d90",
+      "paused": false,
+      "stopped": false,
+      "proposal_status": "not_complete",
+      "external_evaluation_status": "not_run",
+      "experiments": "not_run",
+      "automatic_continuation": false,
+      "engineering_continuation_authorized": true,
+      "counts": {
+        "documents": 5,
+        "science_artifacts": 26,
+        "science_reviews": 20,
+        "science_reads": 144,
+        "proposal_artifacts": 2,
+        "decisions": 1
+      },
+      "inherited_scientific_stages": {
+        "anchor": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "atom": {
+          "invalidated": 0,
+          "retained": 6
+        },
+        "candidate": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "gap_resolution": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "obligation": {
+          "invalidated": 0,
+          "retained": 1
+        },
+        "parsed": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "relation": {
+          "invalidated": 0,
+          "retained": 8
+        },
+        "screening": {
+          "invalidated": 0,
+          "retained": 5
+        },
+        "source_review": {
+          "invalidated": 0,
+          "retained": 20
+        },
+        "statement": {
+          "invalidated": 0,
+          "retained": 5
+        }
+      },
+      "formal_candidate_assessments": 0,
+      "completed_proposals": 0,
+      "continuation_plan_sha256": "4d8c2255e49615ab62112340075d685a508d8f3e4de836b4b30d965a67a1a8ef",
+      "operations": [
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:policy/policy/0/0",
+          "task_id": "a5beb5770c2e474fb820a3859720db01:policy",
+          "kind": "model",
+          "phase": "received",
+          "send_count": 1,
+          "cost": 7541,
+          "hold": 0
+        },
+        {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
+          "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+          "kind": "model",
+          "phase": "dispatching",
+          "send_count": 1,
+          "cost": null,
+          "hold": 108366
+        }
+      ],
+      "current_failures": [],
+      "actual_reviewer_correction": [
+        {
+          "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+          "correction_of": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc",
+          "scientific_coverage_contract": "edara.scientific-coverage/v1",
+          "budget_scope_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
+          "budget_parent": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc:review-correction",
+          "required_span_count": 123,
+          "new_task_read_receipts": 144,
+          "request": {
+            "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
+            "phase": "dispatching",
+            "send_count": 1,
+            "request_sha256": "15fd4f5100d893b420dcf4de14b4a8d8af94a6da0d0fbc81bf57369e2274d77e",
+            "output_limit": 32768,
+            "input_bound": 796243,
+            "strict_assessment_schema_fields": [
+              "candidate_id",
+              "conditions",
+              "interactions",
+              "reason",
+              "material_coverage",
+              "rubrics",
+              "claims",
+              "contribution"
+            ],
+            "strict_schema_location": [
+              "6",
+              "function",
+              "parameters",
+              "properties",
+              "assessment"
+            ]
+          }
+        }
+      ],
+      "original_unknown": {
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+        "phase": "outcome_unknown",
+        "send_count": 1,
+        "cost": null,
+        "hold": 643806,
+        "slot_active": 1,
+        "response_ref": null
+      },
+      "original_unknown_holds_microusd": 1889751,
+      "monitoring": {
+        "automation_id": "e-dara-56",
+        "name": "E-DARA 第58次兼容接续监督",
+        "status": "ACTIVE"
+      },
+      "memory_validation": {
+        "active_search_read": "not_yet_observed",
+        "summary_cache_hit": "not_yet_observed",
+        "historical_query_preflight": "16ok+4empty original receipts; not active model retrieval or novelty approval"
+      },
+      "evidence": [
+        {
+          "file": "E-DARA-framework-data/runs/stage7-provided-20261019-attempt58/x40-initial-live-evidence.json",
+          "sha256": "b3edbfd80dd06c5a06df253c0c403fc6ae1c8d97a2787cd57730a358df7ca40b"
+        },
+        {
+          "file": "E-DARA-framework-data/tmp/user/p333-x40-run57/preservation-after-continuation.json",
+          "sha256": "73af2c9bd717389b3661d50a900ffa31ad075063043b03ee4564b53538ca9c21"
+        }
+      ]
     }
   ],
   "budget_microusd": {
@@ -4377,37 +4531,117 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 57,
-    "run_id": "55e9a48782034c9299b519db58ad7d90",
-    "observed_at": "2026-10-19T04:10:15.662192+00:00",
-    "paused": true,
+    "attempt": 58,
+    "run_id": "a5beb5770c2e474fb820a3859720db01",
+    "observed_at": "2026-10-19T04:47:28.449510+00:00",
+    "paused": false,
     "stopped": false,
-    "control_snapshot_verified": false,
-    "recording_scope": "SQL facts, frozen startup error and native pause; frozen old observer still rejects legacy history.",
+    "control_snapshot_verified": true,
+    "frozen_python_process_verified": true,
+    "owner_os_lock": "held",
     "counts": {
       "documents": 5,
       "science_artifacts": 26,
       "science_reviews": 20,
-      "candidates": 1,
-      "formal_candidate_assessments": 0
+      "science_reads": 144,
+      "proposal_artifacts": 2,
+      "decisions": 1
     },
-    "current_failures": [
+    "inherited_scientific_stages": {
+      "anchor": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "atom": {
+        "invalidated": 0,
+        "retained": 6
+      },
+      "candidate": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "gap_resolution": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "obligation": {
+        "invalidated": 0,
+        "retained": 1
+      },
+      "parsed": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "relation": {
+        "invalidated": 0,
+        "retained": 8
+      },
+      "screening": {
+        "invalidated": 0,
+        "retained": 5
+      },
+      "source_review": {
+        "invalidated": 0,
+        "retained": 20
+      },
+      "statement": {
+        "invalidated": 0,
+        "retained": 5
+      }
+    },
+    "current_failures": [],
+    "actual_reviewer_correction": [
       {
-        "task_id": "55e9a48782034c9299b519db58ad7d90:policy",
-        "code": "identity_conflict",
-        "message": "Search request task differs from its original authorization"
+        "task_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343",
+        "correction_of": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc",
+        "scientific_coverage_contract": "edara.scientific-coverage/v1",
+        "budget_scope_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343:review-correction",
+        "budget_parent": "c02e48f9745641aca4d641226dacce25:decision:19:7c35648fff8244dc:review-correction",
+        "required_span_count": 123,
+        "new_task_read_receipts": 144,
+        "request": {
+          "operation_id": "a5beb5770c2e474fb820a3859720db01:decision:0:d64d7ee2c4215343/worker/0",
+          "phase": "dispatching",
+          "send_count": 1,
+          "request_sha256": "15fd4f5100d893b420dcf4de14b4a8d8af94a6da0d0fbc81bf57369e2274d77e",
+          "output_limit": 32768,
+          "input_bound": 796243,
+          "strict_assessment_schema_fields": [
+            "candidate_id",
+            "conditions",
+            "interactions",
+            "reason",
+            "material_coverage",
+            "rubrics",
+            "claims",
+            "contribution"
+          ],
+          "strict_schema_location": [
+            "6",
+            "function",
+            "parameters",
+            "properties",
+            "assessment"
+          ]
+        }
       }
     ],
-    "campaign_spent_microusd": 34497818,
-    "campaign_held_microusd": 1889751,
-    "generation_available_microusd": 13612431,
+    "resource_waits": [
+      {
+        "code": "outcome_unknown",
+        "inherited": true,
+        "operation_id": "c02e48f9745641aca4d641226dacce25:decision:11:f19ae83908a2e5d5/worker/1",
+        "hold_microusd": 643806
+      }
+    ],
+    "whole_run_blocked": false,
+    "campaign_spent_microusd": 34505359,
+    "campaign_held_microusd": 1998117,
     "historical_unknown_holds_microusd": 1889751,
-    "new_operations": 0,
-    "frozen_python_process_verified": false,
-    "owner_os_lock": "free",
+    "generation_available_microusd": 13496524,
     "proposal_status": "not_complete",
     "external_evaluation_status": "not_run",
-    "new_progress": "No new science; all listed results are inherited."
+    "recording_scope": "SQL current snapshot plus frozen observer/source/OS owner verification; inherited counts are not new progress, read receipts/request preparation are not scientific acceptance."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -4576,19 +4810,9 @@
     "same_preparation_resumed_after_transient_copy_and_balance_errors": true
   },
   "current_stop_boundary": {
-    "attempt": 56,
-    "run_id": "c02e48f9745641aca4d641226dacce25",
-    "reason": "No whole-run stop: provider unknown is isolated and guarded; same-frozen resume1 recovered confirmed-unsent sibling and admitted1candidate, independent source-gap review continues.",
-    "paused": false,
-    "stopped": false,
-    "new_runs_authorized": true,
-    "automatic_continuation": true,
-    "continuation_scope": "Only necessary verified engineering repair with compatible scientific-stage continuation; no scientific reroll, unknown resend, budget increase or automatic external evaluation.",
-    "source_commit": "e1edaf29f60edea5bfa4cddaae968ae7e6eded83",
-    "source_version": "e5e3e45ba223b74e3b6b49e02515ccbc0fbe16a39666a2692fd8d29339bfed4d",
-    "frozen_code_modified": false,
-    "monitoring_automation_id": "e-dara-56",
-    "monitoring_status": "ACTIVE"
+    "ordinary_engineering": "Fix generally, verify offline, resume same frozen environment if possible; otherwise use native compatible handoff.",
+    "unknown": "Never blindly resend or replace originalB; continue independent legal work while available. Pause/report external reconciliation only when safe legal work is exhausted.",
+    "scientific": "Preserve insufficiency, independent review and rubrics; no quota reset or fabricated completion."
   },
   "historical_stop_boundaries": [
     {
@@ -4704,12 +4928,17 @@
     }
   ],
   "engineering_continuation_authorization": {
-    "user_instruction": "启动新run；常规工程错误自行通用修复、验证后接着跑，不再逐次询问。",
-    "campaign_limits_unchanged": true,
-    "external_evaluation_authorized": false,
-    "scientific_reroll_authorized": false,
-    "unknown_reservations_releasable": false,
-    "legacy_6_proposal_automation": "PAUSED"
+    "status": "authorized",
+    "scope": "Ordinary engineering fixes and verified compatible scientific continuation under the same campaign/budget, without repeated confirmation.",
+    "current_attempt": 58,
+    "no_new_scientific_round_for": [
+      "scientific_rejection",
+      "lawful_completion",
+      "budget_exhaustion",
+      "unknown_replacement",
+      "counter_reset"
+    ],
+    "no_automatic_external_evaluation": true
   },
   "context_recovery_release": {
     "features": [

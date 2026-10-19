@@ -24016,7 +24016,12 @@
           "src/edara/framework/storage/execution_maintenance.py",
           "tests/framework/test_source_read_feedback.py",
           "tests/framework/test_science_worker_screening_feedback.py",
-          "tests/framework/test_catalog_feedback_maintenance.py"
+          "tests/framework/test_catalog_feedback_maintenance.py",
+          "src/edara/framework/runtime/proposal.py",
+          "tests/framework/test_local_read_serialization.py",
+          "tests/framework/test_local_read_maintenance.py",
+          "tests/framework/test_readonly_batches.py",
+          "tests/framework/test_paused_handoff_preparation.py"
         ],
         "maintenance": {
           "catalog_screening_feedback": {
@@ -24042,7 +24047,7 @@
             "distinct_nodes_finally_passed": 89
           },
           "local_read_lock_contention": {
-            "status": "registered",
+            "status": "validated_and_applied_to_exact_run",
             "observed_source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
             "problem": "Two settled worker responses spawned 32/35 native local read nodes; checkpointed tool errors record database is locked and sibling cancellations, with partial ToolMessages preserved. Summary/model response delivery and Store were not the failed nodes.",
             "change": "Keep atomic batch admission, native ToolNode and exact tool identities; serialize task-local local-read execution outside SQLite rather than raising global busy timeouts or retrying model sends. Preserve normal host task parallelism and remote tool behavior.",
@@ -24053,7 +24058,11 @@
               "Partial tool completion resumes without a new model send or changed prior fees/requests.",
               "Wrong checkpoint, ordinary scope failures, unknown/unsettled responses and mixed/foreign tools cannot obtain maintenance eligibility.",
               "Operator error capture preserves the original CLI error rather than masking it with empty-stdout JSON parsing."
-            ]
+            ],
+            "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+            "evidence_location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
+            "evidence_field": "maintenance.local_read_lock_contention",
+            "fixed_test_nodes_passed": 90
           }
         }
       },
@@ -24068,7 +24077,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
         "schema_version": "edara.completed-review-feedback-acceptance/v1",
-        "sha256": "4300b11d6650efe69f7431cefa00c89e6feaa94d12e9d8a75f477dfa84326a58",
+        "sha256": "77494ead72cd08aafe899ffbb94be0f335072594ab62b95f2f610d785285af81",
         "verdict": "passed",
         "verdict_field": "maintenance.first_delivery.status"
       },

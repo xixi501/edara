@@ -2081,6 +2081,238 @@
         },
         "scientific_acceptance_claimed": false
       }
+    },
+    "local_read_lock_contention": {
+      "status": "passed",
+      "recorded_at": "2026-10-19T17:59:55.409556+00:00",
+      "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+      "source_commit": "a17289717f0eed05ee97462f4741706dcd7b2715",
+      "boundary": "Fixed-source targeted tests using existing test_runner, fake provider and isolated workspaces; not a full-suite or scientific acceptance claim.",
+      "source_files": {
+        "src/edara/framework/runtime/science.py": "67fe9845e2605c0f70ec9f6f1135c70105faa3e755f56030d950c86086f09380",
+        "src/edara/framework/runtime/proposal.py": "ab8d46c4cff3cd74d98bd82c51c197f2b27dbdc96ba17e5105f59336b7cf0e87",
+        "src/edara/framework/storage/execution_maintenance.py": "dac4c6a1ee2b4056ec594bd702bad9bef1a2d883757fa36d8e82fed43d4532e1",
+        "tools/framework_live_attempt.py": "9a953e864132f5f2adc7560e2d2542da7a35306cf5d214054984e588660e04b0",
+        "tests/framework/test_local_read_serialization.py": "cd1a83f7bb010e76322b7cbff38c8f560e07ba57b7112c199d027e3c1f1d712a",
+        "tests/framework/test_local_read_maintenance.py": "b0648eb390f7572062ebaa2ec789ca104ecb3ac8052be14c0233873760bd75af",
+        "tests/framework/test_readonly_batches.py": "ccf29b0a85de0c034012ad65b54d73a00c8a53f407b71dca04682b48d8d01384",
+        "tests/framework/test_paused_handoff_preparation.py": "93ad05603e4f5189db18d26ca5a21fd5e8e3c4bedea29bdf2c88589f0d1077d1"
+      },
+      "fixed_source_validation": {
+        "passed": 90,
+        "failed": 0,
+        "warnings": "Two known recursion_limit=inf Pydantic serializer warnings",
+        "elapsed_seconds": 1219.31,
+        "fixed_test_nodes": [
+          "tests/framework/test_local_read_serialization.py::test_native_large_batch_serializes_sqlite_receipts",
+          "tests/framework/test_local_read_serialization.py::test_large_batch_partial_checkpoint_reuses_original_response",
+          "tests/framework/test_local_read_serialization.py::test_large_unauthorized_batch_still_executes_no_reads",
+          "tests/framework/test_local_read_serialization.py::test_cancelled_local_call_drains_sqlite_before_unlock[science]",
+          "tests/framework/test_local_read_serialization.py::test_cancelled_local_call_drains_sqlite_before_unlock[proposal]",
+          "tests/framework/test_local_read_serialization.py::test_local_queue_does_not_serialize_remote_calls_or_other_tasks[remote-edara.framework.runtime.science]",
+          "tests/framework/test_local_read_serialization.py::test_local_queue_does_not_serialize_remote_calls_or_other_tasks[remote-edara.framework.runtime.proposal]",
+          "tests/framework/test_local_read_serialization.py::test_local_queue_does_not_serialize_remote_calls_or_other_tasks[remote_locate-edara.framework.runtime.science]",
+          "tests/framework/test_local_read_serialization.py::test_local_queue_does_not_serialize_remote_calls_or_other_tasks[remote_locate-edara.framework.runtime.proposal]",
+          "tests/framework/test_local_read_serialization.py::test_local_queue_does_not_serialize_remote_calls_or_other_tasks[other_task-edara.framework.runtime.science]",
+          "tests/framework/test_local_read_serialization.py::test_local_queue_does_not_serialize_remote_calls_or_other_tasks[other_task-edara.framework.runtime.proposal]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_preserves_facts_and_resumes_only_unfinished_tools",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[checkpoint]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[error_task]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[unknown]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[unsettled]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[mixed_remote]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[missing_error]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[different_error]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[missing_admission]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[wire]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[missing_raw]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[duplicate]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_maintenance_rejects_unproved_or_changed_evidence[cancelled]",
+          "tests/framework/test_local_read_maintenance.py::test_local_read_guard_rejects_another_admitted_local_batch_for_original_checkpoint",
+          "tests/framework/test_readonly_batches.py::test_native_batch_reads_and_replay[None]",
+          "tests/framework/test_readonly_batches.py::test_native_batch_reads_and_replay[after_admission]",
+          "tests/framework/test_readonly_batches.py::test_native_batch_reads_and_replay[after_read]",
+          "tests/framework/test_readonly_batches.py::test_live_batch_rejection_retains_original_fee_and_zero_new_send_replay[over_budget-resource_limit]",
+          "tests/framework/test_readonly_batches.py::test_live_batch_rejection_retains_original_fee_and_zero_new_send_replay[scope-scope_violation]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[duplicate_id-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[blank_id-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[changed_old_id-identity_conflict]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[typed_arguments-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[foreign_span-scope_violation]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[changed_task-unauthorized]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[rank_evidence-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[search-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[acquire-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[mixed_final-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[multiple_finals-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_invalid_batch_has_no_tool_effects[single_action-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_atomic_quota_reservation_replay_and_concurrent_batches",
+          "tests/framework/test_readonly_batches.py::test_read_artifact_batch_obeys_the_actual_consumer_scope",
+          "tests/framework/test_readonly_batches.py::test_reserved_original_reads_reduce_source_review_rework_allowance",
+          "tests/framework/test_readonly_batches.py::test_cancelled_or_stale_review_batch_has_no_effects[child-cancelled]",
+          "tests/framework/test_readonly_batches.py::test_cancelled_or_stale_review_batch_has_no_effects[original-stale_dependency]",
+          "tests/framework/test_readonly_batches.py::test_native_batch_forced_summary_preserves_receipts_constraints_and_replay",
+          "tests/framework/test_readonly_batches.py::test_deepseek_native_locate_batch_returns_metadata_and_replays",
+          "tests/framework/test_readonly_batches.py::test_locate_batch_preflight_is_atomic[scope-scope_violation]",
+          "tests/framework/test_readonly_batches.py::test_locate_batch_preflight_is_atomic[pagination-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_locate_batch_preflight_is_atomic[selector-invalid_model_output]",
+          "tests/framework/test_readonly_batches.py::test_locate_batch_preflight_is_atomic[quota-resource_limit]",
+          "tests/framework/test_readonly_batches.py::test_proposal_locate_batch_checks_all_document_scopes",
+          "tests/framework/test_paused_handoff_preparation.py::test_handoff_flag_defaults_off_and_requires_exact_predecessor",
+          "tests/framework/test_paused_handoff_preparation.py::test_cli_and_preparation_share_qualification_and_preserve_unsettled_cost",
+          "tests/framework/test_paused_handoff_preparation.py::test_prepare_rejects_ineligible_paused_run_before_expensive_freeze",
+          "tests/framework/test_paused_handoff_preparation.py::test_preparation_proof_uses_normal_readonly_identity_without_changing_ledger",
+          "tests/framework/test_paused_handoff_preparation.py::test_prepare_cannot_select_older_stopped_run_while_paused_current_exists",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[False]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_freezes_explicit_mode_in_call_intent_and_identity[True]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_template_without_explicit_creation_anchor",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[0-{\"run_id\":\"fixture\",\"stopped\":false}\\n-RuntimeWarning: fixture\\n-0-None-stdout]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[3--RuntimeWarning: fixture\\n{\"error\":{\"code\":\"execution_error\",\"message\":\"database is locked\"}}\\n-3-execution_error-stderr]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[3--RuntimeWarning: fixture\\n{\\n  \"error\": {\"code\":\"execution_error\",\"message\":\"locked\"}\\n}\\nLater warning\\n-3-execution_error-stderr]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[3-partial non-JSON text\\n-original CLI diagnostic\\n-3-invalid_cli_output-None]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[0--original CLI diagnostic\\n-1-invalid_cli_output-None]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[0-{\"error\":{\"code\":\"execution_error\",\"message\":\"bad return code\"}}\\n--1-execution_error-stdout]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[3-{\"run_id\":\"fixture\",\"stopped\":false}\\n-nonzero CLI diagnostic\\n-3-cli_execution_failed-stdout]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_resume_preserves_cli_result_and_diagnostics[0-{\"run_id\":\"fixture\"}\\n{\"run_id\":\"other\"}\\n--1-invalid_cli_output-None]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generate_refuses_changed_resume_result_capture",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_creation_rejects_changed_proof_before_handoff_writes",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[None]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[mode]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[proof_hash]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generated_start_reuses_interrupted_identity_without_new_creation[stored_proof]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[False]",
+          "tests/framework/test_paused_handoff_preparation.py::test_generation_budget_excludes_evaluation_and_retains_unsettled_hold[True]",
+          "tests/framework/test_execution_maintenance.py::test_unrelated_unknown_and_scopes_unchanged",
+          "tests/framework/test_execution_maintenance.py::test_apply_rollback_cannot_leave_partial_grant",
+          "tests/framework/test_execution_maintenance.py::test_source_binding_switch_keeps_original_in_receipt[False]",
+          "tests/framework/test_execution_maintenance.py::test_source_binding_switch_keeps_original_in_receipt[True]",
+          "tests/framework/test_catalog_feedback_maintenance.py::test_catalog_guard_changes_only_execution_binding_and_retains_failed_task",
+          "tests/framework/test_catalog_feedback_maintenance.py::test_catalog_guard_preserves_existing_successor_checkpoint_without_resending",
+          "tests/framework/test_source_read_feedback.py::test_unparsed_catalogue_screening_gets_same_task_feedback_and_replays[material-coverage-None]",
+          "tests/framework/test_source_read_feedback.py::test_unparsed_catalogue_screening_gets_same_task_feedback_and_replays[material-coverage-after_response_saved]",
+          "tests/framework/test_source_read_feedback.py::test_unparsed_catalogue_screening_gets_same_task_feedback_and_replays[material-coverage-after_worker_result]",
+          "tests/framework/test_source_read_feedback.py::test_unparsed_catalogue_screening_gets_same_task_feedback_and_replays[X41-None]",
+          "tests/framework/test_source_read_feedback.py::test_unparsed_catalogue_screening_gets_same_task_feedback_and_replays[X41-after_response_saved]",
+          "tests/framework/test_source_read_feedback.py::test_unparsed_catalogue_screening_gets_same_task_feedback_and_replays[X41-after_worker_result]"
+        ],
+        "junit": {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/offline-validation.junit.xml",
+          "sha256": "a6e96131dab7e79dd6cac708ed4e79129790f6456fd19c252ad74772484ec5f8"
+        }
+      },
+      "development_checks": [
+        {
+          "stage": "original concurrent behavior",
+          "failed": 1,
+          "session": "f551ee391569",
+          "meaning": "Real isolated SQLite contention reproduced at ToolNode -> record_tool_use -> BEGIN IMMEDIATE."
+        },
+        {
+          "stage": "local serialization component",
+          "passed": 38,
+          "failed": 2,
+          "session": "7de67199bb99",
+          "followup_passed": 2,
+          "resolution": "Corrected fixture baselines for legitimate consumption and mandatory initial readings; runtime unchanged."
+        },
+        {
+          "stage": "maintenance fixtures",
+          "sessions": [
+            "2c1e85cf51c2",
+            "7a681d59b54f",
+            "471981977d45"
+          ],
+          "resolution": "Reused installed ormsgpack, native owner lock fixture, and exact batch-only read assertion."
+        },
+        {
+          "stage": "initial maintenance component",
+          "passed": 13,
+          "followup_exact_batch_nodes_passed": 2
+        },
+        {
+          "stage": "operator capture",
+          "passed": 16,
+          "failed": 1,
+          "session": "0f72c86fd44f",
+          "followup_passed": 3,
+          "resolution": "Startup test ran during source edits; passed after code stabilized."
+        }
+      ],
+      "checks": {
+        "native_35_read_sqlite_contention_fixed": true,
+        "task_local_only_no_global_timeout_or_parallelism_change": true,
+        "cancellation_drains_local_operation_before_unlock": true,
+        "remote_calls_keep_native_cancellation": true,
+        "checkpoint_exact_ai_batch_binding": true,
+        "remaining_tools_resume_without_original_model_resend": true,
+        "unknown_fees_and_scopes_preserved": true,
+        "science_and_proposal_gates_unchanged": true,
+        "operator_preserves_cli_error_and_exit_code": true
+      },
+      "limitations": [
+        "Task-local serialization does not claim to eliminate every possible cross-task or external-process SQLite contention.",
+        "Actual scientific extraction and independent Review remain separate runtime checks."
+      ],
+      "actual_activation": {
+        "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+        "campaign_id": "phase4-proposal-validation-20261019-01",
+        "same_run": true,
+        "from_source": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+        "to_source": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+        "protected_tables_equal": 79,
+        "checkpoint_bytes_equal_before_resume": true,
+        "original_metadata_equal": true,
+        "old_frozen_source_rejected": true,
+        "configuration_unchanged": true,
+        "task_replay_grants_added": 0,
+        "retry_grants_added": 0,
+        "original_batch_size": 35,
+        "successful_tool_messages_before": 30,
+        "successful_tool_messages_after": 35,
+        "original_model_send_count_after": 1,
+        "original_model_cost_microusd_after": 19726,
+        "original_request_response_hashes_equal": true,
+        "subsequent_native_worker_calls": "worker42-45 received; ordinary reads continued, no new lock failure observed at audit time.",
+        "scientific_acceptance_claimed": false,
+        "evidence": [
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/installed-package.json",
+            "sha256": "b1781600e7c920464542e244bb3df6c936a0bb68c9a5cf1e9f915336f97020b0"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/maintenance-preview-validated.json",
+            "sha256": "25bf1dcf33cadabb87f73e6233f04c98feb60686f198c6fc6f02d8ef923c6139"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/maintenance-receipt.json",
+            "sha256": "bbe820fb660a55be1925c35c6dbb48fef845b09ecce86ff60f15d676adb7c1f5"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/activation-proof.json",
+            "sha256": "a045689796206036df1f96ef79da393de8e6e7b2f2675beb23dcf4f0f9493ce6"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/offline-validation.json",
+            "sha256": "41d473d39beffd1c8c224dae7038364c18f0ac78280f420e64254ea03ed39c88"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/offline-validation.junit.xml",
+            "sha256": "a6e96131dab7e79dd6cac708ed4e79129790f6456fd19c252ad74772484ec5f8"
+          },
+          {
+            "root": "runtime-data",
+            "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/resumed-batch-proof.json",
+            "sha256": "ea55e08ed6a64c5ea135b34a479bc3abfc59bb058a693183c5c3be8bfc2874d2"
+          }
+        ]
+      }
     }
   }
 }

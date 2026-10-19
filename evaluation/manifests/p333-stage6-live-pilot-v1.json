@@ -4869,7 +4869,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T17:06:58.266499+00:00",
+    "observed_at": "2026-10-19T18:20:36.155883+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
@@ -4878,13 +4878,13 @@
     "stopped": false,
     "owner_os_lock": "held",
     "frozen_python_process_verified": true,
-    "control_snapshot_verified": true,
-    "source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
+    "control_snapshot_verified": false,
+    "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
     "counts": {
-      "decisions": 4,
+      "decisions": 6,
       "sources": 11,
       "documents": 10,
-      "science_reads": 537,
+      "science_reads": 823,
       "science_artifacts": 0,
       "science_reviews": 0,
       "proposal_artifacts": 1
@@ -4904,14 +4904,14 @@
         "operations": 1,
         "attempts": 1,
         "cost": null,
-        "held": 523388
+        "held": 530950
       },
       {
         "kind": "model",
         "phase": "received",
-        "operations": 99,
-        "attempts": 103,
-        "cost": 753939,
+        "operations": 151,
+        "attempts": 155,
+        "cost": 1418219,
         "held": 0
       },
       {
@@ -4925,15 +4925,15 @@
       {
         "kind": "summary",
         "phase": "received",
-        "operations": 61,
-        "attempts": 62,
-        "cost": 103843,
+        "operations": 102,
+        "attempts": 105,
+        "cost": 172092,
         "held": 0
       }
     ],
     "campaign": {
-      "spent_microusd": 857782,
-      "held_microusd": 523388
+      "spent_microusd": 1590311,
+      "held_microusd": 530950
     },
     "current_failures": [
       {
@@ -4950,13 +4950,26 @@
         "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:2:method:extract",
         "code": "scope_violation",
         "message": "Source screening exceeds this task's source grant"
+      },
+      {
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract",
+        "code": "uncertain_source",
+        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
+      },
+      {
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:4:method:extract",
+        "code": "scope_violation",
+        "message": "Source span lies outside the task package"
       }
     ],
     "pending_task_ids": [
-      "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract"
+      "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
     ],
     "automation_status": "ACTIVE",
-    "note": "Same run resumed under verified maintenance-01 source; existing decision3 continues its checkpoint. Old decision0/1/2 failures remain unchanged, not new failures. First resumed host hit database locking with all responses saved; same-source resume2 is now active. No new retry/task replay grant, no current unknown; formal science and independent reviews remain unsubmitted."
+    "note": "Maintenance02 restored the exact partial native tool batch, 30 to 35 ToolMessages, without resending worker41. New native work continues. Controller snapshot changed during active work and was rechecked; not a blocker. task3 later failed the unchanged reliable-source Gate and task4 an out-of-package span; their original responses/failures/fees remain. Native decision5 extract is pending. No formal scientific artifacts or independent reviews yet.",
+    "control_snapshot_reason": "snapshot_changed",
+    "last_verified_control_at": "2026-10-19T18:05:41.191941+00:00",
+    "pending_task_evidence": "Separate mode=ro/query_only SQL transaction; no fabricated verified controller menu."
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -5909,8 +5922,70 @@
         "followup": "cooperative pause, verify owner release, same frozen resume.py 2; existing requests retained"
       }
     },
-    "active_source_version": "a11927fb4a2ba5f0c71fbeb5decdcdbdb7a9446bc4edaa9ada9755e42250c107",
-    "active_git_commit": "e48fce3c3b2f57d30f5eced6efe6e1ebe62f544a",
-    "active_runtime_root": "runs/phase4-proposal-validation-20261019-01/maintenance-01"
+    "active_source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+    "active_git_commit": "a17289717f0eed05ee97462f4741706dcd7b2715",
+    "active_runtime_root": "runs/phase4-proposal-validation-20261019-01/maintenance-02",
+    "local_read_lock_maintenance": {
+      "status": "applied_and_exact_batch_completed",
+      "original_operation_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract/worker/41",
+      "checkpoint_id": "1f1cbe07-5451-60fc-8124-99e1e4b6e069",
+      "error_task_id": "be90c81f-2548-2894-5842-899cb2e7037a",
+      "batch_size": 35,
+      "saved_tool_messages": 30,
+      "unfinished_tool_nodes": 0,
+      "original_send_count": 1,
+      "original_cost_microusd": 19726,
+      "error_sha256": "98727cd088b3de21e45b2b531a7ab11de8b57a6257bdc4dc631caf84334f07ea",
+      "new_model_resend_authorized": false,
+      "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+      "fixed_test_nodes_passed": 90,
+      "protected_tables_equal": 79,
+      "checkpoint_bytes_equal_before_resume": true,
+      "original_metadata_equal": true,
+      "old_frozen_source_rejected": true,
+      "successful_tool_messages_after": 35,
+      "original_send_count_after": 1,
+      "original_cost_microusd_after": 19726,
+      "task_replay_grants_added": 0,
+      "retry_grants_added": 0,
+      "configuration_unchanged": true,
+      "evidence": [
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/offline-validation.json",
+          "sha256": "41d473d39beffd1c8c224dae7038364c18f0ac78280f420e64254ea03ed39c88"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/maintenance-receipt.json",
+          "sha256": "bbe820fb660a55be1925c35c6dbb48fef845b09ecce86ff60f15d676adb7c1f5"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/activation-proof.json",
+          "sha256": "a045689796206036df1f96ef79da393de8e6e7b2f2675beb23dcf4f0f9493ce6"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/resumed-batch-proof.json",
+          "sha256": "ea55e08ed6a64c5ea135b34a479bc3abfc59bb058a693183c5c3be8bfc2874d2"
+        },
+        {
+          "root": "runtime-data",
+          "locator": "runs/phase4-proposal-validation-20261019-01/maintenance-02/final-supervision-observation.json",
+          "sha256": "a568e046a814b4c1726b60fc676d4adb4cc0d5bb9c88e93b410a9345cf198a77"
+        }
+      ],
+      "subsequent_scientific_gate": {
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract",
+        "code": "uncertain_source",
+        "response_sha256": "41c1a0f343bc319d911dfe54eb777a35d185f000e42980a7b21da7195649c082",
+        "cost_microusd": 40505,
+        "send_count": 1,
+        "reason": "An extracted LERF module cited mixed uncertain spans. Model must read reliable evidence or retain parsing limits; program did not replace citations.",
+        "formal_submission": false,
+        "successor_clears_gap": false
+      }
+    }
   }
 }

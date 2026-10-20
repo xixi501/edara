@@ -26,9 +26,13 @@ def _parser():
     run.add_argument("--mode", choices=("fake", "live"), default="fake")
     run.add_argument("--budget-microusd", type=int, default=1_000_000)
     run.add_argument("--judge-model-config", type=Path)
+    run.add_argument("--candidate", choices=("v2", "v3"), default="v2")
     for name, text in (("status", "Read P4a counts"), ("recompute", "Re-evaluate cached judgments"), ("report", "Print P4a report"),
                        ("rubrics", "Show default and sandbox rubric versions")):
-        c.add_parser(name).add_argument("--workspace", type=Path, required=True)
+        command = c.add_parser(name)
+        command.add_argument("--workspace", type=Path, required=True)
+        if name == "recompute":
+            command.add_argument("--candidate", choices=("v2", "v3"), default="v2")
     return p
 
 
@@ -54,7 +58,8 @@ def main(argv=None) -> int:
     try:
         if args.command == "run":
             experiment = P4aExperiment(args.workspace, judge_client=None,
-                                       budget_microusd=args.budget_microusd)
+                                       budget_microusd=args.budget_microusd,
+                                       candidate=args.candidate)
             try:
                 if args.mode == "fake":
                     experiment.judge_client = FixtureJsonClient(p4a_judge=heuristic_judge)
@@ -72,7 +77,7 @@ def main(argv=None) -> int:
             return 0
         if args.command == "recompute":
             experiment = P4aExperiment(args.workspace, judge_client=None,
-                                       budget_microusd=args.budget_microusd if hasattr(args, "budget_microusd") else 1_000_000)
+                                       budget_microusd=1_000_000, candidate=args.candidate)
             try:
                 result = experiment.recompute()
             finally:

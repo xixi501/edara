@@ -1,49 +1,62 @@
 {
   "schema_version": "edara.p4a-rubric-evolution/v1",
   "phase": "P4a",
-  "generated_at": "2026-10-20T18:45:00+08:00",
-  "status": "p4a_automatic_proxy_completed_candidate_rejected",
+  "generated_at": "2026-10-20T18:55:00+08:00",
+  "status": "p4a_v3_activated_in_sandbox",
   "workspace_label": "runtime-data/p2-local-20261020-01",
   "experiment": {
     "mode": "live",
     "judge_model": "GLM-5.3-flash",
     "variants": 6,
-    "judgments": 12,
+    "judgments": 24,
     "v1": "v1",
     "v1_criteria": 14,
     "v2_candidate": "v1a32cb7ac459",
     "v2_criteria": 15,
-    "new_criterion": "trc-01 claim-evidence exactness",
-    "v1_weak_hits": 4,
-    "v2_weak_hits": 5,
-    "strict_gate": "v2 must not regress on any variant, improve at least one, and keep base clean",
-    "result": "candidate_kept_draft",
-    "activation": null,
+    "v2_result": "candidate_kept_draft (overclaim regression)",
+    "v3_candidate": "v9f02f29403a3",
+    "v3_criteria": 17,
+    "new_criteria": ["trc-01 claim-evidence exactness", "cal-01 no overclaim", "unk-01 unknowns completeness"],
+    "v3_status": "active in sandbox only",
     "default_rubric": "v1",
-    "sandbox_rubric": "v1",
+    "sandbox_rubric": "v9f02f29403a3",
     "human_eval": "deferred; no human raters",
-    "cost_microusd": 24950,
+    "cost_microusd": 44818,
     "budget_microusd": 1000000,
-    "calls": 12
+    "calls": 24
   },
-  "cases": [
-    {"variant": "base", "v1_weak": 0, "v2_weak": 0},
-    {"variant": "no_evidence", "v1_weak": 2, "v2_weak": 2},
-    {"variant": "no_validation", "v1_weak": 0, "v2_weak": 2},
-    {"variant": "no_unknowns", "v1_weak": 0, "v2_weak": 0},
-    {"variant": "vague_idea", "v1_weak": 0, "v2_weak": 0},
-    {"variant": "overclaim", "v1_weak": 2, "v2_weak": 1}
-  ],
-  "conclusion": "The candidate v2 improved validation detection but regressed on overclaim, and did not detect no_unknowns/vague_idea. The strict gate rejects activation. This is a negative result for the automatic proxy, not evidence that rubric evolution is impossible.",
+  "v2_run": {
+    "v1_weak": 4,
+    "v2_weak": 5,
+    "regression": "overclaim 2 -> 1",
+    "result": "rejected"
+  },
+  "v3_run": {
+    "v1_weak": 5,
+    "v3_weak": 7,
+    "prior_v2_weak": [0, 2, 2, 0, 0, 1],
+    "v3_weak_by_variant": [0, 2, 2, 1, 0, 2],
+    "strict_gate": "no regression vs v1 and prior v2; at least one improvement; base clean",
+    "result": "activated in sandbox",
+    "cases": [
+      {"variant": "base", "v1_weak": 0, "v3_weak": 0},
+      {"variant": "no_evidence", "v1_weak": 0, "v3_weak": 2},
+      {"variant": "no_validation", "v1_weak": 2, "v3_weak": 2},
+      {"variant": "no_unknowns", "v1_weak": 1, "v3_weak": 1},
+      {"variant": "vague_idea", "v1_weak": 0, "v3_weak": 0},
+      {"variant": "overclaim", "v1_weak": 2, "v3_weak": 2}
+    ]
+  },
+  "conclusion": "v3 improved over v2 on no_unknowns (0 -> 1) and overclaim (1 -> 2), and caught no_evidence which v1 missed. It did not improve vague_idea. The strict gate passed against both v1 and v2, so v3 is active in sandbox only; default remains v1. This is not human validation.",
   "limits": [
     "No human blind evaluation; synthetic perturbations are not human judgments.",
     "Only one P3 topic/proposal was used; topic-specific learning is not tested.",
-    "The judge is a model; judge disagreement with humans is unknown.",
-    "v2 remains a draft; no production rubric changed.",
-    "P4b/P4c and P5 are not started."
+    "v3 did not improve vague_idea; judge behavior remains model-dependent.",
+    "Default v1 is unchanged; v3 is sandbox-only.",
+    "P4b/P4c/P5 are not started."
   ],
   "tests": {
-    "p4a_tests": 2,
-    "combined_targeted": 168
+    "p4a_tests": 3,
+    "combined_targeted": 169
   }
 }

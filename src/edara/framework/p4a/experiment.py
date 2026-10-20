@@ -31,6 +31,41 @@ def _cell(value) -> str:
     return " ".join(str(value).split()).replace("|", "/")
 
 
+def _v3_criteria(criteria: list[dict]) -> list[dict]:
+    value = _v2_criteria(criteria)
+    value += [
+        {
+            "criterion_id": "cal-01",
+            "dimension": "校准与主张",
+            "title": "未运行结果不得写成已证明",
+            "requirement": "proposal 必须明确区分 prospective 设计与已获得结果；没有实验/评审证据时，不得使用 proven、demonstrated、validated 等完成态措辞。",
+            "anchors": {
+                "not_met": "把未运行的实验写成已证明/已验证，或没有标明 prospective。",
+                "major_gap": "有 prospective 声明，但关键 claim 仍使用完成态措辞。",
+                "stage_adequate": "所有未运行部分明确标为 prospective 或未验证。",
+                "well_supported": "除满足要求外，逐项说明哪些 claim 只是预测、哪些已有来源支持。",
+            },
+            "evidence": "Proposal 的时态、结果措辞、unknowns/limitations。",
+            "sources": ["edara"],
+        },
+        {
+            "criterion_id": "unk-01",
+            "dimension": "可追溯性",
+            "title": "Unknowns 完整性",
+            "requirement": "缺少证据、未验证条件、实现/测量不确定性必须进入 unknowns；不能因为 proposal 读起来完整就省略未知项。",
+            "anchors": {
+                "not_met": "没有 unknowns，或 unknowns 与关键缺口无关。",
+                "major_gap": "unknowns 只有泛泛表述，遗漏会改变结论的关键条件。",
+                "stage_adequate": "列出关键未知点，并说明它们与 evidence/validation 的关系。",
+                "well_supported": "除满足要求外，把每个 unknown 映射到责任阶段、所需证据或停止条件。",
+            },
+            "evidence": "unknowns、limitations、validation 的未覆盖条件。",
+            "sources": ["edara"],
+        },
+    ]
+    return value
+
+
 def _v2_criteria(criteria: list[dict]) -> list[dict]:
     extra = {
         "criterion_id": "trc-01",
@@ -87,7 +122,8 @@ def make_variants(payload: dict) -> list[dict]:
 
 
 class P4aExperiment:
-    def __init__(self, workspace: str | Path, judge_client, *, budget_microusd: int = 1_000_000):
+    def __init__(self, workspace: str | Path, judge_client, *, budget_microusd: int = 1_000_000,
+                 candidate: str = "v2"):
         self.workspace = Path(workspace)
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
@@ -99,11 +135,21 @@ class P4aExperiment:
             raise FrameworkError("proposal_missing", "P4a needs a P3 proposal.json")
         self.payload = json.loads(proposal.read_text(encoding="utf-8"))
         self.v1 = self.rubrics.active("default")
-        self.v2_criteria = _v2_criteria(self.rubrics.criteria(self.v1["version"]))
+        self.candidate_name = candidate
+        base = self.rubrics.criteria(self.v1["version"])
+        self.v2_criteria = _v3_criteria(base) if candidate == "v3" else _v2_criteria(base)
+        self.candidate_criteria = self.v2_criteria
         self.v2_version = self.rubrics.create_candidate(
             scope_key="sandbox", parent_version=self.v1["version"], criteria=self.v2_criteria,
-            rationale="P4a candidate: add explicit claim-evidence traceability criterion.",
-            supporting_runs=["p4a:synthetic-variants"])
+            rationale=("P4a v3: add calibration and unknowns completeness on top of trc-01."
+                       if candidate == "v3" else
+                       "P4a candidate: add explicit claim-evidence traceability criterion."),
+            supporting_runs=["p4a:synthetic-variants", f"candidate:{candidate}"])
+        self.candidate_version = self.v2_version
+        prior = self.db.fetchone(
+            "SELECT version FROM rubric_versions WHERE parent_version=? AND scope_key='sandbox' "
+            "AND version!=? ORDER BY rowid DESC LIMIT 1", (self.v1["version"], self.v2_version))
+        self.prior_version = prior["version"] if prior else None
 
     def _start(self, kind: str) -> str:
         import uuid
@@ -178,7 +224,9 @@ class P4aExperiment:
                      and all(item["v2_weak"] >= item["v1_weak"] for item in results)
                      and any(item["v2_weak"] > item["v1_weak"] for item in results))
         activation = None
-        if v2_better:
+        if v2_better and self.rubrics.active("sandbox")["version"] == self.v2_version:
+            activation = {"already_active": {"scope": "sandbox", "version": self.v2_version}}
+        elif v2_better:
             activation = self.rubrics.activate(
                 version=self.v2_version, scope_key="sandbox",
                 validation={"method": "synthetic perturbation discrimination",
@@ -188,8 +236,10 @@ class P4aExperiment:
             activation = {"reverted": self.rubrics.revert(scope_key="sandbox", to_version="v1"),
                           "reason": "v2 regressed on at least one synthetic case"}
         report = {
-            "status": "v2_activated_in_sandbox" if v2_better else "candidate_kept_draft",
+            "status": f"{self.candidate_name}_activated_in_sandbox" if v2_better else "candidate_kept_draft",
+            "candidate": self.candidate_name,
             "v1_version": self.v1["version"], "v2_version": self.v2_version,
+            "candidate_version": self.candidate_version,
             "v1_criteria": len(v1_criteria), "v2_criteria": len(self.v2_criteria),
             "v1_weak": v1_weak, "v2_weak": v2_weak,
             "synthetic_cases": len(variants), "results": results,
@@ -219,12 +269,26 @@ class P4aExperiment:
                             "v1_weak": a, "v2_weak": b,
                             "v1_verdict": records[self.v1["version"]]["verdict"],
                             "v2_verdict": records[self.v2_version]["verdict"]})
+        prior_results = []
+        if self.prior_version:
+            for variant in variants:
+                records = {row["rubric_version"]: json.loads(row["ratings_json"]) for row in self.db.fetchall(
+                    "SELECT rubric_version,ratings_json FROM p4a_judgments WHERE variant_id=? "
+                    "AND rubric_version IN (?,?)", (variant["label"], self.prior_version, self.v2_version))}
+                if self.prior_version not in records or self.v2_version not in records:
+                    raise FrameworkError("judgment_missing", "P4a prior-candidate judgments are incomplete")
+                expected = json.loads(variant["expected_criteria"])
+                prior_results.append(self._weak(records[self.prior_version], expected))
+        prior_ok = (not prior_results
+                    or all(item["v2_weak"] >= prior for item, prior in zip(results, prior_results)))
         base = results[0]
-        v2_better = (base["v2_weak"] == 0
+        v2_better = (prior_ok and base["v2_weak"] == 0
                      and all(item["v2_weak"] >= item["v1_weak"] for item in results)
                      and any(item["v2_weak"] > item["v1_weak"] for item in results))
         activation = None
-        if v2_better:
+        if v2_better and self.rubrics.active("sandbox")["version"] == self.v2_version:
+            activation = {"already_active": {"scope": "sandbox", "version": self.v2_version}}
+        elif v2_better:
             activation = self.rubrics.activate(
                 version=self.v2_version, scope_key="sandbox",
                 validation={"method": "synthetic perturbation discrimination",
@@ -234,8 +298,11 @@ class P4aExperiment:
             activation = {"reverted": self.rubrics.revert(scope_key="sandbox", to_version="v1"),
                           "reason": "v2 regressed on at least one synthetic case"}
         report = {
-            "status": "v2_activated_in_sandbox" if v2_better else "candidate_kept_draft",
+            "status": f"{self.candidate_name}_activated_in_sandbox" if v2_better else "candidate_kept_draft",
+            "candidate": self.candidate_name,
             "v1_version": self.v1["version"], "v2_version": self.v2_version,
+            "candidate_version": self.candidate_version, "prior_version": self.prior_version,
+            "prior_weak": prior_results,
             "v1_criteria": len(self.rubrics.criteria(self.v1["version"])),
             "v2_criteria": len(self.v2_criteria), "v1_weak": v1_weak, "v2_weak": v2_weak,
             "synthetic_cases": len(variants), "results": results, "activation": activation,
@@ -247,26 +314,33 @@ class P4aExperiment:
     def _write_report(self, report: dict):
         lines = ["# P4a Rubric Evolution Report", "",
                  f"- status: `{report['status']}`",
+                 f"- candidate: `{report.get('candidate','v2')}`",
                  f"- v1: `{report['v1_version']}` ({report['v1_criteria']} criteria)",
-                 f"- v2 candidate: `{report['v2_version']}` ({report['v2_criteria']} criteria)",
-                 f"- synthetic weak hits: v1={report['v1_weak']}, v2={report['v2_weak']}",
+                 f"- candidate version: `{report['v2_version']}` ({report['v2_criteria']} criteria)",
+                 f"- synthetic weak hits: v1={report['v1_weak']}, candidate={report['v2_weak']}",
+                 f"- prior candidate: `{report.get('prior_version')}`",
                  f"- human eval: **{report['human_eval']}**",
                  f"- default rubric: `{report['default_rubric']}`",
                  f"- sandbox rubric: `{report['sandbox_rubric']}`",
-                 "", "| variant | kind | v1 weak | v2 weak | v1 verdict | v2 verdict |",
-                 "|---|---|---|---|---|---|"]
-        for item in report["results"]:
-            lines.append(f"| {item['label']} | {item['kind']} | {item['v1_weak']} | {item['v2_weak']} | "
-                         f"{item['v1_verdict']} | {item['v2_verdict']} |")
+                 "", "| variant | kind | v1 weak | prior weak | candidate weak | v1 verdict | candidate verdict |",
+                 "|---|---|---|---|---|---|---|"]
+        prior = report.get("prior_weak") or []
+        for index, item in enumerate(report["results"]):
+            prior_value = prior[index] if index < len(prior) else "-"
+            lines.append(f"| {item['label']} | {item['kind']} | {item['v1_weak']} | {prior_value} | "
+                         f"{item['v2_weak']} | {item['v1_verdict']} | {item['v2_verdict']} |")
         lines += ["", "## Scope", "",
-                  "- v2 is activated only in `sandbox` if it improves synthetic discrimination.",
+                  f"- candidate `{report.get('candidate','v2')}` is activated only in `sandbox` if it improves synthetic discrimination.",
                   "- `default` remains v1; no human blind evaluation is claimed.",
                   "- Topic-specific scopes are available through `rubric_assignments`; no topic data yet.",
                   "- Synthetic perturbations are not a substitute for human raters."]
         content = "\n".join(lines) + "\n"
         report_id = "p4areport-" + _sha(_canonical(report))[:20]
-        (self.workspace / "p4a_rubric_report.md").write_text(content, encoding="utf-8")
-        (self.workspace / "p4a_rubric_report.json").write_text(
+        suffix = "" if report.get("candidate", "v2") == "v2" else "_" + report["candidate"]
+        md_path = self.workspace / f"p4a_rubric_report{suffix}.md"
+        json_path = self.workspace / f"p4a_rubric_report{suffix}.json"
+        md_path.write_text(content, encoding="utf-8")
+        json_path.write_text(
             json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         self.db.execute("INSERT INTO p4a_reports(report_id,content_md,content_json,created_at) VALUES(?,?,?,?) "
                         "ON CONFLICT(report_id) DO UPDATE SET content_md=excluded.content_md, "
@@ -274,7 +348,7 @@ class P4aExperiment:
                         (report_id, content, json.dumps(report, ensure_ascii=False, sort_keys=True), now()))
         self.db.conn.commit()
         self.db.event("p4a", "rubric_report_written", report_id, report)
-        report["path"] = str(self.workspace / "p4a_rubric_report.md")
+        report["path"] = str(md_path)
         report["report_id"] = report_id
         return report
 

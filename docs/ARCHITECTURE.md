@@ -22,7 +22,7 @@ P1b 在同一个 `research.db` 上追加 `GapFinder → NearestWork → Ideator 
 
 P2 在本地五篇语料上追加 `canonical mechanism/condition → cross-paper edges → 3 gaps → 3 ideas → P2 Critic → merge/promote/prune → Method/Validation Plan → P2 Decision Brief`；live 产出 27 evidence / 8 mechanisms / 6 cross-edges / 1 method，花费 78,491 微美元。P2 本地 gate 达到（带限制）。
 
-P3 在同一 P2 workspace 上追加 `Editor → Final Reviewer → Proposal.md/json`，产出 12 claims/6 evidence 的中文 Proposal，14 Rubrics 全部评分，花费 14,144 微美元。P4a 用 6 个合成变体和独立 judge 验证 v2 candidate；因 overclaim 退步被严格 gate 拒绝，default/sandbox 均保持 v1。P3/P4a 都只验证可读性/可追溯性，不验证科学有效性。
+P3 在同一 P2 workspace 上追加 `Editor → Final Reviewer → Proposal.md/json`，产出 12 claims/6 evidence 的中文 Proposal，14 Rubrics 全部评分，花费 14,144 微美元。P4a 用 6 个合成变体和独立 judge 验证 v2/v3：v2 因 overclaim 退步被拒绝；v3 无回归并改进 no_evidence/no_unknowns/overclaim，sandbox 激活，default 保持 v1。P3/P4a 都只验证可读性/可追溯性，不验证科学有效性。
 
 **当前已知问题**（详见 CONTEXT/plan）：
 

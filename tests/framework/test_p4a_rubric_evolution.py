@@ -55,3 +55,16 @@ def test_p4a_cli_report_and_rubrics(tmp_path, capsys):
     assert status["judgments"] == 12
     assert p4a_main(["report", "--workspace", str(workspace)]) == 0
     assert p4a_main(["rubrics", "--workspace", str(workspace)]) == 0
+
+
+def test_p4a_v3_candidate_supported_without_default_change(tmp_path):
+    workspace = _p3_workspace(tmp_path)
+    experiment = P4aExperiment(workspace, FixtureJsonClient(p4a_judge=heuristic_judge), candidate="v3")
+    try:
+        report = experiment.run()
+        assert report["candidate"] == "v3"
+        assert report["v2_criteria"] == 17
+        assert report["default_rubric"] == "v1"
+        assert (workspace / "p4a_rubric_report_v3.md").exists()
+    finally:
+        experiment.close()

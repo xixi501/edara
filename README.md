@@ -7,7 +7,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P4a 自动 rubric 演化实验完成（人工盲评 deferred）**：P3 Proposal + 14 Rubrics → 6 个合成变体 → v2 candidate 被严格 gate 拒绝；default/sandbox 保持 v1；P4b/P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，P1/P2 新入口是 `edara-p1a`、`edara-p1b`、`edara-p2`。请先读：
+当前处于 **P4a 自动 rubric 演化实验完成（人工盲评 deferred）**：P3 Proposal + 14 Rubrics → 6 个合成变体 → v2 拒绝，v3 仅在 sandbox 激活；default 保持 v1；P4b/P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，P1/P2 新入口是 `edara-p1a`、`edara-p1b`、`edara-p2`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)
@@ -21,8 +21,8 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 | 真实 run | `4ee7e52b…` 已归档暂停；0 正式 science、0 Review、0 Proposal |
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
 | 新架构 | P1a/P1b/P2/P3/P4a 已实现并跑通 live：`src/edara/framework/p1a/`、`p1b/`、`p2/`、`p3/`、`p4a/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
-| 文档 | P0/P1/P2 已验收；P3 交接 `phase3.md`；P4a 交接 `phase4a.md`；P4a 候选被拒绝 |
-| 测试 | 当前 204 个测试文件；P4a tests 2；P1/P2/P3/P4a/CLI/version 定向 168 passed |
+| 文档 | P0/P1/P2 已验收；P3 交接 `phase3.md`；P4a 交接 `phase4a.md`；v3 sandbox 激活 |
+| 测试 | 当前 204 个测试文件；P4a tests 3；P1/P2/P3/P4a/CLI/version 定向 169 passed |
 
 ## 目标架构（P1 起）
 

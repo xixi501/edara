@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P4a 自动 rubric 代理实验完成；候选 v2 被严格 gate 拒绝；人工盲评 deferred；P4b/P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P4a 自动 rubric 代理实验完成；v2 拒绝，v3 sandbox 激活；人工盲评 deferred；P4b/P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 

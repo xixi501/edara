@@ -4,7 +4,8 @@
 > Workspace：`D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3`
 > 费用：96,112 microUSD
 > 模型：DeepSeek Flash + GLM/AutoDL reviewer
-> 日期：2026-10-20
+> 日期：2026-10-20（v2 2026-10-21）
+> 代码提交：`223feaa`（P3 版本化重跑）
 
 ## 1. 这条流程验证了什么
 

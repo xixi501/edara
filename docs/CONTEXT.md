@@ -6,6 +6,7 @@
 
 | 项 | 值 |
 |---|---|
+| 阶段 | P0 完成，待用户验收；P1a 未启动 |
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |

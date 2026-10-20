@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P0**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P0（完成，待用户验收）**；P1a 未启动。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 

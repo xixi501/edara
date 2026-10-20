@@ -7,11 +7,12 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）+ Scout v1 reference 检索 + S-02 evidence admission 路径**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已完成 Scout→admission→6-paper P2→P3→P4b 完整真实流程；后续 7-paper live supplement 成功；P3 v4 版本化重跑完成；auto-supplement 成功；v1/v2/v3 Proposal/P4b 保留；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-scout`、`edara-ui`。请先读：
+当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）+ Scout v1 reference 检索 + S-02 evidence admission 路径**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已完成 Scout→admission→6-paper P2→P3→P4b 完整真实流程；后续 7-paper live supplement 成功；P3 v4 版本化重跑完成；auto-supplement 成功；v1/v2/v3 Proposal/P4b 保留；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-scout`、`edara-flow`、`edara-ui`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)
 - [可勾选任务清单](docs/TASKS.md)
+- [当前正式版本 v4](docs/handoffs/current-v4.md)
 - [历史文档索引](docs/history/README.md)
 
 ## 当前状态
@@ -22,7 +23,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
 | 当前架构 | P1a/P1b/P2/P3/P4a/P4b/bench/Scout/UI 已实现：`src/edara/framework/{p1a,p1b,p2,p3,p4a,p4b,bench,scout,ui}/`；旧 `edara-framework` 已删除 |
 | 文档 | P3 交接 `phase3.md`；P4a `phase4a.md`；P4b `phase4b.md`；P4b provisional positive |
-| 测试 | 当前 18 个测试文件、104 个 `test_` 函数；UI 7、Scout 5、P4b 4、bench adapter 7；P1/P2/P3/P4a/P4b/bench/Scout/P2-incremental/auto-supplement/UI/version 定向 **185 passed** |
+| 测试 | 当前 19 个测试文件、105 个 `test_` 函数；UI 7、Scout 5、P4b 4、bench adapter 7；P1/P2/P3/P4a/P4b/bench/Scout/P2-incremental/auto-supplement/flow/UI/version 定向 **186 passed** |
 | 最新真实闭环 | row-6215：7-paper supplement + targeted retarget + P3 v3（11 claims）+ 三版本 P4b；工作区总费用 220,544 microUSD |
 
 ## 目标架构（P1 起）

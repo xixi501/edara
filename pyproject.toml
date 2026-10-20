@@ -20,6 +20,7 @@ edara-p4a = "edara.framework.p4a.cli:main"
 edara-p4b = "edara.framework.p4b.cli:main"
 edara-bench = "edara.framework.bench.cli:main"
 edara-scout = "edara.framework.scout.cli:main"
+edara-flow = "edara.framework.flow.cli:main"
 edara-ui = "edara.framework.ui.cli:main"
 
 [project.optional-dependencies]

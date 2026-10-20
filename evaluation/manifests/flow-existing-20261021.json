@@ -1,0 +1,30 @@
+{
+  "schema_version": "edara.flow/v1",
+  "generated_at": "2026-10-21T01:05:00+08:00",
+  "status": "fake_validated",
+  "command": "edara-flow run --workspace ... --mode fake|live",
+  "scope": "Resume an existing P2 workspace through P3 (optionally force a new proposal) and P4b. Does not run Scout/P2 admission.",
+  "test": {
+    "name": "tests/framework/test_flow.py::test_flow_resumes_p2_through_p3_and_p4b",
+    "result": "passed",
+    "checks": [
+      "P2 workspace",
+      "P3 proposal",
+      "P4b report",
+      "flow.json"
+    ]
+  },
+  "current_v4": {
+    "note": "For v4, P2 and auto-supplement already happened; this command reproduces P3/P4b from that P2.",
+    "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3"
+  },
+  "limits": [
+    "Does not run Scout",
+    "Does not run P2 supplement/retarget",
+    "live flow not run",
+    "P3 --new-p3 can create another version; do not run casually after v4 freeze"
+  ],
+  "tests": {
+    "combined_targeted": 186
+  }
+}

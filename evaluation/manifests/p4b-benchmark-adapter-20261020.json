@@ -24,7 +24,7 @@
     "file": "tests/framework/test_bench_adapter.py",
     "count": 7,
     "result": "7 passed",
-    "combined_targeted": 185
+    "combined_targeted": 186
   },
   "real_rows": {
     "available": 1,

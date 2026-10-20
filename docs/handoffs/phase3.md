@@ -5,12 +5,14 @@
 > 工作区：`runtime-data/p2-local-20261020-01`（在 P2 数据上追加 P3，不复制/改写 P1/P2）
 > P3 花费：**9,794 微美元**（cap 1,000,000）
 > P1+P2+P3 合计：**103,664 微美元**
+> 代码提交：`35a9ee8`（feat(p3): add readable proposal and final review）
 
 ## 1. 身份
 
 | 项 | 值 |
 |---|---|
 | branch | `codex/framework-migration` |
+| P3 code commit | `35a9ee8` |
 | Proposal | `p3prop-1df0d95ad500c6972bb53017` |
 | 状态 | `accepted` |
 | P2 promoted | `pbr-34ceec507ab8ecad6b0e` |

@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.p3-versioned/v1",
   "generated_at": "2026-10-21T00:20:00+08:00",
-  "status": "v3_created_v1_v2_preserved",
+  "status": "v4_created_v1_v2_v3_preserved",
   "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
   "trigger": "P2 supplement changed the graph from 6 to 7 papers; old P3 proposal became stale",
   "command": "edara-p3 run --workspace ... --new-proposal",
@@ -44,12 +44,14 @@
     "archive": "proposal_v2.md; p4b_baseline_report_v2.md"
   },
   "costs": {
-    "p3_microusd": 33993,
-    "p4b_microusd": 46891,
-    "workspace_total_microusd": 202678,
-    "calls": 91
+    "p1a_microusd": 24458,
+    "p2_microusd": 115202,
+    "p3_microusd": 44380,
+    "p4b_microusd": 60491,
+    "workspace_total_microusd": 244531,
+    "calls": 117
   },
-  "assessment": "v3 is the current version after targeted retarget; v1/v2 remain archived. v3 has more claims but grounding fell to 3.",
+  "assessment": "v4 is the current proposal after auto-supplement; v1/v2/v3 remain archived. v4 restores falsifiability/readability 5 and B2 1.0, but prospective remains false.",
   "tests": {
     "combined_targeted": 185
   },
@@ -68,6 +70,23 @@
     "p4b": {
       "B1": 1.0,
       "B2": 0.667,
+      "B3": 1.0
+    }
+  },
+  "v4": {
+    "proposal_id": "p3prop-13a3357553925f6b93a44e42",
+    "sha256": "ecb7046226a57509bb35231e154a322d8f011b95a86c222e77611d85b1ceb8e1",
+    "claims": 9,
+    "unknowns": 7,
+    "review_scores": {
+      "falsifiability": 5,
+      "grounding": 4,
+      "readability": 5,
+      "traceability": 4
+    },
+    "p4b": {
+      "B1": 0.833,
+      "B2": 1.0,
       "B3": 1.0
     }
   }

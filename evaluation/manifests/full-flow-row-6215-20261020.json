@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.full-flow/v1",
   "generated_at": "2026-10-20T22:40:00+08:00",
-  "status": "v3_completed_with_limits",
+  "status": "v4_completed_with_limits",
   "flow": "Scout reference -> live PDF admission -> 6-paper P2 -> P3 Proposal -> P4b baseline",
   "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
   "topic": "The topic of this paper is a code generation framework for complex programming tasks.",
@@ -18,7 +18,7 @@
       "evidence_rejected": 1,
       "relations": 1,
       "reviews": 6,
-      "cost_microusd": 6053
+      "cost_microusd": 24458
     },
     "p2": {
       "status": "done",
@@ -31,7 +31,7 @@
       "methods": 1,
       "promoted": 1,
       "pruned": 1,
-      "cost_microusd": 110088
+      "cost_microusd": 115202
     },
     "p3": {
       "status": "done",
@@ -39,31 +39,31 @@
       "proposal_status": "accepted_with_limits",
       "review": "accepted_with_limits",
       "revisions": 0,
-      "cost_microusd": 33993
+      "cost_microusd": 44380
     },
     "p4b": {
       "status": "evaluated",
       "verdict": "provisional_positive",
       "repeats": 3,
       "calls": 11,
-      "cost_microusd": 46891
+      "cost_microusd": 60491
     }
   },
-  "total_cost_microusd": 202678,
+  "total_cost_microusd": 244531,
   "proposal": {
-    "proposal_id": "p3prop-15be88fc01beee6880122ba8",
-    "sha256": "a190746cb097432b911f9408c07547dea5344aabe791726b7aaf25753fb10579",
+    "proposal_id": "p3prop-13a3357553925f6b93a44e42",
+    "sha256": "ecb7046226a57509bb35231e154a322d8f011b95a86c222e77611d85b1ceb8e1",
     "path": "proposal.md",
-    "claims": 11,
-    "claims_with_evidence": 11,
+    "claims": 9,
+    "claims_with_evidence": 9,
     "evidence_coverage": 1.0,
-    "unknowns": 6,
+    "unknowns": 7,
     "falsifier": true,
     "prospective": false,
     "review_scores": {
-      "falsifiability": 4,
-      "grounding": 3,
-      "readability": 4,
+      "falsifiability": 5,
+      "grounding": 4,
+      "readability": 5,
       "traceability": 4
     },
     "review_limits": [
@@ -76,18 +76,18 @@
   },
   "p4b": {
     "B1": {
+      "wins": 2,
+      "losses": 0,
+      "ties": 1,
+      "n": 3,
+      "preference": 0.833
+    },
+    "B2": {
       "wins": 3,
       "losses": 0,
       "ties": 0,
       "n": 3,
       "preference": 1.0
-    },
-    "B2": {
-      "wins": 2,
-      "losses": 1,
-      "ties": 0,
-      "n": 3,
-      "preference": 0.667
     },
     "B3": {
       "wins": 3,
@@ -103,7 +103,7 @@
     "proposal_readable": true,
     "claim_traceability": "6/6 claims carry evidence IDs and exact quotes",
     "search_evidence_integration": "Scout found JaCoText; live admission added 4 evidence; P2 used it in the graph; Proposal cites it",
-    "main_strength": "v3 uses the retargeted P2 graph; v1/v2 proposals and P4b reports are preserved",
+    "main_strength": "v4 after live auto-supplement; v1/v2/v3 proposals and P4b reports preserved",
     "main_limitations": [
       "one topic/corpus",
       "model judge only; no human blind review",
@@ -112,7 +112,7 @@
       "B1 preference 0.667 not decisive at n=3",
       "P4b B2 structural metrics have no claims"
     ],
-    "new_v2_tradeoff": "v3 has 11 claims but grounding 3; B1 1.0, B2 0.667, B3 1.0"
+    "new_v2_tradeoff": "v4: 9 claims; falsifiability 5, grounding 4, readability 5, traceability 4; B1 0.833, B2 1.0, B3 1.0"
   },
   "boundary": "Versioned rerun validates provenance and preservation, not scientific superiority.",
   "proposal_v1": {
@@ -163,6 +163,16 @@
         "falsifiability": 4,
         "grounding": 3,
         "readability": 4,
+        "traceability": 4
+      }
+    },
+    "v4": {
+      "proposal_id": "p3prop-13a3357553925f6b93a44e42",
+      "claims": 9,
+      "review_scores": {
+        "falsifiability": 5,
+        "grounding": 4,
+        "readability": 5,
         "traceability": 4
       }
     }

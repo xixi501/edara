@@ -177,7 +177,7 @@
 - [x] FF-07 P3 v3：retarget 后版本化重跑（v3 11 claims；v1/v2 保留）
 - [x] PS-01 Policy auto-supplement：一次请求→一次 admission→retarget（fake）
 - [x] PS-02 live auto-supplement 成功（OpenAlex，8 papers，3 affected ideas）
-- [ ] PS-03 live auto 后 P3 v4 / P4b v4
+- [x] PS-03 live auto 后 P3 v4 / P4b v4（v4 9 claims）
 - [x] FF-04 live P2 supplement（7 papers，旧 Proposal 保留）
 - [x] FF-05 P3 版本化重跑（v2 创建，v1 归档保留）
 - [x] FF-06 新旧 Proposal + P4b 对比

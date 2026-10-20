@@ -1,8 +1,8 @@
 # row-6215 完整真实流程交接
 
-> 状态：**v1 完整流程 + v2 7-paper + targeted retarget + v3 版本化重跑完成；三个 Proposal 都保留；人工盲评未做。**
+> 状态：**v1 完整流程 + 7-paper supplement + targeted retarget + auto-supplement + v4 版本化重跑完成；四个 Proposal 都保留；人工盲评未做。**
 > Workspace：`D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3`
-> 费用：96,112 microUSD（v1）；v3 后 202,678 microUSD
+> 费用：96,112 microUSD（v1）；v4 后 244,531 microUSD
 > 模型：DeepSeek Flash + GLM/AutoDL reviewer
 > 日期：2026-10-20（v2 2026-10-21）
 > 代码提交：`223feaa`（P3 版本化重跑）
@@ -188,7 +188,33 @@ p4b_baseline_report_v2.md/json
 
 v3 的 grounding 从 4 降到 3，不能因为 B1=1.0 就说更好。
 
-## 9. 结论
+## 9. v4（auto-supplement 后）
+
+```text
+v4: p3prop-13a3357553925f6b93a44e42
+    9 claims / 7 unknowns
+    scores 5/4/5/4
+    accepted_with_limits
+```
+
+P4b v4：
+
+```text
+B1: 2-0-1 (0.833)
+B2: 3-0-0 (1.0)
+B3: 3-0-0 (1.0)
+```
+
+v3 已保留为：
+
+```text
+proposal_v3.md/json
+p4b_baseline_report_v3.md/json
+```
+
+v4 恢复了 falsifiability/readability 5，B2 回到 1.0；但 prospective 仍为 false。
+
+## 10. 结论
 
 **系统第一次完成“检索论文 → 证据 admission → 跨论文图 → 完整 Proposal → baseline 评估”的真实闭环。**
 

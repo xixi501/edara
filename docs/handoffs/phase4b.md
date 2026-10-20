@@ -2,7 +2,7 @@
 
 > 状态：**P4b 自动 baseline 验证完成；P3 Proposal 在 8/9 盲评中胜出（B1 2/3，B2 3/3，B3 3/3），结构性指标也占优；结论为 provisional_positive；人工盲评 deferred；P4c/P5 未启动。**
 > 日期：2026-10-20
-> 代码提交：`a89fed4`（P4b 主体）、`f86a626`（B1 evidence-fair / 8/9 修正）
+> 代码提交：`a89fed4`（P4b 主体）、`f86a626`（B1 evidence-fair）、`bcf6d82`（random order / final 8/9）
 > 工作区：`runtime-data/p2-local-20261020-01`
 > P4b 花费：**58,880 微美元**（cap 1,000,000）
 > P1+P2+P3+P4a+P4b 合计：**211,712 微美元**

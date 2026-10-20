@@ -10,7 +10,8 @@
 | 项 | 值 |
 |---|---|
 | branch | `codex/framework-migration` |
-| P1a commit | `b83d03c` |
+| P1a code commit | `b83d03c` |
+| P1a handoff commit | `8170ee8`（本文件） |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | 用户修改 | `docs/GROUP-MEETING-2026-10-19.md` 未触碰、未提交 |
 | 旧 run | `4ee7e52b4ead42db8059459cb82c0a3c` 只读；未 resume、未写旧 DB |

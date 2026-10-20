@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P4b baseline 验证完成（provisional_positive）；人工盲评 deferred；P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P4b baseline 验证完成（provisional_positive）；multi-topic harness 已实现，真实 3–5 topic 待语料；人工盲评 deferred；P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -142,3 +142,14 @@
 - [ ] 每个 ADR：追加到 CONTEXT，不删除旧 ADR
 - [ ] 历史文档/manifest：只追加索引，不改写
 - [ ] 用户文件 `docs/GROUP-MEETING-2026-10-19.md`：不覆盖、不提交
+
+
+## P4b：Baseline + multi-topic
+
+- [x] P4b-01 B1 一次性强模型 baseline
+- [x] P4b-02 B2 P2 Brief-only
+- [x] P4b-03 B3 无 evidence baseline
+- [x] P4b-04 结构指标与随机顺序盲评
+- [x] P4b-05 report/manifest
+- [x] P4b-06 multi-topic harness（manifest + 聚合；真实 3–5 topic 待语料）
+- [ ] P4b-07 人工盲评（deferred）

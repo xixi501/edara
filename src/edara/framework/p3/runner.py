@@ -1,0 +1,140 @@
+"""P3 runner: Editor -> Final Reviewer -> readable Proposal."""
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from pathlib import Path
+
+from ..domain.contracts import FrameworkError
+from ..p1a.client import BudgetExceeded
+from ..p1a.db import Database, now
+from .agents import Editor, FinalReviewer, write_proposal
+from .db import ensure_schema
+
+
+def _sha(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+class P3Runner:
+    def __init__(self, workspace: str | Path, *, mode: str = "live", budget_microusd: int = 1_000_000,
+                 editor_client=None, reviewer_client=None):
+        self.workspace = Path(workspace)
+        self.mode = mode
+        self.budget_microusd = int(budget_microusd)
+        self.editor_client = editor_client
+        self.reviewer_client = reviewer_client
+        self.db = Database(self.workspace / "research.db")
+        ensure_schema(self.db)
+        promoted = self.db.fetchone("SELECT * FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'")
+        method = self.db.fetchone("SELECT * FROM p2_methods ORDER BY rowid DESC LIMIT 1")
+        if promoted is None or method is None:
+            self.db.close()
+            raise FrameworkError("p2_artifact_missing", "P3 needs a promoted P2 idea and Method/Plan")
+        self.promoted = dict(promoted)
+        self.method = dict(method)
+        self.db.meta_set("p3_mode", self.mode)
+        self.db.meta_set("p3_schema", "edara.p3/v1")
+        if self.db.meta_get("p3_budget_microusd") is None:
+            self.db.meta_set("p3_budget_microusd", str(self.budget_microusd))
+        else:
+            self.budget_microusd = int(self.db.meta_get("p3_budget_microusd"))
+        self.db.meta_set("p3_run_id", self.db.meta_get("p3_run_id") or uuid.uuid4().hex)
+
+    def _start(self, kind: str, payload: dict) -> str:
+        job_id = "job-" + uuid.uuid4().hex[:16]
+        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (job_id, "p3", kind, "p3", "running", payload_json, _sha(payload_json), 1, now(), now()))
+        self.db.conn.commit()
+        return job_id
+
+    def _finish(self, job_id: str, result: dict):
+        self.db.execute("UPDATE jobs SET status='done', result=?, finished_at=? WHERE job_id=?",
+                        (json.dumps(result, ensure_ascii=False, sort_keys=True), now(), job_id))
+        self.db.conn.commit()
+
+    def _fail(self, job_id: str, error: Exception):
+        self.db.execute("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
+                        (str(error), now(), job_id))
+        self.db.conn.commit()
+
+    def run(self) -> dict:
+        if self.editor_client is None or self.reviewer_client is None:
+            return self.summary("error", "P3 clients are not configured")
+        proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+        if proposal is None:
+            job = self._start("p3_editor", {})
+            try:
+                result = Editor(self.db, self.editor_client).run(job)
+            except BudgetExceeded as error:
+                self._fail(job, error)
+                return self.summary("budget_exceeded", str(error))
+            except FrameworkError as error:
+                self._fail(job, error)
+                return self.summary(error.code, str(error))
+            except Exception as error:
+                self._fail(job, error)
+                return self.summary("error", str(error))
+            self._finish(job, result)
+            proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+        review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
+                                  "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
+        if review is None:
+            job = self._start("p3_final_review", {})
+            try:
+                result = FinalReviewer(self.db, self.reviewer_client).run(job)
+            except BudgetExceeded as error:
+                self._fail(job, error)
+                return self.summary("budget_exceeded", str(error))
+            except FrameworkError as error:
+                self._fail(job, error)
+                return self.summary(error.code, str(error))
+            except Exception as error:
+                self._fail(job, error)
+                return self.summary("error", str(error))
+            self._finish(job, result)
+        job = self._start("p3_write", {})
+        try:
+            result = write_proposal(self.db, self.workspace)
+        except Exception as error:
+            self._fail(job, error)
+            return self.summary("error", str(error))
+        self._finish(job, result)
+        return self.summary("done")
+
+    def cost(self) -> int:
+        row = self.db.fetchone(
+            "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received_raw','received','unknown') "
+            "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
+            "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.phase='p3'")
+        return int(row["total"] or 0) if row else 0
+
+    def summary(self, status: str, error: str | None = None) -> dict:
+        proposal = self.db.fetchone("SELECT proposal_id,status,title FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+        review = None
+        if proposal:
+            review = self.db.fetchone("SELECT verdict,scores FROM reviews WHERE target_kind='p3_proposal' "
+                                      "AND target_id=? ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
+        result = {
+            "status": status,
+            "proposal_id": proposal["proposal_id"] if proposal else None,
+            "proposal_status": proposal["status"] if proposal else None,
+            "review": review["verdict"] if review else None,
+            "claims": self.db.fetchone("SELECT COUNT(*) n FROM p3_claims")["n"] if proposal else 0,
+            "cost_microusd": self.cost(),
+            "budget_microusd": self.budget_microusd,
+            "workspace": str(self.workspace),
+            "proposal": str(self.workspace / "proposal.md") if (self.workspace / "proposal.md").exists() else None,
+        }
+        if error:
+            result["error"] = error
+        return result
+
+    def status(self) -> dict:
+        return self.summary("status")
+
+    def close(self):
+        self.db.close()

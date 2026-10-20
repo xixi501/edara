@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P2 本地五篇 gate 达到（带限制，待用户验收）；P3 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P3 可读 Proposal gate 达到（带限制，待用户验收）；P4 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -112,14 +112,20 @@
 
 ## P3：Proposal + UX
 
-- [ ] P3-01 选中/merge 分支 → Designer Method/Plan
-- [ ] P3-02 Editor 装配 Proposal
-- [ ] P3-03 Final Reviewer 终审
-- [ ] P3-04 CLI 9 命令 + `status --tree` + export
-- [ ] P3-05 可读性/可追溯性验收（不宣称科学有效性）
-- [ ] P3-06 `docs/handoffs/phase3.md`
+- [x] P3-01 选中/merge 分支 → Designer Method/Plan
+  - 证据：P2 promoted branch + method
+- [x] P3-02 Editor 装配 Proposal
+  - 证据：中文 `proposal.md` / `proposal.json`
+- [x] P3-03 Final Reviewer 终审
+  - 证据：accepted；incomplete 不得 accepted；6 P3 tests
+- [x] P3-04 CLI 9 命令 + `tree` + export
+  - 证据：run/status/export/show/review/tree/ledger/claims/sources
+- [x] P3-05 可读性/可追溯性验收（不宣称科学有效性）
+  - 证据：12 claims 全部带 evidence ID；Final Review readability 5/traceability 5
+- [x] P3-06 `docs/handoffs/phase3.md`
+  - 证据：`docs/handoffs/phase3.md`
 
-**P3 gate**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance。
+**P3 gate**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance。**P3 最小可用版达到（带限制）**：accepted / 12 claims / 9 CLI / 6 tests / 9,794 微美元；14 Rubrics 未正式使用。
 
 ## P4：可选能力（单独授权）
 

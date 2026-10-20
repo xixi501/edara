@@ -1,0 +1,60 @@
+{
+  "schema_version": "edara.p3-proposal-evidence/v1",
+  "phase": "P3",
+  "generated_at": "2026-10-20T18:20:00+08:00",
+  "status": "p3_readable_proposal_passed",
+  "workspace_label": "runtime-data/p2-local-20261020-01",
+  "proposal": {
+    "proposal_id": "p3prop-1df0d95ad500c6972bb53017",
+    "title": "在统一 TensoRF 骨干上以 2×2 因子实验分离多视角 CLIP 平滑与 patch 级选择的 3D 开放词表分割研究",
+    "status": "accepted",
+    "claims": 12,
+    "evidence": 6,
+    "review_verdict": "accepted",
+    "review_scores": {"readability": 5, "traceability": 5, "grounding": 4, "falsifiability": 5},
+    "markdown": "proposal.md",
+    "json": "proposal.json"
+  },
+  "run": {
+    "mode": "live",
+    "editor_model": "deepseek-flash",
+    "reviewer_model": "GLM-5.3-flash",
+    "calls": 2,
+    "cost_microusd": 9794,
+    "budget_microusd": 1000000,
+    "unknown": 0,
+    "not_sent": 0,
+    "status": "done"
+  },
+  "p3_gate": {
+    "verdict": "passed_with_limits",
+    "user_acceptance": "pending",
+    "met": [
+      "one readable Chinese Proposal",
+      "12 claims, each with at least one valid evidence ID",
+      "all evidence rows present in the Proposal JSON and source table",
+      "Final Reviewer accepted with readability 5/traceability 5",
+      "incomplete draft cannot be accepted by the final reviewer (test)",
+      "9 CLI commands: run/status/export/show/review/tree/ledger/claims/sources",
+      "P3 cost 9,794 microUSD <= 1,000,000",
+      "0 unknown, 0 not_sent",
+      "P2 evidence/branches/costs untouched"
+    ],
+    "limits": [
+      "P3 reviewer accepted on the first pass; no revision/re-review was needed in the live run",
+      "14 Rubrics were not used as a formal Proposal review checklist",
+      "readability/traceability only; no scientific or experimental validation",
+      "all evidence is from five local papers, not a systematic review",
+      "full repository legacy test suite is still not green outside P1/P2/P3"
+    ]
+  },
+  "tests": {
+    "command": "python tools/test_runner.py run -- tests/framework/test_p3_slice.py -q",
+    "result": "6 passed",
+    "p3_tests": 6
+  },
+  "notes": [
+    "P3 produces a readable Decision/Proposal artifact, not a peer-reviewed paper.",
+    "P4 is not started."
+  ]
+}

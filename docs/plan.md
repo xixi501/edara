@@ -168,7 +168,9 @@ Review 规则：
 
 **验收**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance；费用/unknown/分支记录完整。P3 只做可读性/可追溯性验收，不宣称科学有效性。
 
-**交接/停止**：`docs/handoffs/phase3.md`；P4 可选能力另行授权。
+**当前状态（2026-10-20）**：P3 最小可用版完成：中文 Proposal 1 份、12 claims 全部带 evidence ID、Final Reviewer accepted（readability 5 / traceability 5 / grounding 4 / falsifiability 5）、9 个 CLI 命令、P3 花费 9,794 微美元；P1+P2+P3 合计 103,664 微美元。限制：live 首轮 accepted 未触发修订；14 Rubrics 未正式使用；无实验。
+
+**交接/停止**：`docs/handoffs/phase3.md`；P4 可选能力另行授权，不自动启动。
 
 ### P4：可选能力
 

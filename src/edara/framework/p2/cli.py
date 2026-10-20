@@ -19,6 +19,9 @@ from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from ..p2.runner import P2Runner, PaperSpec
 from ..p1b.fake import FixtureJsonClient
+from ..p1b.search import ArxivSearchClient, FakeSearchClient
+from ..scout.fake import heuristic_search
+from ..p2.supplement import create_request, detect, run_request
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -86,6 +89,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--method-model-config", type=Path)
     auto.add_argument("--threshold", type=float, default=0.01)
     auto.add_argument("--max-results", type=int, default=2)
+    auto.add_argument("--min-relevance", type=int, default=3)
     auto.add_argument("--budget-microusd", type=int, default=400_000)
     impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
     impact.add_argument("--workspace", type=Path, required=True)
@@ -283,7 +287,8 @@ def main(argv: list[str] | None = None) -> int:
                                  admission_mode=args.admission_mode, document=args.document,
                                  admission_model_config=args.admission_model_config,
                                  parser_config=parser_config, critic_client=critic_client,
-                                 method_client=method_client, threshold=args.threshold)
+                                 method_client=method_client, threshold=args.threshold,
+                                 min_relevance=args.min_relevance)
             memory.close()
             _print(result)
             return 0 if result["status"] in {"done", "no_affected_ideas"} else 1

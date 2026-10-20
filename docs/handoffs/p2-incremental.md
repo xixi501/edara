@@ -221,7 +221,15 @@ edara-p2 auto-supplement --workspace ...
 - 不自动重跑 P3；
 - trigger 是 finding code 匹配，不是语义判断。
 
-fake 测试通过；live 未跑。
+fake 测试通过。
+
+live 两次：
+
+1. 第一次 `min_relevance` 未启用，自动选中并 admission 了一篇硬件安全论文；  
+   该 paper 不在 `p2_corpus`，P2 图未使用，但 evidence 必须保留审计。
+2. 增加 `--min-relevance 3` 后重跑，返回 `no_reference`，没有再次误 admission。
+
+所以 live auto-supplement 还没有成功产出新 P2 图。
 
 ## 11. 下一步
 

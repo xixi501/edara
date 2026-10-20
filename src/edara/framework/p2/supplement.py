@@ -25,6 +25,14 @@ def _findings(value) -> list[dict]:
         return []
 
 
+def _query(db: Database, fallback: str) -> str:
+    method = db.fetchone("SELECT title FROM p2_methods ORDER BY rowid DESC LIMIT 1")
+    idea = db.fetchone("SELECT title FROM p2_ideas ORDER BY rowid DESC LIMIT 1")
+    row = method or idea
+    base = row["title"] if row is not None else None
+    return f"{base or fallback} evidence"
+
+
 def detect(db: Database) -> dict | None:
     """Return one concrete, bounded supplement trigger, or None."""
     review = db.fetchone("SELECT target_id,findings FROM reviews WHERE target_kind='p3_proposal' "
@@ -32,11 +40,14 @@ def detect(db: Database) -> dict | None:
     if review:
         for finding in _findings(review["findings"]):
             code = str(finding.get("code", ""))
-            if code.startswith("LIMIT_") or "EVIDENCE" in code or "BASELINE" in code:
+            message = str(finding.get("message", "")).casefold()
+            if (code.startswith(("LIMIT_", "F")) or "EVIDENCE" in code.upper()
+                    or "BASELINE" in code.upper() or any(word in message for word in
+                    ("evidence", "baseline", "confound", "unverified", "coverage", "threshold"))):
                 proposal = db.fetchone("SELECT title FROM p3_proposals WHERE proposal_id=?", (review["target_id"],))
                 title = proposal["title"] if proposal else "proposal"
                 return {"trigger": code, "target_kind": "p3_proposal", "target_id": review["target_id"],
-                        "query": f"{title} baseline evaluation evidence",
+                        "query": _query(db, title),
                         "reason": finding.get("message", code)}
     for target_kind in ("p2_idea", "p2_method"):
         row = db.fetchone(f"SELECT target_id,findings FROM reviews WHERE target_kind=? "
@@ -73,7 +84,7 @@ def create_request(db: Database, trigger: dict, *, max_results: int = 2,
 def run_request(workspace: str | Path, request_id: str, *, search_client, admission_mode: str = "fake",
                 document: str | Path | None = None, admission_model_config: str | Path | None = None,
                 parser_config: dict | None = None, critic_client, method_client,
-                threshold: float = 0.01) -> dict:
+                threshold: float = 0.01, min_relevance: int = 3) -> dict:
     workspace = Path(workspace)
     db = Database(workspace / "research.db")
     ensure_schema(db)
@@ -88,7 +99,8 @@ def run_request(workspace: str | Path, request_id: str, *, search_client, admiss
                             max_queries=1)
         try:
             scout.run(request["query"], [request["query"]])
-            hit = scout.db.fetchone("SELECT * FROM scout_hits WHERE status='reference' ORDER BY relevance DESC, rowid LIMIT 1")
+            hit = scout.db.fetchone("SELECT * FROM scout_hits WHERE status='reference' AND relevance>=? "
+                                    "ORDER BY relevance DESC, rowid LIMIT 1", (int(min_relevance),))
         finally:
             scout.close()
         if hit is None:

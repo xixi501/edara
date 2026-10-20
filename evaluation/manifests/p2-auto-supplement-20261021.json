@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.p2-auto-supplement/v1",
   "generated_at": "2026-10-21T00:45:00+08:00",
-  "status": "fake_validated",
+  "status": "fake_validated_live_gated",
   "scope": "Policy trigger -> bounded supplied trigger -> Scout reference -> one admission -> targeted retarget",
   "command": "edara-p2 auto-supplement --workspace ...",
   "trigger": {
@@ -30,12 +30,31 @@
     ]
   },
   "limits": [
-    "Fake validation only; no live auto-supplement run",
-    "One request, one paper, one query",
-    "No automatic P3 rerun after retarget",
-    "Trigger detection is deterministic finding-code matching, not semantic review"
+    "Live auto selected an irrelevant paper before relevance gate; it is audited but not in P2 corpus",
+    "Second live attempt correctly returned no_reference",
+    "No automatic P3 rerun",
+    "No live successful auto-supplement yet"
   ],
   "tests": {
     "combined_targeted": 185
+  },
+  "live": {
+    "first_attempt": "no_reference_gate; an irrelevant hardware-security paper was admitted before the gate and is not in p2_corpus",
+    "second_attempt": "no_reference with min_relevance=3",
+    "requests": [
+      {
+        "id": "p2sup-89373088a074474d",
+        "status": "no_affected_ideas",
+        "paper_id": "paper-live-95fb53903eeb"
+      },
+      {
+        "id": "p2sup-9795ccac53cb430a",
+        "status": "no_reference"
+      }
+    ],
+    "corpus_papers": 7,
+    "irrelevant_paper_in_corpus": false,
+    "additional_cost_microusd": 6913,
+    "workspace_total_microusd": 209591
   }
 }

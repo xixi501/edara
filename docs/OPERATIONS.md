@@ -129,7 +129,7 @@ edara init / ask / ingest / run / status / show / review / ledger / export
 ## 6. 测试与证据
 
 - 测试统一走 `python tools/test_runner.py run -- ...`，使用仓库外隔离目录、fake provider。
-- P1a/P1b 核心测试：`test_p1a_slice.py`、`test_p1a_live_ledger.py`、`test_p1b_slice.py`、`test_p1b_search.py`；当前定向 186 项通过（含 flow/P2 incremental/impact/auto-supplement/Scout/admission/references/UI/HITL/comparison/rubrics/bench/P4b/version），未跑全量。
+- P1a/P1b 核心测试：`test_p1a_slice.py`、`test_p1a_live_ledger.py`、`test_p1b_slice.py`、`test_p1b_search.py`；当前定向 187 项通过（含 flow-full/P2 incremental/impact/auto-supplement/Scout/admission/references/UI/HITL/comparison/rubrics/bench/P4b/version），未跑全量。
 - 不要用测试数量、fake node 数、artifact 数代替科研价值；P3 只做可读性/可追溯性验收，不宣称科学有效性。
 - 历史证据：`evaluation/manifests/p333-*.json` 原样保留；P0 基线见 `evaluation/manifests/p0-baseline-20261020.json`。
 

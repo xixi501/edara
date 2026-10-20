@@ -107,6 +107,6 @@
     "flow": "edara-flow run --workspace ... --mode fake|live"
   },
   "tests": {
-    "combined_targeted": 186
+    "combined_targeted": 187
   }
 }

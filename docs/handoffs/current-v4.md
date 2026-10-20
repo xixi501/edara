@@ -77,7 +77,8 @@ p4b_baseline_report_v1..v3.md/json
 edara-flow run   --workspace D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3   --mode fake
 ```
 
-当前只恢复已有 P2 之后的 P3/P4b；不包含 Scout/P2 supplement。
+`edara-flow run` 只恢复已有 P2 之后的 P3/P4b。  
+`edara-flow full` 可从 raw row 跑 P2→P3→P4b；auto-supplement 路径已实现但未端到端验证。
 
 ## 7. 边界
 

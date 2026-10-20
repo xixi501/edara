@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from .runner import run_existing
+from .full import run_full
 
 
 def _parser():
@@ -22,12 +23,44 @@ def _parser():
     run.add_argument("--p4b-budget-microusd", type=int, default=1_000_000)
     run.add_argument("--new-p3", action="store_true")
     run.add_argument("--repeats", type=int, default=3)
+    full = c.add_parser("full")
+    full.add_argument("--row", type=Path, required=True)
+    full.add_argument("--workspace", type=Path, required=True)
+    full.add_argument("--mode", choices=("fake", "live"), default="fake")
+    full.add_argument("--parser-config", type=Path)
+    full.add_argument("--parser-workspace", type=Path)
+    full.add_argument("--model-config", type=Path)
+    full.add_argument("--critic-config", type=Path)
+    full.add_argument("--admission-model-config", type=Path)
+    full.add_argument("--auto-supplement", action="store_true")
+    full.add_argument("--sources", default="openalex")
+    full.add_argument("--document", type=Path)
+    full.add_argument("--min-relevance", type=int, default=3)
+    full.add_argument("--max-results", type=int, default=2)
+    full.add_argument("--p2-budget-microusd", type=int, default=5_000_000)
+    full.add_argument("--p3-budget-microusd", type=int, default=1_000_000)
+    full.add_argument("--p4b-budget-microusd", type=int, default=1_000_000)
+    full.add_argument("--repeats", type=int, default=3)
     return p
 
 
 def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "full":
+            result = run_full(args.row, args.workspace, mode=args.mode,
+                              parser_config=args.parser_config, parser_workspace=args.parser_workspace,
+                              model_config=args.model_config, critic_config=args.critic_config,
+                              admission_model_config=args.admission_model_config,
+                              auto_supplement=args.auto_supplement, sources=args.sources,
+                              document=args.document, min_relevance=args.min_relevance,
+                              max_results=args.max_results,
+                              p2_budget_microusd=args.p2_budget_microusd,
+                              p3_budget_microusd=args.p3_budget_microusd,
+                              p4b_budget_microusd=args.p4b_budget_microusd,
+                              repeats=args.repeats)
+            print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2))
+            return 0 if result["status"] == "done" else 1
         if args.command == "run":
             result = run_existing(args.workspace, mode=args.mode, model_config=args.model_config,
                                   critic_config=args.critic_config,

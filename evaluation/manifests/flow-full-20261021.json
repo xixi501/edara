@@ -1,0 +1,25 @@
+{
+  "schema_version": "edara.full-flow-runner/v1",
+  "generated_at": "2026-10-21T01:20:00+08:00",
+  "status": "partial_fake_validated",
+  "command": "edara-flow full --row ... --workspace ... --mode fake|live [--auto-supplement]",
+  "scope": "raw row -> P2 -> P3 -> optional auto-supplement -> P3 versioned -> P4b",
+  "validated": {
+    "no_auto_supplement": "fake row pipeline passed",
+    "auto_supplement_path": "implemented but not exercised end-to-end in tests/live"
+  },
+  "requires_for_auto": [
+    "P3 review trigger",
+    "Scout source",
+    "admission PDF/config",
+    "affected ideas"
+  ],
+  "limits": [
+    "auto path requires a real trigger before it will run",
+    "live full not run",
+    "auto path returns no_trigger if P3 has no relevant finding"
+  ],
+  "tests": {
+    "combined_targeted": 187
+  }
+}

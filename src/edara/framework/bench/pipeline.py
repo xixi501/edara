@@ -32,7 +32,7 @@ def run_row(row_path: str | Path, workspace: str | Path, *, mode: str = "fake",
             parser_config: str | Path | None = None, parser_workspace: str | Path | None = None,
             model_config: str | Path | None = None, critic_config: str | Path | None = None,
             p2_budget_microusd: int = 5_000_000, p3_budget_microusd: int = 1_000_000,
-            p4b_budget_microusd: int = 1_000_000) -> dict:
+            p4b_budget_microusd: int = 1_000_000, include_p4b: bool = True) -> dict:
     out = Path(workspace)
     if (out / "research.db").exists():
         raise FrameworkError("workspace_not_empty", "Pipeline workspace already has research.db; use a fresh directory")
@@ -83,6 +83,12 @@ def run_row(row_path: str | Path, workspace: str | Path, *, mode: str = "fake",
             return {"status": "p3_failed", "workspace": str(out), "p2": p2_result, "p3": p3_result}
     finally:
         p3.close()
+
+    if not include_p4b:
+        result = {"status": "p3_done", "workspace": str(out), "p2": p2_result, "p3": p3_result}
+        (out / "pipeline.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                                           encoding="utf-8")
+        return result
 
     p4b = P4bExperiment(out, generator_client=None, judge_client=None,
                         budget_microusd=p4b_budget_microusd, repeats=3)

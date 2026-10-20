@@ -85,7 +85,7 @@
   "tests": {
     "p4b_tests": 4,
     "bench_adapter_tests": 6,
-    "combined_targeted": 186
+    "combined_targeted": 187
   },
   "multitopic": {
     "harness": "src/edara/framework/p4b/multitopic.py",

@@ -1,13 +1,13 @@
 # 操作、恢复与安全边界
 
-> 状态：P0。当前真实 run 已归档暂停，不再 resume、不再开维护包。P1 起的新入口尚未实现；本文中的 P1/P2 命令是计划接口，不应当作当前可执行能力。路线见 [plan](plan.md)，架构见 [ARCHITECTURE](ARCHITECTURE.md)。
+> 状态：P1a。当前真实 run 已归档暂停，不再 resume、不再开维护包。P1a 的 `edara-p1a` 已实现（fake/PDF 通过，live 待凭证）；P1b/P2 命令仍是计划接口。路线见 [plan](plan.md)，架构见 [ARCHITECTURE](ARCHITECTURE.md)，P1a 交接见 [phase1a](handoffs/phase1a.md)。
 
 ## 1. 当前状态
 
 - 真实 run `4ee7e52b4ead42db8059459cb82c0a3c` 为 `paused=true`、`stopped=false`，P0 归档；无在途请求、owner 锁释放（以 pilot/交接为准）。
 - 运行源码 M3 `a5340ca…`；M4 `bed62bdc…` 在 maintenance-04 安装/离线验证，**未激活**。
 - 旧 run、旧响应、旧失败、旧费用、旧 unknown 只读；不迁移、不改写。
-- 当前开发树只用于文档/P1 开发；不要用开发树直接 resume 真实 run。
+- 当前开发树只用于 P1a fake/测试；不要用开发树直接 resume 旧 run。P1a live 单篇只在独立 workspace、固定 profile、显式凭证和 ≤$0.4 预算下执行。
 - 用户修改 `docs/GROUP-MEETING-2026-10-19.md` 不覆盖、不提交。
 
 ## 2. 安全边界
@@ -55,16 +55,24 @@
 - 只 `git add` 本次文档/代码；不把用户修改、真实 run、PDF、密钥、缓存加入。
 - 提交前 `git diff --check`、JSON/链接检查；提交后记录 hash 到 handoff。
 
-## 4. P1 计划接口（未实现）
-
-P1a/P1b 的新入口预计为（以实现为准）：
+## 4. P1a 已实现接口
 
 ```text
-edara-slice ingest --paper <path>
-edara-slice map --document <id> --section <id>
-edara-slice link --atoms <ids>
-edara-slice status
+edara-p1a run --workspace <dir> --paper <path> --title <title> --mode fake
+edara-p1a run --workspace <dir> --paper <path> --mode live --model-config <fixed-profile.json> \
+  --parser-config <parser.json> --budget-microusd 400000
+edara-p1a status --workspace <dir>
+edara-p1a export --workspace <dir>
 ```
+
+约束：
+
+- `--mode fake` 使用 fixture，不得当科学结果；
+- live 只接受固定容量 `ModelProfile`（`capacity_policy` 为空）；`max_available` 属 P1b+；
+- workspace 的 `run_mode` 冻结；fake/live 不混用；
+- 新 workspace 才能 live；不要写旧 run。
+
+P1b 计划接口（未实现）：GapFinder/NearestWork/Ideator/Critic/compare/promote/prune。
 
 P3 目标 CLI：
 
@@ -92,7 +100,7 @@ edara init / ask / ingest / run / status / show / review / ledger / export
 ## 6. 测试与证据
 
 - 测试统一走 `python tools/test_runner.py run -- ...`，使用仓库外隔离目录、fake provider。
-- P0 只做文档/链接/JSON 检查；P1a 起补核心测试。
+- P1a 核心测试：`tests/framework/test_p1a_slice.py`、`test_p1a_live_ledger.py`；当前定向 29 项通过（含 version/CLI），未跑全量。
 - 不要用测试数量、fake node 数、artifact 数代替科研价值；P3 只做可读性/可追溯性验收，不宣称科学有效性。
 - 历史证据：`evaluation/manifests/p333-*.json` 原样保留；P0 基线见 `evaluation/manifests/p0-baseline-20261020.json`。
 

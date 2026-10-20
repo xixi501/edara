@@ -10,7 +10,7 @@
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
-| P1a 实现 | `src/edara/framework/p1a/`；fake golden slice + LERF PDF fake run 已通过 |
+| P1a 实现 | `src/edara/framework/p1a/`（commit `b83d03c`）；fake golden slice + LERF PDF fake run 已通过 |
 | P1a 运行证据 | `runtime-data/p1a-slice-20261020-v7`：20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0（fake，不是科学结果） |
 | P1a live 阻塞 | 当前会话无 `DEEPSEEK_API_KEY`；未发起真实模型调用 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |

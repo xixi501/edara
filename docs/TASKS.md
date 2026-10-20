@@ -75,7 +75,7 @@
 - [x] P1b-05 Branch/Statepoint/Budget：spawn/compare/promote/prune
   - 证据：2 branches，每支 300,000 微美元 budget；1 compare、1 promote、1 prune 保留；statepoints before_promote/promoted；现有 live 的 spent 追踪为 0，全局 8,162 为权威
 - [x] P1b-06 Decision Brief 装配
-  - 证据：`decision_brief.md`/`.json`；最新 brief `brief-39991b7a7a8bcb93147ea1c5`
+  - 证据：`decision_brief.md`/`.json`；最新 brief `brief-d96bf9615802139618288987`
 - [x] P1b-07 分支失败/剪枝保留证据/费用
   - 证据：pruned branch 保留；失败 critic 格式调用 512 微美元保留；unknown/not_sent=0
 - [x] P1b-08 单篇 fake/真实 run（P1 合计 ≤$1）

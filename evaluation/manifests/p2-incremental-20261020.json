@@ -1,0 +1,54 @@
+{
+  "schema_version": "edara.p2-incremental/v1",
+  "generated_at": "2026-10-20T23:50:00+08:00",
+  "status": "fake_validated",
+  "scope": "P2 supplement: add new corpus paper, archive active derived P2 artifacts, retain corpus/evidence, rebuild derived P2 graph; old P3 Proposal untouched",
+  "command": "edara-p2 supplement --workspace ... --manifest ... --reason ... --mode fake/live ...",
+  "archive": {
+    "tables": [
+      "p2_briefs",
+      "p2_methods",
+      "p2_ideas",
+      "p2_gaps",
+      "p2_cross_edges",
+      "p2_mechanisms",
+      "p2_mechanism_links",
+      "p2_conditions",
+      "p2_condition_links",
+      "p2_branches",
+      "p2_merges",
+      "p2_review_batches",
+      "p2_review_batch_items"
+    ],
+    "reviews": "p2_idea/p2_method reviews archived and removed from active",
+    "preserved": [
+      "papers",
+      "evidence",
+      "sections",
+      "p1a reviews",
+      "p3 proposal",
+      "p3 rubric review",
+      "costs",
+      "calls",
+      "jobs"
+    ]
+  },
+  "test": {
+    "name": "tests/framework/test_p2_incremental.py::test_p2_supplement_archives_derived_graph_and_rebuilds",
+    "result": "passed",
+    "before_papers": 5,
+    "after_papers": 6,
+    "archived_old_gaps": true,
+    "archived_old_briefs": true,
+    "new_graph": true
+  },
+  "limits": [
+    "Fake clients only in this validation",
+    "Derived graph is rebuilt from all evidence; not a targeted per-node recompute",
+    "Live supplement not run",
+    "P3 must be rerun explicitly after a new P2 brief"
+  ],
+  "tests": {
+    "combined_targeted": 183
+  }
+}

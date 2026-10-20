@@ -1,0 +1,108 @@
+# P2 受控增量（FF-02）
+
+> 状态：**fake 已验证；live 未跑。**
+> 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
+> 代码：`src/edara/framework/p2/incremental.py`
+> CLI：`edara-p2 supplement`
+
+## 1. 为什么不是“全量重跑”
+
+直接对已有 workspace 再跑 `P2Runner` 会：
+
+- 旧 mechanisms/cross/gaps/ideas/methods 仍在；
+- policy 看到非空计数，可能跳过重建；
+- 新旧混在一起，无法判断哪些是当前图。
+
+所以 FF-02 采用：
+
+```text
+保留 corpus + evidence + P1a reviews
+→ 归档旧 P2 派生对象
+→ 从空派生表重建
+→ 旧 P3 Proposal 不动
+```
+
+这是**受控重建**，不是精确的局部节点重算。
+
+## 2. 命令
+
+```bash
+edara-p2 supplement \
+  --workspace ... \
+  --manifest new-papers.json \
+  --reason "missing baseline evidence" \
+  --mode live \
+  --atomize-model-config ... \
+  ... \
+  --parser-config ...
+```
+
+`--manifest` 只包含新增论文；已有 reference_id 会跳过。
+
+## 3. 归档内容
+
+旧对象写入 `p2_derived_archive`：
+
+- briefs
+- methods
+- ideas
+- gaps
+- cross edges
+- mechanisms / links
+- conditions / links
+- branches
+- merges
+- review batches
+- p2 idea/method reviews
+
+从 active 表删除，避免旧对象污染新图。
+
+保留：
+
+- `papers`
+- `evidence`
+- `sections`
+- P1a reviews
+- P3 Proposal / Rubric Review
+- calls / costs / jobs
+
+## 4. 事件
+
+`p2_incremental_events` 记录：
+
+```text
+event_id
+reason
+new_references
+archived_counts
+status
+error
+created_at
+```
+
+## 5. 测试
+
+`tests/framework/test_p2_incremental.py`：
+
+- 5-paper fake P2 完成；
+- 新增第 6 篇；
+- 归档旧 gaps/briefs；
+- 重建后 corpus=6；
+- 新 gaps/brief 生成；
+- archive 和 event 表有记录。
+
+结果：**passed**。
+
+## 6. 限制
+
+- 只验证 fake；
+- 重建所有派生对象，不是只重算受影响节点；
+- 重建后需要显式重跑 P3，旧 Proposal 不会自动更新；
+- 旧 P2 brief 文件会被新 brief 覆盖，旧内容在 archive 表中；
+- 没有自动判断“新 paper 是否真的影响某个 gap”。
+
+## 7. 下一步
+
+1. 用 live 跑一次 supplement；
+2. 比较新旧 P2 brief/Proposal；
+3. 再实现真正的 targeted stale：只标记受新 evidence 影响的 gap/idea/method。

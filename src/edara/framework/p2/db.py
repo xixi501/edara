@@ -157,6 +157,22 @@ CREATE INDEX IF NOT EXISTS p2_cross_src ON p2_cross_edges(src_paper);
 CREATE INDEX IF NOT EXISTS p2_cross_dst ON p2_cross_edges(dst_paper);
 CREATE INDEX IF NOT EXISTS p2_ideas_gap ON p2_ideas(gap_id);
 CREATE INDEX IF NOT EXISTS p2_branches_status ON p2_branches(status);
+CREATE TABLE IF NOT EXISTS p2_incremental_events (
+    event_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,
+    new_references TEXT NOT NULL,
+    archived_counts TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_derived_archive (
+    archive_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 

@@ -12,6 +12,7 @@ from ..p1a.client import FakeModelClient, LiveModelClient, heuristic_fake_atomiz
 from ..p1a.db import Database
 from ..p2.agents import mark_stale, rollback, write_decision_brief
 from ..p2.db import ensure_schema
+from ..p2.incremental import run_with_runner
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from ..p2.runner import P2Runner, PaperSpec
@@ -37,6 +38,18 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--idea-model-config", type=Path)
     run.add_argument("--critic-model-config", type=Path)
     run.add_argument("--method-model-config", type=Path)
+    add = c.add_parser("supplement", help="Add papers and rebuild derived P2 artifacts")
+    add.add_argument("--workspace", type=Path, required=True)
+    add.add_argument("--manifest", type=Path, required=True)
+    add.add_argument("--reason", required=True)
+    add.add_argument("--mode", choices=("fake", "live"), default="fake")
+    add.add_argument("--budget-microusd", type=int, default=5_000_000)
+    add.add_argument("--parser-config", type=Path)
+    add.add_argument("--parser-workspace", type=Path)
+    add.add_argument("--max-sections", type=int, default=3)
+    add.add_argument("--max-steps", type=int, default=160)
+    for name in ("atomize", "canonical", "cross", "gap", "idea", "critic", "method"):
+        add.add_argument(f"--{name}-model-config", type=Path)
     status = c.add_parser("status", help="Read P2 state")
     status.add_argument("--workspace", type=Path, required=True)
     export = c.add_parser("export", help="Rewrite p2_decision_brief.md")

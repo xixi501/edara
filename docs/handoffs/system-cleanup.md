@@ -76,9 +76,9 @@ Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test
 
 - tag：`archive/pre-legacy-retirement-20261020`
 - 归档点：`104ed40`
-- 状态：soft archive；文件未删除
+- 状态：retired from current tree；代码/测试在 `legacy/`；入口已移除
 - 记录：[legacy-science-repository](../history/legacy-science-repository.md)
-- 删除 blocker：旧 CLI 退休、25 个旧测试、旧 context/storage 消费者
+- 完成：旧 CLI 入口移除、旧测试归档、当前 175 passed
 
 ## 6. 当前停止条件
 

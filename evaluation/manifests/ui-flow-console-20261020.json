@@ -40,7 +40,7 @@
     "file": "tests/framework/test_ui_server.py",
     "count": 4,
     "result": "4 passed",
-    "combined_targeted": 187
+    "combined_targeted": 175
   },
   "limits": [
     "HITL currently covers proposal decisions and annotations only.",

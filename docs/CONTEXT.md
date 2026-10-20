@@ -238,7 +238,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 - `HANDOFF-plan333.md`、`HANDOFF-plan333-round2.md`、`HANDOFF-2026-10-18.md` 已移入 `docs/history/`，只在历史索引中保留，不再作为当前执行依据。
 - `docs/docset.json` 的 target manual document count 已与实际文档列表对齐（16），避免“目标 15 / 实际 16”的旧账。
 - 旧 `build/` 是生成物，不纳入源码提交；旧 `plan222.md` 只作为 Rubrics v1 冻结来源保留。
-- 旧 `ScienceRepository` 已 soft archive：tag `archive/pre-legacy-retirement-20261020`；文件仍在，删除需等旧 CLI/测试/context 消费者退休。
+- 旧 `ScienceRepository` 已从当前树移入 `legacy/framework/`，测试移入 `legacy/tests/`；tag `archive/pre-legacy-retirement-20261020` 保留快照。old `edara-framework` 入口已移除。
 
 ## 7. 术语
 

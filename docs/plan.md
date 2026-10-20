@@ -64,7 +64,7 @@
 - default rubric 保持 v1，v3 只在 sandbox；
 - P4c/P5 不启动；
 - 新增功能必须先说明是原计划还是 extension；
-- 旧 `ScienceRepository` 已 soft archive（tag `archive/pre-legacy-retirement-20261020`），删除前需完成 blocker 清单。
+- 旧 `ScienceRepository` 已从当前树移入 `legacy/`，`edara-framework` 入口已移除；tag `archive/pre-legacy-retirement-20261020` 保留快照。
 
 ## 3. 目标架构
 

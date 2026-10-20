@@ -2,7 +2,7 @@
 
 > 状态：**supplement + impact + targeted retarget 均完成；P3 v3 已生成。Policy auto-supplement 只完成 fake 验证。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
-> 代码提交：`c853992`、`8a4cf1c`、`baa0803`（targeted retarget）
+> 代码提交：`c853992`、`8a4cf1c`、`baa0803`、`24da6c3`（auto-supplement）
 > 代码：`src/edara/framework/p2/incremental.py`
 > CLI：`edara-p2 supplement`
 

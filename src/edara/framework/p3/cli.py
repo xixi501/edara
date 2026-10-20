@@ -98,12 +98,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "status":
             db = _db(args.workspace)
-            row = db.fetchone("SELECT proposal_id,status,title FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+            row = db.fetchone("SELECT proposal_id,status,title,content_sha256 FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
             review = db.fetchone("SELECT verdict,scores FROM reviews WHERE target_kind='p3_proposal' "
                                  "AND target_id=? ORDER BY rowid DESC LIMIT 1", (row["proposal_id"],)) if row else None
+            proposal_file = args.workspace / "proposal.md"
+            import hashlib
+            file_sha = hashlib.sha256(proposal_file.read_bytes()).hexdigest() if proposal_file.exists() else None
             _print({"status": "ok" if row else "empty", "proposal": dict(row) if row else None,
                     "review": dict(review) if review else None,
-                    "proposal_file": str(args.workspace / "proposal.md") if (args.workspace / "proposal.md").exists() else None})
+                    "proposal_file": str(proposal_file) if proposal_file.exists() else None,
+                    "file_sha256": file_sha,
+                    "hash_match": bool(row and file_sha and row["content_sha256"] == file_sha)})
             db.close()
             return 0
         if args.command == "export":

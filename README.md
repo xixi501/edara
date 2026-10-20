@@ -22,7 +22,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
 | 新架构 | P1a/P1b/P2/P3 已实现并跑通 live：`src/edara/framework/p1a/`、`p1b/`、`p2/`、`p3/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
 | 文档 | P0/P1/P2 已验收；P3 交接见 `docs/handoffs/phase3.md`；P3 gate 达到（带限制） |
-| 测试 | 当前 202 个测试文件；P3 tests 14；P1/P2/P3/CLI/version 定向 164 passed |
+| 测试 | 当前 202 个测试文件；P3 tests 16；P1/P2/P3/CLI/version 定向 166 passed |
 
 ## 目标架构（P1 起）
 

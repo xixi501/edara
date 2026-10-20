@@ -55,7 +55,7 @@ Proposal 内容包括：Problem、Gap、Idea、Method、Validation、Risks、Unk
 | 无 fake acceptance | 通过 | incomplete 强制不能 accepted；有测试 |
 | 费用/unknown/分支记录完整 | 通过 | P3 5 calls，14,144；P2 分支/statepoint 保留 |
 | P3 只做可读性/可追溯性 | 通过 | 不宣称科学有效性 |
-| P3 测试 | 14 passed | Editor/Reviewer/14 Rubrics/incomplete/reject/revision/CLI |
+| P3 测试 | 16 passed | Editor/Reviewer/14 Rubrics/incomplete/reject/revision/CLI |
 
 ## 5. 动态 Rubric 设计（已搭好控制面，未自动激活）
 

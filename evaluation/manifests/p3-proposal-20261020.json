@@ -65,7 +65,7 @@
       "Final Review accepted_with_limits; rubric v1 active",
       "incomplete draft cannot be accepted; revision/re-review tested",
       "11 CLI commands including rubrics/rubric-learn",
-      "14 P3 tests",
+      "16 P3 tests",
       "P3 cost 14,144 microUSD <= 1,000,000",
       "0 unknown, 0 not_sent",
       "P2 evidence/branches/costs untouched"
@@ -81,8 +81,8 @@
   },
   "tests": {
     "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_p2_slice.py tests/framework/test_p2_matrix.py tests/framework/test_p3_slice.py tests/framework/test_p3_rubrics.py tests/framework/test_version.py tests/framework/test_cli.py -q",
-    "result": "164 passed",
-    "p3_tests": 14
+    "result": "166 passed",
+    "p3_tests": 16
   },
   "notes": [
     "P3 produces a readable Proposal, not a peer-reviewed paper.",

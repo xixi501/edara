@@ -117,7 +117,7 @@
 - [x] P3-02 Editor 装配 Proposal
   - 证据：中文 `proposal.md` / `proposal.json`
 - [x] P3-03 Final Reviewer 终审
-  - 证据：accepted_with_limits；incomplete 不得 accepted；14 项 Rubric 全部评分；14 P3 tests
+  - 证据：accepted_with_limits；incomplete 不得 accepted；14 项 Rubric 全部评分；16 P3 tests
 - [x] P3-04 CLI 11 命令 + `tree` + export
   - 证据：run/status/export/show/review/tree/ledger/claims/sources
 - [x] P3-05 可读性/可追溯性验收（不宣称科学有效性）

@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0/P1 已验收；P2 本地五篇 gate 达到（带限制；5 papers / 27 evidence / 8 mechanisms / 6 cross-edges / 3 gaps / 3 ideas / 1 method / 102 P2 collected tests / 78,491 微美元）。P3 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制；12 claims / accepted_with_limits / 11 CLI / 16 P3 tests / 14,144 微美元）。P4 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -158,7 +158,7 @@ Review 规则：
 
 **验收**：3–5 篇、2–3 gap、2–3 idea、1–2 method、1 promote/merge、1 prune、1 次 stale/rollback；≤$5；0 unknown 重发；0 未入账；0 外部维护；0 有效对象丢失；测试 100–150。
 
-**交接/停止**：`docs/handoffs/phase2.md`；不验收 P3 不启动。
+**交接/停止**：`docs/handoffs/phase2.md`；P2 已验收，P3 已完成最小可用版。
 
 ### P3：Proposal + UX
 

@@ -41,6 +41,22 @@ class P3Runner:
         else:
             self.budget_microusd = int(self.db.meta_get("p3_budget_microusd"))
         self.db.meta_set("p3_run_id", self.db.meta_get("p3_run_id") or uuid.uuid4().hex)
+        self._reconcile()
+
+    def _reconcile(self):
+        stale = self.db.fetchall(
+            "SELECT c.call_id,c.held_microusd FROM calls c JOIN jobs j ON j.job_id=c.job_id "
+            "WHERE j.phase='p3' AND c.phase IN ('prepared','dispatching','received_raw')")
+        for row in stale:
+            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
+                            (row["held_microusd"] or 0, "p3_process_restart_before_settlement", now(), row["call_id"]))
+        running = self.db.fetchall("SELECT job_id FROM jobs WHERE phase='p3' AND status='running'")
+        for row in running:
+            self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
+                            ("p3_process_restart", now(), row["job_id"]))
+        if stale or running:
+            self.db.conn.commit()
+            self.db.event("p3", "reconcile", None, {"calls": len(stale), "jobs": len(running)})
 
     def _start(self, kind: str, payload: dict) -> str:
         job_id = "job-" + uuid.uuid4().hex[:16]

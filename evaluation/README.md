@@ -21,7 +21,7 @@
 - P1a：fake golden slice 与 LERF PDF fake run 已通过；live 03 通过（3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元）；reviewer 仅 `rule-source-fidelity/v1`，不是独立科学 Review。
 - P1b：live 03 上完成 2 gaps / 10 nearest work / 2 ideas / 2 idea + 4 edge Critic reviews / 1 compare / 1 promote / 1 prune 保留 / 1 最新 Decision Brief，8,162 微美元；P1 合计 15,379 微美元。
 - P2 本地五篇 gate：5 papers / 27 evidence / 8 mechanisms / 6 cross-edges / 3 gaps / 3 ideas / 1 method / merge+promote+prune / 4 条 review batch / 4 条 recovery / 受控 stale+rollback，78,491 微美元；P2 collected 102 tests、10 CLI 命令。
-- P3：中文 Proposal 1 份、12 claims 全部带 evidence ID、Final Review accepted（readability 5 / traceability 5 / grounding 4 / falsifiability 5）、11 CLI、P3 14 tests、14,144 微美元。只验收可读性/可追溯性。
+- P3：中文 Proposal 1 份、12 claims 全部带 evidence ID、Final Review accepted（readability 5 / traceability 5 / grounding 4 / falsifiability 5）、11 CLI、P3 16 tests、14,144 微美元。只验收可读性/可追溯性。
 - `test-catalog-v1.json`：271 个 current path 全部不在当前树中；只作历史。
 - `feature-registry-v1.json`：168 features；397 个 fixed test 文件引用中 278 个不存在；混合当前与历史，不能直接当当前验收。
 - P0 基线：[p0-baseline-20261020.json](manifests/p0-baseline-20261020.json)。

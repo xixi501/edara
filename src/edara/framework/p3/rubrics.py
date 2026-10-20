@@ -111,6 +111,8 @@ class RubricRegistry:
         focus = [{"criterion_id": key, "weak": value["weak"], "total": value["total"]}
                  for key, value in sorted(counts.items(), key=lambda item: item[1]["weak"], reverse=True)
                  if value["weak"] > 0][:3]
+        if not focus:
+            return {"status": "no_weak_criteria", "observations": len(rows), "activated": False}
         proposal_id = "rubriclearn-" + _sha(_canonical({"scope": scope_key, "focus": focus,
                                                          "observations": len(rows)}))[:20]
         change = {"focus_criteria": focus,

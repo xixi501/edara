@@ -12,8 +12,9 @@ from .models import ClaimDraft, FinalReview, ProposalDraft
 from .rubrics import RubricRegistry
 
 
-def _sha(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+def _sha(value: str | bytes) -> str:
+    raw = value.encode("utf-8") if isinstance(value, str) else value
+    return hashlib.sha256(raw).hexdigest()
 
 
 def _canonical(value) -> str:
@@ -200,6 +201,7 @@ class FinalReviewer:
             scope_key="default", rubric_version=rubric["version"], outcome=review.verdict,
             outcome_source="p3_final_review")
         findings = [item.model_dump(mode="json") for item in review.findings]
+        self.rubrics.analyze_outcomes(scope_key="default", min_observations=2)
         findings.append({"code": "rubric_evaluated",
                          "message": f"{rubric_eval['ratings']} criteria under {rubric['version']} ({observation_id})"})
         scores = {str(key): int(value) for key, value in review.scores.items()}
@@ -296,19 +298,24 @@ def write_proposal(db: Database, workspace: Path) -> dict:
               "- 证据来自 5 篇本地论文、每篇 3 个 section，不是系统综述。",
               "- Method/Validation 是 prospective，没有运行实验。"]
     content = "\n".join(lines) + "\n"
-    json_value = {**payload, "status": row["status"],
+    proposal_path = Path(workspace) / "proposal.md"
+    proposal_path.write_text(content, encoding="utf-8")
+    content_sha = _sha(proposal_path.read_bytes())
+    json_value = {**payload, "status": row["status"], "proposal_sha256": content_sha,
                   "review": {"verdict": review["verdict"], "scores": review["scores"],
                              "findings": json.loads(review["findings"])} if review else None,
                   "rubric_evaluation": {"version": rubric_eval["rubric_version"],
                                         "reviewer": rubric_eval["reviewer"],
                                         "ratings": json.loads(rubric_eval["ratings_json"])} if rubric_eval else None}
-    (Path(workspace) / "proposal.md").write_text(content, encoding="utf-8")
     (Path(workspace) / "proposal.json").write_text(
         json.dumps(json_value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    db.execute("UPDATE p3_proposals SET content_md=?, content_json=?, updated_at=? WHERE proposal_id=?",
-               (content, json.dumps(json_value, ensure_ascii=False, sort_keys=True), now(), row["proposal_id"]))
+    db.execute("UPDATE p3_proposals SET content_md=?, content_json=?, content_sha256=?, updated_at=? "
+               "WHERE proposal_id=?",
+               (content, json.dumps(json_value, ensure_ascii=False, sort_keys=True), content_sha, now(),
+                row["proposal_id"]))
     db.meta_set("p3_proposal_file", str(Path(workspace) / "proposal.md"))
     db.event("p3", "proposal_written", row["proposal_id"], {"status": row["status"]})
     return {"proposal_id": row["proposal_id"], "status": row["status"],
             "path": str(Path(workspace) / "proposal.md"), "claims": len(payload.get("claims", [])),
-            "evidence": len(evidence), "review": review["verdict"] if review else None}
+            "evidence": len(evidence), "review": review["verdict"] if review else None,
+            "sha256": content_sha}

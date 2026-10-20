@@ -15,7 +15,7 @@ from edara.framework.p3.cli import main as p3_main
 from edara.framework.p3.fake import heuristic_editor, heuristic_final_review
 from edara.framework.p3.runner import P3Runner
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.p1a.db import Database
+from edara.framework.p1a.db import Database, now
 
 
 def _p2_workspace(tmp_path: Path) -> Path:
@@ -185,5 +185,46 @@ def test_p3_revision_and_re_review(tmp_path):
         assert result["revisions"] == 1
         assert runner.db.fetchone("SELECT COUNT(*) n FROM p3_revisions")["n"] == 1
         assert calls["n"] == 2
+    finally:
+        runner.close()
+
+
+def test_p3_proposal_hash_detects_edit(tmp_path, capsys):
+    workspace = _p2_workspace(tmp_path)
+    runner = _p3_runner(workspace)
+    try:
+        assert runner.run()["status"] == "done"
+    finally:
+        runner.close()
+    capsys.readouterr()
+    assert p3_main(["status", "--workspace", str(workspace)]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["hash_match"] is True
+    with (workspace / "proposal.md").open("a", encoding="utf-8") as handle:
+        handle.write("\nmanual edit\n")
+    assert p3_main(["status", "--workspace", str(workspace)]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["hash_match"] is False
+
+
+def test_p3_reconcile_closes_stale_work(tmp_path):
+    workspace = _p2_workspace(tmp_path)
+    db = Database(workspace / "research.db")
+    db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at,started_at) "
+               "VALUES(?,?,?,?,?,?,?,?)",
+               ("job-stale", "p3", "p3_editor", "p3", "running", "{}", now(), now()))
+    db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,cost_microusd,held_microusd,"
+               "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+               ("call-stale", "job-stale", "p3_editor", "live", "deepseek", "dispatching", 1, 0, 55, now(), now()))
+    db.conn.commit()
+    db.close()
+    runner = P3Runner(workspace, mode="fake", editor_client=FixtureJsonClient(p3_editor=heuristic_editor),
+                      reviewer_client=FixtureJsonClient(p3_final_review=heuristic_final_review))
+    try:
+        job = runner.db.fetchone("SELECT status FROM jobs WHERE job_id='job-stale'")
+        call = runner.db.fetchone("SELECT phase,held_microusd FROM calls WHERE call_id='call-stale'")
+        assert job["status"] == "blocked"
+        assert call["phase"] == "unknown"
+        assert call["held_microusd"] == 55
     finally:
         runner.close()

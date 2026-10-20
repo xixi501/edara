@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS p3_proposals (
     title TEXT NOT NULL,
     content_md TEXT NOT NULL,
     content_json TEXT NOT NULL,
+    content_sha256 TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -85,4 +86,7 @@ CREATE TABLE IF NOT EXISTS p3_revisions (
 def ensure_schema(db: Database):
     ensure_p2_schema(db)
     db.conn.executescript(SCHEMA)
+    columns = {row[1] for row in db.conn.execute("PRAGMA table_info(p3_proposals)")}
+    if "content_sha256" not in columns:
+        db.conn.execute("ALTER TABLE p3_proposals ADD COLUMN content_sha256 TEXT")
     db.conn.commit()

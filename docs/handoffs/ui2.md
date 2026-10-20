@@ -2,6 +2,7 @@
 
 > 状态：**UI-2 完成（Proposal 级 HITL）；append-only 审计；不覆盖 Final Review；无认证；P4c/P5 未启动。**
 > 日期：2026-10-20
+> 代码提交：`f36ee8a`
 > UI：`http://127.0.0.1:8765`
 > 验证：4 个 UI tests；定向 187 passed。
 

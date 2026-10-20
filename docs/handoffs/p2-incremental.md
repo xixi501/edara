@@ -2,7 +2,7 @@
 
 > 状态：**live 已验证：7 papers；supplement + impact + targeted retarget 均完成。P3 v2 在 retarget 后再次 stale。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
-> 代码提交：`c853992`、`8a4cf1c`（live supplement + impact）
+> 代码提交：`c853992`、`8a4cf1c`、`baa0803`（targeted retarget）
 > 代码：`src/edara/framework/p2/incremental.py`
 > CLI：`edara-p2 supplement`
 

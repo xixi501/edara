@@ -13,7 +13,7 @@ from ..p1a.db import Database
 from ..p2.agents import mark_stale, rollback, write_decision_brief
 from ..p2.db import ensure_schema
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
-                       heuristic_p2_ideas, heuristic_p2_method)
+                       heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from ..p2.runner import P2Runner, PaperSpec
 from ..p1b.fake import FixtureJsonClient
 
@@ -48,6 +48,11 @@ def _parser() -> argparse.ArgumentParser:
     stale.add_argument("--workspace", type=Path, required=True)
     stale.add_argument("--branch", required=True)
     stale.add_argument("--reason", default="manual stale drill")
+    for name, text in (("papers", "List corpus papers"), ("graph", "Show canonical graph counts"),
+                       ("gaps", "List P2 gaps"), ("ideas", "List P2 ideas"),
+                       ("methods", "List P2 methods")):
+        command = c.add_parser(name, help=text)
+        command.add_argument("--workspace", type=Path, required=True)
     return p
 
 
@@ -104,7 +109,8 @@ def main(argv: list[str] | None = None) -> int:
                                                             linker=heuristic_fake_linker)
                     fixture = FixtureJsonClient(canonicalize=heuristic_canonical, cross_edges=heuristic_cross,
                                                 p2_gaps=heuristic_p2_gaps, p2_ideas=heuristic_p2_ideas,
-                                                p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method)
+                                                p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                                p2_method_critic=heuristic_p2_method_critic)
                     runner.canonical_client = fixture
                     runner.cross_client = fixture
                     runner.gap_client = fixture
@@ -151,6 +157,30 @@ def main(argv: list[str] | None = None) -> int:
             db = Database(args.workspace / "research.db")
             ensure_schema(db)
             result = mark_stale(db, args.branch, args.reason)
+            db.close()
+            _print(result)
+            return 0
+        if args.command in {"papers", "graph", "gaps", "ideas", "methods"}:
+            db = Database(args.workspace / "research.db")
+            ensure_schema(db)
+            if args.command == "papers":
+                rows = [dict(row) for row in db.fetchall("SELECT reference_id,title,paper_id,status FROM p2_corpus ORDER BY rowid")]
+                result = {"papers": rows}
+            elif args.command == "graph":
+                result = {
+                    "mechanisms": db.fetchone("SELECT COUNT(*) n FROM p2_mechanisms")["n"],
+                    "conditions": db.fetchone("SELECT COUNT(*) n FROM p2_conditions")["n"],
+                    "cross_edges": db.fetchone("SELECT COUNT(*) n FROM p2_cross_edges WHERE status='admitted'")["n"],
+                }
+            elif args.command == "gaps":
+                result = {"gaps": [dict(row) for row in db.fetchall("SELECT gap_id,motif,claim,evidence_ids,status FROM p2_gaps ORDER BY rowid")]}
+            elif args.command == "ideas":
+                result = {"ideas": [dict(row) for row in db.fetchall(
+                    "SELECT i.idea_id,i.title,i.operator,i.status,b.status branch_status,b.score FROM p2_ideas i "
+                    "LEFT JOIN p2_branches b ON b.branch_id=i.branch_id ORDER BY i.rowid")]}
+            else:
+                result = {"methods": [dict(row) for row in db.fetchall(
+                    "SELECT method_id,title,status,branch_id FROM p2_methods ORDER BY rowid")]}
             db.close()
             _print(result)
             return 0

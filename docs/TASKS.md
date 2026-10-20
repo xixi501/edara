@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P2 本地五篇切片完成，P2 全量 gate 未满足；P3 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P2 本地五篇 gate 达到（带限制，待用户验收）；P3 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -97,18 +97,18 @@
   - 证据：1 promote / 1 merge / 1 prune；受控 stale+rollback drill
 - [x] P2-05 完整 subagents；Critic 独立模型家族/context
   - 证据：DeepSeek 生成 + GLM Critic
-- [ ] P2-06 Review 4–8 条/批；partial admission
-  - 未满足：3 条 idea review，无批表
-- [ ] P2-07 一张 recovery 表；删除 lane/guard/attempt/continuation
-  - 未满足：使用 jobs.phase=p2 + reconcile，未统一 recovery 表
-- [ ] P2-08 CLI 9 命令；冻结 study/report/experiment
-  - 未满足：5 命令（run/status/export/rollback/stale）
-- [ ] P2-09 测试 100–150；真实多篇 run（≤$5）
-  - 部分：真实多篇 run 完成（77,382 微美元）；P2 测试 12，未达 100–150
+- [x] P2-06 Review 4–8 条/批；partial admission
+  - 证据：3 idea + 1 method = 4 条 review，batch `batch-c655f675b034cc0db46c`
+- [x] P2-07 一张 recovery 表；删除 lane/guard/attempt/continuation
+  - 证据：`p2_recovery` 4 行；`jobs.phase=p2` + reconcile
+- [x] P2-08 CLI 9 命令；冻结 study/report/experiment
+  - 证据：10 命令（run/status/export/rollback/stale/papers/graph/gaps/ideas/methods）
+- [x] P2-09 测试 100–150；真实多篇 run（≤$5）
+  - 证据：P2 collected tests 102；真实 run 78,491 微美元
 - [x] P2-10 `docs/handoffs/phase2.md`
   - 证据：`docs/handoffs/phase2.md`
 
-**P2 gate**：3–5 篇、2–3 gap、2–3 idea、1–2 method、1 promote/merge、1 prune、1 stale/rollback；0 unknown 重发；0 未入账；0 外部维护。**本地切片达到大部分；全量未通过：测试 12/100–150、CLI 5/9、review batch 3、recovery 表未统一。**
+**P2 gate**：3–5 篇、2–3 gap、2–3 idea、1–2 method、1 promote/merge、1 prune、1 stale/rollback；0 unknown 重发；0 未入账；0 外部维护。**本地五篇 gate 达到（带限制）**：102 P2 collected tests / 10 CLI / review batch 4 / recovery 4 行 / 78,491 微美元；stale 为受控演练，无实验。
 
 ## P3：Proposal + UX
 

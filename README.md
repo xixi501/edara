@@ -7,7 +7,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P2 本地五篇切片完成，但 P2 全量 gate 未满足**：5 篇本地论文 → 跨论文证据图 → 3 gaps → 3 ideas → 1 method → merge/promote/prune → 受控 stale/rollback；P3 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，P1 新入口是 `edara-p1a` + `edara-p1b`。请先读：
+当前处于 **P2 本地五篇 gate 达到（带限制，待用户验收）**：5 篇本地论文 → 跨论文证据图 → 3 gaps → 3 ideas → 1 method → merge/promote/prune → 受控 stale/rollback；P3 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，P1/P2 新入口是 `edara-p1a`、`edara-p1b`、`edara-p2`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)
@@ -21,8 +21,8 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 | 真实 run | `4ee7e52b…` 已归档暂停；0 正式 science、0 Review、0 Proposal |
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
 | 新架构 | P1a/P1b/P2 薄切片已实现并跑通 live：`src/edara/framework/p1a/`、`p1b/`、`p2/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
-| 文档 | P0/P1 已验收；P2 交接见 `docs/handoffs/phase2.md` |
-| 测试 | 当前 200 个测试文件、约 1,301 个 `test_` 函数；P2 测试 12，未达全量 gate 100–150 |
+| 文档 | P0/P1 已验收；P2 交接见 `docs/handoffs/phase2.md`；P2 gate 达到（带限制） |
+| 测试 | 当前 201 个测试文件；P2 collected 102；P1/P2/CLI/version 定向 150 passed |
 
 ## 目标架构（P1 起）
 

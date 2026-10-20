@@ -1,8 +1,8 @@
 {
   "schema_version": "edara.p2-slice-evidence/v1",
   "phase": "P2",
-  "generated_at": "2026-10-20T17:35:00+08:00",
-  "status": "p2_local_five_paper_slice_passed_full_gate_not_met",
+  "generated_at": "2026-10-20T18:05:00+08:00",
+  "status": "p2_local_five_paper_gate_passed_with_limits",
   "workspace_label": "runtime-data/p2-local-20261020-01",
   "corpus": {
     "papers": 5,
@@ -23,53 +23,57 @@
     "gaps": 3,
     "ideas": 3,
     "idea_reviews": 3,
+    "method_reviews": 1,
+    "review_batches": 1,
+    "review_batch_target_count": 4,
     "branches": 4,
     "promoted_idea": 1,
     "merged_idea": 1,
     "pruned_idea": 1,
     "methods": 1,
     "merges": 1,
-    "brief_versions": 2,
-    "latest_brief_id": "p2brief-88bd0a98747058e7d1f01492",
+    "brief_versions": 3,
+    "latest_brief_id": "p2brief-0306ba049bb9e6f64eb6d28c",
     "statepoints": 7,
+    "recovery_rows": 4,
     "stale_rollback_drill": true
   },
   "run": {
     "mode": "live",
     "model_deepseek": "deepseek-flash",
     "model_critic": "GLM-5.3-flash",
-    "calls": 32,
+    "calls": 33,
     "unknown": 0,
     "not_sent": 0,
     "external_maintenance": 0,
-    "cost_microusd": 77382,
+    "cost_microusd": 78491,
     "budget_microusd": 5000000,
     "status": "done"
   },
   "failures_preserved": [
     {
       "kind": "atomize",
-      "reason": "empty content; response text was in reasoning_content and was recovered",
+      "reason": "empty content recovered from reasoning_content",
       "paid_retry": true
     },
     {
       "kind": "canonicalize",
-      "reason": "output truncated at 4096 tokens; rerun with 16384-token profile",
+      "reason": "4096-token truncation; rerun with 16384-token profile",
       "paid_retry": true
     },
     {
       "kind": "find_gaps",
-      "reason": "model returned free-text motifs; normalized to the allowed motif vocabulary",
+      "reason": "free-text motifs normalized to allowed vocabulary",
       "paid_retry": true
     },
     {
       "kind": "method",
-      "reason": "validation entries were objects; normalized to text",
+      "reason": "validation objects normalized to text",
       "paid_retry": true
     }
   ],
   "p2_gate": {
-    "verdict": "slice_passed_full_gate_not_met",
+    "verdict": "passed_with_limits",
     "user_acceptance": "pending",
     "met": [
       "5 local papers",
@@ -79,17 +83,20 @@
       "1 promoted and 1 merged",
       "1 pruned but preserved",
       "controlled stale/rollback drill",
-      "77,382 microUSD <= 5,000,000",
+      "102 P2 collected tests; 150 targeted P1/P2/CLI/version tests pass",
+      "10 P2 CLI commands",
+      "review batch: 4 reviews in one complete batch",
+      "one p2_recovery table with 4 preserved failure rows",
+      "78,491 microUSD <= 5,000,000",
       "0 unknown, 0 not_sent, 0 external maintenance",
       "old run and user file untouched"
     ],
-    "not_met": [
-      "P2 test target 100-150: only 12 P2 tests (60 targeted P1/P2/CLI tests pass)",
-      "P2 CLI target 9 commands: 5 implemented (run/status/export/rollback/stale)",
-      "Review batch target 4-8: 3 idea reviews; no batch review table",
-      "one unified recovery table is not implemented; P2 uses jobs.phase='p2' plus reconcile",
-      "no natural stale merge; stale/rollback is a controlled drill",
-      "full repository suite is not green; old science_repository tests fail outside P1/P2"
+    "limits": [
+      "stale/rollback is a controlled drill, not a naturally occurring stale merge",
+      "canonical mechanisms and cross-paper edges are model-proposed; they are not peer-reviewed",
+      "the Method/Plan is prospective; no experiment was run",
+      "full repository suite is not green; old science_repository tests fail outside P1/P2",
+      "review batch is 4 reviews, at the bottom of the 4-8 range"
     ]
   },
   "review_boundary": {
@@ -103,13 +110,12 @@
     ]
   },
   "tests": {
-    "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_p2_slice.py tests/framework/test_version.py tests/framework/test_cli.py -q",
-    "result": "60 passed",
-    "p2_tests": 12
+    "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_p2_slice.py tests/framework/test_p2_matrix.py tests/framework/test_version.py tests/framework/test_cli.py -q",
+    "result": "150 passed",
+    "p2_collected": 102
   },
   "notes": [
     "This is a local five-paper P2 slice, not a systematic review.",
-    "The Method/Plan is prospective; no experiment was run.",
     "P3 is not started."
   ]
 }

@@ -4,6 +4,8 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..p1b.models import CriticFinding
+
 
 RELATIONS = ("supports", "contradicts", "bounds", "extends", "alternative_to")
 GAP_MOTIFS = (
@@ -87,8 +89,15 @@ class MethodOutput(Contract):
     methods: tuple[MethodDraft, ...] = ()
 
 
+class MethodCriticOutput(Contract):
+    verdict: Literal["accepted", "accepted_with_limits", "insufficient", "rejected"] = Field()
+    scores: dict[str, int] = Field(default_factory=dict)
+    findings: tuple[CriticFinding, ...] = ()
+    reason: str = Field(min_length=4)
+
+
 class P2PolicyDecision(Contract):
     action: Literal["ingest", "atomize", "link", "review", "canonicalize", "cross_edges",
-                    "find_gaps", "ideate", "critic", "decide", "method", "brief", "stop"]
+                    "find_gaps", "ideate", "critic", "decide", "method", "method_review", "brief", "stop"]
     target: str | None = None
     reason: str = Field(min_length=1)

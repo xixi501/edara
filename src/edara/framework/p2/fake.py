@@ -105,6 +105,12 @@ def heuristic_p2_critic(prompt: str) -> dict:
             "reason": "Fixture review only."}
 
 
+def heuristic_p2_method_critic(prompt: str) -> dict:
+    return {"verdict": "accepted_with_limits", "scores": {"support": 4, "feasibility": 3, "falsifiability": 4},
+            "findings": [{"code": "fixture_method_review", "message": "Deterministic P2 fixture method review."}],
+            "reason": "Fixture method review only."}
+
+
 def heuristic_p2_method(prompt: str) -> dict:
     return {"methods": [{
         "title": "Fixture cross-paper validation",

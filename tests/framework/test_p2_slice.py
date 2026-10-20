@@ -12,7 +12,7 @@ from edara.framework.p1b.fake import FixtureJsonClient
 from edara.framework.p2.agents import _as_text, _normalize_motif, mark_stale, rollback
 from edara.framework.p2.cli import main as p2_main
 from edara.framework.p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic,
-                                     heuristic_p2_gaps, heuristic_p2_ideas, heuristic_p2_method)
+                                     heuristic_p2_gaps, heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from edara.framework.p2.runner import P2Runner, PaperSpec
 
 
@@ -40,7 +40,8 @@ def _runner(tmp_path: Path) -> P2Runner:
     runner.atomize_client = FakeModelClient(runner.db, atomizer=heuristic_fake_atomizer, linker=heuristic_fake_linker)
     fixture = FixtureJsonClient(canonicalize=heuristic_canonical, cross_edges=heuristic_cross,
                                 p2_gaps=heuristic_p2_gaps, p2_ideas=heuristic_p2_ideas,
-                                p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method)
+                                p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                p2_method_critic=heuristic_p2_method_critic)
     runner.canonical_client = fixture
     runner.cross_client = fixture
     runner.gap_client = fixture
@@ -66,6 +67,8 @@ def test_p2_five_paper_slice_creates_graph_merge_and_method(tmp_path):
         assert result["counts"]["merged"] == 1
         assert result["counts"]["pruned"] == 1
         assert result["counts"]["methods"] == 1
+        assert result["counts"]["method_reviews"] == 1
+        assert result["counts"]["review_batches"] == 1
         assert result["counts"]["briefs"] == 1
         assert result["cost_microusd"] == 0
         brief = (tmp_path / "workspace" / "p2_decision_brief.md").read_text(encoding="utf-8")
@@ -198,3 +201,15 @@ def test_p2_no_gaps_stops_incomplete(tmp_path):
         assert result["counts"]["ideas"] == 0
     finally:
         runner.close()
+
+
+def test_p2_read_commands(tmp_path, capsys):
+    runner = _runner(tmp_path)
+    try:
+        assert runner.run()["status"] == "done"
+    finally:
+        runner.close()
+    workspace = tmp_path / "workspace"
+    for command in ("papers", "graph", "gaps", "ideas", "methods"):
+        assert p2_main([command, "--workspace", str(workspace)]) == 0
+    assert "papers" in capsys.readouterr().out

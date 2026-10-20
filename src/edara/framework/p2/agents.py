@@ -13,8 +13,8 @@ from ..domain.contracts import FrameworkError
 from ..p1a.client import ModelOutputError
 from ..p1a.db import Database, now
 from ..p1b.models import CriticOutput
-from .models import (CanonicalOutput, CrossOutput, GAP_MOTIFS, MethodOutput, P2GapOutput,
-                     P2IdeaOutput)
+from .models import (CanonicalOutput, CrossOutput, GAP_MOTIFS, MethodCriticOutput, MethodOutput,
+                     P2GapOutput, P2IdeaOutput)
 
 
 def _sha(value: str) -> str:
@@ -355,6 +355,65 @@ class P2Critic:
         return {"reviews": count}
 
 
+METHOD_CRITIC_SYSTEM = """You are an independent Critic reviewing one prospective Method/Validation Plan.
+Return exactly one JSON object:
+{"verdict":"accepted|accepted_with_limits|rejected|insufficient",
+ "scores":{"support":1-5,"feasibility":1-5,"falsifiability":1-5},
+ "findings":[{"code":"...","message":"..."}], "reason":"..."}
+Reject or mark insufficient if the method cannot be executed from the supplied evidence, if the validation has no
+comparison/metric/falsifier, or if the method assumes results that were not observed. Do not claim the experiment ran.
+"""
+
+
+class P2MethodCritic:
+    def __init__(self, db: Database, client):
+        self.db = db
+        self.client = client
+        self.reviewer = "p2-independent-critic/v1"
+
+    def run(self, paper_ids: list[str], job_id: str) -> dict:
+        method = self.db.fetchone("SELECT * FROM p2_methods ORDER BY rowid DESC LIMIT 1")
+        if method is None:
+            raise FrameworkError("method_missing", "No P2 method to review")
+        idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (method["idea_id"],))
+        gap = self.db.fetchone("SELECT * FROM p2_gaps WHERE gap_id=?", (idea["gap_id"],)) if idea else None
+        evidence = _evidence(self.db, paper_ids)
+        prompt = _canonical({"method": dict(method), "idea": dict(idea) if idea else None,
+                             "gap": dict(gap) if gap else None, "evidence": evidence})
+        raw = self.client.complete_json(METHOD_CRITIC_SYSTEM, prompt, job_id=job_id, kind="p2_method_critic")
+        if isinstance(raw, dict) and isinstance(raw.get("findings"), list):
+            raw = {**raw, "findings": [
+                ({"code": str(item.get("code", "finding")), "message": _as_text(item.get("message", ""))}
+                 if isinstance(item, dict) else {"code": "finding", "message": _as_text(item)})
+                for item in raw["findings"]
+            ]}
+        try:
+            output = MethodCriticOutput.model_validate(raw)
+        except Exception as error:
+            raise ModelOutputError("P2 Method Critic JSON violates its contract: " + str(error)) from error
+        findings = [item.model_dump(mode="json") for item in output.findings]
+        scores = {str(k): int(v) for k, v in output.scores.items()}
+        target_sha = _sha(_canonical(dict(method)))
+        review_id = "rev-" + _sha(_canonical({"method": method["method_id"], "sha": target_sha,
+                                               "verdict": output.verdict, "scores": scores}))[:24]
+        self.db.execute("INSERT OR IGNORE INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,"
+                        "verdict,findings,reviewer,scores,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (review_id, "p2", "p2_method", method["method_id"], target_sha, output.verdict,
+                         _canonical(findings), self.reviewer, _canonical(scores), now()))
+        self.db.conn.commit()
+        reviews = self.db.fetchall("SELECT review_id,target_kind,target_id FROM reviews "
+                                   "WHERE target_kind IN ('p2_idea','p2_method') ORDER BY rowid LIMIT 4")
+        batch_id = "batch-" + _sha(_canonical([row["review_id"] for row in reviews]))[:20]
+        self.db.execute("INSERT OR IGNORE INTO p2_review_batches(batch_id,target_count,status,created_at) "
+                        "VALUES(?,?,?,?)", (batch_id, len(reviews), "complete", now()))
+        for row in reviews:
+            self.db.execute("INSERT OR IGNORE INTO p2_review_batch_items(batch_id,review_id,target_kind,target_id) "
+                            "VALUES(?,?,?,?)", (batch_id, row["review_id"], row["target_kind"], row["target_id"]))
+        self.db.conn.commit()
+        self.db.event("p2", "method_reviewed", method["method_id"], {"verdict": output.verdict, "batch": batch_id})
+        return {"method_review": 1, "batch_id": batch_id, "target_count": len(reviews)}
+
+
 class P2Decider:
     def __init__(self, db: Database):
         self.db = db
@@ -479,6 +538,8 @@ def write_decision_brief(db: Database, workspace: Path, paper_ids: list[str]) ->
     ideas = db.fetchall("SELECT * FROM p2_ideas ORDER BY rowid")
     branches = db.fetchall("SELECT * FROM p2_branches ORDER BY rowid")
     reviews = db.fetchall("SELECT * FROM reviews WHERE target_kind='p2_idea' ORDER BY rowid")
+    method_reviews = db.fetchall("SELECT * FROM reviews WHERE target_kind='p2_method' ORDER BY rowid")
+    batches = db.fetchall("SELECT * FROM p2_review_batches ORDER BY rowid")
     methods = db.fetchall("SELECT * FROM p2_methods ORDER BY rowid")
     merge = db.fetchone("SELECT * FROM p2_merges ORDER BY rowid DESC LIMIT 1")
     promoted = db.fetchone("SELECT * FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'")
@@ -530,6 +591,16 @@ def write_decision_brief(db: Database, workspace: Path, paper_ids: list[str]) ->
         findings = json.loads(row["findings"])
         lines.append(f"| {row['target_id']} | {row['verdict']} | {_cell(row['scores'] or '{}')} | "
                      f"{_cell('; '.join(f.get('code','') + ': ' + f.get('message','') for f in findings))} |")
+    if method_reviews:
+        lines += ["", "## Method Critic review", "", "| method | verdict | scores | findings |", "|---|---|---|---|"]
+        for row in method_reviews:
+            findings = json.loads(row["findings"])
+            lines.append(f"| {row['target_id']} | {row['verdict']} | {_cell(row['scores'] or '{}')} | "
+                         f"{_cell('; '.join(f.get('code','') + ': ' + f.get('message','') for f in findings))} |")
+    if batches:
+        lines += ["", "## Review batch", ""]
+        for row in batches:
+            lines.append(f"- `{row['batch_id']}`: {row['target_count']} reviews, {row['status']}")
     if merge:
         lines += ["", "## Merge", "", f"- `{merge['merge_id']}`: {merge['reason']}", f"- sources: {merge['source_branch_ids']}"]
     lines += ["", "## Method / Validation Plan", ""]
@@ -551,6 +622,7 @@ def write_decision_brief(db: Database, workspace: Path, paper_ids: list[str]) ->
                   "ideas": len(ideas), "methods": len(methods),
                   "promoted": promoted["branch_id"] if promoted else None,
                   "method": method["method_id"] if method else None,
+                  "method_reviews": len(method_reviews), "review_batches": len(batches),
                   "statepoint": statepoint, "reviewer": "p2-independent-critic/v1",
                   "scientific_validation": False}
     brief_id = "p2brief-" + _sha(_canonical(json_value))[:24]

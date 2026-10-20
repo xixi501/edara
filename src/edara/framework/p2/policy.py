@@ -25,6 +25,8 @@ class P2State:
     reviewed_ideas: int
     promoted: int
     methods: int
+    method_reviews: int
+    review_batches: int
     briefs: int
 
     def digest(self) -> str:
@@ -52,6 +54,8 @@ def load_state(db: Database, target_papers: int) -> P2State:
         reviewed_ideas=n("SELECT COUNT(DISTINCT target_id) n FROM reviews WHERE target_kind='p2_idea'"),
         promoted=n("SELECT COUNT(*) n FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'"),
         methods=n("SELECT COUNT(*) n FROM p2_methods"),
+        method_reviews=n("SELECT COUNT(*) n FROM reviews WHERE target_kind='p2_method'"),
+        review_batches=n("SELECT COUNT(*) n FROM p2_review_batches"),
         briefs=n("SELECT COUNT(*) n FROM p2_briefs"),
     )
 
@@ -82,6 +86,8 @@ class P2Policy:
             return P2PolicyDecision(action="decide", reason="Reviewed ideas need merge/promote/prune.")
         if state.methods == 0:
             return P2PolicyDecision(action="method", reason="A promoted direction needs one Method/Validation Plan.")
+        if state.method_reviews == 0:
+            return P2PolicyDecision(action="method_review", reason="The Method/Plan needs an independent Critic review and batch.")
         if state.briefs == 0:
             return P2PolicyDecision(action="brief", reason="The multi-paper Decision Brief is not assembled.")
         return P2PolicyDecision(action="stop", reason="P2 Decision Brief is complete.")

@@ -121,6 +121,29 @@ CREATE TABLE IF NOT EXISTS p2_merges (
     reason TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS p2_review_batches (
+    batch_id TEXT PRIMARY KEY,
+    target_count INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_review_batch_items (
+    batch_id TEXT NOT NULL,
+    review_id TEXT NOT NULL,
+    target_kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    PRIMARY KEY(batch_id,review_id)
+);
+CREATE TABLE IF NOT EXISTS p2_recovery (
+    recovery_id TEXT PRIMARY KEY,
+    job_id TEXT,
+    call_id TEXT,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    held_microusd INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS p2_briefs (
     brief_id TEXT PRIMARY KEY,
     promoted_branch_id TEXT NOT NULL,

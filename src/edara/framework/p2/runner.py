@@ -13,7 +13,7 @@ from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
 from ..p1a.ingest import ingest_paper
 from .agents import (Canonicalizer, CrossLinker, MethodDesigner, P2Critic, P2Decider,
-                     P2GapFinder, P2Ideator, rollback, write_decision_brief)
+                     P2GapFinder, P2Ideator, P2MethodCritic, rollback, write_decision_brief)
 from .db import ensure_schema
 from .policy import P2Policy, load_state
 
@@ -71,13 +71,25 @@ class P2Runner:
         for row in stale:
             self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
                             (row["held_microusd"] or 0, "p2_process_restart_before_settlement", now(), row["call_id"]))
+            self._recovery("stale_call", row["call_id"], "unknown", "p2_process_restart_before_settlement",
+                           row["held_microusd"] or 0, call_id=row["call_id"])
         running = self.db.fetchall("SELECT job_id FROM jobs WHERE phase='p2' AND status='running'")
         for row in running:
             self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
                             ("p2_process_restart", now(), row["job_id"]))
+            self._recovery("stale_job", row["job_id"], "blocked", "p2_process_restart", 0)
         if stale or running:
             self.db.conn.commit()
             self.db.event("p2", "reconcile", None, {"calls": len(stale), "jobs": len(running)})
+
+    def _recovery(self, kind: str, reference: str, status: str, error: str, held: int = 0, *,
+                  call_id: str | None = None):
+        recovery_id = "rec-" + _sha(f"{kind}:{reference}:{now()}")[:20]
+        self.db.execute("INSERT OR IGNORE INTO p2_recovery(recovery_id,job_id,call_id,kind,status,error,"
+                        "held_microusd,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                        (recovery_id, reference if kind != "stale_call" else None, call_id,
+                         kind, status, error, int(held), now()))
+        self.db.conn.commit()
 
     @property
     def paper_ids(self) -> list[str]:
@@ -101,6 +113,7 @@ class P2Runner:
         self.db.execute("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
                         (str(error), now(), job_id))
         self.db.conn.commit()
+        self._recovery("job_failed", job_id, "failed", str(error))
 
     def _record(self, state, decision):
         decision_id = "dec-" + uuid.uuid4().hex[:16]
@@ -211,7 +224,7 @@ class P2Runner:
                 if paper_id:
                     self.db.meta_set("p2_review_done:" + paper_id, "1")
                 continue
-            if decision.action in {"canonicalize", "cross_edges", "find_gaps", "ideate", "critic", "decide", "method", "brief"}:
+            if decision.action in {"canonicalize", "cross_edges", "find_gaps", "ideate", "critic", "decide", "method", "method_review", "brief"}:
                 job = self._start(decision.action, {})
                 try:
                     if decision.action == "canonicalize":
@@ -235,6 +248,8 @@ class P2Runner:
                     elif decision.action == "method":
                         result = MethodDesigner(self.db, self.method_client,
                                                 branch_budget_microusd=max(1, self.budget_microusd // 3)).run(self.paper_ids, job)
+                    elif decision.action == "method_review":
+                        result = P2MethodCritic(self.db, self.critic_client).run(self.paper_ids, job)
                     else:
                         result = write_decision_brief(self.db, self.workspace, self.paper_ids)
                 except BudgetExceeded as error:
@@ -273,7 +288,10 @@ class P2Runner:
             "merged": self.db.fetchone("SELECT COUNT(*) n FROM p2_branches WHERE status='merged'")["n"],
             "pruned": self.db.fetchone("SELECT COUNT(*) n FROM p2_branches WHERE status='pruned'")["n"],
             "methods": self.db.fetchone("SELECT COUNT(*) n FROM p2_methods")["n"],
+            "method_reviews": self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE target_kind='p2_method'")["n"],
+            "review_batches": self.db.fetchone("SELECT COUNT(*) n FROM p2_review_batches")["n"],
             "briefs": self.db.fetchone("SELECT COUNT(*) n FROM p2_briefs")["n"],
+            "recovery": self.db.fetchone("SELECT COUNT(*) n FROM p2_recovery")["n"],
         }
         result = {"status": status, "paper_ids": self.paper_ids, "workspace": str(self.workspace),
                   "mode": self.mode, "budget_microusd": self.budget_microusd,

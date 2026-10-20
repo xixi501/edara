@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P0（完成，待用户验收）**；P1a 未启动。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P1a（代码/测试完成，live 待凭证，gate 未通过）**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -31,22 +31,34 @@
 - [x] P0-17 本地提交 P0 文档改动（不 push/merge）
   - 证据：`ddac4f7`（docs: establish phase 0 plan, context, and tasks）
 
-**P0 gate**：P0-04..P0-17 全部完成，用户验收后才进入 P1a。
+**P0 gate**：P0-04..P0-17 全部完成，用户以“继续”授权进入 P1a（2026-10-20）。
 
 ## P1a：单篇 Evidence Map（≤$0.4）
 
-- [ ] P1a-01 建立薄 runner：jobs/lease/幂等提交
-- [ ] P1a-02 建立最小 `research.db` schema
-- [ ] P1a-03 Scout：检索/获取/解析/PaperOutline
-- [ ] P1a-04 Atomizer：按 section 提取 atom/statement + exact quote
-- [ ] P1a-05 Linker：supports/contradicts/bounds/extends 边
-- [ ] P1a-06 Evidence Card + claim 硬 Gate/覆盖软 Gate
-- [ ] P1a-07 partial admission（有效对象先入库）
-- [ ] P1a-08 关闭 summary/memory；按 section/chunk 读
-- [ ] P1a-09 删除 sync 栈及 4 个测试
-- [ ] P1a-10 单篇 fake golden slice
+- [x] P1a-01 建立薄 runner：jobs/lease/幂等提交
+  - 证据：`src/edara/framework/p1a/runner.py`；jobs input_sha/attempt；reconcile
+- [x] P1a-02 建立最小 `research.db` schema
+  - 证据：`src/edara/framework/p1a/db.py`；10 表 + migration
+- [x] P1a-03 Scout：本地 ingest/解析/PaperOutline（外部检索 P1b）
+  - 证据：`src/edara/framework/p1a/ingest.py`；Docling markdown + argument-spine selection
+- [x] P1a-04 Atomizer：按 section 提取 atom/statement + exact quote
+  - 证据：`src/edara/framework/p1a/agents.py`；exact/unique quote gate
+- [x] P1a-05 Linker：supports/contradicts/bounds/extends 边
+  - 证据：`src/edara/framework/p1a/agents.py`；endpoint 校验
+- [x] P1a-06 Evidence Card + claim 硬 Gate/覆盖软 Gate
+  - 证据：`rule-source-fidelity/v1`；accepted_with_limits + coverage_gap
+- [x] P1a-07 partial admission（有效对象先入库）
+  - 证据：`tests/framework/test_p1a_slice.py::test_evidence_map_partial_admission_and_quote_gate`
+- [x] P1a-08 关闭 summary/memory；按 section/chunk 读
+  - 证据：P1a 无 summary/memory 表/调用；按 section 读
+- [x] P1a-09 删除 sync 栈及 4 个测试
+  - 证据：`runtime/graph.py`、`policy.py`、`workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个测试已删除
+- [x] P1a-10 单篇 fake golden slice
+  - 证据：`tests/framework/test_p1a_slice.py` 8 项 + `test_p1a_live_ledger.py` 1 项；LERF PDF fake run `runtime-data/p1a-slice-20261020-v7`（6 admitted/1 relation/7 reviews/$0）
 - [ ] P1a-11 单篇真实 run（≤$0.4）
+  - **阻塞**：当前会话无 `DEEPSEEK_API_KEY`；未发起真实调用
 - [ ] P1a-12 `docs/handoffs/phase1a.md`
+  - 待写：记录 fake 通过、live 阻塞、P1a gate 未通过
 
 **P1a gate**：2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等。
 

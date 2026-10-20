@@ -1,0 +1,221 @@
+"""Explicit local-paper ingestion for the P1a slice.
+
+Supported inputs: Markdown/text/JSON fixtures and PDFs through the existing
+Docling child. No web search is performed in P1a; the paper is supplied by the
+operator. Raw bytes are stored content-addressed; sections keep exact text and
+stable identities.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..domain.contracts import FrameworkError
+from .db import Database, now
+from .models import PaperInfo, SectionInfo
+
+
+@dataclass(frozen=True)
+class IngestedPaper:
+    info: PaperInfo
+    sections: tuple[SectionInfo, ...]
+
+
+def _sha(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _normalise(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _split_markdown(text: str) -> list[tuple[str, str]]:
+    text = _normalise(text)
+    matches = list(re.finditer(r"(?m)^(#{1,4})\s+(.+?)\s*$", text))
+    if not matches:
+        return _split_paragraphs(text)
+    result: list[tuple[str, str]] = []
+    for index, match in enumerate(matches):
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = text[start:end].strip()
+        if body:
+            result.append((match.group(2).strip(), body))
+    return result or _split_paragraphs(text)
+
+
+def _split_paragraphs(text: str, *, target_chars: int = 2400, max_sections: int = 16) -> list[tuple[str, str]]:
+    text = _normalise(text)
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    result: list[tuple[str, str]] = []
+    buffer: list[str] = []
+    size = 0
+    for paragraph in paragraphs:
+        if buffer and size + len(paragraph) + 2 > target_chars:
+            body = "\n\n".join(buffer).strip()
+            first = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)[0][:100].strip()
+            result.append((first or f"Section {len(result) + 1}", body))
+            buffer, size = [], 0
+        buffer.append(paragraph)
+        size += len(paragraph) + 2
+        if len(result) >= max_sections:
+            break
+    if buffer and len(result) < max_sections:
+        body = "\n\n".join(buffer).strip()
+        first = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)[0][:100].strip()
+        result.append((first or f"Section {len(result) + 1}", body))
+    return result
+
+
+def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path) -> str:
+    if not isinstance(parser_config, dict):
+        raise FrameworkError("parser_required", "PDF ingestion requires an explicit parser config")
+    missing = {"python", "resources", "resources_sha256"} - set(parser_config)
+    if missing:
+        raise FrameworkError("parser_required", "Parser config is missing: " + ", ".join(sorted(missing)))
+    from ..literature.parser import DoclingParser
+    parser_workspace.mkdir(parents=True, exist_ok=True)
+    parser = DoclingParser(
+        python=parser_config["python"],
+        resources=parser_config["resources"],
+        workspace=parser_workspace,
+        resources_sha256=parser_config["resources_sha256"],
+        timeout=int(parser_config.get("timeout", 600)),
+    )
+    parsed = parser.parse(raw)
+    markdown = (parsed.structure or {}).get("markdown") if isinstance(parsed.structure, dict) else None
+    text = markdown if isinstance(markdown, str) and markdown.strip() else parsed.text
+    if not text.strip():
+        raise FrameworkError("parse_failed", "Docling returned no text")
+    return text
+
+
+def _select(sections: list[tuple[str, str]], max_sections: int) -> set[int]:
+    """Select a bounded argument spine: abstract, one method, one experiment.
+
+    PDF headings are not always explicit about method; the fallback scores the
+    body for method/experiment vocabulary. Figures, tables and short fragments
+    are penalised. The selection is a navigation aid, not a coverage claim.
+    """
+    if max_sections <= 0:
+        return set()
+    body_weights = {
+        "method": 2, "approach": 2, "experiment": 2, "evaluation": 2, "result": 2,
+        "ablation": 2, "we propose": 2, "we present": 2, "our method": 2,
+        "we optimize": 2, "we train": 2, "we evaluate": 2, "limitation": 1,
+    }
+    abstract, methods, experiments, other = [], [], [], []
+    for index, (title, text) in enumerate(sections):
+        headline = title.casefold()
+        body = text[:6000].casefold()
+        body_score = min(8, sum(weight for word, weight in body_weights.items() if word in body))
+        if re.match(r"^(figure|table)\b", title.strip(), re.I):
+            body_score -= 5
+        if len(text) < 200:
+            body_score -= 2
+        if "abstract" in headline:
+            abstract.append((20 + body_score, -index, index))
+        elif any(word in headline for word in ("experiment", "result", "evaluation", "ablation", "qualitative")):
+            experiments.append((14 + body_score, -index, index))
+        elif any(word in headline for word in ("method", "approach", "framework", "architecture",
+                                                "model", "supervision", "radiance field", "language field")):
+            methods.append((15 + body_score, -index, index))
+        else:
+            other.append((body_score, -index, index))
+    chosen: list[int] = []
+
+    def take(pool):
+        for _score, _order, index in sorted(pool, reverse=True):
+            if index not in chosen:
+                chosen.append(index)
+                return True
+        return False
+
+    for pool in (abstract, methods, experiments):
+        if len(chosen) >= max_sections:
+            break
+        take(pool)
+    for pool in (experiments, methods, other):
+        while len(chosen) < max_sections and take(pool):
+            pass
+    return set(sorted(chosen[:max_sections]))
+
+
+def _read_sections(path: Path, text: str) -> list[tuple[str, str]]:
+    suffix = path.suffix.casefold()
+    if suffix == ".json":
+        value = json.loads(text)
+        if isinstance(value, dict) and isinstance(value.get("sections"), list):
+            sections = []
+            for index, item in enumerate(value["sections"], 1):
+                if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+                    raise FrameworkError("invalid_paper", "JSON sections require title/text")
+                sections.append((str(item.get("title") or f"Section {index}"), _normalise(item["text"])))
+            return [item for item in sections if item[1]]
+        if isinstance(value, dict) and isinstance(value.get("text"), str):
+            return _split_markdown(value["text"])
+        raise FrameworkError("invalid_paper", "JSON paper requires sections[] or text")
+    if suffix in {".md", ".markdown", ".pdf"}:
+        return _split_markdown(text)
+    return _split_paragraphs(text)
+
+
+def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None = None,
+                 parser_config: dict | None = None, parser_workspace: Path | None = None,
+                 max_sections: int = 3, mode: str = "fake") -> IngestedPaper:
+    path = Path(path)
+    if not path.is_file():
+        raise FrameworkError("paper_missing", "Paper path is not a file")
+    raw = path.read_bytes()
+    raw_sha = _sha(raw)
+    existing = db.fetchone("SELECT * FROM papers WHERE raw_sha256=? AND mode=?", (raw_sha, mode))
+    if existing:
+        info = PaperInfo(paper_id=existing["paper_id"], title=existing["title"],
+                         raw_sha256=existing["raw_sha256"], source_path=existing["source_path"])
+        rows = db.fetchall("SELECT * FROM sections WHERE paper_id=? ORDER BY ordinal", (info.paper_id,))
+        sections = tuple(SectionInfo(section_id=r["section_id"], paper_id=r["paper_id"], ordinal=r["ordinal"],
+            title=r["title"], text=r["text"], text_sha256=r["text_sha256"]) for r in rows)
+        return IngestedPaper(info=info, sections=sections)
+
+    suffix = path.suffix.casefold()
+    if suffix == ".pdf":
+        text = _pdf_text(raw, parser_config, Path(parser_workspace or workspace))
+    else:
+        text = raw.decode("utf-8-sig")
+    if not text.strip():
+        raise FrameworkError("paper_empty", "Paper has no text")
+    sections_raw = _read_sections(path, text)
+    if not sections_raw:
+        raise FrameworkError("paper_empty", "Paper has no nonempty sections")
+    selected = _select(sections_raw, max_sections)
+
+    blobs = Path(workspace) / "blobs"
+    blobs.mkdir(parents=True, exist_ok=True)
+    raw_path = blobs / (raw_sha + (path.suffix or ".bin"))
+    if not raw_path.exists():
+        raw_path.write_bytes(raw)
+
+    paper_id = "paper-" + mode + "-" + raw_sha[:12]
+    info = PaperInfo(paper_id=paper_id, title=title or path.stem, raw_sha256=raw_sha,
+                     source_path=str(path))
+    created = now()
+    sections: list[SectionInfo] = []
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
+                     "VALUES(?,?,?,?,?,?,?,?)",
+                     (paper_id, info.title, str(path), raw_sha, raw_path.name, mode, "ingested", created))
+        for ordinal, (section_title, body) in enumerate(sections_raw, 1):
+            section_id = f"{paper_id}:sec:{ordinal:03d}"
+            section = SectionInfo(section_id=section_id, paper_id=paper_id, ordinal=ordinal,
+                title=section_title[:200], text=body, text_sha256=_sha(body.encode("utf-8")))
+            sections.append(section)
+            conn.execute("INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,selected,created_at) "
+                         "VALUES(?,?,?,?,?,?,?,?)",
+                         (section_id, paper_id, ordinal, section.title, section.text,
+                          section.text_sha256, 1 if ordinal - 1 in selected else 0, created))
+    db.event(paper_id, "paper_ingested", paper_id,
+             {"raw_sha256": raw_sha, "sections": len(sections), "selected": len(selected)})
+    return IngestedPaper(info=info, sections=tuple(sections))

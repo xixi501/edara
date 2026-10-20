@@ -17,7 +17,8 @@
 ## 2. 当前状态
 
 - 当前 phase4 run `4ee7e52b…` 已归档暂停：8 decisions、0 science、0 Review、0 Proposal、1 problem_anchor、1,304 reads、284 model operations、202 summary operations、3,555,788 spent、477,771 held。
-- 当前测试：199 个测试文件、约 1,287 个 `test_` 函数。
+- 当前测试：197 个测试文件、约 1,273 个 `test_` 函数（P1a 删除 sync 栈后）。
+- P1a：fake golden slice 与 LERF PDF fake run 已通过；reviewer 仅 `rule-source-fidelity/v1`，不是独立科学 Review；live 单篇因无 `DEEPSEEK_API_KEY` 未执行，P1a gate 未通过。
 - `test-catalog-v1.json`：271 个 current path 全部不在当前树中；只作历史。
 - `feature-registry-v1.json`：168 features；397 个 fixed test 文件引用中 278 个不存在；混合当前与历史，不能直接当当前验收。
 - P0 基线：[p0-baseline-20261020.json](manifests/p0-baseline-20261020.json)。
@@ -50,6 +51,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | 记录 | 用途 |
 |---|---|
 | [p0-baseline-20261020.json](manifests/p0-baseline-20261020.json) | P0 基线：run/账本/计数/文档对账 |
+| [p1a-slice-20261020.json](manifests/p1a-slice-20261020.json) | P1a fake/PDF 证据；live 阻塞；非科学结果 |
 | [p333-stage6-live-pilot-v1.json](manifests/p333-stage6-live-pilot-v1.json) | 真实 pilot 停点/费用/失败；历史 |
 | [p333-materials-validation-v1.json](manifests/p333-materials-validation-v1.json) | M3/M4 维护证据；历史 |
 | [feature-registry-v1.json](manifests/feature-registry-v1.json) | 历史功能索引；当前状态需重建 |

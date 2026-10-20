@@ -2,14 +2,17 @@
 
 > 本文件保存**关键文件、架构、不变量、术语和决策记录**，供后续对话/工程接手时快速恢复上下文。当前路线见 [plan](plan.md)，任务清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 
-## 1. 当前状态（P0）
+## 1. 当前状态（P1a）
 
 | 项 | 值 |
 |---|---|
-| 阶段 | P0 完成，待用户验收；P1a 未启动 |
+| 阶段 | P0 已验收；P1a 代码/测试完成，live 单篇待凭证，P1a gate 未通过 |
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
+| P1a 实现 | `src/edara/framework/p1a/`；fake golden slice + LERF PDF fake run 已通过 |
+| P1a 运行证据 | `runtime-data/p1a-slice-20261020-v7`：20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0（fake，不是科学结果） |
+| P1a live 阻塞 | 当前会话无 `DEEPSEEK_API_KEY`；未发起真实模型调用 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
 | 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |
@@ -21,11 +24,11 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 199 个测试文件、约 1,287 个 `test_` 函数 |
+| 当前测试 | 197 个测试文件、约 1,273 个 `test_` 函数（删除 sync 栈后） |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环未打通。P0 只做文档对账与基线，不改运行代码。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环未打通。P0 完成文档对账与基线；P1a 已把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”跑通，但 live 模型路径尚未验证，且 reviewer 只是来源保真 gate，不是独立科学 Review。
 
 ## 2. 目标架构（P1 起）
 
@@ -58,7 +61,23 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/literature/` | 检索/解析/Docling | 保留 |
 | `src/edara/framework/storage/blobs.py` | 内容寻址 | 保留 |
 
-### 3.2 计划新增（P1）
+### 3.2 P1a 已实现
+
+| 路径 | 作用 |
+|---|---|
+| `src/edara/framework/p1a/models.py` | AtomDraft/StatementDraft/RelationDraft/PolicyDecision 合同 |
+| `src/edara/framework/p1a/db.py` | 最小 `research.db` schema/migration |
+| `src/edara/framework/p1a/ingest.py` | 本地 PDF/Markdown/JSON ingest；Docling markdown 分节；argument-spine 选择 |
+| `src/edara/framework/p1a/client.py` | Fake/Live ModelClient；prepared/dispatching/received_raw/received/unknown；reserve/held |
+| `src/edara/framework/p1a/agents.py` | Atomizer/Linker/RuleReviewer/Evidence Map |
+| `src/edara/framework/p1a/policy.py` | P1a RulePolicy；decision 记录 |
+| `src/edara/framework/p1a/runner.py` | job loop、reconcile、budget、Evidence Map |
+| `src/edara/framework/p1a/cli.py` | `edara-p1a run/status/export` |
+| `tests/framework/test_p1a_slice.py` | golden slice、partial admission、quote gate、coverage、unknown、budget、mode |
+| `tests/framework/test_p1a_live_ledger.py` | 预算 reservation/held 原子性 |
+| `tests/fixtures/p1a/paper.md` | 固定 fake 论文 |
+
+### 3.3 计划新增（P1b/P2）
 
 | 路径 | 作用 |
 |---|---|
@@ -76,7 +95,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `storage/evidence_cards.py` | Evidence Card |
 | `storage/branches.py` | Branch/Statepoint/Budget |
 
-### 3.3 计划删除/归档
+### 3.4 计划删除/归档
 
 - 删除：`runtime/graph.py`、`runtime/policy.py`、`runtime/workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个 sync 测试（P1a；只被测试引用）。
 - 归档：逐案 maintenance/attempt/continuation、5 条反馈 lane（P2）。
@@ -134,6 +153,10 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | ADR-013 | 每个 gap/idea 独立 NearestWork | 防止旧想法当新想法；Critic 必须有最近邻证据 | accepted |
 | ADR-014 | P0 先清理文档并建三份主文档 | 旧 plan/registry/catalog 会误导；先统一事实 | accepted |
 | ADR-015 | P3 只做可读性/可追溯性验收，不宣称科学有效性 | 用户选择；科学评价放 P4 可选 | accepted |
+| ADR-016 | P1a 只做单篇本地 ingest，不执行外部检索/近邻 | 先把来源保真与 Evidence Map 跑通；近邻检索从 P1b 开始 | accepted |
+| ADR-017 | P1a 的 Reviewer 是 `rule-source-fidelity/v1`，只做 quote/endpoint/coverage 机械检查 | 不把机械检查冒充独立科学 Review；科学 Critic 在 P1b/P2 | accepted |
+| ADR-018 | P1a 使用独立 `research.db`，不写旧 `application.sqlite` | 隔离旧 run；旧库只读；P2 再统一 schema | accepted |
+| ADR-019 | P1a live 预算按 quote 原子 reservation，unknown 保留 held | 防止双花/丢失；live 单篇仍需凭证 | accepted |
 
 ## 6. 术语
 

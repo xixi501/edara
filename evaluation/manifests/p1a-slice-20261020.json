@@ -1,0 +1,70 @@
+{
+  "schema_version": "edara.p1a-slice-evidence/v1",
+  "phase": "P1a",
+  "generated_at": "2026-10-20T15:30:00+08:00",
+  "status": "fake_and_pdf_pipeline_passed_live_blocked",
+  "paper": {
+    "title": "LERF: Language Embedded Radiance Fields",
+    "raw_sha256": "3c018686f4dcd6f36eaca517d4d5d54a823d170f442f2ef94f6e89aecacd910d",
+    "paper_id": "paper-fake-3c018686f4dc",
+    "source_kind": "pdf",
+    "parser": "docling markdown structure",
+    "workspace_label": "runtime-data/p1a-slice-20261020-v7"
+  },
+  "run": {
+    "mode": "fake",
+    "model_provider": "fixture",
+    "sections": 20,
+    "selected_sections": 3,
+    "selected_titles": [
+      "Abstract",
+      "3. Language Embedded Radiance Fields",
+      "4. Experiments"
+    ],
+    "evidence": 6,
+    "admitted": 6,
+    "rejected": 0,
+    "relations": 1,
+    "reviews": 7,
+    "cost_microusd": 0,
+    "budget_microusd": 400000,
+    "status": "done"
+  },
+  "review_boundary": {
+    "reviewer": "rule-source-fidelity/v1",
+    "checks": [
+      "exact and unique quote in assigned section",
+      "relation endpoints admitted",
+      "selected-section coverage gap as accepted_with_limits"
+    ],
+    "not_proven": [
+      "semantic support of quote for claim",
+      "independent scientific review",
+      "novelty or research value"
+    ]
+  },
+  "tests": {
+    "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py -q",
+    "result": "9 passed",
+    "coverage": [
+      "partial admission with invalid quote",
+      "quote ambiguity rejection",
+      "coverage gap non-blocking",
+      "unknown stops without map",
+      "budget exceeded stops",
+      "mode isolation",
+      "live reservation/held atomicity",
+      "CLI fake run"
+    ]
+  },
+  "live_run": {
+    "status": "blocked",
+    "reason": "DEEPSEEK_API_KEY is not present in the current session environment",
+    "paid_calls": 0
+  },
+  "notes": [
+    "This is a fixture/heuristic run; it is not a scientific result.",
+    "The real model path is implemented but not executed in this phase.",
+    "No old run, old response or old fee was modified."
+  ]
+}

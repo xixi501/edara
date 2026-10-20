@@ -1,6 +1,6 @@
 # Legacy ScienceRepository 归档记录
 
-> 状态：**hard retired from current tree；旧代码/测试已移入 `legacy/`；Git tag 保留快照。**
+> 状态：**deleted from current tree after archive；Git tag 保留快照。**
 > 归档 tag：`archive/pre-legacy-retirement-20261020`
 > 归档点：`104ed40`
 > 归档日期：2026-10-20
@@ -10,13 +10,13 @@
 旧架构路径：
 
 ```text
-legacy/framework/storage/science_repository.py
-legacy/framework/storage/science_schema.py
-legacy/framework/storage/science_sources.py
-legacy/framework/storage/workspace.py
-legacy/framework/storage/proposal_repository.py
-legacy/framework/storage/execution_maintenance.py
-legacy/framework/cli.py
+src/edara/framework/storage/science_repository.py（已删除，tag 可恢复）
+src/edara/framework/storage/science_schema.py
+src/edara/framework/storage/science_sources.py
+src/edara/framework/storage/workspace.py
+src/edara/framework/storage/proposal_repository.py
+src/edara/framework/storage/execution_maintenance.py
+src/edara/framework/cli.py
 ```
 
 这些文件属于旧 `edara-framework` 研究执行路径，不是当前 P1a/P1b/P2/P3/P4a/P4b/bench/UI 的入口。
@@ -30,7 +30,7 @@ legacy/framework/cli.py
 - `execution_maintenance.py` 提到旧路径字符串
 - 旧 `context/builder.py` 等会使用旧 storage
 
-旧 `edara-framework` 入口已从 `pyproject.toml` 移除；旧代码与旧测试都已移入 `legacy/`，当前 P1–P4b/UI 不 import 旧 storage。
+旧 `edara-framework` 入口已从 `pyproject.toml` 移除；旧代码与旧测试已从当前树删除，tag 可恢复；当前 P1–P4b/UI 不 import 旧 storage。
 
 ## 3. 测试债
 
@@ -65,8 +65,8 @@ git show archive/pre-legacy-retirement-20261020:src/edara/framework/storage/scie
 
 ## 5. 当前状态
 
-- 旧代码在 `legacy/framework/`；
-- 旧测试在 `legacy/tests/`；
+- 旧代码/测试已从当前树删除；
+- tag `archive/pre-legacy-retirement-20261020` 可恢复；
 - `edara-framework` 已从入口移除；
 - 当前定向 175 passed；
 - tag `archive/pre-legacy-retirement-20261020` 保留删除前快照；

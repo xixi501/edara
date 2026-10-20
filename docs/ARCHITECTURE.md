@@ -4,7 +4,7 @@
 
 ## 1. 当前可运行骨架
 
-旧 `edara-framework` 入口已退休，代码与测试移入 `legacy/`。当前入口是：
+旧 `edara-framework` 入口已删除，旧代码/测试由 tag 保留。当前入口是：
 
 ```text
 edara-p1a  → 单篇证据
@@ -17,12 +17,12 @@ edara-bench→ AI Idea Bench public row
 edara-ui   → 只读流程台 + Proposal HITL
 ```
 
-旧运行链（仅历史，见 `legacy/framework/`）：
+旧运行链（仅历史，tag 可恢复）：
 
 ```text
-legacy/framework/cli.py
-→ legacy/framework/runtime/host.py
-→ legacy/framework/storage/science_repository.py
+旧 cli.py（tag 恢复）
+→ 旧 runtime/host.py
+→ 旧 storage/science_repository.py
 ```
 
 当前 P1–P4b/UI 不依赖旧 `storage/science_repository`；旧路径由 tag

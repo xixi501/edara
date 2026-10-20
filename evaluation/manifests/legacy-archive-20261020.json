@@ -1,27 +1,27 @@
 {
   "schema_version": "edara.legacy-archive/v1",
   "generated_at": "2026-10-20T21:20:00+08:00",
-  "status": "retired_from_current_tree",
+  "status": "deleted_after_archive",
   "tag": "archive/pre-legacy-retirement-20261020",
   "head_at_archive": "104ed40",
   "scope": [
-    "legacy/framework/storage/science_repository.py",
-    "legacy/framework/storage/science_schema.py",
-    "legacy/framework/storage/science_sources.py",
-    "legacy/framework/storage/workspace.py",
-    "legacy/framework/storage/proposal_repository.py",
-    "legacy/framework/storage/execution_maintenance.py",
-    "legacy/framework/cli.py"
+    "src/edara/framework/storage/science_repository.py",
+    "src/edara/framework/storage/science_schema.py",
+    "src/edara/framework/storage/science_sources.py",
+    "src/edara/framework/storage/workspace.py",
+    "src/edara/framework/storage/proposal_repository.py",
+    "src/edara/framework/storage/execution_maintenance.py",
+    "src/edara/framework/cli.py"
   ],
   "current_consumers": [
-    "none in current P1-P4b/bench/UI path"
+    "none"
   ],
   "current_new_path_imports_legacy": false,
   "deletion_blockers": [],
-  "restore": "legacy/framework/ or git show archive/pre-legacy-retirement-20261020:src/edara/framework/storage/science_repository.py",
+  "restore": "git show archive/pre-legacy-retirement-20261020:src/edara/framework/storage/science_repository.py",
   "tests": {
-    "legacy_file": "legacy/tests/framework/test_adopted_source_spans.py",
-    "result": "archived, not collected",
+    "legacy_file": "deleted; pre-retirement path tests/framework/test_adopted_source_spans.py",
+    "result": "not collected",
     "current_gate": "175 passed"
   }
 }

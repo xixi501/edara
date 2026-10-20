@@ -1,6 +1,6 @@
 # 操作、恢复与安全边界
 
-> 状态：P4a。当前真实 run 已归档暂停，不再 resume、不再开维护包。`edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a` 已实现并通过 live 切片；P4b/P4c/P5 仍是可选计划。路线见 [plan](plan.md)，架构见 [ARCHITECTURE](ARCHITECTURE.md)，P1b 交接见 [phase1b](handoffs/phase1b.md)。
+> 状态：P4b。当前真实 run 已归档暂停，不再 resume、不再开维护包。`edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b` 已实现并通过 live 切片；P4c/P5 仍是可选计划。路线见 [plan](plan.md)，架构见 [ARCHITECTURE](ARCHITECTURE.md)，P1b 交接见 [phase1b](handoffs/phase1b.md)。
 
 ## 1. 当前状态
 
@@ -78,6 +78,11 @@ edara-p3 status / export / show / review / tree / ledger / claims / sources
 edara-p4a run --workspace <p3-workspace> --mode live \
   --judge-model-config <fixed-glm.json> --budget-microusd 1000000
 edara-p4a status / recompute / report / rubrics
+
+edara-p4b run --workspace <p3-workspace> --mode live \
+  --generator-model-config <fixed-deepseek.json> \
+  --judge-model-config <fixed-glm.json> --budget-microusd 1000000 --repeats 3
+edara-p4b status / recompute / report
 ```
 
 约束：
@@ -115,7 +120,7 @@ edara init / ask / ingest / run / status / show / review / ledger / export
 ## 6. 测试与证据
 
 - 测试统一走 `python tools/test_runner.py run -- ...`，使用仓库外隔离目录、fake provider。
-- P1a/P1b 核心测试：`test_p1a_slice.py`、`test_p1a_live_ledger.py`、`test_p1b_slice.py`、`test_p1b_search.py`；当前定向 169 项通过（含 P4a/version/CLI），未跑全量。
+- P1a/P1b 核心测试：`test_p1a_slice.py`、`test_p1a_live_ledger.py`、`test_p1b_slice.py`、`test_p1b_search.py`；当前定向 171 项通过（含 P4b/version/CLI），未跑全量。
 - 不要用测试数量、fake node 数、artifact 数代替科研价值；P3 只做可读性/可追溯性验收，不宣称科学有效性。
 - 历史证据：`evaluation/manifests/p333-*.json` 原样保留；P0 基线见 `evaluation/manifests/p0-baseline-20261020.json`。
 

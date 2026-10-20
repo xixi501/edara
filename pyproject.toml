@@ -18,6 +18,7 @@ edara-p1b = "edara.framework.p1b.cli:main"
 edara-p2 = "edara.framework.p2.cli:main"
 edara-p3 = "edara.framework.p3.cli:main"
 edara-p4a = "edara.framework.p4a.cli:main"
+edara-p4b = "edara.framework.p4b.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest==8.3.4"]

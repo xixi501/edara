@@ -1,6 +1,6 @@
 # 架构与制品契约
 
-> 状态：P4a。本文描述**当前可运行骨架**、**P1/P2/P3/P4a 本地切片**与**P4b 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P4a 交接见 [phase4a](handoffs/phase4a.md)。
+> 状态：P4b。本文描述**当前可运行骨架**、**P1/P2/P3/P4a/P4b 本地切片**与**P4c 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P4a 交接见 [phase4a](handoffs/phase4a.md)。
 
 ## 1. 当前可运行骨架（P0）
 
@@ -129,7 +129,7 @@ Policy 在链外选择下一步，可回退/循环；runtime 是薄 job queue，
 
 | 当前 | 目标 | 阶段 |
 |---|---|---|
-| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1/P2/P3/P4a（fake/live 切片已通过，带限制） |
+| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1/P2/P3/P4a/P4b（fake/live 切片已通过，带限制） |
 | `science_repository` 全量 task package | 按 paper/section 的 bounded package（P1a 按 section） | P1a（已落） |
 | `science_submission` 全或无 | partial admission + Evidence Card（P1a 已落） | P1a（已落） |
 | 5 条反馈 lane + 逐案 guard | 一张 recovery 表 | P2 |

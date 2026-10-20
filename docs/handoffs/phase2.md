@@ -4,6 +4,7 @@
 > 日期：2026-10-20
 > 工作区：`runtime-data/p2-local-20261020-01`
 > P2 花费：**77,382 微美元**（≤ $5）
+> 代码提交：`659f089`（feat(p2): add local five-paper evidence graph and method slice）
 
 ## 1. 身份与边界
 
@@ -15,6 +16,7 @@
 | 模型 | DeepSeek `deepseek-flash`（atomize/canonical/cross/gap/idea/method）；GLM `GLM-5.3-flash`（P2 Critic） |
 | 旧 run | `4ee7e52b…` 只读；未写旧 DB |
 | 用户文件 | `docs/GROUP-MEETING-2026-10-19.md` 未触碰 |
+| P2 code commit | `659f089` |
 | 预算 | P2 5,000,000 微美元 cap；实际 77,382 |
 
 ## 2. 本阶段做了什么

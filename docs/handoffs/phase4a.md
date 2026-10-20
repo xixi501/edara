@@ -2,7 +2,7 @@
 
 > 状态：**P4a 自动代理实验完成；v2 被拒绝；v3 仅在 sandbox 激活；default 保持 v1；人工盲评 deferred；P4b/P4c/P5 未启动。**
 > 日期：2026-10-20
-> 代码提交：`120bac5`（P4a 主体）、后续 v3 提交
+> 代码提交：`120bac5`（P4a 主体）、`cfce2cd`（v3 candidate/prior gate）
 > 工作区：`runtime-data/p2-local-20261020-01`
 > P4a 花费：**44,818 微美元**（cap 1,000,000）
 > P1+P2+P3+P4a 合计：**152,832 微美元**

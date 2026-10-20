@@ -31,7 +31,7 @@
       "methods": 1,
       "promoted": 1,
       "pruned": 1,
-      "cost_microusd": 64616
+      "cost_microusd": 110088
     },
     "p3": {
       "status": "done",
@@ -49,7 +49,7 @@
       "cost_microusd": 32596
     }
   },
-  "total_cost_microusd": 169947,
+  "total_cost_microusd": 174700,
   "proposal": {
     "proposal_id": "p3prop-f198ee53d81d6a02ecfcca98",
     "sha256": "38eb969b72c8badcb2b380245cd132d395f009f1574d613910c04b1df6e58f2a",
@@ -148,6 +148,13 @@
     "old_preserved": true,
     "new_proposal_created": true,
     "p2_papers": 7,
-    "old_p3_archive": "p3_proposal_archive"
+    "old_p3_archive": "p3_proposal_archive",
+    "targeted_retarget": {
+      "status": "live_done",
+      "affected_ideas": 2,
+      "new_method": "pmethod-5d918433759004e04afa",
+      "new_brief": "p2brief-c581c2b31db5d965e307ffe8",
+      "p3_v2_now_stale": true
+    }
   }
 }

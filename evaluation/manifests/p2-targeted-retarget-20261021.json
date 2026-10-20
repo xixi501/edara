@@ -21,14 +21,35 @@
     "promoted": "pbr-3cf7e681f0fc76053ee7",
     "brief_statepoint": "sp-8fb5d236325cc99b8fd5"
   },
-  "preserved": ["canonical mechanisms", "cross edges", "gaps", "ideas", "old method", "old P3 v2 proposal", "P4b v2 report"],
-  "not_recomputed": ["canonical mechanisms", "cross edges", "gaps", "ideas"],
+  "preserved": [
+    "canonical mechanisms",
+    "cross edges",
+    "gaps",
+    "ideas",
+    "old method",
+    "old P3 v2 proposal",
+    "P4b v2 report"
+  ],
+  "not_recomputed": [
+    "canonical mechanisms",
+    "cross edges",
+    "gaps",
+    "ideas"
+  ],
   "coverage": {
     "selected_evidence": 4,
     "papers": 7,
     "tested_fake": true,
     "live": true
   },
-  "limits": ["Only re-reviews affected ideas; no new gap generation", "P2 brief changed after P3 v2, so P3 v2 is stale again", "No human review"],
-  "tests": {"combined_targeted": 184}
+  "limits": [
+    "Only re-reviews affected ideas; no new gap generation",
+    "P2 brief changed after P3 v2, so P3 v2 is stale again",
+    "No human review"
+  ],
+  "tests": {
+    "combined_targeted": 184
+  },
+  "cost_microusd": 4753,
+  "workspace_total_microusd": 174700
 }

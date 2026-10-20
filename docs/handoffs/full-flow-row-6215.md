@@ -2,7 +2,7 @@
 
 > 状态：**v1 完整流程 + v2 7-paper 版本化重跑完成；两个 Proposal 都保留；人工盲评未做。**
 > Workspace：`D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3`
-> 费用：96,112 microUSD
+> 费用：96,112 microUSD（v1）；7-paper + v2 + retarget 后 174,700 microUSD
 > 模型：DeepSeek Flash + GLM/AutoDL reviewer
 > 日期：2026-10-20（v2 2026-10-21）
 > 代码提交：`223feaa`（P3 版本化重跑）
@@ -46,7 +46,7 @@ P4b:
 | P2 six-paper graph | 64,616 |
 | P3 Proposal | 11,101 |
 | P4b baseline | 14,342 |
-| **合计** | **96,112** |
+| **合计（v1）** | **96,112** |
 
 调用：47 个 received calls。
 

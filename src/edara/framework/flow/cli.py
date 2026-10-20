@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from ..p3.guard import require_allow_new_version
+from ..policy.state import plan as policy_plan
 from .runner import run_existing
 from .full import run_full
 
@@ -44,12 +45,17 @@ def _parser():
     full.add_argument("--p3-budget-microusd", type=int, default=1_000_000)
     full.add_argument("--p4b-budget-microusd", type=int, default=1_000_000)
     full.add_argument("--repeats", type=int, default=3)
+    plan = c.add_parser("plan")
+    plan.add_argument("--workspace", type=Path, required=True)
     return p
 
 
 def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "plan":
+            print(json.dumps(policy_plan(args.workspace), ensure_ascii=False, sort_keys=True, indent=2))
+            return 0
         if args.command == "full":
             result = run_full(args.row, args.workspace, mode=args.mode,
                               parser_config=args.parser_config, parser_workspace=args.parser_workspace,

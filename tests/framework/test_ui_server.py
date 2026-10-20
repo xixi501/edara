@@ -162,3 +162,13 @@ def test_ui_policy_plan(tmp_path):
     data = client.get(f"/api/runs/{run_id}/policy").json()
     assert data["decision"]["action"] in {"run_p3", "run_p4b", "stop"}
     assert data["state"]["papers"] >= 0
+
+
+def test_ui_versions_exposes_current_and_history(tmp_path):
+    workspace = _workspace(tmp_path)
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    data = client.get(f"/api/runs/{run_id}/versions").json()
+    assert data["current"]
+    assert data["versions"]
+    assert data["versions"][0]["current"] is True

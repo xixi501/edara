@@ -175,6 +175,14 @@ class Workspace:
                                ("claims", "p3_claims")):
                 row = self.one(conn, f"SELECT COUNT(*) n FROM {table}") if self._has(conn, table) else None
                 counts[key] = int(row["n"]) if row else 0
+            if self._has(conn, "p2_corpus"):
+                counts["papers"] = int(self.one(conn, "SELECT COUNT(*) n FROM p2_corpus")["n"])
+                counts["evidence"] = int(self.one(
+                    conn, "SELECT COUNT(*) n FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
+                          "WHERE e.status='admitted'")["n"])
+            if proposal:
+                counts["claims"] = int(self.one(conn, "SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
+                                                (proposal["proposal_id"],))["n"])
             costs = self.costs(conn)
             p4b = self.one(conn, "SELECT COUNT(*) n FROM p4b_reports") if self._has(conn, "p4b_reports") else None
             return {"run_id": self.run_id, "label": self.path.name, "workspace": str(self.path),
@@ -215,13 +223,25 @@ class Workspace:
                                       "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x WHERE x.paper_id=papers.paper_id) "
                                       "ORDER BY rowid" if hidden else
                                       "SELECT paper_id,title,status FROM papers ORDER BY rowid")
-            evidence = self.query(conn, "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
-                                        "FROM evidence WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x "
-                                        "WHERE x.paper_id=evidence.paper_id) ORDER BY rowid LIMIT 300" if hidden else
-                                        "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
-                                        "FROM evidence ORDER BY rowid LIMIT 300")
-            claims = self.query(conn, "SELECT claim_id,proposal_id,section,text,evidence_ids "
-                                      "FROM p3_claims ORDER BY rowid LIMIT 300")
+            corpus = self._has(conn, "p2_corpus")
+            if corpus:
+                evidence = self.query(conn, "SELECT e.evidence_id,e.paper_id,e.kind,e.claim,e.payload,e.quote,e.status "
+                                            "FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
+                                            "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x "
+                                            "WHERE x.paper_id=e.paper_id) ORDER BY e.rowid LIMIT 300" if hidden else
+                                            "SELECT e.evidence_id,e.paper_id,e.kind,e.claim,e.payload,e.quote,e.status "
+                                            "FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
+                                            "ORDER BY e.rowid LIMIT 300")
+            else:
+                evidence = self.query(conn, "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
+                                            "FROM evidence WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x "
+                                            "WHERE x.paper_id=evidence.paper_id) ORDER BY rowid LIMIT 300" if hidden else
+                                            "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
+                                            "FROM evidence ORDER BY rowid LIMIT 300")
+            current = self.proposal(conn)
+            claims = (self.query(conn, "SELECT claim_id,proposal_id,section,text,evidence_ids "
+                                       "FROM p3_claims WHERE proposal_id=? ORDER BY rowid LIMIT 300",
+                                 (current["proposal_id"],)) if current else [])
             for item in claims:
                 item["evidence_ids"] = _json(item.get("evidence_ids"), [])
             return {"papers": papers, "evidence": evidence, "claims": claims}
@@ -334,6 +354,21 @@ class Workspace:
                 "B1": pairwise.get("B1", {}), "B2": pairwise.get("B2", {}),
                 "B3": pairwise.get("B3", {})}
 
+    def versions(self) -> dict:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "p3_proposals"):
+                return {"current": None, "versions": []}
+            rows = self.query(conn, "SELECT proposal_id,status,title,content_sha256,created_at "
+                                    "FROM p3_proposals ORDER BY rowid DESC")
+            current = rows[0]["proposal_id"] if rows else None
+            for row in rows:
+                row["current"] = row["proposal_id"] == current
+                row["readable"] = bool(row["title"])
+            return {"current": current, "versions": rows}
+        finally:
+            conn.close()
+
     def policy(self) -> dict:
         from ..policy.state import plan
         return plan(self.path)
@@ -425,6 +460,10 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.post("/api/runs/{run_id}/actions")
     def record_action(run_id: str, request: ActionRequest):
         return {"action": get(run_id).record_action(request)}
+
+    @app.get("/api/runs/{run_id}/versions")
+    def run_versions(run_id: str):
+        return get(run_id).versions()
 
     @app.get("/api/runs/{run_id}/policy")
     def run_policy(run_id: str):

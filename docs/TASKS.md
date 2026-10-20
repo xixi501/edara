@@ -182,6 +182,7 @@
 - [x] REL-01b `--allow-new-version` 版本锁
 - [x] REL-01c 误入论文 `quarantine` 审计隔离
 - [x] POLICY-01 只读 mission policy planner + UI
+- [x] UI-04 Versions 页与 Policy next action
 - [x] QUERY-01 query planner 离线测试
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）
 - [x] REL-03a raw row→P2→P3→P4b 一条命令（fake）

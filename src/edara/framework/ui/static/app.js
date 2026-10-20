@@ -103,6 +103,7 @@
       if (state.tab === "pipeline") return renderPipeline(await api(`/api/runs/${state.active}/pipeline`));
       if (state.tab === "evidence") return renderEvidence(await api(`/api/runs/${state.active}/evidence`));
       if (state.tab === "references") return renderReferences(await api(`/api/runs/${state.active}/references`));
+      if (state.tab === "versions") return renderVersions(await api(`/api/runs/${state.active}/versions`));
       if (state.tab === "proposal") return renderProposal(await api(`/api/runs/${state.active}/proposal`));
       if (state.tab === "rubrics") return renderRubrics(await api(`/api/runs/${state.active}/rubrics`));
       if (state.tab === "ledger") return renderLedger(await api(`/api/runs/${state.active}/ledger`));
@@ -215,6 +216,18 @@
       <tbody>${hits.map((item) => `<tr><td>${esc(item.title)}<div class="muted">${esc(item.abstract || "")}</div></td>
         <td>${esc(item.authors || "")}</td><td>${esc(item.year || "")}</td><td>${esc(item.source)}</td>
         <td>${badge(item.status)}</td><td class="mono">${esc(item.url)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No references</td></tr>`}</tbody></table></div>`;
+  }
+
+  function renderVersions(data) {
+    const rows = data.versions || [];
+    $("#content").innerHTML = `
+      <div class="card"><h3>Current proposal</h3><div class="mono" style="margin-top:8px">${esc(data.current || "—")}</div>
+        <p>Latest immutable row is marked current; older rows remain readable history.</p></div>
+      <div class="section-title"><h2>Version history</h2><span class="muted">${n(rows.length)} proposals</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Status</th><th>Title</th><th>SHA</th><th>Created</th></tr></thead>
+      <tbody>${rows.map((row) => `<tr><td class="mono">${esc(row.proposal_id)}${row.current ? " · current" : ""}</td>
+        <td>${badge(row.status)}</td><td>${esc(row.title || "—")}</td>
+        <td class="mono">${esc((row.content_sha256 || "—").slice(0, 16))}</td><td class="muted">${esc(row.created_at || "")}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No proposals</td></tr>`}</tbody></table></div>`;
   }
 
   function renderProposal(data) {

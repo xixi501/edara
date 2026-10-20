@@ -21,6 +21,17 @@ def _canonical(value) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
+def filter_rubric_ratings(raw, criteria):
+    """Drop provider placeholders while preserving every active criterion."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("rubric_ratings"), list):
+        return raw
+    allowed = {item["criterion_id"] for item in criteria}
+    return {**raw, "rubric_ratings": [
+        item for item in raw["rubric_ratings"]
+        if isinstance(item, dict) and item.get("criterion_id") in allowed
+    ]}
+
+
 def _cell(value) -> str:
     return " ".join(str(value).split()).replace("|", "/")
 
@@ -184,13 +195,7 @@ class FinalReviewer:
             ]}
         if isinstance(raw, dict):
             raw.setdefault("rubric_version", rubric["version"])
-            allowed = {item["criterion_id"] for item in criteria}
-            ratings = raw.get("rubric_ratings")
-            if isinstance(ratings, list):
-                raw = {**raw, "rubric_ratings": [
-                    item for item in ratings
-                    if isinstance(item, dict) and item.get("criterion_id") in allowed
-                ]}
+            raw = filter_rubric_ratings(raw, criteria)
         try:
             review = FinalReview.model_validate(raw)
         except Exception as error:

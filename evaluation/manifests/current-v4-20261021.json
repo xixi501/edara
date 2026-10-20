@@ -10,14 +10,15 @@
     "corpus": "5 row-6215 papers + JaCoText + end-user programming + OpenAlex calibration paper",
     "p2": {
       "status": "done",
-      "evidence": 44,
+      "evidence": 38,
       "mechanisms": 8,
       "cross_edges": 8,
       "gaps": 3,
       "ideas": 3,
       "methods": 3,
       "brief_id": "p2brief-66d9ae5e0929c8f6e035e126",
-      "statepoint": "sp-97841889e6906894d57e"
+      "statepoint": "sp-97841889e6906894d57e",
+      "evidence_note": "38 corpus-linked admitted evidence; 6 additional quarantined evidence rows preserved for audit"
     },
     "p3": {
       "proposal_id": "p3prop-13a3357553925f6b93a44e42",
@@ -109,9 +110,9 @@
     "flow_full": "edara-flow full --row ... --workspace ..."
   },
   "tests": {
-    "combined_targeted": 195,
-    "files": 21,
-    "functions": 113
+    "combined_targeted": 197,
+    "files": 23,
+    "functions": 116
   },
   "version_guard": {
     "new_p3_requires": "--allow-new-version",
@@ -127,5 +128,10 @@
     "action": "stop",
     "reason": "P2, P3 and P4b are present and consistent",
     "read_only": true
+  },
+  "ui": {
+    "tabs": 10,
+    "versions": true,
+    "policy": true
   }
 }

@@ -10,7 +10,7 @@
 v4 是最后一次真实 auto-supplement 后的版本：
 
 ```text
-8 papers
+8 papers / 38 corpus evidence
 → targeted retarget
 → P3 v4
 → P4b v4
@@ -77,7 +77,14 @@ p4b_baseline_report_v1..v3.md/json
 - `edara-policy plan` 当前返回 `stop`；
 - 误入硬件论文已 quarantine，evidence 保留但 UI/P2 排除。
 
-## 7. 一条命令
+## 7. UI 版本与 Policy
+
+UI 新增：
+
+- `Versions`：v1–v4 当前/历史；
+- Overview `Policy next action`：当前返回 `stop`。
+
+## 8. 一条命令
 
 ```bash
 edara-flow run   --workspace D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3   --mode fake

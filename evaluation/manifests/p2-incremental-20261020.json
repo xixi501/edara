@@ -49,7 +49,7 @@
     "P2 cost 105,335 is cumulative for the workspace"
   ],
   "tests": {
-    "combined_targeted": 195
+    "combined_targeted": 197
   },
   "live": {
     "event_id": "p2inc-b414ec92b3be4c6a",

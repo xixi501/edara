@@ -158,3 +158,12 @@
 - [ ] P4b-10 row-6215（code）P2/P3
 - [ ] P4b-11 第 4–5 个 topic
 - [ ] P4b-12 人工盲评（deferred）
+
+
+## UI-1：只读流程台
+
+- [x] UI-1-01 FastAPI 只读 API（runs/pipeline/evidence/proposal/ledger/baseline）
+- [x] UI-1-02 静态 6 页面 + 运行切换
+- [x] UI-1-03 SQLite `mode=ro`，无写 API
+- [x] UI-1-04 3 个真实 workspace smoke + 2 UI tests
+- [ ] UI-2-01 HITL approve/reject/annotate/pause + audit

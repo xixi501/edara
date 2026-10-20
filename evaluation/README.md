@@ -17,7 +17,7 @@
 ## 2. 当前状态
 
 - 当前 phase4 run `4ee7e52b…` 已归档暂停：8 decisions、0 science、0 Review、0 Proposal、1 problem_anchor、1,304 reads、284 model operations、202 summary operations、3,555,788 spent、477,771 held。
-- 当前测试：207 个测试文件、约 1,349 个 `test_` 函数（P1/P2/P3/P4a/P4b/bench 后）。
+- 当前测试：208 个测试文件、约 1,351 个 `test_` 函数（P1/P2/P3/P4a/P4b/bench/UI 后）。
 - P1a：fake golden slice 与 LERF PDF fake run 已通过；live 03 通过（3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元）；reviewer 仅 `rule-source-fidelity/v1`，不是独立科学 Review。
 - P1b：live 03 上完成 2 gaps / 10 nearest work / 2 ideas / 2 idea + 4 edge Critic reviews / 1 compare / 1 promote / 1 prune 保留 / 1 最新 Decision Brief，8,162 微美元；P1 合计 15,379 微美元。
 - P2 本地五篇 gate：5 papers / 27 evidence / 8 mechanisms / 6 cross-edges / 3 gaps / 3 ideas / 1 method / merge+promote+prune / 4 条 review batch / 4 条 recovery / 受控 stale+rollback，78,491 微美元；P2 collected 102 tests、10 CLI 命令。
@@ -63,6 +63,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [p4a-rubric-evolution-20261020.json](manifests/p4a-rubric-evolution-20261020.json) | P4a 自动 rubric 演化；v3 sandbox 激活 |
 | [p4b-baseline-20261020.json](manifests/p4b-baseline-20261020.json) | P4b 单 topic baseline；8/9 |
 | [p4b-multitopic-20261020.json](manifests/p4b-multitopic-20261020.json) | P4b 3-topic；2 positive / 1 inconclusive |
+| [ui-flow-console-20261020.json](manifests/ui-flow-console-20261020.json) | UI-1 只读流程台；无 HITL 写层 |
 | [p4b-benchmark-adapter-20261020.json](manifests/p4b-benchmark-adapter-20261020.json) | AI Idea Bench public row adapter；未跑真实多 row |
 | [current-capabilities-v1.json](manifests/current-capabilities-v1.json) | 当前 P1–P4b/bench 能力清单；旧 feature registry 仅历史 |
 | [p333-stage6-live-pilot-v1.json](manifests/p333-stage6-live-pilot-v1.json) | 真实 pilot 停点/费用/失败；历史 |

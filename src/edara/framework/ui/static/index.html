@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-DARA Flow Console</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">E</div>
+        <div><div class="brand-name">E-DARA</div><div class="brand-sub">FLOW CONSOLE</div></div>
+      </div>
+      <div class="side-label">Workspaces</div>
+      <div id="runs" class="run-list"><div class="muted">Loading…</div></div>
+      <div class="side-foot">
+        <span class="dot"></span> read-only · local
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div id="crumb" class="crumb">Select a workspace</div>
+          <h1 id="title">E-DARA Flow</h1>
+          <div id="meta" class="meta"></div>
+        </div>
+        <div id="status" class="status"></div>
+      </header>
+
+      <nav id="tabs" class="tabs">
+        <button data-tab="overview" class="active">Overview</button>
+        <button data-tab="pipeline">Pipeline</button>
+        <button data-tab="evidence">Evidence</button>
+        <button data-tab="proposal">Proposal</button>
+        <button data-tab="ledger">Ledger</button>
+        <button data-tab="baseline">Baseline</button>
+      </nav>
+
+      <section id="content" class="content">
+        <div class="empty">
+          <div class="empty-mark">⌁</div>
+          <h2>Choose a workspace</h2>
+          <p>The console reads research.db and artifacts without writing to them.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

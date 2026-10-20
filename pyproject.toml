@@ -20,12 +20,17 @@ edara-p3 = "edara.framework.p3.cli:main"
 edara-p4a = "edara.framework.p4a.cli:main"
 edara-p4b = "edara.framework.p4b.cli:main"
 edara-bench = "edara.framework.bench.cli:main"
+edara-ui = "edara.framework.ui.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest==8.3.4"]
 framework = ["langgraph==1.2.15", "langchain==1.4.5", "langgraph-checkpoint-sqlite==3.1.2", "pydantic==2.14.1"]
 experiments = ["docker==7.2.0", "pywin32==311; sys_platform == 'win32'"]
 pdf = ["docling==2.113.0", "rapidocr==3.9.2", "onnxruntime==1.25.1"]
+ui = ["fastapi>=0.115", "uvicorn>=0.30"]
+
+[tool.setuptools.package-data]
+"edara.framework.ui" = ["static/*"]
 
 [tool.setuptools]
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES", "evaluation/manifests/p24-external-skill-sources-v1.json"]

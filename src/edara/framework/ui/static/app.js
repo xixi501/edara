@@ -1,0 +1,226 @@
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const state = { runs: [], active: null, tab: "overview" };
+
+  const esc = (value) => String(value ?? "")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  const n = (value) => Number(value || 0).toLocaleString();
+  const money = (value) => "$" + (Number(value || 0) / 1_000_000).toFixed(4);
+  const badge = (value) => {
+    const v = String(value || "unknown");
+    return `<span class="badge ${esc(v)}">${esc(v)}</span>`;
+  };
+
+  async function api(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    return response.json();
+  }
+
+  function md(source) {
+    const lines = String(source || "").split("\n");
+    let html = "", list = false, table = false;
+    const inline = (text) => esc(text)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    const close = () => {
+      if (list) { html += "</ul>"; list = false; }
+      if (table) { html += "</table>"; table = false; }
+    };
+    for (const raw of lines) {
+      const line = raw.trimEnd();
+      if (!line.trim()) { close(); continue; }
+      if (line.startsWith("# ")) { close(); html += `<h1>${inline(line.slice(2))}</h1>`; continue; }
+      if (line.startsWith("## ")) { close(); html += `<h2>${inline(line.slice(3))}</h2>`; continue; }
+      if (line.startsWith("### ")) { close(); html += `<h3>${inline(line.slice(4))}</h3>`; continue; }
+      if (line.startsWith("|")) {
+        if (!table) { html += "<table>"; table = true; }
+        const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
+        if (cells.every((cell) => /^:?-{2,}:?$/.test(cell.trim()))) continue;
+        html += "<tr>" + cells.map((cell) => `<td>${inline(cell.trim())}</td>`).join("") + "</tr>";
+        continue;
+      }
+      if (/^[-*] /.test(line)) {
+        if (!list) { html += "<ul>"; list = true; }
+        html += `<li>${inline(line.slice(2))}</li>`;
+        continue;
+      }
+      close();
+      html += `<p>${inline(line)}</p>`;
+    }
+    close();
+    return html;
+  }
+
+  function topbar(run) {
+    $("#crumb").textContent = run ? "Workspace / " + run.label : "Select a workspace";
+    $("#title").textContent = run ? run.topic : "E-DARA Flow";
+    $("#meta").innerHTML = run
+      ? `<span class="mono">${esc(run.workspace)}</span> · ${n(run.counts.claims)} claims · ${money(run.cost_microusd)}`
+      : "";
+    $("#status").innerHTML = run
+      ? `${badge(run.proposal_status || "missing")}${badge(run.review_verdict || "review missing")}`
+      : "";
+  }
+
+  function renderRuns() {
+    $("#runs").innerHTML = state.runs.map((run) => `
+      <button class="run ${run.run_id === state.active ? "active" : ""}" data-run="${esc(run.run_id)}">
+        <div class="run-name">${esc(run.label)}</div>
+        <div class="run-topic">${esc(run.topic)}</div>
+      </button>`).join("");
+    document.querySelectorAll("[data-run]").forEach((button) => {
+      button.onclick = () => selectRun(button.dataset.run);
+    });
+  }
+
+  async function selectRun(runId) {
+    state.active = runId;
+    renderRuns();
+    const run = state.runs.find((item) => item.run_id === runId);
+    topbar(run);
+    await renderTab();
+  }
+
+  function setTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll("#tabs button").forEach((button) => {
+      button.classList.toggle("active", button.dataset.tab === tab);
+    });
+    if (state.active) renderTab();
+  }
+
+  async function renderTab() {
+    const content = $("#content");
+    content.innerHTML = `<div class="loading">Loading ${esc(state.tab)}…</div>`;
+    try {
+      if (state.tab === "overview") return renderOverview(await api(`/api/runs/${state.active}`));
+      if (state.tab === "pipeline") return renderPipeline(await api(`/api/runs/${state.active}/pipeline`));
+      if (state.tab === "evidence") return renderEvidence(await api(`/api/runs/${state.active}/evidence`));
+      if (state.tab === "proposal") return renderProposal(await api(`/api/runs/${state.active}/proposal`));
+      if (state.tab === "ledger") return renderLedger(await api(`/api/runs/${state.active}/ledger`));
+      if (state.tab === "baseline") return renderBaseline(await api(`/api/runs/${state.active}/baseline`));
+    } catch (error) {
+      content.innerHTML = `<div class="error">Failed to load: ${esc(error.message)}</div>`;
+    }
+  }
+
+  function renderOverview(run) {
+    const c = run.counts;
+    $("#content").innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>Proposal</h3><div class="metric">${esc(run.proposal_status || "—")}</div><p>${n(c.claims)} claims · 14-Rubric review</p></div>
+        <div class="card"><h3>Evidence</h3><div class="metric">${n(c.evidence)}</div><p>${n(c.papers)} papers · claim-level rows</p></div>
+        <div class="card"><h3>Research graph</h3><div class="metric">${n(c.mechanisms + c.conditions)}</div><p>${n(c.cross_edges)} cross edges · ${n(c.gaps)} gaps</p></div>
+        <div class="card"><h3>Cost</h3><div class="metric">${money(run.cost_microusd)}</div><p>${n(run.p4b_reports)} P4b report(s)</p></div>
+      </div>
+      <div class="section-title"><h2>At a glance</h2><span class="muted">read-only snapshot</span></div>
+      <div class="grid three">
+        <div class="card"><h3>Final Review</h3><div class="metric" style="font-size:18px">${esc(run.review_verdict || "missing")}</div><p>${esc(run.proposal_id || "")}</p></div>
+        <div class="card"><h3>Hash</h3><div class="mono" style="margin-top:8px;overflow-wrap:anywhere">${esc(run.hash || "—")}</div></div>
+        <div class="card"><h3>Ideas / Method</h3><div class="metric">${n(c.ideas)} <small>/ ${n(c.methods)}</small></div><p>${n(c.claims)} claims bound to evidence</p></div>
+      </div>`;
+  }
+
+  function renderPipeline(data) {
+    $("#content").innerHTML = `
+      <div class="timeline">${data.stages.map((stage) => `
+        <div class="stage ${esc(stage.state)}">
+          <div class="stage-dot">${stage.state === "done" ? "✓" : "·"}</div>
+          <div class="stage-name">${esc(stage.label)}</div>
+          <div class="stage-detail">${esc(stage.detail)} · ${n(stage.count)}</div>
+        </div>`).join("")}</div>
+      <div class="section-title"><h2>Stage detail</h2><span class="muted">no writes</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Stage</th><th>State</th><th>Count</th><th>Detail</th></tr></thead>
+      <tbody>${data.stages.map((stage) => `<tr><td>${esc(stage.label)}</td><td>${badge(stage.state)}</td>
+        <td>${n(stage.count)}</td><td class="muted">${esc(stage.detail)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function renderEvidence(data) {
+    $("#content").innerHTML = `
+      <div class="section-title"><h2>${n(data.evidence.length)} evidence rows</h2><span class="muted">${n(data.papers.length)} papers</span></div>
+      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Paper</th><th>Claim</th><th>Quote</th></tr></thead>
+      <tbody>${data.evidence.map((row) => `<tr>
+        <td class="mono">${esc(row.evidence_id)}</td>
+        <td class="mono">${esc(row.paper_id)}</td>
+        <td>${esc(row.claim)}</td>
+        <td><div class="quote">${esc(row.quote)}</div></td>
+      </tr>`).join("") || `<tr><td colspan="4" class="muted">No evidence</td></tr>`}</tbody></table></div>
+      <div class="section-title"><h2>Claims</h2><span class="muted">${n(data.claims.length)}</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Section</th><th>Claim</th><th>Evidence IDs</th></tr></thead>
+      <tbody>${data.claims.map((claim) => `<tr><td>${esc(claim.section)}</td><td>${esc(claim.text)}</td>
+        <td class="mono">${esc((claim.evidence_ids || []).join(", "))}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No claims</td></tr>`}</tbody></table></div>`;
+  }
+
+  function renderProposal(data) {
+    const review = data.review || {};
+    const rubric = data.rubric || {};
+    const ratings = rubric.ratings || [];
+    $("#content").innerHTML = `
+      <div class="review-grid">
+        <div class="card"><h3>Proposal status</h3><div class="metric" style="font-size:18px">${esc(data.status || "—")}</div>
+          <p class="mono">${esc(data.hash || "")}</p></div>
+        <div class="card"><h3>Final Review</h3><div class="metric" style="font-size:18px">${esc(review.verdict || "missing")}</div>
+          <p>${esc(typeof review.scores === "object" ? JSON.stringify(review.scores) : review.scores || "")}</p></div>
+      </div>
+      <div class="section-title"><h2>Rendered proposal</h2><span class="muted">proposal.md</span></div>
+      <div class="proposal">${data.markdown ? md(data.markdown) : `<p class="muted">proposal.md not found</p>`}</div>
+      <div class="section-title"><h2>14-Rubric ratings</h2><span class="muted">${esc(rubric.rating_version || rubric.rubric_version || "")}</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Criterion</th><th>Level</th><th>Note</th></tr></thead>
+      <tbody>${ratings.map((item) => `<tr><td class="mono">${esc(item.criterion_id)}</td><td>${badge(item.level)}</td>
+        <td>${esc(item.note)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No rubric evaluation</td></tr>`}</tbody></table></div>`;
+  }
+
+  function renderLedger(data) {
+    $("#content").innerHTML = `
+      <div class="grid three">
+        <div class="card"><h3>Calls</h3><div class="metric">${n(data.calls.length)}</div><p>latest 300</p></div>
+        <div class="card"><h3>Cost</h3><div class="metric">${money(data.cost_microusd)}</div><p>settled + held</p></div>
+        <div class="card"><h3>Jobs</h3><div class="metric">${n(data.jobs.length)}</div><p>latest 300</p></div>
+      </div>
+      <div class="section-title"><h2>Calls</h2><span class="muted">ledger</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Kind</th><th>Phase</th><th>Attempt</th><th>Cost</th><th>Error</th></tr></thead>
+      <tbody>${data.calls.map((row) => `<tr><td>${esc(row.kind)}</td><td>${esc(row.phase)}</td>
+        <td>${n(row.attempt)}</td><td>${money(Number(row.cost_microusd || 0) + Number(row.held_microusd || 0))}</td>
+        <td class="muted">${esc(row.error || "")}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No calls</td></tr>`}</tbody></table></div>`;
+  }
+
+  function renderBaseline(data) {
+    if (!data.available) {
+      $("#content").innerHTML = `<div class="empty"><div class="empty-mark">◌</div><h2>No P4b baseline report</h2><p>Run a baseline for this workspace to see pairwise results.</p></div>`;
+      return;
+    }
+    const report = data.report || {};
+    const summary = report.summary || {};
+    $("#content").innerHTML = `
+      <div class="grid three">
+        <div class="card"><h3>Verdict</h3><div class="metric" style="font-size:18px">${esc(report.verdict || "—")}</div><p>automatic judge; human deferred</p></div>
+        <div class="card"><h3>Repeats</h3><div class="metric">${n(report.repeats)}</div><p>randomized A/B positions</p></div>
+        <div class="card"><h3>Cost</h3><div class="metric">${money(report.cost_microusd)}</div><p>${n(report.calls)} calls</p></div>
+      </div>
+      <div class="section-title"><h2>Pairwise</h2><span class="muted">vs baselines</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Baseline</th><th>Wins</th><th>Losses</th><th>Ties</th><th>Preference</th></tr></thead>
+      <tbody>${Object.entries(summary).map(([name, row]) => `<tr><td>${esc(name)}</td><td>${n(row.wins)}</td>
+        <td>${n(row.losses)}</td><td>${n(row.ties)}</td><td>${n(row.preference)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No pairwise summary</td></tr>`}</tbody></table></div>`;
+  }
+
+  document.querySelectorAll("#tabs button").forEach((button) => {
+    button.onclick = () => setTab(button.dataset.tab);
+  });
+
+  (async () => {
+    try {
+      const data = await api("/api/runs");
+      state.runs = data.runs || [];
+      renderRuns();
+      if (state.runs.length) {
+        await selectRun(state.runs[0].run_id);
+      } else {
+        $("#content").innerHTML = `<div class="error">No workspace loaded. Start edara-ui with --workspace.</div>`;
+      }
+    } catch (error) {
+      $("#content").innerHTML = `<div class="error">Cannot reach API: ${esc(error.message)}</div>`;
+    }
+  })();
+})();

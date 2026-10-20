@@ -51,6 +51,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 
 - 测试入口：`python tools/test_runner.py run -- ...`。
 - P1/P2/P3/P4a/P4b 入口见各自 handoff；P4b 见 [phase4b 交接](docs/handoffs/phase4b.md)。
+- UI-1 只读流程台见 [ui1 交接](docs/handoffs/ui1.md)：`edara-ui --workspace <workspace> --port 8765`。
 - 环境/操作/恢复边界见 [OPERATIONS](docs/OPERATIONS.md)。
 - 证据分层见 [evaluation/README](evaluation/README.md)。
 - 旧架构/旧运行说明只作历史参考，见 [history/README](docs/history/README.md)。

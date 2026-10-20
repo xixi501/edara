@@ -129,7 +129,7 @@ Policy 在链外选择下一步，可回退/循环；runtime 是薄 job queue，
 
 | 当前 | 目标 | 阶段 |
 |---|---|---|
-| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1/P2/P3/P4a/P4b（fake/live 切片已通过，带限制） |
+| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1/P2/P3/P4a/P4b + UI-1（fake/live 切片已通过，带限制） |
 | `science_repository` 全量 task package | 按 paper/section 的 bounded package（P1a 按 section） | P1a（已落） |
 | `science_submission` 全或无 | partial admission + Evidence Card（P1a 已落） | P1a（已落） |
 | 5 条反馈 lane + 逐案 guard | 一张 recovery 表 | P2 |

@@ -4997,7 +4997,8 @@
       "successor_task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:7:method:extract",
       "formal_submission": false,
       "original_unknown_preserved": true
-    }
+    },
+    "handoff_document": "docs/HANDOFF-2026-10-20.md"
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -5082,11 +5083,11 @@
   ],
   "pending_decision": {
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
-    "action": "Supervise the explicitly authorized phase4 independent run through native legal work to reviewed Proposal or an honest terminal boundary.",
-    "automatic_continuation": true,
+    "action": "Keep the existing run and external monitor paused. Consolidate system-owned runtime recovery using a few common paths and one bounded automatic fallback; do not automatically deploy the per-case M4 guard, resume, or start a new trial.",
+    "automatic_continuation": false,
     "next_attempt_authorized": false,
     "external_evaluation_authorized": false,
-    "next_attempt_scope": "No automatic new scientific trial; engineering continuation preserves the same scope, results, costs and uncertainty."
+    "next_attempt_scope": "Existing run/task/checkpoint and cumulative accounting remain preserved; determine the runtime self-recovery design and deployment scope first."
   },
   "prepared_repair_release": {
     "source_commit": "52c6d2f22bfe553afd7d56f3d79a3f148c8d13b6",
@@ -5828,7 +5829,9 @@
     },
     "monitor": {
       "automation_id": "4",
-      "status": "ACTIVE"
+      "status": "PAUSED",
+      "previous_status": "ACTIVE",
+      "pause_reason": "Latest user direction requires system-owned runtime self-recovery; external per-case repair monitoring is held."
     },
     "zero_send": {
       "all_release_checks": true,
@@ -6043,5 +6046,13 @@
       "status": "held_for_system_owned_recovery_design",
       "special_guard_deployment_superseded": true
     }
+  },
+  "superseded_pending_decision_before_system_recovery_direction": {
+    "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+    "action": "Supervise the explicitly authorized phase4 independent run through native legal work to reviewed Proposal or an honest terminal boundary.",
+    "automatic_continuation": true,
+    "next_attempt_authorized": false,
+    "external_evaluation_authorized": false,
+    "next_attempt_scope": "No automatic new scientific trial; engineering continuation preserves the same scope, results, costs and uncertainty."
   }
 }

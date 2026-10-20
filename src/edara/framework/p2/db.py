@@ -173,6 +173,11 @@ CREATE TABLE IF NOT EXISTS p2_derived_archive (
     payload TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS p2_excluded_papers (
+    paper_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS p2_supplement_requests (
     request_id TEXT PRIMARY KEY,
     trigger TEXT NOT NULL,

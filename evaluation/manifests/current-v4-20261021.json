@@ -104,9 +104,28 @@
     "ui": "edara-ui --workspace ... --port 8765",
     "p3": "edara-p3 status --workspace ...",
     "p4b": "edara-p4b report --workspace ...",
-    "flow": "edara-flow run --workspace ... --mode fake|live"
+    "flow": "edara-flow run --workspace ... --mode fake|live",
+    "policy": "edara-policy plan --workspace ...",
+    "flow_full": "edara-flow full --row ... --workspace ..."
   },
   "tests": {
-    "combined_targeted": 187
+    "combined_targeted": 195,
+    "files": 21,
+    "functions": 113
+  },
+  "version_guard": {
+    "new_p3_requires": "--allow-new-version",
+    "frozen": true
+  },
+  "out_of_scope": {
+    "paper_id": "paper-live-95fb53903eeb",
+    "reason": "unrelated auto-supplement paper",
+    "evidence_preserved": 6,
+    "in_p2_corpus": false
+  },
+  "policy": {
+    "action": "stop",
+    "reason": "P2, P3 and P4b are present and consistent",
+    "read_only": true
   }
 }

@@ -210,8 +210,15 @@ class Workspace:
     def evidence(self) -> dict:
         conn = self.connect()
         try:
-            papers = self.query(conn, "SELECT paper_id,title,status FROM papers ORDER BY rowid")
+            hidden = self._has(conn, "p2_excluded_papers")
+            papers = self.query(conn, "SELECT paper_id,title,status FROM papers "
+                                      "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x WHERE x.paper_id=papers.paper_id) "
+                                      "ORDER BY rowid" if hidden else
+                                      "SELECT paper_id,title,status FROM papers ORDER BY rowid")
             evidence = self.query(conn, "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
+                                        "FROM evidence WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x "
+                                        "WHERE x.paper_id=evidence.paper_id) ORDER BY rowid LIMIT 300" if hidden else
+                                        "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
                                         "FROM evidence ORDER BY rowid LIMIT 300")
             claims = self.query(conn, "SELECT claim_id,proposal_id,section,text,evidence_ids "
                                       "FROM p3_claims ORDER BY rowid LIMIT 300")
@@ -327,6 +334,10 @@ class Workspace:
                 "B1": pairwise.get("B1", {}), "B2": pairwise.get("B2", {}),
                 "B3": pairwise.get("B3", {})}
 
+    def policy(self) -> dict:
+        from ..policy.state import plan
+        return plan(self.path)
+
     def references(self) -> dict:
         conn = self.connect()
         try:
@@ -414,6 +425,10 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.post("/api/runs/{run_id}/actions")
     def record_action(run_id: str, request: ActionRequest):
         return {"action": get(run_id).record_action(request)}
+
+    @app.get("/api/runs/{run_id}/policy")
+    def run_policy(run_id: str):
+        return get(run_id).policy()
 
     @app.get("/api/runs/{run_id}/references")
     def run_references(run_id: str):

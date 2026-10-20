@@ -153,3 +153,12 @@ def test_ui_references_are_marked_reference_only(tmp_path):
     assert data["reference_only"] is True
     assert data["hits"]
     assert all(item["status"] == "reference" for item in data["hits"])
+
+
+def test_ui_policy_plan(tmp_path):
+    workspace = _workspace(tmp_path)
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    data = client.get(f"/api/runs/{run_id}/policy").json()
+    assert data["decision"]["action"] in {"run_p3", "run_p4b", "stop"}
+    assert data["state"]["papers"] >= 0

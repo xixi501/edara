@@ -71,7 +71,13 @@ p4b_baseline_report_v1..v3.md/json
 2. UI 只围绕 v4；
 3. 可选 runner 控制面。
 
-## 6. 一条命令
+## 6. 版本锁与 Policy
+
+- 新 P3 版本需要显式 `--allow-new-version`；
+- `edara-policy plan` 当前返回 `stop`；
+- 误入硬件论文已 quarantine，evidence 保留但 UI/P2 排除。
+
+## 7. 一条命令
 
 ```bash
 edara-flow run   --workspace D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3   --mode fake

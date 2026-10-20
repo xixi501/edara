@@ -14,6 +14,7 @@ from ..p1b.fake import FixtureJsonClient
 from ..p3.agents import write_proposal
 from ..p3.db import ensure_schema
 from ..p3.fake import heuristic_editor, heuristic_final_review
+from ..p3.guard import require_allow_new_version
 from ..p3.rubrics import RubricLearner, RubricRegistry
 from ..p3.runner import P3Runner
 
@@ -29,6 +30,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--reviewer-model-config", type=Path)
     run.add_argument("--rerun-review", action="store_true")
     run.add_argument("--new-proposal", action="store_true")
+    run.add_argument("--allow-new-version", action="store_true")
     for name, text in (("rubrics", "Show active rubric"), ("rubric-learn", "Propose rubric improvements from observations"), ("status", "Read P3 state"), ("export", "Rewrite proposal.md"),
                        ("show", "Print proposal path"), ("review", "Print final review"),
                        ("tree", "Show P2 branches and P3 proposal"), ("ledger", "Show P3 calls"),
@@ -64,6 +66,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "run":
+            if args.new_proposal:
+                require_allow_new_version(args.allow_new_version)
             runner = P3Runner(args.workspace, mode=args.mode, budget_microusd=args.budget_microusd)
             try:
                 if args.mode == "fake":

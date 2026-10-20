@@ -53,7 +53,7 @@
   },
   "assessment": "v4 is the current proposal after auto-supplement; v1/v2/v3 remain archived. v4 restores falsifiability/readability 5 and B2 1.0, but prospective remains false.",
   "tests": {
-    "combined_targeted": 187
+    "combined_targeted": 195
   },
   "v3": {
     "proposal_id": "p3prop-15be88fc01beee6880122ba8",

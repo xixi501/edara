@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..p3.guard import require_allow_new_version
 from .runner import run_existing
 from .full import run_full
 
@@ -22,6 +23,7 @@ def _parser():
     run.add_argument("--p3-budget-microusd", type=int, default=1_000_000)
     run.add_argument("--p4b-budget-microusd", type=int, default=1_000_000)
     run.add_argument("--new-p3", action="store_true")
+    run.add_argument("--allow-new-version", action="store_true")
     run.add_argument("--repeats", type=int, default=3)
     full = c.add_parser("full")
     full.add_argument("--row", type=Path, required=True)
@@ -64,6 +66,8 @@ def main(argv=None) -> int:
             print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2))
             return 0 if result["status"] == "done" else 1
         if args.command == "run":
+            if args.new_p3:
+                require_allow_new_version(args.allow_new_version)
             result = run_existing(args.workspace, mode=args.mode, model_config=args.model_config,
                                   critic_config=args.critic_config,
                                   p3_budget_microusd=args.p3_budget_microusd,

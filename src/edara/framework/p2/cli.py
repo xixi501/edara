@@ -23,6 +23,7 @@ from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..scout.fake import heuristic_search
 from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
 from ..p2.supplement import create_request, detect, run_request
+from ..p2.quarantine import quarantine
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -94,6 +95,10 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--sources", default="arxiv", help="arxiv,semantic_scholar,openalex,crossref")
     auto.add_argument("--query", help="optional explicit search query override")
     auto.add_argument("--budget-microusd", type=int, default=400_000)
+    quarantine_parser = c.add_parser("quarantine", help="Mark an admitted paper out of scope (audit only)")
+    quarantine_parser.add_argument("--workspace", type=Path, required=True)
+    quarantine_parser.add_argument("--paper-id", required=True)
+    quarantine_parser.add_argument("--reason", required=True)
     impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
     impact.add_argument("--workspace", type=Path, required=True)
     impact.add_argument("--paper-id", required=True)
@@ -317,6 +322,13 @@ def main(argv: list[str] | None = None) -> int:
                 runner.close()
             _print(result)
             return 0 if result["status"] in {"done", "no_affected_ideas"} else 1
+        if args.command == "quarantine":
+            db = Database(args.workspace / "research.db")
+            ensure_schema(db)
+            result = quarantine(db, args.paper_id, args.reason)
+            db.close()
+            _print(result)
+            return 0
         if args.command == "impact":
             db = Database(args.workspace / "research.db")
             ensure_schema(db)

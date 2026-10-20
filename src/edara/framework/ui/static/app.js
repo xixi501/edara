@@ -95,7 +95,10 @@
     const content = $("#content");
     content.innerHTML = `<div class="loading">Loading ${esc(state.tab)}…</div>`;
     try {
-      if (state.tab === "overview") return renderOverview(await api(`/api/runs/${state.active}`));
+      if (state.tab === "overview") {
+        const [run, policy] = await Promise.all([api(`/api/runs/${state.active}`), api(`/api/runs/${state.active}/policy`)]);
+        return renderOverview(run, policy);
+      }
       if (state.tab === "comparison") return renderComparison(await api("/api/comparison"));
       if (state.tab === "pipeline") return renderPipeline(await api(`/api/runs/${state.active}/pipeline`));
       if (state.tab === "evidence") return renderEvidence(await api(`/api/runs/${state.active}/evidence`));
@@ -109,9 +112,15 @@
     }
   }
 
-  function renderOverview(run) {
+  function renderOverview(run, policy) {
     const c = run.counts;
+    const decision = (policy || {}).decision || {};
     $("#content").innerHTML = `
+      <div class="card" style="border-color:#cfe3dc;background:#f4fbf8">
+        <h3>Policy next action</h3>
+        <div class="metric" style="font-size:20px">${esc(decision.action || "—")}</div>
+        <p>${esc(decision.reason || "")} ${decision.new_version ? "· new version required" : ""}</p>
+      </div>
       <div class="grid">
         <div class="card"><h3>Proposal</h3><div class="metric">${esc(run.proposal_status || "—")}</div><p>${n(c.claims)} claims · 14-Rubric review</p></div>
         <div class="card"><h3>Evidence</h3><div class="metric">${n(c.evidence)}</div><p>${n(c.papers)} papers · claim-level rows</p></div>

@@ -179,6 +179,10 @@
 - [x] PS-02 live auto-supplement 成功（OpenAlex，8 papers，3 affected ideas）
 - [x] PS-03 live auto 后 P3 v4 / P4b v4（v4 9 claims）
 - [x] REL-01 冻结 v4 为当前正式版本
+- [x] REL-01b `--allow-new-version` 版本锁
+- [x] REL-01c 误入论文 `quarantine` 审计隔离
+- [x] POLICY-01 只读 mission policy planner + UI
+- [x] QUERY-01 query planner 离线测试
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）
 - [x] REL-03a raw row→P2→P3→P4b 一条命令（fake）
 - [x] REL-03b auto-supplement 路径端到端跑通（full-row-6215-rel03b；P4b provisional_negative；需显式 query）

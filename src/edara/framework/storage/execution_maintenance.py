@@ -279,14 +279,84 @@ def _local_read_batch_guard(repo, db, target):
             "error_sha256": hashlib.sha256(error["value"]).hexdigest()}
 
 
+def _engineering_stop_guard(repo, db, target, recoveries):
+    """Reopen only a sealed stop caused by the exact recoverable transfer failure."""
+    from ..domain.workspace import Observation
+    info = repo._info(db)
+    last = db.execute("SELECT * FROM decisions WHERE run_id=? ORDER BY round_index DESC LIMIT 1",
+                      (repo.run_id,)).fetchone()
+    if (not info['stopped'] or not recoveries or not isinstance(target, dict)
+            or set(target) != {'decision_id', 'decision_sha256'} or last is None):
+        raise FrameworkError('maintenance_ineligible','Engineering stop recovery requires its exact final decision')
+    decision = json.loads(last['data'])
+    observation = Observation.model_validate(decision['observation'])
+    if (target['decision_id'] != last['decision_id'] or target['decision_sha256'] != sha(decision)
+            or decision.get('admission_status', 'admitted') != 'admitted'
+            or decision['draft']['action'] != 'stop' or decision.get('task_ids')
+            or decision['draft']['reason'] != info['stop_reason']
+            or observation.run_id != repo.run_id or observation.paused or observation.stopped
+            or observation.pending_task_ids or repo.legal_actions(observation) != [{'action':'stop'}]):
+        raise FrameworkError('maintenance_ineligible','Final stop is not the bound exhausted engineering menu')
+    tasks = {r['task_id'] for r in recoveries}
+    if (not tasks <= set(observation.blocked_task_ids)
+            or {e.task_id for e in observation.events} != tasks
+            or any(e.kind != 'failed' or e.reference != e.task_id + ':outcome_unknown'
+                   for e in observation.events)):
+        raise FrameworkError('maintenance_ineligible','Stop was not caused by these exact unknown failures')
+    for proof in recoveries:
+        failure = db.execute('SELECT * FROM failures WHERE run_id=? AND task_id=?',
+                             (repo.run_id,proof['task_id'])).fetchone()
+        if not failure or failure['code'] != 'outcome_unknown' or failure['message'] != proof['diagnostic']:
+            raise FrameworkError('maintenance_ineligible','Stopped task has a different failure')
+    current = repo._observe(db)
+    # Stop consumes events and pause changes control flags, but neither may
+    # change the science/task snapshot on which this diagnosis depends.
+    exclude = {'events','paused','stopped'}
+    before = observation.model_dump(mode='json', exclude=exclude)
+    after = current.model_dump(mode='json', exclude=exclude)
+    policy_rows = [dict(row) for row in db.execute(
+        "SELECT o.operation_id,o.task_id,o.phase,o.cost,o.hold FROM operations o "
+        "JOIN consumption c USING(operation_id) WHERE c.run_id=? AND c.owner_id=?",
+        (repo.run_id,last['decision_id']))]
+    if (not policy_rows or any(row['task_id'] != repo.root_task().task_id or row['phase'] != 'received'
+            or row['cost'] is None or row['hold'] for row in policy_rows)):
+        raise FrameworkError('maintenance_ineligible','Original stop requires fully settled Policy calls')
+    stop_cost = sum(row['cost'] for row in policy_rows)
+    for old_view, new_view in zip(before['research'], after['research']):
+        old_resources = old_view.get('proposal', {}).get('resources')
+        new_resources = new_view.get('proposal', {}).get('resources')
+        if old_resources and new_resources:
+            if old_resources['available_microusd'] - new_resources['available_microusd'] != stop_cost:
+                raise FrameworkError('snapshot_changed','Budget differs beyond the original stop Policy settlement')
+            new_resources['available_microusd'] = old_resources['available_microusd']
+    if after != before:
+        raise FrameworkError('snapshot_changed','Stopped research snapshot changed')
+    for view in observation.research:
+        if view.get('proposal', {}).get('manifest') is not None:
+            raise FrameworkError('maintenance_ineligible','A scientific terminal manifest cannot be reopened')
+    checkpoint = repo.root / 'checkpoints.sqlite'
+    if not checkpoint.exists():
+        raise FrameworkError('maintenance_ineligible','Original task checkpoint is required')
+    with sqlite3.connect(checkpoint.as_uri()+'?mode=ro', uri=True) as saved:
+        saved.execute('PRAGMA query_only=ON')
+        for task_id in tasks:
+            thread = repo.run_id + '/task/' + task_id
+            if not saved.execute('SELECT 1 FROM checkpoints WHERE thread_id=? LIMIT 1',(thread,)).fetchone():
+                raise FrameworkError('maintenance_ineligible','Original task checkpoint is missing')
+    return {'decision_id':last['decision_id'],'decision_sha256':sha(decision),
+            'original_stop_reason':info['stop_reason'],'original_decision':decision,
+            'operation_ids':sorted(r['operation_id'] for r in recoveries),
+            'settled_stop_policy_operations':policy_rows}
+
+
 def _preview(repo, db, specification):
     from .resources import _confirmed_recovery
     from .readonly_tools import remote_batch_feedback
     from langchain_core.messages import messages_from_dict
     require_current_execution(repo, db)
     info = repo._info(db)
-    if not info["paused"] or info["stopped"]:
-        raise FrameworkError("maintenance_ineligible", "Maintenance requires a paused, nonterminal run")
+    if not info["paused"] or (info["stopped"] and not specification.get('engineering_stop')):
+        raise FrameworkError("maintenance_ineligible", "Maintenance requires a pause and an explicit eligible engineering stop if terminal")
     if db.execute("SELECT 1 FROM operations WHERE run_id=? AND (phase IN ('dispatching','received_unsettled') OR slot_active<>0)", (repo.run_id,)).fetchone():
         raise FrameworkError("maintenance_ineligible", "An operation is active or unsettled")
     if not specification.get("reason", "").strip() or not specification.get("repair_evidence", "").strip():
@@ -361,6 +431,11 @@ def _preview(repo, db, specification):
     if len(local_read_guards) != len({item["task_id"] for item in local_read_guards}):
         raise FrameworkError("maintenance_ineligible", "Duplicate local read checkpoint targets")
     unknown_recovery = []
+    legacy_deadlines = specification.get('legacy_deadline_operations', [])
+    if (not isinstance(legacy_deadlines, list) or any(not isinstance(op, str) for op in legacy_deadlines)
+            or len(legacy_deadlines) != len(set(legacy_deadlines))
+            or not set(legacy_deadlines) <= set(specification.get('unknown_operations', []))):
+        raise FrameworkError('maintenance_ineligible','Legacy deadline diagnosis must name exact unknown targets')
     for operation_id in specification.get('unknown_operations', []):
         from . import model_recovery_adapter as adapter
         from .capacity import budget_snapshot
@@ -368,7 +443,7 @@ def _preview(repo, db, specification):
         row=repo._operation(db,operation_id)
         if adapter.binding(db,operation_id):
             raise FrameworkError('model_recovery_exhausted','An existing replacement chain cannot be reset by maintenance')
-        proof=adapter.prove_unknown(repo,db,row,explicit=True)
+        proof=adapter.prove_unknown(repo,db,row,explicit=True,legacy_deadline=operation_id in legacy_deadlines)
         task=repo._task(db,row['task_id'])
         budget=budget_snapshot(repo,db,task,operation_id,purpose='recovery-preview')
         quote=Quote.model_validate_json(row['quote'])
@@ -394,6 +469,11 @@ def _preview(repo, db, specification):
                 raise FrameworkError('resource_limit','Combined recovery reservations exceed an existing budget scope')
     if not grants and not replay and not extraction_guards and not catalog_guards and not local_read_guards and not unknown_recovery:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
+    engineering_stop = None
+    if specification.get('engineering_stop'):
+        if grants or replay or extraction_guards or catalog_guards or local_read_guards:
+            raise FrameworkError('maintenance_ineligible','Engineering stop recovery cannot include unrelated maintenance targets')
+        engineering_stop = _engineering_stop_guard(repo, db, specification['engineering_stop'], unknown_recovery)
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
             "snapshot": _snapshot(repo, db), "specification": specification, "source_proof": source_proof,
             "grants": grants, "replay": replay,
@@ -404,6 +484,8 @@ def _preview(repo, db, specification):
         from .model_recovery_adapter import AUTOMATIC_POLICY
         body.update(unknown_recovery=unknown_recovery,model_recovery_policy=dict(AUTOMATIC_POLICY),
                     enable_model_recovery=specification.get('enable_model_recovery') is True)
+    if engineering_stop:
+        body['engineering_stop'] = engineering_stop
     return {**body, "preview_id": sha(body)}
 
 
@@ -452,6 +534,10 @@ def apply(repo, plan):
         # value and every transition are retained in immutable maintenance facts;
         # old frozen packages fail their existing source-version guard.
         db.execute("UPDATE runs SET source_version=? WHERE run_id=?", (plan["to_source"], repo.run_id))
+        if plan.get('engineering_stop'):
+            # The admitted stop remains immutable in decisions and this receipt.
+            # Only the current execution flag is reopened, still paused.
+            db.execute('UPDATE runs SET stopped=0,stop_reason=NULL WHERE run_id=?',(repo.run_id,))
         return receipt
 
 

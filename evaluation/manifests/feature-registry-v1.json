@@ -24269,7 +24269,18 @@
           "src/edara/framework/storage/worker_delivery.py",
           "src/edara/framework/storage/review_corrections.py",
           "tools/framework_initial_preview.py"
-        ]
+        ],
+        "maintenance": {
+          "deadline_engineering_stop_recovery": {
+            "status": "offline_validated_pending_deployment",
+            "replaces": "Total-deadline unknown without transfer capture is not explicitly recoverable, and all stopped runs are rejected by execution maintenance.",
+            "scope": "Extend existing same-operation recovery and execution-maintenance preview/apply only. Authenticate the exact closed deadline operation and an admitted engineering stop caused by it; preserve original stop decision, failure, checkpoint, request, attempts and unknown holds. New transfers retain real timeout/closure evidence; ordinary cancellation, scientific completion, budget exhaustion and mismatched stops remain ineligible.",
+            "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.deadline_engineering_stop_recovery",
+            "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+            "distinct_passed": 102,
+            "distinct_skipped": 1
+          }
+        }
       },
       "non_goals": [
         "No real startup, external evaluation or paid model call in this implementation delivery.",
@@ -24282,7 +24293,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-materials-validation-v1.json",
         "schema_version": "edara.materials-validation-acceptance/v1",
-        "sha256": "e6ef89b7a07bf0e219d24225987ac67c6ad367913b6fe5ac2dac0b3d0a7b34d3",
+        "sha256": "1676833d06750b87fbb2e56f10acd204fae10c22c75233c89062c8474525054e",
         "verdict": "passed",
         "verdict_field": "maintenance.independent_research.status"
       },

@@ -43,6 +43,8 @@ def transient_stream_error(raw):
 
 
 def retryable(value):
+    if value.get('transport_closed') is False:
+        return False
     if value.get('status') == 'unknown':
         return (
             value.get('phase') == 'unknown'

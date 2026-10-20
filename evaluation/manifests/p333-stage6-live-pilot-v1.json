@@ -4869,107 +4869,110 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-20T00:05:10.403900+00:00",
+    "observed_at": "2026-10-20T01:36:04.388262+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
     "mode": "independent_research",
-    "paused": false,
-    "stopped": false,
-    "owner_os_lock": "held",
-    "frozen_python_process_verified": true,
+    "paused": true,
+    "stopped": true,
+    "owner_os_lock": "free",
+    "frozen_python_process_verified": false,
     "control_snapshot_verified": true,
     "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
     "counts": {
-      "decisions": 6,
-      "sources": 11,
+      "decisions": 7,
       "documents": 10,
-      "science_reads": 1037,
+      "proposal_artifacts": 1,
       "science_artifacts": 0,
+      "science_reads": 1037,
       "science_reviews": 0,
-      "proposal_artifacts": 1
+      "sources": 11
     },
     "operations": [
       {
-        "kind": "fetch",
-        "phase": "received",
-        "operations": 6,
         "attempts": 6,
         "cost": 0,
-        "held": 0
+        "held": 0,
+        "kind": "fetch",
+        "operations": 6,
+        "phase": "received"
       },
       {
+        "attempts": 184,
+        "cost": 1792479,
+        "held": 0,
         "kind": "model",
-        "phase": "received",
-        "operations": 177,
-        "attempts": 183,
-        "cost": 1786334,
-        "held": 0
+        "operations": 178,
+        "phase": "received"
       },
       {
-        "kind": "search",
-        "phase": "received",
-        "operations": 3,
         "attempts": 3,
         "cost": 0,
-        "held": 0
+        "held": 0,
+        "kind": "search",
+        "operations": 3,
+        "phase": "received"
       },
       {
-        "kind": "summary",
-        "phase": "dispatching",
-        "operations": 1,
         "attempts": 1,
         "cost": null,
-        "held": 477771
+        "held": 477771,
+        "kind": "summary",
+        "operations": 1,
+        "phase": "outcome_unknown"
       },
       {
-        "kind": "summary",
-        "phase": "received",
-        "operations": 127,
         "attempts": 131,
         "cost": 212167,
-        "held": 0
+        "held": 0,
+        "kind": "summary",
+        "operations": 127,
+        "phase": "received"
       }
     ],
     "campaign": {
-      "spent_microusd": 1998501,
-      "held_microusd": 477771
+      "held_microusd": 477771,
+      "spent_microusd": 2004646
     },
     "current_failures": [
       {
-        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:0:method:acquire",
         "code": "scope_violation",
-        "message": "Location document lies outside the task package"
+        "message": "Location document lies outside the task package",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:0:method:acquire"
       },
       {
-        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:1:method:extract",
         "code": "scope_violation",
-        "message": "Source screening exceeds this task's source grant"
+        "message": "Source screening exceeds this task's source grant",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:1:method:extract"
       },
       {
-        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:2:method:extract",
         "code": "scope_violation",
-        "message": "Source screening exceeds this task's source grant"
+        "message": "Source screening exceeds this task's source grant",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:2:method:extract"
       },
       {
-        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract",
         "code": "uncertain_source",
-        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly"
+        "message": "An extracted module requires reliable citations; preserve parsing limits explicitly",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract"
       },
       {
-        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:4:method:extract",
         "code": "scope_violation",
-        "message": "Source span lies outside the task package"
+        "message": "Source span lies outside the task package",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:4:method:extract"
+      },
+      {
+        "code": "outcome_unknown",
+        "message": "Provider request deadline elapsed before a complete raw response was captured; no automatic resend",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
       }
     ],
-    "pending_task_ids": [
-      "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
-    ],
+    "pending_task_ids": [],
     "automation_status": "ACTIVE",
-    "note": "Native decision5 extract remains pending with no new task failure. No formal scientific artifact or independent review. The apparent long wait overlaps a verified Windows system sleep; the original summary operation remains dispatching/send1 and is not reclassified or resent. Original failures and all fees remain.",
+    "note": "Original summary reached its own deadline after system wake and became outcome_unknown/send1/raw0. Policy decision6 stopped on the resulting engineering blockage. Native pause is committed; exact leaked local slot released with receipt, hold477771 retained. Same-operation deadline/engineering-stop maintenance adapter changes are under isolated offline validation; no live retry or new recovery grant yet.",
     "control_snapshot_reason": null,
-    "last_verified_control_at": "2026-10-20T00:05:10.403900+00:00",
-    "pending_task_evidence": "Verified frozen observer control snapshot; OS owner byte lock held and frozen Python parent/child commands verified.",
+    "last_verified_control_at": "2026-10-20T01:36:04.388262+00:00",
+    "pending_task_evidence": "Frozen observer verifies no pending tasks after the original admitted stop; both resume processes exited and OS owner lock is free.",
     "sleep_interruption": {
       "evidence": "Windows Power-Troubleshooter event 1",
       "sleep_at": "2026-10-19T18:35:07.9021397Z",
@@ -4980,7 +4983,9 @@
       "actual_wire_max_tokens": 393216,
       "send_count": 1,
       "held_microusd": 477771,
-      "assessment": "Wall time includes system sleep. No proof of transport closure or a returned timeout; retain the original request and hold and let the existing timeout/recovery boundary report its outcome."
+      "assessment": "The original request naturally returned its deadline failure after system wake; no manual timeout or resend. The original unknown hold and attempt remain.",
+      "outcome": "outcome_unknown",
+      "slot_release_receipt": "maintenance-02/summary-deadline-slot-release.json"
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

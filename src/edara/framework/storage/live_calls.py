@@ -8,6 +8,30 @@ from ..domain.workspace import AdmissionWait
 from .live_binding import select_profile
 
 
+async def _preserve_complete_response(calls, operation_id, raw, evidence):
+    """Drain local persistence before a caller's cancellation can propagate."""
+    async def persist():
+        try:
+            if evidence is not None:
+                from .model_recovery_adapter import record_transfer
+                await asyncio.to_thread(record_transfer, calls.repository, operation_id, evidence)
+        finally:
+            # An optional diagnostic failure must not discard completed HTTP bytes.
+            await asyncio.to_thread(calls.ledger.capture_raw, operation_id, raw.model_dump(mode="json"))
+
+    pending = asyncio.create_task(persist())
+    while not pending.done():
+        try:
+            await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            # Like local read receipts, cancelling to_thread cannot stop SQLite.
+            # Repeated cancellation waits for this same local operation to drain.
+            pass
+        except BaseException:
+            break
+    return asyncio.CancelledError() if pending.cancelled() else pending.exception()
+
+
 async def invoke_live(calls, operation_id, task, messages, tools, *, model_identity, output_limit=None, parameters=None):
     from ..providers.live import prepare_call, send_raw, parse_response, meter_response, request_timeout
     config = await asyncio.to_thread(calls.repository.live_config)
@@ -39,6 +63,7 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
             raise FrameworkError("corrupt_state", "A live response requires its original HTTP bytes")
         raw = RawModelResponse.model_validate(row["raw_response"])
     else:
+        complete_raw, completion_evidence = None, None
         try:
             try:
                 raw = await asyncio.wait_for(send_raw(prepared, profile), timeout=request_timeout(profile, prepared))
@@ -46,13 +71,48 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
                 # The request may already have reached the provider. Let the
                 # existing unknown ledger path retain its hold, and give the
                 # host its task-local failure type instead of a process exit.
-                raise FrameworkError("outcome_unknown", "Provider request deadline elapsed before a complete raw response was captured; no automatic resend") from error
-            await calls._fault("after_dispatch", operation_id)
+                cancelled = error.__cause__
+                complete = getattr(cancelled, "complete_raw_response", None)
+                if isinstance(cancelled, asyncio.CancelledError) and complete is not None:
+                    # EOF was reached before closing was interrupted. Preserve
+                    # and settle that original response, never buy a replacement.
+                    raw = RawModelResponse.model_validate(complete)
+                    evidence = getattr(cancelled, "transfer_evidence", None)
+                    if evidence is not None:
+                        completion_evidence = {**evidence, "error_type": "TimeoutError"}
+                else:
+                    failure = FrameworkError("outcome_unknown", "Provider request deadline elapsed before a complete raw response was captured; no automatic resend")
+                    evidence = getattr(cancelled, "transfer_evidence", None)
+                    if (isinstance(cancelled, asyncio.CancelledError) and evidence is not None
+                            and evidence.get("transport_closed") is True):
+                        failure.transfer_evidence = {**evidence, "error_type": "TimeoutError"}
+                    raise failure from error
+            except Exception as error:
+                complete = getattr(error, "complete_raw_response", None)
+                if complete is None:
+                    raise
+                raw = RawModelResponse.model_validate(complete)
+                completion_evidence = getattr(error, "transfer_evidence", None)
             raw = RawModelResponse.model_validate(raw)
             if raw.request_fingerprint != prepared.request_fingerprint:
                 raise FrameworkError("identity_conflict", "Response is bound to another request")
+            complete_raw = raw
+            if completion_evidence is not None:
+                from .model_recovery_adapter import record_transfer
+                await asyncio.to_thread(record_transfer, calls.repository, operation_id, completion_evidence)
+            await calls._fault("after_dispatch", operation_id)
             await asyncio.to_thread(calls.ledger.capture_raw, operation_id, raw.model_dump(mode="json"))
         except BaseException as error:
+            complete = getattr(error, "complete_raw_response", None) or complete_raw
+            if complete is not None:
+                captured = RawModelResponse.model_validate(complete)
+                if captured.request_fingerprint != prepared.request_fingerprint:
+                    raise FrameworkError("identity_conflict", "Completed response is bound to another request") from error
+                evidence = getattr(error, "transfer_evidence", None) or completion_evidence
+                failure = await _preserve_complete_response(calls, operation_id, captured, evidence)
+                if failure is not None:
+                    raise error from failure
+                raise  # Caller cancellation/close errors remain visible after capture.
             if isinstance(error, FrameworkError) and error.code == "not_sent":
                 await asyncio.to_thread(calls.ledger.not_sent, operation_id, str(error))
             else:

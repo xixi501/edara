@@ -171,7 +171,7 @@ Agent整理“具体主张—原文位置—适用条件—独立意见—修订
 
 实现提交`5246dfb`，固定源码`f114ad69…`分批共379项通过、1项Windows文件符号链接权限跳过；并非执行了全部测试。独立科研起点＋X41＋memory组合链路完成fake Proposal及中断/终态幂等恢复。原容量夹具失败、修改及补验全部留存。干净离线wheel安装、唯一入口、完整源码闭包及fake演示通过。
 
-阶段4新run于2026-10-20实际启动，现通过同run maintenance-02继续（源码8f04acd2…，实现Git a172897）。两次32/35条本地读取的SQLite竞争已隔离复现并修复；固定源码90项定向测试通过，原35条ToolMessage从30补齐至35，worker41仍send1/cost19726，请求响应未变。维护前后79张保护表、原metadata及checkpoint一致，无task replay或retry grant。后续来源可靠性及越界span拒绝均保留，原生decision5继续，未降低Gate。最近只读核实2026-10-20T00:05:10.403900+00:00：spent1998501、正常在途hold477771微美元，正式science/Review仍0；冻结父子进程、owner锁及control均已核实。Windows记录2026-10-19T18:35:07Z至23:56:11Z休眠，长间隔不能直接当活跃网络超时；原摘要请求send1、原容量超时5400秒，仍由现有机制收尾，未重发或释放预留。证据见pilot.latest_observed；本轮上限25443362、旧账本费用和unknown保持。
+阶段4新run于2026-10-20实际启动，当前冻结maintenance-02（源码8f04acd2…）已暂停保全。此前本地读取竞争修复90项定向测试通过，原35条结果补齐且未重发worker41；来源可靠性及越界引用失败继续保留。电脑休眠后，decision5原摘要于01:26Z沿原5400秒deadline自然转为unknown，Policy decision6随后因工程阻断stop；没有正式science或Review。最近只读核实2026-10-20T01:36:04.388262+00:00：spent2004646、unknown hold477771微美元，owner及请求进程均已退出，精确泄漏槽已原生释放，send1/原请求/费用不变。正在原maintenance协议内补齐deadline证据与精确工程stop恢复并离线验证；尚未授新attempt或真实重试，不重开run、不改变科学Gate。本轮上限25443362、旧费用与旧unknown均保留，详见pilot.latest_observed。
 
 ## 执行与证据
 

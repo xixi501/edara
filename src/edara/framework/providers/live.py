@@ -1,6 +1,7 @@
 """Prepared Chat Completions wire protocol without a ledger or hidden retries."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -306,15 +307,17 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
         raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
     transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
     chunks, length, status, headers = [], 0, None, {}
+    transport_closed, complete_raw, exchange_error = False, None, None
     def transfer_evidence(error):
         partial=b''.join(chunks)
         return {'request_fingerprint':prepared.request_fingerprint,'phase':'body' if status is not None else 'response_headers',
             'http_status':status,'headers':headers,'error_type':type(error).__name__,
             'partial_response_base64':base64.b64encode(partial).decode('ascii'),
-            'received_bytes':len(partial),'received_sha256':hashlib.sha256(partial).hexdigest()}
+            'received_bytes':len(partial),'received_sha256':hashlib.sha256(partial).hexdigest(),
+            'transport_closed':transport_closed,'response_complete':complete_raw is not None}
+    client = httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=timeout)
     try:
-        async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False,
-                                     timeout=timeout) as client:
+        try:
             async with client.stream("POST", prepared.endpoint, content=wire,
                     headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json", "Accept": "application/json", "Accept-Encoding": "identity"}) as response:
                 status=response.status_code
@@ -324,12 +327,36 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
                     if length > MAX_RESPONSE_BYTES:
                         raise FrameworkError("outcome_unknown", "Model response exceeded the explicit raw capture bound")
                     chunks.append(chunk)
-                return RawModelResponse(status_code=response.status_code,
+                complete_raw = RawModelResponse(status_code=response.status_code,
                     headers={key: value for key, value in response.headers.items()
                              if key.casefold() not in {"authorization", "proxy-authorization", "cookie", "set-cookie"}},
                     body_base64=base64.b64encode(b"".join(chunks)).decode("ascii"),
                     request_fingerprint=prepared.request_fingerprint)
+                return complete_raw
+        except BaseException as error:
+            exchange_error = error
+            raise
+        finally:
+            # A deadline cannot certify closure until the transport has drained.
+            # Keep partial bytes even when cancellation happened before headers.
+            await client.aclose()
+            transport_closed = True
+    except asyncio.CancelledError as error:
+        if complete_raw is not None:
+            error.complete_raw_response = complete_raw
+        if transport_closed or complete_raw is not None:
+            error.transfer_evidence = transfer_evidence(error)
+        raise
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        if complete_raw is not None:
+            error.complete_raw_response = complete_raw
+            error.transfer_evidence = transfer_evidence(error)
+            raise
+        if error is not exchange_error or status is not None:
+            # A cleanup failure with this class does not prove HTTP was unsent.
+            failure = FrameworkError("outcome_unknown", "Model response unavailable after dispatch: " + type(error).__name__)
+            failure.transfer_evidence = transfer_evidence(error)
+            raise failure from error
         # This fresh stock transport has no proxy, redirect or connection retry.
         # Its TCP/TLS connection must finish before HTTP headers/body are sent.
         diagnostic = {"rule_version": "edara.connect-before-http/v1", "phase": "connect",
@@ -337,8 +364,15 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
         raise FrameworkError("not_sent", _canonical(diagnostic).decode("utf-8")) from None
     except httpx.HTTPError as error:
         failure=FrameworkError("outcome_unknown", "Model response unavailable after dispatch: " + type(error).__name__)
+        if complete_raw is not None:
+            failure.complete_raw_response = complete_raw
         failure.transfer_evidence=transfer_evidence(error)
         raise failure from error
+    except BaseException as error:
+        if complete_raw is not None:
+            error.complete_raw_response = complete_raw
+            error.transfer_evidence = transfer_evidence(error)
+        raise
 
 
 def _body(raw):

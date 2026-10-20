@@ -2284,6 +2284,546 @@
         "Whole-call cancellation without captured transfer evidence does not auto-qualify",
         "Existing uncertain_source and scope_violation issues require separate diagnosis; transport recovery does not resolve scientific gates"
       ]
+    },
+    "deadline_engineering_stop_recovery": {
+      "status": "offline_validated_pending_deployment",
+      "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+      "superseded_contracts": [
+        "A total-deadline timeout discarded closed-transfer evidence.",
+        "All stopped executions were ineligible for same-operation maintenance, including an admitted stop caused only by an unresolved engineering transfer."
+      ],
+      "retained_contracts": [
+        "Same run/task/operation and original saved request; two replacements at 5/30 seconds through existing recovery policy.",
+        "Original unknown attempt and monetary hold survive; new attempt is separately reserved and cumulatively charged.",
+        "Original admitted stop/failures/checkpoint remain; only current stopped flag is reopened in the atomic maintenance receipt, still paused.",
+        "Scientific terminal manifests, unrelated or stale stop, insufficient budget, received/unsettled response and unknown without exact diagnosis cannot obtain replacement authorization."
+      ],
+      "actual_before": {
+        "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+        "from_source": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract",
+        "operation_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract/worker/34/summary/664bad357aa2587d8559517d60712a534fadc010aecf6e3b5d5565a2705e5b0c",
+        "request_sha256": "788888f1d106e8f1463dcf47941a4825c6fa333a1f21ddfa55d5ca3ae7f473f6",
+        "original_stop_decision": "4ee7e52b4ead42db8059459cb82c0a3c:decision:6",
+        "phase": "outcome_unknown",
+        "send_count": 1,
+        "raw_responses": 0,
+        "held_microusd": 477771,
+        "slot_active": 0,
+        "slot_release_receipt": "maintenance-02/summary-deadline-slot-release.json",
+        "campaign_spent_microusd": 2004646,
+        "campaign_limit_microusd": 25443362,
+        "owner_and_request_processes_exited": true
+      },
+      "scientific_acceptance_claimed": false,
+      "new_paid_calls_for_validation": 0,
+      "checks": {
+        "same_task_same_operation_recovered": true,
+        "original_unknown_hold_and_attempt_retained": true,
+        "complete_raw_reused_after_close_failure": true,
+        "double_cancel_persistence_drained": true,
+        "stop_decision_checkpoint_history_retained": true,
+        "budget_cumulative_and_checked": true,
+        "scientific_terminal_and_stale_stop_rejected": true,
+        "source_authentication_and_atomic_apply": true
+      },
+      "development_validation": [
+        {
+          "source_version": "27ad7e0f0266649d2fa361169860b8dfa000a32c96c86a13d018246447087b07",
+          "status": "superseded_by_double_cancel_fix",
+          "evidence_directory": "phase4-deadline-transfer-20261020",
+          "note": "29 recorded nodes passed; additional double-cancellation persistence gap found in independent review. Adjacent and engineering-stop batches interrupted, retained as development evidence, not final passes."
+        }
+      ],
+      "transport_validation": {
+        "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+        "distinct_nodes": 33,
+        "status": "passed_in_batches",
+        "evidence_directory": "phase4-deadline-transfer-20261020/final",
+        "initial": {
+          "passed": 32,
+          "failed": 1,
+          "failure_kind": "test fixture indexed an optional missing raw_response key"
+        },
+        "followup": {
+          "passed": 1
+        },
+        "junit_sha256": "628105e1fb79796033d2bf44b6fe87e8742968ee7c55cff3753adfc6d99887a3",
+        "followup_junit_sha256": "a28b0c970c83e7ff421caa0a3ca255dc8a7ad610606a16b4cbb882a2a68b32fc"
+      },
+      "engineering_stop_validation": {
+        "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+        "distinct_nodes": 19,
+        "status": "passed",
+        "junit_sha256": "adcbbcc0162a0a59c49e1dbc7514552312af480a6cc674f159d883cc82dfff0b",
+        "actual_host_checkpoint_path_verified": true,
+        "known_warning": "recursion_limit=inf serialization",
+        "development_history": [
+          "Stop Policy settlement changed available budget; guard corrected to account only for the exact consumed Policy fee.",
+          "Fixture assumptions about fixed capacity, optional raw_response, and legal stop menu corrected.",
+          "One batch interrupted for the subsequent complete-response double-cancel fix; not counted as a complete pass."
+        ]
+      },
+      "zero_send_diagnostic": {
+        "preview_id": "d811597898abffbccb1b7e852780a06efcf4fc5fb0643b370ae3afc491df5167",
+        "status": "eligible",
+        "application_authorized_by_this_preview": false,
+        "note": "Diagnostic preview explicitly marks final regression pending. Final immutable application must use a freshly sealed validated preview."
+      },
+      "validation": {
+        "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+        "distinct_passed": 102,
+        "distinct_skipped": 1,
+        "skipped": [
+          {
+            "node": "tests.framework.test_execution_source_proof::test_source_proof_rejects_file_link_outside_frozen_package",
+            "reason": "Windows file symlink creation unavailable: WinError 1314 (required privilege unavailable)."
+          }
+        ],
+        "batches": [
+          {
+            "name": "junit.xml",
+            "sha256": "628105e1fb79796033d2bf44b6fe87e8742968ee7c55cff3753adfc6d99887a3",
+            "nodes": [
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_deadline_preserves_actual_partial_transfer_only_after_close[response_headers]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_deadline_preserves_actual_partial_transfer_only_after_close[body]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_caller_cancellation_is_not_a_deadline_or_retry_authority",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_incomplete_close_cannot_claim_closed_deadline_evidence[close_failure]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_incomplete_close_cannot_claim_closed_deadline_evidence[second_cancellation]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_completed_raw_and_settlement_replay_never_send_again[after_dispatch]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_completed_raw_and_settlement_replay_never_send_again[after_response_saved]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_completed_raw_and_settlement_replay_never_send_again[after_settlement]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_complete_body_survives_interrupted_close_without_replacement[deadline]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_complete_body_survives_interrupted_close_without_replacement[caller]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_complete_body_survives_interrupted_close_without_replacement[close_failure]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_complete_body_survives_interrupted_close_without_replacement[connect_error]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_complete_body_survives_interrupted_close_without_replacement[connect_timeout]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_partial_body_cleanup_errors_never_claim_unsent_or_closed[ConnectError]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_partial_body_cleanup_errors_never_claim_unsent_or_closed[ConnectTimeout]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_partial_body_cleanup_errors_never_claim_unsent_or_closed[ReadError]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_partial_body_cleanup_errors_never_claim_unsent_or_closed[ReadTimeout]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_cancellation_after_complete_dispatch_captures_before_propagation",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_host_finishes_original_complete_response_despite_cleanup_http_error",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_repeated_cancellation_drains_complete_raw_persistence[record_transfer]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_repeated_cancellation_drains_complete_raw_persistence[capture_raw]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_persistence_failure_keeps_original_cancellation_and_capture_priority[record_transfer]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_persistence_failure_keeps_original_cancellation_and_capture_priority[capture_raw]",
+                "status": "failed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_interrupted_body_preserves_provider_id_partial_bytes_without_secrets",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_uses_exact_wire_without_retry_or_ambient_proxy",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[ConnectError-not_sent]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[ConnectTimeout-not_sent]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[WriteError-outcome_unknown]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[WriteTimeout-outcome_unknown]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[ReadError-outcome_unknown]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[ReadTimeout-outcome_unknown]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[LocalProtocolError-outcome_unknown]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_live_provider::test_sender_classifies_only_connect_failures_without_retry_or_private_diagnostics[RemoteProtocolError-outcome_unknown]",
+                "status": "passed"
+              }
+            ]
+          },
+          {
+            "name": "followup-junit.xml",
+            "sha256": "a28b0c970c83e7ff421caa0a3ca255dc8a7ad610606a16b4cbb882a2a68b32fc",
+            "nodes": [
+              {
+                "node": "tests.framework.test_deadline_transfer_evidence::test_persistence_failure_keeps_original_cancellation_and_capture_priority[capture_raw]",
+                "status": "passed"
+              }
+            ]
+          },
+          {
+            "name": "phase4-engineering-stop-final.xml",
+            "sha256": "adcbbcc0162a0a59c49e1dbc7514552312af480a6cc674f159d883cc82dfff0b",
+            "nodes": [
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_exact_stopped_summary_recovers_original_checkpoint_and_keeps_money",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[no_stop_permission]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[no_deadline_permission]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[wrong_decision]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[wrong_hash]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[stop_reason]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[not_admitted]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[no_causal_event]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[scientific_failure]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[missing_checkpoint]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[cancelled_task]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[retained_hold_exhausts_budget]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[wire_content]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_stop_recovery_rejects_unbound_or_scientific_endings[logical_messages]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_independent_work_cannot_be_mislabeled_as_an_engineering_stop",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_preview_cannot_reopen_after_its_exact_proof_changes[ledger_fact]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_preview_cannot_reopen_after_its_exact_proof_changes[checkpoint]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_preview_cannot_reopen_after_its_exact_proof_changes[original_attempt]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_engineering_stop_recovery::test_late_original_summary_is_captured_not_authorized_for_replacement",
+                "status": "passed"
+              }
+            ]
+          },
+          {
+            "name": "phase4-deadline-adjacent-a534-final.xml",
+            "sha256": "52cb37f2ea9d7d2714cd32636b625a447e912dda8bef2c086df7bd6ffd40afd1",
+            "nodes": [
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_same_operation_original_hold_survives_new_settlement_and_restart[None]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_same_operation_original_hold_survives_new_settlement_and_restart[after_response_saved]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_same_operation_original_hold_survives_new_settlement_and_restart[after_settlement]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_legacy_two_replacement_cap_and_all_unknown_holds_survive",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_presend_error_releases_only_new_reservation",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_old_hold_and_new_full_quote_must_fit_before_authorization",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_http_rejection_evidence_does_not_get_unknown_replacement",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_original_extract_checkpoint_submits_with_old_unknown_charge",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_enabled_native_boundary_recovers_later_unknown_with_independent_reservation",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_original_response_arrives_before_retry_no_new_send",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_money_rechecked_at_dispatch_without_mutating_unknown",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_late_different_response_cannot_replace_committed_retry",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_recorded_summary_unknown_reuses_exact_summary_identity",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_automatic_budget_denial_cannot_rollback_original_unknown[False]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_model_recovery_adapter::test_automatic_budget_denial_cannot_rollback_original_unknown[True]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_exhausted_same_operation_grant_replay_and_accounting[False]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_exhausted_same_operation_grant_replay_and_accounting[True]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_single_grant_is_not_renewed_by_restart",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[database]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[checkpoint]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[dependency]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[scientific_file]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[active_owner]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[unknown]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_maintenance_rejects_stale_or_ineligible_targets[received]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_source_binding_switch_keeps_original_in_receipt[False]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_source_binding_switch_keeps_original_in_receipt[True]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_saved_acquire_failure_replays_to_submission_without_resending",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_recovered_task_new_failure_is_not_hidden",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_unrelated_unknown_and_scopes_unchanged",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_apply_rollback_cannot_leave_partial_grant",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_maintenance::test_max_available_keeps_original_wire_and_budget_after_grant",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_current_inventory_cannot_hide_scientific_source_change",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_authenticated_scientific_changes_still_require_full_compatibility[framework/domain/science.py]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_authenticated_scientific_changes_still_require_full_compatibility[framework/domain/new_science.py]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_cross_source_requires_explicit_frozen_package",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_apply_revalidates_original_source_even_for_existing_receipt[changed-False]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_apply_revalidates_original_source_even_for_existing_receipt[changed-True]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_apply_revalidates_original_source_even_for_existing_receipt[missing-False]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_apply_revalidates_original_source_even_for_existing_receipt[missing-True]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_invalid_original_identity_is_rejected_explicitly[source]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_invalid_original_identity_is_rejected_explicitly[runtime]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_execution_source_proof::test_source_proof_rejects_file_link_outside_frozen_package",
+                "status": "skipped"
+              },
+              {
+                "node": "tests.framework.test_confirmed_unsent_recovery::test_provider_deadline_preserves_unknown_cause_hold_and_received_response_on_restart",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_confirmed_unsent_recovery::test_provider_deadline_blocks_only_its_task_while_unsent_sibling_recovers",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_confirmed_unsent_recovery::test_recovery_cap_survives_resume_without_new_send",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_confirmed_unsent_recovery::test_restart_retains_remaining_deadline_and_request",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_capacity_pressure_summary::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_response_saved]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_capacity_pressure_summary::test_pressure_summary_restart_before_checkpoint_reuses_response_and_budget[after_settlement]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_capacity_pressure_summary::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[False]",
+                "status": "passed"
+              },
+              {
+                "node": "tests.framework.test_capacity_pressure_summary::test_existing_pending_wire_is_not_changed_or_given_a_new_summary[True]",
+                "status": "passed"
+              }
+            ]
+          }
+        ],
+        "full_suite": false
+      }
     }
   }
 }

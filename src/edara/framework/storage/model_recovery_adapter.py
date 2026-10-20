@@ -60,8 +60,11 @@ def allowed(task, row):
             and task.work_kind not in {'external_evaluation','execute_experiment'})
 
 
-def prove_unknown(repo, db, row, *, explicit=False):
+def prove_unknown(repo, db, row, *, explicit=False, legacy_deadline=False):
     task = repo._task(db,row['task_id'])
+    if legacy_deadline and (not explicit or row['diagnostic'] != (
+            'Provider request deadline elapsed before a complete raw response was captured; no automatic resend')):
+        raise FrameworkError('model_recovery_ineligible','Explicit legacy deadline diagnosis differs from the original failure')
     if (repo.workspace.identity['mode'] != 'live' or not allowed(task,row) or row['phase'] != 'outcome_unknown'
             or row['response_ref'] or row['cost'] is not None or row['slot_active']
             or db.execute('SELECT 1 FROM operation_raw_responses WHERE operation_id=?',(row['operation_id'],)).fetchone()
@@ -75,6 +78,14 @@ def prove_unknown(repo, db, row, *, explicit=False):
         value = evidence['classification']
         if not retryable(value):
             raise FrameworkError('model_recovery_ineligible','P24-X18 transfer classification excludes this failure')
+    elif explicit and legacy_deadline and row['diagnostic'] == (
+            'Provider request deadline elapsed before a complete raw response was captured; no automatic resend'):
+        # The authenticated old sender returned from wait_for only after its
+        # cancellation/transport cleanup. Maintenance additionally holds the
+        # owner lock and requires a released slot. No captured bytes are claimed.
+        value = {'status':'unknown','phase':'unknown','model_request_write_started':True,
+                 'partial_response_base64':None,'received_bytes':0,'capture_available':False,
+                 'diagnosis':'explicit_closed_legacy_deadline'}
     elif explicit and (str(row['diagnostic']).startswith('Model response unavailable after dispatch: ')
             and str(row['diagnostic']).split(': ')[-1] in NETWORK_CLASSES):
         # Legacy manual unknown recovery, not a claim that zero bytes arrived.
@@ -87,6 +98,23 @@ def prove_unknown(repo, db, row, *, explicit=False):
     request = repo.blobs.get(ScopedBlob.model_validate_json(row['request_ref']))
     if request.get('task') != task.model_dump(mode='json'):
         raise FrameworkError('identity_conflict','Unknown request has different task authority')
+    if legacy_deadline:
+        from langchain_core.messages import messages_from_dict
+        from ..domain.live import PreparedModelCall
+        from ..providers.live import verify_prepared_call, request_timeout
+        from .live_binding import config_for, select_profile
+        config = config_for(repo, db)
+        if config is None:
+            raise FrameworkError('model_recovery_ineligible','Deadline recovery requires its frozen configuration')
+        purpose, profile = select_profile(config, task, request.get('model_identity'))
+        prepared = PreparedModelCall.model_validate(request['prepared_call'])
+        if ((purpose == 'summary') != (row['kind'] == 'summary')
+                or prepared.quote != Quote.model_validate_json(row['quote'])
+                or prepared.account_id != row['account_id']):
+            raise FrameworkError('identity_conflict','Deadline request differs from its operation authority')
+        verify_prepared_call(profile, prepared, messages=messages_from_dict(request.get('messages', [])),
+                             tools=request.get('tools', []), parameters=request.get('capacity_parameters'))
+        request_timeout(profile, prepared)
     if db.execute('SELECT 1 FROM commits WHERE run_id=? AND task_id=?',(repo.run_id,task.task_id)).fetchone() or repo.is_cancelled(task.task_id):
         raise FrameworkError('model_recovery_ineligible','Completed/cancelled scientific work cannot be recovered')
     return {'operation_id':row['operation_id'],'task_id':row['task_id'],'request_ref':row['request_ref'],
@@ -157,6 +185,8 @@ def record_transfer(repo, operation_id, evidence):
         classification={'status':'interrupted','phase':evidence['phase'],'model_request_write_started':True,
                         'http_status':evidence['http_status'],'errors':[{'type':error_class}],
                         'received_bytes':len(raw)}
+        if 'transport_closed' in evidence:
+            classification['transport_closed'] = evidence['transport_closed']
         put(db,PREFIX+'transfer:'+operation_id+':'+str(row['send_count']),
             {'attempt':row['send_count'],'request_ref':row['request_ref'],
              'evidence_ref':repo.blobs.put(evidence).model_dump(mode='json'),'classification':classification})

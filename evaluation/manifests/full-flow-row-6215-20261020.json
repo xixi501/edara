@@ -1,0 +1,49 @@
+{
+  "schema_version": "edara.full-flow/v1",
+  "generated_at": "2026-10-20T22:40:00+08:00",
+  "status": "completed_with_limits",
+  "flow": "Scout reference -> live PDF admission -> 6-paper P2 -> P3 Proposal -> P4b baseline",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+  "topic": "The topic of this paper is a code generation framework for complex programming tasks.",
+  "papers": {
+    "count": 6,
+    "row_papers": 5,
+    "scout_admitted": 1,
+    "scout_title": "JaCoText: A Pretrained Model for Java Code-Text Generation"
+  },
+  "stages": {
+    "p1a_admission": {"status": "done", "evidence_admitted": 4, "evidence_rejected": 1, "relations": 1, "reviews": 6, "cost_microusd": 6053},
+    "p2": {"status": "done", "evidence": 28, "mechanisms": 8, "cross_edges": 8, "gaps": 3, "ideas": 3, "idea_reviews": 3, "methods": 1, "promoted": 1, "pruned": 1, "cost_microusd": 64616},
+    "p3": {"status": "done", "claims": 6, "proposal_status": "accepted_with_limits", "review": "accepted_with_limits", "revisions": 0, "cost_microusd": 11101},
+    "p4b": {"status": "evaluated", "verdict": "provisional_positive", "repeats": 3, "calls": 11, "cost_microusd": 14342}
+  },
+  "total_cost_microusd": 96112,
+  "proposal": {
+    "proposal_id": "p3prop-ab787710d78f434b1666d05c",
+    "sha256": "fd33b080a92aa173154337ad708c946d1cabb9621687a9b22ac0965e4927ea41",
+    "path": "proposal.md",
+    "claims": 6,
+    "claims_with_evidence": 6,
+    "evidence_coverage": 1.0,
+    "unknowns": 8,
+    "falsifier": true,
+    "prospective": true,
+    "review_scores": {"falsifiability": 5, "grounding": 4, "readability": 5, "traceability": 4},
+    "review_limits": ["LIMIT_MODEL_UNSET", "LIMIT_THRESHOLD_UNSET", "LIMIT_TEST_COVERAGE", "LIMIT_LEAKAGE_CHECK", "LIMIT_SATURATION_ESTIMATION"]
+  },
+  "p4b": {
+    "B1": {"wins": 2, "losses": 1, "ties": 0, "n": 3, "preference": 0.667},
+    "B2": {"wins": 3, "losses": 0, "ties": 0, "n": 3, "preference": 1.0},
+    "B3": {"wins": 3, "losses": 0, "ties": 0, "n": 3, "preference": 1.0},
+    "human_eval": "deferred"
+  },
+  "assessment": {
+    "pipeline_complete": true,
+    "proposal_readable": true,
+    "claim_traceability": "6/6 claims carry evidence IDs and exact quotes",
+    "search_evidence_integration": "Scout found JaCoText; live admission added 4 evidence; P2 used it in the graph; Proposal cites it",
+    "main_strength": "end-to-end real flow completed, evidence coverage 1.0, explicit contradictions/falsifiers, unknown model/threshold limits exposed",
+    "main_limitations": ["one topic/corpus", "model judge only; no human blind review", "no experiment run", "P3 accepted_with_limits", "B1 preference 0.667 not decisive at n=3", "P4b B2 structural metrics have no claims"]
+  },
+  "boundary": "This validates system integration and proposal structure, not scientific truth or superiority. P4c/human evaluation remain deferred."
+}

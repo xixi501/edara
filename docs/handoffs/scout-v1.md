@@ -1,6 +1,6 @@
 # Scout v1 交接
 
-> 状态：**topic 检索 → reference → 选中后 P1a evidence admission 路径已完成；live 模型调用因缺凭证未执行。**
+> 状态：**topic 检索 → reference → P1a evidence admission 已完成；live admitted 4 evidence。**
 > 代码：`src/edara/framework/scout/`
 > UI：`References` 页
 > 代码提交：`e0a18dc`、`9842957`（admission）
@@ -93,10 +93,16 @@ edara-scout admit --workspace ... --hit-id ... --mode fake/live ...
 - 有 admitted evidence 才把 hit 标 `admitted`；否则 `admission_failed`；
 - 不改写已生成的 Proposal。
 
-真实测试：
+真实测试（使用用户 Windows 环境变量中的 `DEEPSEEK_API_KEY`）：
 
-- PDF 下载 + Docling 解析成功：14 sections / 3 selected；
-- live 模型调用因 `DEEPSEEK_API_KEY` 缺失失败；
+- PDF 下载 + Docling 解析：14 sections / 3 selected；
+- live admission：**admitted**；
+- admitted evidence：4；
+- rejected evidence：1；
+- relation：1；
+- reviews：6；
+- 费用：6,053 microUSD；
+- hit 状态：`admitted`，paper_id `paper-live-26328e77f0b8`；
 - 没有伪造 evidence；
 - fake admission 测试通过：`tests/framework/test_scout.py::test_admit_reference_to_p1a_evidence`。
 
@@ -111,6 +117,6 @@ edara-scout admit --workspace ... --hit-id ... --mode fake/live ...
 
 ## 9. 下一步
 
-1. 有凭证后重跑 live admission；
-2. 把补入 evidence 后的 P2 图重算；
+1. 把新 paper/evidence 接入 P2 语料；
+2. 重算 canonical/cross/gap/idea（需受控增量，不能直接覆盖旧 proposal）；
 3. 再讨论 mid-run supplement。

@@ -65,7 +65,8 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [p4b-multitopic-20261020.json](manifests/p4b-multitopic-20261020.json) | P4b 3-topic；2 positive / 1 inconclusive |
 | [ui-flow-console-20261020.json](manifests/ui-flow-console-20261020.json) | UI-1/UI-2；Proposal HITL + audit |
 | [scout-v1-20261020.json](manifests/scout-v1-20261020.json) | Scout v1；arXiv reference-only；0 evidence |
-| [scout-admission-20261020.json](manifests/scout-admission-20261020.json) | reference→PDF→P1a；fake admitted；live 缺凭证 |
+| [scout-admission-20261020.json](manifests/scout-admission-20261020.json) | reference→PDF→P1a；live admitted 4 evidence |
+| [full-flow-row-6215-20261020.json](manifests/full-flow-row-6215-20261020.json) | 6-paper 真实闭环；Proposal accepted_with_limits；P4b positive |
 | [legacy-test-audit-20261020.json](manifests/legacy-test-audit-20261020.json) | 旧 ScienceRepository 测试债 bounded audit；5 failed/1 passed |
 | [legacy-archive-20261020.json](manifests/legacy-archive-20261020.json) | 旧路径已删除；tag 保留快照 |
 | [p4b-benchmark-adapter-20261020.json](manifests/p4b-benchmark-adapter-20261020.json) | AI Idea Bench public row adapter；未跑真实多 row |

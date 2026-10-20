@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.scout-admission/v1",
   "generated_at": "2026-10-20T22:15:00+08:00",
-  "status": "admission_path_ready_live_blocked",
+  "status": "live_admitted",
   "scope": "Selected Scout reference -> PDF download -> P1a ingest/Atomizer/Linker/source review -> evidence",
   "download": {
     "hit_id": "sh-5f2ac04f1266be79dbdc",
@@ -17,9 +17,15 @@
     "test": "tests/framework/test_scout.py::test_admit_reference_to_p1a_evidence"
   },
   "live": {
-    "result": "admission_failed",
-    "error": "credential_missing",
-    "meaning": "PDF download and Docling parse succeeded; live model call could not start because DEEPSEEK_API_KEY is absent in this process. No evidence was fabricated."
+    "result": "admitted",
+    "evidence": 4,
+    "rejected": 1,
+    "relations": 1,
+    "reviews": 6,
+    "sections": 14,
+    "selected_sections": 3,
+    "cost_microusd": 6053,
+    "paper_id": "paper-live-26328e77f0b8"
   },
   "boundary": {
     "only_reference_hits_can_be_admitted": true,

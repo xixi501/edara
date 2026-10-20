@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P4b 3-topic 完成（2 positive / 1 inconclusive）；row-6215 待跑；人工盲评 deferred；P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P4b 3-topic 完成（2 positive / 1 inconclusive）；row-6215 完整真实流程完成（accepted_with_limits）；人工盲评 deferred；P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -155,7 +155,7 @@
 - [x] P4b-07 AI Idea Bench row adapter（public-only；3–5 refs；private answer 拒绝）
 - [x] P4b-08 真实 3 topic（row-13/560/3067）
 - [x] P4b-09 一键 `run-row`（row → P2 → P3 → P4b）
-- [ ] P4b-10 row-6215（code）P2/P3
+- [x] P4b-10 row-6215（code）P2/P3 + P4b（6-paper 含 Scout JaCoText）
 - [ ] P4b-11 第 4–5 个 topic
 - [ ] P4b-12 人工盲评（deferred）
 
@@ -170,7 +170,9 @@
 - [x] UI-2-02 Rubric candidate 审批（approve sandbox/reject/request validation）
 - [x] UI-3 多 run/topic Comparison 页
 - [x] S-01 Scout v1：topic 检索→reference，0 evidence
-- [x] S-02 选中 reference 的 PDF→P1a evidence admission（fake admitted；live 缺凭证）
+- [x] S-02 选中 reference 的 PDF→P1a evidence admission（live 4 admitted）
+- [x] FF-01 row-6215 完整真实流程（6 papers→Proposal→P4b）
+- [ ] FF-02 P2 受控增量 stale/recompute
 - [ ] UI-2-03 pause/resume（需要 runner 控制面）
 
 

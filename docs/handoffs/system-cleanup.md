@@ -1,7 +1,7 @@
 # 系统收口交接（2026-10-20）
 
 > 状态：**计划对账完成；P3 命令面正式调整；provider 兼容归一化集中；legacy test debt 完成 bounded audit；人工盲评 deferred；P4c/P5 未启动。**
-> 代码提交：`41bcf11`（收口）、`e0eae6d`（legacy 归档）
+> 代码提交：`41bcf11`（收口）、`5acde04`/`6543d35`（legacy 硬退休）
 > 当前定向测试：175 passed
 
 ## 1. 计划对账

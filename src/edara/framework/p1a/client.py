@@ -150,7 +150,8 @@ class LiveModelClient:
                  "prepared", 1, 0, prepared.quote.cost_bound_microusd, request, None, None, _now(), _now()))
 
     def complete_json(self, system: str, user: str, *, job_id: str, kind: str) -> dict:
-        from ..providers.live import prepare_call, send_raw, parse_response, meter_response
+        from ..providers.live import _ready, prepare_call, send_raw, parse_response, meter_response
+        _ready(self.profile)
         if not os.environ.get(self.profile.credential_env):
             raise FrameworkError("credential_missing",
                                  "The explicitly referenced model credential is unavailable")

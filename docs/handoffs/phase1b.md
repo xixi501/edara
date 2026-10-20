@@ -2,7 +2,7 @@
 
 > 状态：**P1b 工程 gate 达到（带限制，待用户验收）；P2 未启动。**
 > 日期：2026-10-20
-> 代码提交：`ae7627f`（feat(p1b): add decision brief and two idea branches）
+> 代码提交：`ae7627f`、`a107b7f`（feat/fix P1b）
 > 上一阶段：P1a `e087ac7` / 交接 `0923373`
 
 ## 1. 身份与边界
@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | branch | `codex/framework-migration` |
-| P1b code commit | `ae7627f` |
+| P1b code commits | `ae7627f`（主体）、`a107b7f`（idea work/edge critic/budget/reconcile） |
 | P1a code commits | `b83d03c`、`599d234`、`e087ac7` |
 | P1b workspace | `runtime-data/p1a-live-20261020-03`（在 P1a live workspace 上追加 P1b 表） |
 | 旧 run | `4ee7e52b4ead42db8059459cb82c0a3c` 只读；未写旧 DB |

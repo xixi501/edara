@@ -2,7 +2,7 @@
 
 > 状态：**计划对账完成；P3 命令面正式调整；provider 兼容归一化集中；legacy test debt 完成 bounded audit；人工盲评 deferred；P4c/P5 未启动。**
 > 代码提交：`41bcf11`（收口）、`e0eae6d`（legacy 归档）
-> 当前定向测试：187 passed
+> 当前定向测试：175 passed
 
 ## 1. 计划对账
 
@@ -68,7 +68,7 @@ Bounded audit：
 - 不静默删除、不跳过；
 - 不宣称全量套件通过；
 - 单独决定 archive-vs-repair；
-- 当前 gate 仍只声明定向 187。
+- 当前 gate 只声明定向 175。
 
 Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test-audit-20261020.json)
 

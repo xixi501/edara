@@ -4,7 +4,7 @@
 > 日期：2026-10-20
 > 代码提交：`f36ee8a`
 > UI：`http://127.0.0.1:8765`
-> 验证：4 个 UI tests；定向 187 passed。
+> 验证：4 个 UI tests；定向 175 passed。
 
 ## 1. 做了什么
 
@@ -67,7 +67,7 @@ POST body：
 ## 4. 验证
 
 - 4 个 UI tests；
-- 定向 **187 passed**；
+- 定向 **175 passed**；
 - 两次 action 后 `prev_sha` 链正确；
 - stale hash -> 409；
 - `p3_proposals.status` 不变；

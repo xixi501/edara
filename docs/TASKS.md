@@ -177,5 +177,5 @@
 - [x] SC-02 P3 命令面正式调整并写入 plan
 - [x] SC-03 provider 兼容层集中化 + 回归测试
 - [x] SC-04 legacy test debt bounded audit（5 failed/1 passed，旧 ScienceRepository）
-- [x] SC-05 旧 ScienceRepository soft archive（tag `archive/pre-legacy-retirement-20261020`）
+- [x] SC-05 旧 ScienceRepository hard retired（tag `archive/pre-legacy-retirement-20261020`）
 - [x] SC-06 旧代码/测试移入 legacy，`edara-framework` 入口移除；当前树不再包含旧路径

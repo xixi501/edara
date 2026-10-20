@@ -2,17 +2,31 @@
 
 > 状态：P4b。本文描述**当前可运行骨架**、**P1/P2/P3/P4a/P4b 本地切片**与**P4c 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P4a 交接见 [phase4a](handoffs/phase4a.md)。
 
-## 1. 当前可运行骨架（P0）
+## 1. 当前可运行骨架
 
-当前真实入口仍是 `edara-framework`（`src/edara/framework/cli.py`），真实 run 走：
+旧 `edara-framework` 入口已退休，代码与测试移入 `legacy/`。当前入口是：
 
 ```text
-cli.py → runtime/host.py → control.py（Policy 图）
-                         → task_graph.py（任务图）
-                         → storage/live_calls.py（调用/预算/unknown）
-                         → storage/science_repository.py（科学观察/任务包）
-                         → storage/science_submission.py（科学提交）
+edara-p1a  → 单篇证据
+edara-p1b  → gap/idea/Critic/Brief
+edara-p2   → 5 篇跨论文图/Method
+edara-p3   → Proposal + 14 Rubrics
+edara-p4a  → rubric evolution（sandbox）
+edara-p4b  → baseline / multi-topic
+edara-bench→ AI Idea Bench public row
+edara-ui   → 只读流程台 + Proposal HITL
 ```
+
+旧运行链（仅历史，见 `legacy/framework/`）：
+
+```text
+legacy/framework/cli.py
+→ legacy/framework/runtime/host.py
+→ legacy/framework/storage/science_repository.py
+```
+
+当前 P1–P4b/UI 不依赖旧 `storage/science_repository`；旧路径由 tag
+`archive/pre-legacy-retirement-20261020` 保留。
 
 LangGraph 当前用于 control/task 的 checkpoint、thread 与 interrupt；LangChain 用于 task 内的模型/工具循环。真实 phase4 run 绑定 M3 `a5340ca…`，已暂停归档；M4 `bed62bdc…` 已在 maintenance-04 安装/离线验证，未激活。
 

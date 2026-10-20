@@ -63,7 +63,8 @@
 - UI 冻结在“可用”版本，只修真实 bug；
 - default rubric 保持 v1，v3 只在 sandbox；
 - P4c/P5 不启动；
-- 新增功能必须先说明是原计划还是 extension。
+- 新增功能必须先说明是原计划还是 extension；
+- 旧 `ScienceRepository` 已 soft archive（tag `archive/pre-legacy-retirement-20261020`），删除前需完成 blocker 清单。
 
 ## 3. 目标架构
 

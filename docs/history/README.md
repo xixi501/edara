@@ -12,6 +12,7 @@
 | [HANDOFF-plan333-round2](HANDOFF-plan333-round2.md) | P333 迁移期 | historical | 第二轮迁移交接；已被 phase0+ 取代 |
 | 旧 `plan.md` / `ARCHITECTURE.md` / `OPERATIONS.md` | Git `460d4cd` 及更早 | historical | 当前文件已重写；旧版本用 `git show <commit>:docs/...` 查看 |
 | `plan222.md` | P222 冻结规范 | frozen | Rubrics v1 历史来源，不承担当前路线 |
+| [legacy-science-repository](legacy-science-repository.md) | 旧 ScienceRepository | soft_archived | Git tag `archive/pre-legacy-retirement-20261020`；文件仍在，未删除 |
 
 ## 2. 历史证据
 

@@ -65,6 +65,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [p4b-multitopic-20261020.json](manifests/p4b-multitopic-20261020.json) | P4b 3-topic；2 positive / 1 inconclusive |
 | [ui-flow-console-20261020.json](manifests/ui-flow-console-20261020.json) | UI-1/UI-2；Proposal HITL + audit |
 | [legacy-test-audit-20261020.json](manifests/legacy-test-audit-20261020.json) | 旧 ScienceRepository 测试债 bounded audit；5 failed/1 passed |
+| [legacy-archive-20261020.json](manifests/legacy-archive-20261020.json) | 旧路径 soft archive tag；未删除 |
 | [p4b-benchmark-adapter-20261020.json](manifests/p4b-benchmark-adapter-20261020.json) | AI Idea Bench public row adapter；未跑真实多 row |
 | [current-capabilities-v1.json](manifests/current-capabilities-v1.json) | 当前 P1–P4b/bench 能力清单；旧 feature registry 仅历史 |
 | [p333-stage6-live-pilot-v1.json](manifests/p333-stage6-live-pilot-v1.json) | 真实 pilot 停点/费用/失败；历史 |

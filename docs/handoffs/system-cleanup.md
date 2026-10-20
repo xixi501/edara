@@ -72,7 +72,15 @@ Bounded audit：
 
 Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test-audit-20261020.json)
 
-## 5. 当前停止条件
+## 5. 旧 ScienceRepository 归档
+
+- tag：`archive/pre-legacy-retirement-20261020`
+- 归档点：`104ed40`
+- 状态：soft archive；文件未删除
+- 记录：[legacy-science-repository](../history/legacy-science-repository.md)
+- 删除 blocker：旧 CLI 退休、25 个旧测试、旧 context/storage 消费者
+
+## 6. 当前停止条件
 
 - 不新增 topic；
 - UI 冻结在可用版；
@@ -80,7 +88,7 @@ Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test
 - 人工盲评 deferred；
 - P4c/P5 不启动。
 
-## 6. 下一步
+## 7. 下一步
 
 1. 决定旧 `ScienceRepository` 路径 archive 还是 repair；
 2. 若 repair，单独开 bounded batch，不动当前 P1–P4b/UI；

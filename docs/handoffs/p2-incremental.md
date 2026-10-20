@@ -1,6 +1,6 @@
 # P2 受控增量（FF-02）
 
-> 状态：**live 已验证：7 papers；旧 P3 Proposal 保留。targeted impact 检测/apply 已验证，但未自动重建。**
+> 状态：**live 已验证：7 papers；supplement + impact + targeted retarget 均完成。P3 v2 在 retarget 后再次 stale。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
 > 代码提交：`c853992`、`8a4cf1c`（live supplement + impact）
 > 代码：`src/edara/framework/p2/incremental.py`
@@ -148,7 +148,43 @@ live probe（threshold 0.01）：
 
 结果：**passed**。
 
-## 8. 限制
+## 8. Targeted retarget（live）
+
+在 7-paper workspace 上：
+
+```text
+paper: paper-live-e6f3aa7cf544
+threshold: 0.01
+affected: gap 1, idea 2, method 1
+```
+
+执行：
+
+```text
+impact --apply
+→ re-review 2 affected ideas
+→ re-decide
+→ new method pmethod-5d918433759004e04afa
+→ method review
+→ new brief p2brief-c581c2b31db5d965e307ffe8
+```
+
+未重算：
+
+- canonical mechanisms
+- cross edges
+- gaps
+- ideas
+
+保留：
+
+- 旧 method（methods total 2）
+- P3 v2 Proposal
+- P4b v2 report
+
+代价：只新增 2 次 idea review + method/method review，不是全图重建。
+
+## 9. 限制
 
 - targeted impact 是 token-overlap，不是语义因果；
 - 
@@ -157,7 +193,7 @@ live probe（threshold 0.01）：
 - 旧 P2 brief 文件会被新 brief 覆盖，旧内容在 archive 表中；
 - 没有自动判断“新 paper 是否真的影响某个 gap”。
 
-## 9. 下一步
+## 10. 下一步
 
 1. 用 live 跑一次 supplement；
 2. 比较新旧 P2 brief/Proposal；

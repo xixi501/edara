@@ -9,6 +9,7 @@ from edara.framework.p2.fake import (heuristic_canonical, heuristic_cross, heuri
                                      heuristic_p2_method_critic)
 from edara.framework.p2.impact import apply as apply_impact
 from edara.framework.p2.incremental import run_with_runner
+from edara.framework.p2.targeted import retarget
 from edara.framework.p2.runner import P2Runner, PaperSpec
 
 from tests.framework.test_p2_slice import _paper, _papers, _runner
@@ -59,5 +60,13 @@ def test_p2_supplement_archives_derived_graph_and_rebuilds(tmp_path):
         impact = apply_impact(runner.db, paper_id, threshold=0.01)
         assert impact["applied"] is True
         assert runner.db.fetchone("SELECT COUNT(*) n FROM p2_impact_events")["n"] == 1
+        fixture = FixtureJsonClient(p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                    p2_method_critic=heuristic_p2_method_critic)
+        targeted = retarget(tmp_path / "workspace", paper_id, threshold=0.0,
+                            critic_client=fixture, method_client=fixture)
+        assert targeted["status"] == "done"
+        assert targeted["reviewed"]["reviews"] >= 2
+        assert targeted["method"]["method_id"]
+        assert targeted["brief"]["brief_id"]
     finally:
         runner.close()

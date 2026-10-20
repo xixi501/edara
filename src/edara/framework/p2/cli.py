@@ -13,6 +13,7 @@ from ..p1a.db import Database
 from ..p2.agents import mark_stale, rollback, write_decision_brief
 from ..p2.db import ensure_schema
 from ..p2.incremental import run_with_runner
+from ..p2.targeted import retarget
 from ..p2.impact import apply as apply_impact, detect as detect_impact
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
@@ -62,6 +63,18 @@ def _parser() -> argparse.ArgumentParser:
     stale.add_argument("--workspace", type=Path, required=True)
     stale.add_argument("--branch", required=True)
     stale.add_argument("--reason", default="manual stale drill")
+    retarget = c.add_parser("retarget", help="Re-review affected ideas, re-decide, rebuild method/brief")
+    retarget.add_argument("--workspace", type=Path, required=True)
+    retarget.add_argument("--paper-id", required=True)
+    retarget.add_argument("--threshold", type=float, default=0.01)
+    retarget.add_argument("--mode", choices=("fake", "live"), default="fake")
+    retarget.add_argument("--budget-microusd", type=int, default=5_000_000)
+    retarget.add_argument("--parser-config", type=Path)
+    retarget.add_argument("--parser-workspace", type=Path)
+    retarget.add_argument("--max-sections", type=int, default=3)
+    retarget.add_argument("--max-steps", type=int, default=160)
+    for name in ("atomize", "canonical", "cross", "gap", "idea", "critic", "method"):
+        retarget.add_argument(f"--{name}-model-config", type=Path)
     impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
     impact.add_argument("--workspace", type=Path, required=True)
     impact.add_argument("--paper-id", required=True)
@@ -225,6 +238,21 @@ def main(argv: list[str] | None = None) -> int:
             db.close()
             _print(result)
             return 0
+        if args.command == "retarget":
+            parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+            papers = _corpus_papers(args.workspace)
+            runner = P2Runner(args.workspace, papers, mode=args.mode,
+                              budget_microusd=args.budget_microusd, parser_config=parser_config,
+                              parser_workspace=args.parser_workspace, max_sections=args.max_sections,
+                              max_steps=args.max_steps)
+            try:
+                _configure(runner, args)
+                result = retarget(args.workspace, args.paper_id, threshold=args.threshold,
+                                  critic_client=runner.critic_client, method_client=runner.method_client)
+            finally:
+                runner.close()
+            _print(result)
+            return 0 if result["status"] in {"done", "no_affected_ideas"} else 1
         if args.command == "impact":
             db = Database(args.workspace / "research.db")
             ensure_schema(db)

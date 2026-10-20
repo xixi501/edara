@@ -1,0 +1,34 @@
+{
+  "schema_version": "edara.p2-targeted/v1",
+  "generated_at": "2026-10-21T00:35:00+08:00",
+  "status": "live_validated",
+  "scope": "Targeted re-review after new evidence: apply impact stale, re-review affected ideas, re-decide branch, create method, method review, new brief. Does not regenerate canonical/cross/gaps/ideas.",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+  "paper_id": "paper-live-e6f3aa7cf544",
+  "threshold": 0.01,
+  "impact": {
+    "gap": 1,
+    "ideas": 2,
+    "methods": 1,
+    "applied": true,
+    "impact_id": "p2impact-c7b2942aec4b3b1e0b7e"
+  },
+  "result": {
+    "reviewed_ideas": 2,
+    "new_method_id": "pmethod-5d918433759004e04afa",
+    "new_brief_id": "p2brief-c581c2b31db5d965e307ffe8",
+    "methods_total": 2,
+    "promoted": "pbr-3cf7e681f0fc76053ee7",
+    "brief_statepoint": "sp-8fb5d236325cc99b8fd5"
+  },
+  "preserved": ["canonical mechanisms", "cross edges", "gaps", "ideas", "old method", "old P3 v2 proposal", "P4b v2 report"],
+  "not_recomputed": ["canonical mechanisms", "cross edges", "gaps", "ideas"],
+  "coverage": {
+    "selected_evidence": 4,
+    "papers": 7,
+    "tested_fake": true,
+    "live": true
+  },
+  "limits": ["Only re-reviews affected ideas; no new gap generation", "P2 brief changed after P3 v2, so P3 v2 is stale again", "No human review"],
+  "tests": {"combined_targeted": 184}
+}

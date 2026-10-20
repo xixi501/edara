@@ -324,10 +324,15 @@ class P2Critic:
         self.client = client
         self.reviewer = "p2-independent-critic/v1"
 
-    def run(self, paper_ids: list[str], job_id: str) -> dict:
-        ideas = self.db.fetchall(
-            "SELECT i.* FROM p2_ideas i WHERE NOT EXISTS (SELECT 1 FROM reviews r "
-            "WHERE r.target_kind='p2_idea' AND r.target_id=i.idea_id) ORDER BY i.rowid")
+    def run(self, paper_ids: list[str], job_id: str, force_idea_ids: list[str] | None = None) -> dict:
+        if force_idea_ids:
+            marks = ",".join("?" for _ in force_idea_ids)
+            ideas = self.db.fetchall(f"SELECT * FROM p2_ideas WHERE idea_id IN ({marks}) ORDER BY rowid",
+                                     tuple(force_idea_ids))
+        else:
+            ideas = self.db.fetchall(
+                "SELECT i.* FROM p2_ideas i WHERE NOT EXISTS (SELECT 1 FROM reviews r "
+                "WHERE r.target_kind='p2_idea' AND r.target_id=i.idea_id) ORDER BY i.rowid")
         evidence = _evidence(self.db, paper_ids)
         by_id = {row["evidence_id"]: row for row in evidence}
         count = 0

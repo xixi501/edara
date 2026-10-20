@@ -60,7 +60,7 @@
 - [x] P1a-12 `docs/handoffs/phase1a.md`
   - 证据：`docs/handoffs/phase1a.md`；记录 fake 通过、live 阻塞、P1a gate 未通过
 
-**P1a gate**：2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等。**工程 gate 达到（带限制，待用户验收）**：live 03 为 3 atom / 4 edge / 9 reviews / 7,217 微美元；Review 是机械 source-fidelity gate；崩溃/重启是单测 reconcile，不是真实 kill 注入。
+**P1a gate**：2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等。**工程 gate 已达到并验收（带限制；用户 ok，2026-10-20）**：live 03 为 3 atom / 4 edge / 9 reviews / 7,217 微美元；Review 是机械 source-fidelity gate；崩溃/重启是单测 reconcile，不是真实 kill 注入。
 
 ## P1b：Decision Brief + 两个 idea 分支（≤$0.6）
 
@@ -80,8 +80,8 @@
   - 证据：pruned branch 保留；失败 critic 格式调用 512 微美元保留；unknown/not_sent=0
 - [x] P1b-08 单篇 fake/真实 run（P1 合计 ≤$1）
   - 证据：P1a 7,217 + P1b 7,494 = 14,711 微美元；live 5 calls，1 次格式失败后显式重跑
-- [ ] P1b-09 `docs/handoffs/phase1b.md`
-  - 待写
+- [x] P1b-09 `docs/handoffs/phase1b.md`
+  - 证据：`docs/handoffs/phase1b.md`；记录 live、限制和 P2 入口
 
 **P1b gate**：1–2 gap、2 idea、1 NearestWork 表、1 compare、1 promote、1 prune、1 份 Decision Brief；≤$0.6；0 有效对象丢失；0 summary。**工程 gate 达到（带限制，待用户验收）**：2 gaps / 2 ideas / 6 works / 1 compare / 1 promote / 1 prune 保留 / 1 最新 brief / 7,494 微美元；第二个 gap 未生成分支；NearestWork 未语义审核；Critic 非同行评审。
 

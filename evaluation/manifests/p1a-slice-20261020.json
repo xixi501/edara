@@ -2,7 +2,7 @@
   "schema_version": "edara.p1a-slice-evidence/v1",
   "phase": "P1a",
   "generated_at": "2026-10-20T16:05:00+08:00",
-  "status": "fake_and_live_slice_passed_with_limits",
+  "status": "fake_and_live_slice_passed_with_limits_accepted",
   "paper": {
     "title": "LERF: Language Embedded Radiance Fields",
     "raw_sha256": "3c018686f4dcd6f36eaca517d4d5d54a823d170f442f2ef94f6e89aecacd910d",
@@ -46,7 +46,12 @@
     "relations": 4,
     "reviews": 9,
     "calls": 4,
-    "call_phases": ["received", "received", "received", "received"],
+    "call_phases": [
+      "received",
+      "received",
+      "received",
+      "received"
+    ],
     "attempts": 1,
     "unknown": 0,
     "not_sent": 0,
@@ -56,7 +61,7 @@
   },
   "p1a_gate": {
     "verdict": "passed_with_limits",
-    "user_acceptance": "pending",
+    "user_acceptance": "accepted",
     "evidence": [
       "one paper ingested and mapped",
       "3 atoms and 2 statements admitted",

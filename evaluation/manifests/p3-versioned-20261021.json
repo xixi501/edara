@@ -1,0 +1,30 @@
+{
+  "schema_version": "edara.p3-versioned/v1",
+  "generated_at": "2026-10-21T00:20:00+08:00",
+  "status": "v2_created_v1_preserved",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+  "trigger": "P2 supplement changed the graph from 6 to 7 papers; old P3 proposal became stale",
+  "command": "edara-p3 run --workspace ... --new-proposal",
+  "v1": {
+    "proposal_id": "p3prop-ab787710d78f434b1666d05c",
+    "claims": 6,
+    "unknowns": 8,
+    "review_scores": {"falsifiability": 5, "grounding": 4, "readability": 5, "traceability": 4},
+    "prospective": true,
+    "p4b": {"B1": 0.667, "B2": 1.0, "B3": 1.0},
+    "archive": "p3_proposal_archive; proposal_v1.md; p4b_baseline_report_v1.md"
+  },
+  "v2": {
+    "proposal_id": "p3prop-f198ee53d81d6a02ecfcca98",
+    "sha256": "38eb969b72c8badcb2b380245cd132d395f009f1574d613910c04b1df6e58f2a",
+    "claims": 8,
+    "unknowns": 7,
+    "review_scores": {"falsifiability": 4, "grounding": 4, "readability": 5, "traceability": 4},
+    "prospective": false,
+    "p4b": {"B1": 0.833, "B2": 0.667, "B3": 1.0},
+    "human_eval": "deferred"
+  },
+  "costs": {"p3_microusd": 20310, "p4b_microusd": 32596, "workspace_total_microusd": 169947, "calls": 74},
+  "assessment": "v2 uses the enlarged 7-paper graph and adds Code Llama evidence. It is more complete but less falsifiable/prospective; B1 improves while B2 falls. Do not call v2 scientifically better.",
+  "tests": {"combined_targeted": 184}
+}

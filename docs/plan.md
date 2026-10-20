@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：计划对账完成（§2.1）；P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台 + UI-2 Proposal HITL + UI-3 Comparison + UI-2b Rubric approval + Scout v1 reference/admission 完成；row-6215 完整真实流程完成（accepted_with_limits）；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：计划对账完成（§2.1）；P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台 + UI-2 Proposal HITL + UI-3 Comparison + UI-2b Rubric approval + Scout v1 reference/admission 完成；row-6215 完整真实流程 + 7-paper supplement + P3 v2 版本化重跑完成；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 

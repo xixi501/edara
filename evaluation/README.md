@@ -69,6 +69,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [full-flow-row-6215-20261020.json](manifests/full-flow-row-6215-20261020.json) | 6-paper 真实闭环；Proposal accepted_with_limits；P4b positive |
 | [p2-incremental-20261020.json](manifests/p2-incremental-20261020.json) | P2 supplement；live 7-paper 归档/重建 |
 | [p2-impact-20261020.json](manifests/p2-impact-20261020.json) | P2 targeted impact；检测/apply |
+| [p3-versioned-20261021.json](manifests/p3-versioned-20261021.json) | P3 v2 版本化重跑；v1 保留；新旧对比 |
 | [legacy-test-audit-20261020.json](manifests/legacy-test-audit-20261020.json) | 旧 ScienceRepository 测试债 bounded audit；5 failed/1 passed |
 | [legacy-archive-20261020.json](manifests/legacy-archive-20261020.json) | 旧路径已删除；tag 保留快照 |
 | [p4b-benchmark-adapter-20261020.json](manifests/p4b-benchmark-adapter-20261020.json) | AI Idea Bench public row adapter；未跑真实多 row |

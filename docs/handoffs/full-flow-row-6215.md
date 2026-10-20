@@ -1,6 +1,6 @@
 # row-6215 完整真实流程交接
 
-> 状态：**完整流程跑通；Proposal 可读、accepted_with_limits；自动 baseline provisional_positive；人工盲评未做。**
+> 状态：**v1 完整流程 + v2 7-paper 版本化重跑完成；两个 Proposal 都保留；人工盲评未做。**
 > Workspace：`D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3`
 > 费用：96,112 microUSD
 > 模型：DeepSeek Flash + GLM/AutoDL reviewer
@@ -104,7 +104,53 @@ P4b 只是一个 model judge，B1 preference 0.667，n=3，不构成质量定论
 4. 新 paper 进入后 P2 是全量重算，不是真正增量 stale/recompute。
 5. 没有 P3 之前的 human gate；Proposal 生成后只能审阅，不能阻断。
 
-## 6. 下一步建议
+## 6. v2 版本化重跑（2026-10-21）
+
+P2 supplement 后，用 `--new-proposal` 重跑 P3：
+
+```text
+v1: p3prop-ab787710d78f434b1666d05c
+    6 claims / 8 unknowns
+    scores 5/4/5/4
+
+v2: p3prop-f198ee53d81d6a02ecfcca98
+    8 claims / 7 unknowns
+    scores 4/4/5/4
+```
+
+v1 已写入：
+
+```text
+p3_proposal_archive
+proposal_v1.md
+proposal_v1.json
+p4b_baseline_report_v1.md
+p4b_baseline_report_v1.json
+```
+
+v2 P4b：
+
+```text
+B1: 2 wins / 0 losses / 1 tie  (0.833)
+B2: 2 wins / 1 loss / 0 ties   (0.667)
+B3: 3 wins / 0 losses / 0 ties (1.0)
+verdict: provisional_positive
+```
+
+对比：
+
+| 指标 | v1 | v2 |
+|---|---:|---:|
+| claims | 6 | 8 |
+| unknowns | 8 | 7 |
+| falsifiability | 5 | 4 |
+| prospective | true | false |
+| B1 preference | 0.667 | 0.833 |
+| B2 preference | 1.0 | 0.667 |
+
+结论：v2 更完整，但 falsifiability/prospective 退步，B2 下降；不能因为 B1 提升就说 v2 更好。
+
+## 7. 下一步建议
 
 1. 让 P2 支持**受控增量**：新增 evidence 后标记受影响 gap/idea/method stale，而不是从头再来。
 2. 加入 Policy 触发的 mid-run supplement：
@@ -115,7 +161,7 @@ P4b 只是一个 model judge，B1 preference 0.667，n=3，不构成质量定论
    - 最多 1 次/分支。
 3. 之后再谈 P4c 或人工盲评。
 
-## 7. 结论
+## 8. 结论
 
 **系统第一次完成“检索论文 → 证据 admission → 跨论文图 → 完整 Proposal → baseline 评估”的真实闭环。**
 

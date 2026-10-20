@@ -77,12 +77,23 @@ class P3Runner:
                         (str(error), now(), job_id))
         self.db.conn.commit()
 
-    def run(self, *, rerun_review: bool = False) -> dict:
+    def run(self, *, rerun_review: bool = False, force_new: bool = False) -> dict:
         if self.editor_client is None or self.reviewer_client is None:
             return self.summary("error", "P3 clients are not configured")
         proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
-        if proposal is None:
-            job = self._start("p3_editor", {})
+        old_payload = None
+        if force_new and proposal is not None:
+            claims = [dict(row) for row in self.db.fetchall("SELECT * FROM p3_claims WHERE proposal_id=?",
+                                                             (proposal["proposal_id"],))]
+            old_payload = {"proposal": dict(proposal), "claims": claims}
+            archive_id = "p3archive-" + _sha(json.dumps(old_payload, sort_keys=True, ensure_ascii=False))[:24]
+            self.db.execute("INSERT OR IGNORE INTO p3_proposal_archive(archive_id,proposal_id,payload,created_at) "
+                            "VALUES(?,?,?,?)",
+                            (archive_id, proposal["proposal_id"],
+                             json.dumps(old_payload, ensure_ascii=False, sort_keys=True), now()))
+            self.db.conn.commit()
+        if proposal is None or force_new:
+            job = self._start("p3_editor", {"force_new": force_new})
             try:
                 result = Editor(self.db, self.editor_client).run(job)
             except BudgetExceeded as error:
@@ -96,6 +107,21 @@ class P3Runner:
                 return self.summary("error", str(error))
             self._finish(job, result)
             proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+            if force_new and old_payload and proposal["proposal_id"] == old_payload["proposal"]["proposal_id"]:
+                old = old_payload["proposal"]
+                self.db.execute("UPDATE p3_proposals SET status=?,title=?,content_md=?,content_json=?,"
+                                "content_sha256=?,updated_at=? WHERE proposal_id=?",
+                                (old["status"], old["title"], old["content_md"], old["content_json"],
+                                 old["content_sha256"], now(), old["proposal_id"]))
+                self.db.execute("DELETE FROM p3_claims WHERE proposal_id=?", (old["proposal_id"],))
+                for claim in old_payload["claims"]:
+                    self.db.execute("INSERT OR REPLACE INTO p3_claims(claim_id,proposal_id,section,text,evidence_ids,created_at) "
+                                    "VALUES(?,?,?,?,?,?)",
+                                    (claim["claim_id"], claim["proposal_id"], claim["section"], claim["text"],
+                                     claim["evidence_ids"], claim["created_at"]))
+                self.db.conn.commit()
+                raise FrameworkError("proposal_id_collision",
+                                     "Versioned P3 generation produced the same proposal_id; old proposal restored")
         review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
                                   "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
         if review is None or rerun_review:
@@ -175,7 +201,8 @@ class P3Runner:
             "proposal_id": proposal["proposal_id"] if proposal else None,
             "proposal_status": proposal["status"] if proposal else None,
             "review": review["verdict"] if review else None,
-            "claims": self.db.fetchone("SELECT COUNT(*) n FROM p3_claims")["n"] if proposal else 0,
+            "claims": self.db.fetchone("SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
+                                        (proposal["proposal_id"],))["n"] if proposal else 0,
             "revisions": self.db.fetchone("SELECT COUNT(*) n FROM p3_revisions")["n"],
             "cost_microusd": self.cost(),
             "budget_microusd": self.budget_microusd,

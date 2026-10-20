@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS rubric_proposals (
     status TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS p3_proposal_archive (
+    archive_id TEXT PRIMARY KEY,
+    proposal_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS p3_revisions (
     revision_id TEXT PRIMARY KEY,
     proposal_id TEXT NOT NULL,

@@ -28,6 +28,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--editor-model-config", type=Path)
     run.add_argument("--reviewer-model-config", type=Path)
     run.add_argument("--rerun-review", action="store_true")
+    run.add_argument("--new-proposal", action="store_true")
     for name, text in (("rubrics", "Show active rubric"), ("rubric-learn", "Propose rubric improvements from observations"), ("status", "Read P3 state"), ("export", "Rewrite proposal.md"),
                        ("show", "Print proposal path"), ("review", "Print final review"),
                        ("tree", "Show P2 branches and P3 proposal"), ("ledger", "Show P3 calls"),
@@ -76,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
                                                            budget_microusd=runner.budget_microusd, phase="p3")
                     runner.reviewer_client = LiveModelClient(runner.db, _load_profile(args.reviewer_model_config),
                                                              budget_microusd=runner.budget_microusd, phase="p3")
-                result = runner.run(rerun_review=args.rerun_review)
+                result = runner.run(rerun_review=args.rerun_review, force_new=args.new_proposal)
             finally:
                 runner.close()
             _print(result, error=result["status"] not in {"done"})

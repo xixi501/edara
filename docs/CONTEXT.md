@@ -135,7 +135,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 + Human review |
 | `tests/framework/test_ui_server.py` | 7 个 UI tests（HITL/审计/comparison/rubrics/references） |
 | `docs/handoffs/system-cleanup.md` | 计划对账/provider 兼容/legacy audit |
-| `docs/handoffs/full-flow-row-6215.md` | Scout→admission→6-paper→Proposal→P4b 闭环 |
+| `docs/handoffs/full-flow-row-6215.md` | Scout→admission→6/7-paper→P3 v2→P4b 闭环 |
 | `src/edara/framework/p2/incremental.py` | P2 派生图受控重建；旧 P3 Proposal 不动 |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |

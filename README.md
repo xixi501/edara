@@ -7,7 +7,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）+ Scout v1 reference 检索 + S-02 evidence admission 路径**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已完成 Scout→admission→6-paper P2→P3→P4b 完整真实流程；后续 7-paper live supplement 成功且旧 Proposal 保留；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-scout`、`edara-ui`。请先读：
+当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）+ Scout v1 reference 检索 + S-02 evidence admission 路径**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已完成 Scout→admission→6-paper P2→P3→P4b 完整真实流程；后续 7-paper live supplement 成功；P3 v2 版本化重跑完成，v1 Proposal/P4b 保留；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-scout`、`edara-ui`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)
@@ -23,7 +23,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 | 当前架构 | P1a/P1b/P2/P3/P4a/P4b/bench/Scout/UI 已实现：`src/edara/framework/{p1a,p1b,p2,p3,p4a,p4b,bench,scout,ui}/`；旧 `edara-framework` 已删除 |
 | 文档 | P3 交接 `phase3.md`；P4a `phase4a.md`；P4b `phase4b.md`；P4b provisional positive |
 | 测试 | 当前 18 个测试文件、103 个 `test_` 函数；UI 7、Scout 5、P4b 4、bench adapter 7；P1/P2/P3/P4a/P4b/bench/Scout/P2-incremental/UI/version 定向 **184 passed** |
-| 最新真实闭环 | row-6215：6 papers、6 claims、accepted_with_limits、P4b provisional_positive；费用 96,112 microUSD |
+| 最新真实闭环 | row-6215：7-paper supplement + P3 v2（8 claims）+ 双版本 P4b；工作区总费用 169,947 microUSD |
 
 ## 目标架构（P1 起）
 

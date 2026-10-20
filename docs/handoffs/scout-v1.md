@@ -3,6 +3,7 @@
 > 状态：**topic 检索 → reference 记录已完成；尚未进入 evidence。**
 > 代码：`src/edara/framework/scout/`
 > UI：`References` 页
+> 代码提交：`e0a18dc`
 > 真实试跑：row-6215 code topic，3 queries / 4 hits / 2 references / 2 rejected / 0 evidence。
 > 成本：0 模型调用。
 

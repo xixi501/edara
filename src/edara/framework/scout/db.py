@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS scout_hits (
     abstract TEXT NOT NULL,
     status TEXT NOT NULL,
     relevance INTEGER NOT NULL DEFAULT 0,
+    admitted_paper_id TEXT,
+    admission_status TEXT,
+    pdf_path TEXT,
     dedupe_key TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
@@ -47,4 +50,7 @@ def ensure_schema(db: Database):
     columns = {row[1] for row in db.conn.execute("PRAGMA table_info(scout_hits)")}
     if "relevance" not in columns:
         db.conn.execute("ALTER TABLE scout_hits ADD COLUMN relevance INTEGER NOT NULL DEFAULT 0")
+    for column in ("admitted_paper_id", "admission_status", "pdf_path"):
+        if column not in columns:
+            db.conn.execute(f"ALTER TABLE scout_hits ADD COLUMN {column} TEXT")
     db.conn.commit()

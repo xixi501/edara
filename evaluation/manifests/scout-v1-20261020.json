@@ -17,17 +17,39 @@
     "model_cost_microusd": 0
   },
   "accepted_references": [
-    {"title": "JaCoText: A Pretrained Model for Java Code-Text Generation", "relevance": 3},
-    {"title": "Will Code Remain a Relevant User Interface for End-User Programming with Generative AI Models?", "relevance": 2}
+    {
+      "title": "JaCoText: A Pretrained Model for Java Code-Text Generation",
+      "relevance": 3
+    },
+    {
+      "title": "Will Code Remain a Relevant User Interface for End-User Programming with Generative AI Models?",
+      "relevance": 2
+    }
   ],
   "rejected_examples": [
-    {"title": "A General Framework For Lazy Functional Logic Programming With Algebraic Polymorphic Types", "relevance": 1},
-    {"title": "An ER-based Framework for Declarative Web Programming", "relevance": 1}
+    {
+      "title": "A General Framework For Lazy Functional Logic Programming With Algebraic Polymorphic Types",
+      "relevance": 1
+    },
+    {
+      "title": "An ER-based Framework for Declarative Web Programming",
+      "relevance": 1
+    }
   ],
   "boundary": {
     "reference_is_not_evidence": true,
     "reference_cannot_support_proposal_claims": true,
-    "full_evidence_requires": ["PDF download", "P1a ingest", "Atomizer", "Linker", "source-fidelity review"]
+    "full_evidence_requires": [
+      "PDF download",
+      "P1a ingest",
+      "Atomizer",
+      "Linker",
+      "source-fidelity review"
+    ]
   },
-  "tests": {"scout": 3, "ui": 7, "combined_targeted": 181}
+  "tests": {
+    "scout": 4,
+    "ui": 7,
+    "combined_targeted": 182
+  }
 }

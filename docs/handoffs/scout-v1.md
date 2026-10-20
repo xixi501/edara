@@ -1,6 +1,6 @@
 # Scout v1 交接
 
-> 状态：**topic 检索 → reference 记录已完成；尚未进入 evidence。**
+> 状态：**topic 检索 → reference → 选中后 P1a evidence admission 路径已完成；live 模型调用因缺凭证未执行。**
 > 代码：`src/edara/framework/scout/`
 > UI：`References` 页
 > 代码提交：`e0a18dc`
@@ -76,8 +76,41 @@ edara-scout references --workspace ...
 - 没有 PDF 获取、许可、去重 DOI/版本；
 - 没有把 references 接入 P2/P3。
 
-## 7. 下一步
+## 7. S-02：evidence admission
 
-1. 真实 run 使用 Scout 结果人工选 paper；
-2. 选中 paper 走 P1a evidence admission；
+新增：
+
+```bash
+edara-scout admit --workspace ... --hit-id ... --mode fake/live ...
+```
+
+行为：
+
+- 只允许 `status=reference` 的 hit；
+- 从 arXiv abs URL 下载 PDF；
+- 校验 `%PDF` 与大小；
+- 调用 P1a `SliceRunner`：ingest → atomize → link → source review；
+- 有 admitted evidence 才把 hit 标 `admitted`；否则 `admission_failed`；
+- 不改写已生成的 Proposal。
+
+真实测试：
+
+- PDF 下载 + Docling 解析成功：14 sections / 3 selected；
+- live 模型调用因 `DEEPSEEK_API_KEY` 缺失失败；
+- 没有伪造 evidence；
+- fake admission 测试通过：`tests/framework/test_scout.py::test_admit_reference_to_p1a_evidence`。
+
+## 8. 删除旧代码后的修复
+
+删除 `literature` 后，P1a PDF ingest 暴露隐藏依赖：
+
+- `p1a/ingest.py` 原先 import `..literature.parser`；
+- 已从归档 tag 恢复为 `p1a/parser.py` 与 `p1a/docling_child.py`；
+- 只恢复 PDF 解析所需文件，不恢复旧 CLI/存储；
+- 真实 PDF 解析已验证 14 sections。
+
+## 9. 下一步
+
+1. 有凭证后重跑 live admission；
+2. 把补入 evidence 后的 P2 图重算；
 3. 再讨论 mid-run supplement。

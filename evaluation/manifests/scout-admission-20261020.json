@@ -1,0 +1,35 @@
+{
+  "schema_version": "edara.scout-admission/v1",
+  "generated_at": "2026-10-20T22:15:00+08:00",
+  "status": "admission_path_ready_live_blocked",
+  "scope": "Selected Scout reference -> PDF download -> P1a ingest/Atomizer/Linker/source review -> evidence",
+  "download": {
+    "hit_id": "sh-5f2ac04f1266be79dbdc",
+    "title": "JaCoText: A Pretrained Model for Java Code-Text Generation",
+    "pdf": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3/scout_pdfs/sh-5f2ac04f1266be79dbdc.pdf",
+    "parsed_sections": 14,
+    "selected_sections": 3,
+    "parser": "isolated Docling; parser config stage7-provided-20261017-attempt31-maximum"
+  },
+  "fake_test": {
+    "result": "admitted",
+    "evidence": 1,
+    "test": "tests/framework/test_scout.py::test_admit_reference_to_p1a_evidence"
+  },
+  "live": {
+    "result": "admission_failed",
+    "error": "credential_missing",
+    "meaning": "PDF download and Docling parse succeeded; live model call could not start because DEEPSEEK_API_KEY is absent in this process. No evidence was fabricated."
+  },
+  "boundary": {
+    "only_reference_hits_can_be_admitted": true,
+    "rejected_hits_are_blocked": true,
+    "evidence_requires_p1a_review": true,
+    "reference_alone_is_not_evidence": true
+  },
+  "tests": {
+    "scout": 4,
+    "ui": 7,
+    "combined_targeted": 182
+  }
+}

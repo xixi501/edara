@@ -129,7 +129,8 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/bench/cli.py` | `inspect/list/materialize/papers/p2-manifest/run-row` |
 | `src/edara/framework/bench/pipeline.py` | row → P2 → P3 → P4b 一键流水线 |
 | `src/edara/framework/provider_compat.py` | provider shape 归一化（null/alias/conditions） |
-| `src/edara/framework/scout/` | Scout v1：检索→reference，不进入 evidence |
+| `src/edara/framework/scout/` | Scout v1：检索→reference；admission 走 P1a |
+| `src/edara/framework/p1a/parser.py` | P1a PDF 解析；Docling 隔离子进程 |
 | `src/edara/framework/ui/server.py` | 只读 FastAPI；workspace/API/静态页面 |
 | `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 + Human review |
 | `tests/framework/test_ui_server.py` | 7 个 UI tests（HITL/审计/comparison/rubrics/references） |

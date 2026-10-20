@@ -19,10 +19,10 @@
     },
     {
       "id": "scout",
-      "status": "reference_only",
+      "status": "reference_and_admission",
       "entry": "edara-scout",
       "tests": "tests/framework/test_scout.py",
-      "evidence": "docs/handoffs/scout-v1.md; evaluation/manifests/scout-v1-20261020.json"
+      "evidence": "docs/handoffs/scout-v1.md; evaluation/manifests/scout-v1-20261020.json; evaluation/manifests/scout-admission-20261020.json"
     },
     {
       "id": "p2",

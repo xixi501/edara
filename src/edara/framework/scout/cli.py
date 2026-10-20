@@ -9,6 +9,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database
 from ..p1b.search import ArxivSearchClient, FakeSearchClient
+from ..scout.admission import AdmissionRunner
 from ..scout.db import ensure_schema
 from ..scout.fake import heuristic_search
 from ..scout.runner import ScoutRunner, plan_queries
@@ -24,6 +25,16 @@ def _parser():
     run.add_argument("--max-results", type=int, default=4)
     run.add_argument("--max-queries", type=int, default=4)
     run.add_argument("--query", action="append")
+    admit = c.add_parser("admit")
+    admit.add_argument("--workspace", type=Path, required=True)
+    admit.add_argument("--hit-id", required=True)
+    admit.add_argument("--document", type=Path)
+    admit.add_argument("--mode", choices=("fake", "live"), default="fake")
+    admit.add_argument("--model-config", type=Path)
+    admit.add_argument("--parser-config", type=Path)
+    admit.add_argument("--parser-workspace", type=Path)
+    admit.add_argument("--budget-microusd", type=int, default=400_000)
+    admit.add_argument("--max-sections", type=int, default=3)
     for name in ("status", "references"):
         c.add_parser(name).add_argument("--workspace", type=Path, required=True)
     return p
@@ -46,6 +57,18 @@ def main(argv=None) -> int:
                 runner.close()
             _print(result)
             return 0 if result["status"] in {"done", "partial"} else 1
+        if args.command == "admit":
+            parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+            runner = AdmissionRunner(args.workspace)
+            try:
+                result = runner.run(args.hit_id, document=args.document, mode=args.mode,
+                                    model_config=args.model_config, parser_config=parser_config,
+                                    parser_workspace=args.parser_workspace,
+                                    budget_microusd=args.budget_microusd, max_sections=args.max_sections)
+            finally:
+                runner.close()
+            _print(result)
+            return 0 if result["status"] == "admitted" else 1
         db = Database(args.workspace / "research.db")
         ensure_schema(db)
         if args.command == "status":

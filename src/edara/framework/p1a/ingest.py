@@ -76,7 +76,7 @@ def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path) ->
     missing = {"python", "resources", "resources_sha256"} - set(parser_config)
     if missing:
         raise FrameworkError("parser_required", "Parser config is missing: " + ", ".join(sorted(missing)))
-    from ..literature.parser import DoclingParser
+    from .parser import DoclingParser
     parser_workspace.mkdir(parents=True, exist_ok=True)
     parser = DoclingParser(
         python=parser_config["python"],

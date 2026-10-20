@@ -8,6 +8,7 @@ from edara.framework.p1b.models import WorkItem
 from edara.framework.p1b.search import FakeSearchClient
 from edara.framework.scout.cli import main as scout_main
 from edara.framework.scout.fake import heuristic_search
+from edara.framework.scout.admission import AdmissionRunner
 from edara.framework.scout.runner import ScoutRunner, plan_queries
 
 
@@ -40,3 +41,25 @@ def test_scout_cli_fake(tmp_path, capsys):
     assert output["evidence"] == 0
     assert scout_main(["status", "--workspace", str(tmp_path)]) == 0
     assert scout_main(["references", "--workspace", str(tmp_path)]) == 0
+
+
+def test_admit_reference_to_p1a_evidence(tmp_path):
+    from tests.framework.test_p1a_slice import FIXTURE
+    scout = ScoutRunner(tmp_path, FakeSearchClient(heuristic_search), mode="fake", max_queries=1)
+    try:
+        result = scout.run("graph neural networks")
+        hit = scout.db.fetchone("SELECT * FROM scout_hits LIMIT 1")
+    finally:
+        scout.close()
+    assert result["references"] == 2
+    admission = AdmissionRunner(tmp_path)
+    try:
+        output = admission.run(hit["hit_id"], document=FIXTURE, mode="fake")
+        assert output["status"] == "admitted"
+        assert output["evidence"] > 0
+        row = admission.db.fetchone("SELECT status,admitted_paper_id FROM scout_hits WHERE hit_id=?", (hit["hit_id"],))
+        assert row["status"] == "admitted"
+        assert row["admitted_paper_id"] == output["paper_id"]
+        assert admission.db.fetchone("SELECT COUNT(*) n FROM evidence WHERE status='admitted'")["n"] > 0
+    finally:
+        admission.close()

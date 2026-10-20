@@ -170,7 +170,7 @@
 - [x] UI-2-02 Rubric candidate 审批（approve sandbox/reject/request validation）
 - [x] UI-3 多 run/topic Comparison 页
 - [x] S-01 Scout v1：topic 检索→reference，0 evidence
-- [ ] S-02 选中 reference 的 PDF→P1a evidence admission
+- [x] S-02 选中 reference 的 PDF→P1a evidence admission（fake admitted；live 缺凭证）
 - [ ] UI-2-03 pause/resume（需要 runner 控制面）
 
 

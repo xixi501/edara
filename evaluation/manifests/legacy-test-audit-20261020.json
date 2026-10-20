@@ -1,0 +1,29 @@
+{
+  "schema_version": "edara.legacy-test-audit/v1",
+  "generated_at": "2026-10-20T21:15:00+08:00",
+  "scope": "bounded audit of the old ScienceRepository/format-repair test surface; not a full-suite repair",
+  "current_gate": {
+    "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_p2_slice.py tests/framework/test_p2_matrix.py tests/framework/test_p3_slice.py tests/framework/test_p3_rubrics.py tests/framework/test_p4a_rubric_evolution.py tests/framework/test_p4b_baseline.py tests/framework/test_bench_adapter.py tests/framework/test_provider_normalization.py tests/framework/test_ui_server.py tests/framework/test_version.py tests/framework/test_cli.py -q",
+    "result": "187 passed",
+    "does_not_include": "old storage/science_repository test surface"
+  },
+  "known_failure": {
+    "file": "tests/framework/test_adopted_source_spans.py",
+    "result": "5 failed, 1 passed",
+    "error": "FrameworkError: Scientific task is not currently legal",
+    "location": "src/edara/framework/storage/science_repository.py:455",
+    "cause": "The old test harness composes a Policy dispatch that the current legal-action set no longer accepts. The assertion and the old authorization flow disagree; this is an old-architecture contract mismatch, not a P1a/P1b/P2/P3/P4a/P4b/UI regression.",
+    "classification": "historical engineering debt"
+  },
+  "surface_scan": {
+    "test_files_importing_storage_science": 25,
+    "test_files_importing_format_repair": 36,
+    "note": "These sets overlap; both are old framework paths, not the current P1-P4b/UI entrypoints."
+  },
+  "decision": "Do not silently delete or skip old tests. Keep them as historical evidence. Repair separately by either (a) updating the old Policy legality contract and its fixtures, or (b) archiving the old ScienceRepository path after confirming no current consumer. Current gates must not claim a green full suite.",
+  "next": [
+    "Decide archive-vs-repair for the old ScienceRepository path.",
+    "If repaired, update test fixtures to the current legal-action semantics and rerun the old surface in one bounded batch.",
+    "Keep the current targeted gate separate from the historical suite."
+  ]
+}

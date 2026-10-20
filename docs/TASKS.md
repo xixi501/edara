@@ -169,3 +169,12 @@
 - [x] UI-2-01 Proposal HITL approve/reject/request_revision/annotate + append-only audit
 - [ ] UI-2-02 Rubric candidate 审批
 - [ ] UI-2-03 pause/resume（需要 runner 控制面）
+
+
+## 系统收口
+
+- [x] SC-01 计划对账（原始 vs 实际、extensions、停止条件）
+- [x] SC-02 P3 命令面正式调整并写入 plan
+- [x] SC-03 provider 兼容层集中化 + 回归测试
+- [x] SC-04 legacy test debt bounded audit（5 failed/1 passed，旧 ScienceRepository）
+- [ ] SC-05 决定旧 ScienceRepository archive 或 repair

@@ -14,6 +14,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from .client import ModelOutputError
 from .db import Database, now
+from ..provider_compat import normalise_atomizer
 from .models import (AtomizerOutput, Finding, LinkerOutput, ReviewDraft, ReviewerOutput)
 
 
@@ -104,35 +105,6 @@ def _insert_review(db: Database, paper_id: str, draft: ReviewDraft, reviewer: st
               "findings": [f.code for f in draft.findings]})
 
 
-def _text(value) -> str:
-    return value if isinstance(value, str) else ("" if value is None else str(value))
-
-
-def _normalise_atomizer(raw):
-    """Make provider null scalars explicit empty strings before contract validation."""
-    if not isinstance(raw, dict):
-        return raw
-    value = {**raw}
-    for key in ("atoms", "statements"):
-        items = value.get(key)
-        if not isinstance(items, list):
-            continue
-        clean = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            item = {**item}
-            for field in ("claim", "mechanism", "effect", "dataset", "metric", "baseline", "result", "quote"):
-                if field in item:
-                    item[field] = _text(item[field])
-            for field in ("conditions", "limitations"):
-                if field in item:
-                    item[field] = [str(x) for x in item[field]] if isinstance(item[field], (list, tuple)) else []
-            clean.append(item)
-        value[key] = clean
-    return value
-
-
 class Atomizer:
     def __init__(self, db: Database, client):
         self.db = db
@@ -144,7 +116,7 @@ class Atomizer:
                             sort_keys=True)
         raw = self.client.complete_json(ATOMIZER_SYSTEM, prompt, job_id=job_id, kind="atomize")
         try:
-            output = AtomizerOutput.model_validate(_normalise_atomizer(raw))
+            output = AtomizerOutput.model_validate(normalise_atomizer(raw))
         except Exception as error:
             raise ModelOutputError("Atomizer JSON violates its contract: " + str(error)) from error
         admitted, rejected = 0, 0

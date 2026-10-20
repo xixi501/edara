@@ -128,9 +128,11 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/bench/case.py` | AI Idea Bench public row 校验/materialize |
 | `src/edara/framework/bench/cli.py` | `inspect/list/materialize/papers/p2-manifest/run-row` |
 | `src/edara/framework/bench/pipeline.py` | row → P2 → P3 → P4b 一键流水线 |
+| `src/edara/framework/provider_compat.py` | provider shape 归一化（null/alias/conditions） |
 | `src/edara/framework/ui/server.py` | 只读 FastAPI；workspace/API/静态页面 |
 | `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 + Human review |
 | `tests/framework/test_ui_server.py` | 4 个 UI tests（含 HITL 审计/ stale hash） |
+| `docs/handoffs/system-cleanup.md` | 计划对账/provider 兼容/legacy audit |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
 | `tests/framework/test_bench_adapter.py` | 7 个 bench adapter tests |
@@ -227,6 +229,9 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | ADR-029 | 新候选必须同时不劣于 v1 和上一候选 | 防止相对旧候选的隐式退步 | accepted |
 | ADR-030 | P4b 使用 B1/B2/B3 三种 baseline + 盲评，不只比“可读性” | 防止只证明系统能写 Proposal 而非有增量 | accepted |
 | ADR-031 | 自动 judge 的 8/9 只算 provisional，不替代人工盲评 | 单 judge/单 topic 不足以科学接受 | accepted |
+| ADR-032 | P3 命令面正式调整：`init/ask/ingest` 不再实现，`tree` 取代 `status --tree` | 当前 UI/CLI 已覆盖实际用法 | accepted |
+| ADR-033 | P4a/P4b/bench/UI 是 extension，不是原 P4 Gate；人工盲评/JEV/memory/实验仍未做 | 防止扩展冒充原始验收 | accepted |
+| ADR-034 | 旧 ScienceRepository 测试保留为历史债，不静默删除/跳过，也不纳入当前 gate | 先决定 archive-vs-repair | accepted |
 
 ## 6. 历史清理
 

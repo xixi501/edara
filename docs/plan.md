@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台 + UI-2 Proposal HITL 完成；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：计划对账完成（§2.1）；P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台 + UI-2 Proposal HITL 完成；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -36,6 +36,34 @@
 | 科研价值验收 | 按用户选择：P3 只做可读性/可追溯性验收；不宣称科学有效性；人工盲评/baseline 放 P4 可选 |
 | 文档 | P0 先清理旧文档，并维护 `plan` / `CONTEXT` / `TASKS` 三份主文档 |
 | 交接 | 正式阶段快照 + 验收门槛；上一阶段未验收，不进入下一阶段 |
+
+## 2.1 计划对账（2026-10-20）
+
+原始正式阶段是 **P0 → P1 → P2 → P3 → P4（可选）**，没有正式 P5。当前实际执行如下：
+
+| 原计划 | 实际 | 性质 |
+|---|---|---|
+| P3：Proposal + UX，CLI `init/ask/ingest/run/status/show/review/ledger/export`，`status --tree`，统一 export Map/Brief/Proposal | P3 Proposal 完成；CLI 实际为 `run/status/export/show/review/tree/ledger/claims/sources/rubrics/rubric-learn`；UI 在 P4 之后补齐 | **P3 命令面调整**：`init/ask/ingest` 未实现；`status --tree` 由独立 `tree` 取代；Map/Brief 仍各阶段导出，未做统一 export |
+| P4：人工盲评/baseline、JEV、memory、外部评委、真实实验、报告编译 | 做了 P4a rubric evolution、P4b 自动 baseline、AI Idea Bench 3 topic、UI-1/2 HITL | **范围扩展**：P4a/bench/UI 不是原计划；人工盲评、JEV/memory、外部评委、真实实验、报告编译仍未做 |
+| P4 可选，不自动进主线 | 连续做了 3-topic 验证和 UI | **优先级偏离**：验证偏多，UX 后补 |
+| 没有正式 P5 | 口头用过 P5 占位 | **术语纠正**：P5 不是当前正式阶段 |
+
+结论：
+
+- 核心主线没有走错；
+- P3 UX 补晚了；
+- P4 被扩展成 rubric/benchmark/UI，但原计划的人工验证没有做；
+- 从现在起，扩展能力必须明确标注为 extension，不能反过来冒充原始 Gate；
+- 人工盲评是唯一能把 v3 从 sandbox 提升为 default 的外部标准，继续 **deferred**；
+- P4c 需要真实环境/预算，当前不启动。
+
+### 当前停止条件
+
+- 不再新增 topic（除非用户重新授权）；
+- UI 冻结在“可用”版本，只修真实 bug；
+- default rubric 保持 v1，v3 只在 sandbox；
+- P4c/P5 不启动；
+- 新增功能必须先说明是原计划还是 extension。
 
 ## 3. 目标架构
 
@@ -164,7 +192,7 @@ Review 规则：
 
 **目标**：Editor 装配 + Final Reviewer + 可读 Proposal + CLI/export。
 
-**交付**：选中/merge 分支 → Designer Method/Plan → Editor → Final Reviewer；`edara init/ask/ingest/run/status/show/review/ledger/export`；`status --tree`；export Evidence Map/Decision Brief/Proposal；14 Rubrics 只用于 Proposal Review。
+**交付（2026-10-20 调整）**：选中/merge 分支 → Designer Method/Plan → Editor → Final Reviewer；实际 CLI 为 `edara-p3 run/status/export/show/review/tree/ledger/claims/sources/rubrics/rubric-learn`；UI 为 `edara-ui`（只读 + Proposal HITL）；14 Rubrics 只用于 Proposal Review。原 `init/ask/ingest` 与统一 export Map/Brief 不再作为当前未完成项，理由见 §2.1；`status --tree` 由独立 `tree` 取代。
 
 **验收**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance；费用/unknown/分支记录完整。P3 只做可读性/可追溯性验收，不宣称科学有效性。
 
@@ -182,7 +210,16 @@ Review 规则：
 
 ### P4：可选能力
 
-人工盲评/baseline、JEV、memory、外部评委、真实实验、报告编译、Study/Reporting。每项单独开关、预算、验收；不自动进入主线。
+原计划包括人工盲评/baseline、JEV、memory、外部评委、真实实验、报告编译、Study/Reporting。每项单独开关、预算、验收；不自动进入主线。
+
+**已做的扩展（不是原 P4 Gate）**：
+
+- P4a rubric evolution（v2 拒绝，v3 sandbox）；
+- P4b 自动 baseline（单 topic 8/9；3-topic 2 positive / 1 inconclusive）；
+- AI Idea Bench public row adapter；
+- UI-1 只读流程台 + UI-2 Proposal HITL。
+
+**仍未做**：人工盲评、JEV/memory、外部评委、真实实验、报告编译。P4c 的启动条件：人工盲评/多 topic 结论 + 明确 benchmark/GPU/预算，缺一不启动。
 
 ## 5. 阶段交接规则
 

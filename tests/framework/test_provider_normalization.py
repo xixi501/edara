@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from edara.framework.p1a.agents import _normalise_atomizer
-from edara.framework.p2.agents import _normalise_canonical, _normalise_cross
+from edara.framework.provider_compat import normalise_atomizer, normalise_canonical, normalise_cross
 
 
 def test_atomizer_null_scalars_become_empty_strings():
-    value = _normalise_atomizer({"atoms": [], "statements": [
+    value = normalise_atomizer({"atoms": [], "statements": [
         {"claim": "c", "dataset": None, "metric": None, "baseline": None,
          "result": None, "conditions": None, "limitations": None, "quote": "q"},
     ]})
@@ -16,7 +15,7 @@ def test_atomizer_null_scalars_become_empty_strings():
 
 
 def test_canonical_provider_aliases_are_normalised():
-    value = _normalise_canonical({"mechanisms": [
+    value = normalise_canonical({"mechanisms": [
         {"mechanism": "m", "aliases": None, "evidence_ids": "ev-1"},
     ], "conditions": []})
     mechanism = value["mechanisms"][0]
@@ -26,7 +25,7 @@ def test_canonical_provider_aliases_are_normalised():
 
 
 def test_cross_conditions_string_is_wrapped():
-    value = _normalise_cross({"edges": [
+    value = normalise_cross({"edges": [
         {"src_evidence": "a", "dst_evidence": "b", "relation": "supports",
          "reason": "r", "conditions": "single condition"},
     ]})

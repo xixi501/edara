@@ -172,9 +172,9 @@
 - [x] S-01 Scout v1：topic 检索→reference，0 evidence
 - [x] S-02 选中 reference 的 PDF→P1a evidence admission（live 4 admitted）
 - [x] FF-01 row-6215 完整真实流程（6 papers→Proposal→P4b）
-- [x] FF-02 P2 受控增量：archive + rebuild（fake 验证；live 未跑）
-- [ ] FF-03 P2 targeted stale（只重算受影响节点）
-- [ ] FF-04 live P2 supplement
+- [x] FF-02 P2 受控增量：archive + rebuild（live 7-paper 验证）
+- [x] FF-03 P2 targeted impact：检测/apply stale（未自动重建）
+- [x] FF-04 live P2 supplement（7 papers，旧 Proposal 保留）
 - [ ] UI-2-03 pause/resume（需要 runner 控制面）
 
 

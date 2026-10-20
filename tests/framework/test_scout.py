@@ -8,7 +8,7 @@ from edara.framework.p1b.models import WorkItem
 from edara.framework.p1b.search import FakeSearchClient
 from edara.framework.scout.cli import main as scout_main
 from edara.framework.scout.fake import heuristic_search
-from edara.framework.scout.admission import AdmissionRunner
+from edara.framework.scout.admission import AdmissionRunner, _pdf_url
 from edara.framework.scout.runner import ScoutRunner, plan_queries
 
 
@@ -63,3 +63,7 @@ def test_admit_reference_to_p1a_evidence(tmp_path):
         assert admission.db.fetchone("SELECT COUNT(*) n FROM evidence WHERE status='admitted'")["n"] > 0
     finally:
         admission.close()
+
+
+def test_arxiv_pdf_url_uses_https():
+    assert _pdf_url("http://arxiv.org/abs/2311.00382v1") == "https://arxiv.org/pdf/2311.00382v1.pdf"

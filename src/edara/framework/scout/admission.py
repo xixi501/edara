@@ -21,10 +21,12 @@ def _sha(raw: bytes) -> str:
 
 def _pdf_url(url: str) -> str:
     if "/pdf/" in url:
-        return url if url.endswith(".pdf") else url + ".pdf"
-    if "/abs/" in url:
-        return url.replace("/abs/", "/pdf/") + ".pdf"
-    raise FrameworkError("pdf_url_missing", "Scout hit has no arXiv abs/pdf URL")
+        value = url if url.endswith(".pdf") else url + ".pdf"
+    elif "/abs/" in url:
+        value = url.replace("/abs/", "/pdf/") + ".pdf"
+    else:
+        raise FrameworkError("pdf_url_missing", "Scout hit has no arXiv abs/pdf URL")
+    return value.replace("http://", "https://", 1)
 
 
 def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024) -> Path:

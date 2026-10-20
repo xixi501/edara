@@ -128,6 +128,6 @@
   "tests": {
     "p4b_tests": 4,
     "bench_adapter_tests": 6,
-    "combined_targeted": 183
+    "combined_targeted": 184
   }
 }

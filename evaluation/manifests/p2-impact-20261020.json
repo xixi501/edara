@@ -1,0 +1,54 @@
+{
+  "schema_version": "edara.p2-impact/v1",
+  "generated_at": "2026-10-21T00:15:00+08:00",
+  "status": "detect_and_apply_validated",
+  "scope": "Deterministic impact map for a newly admitted paper; optionally marks affected P2 gaps/ideas/methods stale. Does not itself rebuild.",
+  "command": "edara-p2 impact --workspace ... --paper-id ... [--threshold 0.01] [--apply]",
+  "live_probe": {
+    "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+    "paper_id": "paper-live-e6f3aa7cf544",
+    "threshold": 0.01,
+    "affected": {
+      "gaps": [
+        {
+          "id": "pgap-51c5c7909065e6cbec94",
+          "score": 0.037
+        }
+      ],
+      "ideas": [
+        {
+          "id": "pidea-24d64f974983d0153c97",
+          "score": 0.0199
+        },
+        {
+          "id": "pidea-417ae9f7aef1e26c986d",
+          "score": 0.0133
+        }
+      ],
+      "methods": [
+        {
+          "id": "pmethod-a8e27766fd2cfe5038e8",
+          "score": 0.0465
+        }
+      ]
+    },
+    "applied": false
+  },
+  "test": {
+    "name": "tests/framework/test_p2_incremental.py::test_p2_supplement_archives_derived_graph_and_rebuilds",
+    "result": "passed",
+    "checks": [
+      "impact event written",
+      "affected rows can be marked stale"
+    ]
+  },
+  "limits": [
+    "Token-overlap heuristic, not semantic causality",
+    "Threshold must be chosen explicitly",
+    "Apply only marks stale; rebuild remains explicit supplement",
+    "No live apply run on the real workspace"
+  ],
+  "tests": {
+    "combined_targeted": 184
+  }
+}

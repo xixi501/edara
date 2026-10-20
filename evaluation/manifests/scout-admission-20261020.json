@@ -34,8 +34,8 @@
     "reference_alone_is_not_evidence": true
   },
   "tests": {
-    "scout": 4,
+    "scout": 5,
     "ui": 7,
-    "combined_targeted": 183
+    "combined_targeted": 184
   }
 }

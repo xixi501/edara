@@ -1,6 +1,6 @@
 # P2 受控增量（FF-02）
 
-> 状态：**fake 已验证；live 未跑。**
+> 状态：**live 已验证：7 papers；旧 P3 Proposal 保留。targeted impact 检测/apply 已验证，但未自动重建。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
 > 代码提交：`c853992`
 > 代码：`src/edara/framework/p2/incremental.py`
@@ -81,7 +81,61 @@ error
 created_at
 ```
 
-## 5. 测试
+## 5. Live 补证结果
+
+`p2inc-b414ec92b3be4c6a`：
+
+```text
+papers: 7
+new paper: Will Code Remain a Relevant User Interface...
+evidence: 32
+mechanisms: 8
+cross edges: 8
+gaps: 3
+ideas: 3
+methods: 1
+cost: 105,335 microUSD (cumulative)
+```
+
+旧 P3 Proposal：
+
+```text
+p3prop-ab787710d78f434b1666d05c
+accepted_with_limits
+6 claims
+```
+
+仍然保留，没有被 P2 重建覆盖。
+
+归档旧对象：
+
+```text
+briefs 1, methods 1, ideas 3, gaps 3, cross 8,
+mechanisms 8, branches 4, reviews 4
+```
+
+## 6. Targeted impact
+
+新增：
+
+```bash
+edara-p2 impact --workspace ... --paper-id ... --threshold 0.01 [--apply]
+```
+
+- 用新 paper 的 admitted evidence 与 gap/idea/method 的 token 重叠；
+- 输出 affected IDs；
+- `--apply` 只把这些行标 stale；
+- 记录 `p2_impact_events`；
+- 不自动触发重建。
+
+live probe（threshold 0.01）：
+
+- gap 1；
+- idea 2；
+- method 1；
+- 未 apply。
+
+## 7. 测试
 
 `tests/framework/test_p2_incremental.py`：
 
@@ -94,15 +148,16 @@ created_at
 
 结果：**passed**。
 
-## 6. 限制
+## 8. 限制
 
-- 只验证 fake；
+- targeted impact 是 token-overlap，不是语义因果；
+- 
 - 重建所有派生对象，不是只重算受影响节点；
 - 重建后需要显式重跑 P3，旧 Proposal 不会自动更新；
 - 旧 P2 brief 文件会被新 brief 覆盖，旧内容在 archive 表中；
 - 没有自动判断“新 paper 是否真的影响某个 gap”。
 
-## 7. 下一步
+## 9. 下一步
 
 1. 用 live 跑一次 supplement；
 2. 比较新旧 P2 brief/Proposal；

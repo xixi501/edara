@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.p2-incremental/v1",
   "generated_at": "2026-10-20T23:50:00+08:00",
-  "status": "fake_validated",
+  "status": "live_validated",
   "scope": "P2 supplement: add new corpus paper, archive active derived P2 artifacts, retain corpus/evidence, rebuild derived P2 graph; old P3 Proposal untouched",
   "command": "edara-p2 supplement --workspace ... --manifest ... --reason ... --mode fake/live ...",
   "archive": {
@@ -43,12 +43,35 @@
     "new_graph": true
   },
   "limits": [
-    "Fake clients only in this validation",
     "Derived graph is rebuilt from all evidence; not a targeted per-node recompute",
-    "Live supplement not run",
-    "P3 must be rerun explicitly after a new P2 brief"
+    "Live supplement was run once",
+    "P3 was not rerun after the new P2 brief",
+    "P2 cost 105,335 is cumulative for the workspace"
   ],
   "tests": {
-    "combined_targeted": 183
+    "combined_targeted": 184
+  },
+  "live": {
+    "event_id": "p2inc-b414ec92b3be4c6a",
+    "new_papers": 1,
+    "papers": 7,
+    "evidence": 32,
+    "gaps": 3,
+    "ideas": 3,
+    "methods": 1,
+    "briefs": 1,
+    "cost_microusd": 105335,
+    "old_p3_proposal_preserved": true,
+    "old_p3_claims": 6,
+    "archived": {
+      "p2_briefs": 1,
+      "p2_methods": 1,
+      "p2_ideas": 3,
+      "p2_gaps": 3,
+      "p2_cross_edges": 8,
+      "p2_mechanisms": 8,
+      "p2_branches": 4,
+      "reviews": 4
+    }
   }
 }

@@ -13,6 +13,7 @@ from ..p1a.db import Database
 from ..p2.agents import mark_stale, rollback, write_decision_brief
 from ..p2.db import ensure_schema
 from ..p2.incremental import run_with_runner
+from ..p2.impact import apply as apply_impact, detect as detect_impact
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from ..p2.runner import P2Runner, PaperSpec
@@ -61,6 +62,11 @@ def _parser() -> argparse.ArgumentParser:
     stale.add_argument("--workspace", type=Path, required=True)
     stale.add_argument("--branch", required=True)
     stale.add_argument("--reason", default="manual stale drill")
+    impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
+    impact.add_argument("--workspace", type=Path, required=True)
+    impact.add_argument("--paper-id", required=True)
+    impact.add_argument("--threshold", type=float, default=0.05)
+    impact.add_argument("--apply", action="store_true")
     for name, text in (("papers", "List corpus papers"), ("graph", "Show canonical graph counts"),
                        ("gaps", "List P2 gaps"), ("ideas", "List P2 ideas"),
                        ("methods", "List P2 methods")):
@@ -106,6 +112,34 @@ def _live_clients(runner: P2Runner, args):
                                  budget_microusd=runner.budget_microusd, phase="p2") for name in names)
 
 
+def _corpus_papers(workspace: Path) -> list[PaperSpec]:
+    db = Database(workspace / "research.db")
+    ensure_schema(db)
+    rows = db.fetchall("SELECT reference_id,title,source_path FROM p2_corpus ORDER BY rowid")
+    db.close()
+    return [PaperSpec(reference_id=row["reference_id"], title=row["title"], path=Path(row["source_path"]))
+            for row in rows]
+
+
+def _configure(runner: P2Runner, args):
+    if args.mode == "fake":
+        runner.atomize_client = FakeModelClient(runner.db, atomizer=heuristic_fake_atomizer,
+                                                linker=heuristic_fake_linker)
+        fixture = FixtureJsonClient(canonicalize=heuristic_canonical, cross_edges=heuristic_cross,
+                                    p2_gaps=heuristic_p2_gaps, p2_ideas=heuristic_p2_ideas,
+                                    p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                    p2_method_critic=heuristic_p2_method_critic)
+        runner.canonical_client = fixture
+        runner.cross_client = fixture
+        runner.gap_client = fixture
+        runner.idea_client = fixture
+        runner.critic_client = fixture
+        runner.method_client = fixture
+    else:
+        (runner.atomize_client, runner.canonical_client, runner.cross_client, runner.gap_client,
+         runner.idea_client, runner.critic_client, runner.method_client) = _live_clients(runner, args)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -134,6 +168,24 @@ def main(argv: list[str] | None = None) -> int:
                     (runner.atomize_client, runner.canonical_client, runner.cross_client, runner.gap_client,
                      runner.idea_client, runner.critic_client, runner.method_client) = _live_clients(runner, args)
                 result = runner.run()
+            finally:
+                runner.close()
+            _print(result, error=result["status"] not in {"done"})
+            return 0 if result["status"] == "done" else 1
+        if args.command == "supplement":
+            parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+            existing = _corpus_papers(args.workspace)
+            known = {spec.reference_id for spec in existing}
+            additions = [spec for spec in _papers(args.manifest) if spec.reference_id not in known]
+            if not additions:
+                raise FrameworkError("incremental_no_new_paper", "Manifest contains no new reference_id")
+            runner = P2Runner(args.workspace, existing + additions, mode=args.mode,
+                              budget_microusd=args.budget_microusd, parser_config=parser_config,
+                              parser_workspace=args.parser_workspace, max_sections=args.max_sections,
+                              max_steps=args.max_steps)
+            try:
+                _configure(runner, args)
+                result = run_with_runner(runner, [spec.reference_id for spec in additions], args.reason)
             finally:
                 runner.close()
             _print(result, error=result["status"] not in {"done"})
@@ -170,6 +222,14 @@ def main(argv: list[str] | None = None) -> int:
             db = Database(args.workspace / "research.db")
             ensure_schema(db)
             result = mark_stale(db, args.branch, args.reason)
+            db.close()
+            _print(result)
+            return 0
+        if args.command == "impact":
+            db = Database(args.workspace / "research.db")
+            ensure_schema(db)
+            result = (apply_impact(db, args.paper_id, args.threshold) if args.apply
+                      else detect_impact(db, args.paper_id, args.threshold))
             db.close()
             _print(result)
             return 0

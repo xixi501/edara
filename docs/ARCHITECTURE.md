@@ -18,7 +18,7 @@ LangGraph 当前用于 control/task 的 checkpoint、thread 与 interrupt；Lang
 
 P1a 的独立入口是 `edara-p1a`（`src/edara/framework/p1a/`）：本地 ingest → Atomizer → Linker → `rule-source-fidelity/v1` → Evidence Map；使用独立 `research.db`，不经过 LangGraph，不写旧 run。它已通过 fake golden slice、LERF PDF fake run 和 live 03（3 atom + 2 statement / 4 relation / 7,217 微美元）；仍不是生产入口，Reviewer 只是 source-fidelity gate。
 
-P1b 在同一个 `research.db` 上追加 `GapFinder → NearestWork → Ideator → Critic → compare/promote/prune → Decision Brief`，使用独立 `jobs.phase=p1b` 预算和 statepoints；live 03 已产出 2 gaps / 2 branches / 1 promoted / 1 pruned / 1 latest brief，花费 7,494 微美元。
+P1b 在同一个 `research.db` 上追加 `GapFinder → NearestWork → Ideator → Critic → compare/promote/prune → Decision Brief`，使用独立 `jobs.phase=p1b` 预算和 statepoints；live 03 已产出 2 gaps / 10 nearest-work / 2 branches / 2 idea + 4 edge reviews / 1 promoted / 1 pruned / 1 latest brief，花费 8,162 微美元。
 
 **当前已知问题**（详见 CONTEXT/plan）：
 

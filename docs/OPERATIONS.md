@@ -73,7 +73,7 @@ edara-p1b rollback --workspace <p1a-workspace> --statepoint <id>
 约束：
 
 - `--mode fake` 使用 fixture，不得当科学结果；
-- live 只接受固定容量 `ModelProfile`（`capacity_policy` 为空）；`max_available` 属 P1b+；
+- live 只接受固定容量 `ModelProfile`（`capacity_policy` 为空）；P1b/P2 仍应使用固定 profile；`max_available` 不进入当前单篇路径；
 - workspace 的 `run_mode` 冻结；fake/live 不混用；
 - 新 workspace 才能 live；不要写旧 run。
 

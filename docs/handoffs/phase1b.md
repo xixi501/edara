@@ -83,6 +83,7 @@ P1b 测试 15 项：gap grounding/invalid ID、arXiv parser/fake search、branch
 - P1b Critic 是跨模型/独立 prompt，不是同行评审。
 - 每支 branch 记录 300,000 微美元 budget，但实际硬约束是 P1b 全局 600,000；现有 live 的 per-branch spent 未回填，全局 8,162 为权威。
 - 无实验；所有 prediction 都是 prospective。
+- Feature Registry 未新增 P1b 条目：现有 registry 168 features 本身大量路径失效、标记历史；P1b 用 `evaluation/manifests/p1b-decision-brief-20261020.json` 记录，registry 重建在 P2 处理。
 
 ## 5. Gate 对照
 

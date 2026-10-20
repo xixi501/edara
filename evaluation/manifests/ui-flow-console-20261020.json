@@ -2,7 +2,7 @@
   "schema_version": "edara.ui-flow-console/v1",
   "phase": "P3-UX / UI-1",
   "generated_at": "2026-10-20T20:50:00+08:00",
-  "status": "hitl_proposal_review_ready",
+  "status": "hitl_rubric_and_comparison_ready",
   "purpose": "Local read-only flow console over existing P2/P3/P4b workspaces; foundation for audited HITL later.",
   "server": {
     "command": "edara-ui --workspace <workspace> [--workspace ...] --host 127.0.0.1 --port 8765",
@@ -13,9 +13,11 @@
   },
   "pages": [
     "Overview",
+    "Comparison",
     "Pipeline",
     "Evidence",
     "Proposal",
+    "Rubrics",
     "Ledger",
     "Baseline"
   ],
@@ -29,7 +31,10 @@
     "GET /api/runs/{run_id}/ledger",
     "GET /api/runs/{run_id}/baseline",
     "GET /api/runs/{run_id}/actions",
-    "POST /api/runs/{run_id}/actions"
+    "POST /api/runs/{run_id}/actions",
+    "GET /api/comparison",
+    "GET /api/runs/{run_id}/rubrics",
+    "POST /api/runs/{run_id}/rubric-actions"
   ],
   "workspaces_verified": [
     "p2-local-20261020-01",
@@ -38,15 +43,15 @@
   ],
   "tests": {
     "file": "tests/framework/test_ui_server.py",
-    "count": 4,
-    "result": "4 passed",
-    "combined_targeted": 175
+    "count": 6,
+    "result": "6 passed",
+    "combined_targeted": 177
   },
   "limits": [
-    "HITL currently covers proposal decisions and annotations only.",
-    "No rubric-candidate approval, pause/resume or claim-level edit yet.",
+    "No pause/resume or UI-launched run control.",
     "No authentication; local single-user only.",
-    "Human decisions are an overlay and do not overwrite p3_proposals.status or Final Review.",
+    "Human decisions do not replace Final Review or scientific gates.",
+    "No realtime stream.",
     "UI is not a scientific validation instrument."
   ],
   "hitl": {
@@ -58,6 +63,11 @@
     ],
     "audit": "append-only sha256 chain",
     "does_not_replace_final_review": true,
-    "target_hash_required": true
+    "target_hash_required": true,
+    "rubric_actions": [
+      "approve_sandbox",
+      "reject_candidate",
+      "request_validation"
+    ]
   }
 }

@@ -167,7 +167,8 @@
 - [x] UI-1-03 SQLite `mode=ro`，无写 API
 - [x] UI-1-04 3 个真实 workspace smoke + 2 UI tests
 - [x] UI-2-01 Proposal HITL approve/reject/request_revision/annotate + append-only audit
-- [ ] UI-2-02 Rubric candidate 审批
+- [x] UI-2-02 Rubric candidate 审批（approve sandbox/reject/request validation）
+- [x] UI-3 多 run/topic Comparison 页
 - [ ] UI-2-03 pause/resume（需要 runner 控制面）
 
 

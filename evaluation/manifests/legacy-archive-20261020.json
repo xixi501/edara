@@ -22,6 +22,7 @@
   "tests": {
     "legacy_file": "deleted; pre-retirement path tests/framework/test_adopted_source_spans.py",
     "result": "not collected",
-    "current_gate": "175 passed"
+    "current_gate": "175 passed",
+    "combined_targeted": 177
   }
 }

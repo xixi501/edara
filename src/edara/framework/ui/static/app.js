@@ -96,9 +96,11 @@
     content.innerHTML = `<div class="loading">Loading ${esc(state.tab)}…</div>`;
     try {
       if (state.tab === "overview") return renderOverview(await api(`/api/runs/${state.active}`));
+      if (state.tab === "comparison") return renderComparison(await api("/api/comparison"));
       if (state.tab === "pipeline") return renderPipeline(await api(`/api/runs/${state.active}/pipeline`));
       if (state.tab === "evidence") return renderEvidence(await api(`/api/runs/${state.active}/evidence`));
       if (state.tab === "proposal") return renderProposal(await api(`/api/runs/${state.active}/proposal`));
+      if (state.tab === "rubrics") return renderRubrics(await api(`/api/runs/${state.active}/rubrics`));
       if (state.tab === "ledger") return renderLedger(await api(`/api/runs/${state.active}/ledger`));
       if (state.tab === "baseline") return renderBaseline(await api(`/api/runs/${state.active}/baseline`));
     } catch (error) {
@@ -121,6 +123,40 @@
         <div class="card"><h3>Hash</h3><div class="mono" style="margin-top:8px;overflow-wrap:anywhere">${esc(run.hash || "—")}</div></div>
         <div class="card"><h3>Ideas / Method</h3><div class="metric">${n(c.ideas)} <small>/ ${n(c.methods)}</small></div><p>${n(c.claims)} claims bound to evidence</p></div>
       </div>`;
+  }
+
+  function renderComparison(data) {
+    const overall = data.overall || {};
+    const rows = data.topics || [];
+    const pref = (value) => value === null || value === undefined ? "—" : Number(value).toFixed(3);
+    $("#content").innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>Topics</h3><div class="metric">${n(overall.topics)}</div><p>real benchmark workspaces</p></div>
+        <div class="card"><h3>Positive</h3><div class="metric">${n(overall.positive)}</div><p>${n(overall.inconclusive)} inconclusive · ${n(overall.negative)} negative</p></div>
+        <div class="card"><h3>B1 preference</h3><div class="metric">${pref((overall.by_baseline || {}).B1?.preference)}</div><p>${n((overall.by_baseline || {}).B1?.wins)} wins / ${n((overall.by_baseline || {}).B1?.losses)} losses</p></div>
+        <div class="card"><h3>Human eval</h3><div class="metric" style="font-size:18px">${esc(overall.human_eval || "deferred")}</div><p>automatic judge, not human review</p></div>
+      </div>
+      <div class="section-title"><h2>Per topic</h2><span class="muted">click a row to open it</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Topic</th><th>Verdict</th><th>B1</th><th>B2</th><th>B3</th><th>Claims</th><th>Cost</th></tr></thead>
+      <tbody>${rows.map((row) => `<tr class="clickable" data-compare-run="${esc(row.run_id)}">
+        <td>${esc(row.topic)}<div class="muted">${esc(row.label)}</div></td>
+        <td>${badge(row.verdict)}</td>
+        <td>${n((row.B1 || {}).wins)}/${n((row.B1 || {}).n)}</td>
+        <td>${n((row.B2 || {}).wins)}/${n((row.B2 || {}).n)}</td>
+        <td>${n((row.B3 || {}).wins)}/${n((row.B3 || {}).n)}</td>
+        <td>${n(row.claims)}</td><td>${money(row.cost_microusd)}</td>
+      </tr>`).join("") || `<tr><td colspan="7" class="muted">No workspaces</td></tr>`}</tbody></table></div>
+      <div class="section-title"><h2>Overall pairwise</h2><span class="muted">all topics</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Baseline</th><th>Wins</th><th>Losses</th><th>Ties</th><th>n</th><th>Preference</th></tr></thead>
+      <tbody>${Object.entries(overall.by_baseline || {}).map(([label, value]) => `<tr><td>${esc(label)}</td>
+        <td>${n(value.wins)}</td><td>${n(value.losses)}</td><td>${n(value.ties)}</td><td>${n(value.n)}</td>
+        <td>${pref(value.preference)}</td></tr>`).join("")}</tbody></table></div>`;
+    document.querySelectorAll("[data-compare-run]").forEach((row) => {
+      row.onclick = () => {
+        const run = state.runs.find((item) => item.run_id === row.dataset.compareRun);
+        if (run) { setTab("overview"); selectRun(run.run_id); }
+      };
+    });
   }
 
   function renderPipeline(data) {
@@ -216,6 +252,48 @@
     } catch (error) {
       feedback.textContent = "Action failed: " + error.message;
     }
+  }
+
+  function renderRubrics(data) {
+    const active = data.active || {};
+    const versions = data.versions || [];
+    $("#content").innerHTML = `
+      <div class="grid three">
+        <div class="card"><h3>Default rubric</h3><div class="metric" style="font-size:18px">${esc(active.default || "—")}</div><p>locked unless explicitly approved</p></div>
+        <div class="card"><h3>Sandbox rubric</h3><div class="metric" style="font-size:18px">${esc(active.sandbox || "—")}</div><p>candidate-only scope</p></div>
+        <div class="card"><h3>Candidates</h3><div class="metric">${n(versions.length)}</div><p>versioned criteria, never edited in place</p></div>
+      </div>
+      <div class="section-title"><h2>Rubric versions</h2><span class="muted">default is protected</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Version</th><th>Status</th><th>Scope</th><th>Criteria</th><th>Parent</th><th>Actions</th></tr></thead>
+      <tbody>${versions.map((item) => `<tr><td class="mono">${esc(item.version)}</td><td>${badge(item.status)}</td>
+        <td>${esc(item.scope_key)}</td><td>${n(item.criteria_count)}</td><td class="mono">${esc(item.parent_version || "—")}</td>
+        <td>${item.status === "draft" ? `<button class="btn" data-rubric-action="approve_sandbox" data-version="${esc(item.version)}">Approve sandbox</button>
+          <button class="btn" data-rubric-action="reject_candidate" data-version="${esc(item.version)}">Reject</button>
+          <button class="btn" data-rubric-action="request_validation" data-version="${esc(item.version)}">Request validation</button>` : `<span class="muted">—</span>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No rubric versions</td></tr>`}</tbody></table></div>
+      <div class="section-title"><h2>Decision</h2><span class="muted">append-only audit; default is not changed here</span></div>
+      <div class="human-panel">
+        <div class="form-row"><input id="rubric-actor" class="input" placeholder="your name" maxlength="80">
+          <input id="rubric-reason" class="input wide" placeholder="reason (required, >= 3 chars)" maxlength="2000"></div>
+        <div class="form-row"><span id="rubric-feedback" class="muted">Choose an action on a draft candidate.</span></div>
+      </div>`;
+    document.querySelectorAll("[data-rubric-action]").forEach((button) => {
+      button.onclick = () => submitRubricAction(button.dataset.version, button.dataset.rubricAction);
+    });
+  }
+
+  async function submitRubricAction(version, action) {
+    const actor = $("#rubric-actor").value.trim();
+    const reason = $("#rubric-reason").value.trim();
+    const feedback = $("#rubric-feedback");
+    if (!actor || reason.length < 3) { feedback.textContent = "actor and reason are required"; return; }
+    try {
+      const response = await fetch(`/api/runs/${state.active}/rubric-actions`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, version, actor, reason }),
+      });
+      if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+      await renderTab();
+    } catch (error) { feedback.textContent = "Action failed: " + error.message; }
   }
 
   function renderLedger(data) {

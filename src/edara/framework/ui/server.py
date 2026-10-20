@@ -43,6 +43,13 @@ class ActionRequest(BaseModel):
     target_sha: str | None = None
 
 
+class RubricActionRequest(BaseModel):
+    action: Literal["approve_sandbox", "reject_candidate", "request_validation"]
+    version: str = Field(min_length=1, max_length=80)
+    actor: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=2000)
+
+
 def _run_id(path: Path) -> str:
     return "run-" + hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:10]
 
@@ -214,6 +221,66 @@ class Workspace:
         finally:
             conn.close()
 
+    def rubrics(self) -> dict:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "rubric_versions"):
+                return {"active": {"default": None, "sandbox": None}, "versions": [], "proposals": []}
+            versions = self.query(conn, "SELECT * FROM rubric_versions ORDER BY rowid DESC")
+            for item in versions:
+                item["criteria_count"] = len(_json(item.pop("criteria_json", "[]"), []))
+                item["validation"] = _json(item.get("validation"), None)
+                item["supporting_runs"] = _json(item.get("supporting_runs"), [])
+            assignments = {row["scope_key"]: row["version"] for row in self.query(
+                conn, "SELECT scope_key,version FROM rubric_assignments")}
+            proposals = self.query(conn, "SELECT * FROM rubric_proposals ORDER BY rowid DESC")
+            return {"active": {"default": assignments.get("default"), "sandbox": assignments.get("sandbox")},
+                    "versions": versions, "proposals": proposals}
+        finally:
+            conn.close()
+
+    def rubric_action(self, request: RubricActionRequest) -> dict:
+        conn = self.write_connect()
+        try:
+            conn.executescript(AUDIT_SQL)
+            row = self.one(conn, "SELECT * FROM rubric_versions WHERE version=?", (request.version,))
+            if row is None:
+                raise HTTPException(404, "rubric version missing")
+            if request.action in {"approve_sandbox", "reject_candidate"} and row["status"] != "draft":
+                raise HTTPException(409, "only a draft candidate can be changed")
+            if request.action == "reject_candidate":
+                conn.execute("UPDATE rubric_versions SET status='rejected' WHERE version=?", (request.version,))
+                conn.execute("UPDATE rubric_proposals SET status='rejected' WHERE parent_version=? "
+                             "OR proposal_id LIKE ?", (request.version, "%" + request.version))
+            if request.action == "approve_sandbox":
+                from edara.framework.p1a.db import Database
+                from edara.framework.p3.db import ensure_schema
+                from edara.framework.p3.rubrics import RubricRegistry
+                db = Database(self.db_path)
+                try:
+                    ensure_schema(db)
+                    RubricRegistry(db).activate(version=request.version, scope_key="sandbox",
+                                                validation=row["validation"] or {"approved_by_ui": True})
+                finally:
+                    db.close()
+            previous = self.one(conn, "SELECT payload_sha FROM ui_human_actions ORDER BY rowid DESC LIMIT 1")
+            prev_sha = previous["payload_sha"] if previous else "genesis"
+            from datetime import datetime, timezone
+            created_at = datetime.now(timezone.utc).isoformat()
+            body = {"action": request.action, "target_kind": "rubric_version",
+                    "target_id": request.version, "actor": request.actor,
+                    "reason": request.reason, "created_at": created_at}
+            payload_sha = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+            action_id = "uiact-" + payload_sha[:20]
+            conn.execute("INSERT INTO ui_human_actions(action_id,action,target_kind,target_id,target_sha,"
+                         "actor,reason,prev_sha,payload_sha,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                         (action_id, request.action, "rubric_version", request.version, None,
+                          request.actor, request.reason, prev_sha, payload_sha, created_at))
+            conn.commit()
+            return self.one(conn, "SELECT * FROM ui_human_actions WHERE action_id=?", (action_id,)) or {}
+        finally:
+            conn.close()
+
     def proposal_detail(self) -> dict:
         md = self.path / "proposal.md"
         js = self.path / "proposal.json"
@@ -249,6 +316,17 @@ class Workspace:
         data = _json(report.read_text(encoding="utf-8"), {})
         return {"available": True, "report": data}
 
+    def comparison(self) -> dict:
+        summary = self.summary()
+        report = self.baseline().get("report") or {}
+        pairwise = report.get("summary") or {}
+        return {"run_id": self.run_id, "label": self.path.name, "topic": summary["topic"],
+                "verdict": report.get("verdict") or "no_baseline",
+                "evidence": summary["counts"]["evidence"], "claims": summary["counts"]["claims"],
+                "cost_microusd": summary["cost_microusd"],
+                "B1": pairwise.get("B1", {}), "B2": pairwise.get("B2", {}),
+                "B3": pairwise.get("B3", {})}
+
     def all_summaries(self) -> dict:
         return {"runs": [self.summary()]}
 
@@ -275,6 +353,24 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.get("/api/runs")
     def runs():
         return {"runs": [w.summary() for w in registry.values()]}
+
+    @app.get("/api/comparison")
+    def comparison():
+        rows = [w.comparison() for w in registry.values()]
+        overall = {}
+        for label in ("B1", "B2", "B3"):
+            wins = sum(int((row[label] or {}).get("wins", 0)) for row in rows)
+            losses = sum(int((row[label] or {}).get("losses", 0)) for row in rows)
+            ties = sum(int((row[label] or {}).get("ties", 0)) for row in rows)
+            n = wins + losses + ties
+            overall[label] = {"wins": wins, "losses": losses, "ties": ties, "n": n,
+                              "preference": round((wins + 0.5 * ties) / n, 3) if n else None}
+        return {"topics": rows, "overall": {
+            "topics": len(rows),
+            "positive": sum(1 for row in rows if row["verdict"] == "provisional_positive"),
+            "negative": sum(1 for row in rows if row["verdict"] == "provisional_negative"),
+            "inconclusive": sum(1 for row in rows if row["verdict"] == "inconclusive"),
+            "by_baseline": overall, "human_eval": "deferred"}}
 
     @app.get("/api/runs/{run_id}")
     def run_summary(run_id: str):
@@ -307,6 +403,14 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.post("/api/runs/{run_id}/actions")
     def record_action(run_id: str, request: ActionRequest):
         return {"action": get(run_id).record_action(request)}
+
+    @app.get("/api/runs/{run_id}/rubrics")
+    def run_rubrics(run_id: str):
+        return get(run_id).rubrics()
+
+    @app.post("/api/runs/{run_id}/rubric-actions")
+    def rubric_action(run_id: str, request: RubricActionRequest):
+        return {"action": get(run_id).rubric_action(request)}
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")

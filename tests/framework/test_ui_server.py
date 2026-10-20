@@ -8,6 +8,12 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
+from edara.framework.p1b.fake import FixtureJsonClient
+from edara.framework.p4b.experiment import P4bExperiment
+from edara.framework.p4b.fake import heuristic_generate, heuristic_judge
+from edara.framework.p1a.db import Database
+from edara.framework.p3.db import ensure_schema as ensure_p3
+from edara.framework.p3.rubrics import RubricRegistry
 from edara.framework.ui.server import create_app
 from tests.framework.test_p3_slice import _p2_workspace, _p3_runner
 
@@ -90,3 +96,42 @@ def test_ui_human_action_rejects_stale_hash(tmp_path):
         "action": "approve_proposal", "actor": "reviewer-1", "reason": "checked",
         "target_kind": "proposal", "target_sha": "stale"})
     assert response.status_code == 409
+
+
+def test_ui_comparison_aggregates_runs(tmp_path):
+    workspace = _workspace(tmp_path)
+    p4b = P4bExperiment(workspace, generator_client=FixtureJsonClient(p4b_generate=heuristic_generate),
+                        judge_client=FixtureJsonClient(p4b_judge=heuristic_judge), repeats=2)
+    try:
+        p4b.run()
+    finally:
+        p4b.close()
+    client = TestClient(create_app([workspace]))
+    data = client.get("/api/comparison").json()
+    assert data["overall"]["topics"] == 1
+    assert data["topics"][0]["claims"] > 0
+    assert data["topics"][0]["verdict"] in {"provisional_positive", "inconclusive"}
+    assert data["overall"]["by_baseline"]["B1"]["n"] == 2
+
+
+def test_ui_rubric_candidate_and_reject(tmp_path):
+    workspace = _workspace(tmp_path)
+    db = Database(workspace / "research.db")
+    ensure_p3(db)
+    registry = RubricRegistry(db)
+    version = registry.create_candidate(
+        scope_key="sandbox", parent_version="v1", criteria=registry.criteria("v1"),
+        rationale="ui test candidate", supporting_runs=["ui-test"])
+    db.close()
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    data = client.get(f"/api/runs/{run_id}/rubrics").json()
+    assert any(item["version"] == version and item["status"] == "draft" for item in data["versions"])
+    response = client.post(f"/api/runs/{run_id}/rubric-actions", json={
+        "action": "reject_candidate", "version": version, "actor": "reviewer-1",
+        "reason": "not enough held-out validation"})
+    assert response.status_code == 200
+    data = client.get(f"/api/runs/{run_id}/rubrics").json()
+    assert any(item["version"] == version and item["status"] == "rejected" for item in data["versions"])
+    actions = client.get(f"/api/runs/{run_id}/actions").json()["actions"]
+    assert actions[0]["target_kind"] == "rubric_version"

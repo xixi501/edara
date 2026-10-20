@@ -131,7 +131,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/provider_compat.py` | provider shape 归一化（null/alias/conditions） |
 | `src/edara/framework/ui/server.py` | 只读 FastAPI；workspace/API/静态页面 |
 | `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 + Human review |
-| `tests/framework/test_ui_server.py` | 4 个 UI tests（含 HITL 审计/ stale hash） |
+| `tests/framework/test_ui_server.py` | 6 个 UI tests（HITL/审计/comparison/rubrics） |
 | `docs/handoffs/system-cleanup.md` | 计划对账/provider 兼容/legacy audit |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |

@@ -4,7 +4,7 @@
 > 日期：2026-10-20
 > 代码提交：`f36ee8a`
 > UI：`http://127.0.0.1:8765`
-> 验证：4 个 UI tests；定向 175 passed。
+> 验证：6 个 UI tests；定向 177 passed。
 
 ## 1. 做了什么
 
@@ -66,8 +66,8 @@ POST body：
 
 ## 4. 验证
 
-- 4 个 UI tests；
-- 定向 **175 passed**；
+- 6 个 UI tests；
+- 定向 **177 passed**；
 - 两次 action 后 `prev_sha` 链正确；
 - stale hash -> 409；
 - `p3_proposals.status` 不变；
@@ -82,7 +82,13 @@ POST body：
 - 人工决定还不是科学 Gate 的替代品；
 - P4c/P5 未启动。
 
-## 6. 下一步
+## 6. 后续
+
+- UI-3 Comparison 已完成；
+- UI-2b Rubric candidate 审批已完成；
+- pause/run control 未做。
+
+## 7. 下一步
 
 - UI-2b：Rubric candidate 审批；
 - UI-2c：pause/resume（需要 runner 控制面，不是单纯按钮）；

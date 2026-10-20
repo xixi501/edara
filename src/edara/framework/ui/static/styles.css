@@ -129,3 +129,6 @@ tr:last-child td { border-bottom: 0; }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: #0b7375; color: #fff; }
+
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: #f6faf9; }

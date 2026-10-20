@@ -2,6 +2,7 @@
 
 > 状态：**fake 已验证；live 未跑。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
+> 代码提交：`c853992`
 > 代码：`src/edara/framework/p2/incremental.py`
 > CLI：`edara-p2 supplement`
 

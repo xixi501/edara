@@ -2,7 +2,7 @@
 
 > 状态：**live 已验证：7 papers；旧 P3 Proposal 保留。targeted impact 检测/apply 已验证，但未自动重建。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
-> 代码提交：`c853992`
+> 代码提交：`c853992`、`8a4cf1c`（live supplement + impact）
 > 代码：`src/edara/framework/p2/incremental.py`
 > CLI：`edara-p2 supplement`
 

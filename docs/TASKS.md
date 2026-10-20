@@ -174,7 +174,7 @@
 - [x] FF-01 row-6215 完整真实流程（6 papers→Proposal→P4b）
 - [x] FF-02 P2 受控增量：archive + rebuild（live 7-paper 验证）
 - [x] FF-03 P2 targeted retarget：impact + 重评 affected ideas + 新 method/brief（live）
-- [ ] FF-07 P3 v3：retarget 后再次版本化重跑
+- [x] FF-07 P3 v3：retarget 后版本化重跑（v3 11 claims；v1/v2 保留）
 - [x] FF-04 live P2 supplement（7 papers，旧 Proposal 保留）
 - [x] FF-05 P3 版本化重跑（v2 创建，v1 归档保留）
 - [x] FF-06 新旧 Proposal + P4b 对比

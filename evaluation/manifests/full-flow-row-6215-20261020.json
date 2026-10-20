@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.full-flow/v1",
   "generated_at": "2026-10-20T22:40:00+08:00",
-  "status": "v2_completed_with_limits",
+  "status": "v3_completed_with_limits",
   "flow": "Scout reference -> live PDF admission -> 6-paper P2 -> P3 Proposal -> P4b baseline",
   "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
   "topic": "The topic of this paper is a code generation framework for complex programming tasks.",
@@ -39,31 +39,31 @@
       "proposal_status": "accepted_with_limits",
       "review": "accepted_with_limits",
       "revisions": 0,
-      "cost_microusd": 20310
+      "cost_microusd": 33993
     },
     "p4b": {
       "status": "evaluated",
       "verdict": "provisional_positive",
       "repeats": 3,
       "calls": 11,
-      "cost_microusd": 32596
+      "cost_microusd": 46891
     }
   },
-  "total_cost_microusd": 174700,
+  "total_cost_microusd": 202678,
   "proposal": {
-    "proposal_id": "p3prop-f198ee53d81d6a02ecfcca98",
-    "sha256": "38eb969b72c8badcb2b380245cd132d395f009f1574d613910c04b1df6e58f2a",
+    "proposal_id": "p3prop-15be88fc01beee6880122ba8",
+    "sha256": "a190746cb097432b911f9408c07547dea5344aabe791726b7aaf25753fb10579",
     "path": "proposal.md",
-    "claims": 8,
-    "claims_with_evidence": 8,
+    "claims": 11,
+    "claims_with_evidence": 11,
     "evidence_coverage": 1.0,
-    "unknowns": 7,
+    "unknowns": 6,
     "falsifier": true,
     "prospective": false,
     "review_scores": {
       "falsifiability": 4,
-      "grounding": 4,
-      "readability": 5,
+      "grounding": 3,
+      "readability": 4,
       "traceability": 4
     },
     "review_limits": [
@@ -76,11 +76,11 @@
   },
   "p4b": {
     "B1": {
-      "wins": 2,
+      "wins": 3,
       "losses": 0,
-      "ties": 1,
+      "ties": 0,
       "n": 3,
-      "preference": 0.833
+      "preference": 1.0
     },
     "B2": {
       "wins": 2,
@@ -103,7 +103,7 @@
     "proposal_readable": true,
     "claim_traceability": "6/6 claims carry evidence IDs and exact quotes",
     "search_evidence_integration": "Scout found JaCoText; live admission added 4 evidence; P2 used it in the graph; Proposal cites it",
-    "main_strength": "v2 uses the 7-paper graph and adds Code Llama evidence; old v1 Proposal and P4b report preserved",
+    "main_strength": "v3 uses the retargeted P2 graph; v1/v2 proposals and P4b reports are preserved",
     "main_limitations": [
       "one topic/corpus",
       "model judge only; no human blind review",
@@ -112,9 +112,9 @@
       "B1 preference 0.667 not decisive at n=3",
       "P4b B2 structural metrics have no claims"
     ],
-    "new_v2_tradeoff": "claims rose 6->8; falsifiability 5->4; prospective true->false; B1 improved 0.667->0.833; B2 fell 1.0->0.667"
+    "new_v2_tradeoff": "v3 has 11 claims but grounding 3; B1 1.0, B2 0.667, B3 1.0"
   },
-  "boundary": "Versioned rerun validates provenance and preservation, not that v2 is scientifically better.",
+  "boundary": "Versioned rerun validates provenance and preservation, not scientific superiority.",
   "proposal_v1": {
     "proposal_id": "p3prop-ab787710d78f434b1666d05c",
     "claims": 6,
@@ -155,6 +155,16 @@
       "new_method": "pmethod-5d918433759004e04afa",
       "new_brief": "p2brief-c581c2b31db5d965e307ffe8",
       "p3_v2_now_stale": true
+    },
+    "v3": {
+      "proposal_id": "p3prop-15be88fc01beee6880122ba8",
+      "claims": 11,
+      "review_scores": {
+        "falsifiability": 4,
+        "grounding": 3,
+        "readability": 4,
+        "traceability": 4
+      }
     }
   }
 }

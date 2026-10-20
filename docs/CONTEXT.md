@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 阶段 | P0/P1/P2 已验收；P3 gate 达到；P4a v3 sandbox；P4b 3-topic 2 positive / 1 inconclusive；UI-1 只读流程台完成；P4c/P5 未启动 |
+| 阶段 | P0/P1/P2 已验收；P3 gate 达到；P4a v3 sandbox；P4b 3-topic 2 positive / 1 inconclusive；UI-1/UI-2 完成；P4c/P5 未启动 |
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
@@ -129,8 +129,8 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/bench/cli.py` | `inspect/list/materialize/papers/p2-manifest/run-row` |
 | `src/edara/framework/bench/pipeline.py` | row → P2 → P3 → P4b 一键流水线 |
 | `src/edara/framework/ui/server.py` | 只读 FastAPI；workspace/API/静态页面 |
-| `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 |
-| `tests/framework/test_ui_server.py` | 2 个 UI tests |
+| `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 + Human review |
+| `tests/framework/test_ui_server.py` | 4 个 UI tests（含 HITL 审计/ stale hash） |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
 | `tests/framework/test_bench_adapter.py` | 7 个 bench adapter tests |

@@ -10,13 +10,37 @@ import json
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 STATIC = Path(__file__).with_name("static")
+AUDIT_SQL = """
+CREATE TABLE IF NOT EXISTS ui_human_actions (
+    action_id TEXT PRIMARY KEY,
+    action TEXT NOT NULL,
+    target_kind TEXT NOT NULL,
+    target_id TEXT,
+    target_sha TEXT,
+    actor TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    prev_sha TEXT NOT NULL,
+    payload_sha TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+class ActionRequest(BaseModel):
+    action: Literal["approve_proposal", "reject_proposal", "request_revision", "annotate"]
+    actor: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=2000)
+    target_kind: str = "proposal"
+    target_id: str | None = None
+    target_sha: str | None = None
 
 
 def _run_id(path: Path) -> str:
@@ -44,6 +68,58 @@ class Workspace:
         conn = sqlite3.connect(f"file:{self.db_path.as_posix()}?mode=ro", uri=True, timeout=5)
         conn.row_factory = sqlite3.Row
         return conn
+
+    def write_connect(self) -> sqlite3.Connection:
+        if not self.db_path.exists():
+            raise HTTPException(404, "workspace research.db missing")
+        conn = sqlite3.connect(self.db_path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=10000")
+        return conn
+
+    def actions(self) -> list[dict]:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "ui_human_actions"):
+                return []
+            return self.query(conn, "SELECT * FROM ui_human_actions ORDER BY rowid DESC LIMIT 200")
+        finally:
+            conn.close()
+
+    def record_action(self, request: ActionRequest) -> dict:
+        conn = self.write_connect()
+        try:
+            conn.executescript(AUDIT_SQL)
+            proposal = self.one(conn, "SELECT proposal_id,content_sha256 FROM p3_proposals "
+                                      "ORDER BY rowid DESC LIMIT 1")
+            if request.action != "annotate" and proposal is None:
+                raise HTTPException(409, "no proposal to review")
+            if request.action != "annotate":
+                if request.target_sha and proposal and request.target_sha != proposal["content_sha256"]:
+                    raise HTTPException(409, "stale proposal hash; refresh before acting")
+                target_id = request.target_id or (proposal["proposal_id"] if proposal else None)
+                target_sha = request.target_sha or (proposal["content_sha256"] if proposal else None)
+            else:
+                target_id = request.target_id
+                target_sha = request.target_sha
+            previous = self.one(conn, "SELECT payload_sha FROM ui_human_actions "
+                                      "ORDER BY rowid DESC LIMIT 1")
+            prev_sha = previous["payload_sha"] if previous else "genesis"
+            from datetime import datetime, timezone
+            created_at = datetime.now(timezone.utc).isoformat()
+            body = {"action": request.action, "target_kind": request.target_kind,
+                    "target_id": target_id, "target_sha": target_sha,
+                    "actor": request.actor, "reason": request.reason, "created_at": created_at}
+            payload_sha = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+            action_id = "uiact-" + payload_sha[:20]
+            conn.execute("INSERT INTO ui_human_actions(action_id,action,target_kind,target_id,target_sha,"
+                         "actor,reason,prev_sha,payload_sha,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                         (action_id, request.action, request.target_kind, target_id, target_sha,
+                          request.actor, request.reason, prev_sha, payload_sha, created_at))
+            conn.commit()
+            return self.one(conn, "SELECT * FROM ui_human_actions WHERE action_id=?", (action_id,)) or {}
+        finally:
+            conn.close()
 
     def query(self, conn, sql: str, params=()) -> list[dict]:
         try:
@@ -144,11 +220,14 @@ class Workspace:
         payload = _json(js.read_text(encoding="utf-8") if js.exists() else None, {})
         conn = self.connect()
         try:
+            actions = self.actions()
+            latest = next((item for item in actions if item.get("target_kind") == "proposal"), None)
             return {"markdown": md.read_text(encoding="utf-8") if md.exists() else "",
                     "status": payload.get("status"), "title": payload.get("title"),
                     "claims": payload.get("claims", []), "unknowns": payload.get("unknowns", []),
                     "review": self.review(conn), "rubric": self.rubric_eval(conn),
-                    "hash": payload.get("proposal_sha256")}
+                    "hash": payload.get("proposal_sha256"), "human_decision": latest,
+                    "actions": actions}
         finally:
             conn.close()
 
@@ -220,6 +299,14 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.get("/api/runs/{run_id}/baseline")
     def run_baseline(run_id: str):
         return get(run_id).baseline()
+
+    @app.get("/api/runs/{run_id}/actions")
+    def run_actions(run_id: str):
+        return {"actions": get(run_id).actions()}
+
+    @app.post("/api/runs/{run_id}/actions")
+    def record_action(run_id: str, request: ActionRequest):
+        return {"action": get(run_id).record_action(request)}
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台完成；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台 + UI-2 Proposal HITL 完成；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -176,7 +176,7 @@ Review 规则：
 
 **AI Idea Bench row adapter（2026-10-20）**：新增 `edara-bench`，只接受 development public case；校验 3–5 篇 references、拒绝 private answer 字段、materialize 出独立 row workspace；真实多 row 仍需官方数据包/PDF。
 
-**UI-1（2026-10-20）**：`edara-ui` 只读流程台完成；本地 FastAPI + static UI；6 个页面；SQLite `mode=ro`；无写 API；2 UI tests。HITL 操作留到 UI-2。
+**UI-1/UI-2（2026-10-20）**：`edara-ui` 只读流程台 + Proposal HITL；6 个页面；SQLite 读用 `mode=ro`；动作走 append-only `ui_human_actions`；支持 approve/reject/request_revision/annotate；不覆盖 Final Review；4 UI tests。rubric 审批/pause 仍未做。
 
 **交接/停止**：`docs/handoffs/phase3.md`、`docs/handoffs/phase4a.md`、`docs/handoffs/ui1.md`；P4b/P4c/P5 可选能力另行授权，不自动启动。
 

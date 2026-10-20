@@ -157,6 +157,8 @@
     const review = data.review || {};
     const rubric = data.rubric || {};
     const ratings = rubric.ratings || [];
+    const human = data.human_decision;
+    const actions = data.actions || [];
     $("#content").innerHTML = `
       <div class="review-grid">
         <div class="card"><h3>Proposal status</h3><div class="metric" style="font-size:18px">${esc(data.status || "—")}</div>
@@ -164,12 +166,56 @@
         <div class="card"><h3>Final Review</h3><div class="metric" style="font-size:18px">${esc(review.verdict || "missing")}</div>
           <p>${esc(typeof review.scores === "object" ? JSON.stringify(review.scores) : review.scores || "")}</p></div>
       </div>
+      <div class="section-title"><h2>Human review</h2><span class="muted">append-only audit · does not replace Final Review</span></div>
+      <div class="human-panel">
+        <div class="human-state">${human ? `Latest: ${badge(human.action)} by ${esc(human.actor)}` : `<span class="muted">No human decision recorded.</span>`}</div>
+        <div class="form-row">
+          <input id="human-actor" class="input" placeholder="your name" maxlength="80">
+          <input id="human-reason" class="input wide" placeholder="reason (required, >= 3 chars)" maxlength="2000">
+        </div>
+        <div class="form-row buttons">
+          <button class="btn primary" data-action="approve_proposal">Approve proposal</button>
+          <button class="btn" data-action="reject_proposal">Reject</button>
+          <button class="btn" data-action="request_revision">Request revision</button>
+          <button class="btn" data-action="annotate">Annotate</button>
+          <span id="human-feedback" class="muted"></span>
+        </div>
+      </div>
       <div class="section-title"><h2>Rendered proposal</h2><span class="muted">proposal.md</span></div>
       <div class="proposal">${data.markdown ? md(data.markdown) : `<p class="muted">proposal.md not found</p>`}</div>
-      <div class="section-title"><h2>14-Rubric ratings</h2><span class="muted">${esc(rubric.rating_version || rubric.rubric_version || "")}</span></div>
+      <div class="section-title"><h2>14-Rubric ratings</h2><span class="muted">${esc(rubric.rubric_version || "")}</span></div>
       <div class="table-wrap"><table><thead><tr><th>Criterion</th><th>Level</th><th>Note</th></tr></thead>
       <tbody>${ratings.map((item) => `<tr><td class="mono">${esc(item.criterion_id)}</td><td>${badge(item.level)}</td>
-        <td>${esc(item.note)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No rubric evaluation</td></tr>`}</tbody></table></div>`;
+        <td>${esc(item.note)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No rubric evaluation</td></tr>`}</tbody></table></div>
+      <div class="section-title"><h2>Human audit</h2><span class="muted">${actions.length} action(s)</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th><th>Reason</th><th>Time</th></tr></thead>
+      <tbody>${actions.map((item) => `<tr><td>${badge(item.action)}</td><td>${esc(item.actor)}</td>
+        <td>${esc(item.reason)}</td><td class="mono">${esc(item.created_at || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No human actions</td></tr>`}</tbody></table></div>`;
+    document.querySelectorAll("#content [data-action]").forEach((button) => {
+      button.onclick = () => submitHumanAction(data, button.dataset.action);
+    });
+  }
+
+  async function submitHumanAction(data, action) {
+    const actor = $("#human-actor").value.trim();
+    const reason = $("#human-reason").value.trim();
+    const feedback = $("#human-feedback");
+    if (!actor || reason.length < 3) {
+      feedback.textContent = "actor and reason are required";
+      return;
+    }
+    try {
+      const response = await fetch(`/api/runs/${state.active}/actions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, actor, reason, target_kind: "proposal",
+                               target_sha: data.hash || null }),
+      });
+      if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+      await renderTab();
+    } catch (error) {
+      feedback.textContent = "Action failed: " + error.message;
+    }
   }
 
   function renderLedger(data) {

@@ -166,4 +166,6 @@
 - [x] UI-1-02 静态 6 页面 + 运行切换
 - [x] UI-1-03 SQLite `mode=ro`，无写 API
 - [x] UI-1-04 3 个真实 workspace smoke + 2 UI tests
-- [ ] UI-2-01 HITL approve/reject/annotate/pause + audit
+- [x] UI-2-01 Proposal HITL approve/reject/request_revision/annotate + append-only audit
+- [ ] UI-2-02 Rubric candidate 审批
+- [ ] UI-2-03 pause/resume（需要 runner 控制面）

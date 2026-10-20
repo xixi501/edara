@@ -119,3 +119,13 @@ tr:last-child td { border-bottom: 0; }
   .main { padding: 18px; }
   .grid, .grid.three, .grid.two, .review-grid { grid-template-columns: 1fr; }
 }
+
+.human-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.human-state { font-size: 12px; margin-bottom: 11px; }
+.form-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.input { border: 1px solid #cbd5dd; border-radius: 8px; padding: 8px 10px; font: inherit; color: var(--ink); background: #fff; }
+.input.wide { flex: 1; min-width: 260px; }
+.btn { border: 1px solid #cbd5dd; background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 11px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: #0b7375; color: #fff; }

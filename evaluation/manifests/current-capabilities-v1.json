@@ -54,10 +54,10 @@
     },
     {
       "id": "ui-flow-console",
-      "status": "read_only_ready",
+      "status": "hitl_proposal_review_ready",
       "entry": "edara-ui",
       "tests": "tests/framework/test_ui_server.py",
-      "evidence": "docs/handoffs/ui1.md; evaluation/manifests/ui-flow-console-20261020.json"
+      "evidence": "docs/handoffs/ui1.md; docs/handoffs/ui2.md; evaluation/manifests/ui-flow-console-20261020.json"
     }
   ],
   "limits": [

@@ -2,7 +2,7 @@
 
 > 状态：**P4b 单 topic 8/9 provisional_positive；3-topic multi-topic 结果为 2 positive / 1 inconclusive；总体 B1 6胜2负1平、B2 7胜2负、B3 9胜；人工盲评 deferred；P4c/P5 未启动。**
 > 日期：2026-10-20
-> 代码提交：`a89fed4`（P4b 主体）、`f86a626`（B1 evidence-fair）、`bcf6d82`（random order / final 8/9）、`a1371f8`（multi-topic harness）、`3c46abe`（bench adapter / cleanup）、`8e1d176`（3-topic run / provider normalization）
+> 代码提交：`a89fed4`（P4b 主体）、`f86a626`（B1 evidence-fair）、`bcf6d82`（random order / final 8/9）、`a1371f8`（multi-topic harness）、`3c46abe`（bench adapter / cleanup）、`8e1d176`（3-topic run / provider normalization）、`537fd04`（run-row pipeline）
 > 工作区：`runtime-data/p2-local-20261020-01`
 > P4b 花费：**164,921 微美元**（含单 topic 58,880 + 3-topic 106,041；cap 1,000,000/次）
 > P1+P2+P3+P4a+P4b 合计：**478,292 微美元**

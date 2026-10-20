@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b baseline 验证完成（P3 Proposal 8/9 blind wins，provisional_positive）；人工盲评 deferred；P4c/P5 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b baseline 验证完成（P3 Proposal 8/9 blind wins，provisional_positive）；人工盲评 deferred；P4c/P5 未启动。multi-topic harness 已实现，真实 3–5 topic 待语料。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 

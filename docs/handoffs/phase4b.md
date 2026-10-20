@@ -1,6 +1,6 @@
 # Phase 4b 交接：Baseline 价值验证
 
-> 状态：**P4b 自动 baseline 验证完成；P3 Proposal 在 8/9 盲评中胜出（B1 2/3，B2 3/3，B3 3/3），结构性指标也占优；结论为 provisional_positive；人工盲评 deferred；P4c/P5 未启动。**
+> 状态：**P4b 自动 baseline 验证完成；multi-topic harness 已实现；P3 Proposal 在 8/9 盲评中胜出（B1 2/3，B2 3/3，B3 3/3），结构性指标也占优；结论为 provisional_positive；人工盲评 deferred；P4c/P5 未启动。**
 > 日期：2026-10-20
 > 代码提交：`a89fed4`（P4b 主体）、`f86a626`（B1 evidence-fair）、`bcf6d82`（random order / final 8/9）
 > 工作区：`runtime-data/p2-local-20261020-01`
@@ -73,14 +73,25 @@ EDARA 的优势不是“更长”，而是：
 - 8/9 仍可能包含 judge/风格偏差，不能当作稳定泛化；B1 的 1 次失败是反例；
 - 没有实验；P4c/P5 未启动。
 
-## 7. 下一步
+## 7. Multi-topic harness
+
+已实现 `edara-p4b multitopic --topics <manifest>`：
+
+- manifest 的每个 topic 指向一个真实 P3 workspace；
+- 逐 topic 跑 B1/B2/B3；
+- 汇总 per-topic verdict 与 overall preference；
+- 不合成 topic，不把单 topic 结果外推。
+
+当前只有 1 个真实 topic workspace；3–5 个真实 topic 需要新的论文/语料。harness 已测试，真实多 topic 运行未执行。
+
+## 8. 下一步
 
 1. **多 topic 复验**：3–5 个 topic，每个跑 P3 + baseline，最好换一个 judge 家族；
 2. **人工盲评**：有人力后做，用于把 v3 sandbox 和 P4b 结论提升；
 3. **P4c 真实实验**：在 value 和多 topic 都通过后再做；
 4. 不自动进入 P5。
 
-## 8. 回滚
+## 9. 回滚
 
 - P4b 只追加 `p4b_*` 表、报告；不改 P3 Proposal/证据/费用；
 - 回滚代码提交即可；报告保留。

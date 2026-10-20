@@ -14,6 +14,7 @@ from ..p1b.fake import FixtureJsonClient
 from ..p4b.db import ensure_schema
 from ..p4b.experiment import P4bExperiment
 from ..p4b.fake import heuristic_generate, heuristic_judge
+from ..p4b.multitopic import MultiTopicRunner, load_topics
 
 
 def _parser():
@@ -26,6 +27,14 @@ def _parser():
     run.add_argument("--generator-model-config", type=Path)
     run.add_argument("--judge-model-config", type=Path)
     run.add_argument("--repeats", type=int, default=3)
+    mt = c.add_parser("multitopic")
+    mt.add_argument("--topics", type=Path, required=True)
+    mt.add_argument("--mode", choices=("fake", "live"), default="fake")
+    mt.add_argument("--budget-microusd", type=int, default=1_000_000)
+    mt.add_argument("--repeats", type=int, default=3)
+    mt.add_argument("--generator-model-config", type=Path)
+    mt.add_argument("--judge-model-config", type=Path)
+    mt.add_argument("--output-dir", type=Path)
     for name in ("status", "recompute", "report"):
         c.add_parser(name).add_argument("--workspace", type=Path, required=True)
     return p
@@ -71,6 +80,29 @@ def main(argv=None) -> int:
                 result = experiment.run()
             finally:
                 experiment.close()
+            _print(result)
+            return 0
+        if args.command == "multitopic":
+            topics = load_topics(args.topics)
+            profiles = {}
+            if args.mode == "live":
+                if args.generator_model_config is None or args.judge_model_config is None:
+                    raise FrameworkError("model_config_required", "live multitopic needs both configs")
+                profiles = {"generator": _profile(args.generator_model_config),
+                            "judge": _profile(args.judge_model_config)}
+            def factory(workspace):
+                if args.mode == "fake":
+                    return (FixtureJsonClient(p4b_generate=heuristic_generate),
+                            FixtureJsonClient(p4b_judge=heuristic_judge))
+                db = Database(Path(workspace) / "research.db")
+                return (LiveModelClient(db, profiles["generator"], budget_microusd=args.budget_microusd,
+                                        phase="p4b"),
+                        LiveModelClient(db, profiles["judge"], budget_microusd=args.budget_microusd,
+                                        phase="p4b"))
+            runner = MultiTopicRunner(topics, client_factory=factory, repeats=args.repeats,
+                                      budget_microusd=args.budget_microusd,
+                                      output_dir=args.output_dir)
+            result = runner.run()
             _print(result)
             return 0
         if args.command == "recompute":

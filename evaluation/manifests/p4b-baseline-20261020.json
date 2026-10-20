@@ -83,7 +83,15 @@
     "No experiment was run; P4c/P5 not started."
   ],
   "tests": {
-    "p4b_tests": 2,
-    "combined_targeted": 171
+    "p4b_tests": 4,
+    "combined_targeted": 173
+  },
+  "multitopic": {
+    "harness": "src/edara/framework/p4b/multitopic.py",
+    "cli": "edara-p4b multitopic",
+    "real_topics": 1,
+    "required_topics": "3-5",
+    "status": "harness_ready_awaiting_corpora",
+    "note": "Only the existing 3D open-vocabulary corpus is available; no synthetic topics were invented."
   }
 }

@@ -2286,7 +2286,7 @@
       ]
     },
     "deadline_engineering_stop_recovery": {
-      "status": "offline_validated_pending_deployment",
+      "status": "applied_and_original_summary_recovered",
       "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
       "superseded_contracts": [
         "A total-deadline timeout discarded closed-transfer evidence.",
@@ -2331,7 +2331,7 @@
         {
           "source_version": "27ad7e0f0266649d2fa361169860b8dfa000a32c96c86a13d018246447087b07",
           "status": "superseded_by_double_cancel_fix",
-          "evidence_directory": "phase4-deadline-transfer-20261020",
+          "evidence_directory": "maintenance-03/offline-validation/transfer",
           "note": "29 recorded nodes passed; additional double-cancellation persistence gap found in independent review. Adjacent and engineering-stop batches interrupted, retained as development evidence, not final passes."
         }
       ],
@@ -2339,7 +2339,7 @@
         "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
         "distinct_nodes": 33,
         "status": "passed_in_batches",
-        "evidence_directory": "phase4-deadline-transfer-20261020/final",
+        "evidence_directory": "maintenance-03/offline-validation/transfer/final",
         "initial": {
           "passed": 32,
           "failed": 1,
@@ -2822,7 +2822,26 @@
             ]
           }
         ],
-        "full_suite": false
+        "full_suite": false,
+        "evidence_directory": "maintenance-03/offline-validation"
+      },
+      "actual_activation": {
+        "status": "applied_and_original_summary_recovered",
+        "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+        "git_commit": "303c0b61736d81ed0f3cb9c6d35f53f4f9319651",
+        "preview_id": "7168810d0d8acff626b28240dd437e1f88e786d1993bc16b0d9479feb1fe7fa6",
+        "protected_tables_equal": 80,
+        "original_metadata_and_checkpoint_equal": true,
+        "same_run_task_operation": true,
+        "original_request_sha256": "788888f1d106e8f1463dcf47941a4825c6fa333a1f21ddfa55d5ca3ae7f473f6",
+        "send_count_before": 1,
+        "send_count_after": 2,
+        "second_attempt_cost_microusd": 697,
+        "original_unknown_hold_microusd": 477771,
+        "distinct_fake_nodes_passed": 102,
+        "skipped_windows_symlink_privilege": 1,
+        "scientific_acceptance_claimed": false,
+        "evidence": "maintenance-03/resumed-summary-proof.json"
       }
     }
   }

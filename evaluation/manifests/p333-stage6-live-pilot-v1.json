@@ -4869,23 +4869,23 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-20T01:36:04.388262+00:00",
+    "observed_at": "2026-10-20T02:06:08.305362+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
     "mode": "independent_research",
-    "paused": true,
-    "stopped": true,
-    "owner_os_lock": "free",
-    "frozen_python_process_verified": false,
+    "paused": false,
+    "stopped": false,
+    "owner_os_lock": "held",
+    "frozen_python_process_verified": true,
     "control_snapshot_verified": true,
-    "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
+    "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
     "counts": {
       "decisions": 7,
       "documents": 10,
       "proposal_artifacts": 1,
       "science_artifacts": 0,
-      "science_reads": 1037,
+      "science_reads": 1056,
       "science_reviews": 0,
       "sources": 11
     },
@@ -4899,11 +4899,11 @@
         "phase": "received"
       },
       {
-        "attempts": 184,
-        "cost": 1792479,
+        "attempts": 204,
+        "cost": 1998266,
         "held": 0,
         "kind": "model",
-        "operations": 178,
+        "operations": 197,
         "phase": "received"
       },
       {
@@ -4915,25 +4915,17 @@
         "phase": "received"
       },
       {
-        "attempts": 1,
-        "cost": null,
+        "attempts": 145,
+        "cost": 228388,
         "held": 477771,
         "kind": "summary",
-        "operations": 1,
-        "phase": "outcome_unknown"
-      },
-      {
-        "attempts": 131,
-        "cost": 212167,
-        "held": 0,
-        "kind": "summary",
-        "operations": 127,
+        "operations": 138,
         "phase": "received"
       }
     ],
     "campaign": {
       "held_microusd": 477771,
-      "spent_microusd": 2004646
+      "spent_microusd": 2226654
     },
     "current_failures": [
       {
@@ -4960,19 +4952,16 @@
         "code": "scope_violation",
         "message": "Source span lies outside the task package",
         "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:4:method:extract"
-      },
-      {
-        "code": "outcome_unknown",
-        "message": "Provider request deadline elapsed before a complete raw response was captured; no automatic resend",
-        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
       }
     ],
-    "pending_task_ids": [],
+    "pending_task_ids": [
+      "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
+    ],
     "automation_status": "ACTIVE",
-    "note": "Original summary reached its own deadline after system wake and became outcome_unknown/send1/raw0. Policy decision6 stopped on the resulting engineering blockage. Native pause is committed; exact leaked local slot released with receipt, hold477771 retained. Same-operation deadline/engineering-stop maintenance adapter changes are under isolated offline validation; no live retry or new recovery grant yet.",
+    "note": "M3 exact same-run maintenance restored the original summary operation: send1 unknown retained, send2 received/cost697, original hold477771 unchanged. Original task continues; no new run/task or scientific acceptance is claimed. Original stop decision and failure remain immutable.",
     "control_snapshot_reason": null,
-    "last_verified_control_at": "2026-10-20T01:36:04.388262+00:00",
-    "pending_task_evidence": "Frozen observer verifies no pending tasks after the original admitted stop; both resume processes exited and OS owner lock is free.",
+    "last_verified_control_at": "2026-10-20T02:06:08.305362+00:00",
+    "pending_task_evidence": "Frozen verified control snapshot.",
     "sleep_interruption": {
       "evidence": "Windows Power-Troubleshooter event 1",
       "sleep_at": "2026-10-19T18:35:07.9021397Z",
@@ -4983,8 +4972,8 @@
       "actual_wire_max_tokens": 393216,
       "send_count": 1,
       "held_microusd": 477771,
-      "assessment": "The original request naturally returned its deadline failure after system wake; no manual timeout or resend. The original unknown hold and attempt remain.",
-      "outcome": "outcome_unknown",
+      "assessment": "Original deadline failure and hold retained; explicit bounded same-operation recovery received and settled the second attempt.",
+      "outcome": "original_attempt_unknown_preserved; second_attempt_received",
       "slot_release_receipt": "maintenance-02/summary-deadline-slot-release.json"
     }
   },
@@ -5939,9 +5928,9 @@
         "followup": "cooperative pause, verify owner release, same frozen resume.py 2; existing requests retained"
       }
     },
-    "active_source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
-    "active_git_commit": "a17289717f0eed05ee97462f4741706dcd7b2715",
-    "active_runtime_root": "runs/phase4-proposal-validation-20261019-01/maintenance-02",
+    "active_source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+    "active_git_commit": "303c0b61736d81ed0f3cb9c6d35f53f4f9319651",
+    "active_runtime_root": "D:/E-DARA-framework-data/runs/phase4-proposal-validation-20261019-01/maintenance-03",
     "local_read_lock_maintenance": {
       "status": "applied_and_exact_batch_completed",
       "original_operation_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:3:method:extract/worker/41",
@@ -6003,6 +5992,24 @@
         "formal_submission": false,
         "successor_clears_gap": false
       }
+    },
+    "deadline_recovery_maintenance": {
+      "status": "applied_and_original_summary_recovered",
+      "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
+      "git_commit": "303c0b61736d81ed0f3cb9c6d35f53f4f9319651",
+      "preview_id": "7168810d0d8acff626b28240dd437e1f88e786d1993bc16b0d9479feb1fe7fa6",
+      "protected_tables_equal": 80,
+      "original_metadata_and_checkpoint_equal": true,
+      "same_run_task_operation": true,
+      "original_request_sha256": "788888f1d106e8f1463dcf47941a4825c6fa333a1f21ddfa55d5ca3ae7f473f6",
+      "send_count_before": 1,
+      "send_count_after": 2,
+      "second_attempt_cost_microusd": 697,
+      "original_unknown_hold_microusd": 477771,
+      "distinct_fake_nodes_passed": 102,
+      "skipped_windows_symlink_privilege": 1,
+      "scientific_acceptance_claimed": false,
+      "evidence": "maintenance-03/resumed-summary-proof.json"
     }
   }
 }

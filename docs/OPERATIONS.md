@@ -91,7 +91,7 @@ edara-framework maintenance-apply --workspace <workspace> --run-id <run-id> --in
 
 新生成的 `resume.py` 分别保存 stdout、stderr 与原 CLI 退出码。CLI 的错误JSON即使只写入stderr，也会保留为失败结果；警告不取代错误，空或非JSON输出产生明确的包装器诊断，不再用空stdout解析错误掩盖原故障。旧冻结脚本不热改，读取旧运行时仍应核对其原stderr。
 
-开发树的 P24-X18 适配通过 `unknown_operations` 和 `enable_model_recovery=true` 明确授权同 run 的有限传输恢复。它保留原 task、operation、request、checkpoint 和累计次数，旧未知预留逐 attempt 保存，新尝试另行预留和结算；总准入包含原 hold 与新请求上界。历史无传输证据的断流须显式诊断，后续自动恢复须有绑定 dispatch 的证据。本轮固定源码离线验收已完成，尚未冻结、应用或恢复真实 unknown，详见 [X43 适配记录](../evaluation/manifests/p333-materials-validation-v1.json)。
+P24-X18 适配通过 `unknown_operations` 和 `enable_model_recovery=true` 明确授权同 run 的有限传输恢复。它保留原 task、operation、request、checkpoint 和累计次数，旧未知预留逐 attempt 保存，新尝试另行预留和结算；总准入包含原 hold 与新请求上界。历史无传输证据的断流须显式诊断，后续自动恢复须有绑定 dispatch 的证据。阶段4的M3已在精确回执授权后恢复原摘要操作；这不向其他旧run授予恢复权限，也不代表原未知费用已对账。绑定源码的离线与实际恢复证据见 [X43 适配记录](../evaluation/manifests/p333-materials-validation-v1.json)。
 
 整次 deadline 的恢复复用同一协议：新请求仅在传输已关闭后保存真实阶段、状态和已接收字节；普通调用者取消不冒充 timeout。正文完整但关闭期间达到截止时，先保存并复用原响应。旧冻结请求缺少传输捕获时，须在 `legacy_deadline_operations` 显式列出精确操作，核对原 deadline 诊断、attempt、实际 wire、配置和已释放槽；记录 `capture_available=false`，不能声称已证实零响应或零费用。
 

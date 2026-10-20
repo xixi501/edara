@@ -24272,13 +24272,14 @@
         ],
         "maintenance": {
           "deadline_engineering_stop_recovery": {
-            "status": "offline_validated_pending_deployment",
+            "status": "applied_and_original_summary_recovered",
             "replaces": "Total-deadline unknown without transfer capture is not explicitly recoverable, and all stopped runs are rejected by execution maintenance.",
             "scope": "Extend existing same-operation recovery and execution-maintenance preview/apply only. Authenticate the exact closed deadline operation and an admitted engineering stop caused by it; preserve original stop decision, failure, checkpoint, request, attempts and unknown holds. New transfers retain real timeout/closure evidence; ordinary cancellation, scientific completion, budget exhaustion and mismatched stops remain ineligible.",
             "evidence": "evaluation/manifests/p333-materials-validation-v1.json#maintenance.deadline_engineering_stop_recovery",
             "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
             "distinct_passed": 102,
-            "distinct_skipped": 1
+            "distinct_skipped": 1,
+            "commit": "303c0b61736d81ed0f3cb9c6d35f53f4f9319651"
           }
         }
       },
@@ -24293,7 +24294,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-materials-validation-v1.json",
         "schema_version": "edara.materials-validation-acceptance/v1",
-        "sha256": "1676833d06750b87fbb2e56f10acd204fae10c22c75233c89062c8474525054e",
+        "sha256": "338f1e205547a67812de4911ef33f80fc534f3ed54f076c74fb28c68f1d673c9",
         "verdict": "passed",
         "verdict_field": "maintenance.independent_research.status"
       },

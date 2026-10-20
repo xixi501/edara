@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | branch | `codex/framework-migration` |
-| P1a 代码 | `b83d03c`、`599d234`，以及 capped extraction/quote gate 的小提交 |
+| P1a 代码 | `b83d03c`、`599d234`、`e087ac7`（capped extraction/quote gate + live gate） |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | 用户修改 | `docs/GROUP-MEETING-2026-10-19.md` 未触碰、未提交 |
 | 旧 run | `4ee7e52b4ead42db8059459cb82c0a3c` 只读；未 resume、未写旧 DB |

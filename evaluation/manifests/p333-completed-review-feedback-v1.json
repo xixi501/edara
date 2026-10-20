@@ -2315,7 +2315,7 @@
       }
     },
     "missing_module_mapping_current_failure": {
-      "status": "offline_validated_pending_deployment",
+      "status": "offline_validated_not_deployed",
       "source_version": "bed62bdc78414d95dab078b388c62fa408ddd435b5a26f7a6349f8eb212df2b5",
       "actual_diagnosis": {
         "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
@@ -2484,7 +2484,16 @@
         "Prior partial batch interrupted after independent review found old handled markers hiding newer maintenance failures.",
         "Private evaluation visibility fixture initially lacked the required packet; fixture corrected without weakening authorization.",
         "Mixed module-structure cases motivated sharing the original hard checks rather than introducing a second acceptance validator."
-      ]
+      ],
+      "user_direction": {
+        "system_owned_runtime_recovery_required": true,
+        "per_error_maintenance_guard_deployment_superseded": true,
+        "retain_for_design": [
+          "same-task missing-mapping feedback",
+          "current failure and stale-memory visibility"
+        ],
+        "no_application_or_paid_call": true
+      }
     }
   }
 }

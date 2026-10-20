@@ -4869,7 +4869,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-20T02:47:37.157718+00:00",
+    "observed_at": "2026-10-20T02:59:08.056457+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
@@ -4967,8 +4967,8 @@
     "pending_task_ids": [
       "4ee7e52b4ead42db8059459cb82c0a3c:decision:7:method:extract"
     ],
-    "automation_status": "ACTIVE",
-    "note": "Native task7 cooperatively paused and drained while the proven missing-mapping/current-failure delivery defect is repaired. No new scientific submission. Original task5 raw/failure/cost58024 and M3 original unknown hold477771 remain. Proposed M4 is source-only: no task5 replay, retry grant, or task7 package replacement.",
+    "automation_status": "PAUSED",
+    "note": "Latest human direction requires system-owned runtime self-recovery with a few common paths and one bounded generic fallback. External per-case maintenance is not the intended operating model. Existing run/task7 remains cooperatively paused; no inflight requests. M4 feedback fix has offline evidence and a zero-send frozen package, but its special module-mapping guard is not applied and will not be deployed under the superseded plan.",
     "control_snapshot_reason": null,
     "last_verified_control_at": "2026-10-20T02:47:37.157718+00:00",
     "pending_task_evidence": "Verified control snapshot.",
@@ -6032,6 +6032,16 @@
       "skipped_windows_symlink_privilege": 1,
       "scientific_acceptance_claimed": false,
       "evidence": "maintenance-03/resumed-summary-proof.json"
+    },
+    "prepared_unapplied_maintenance": {
+      "runtime_directory": "maintenance-04",
+      "git_commit": "f1bba4e418ba30ef7ae164e6a0fab5cf15a7adb5",
+      "source_version": "bed62bdc78414d95dab078b388c62fa408ddd435b5a26f7a6349f8eb212df2b5",
+      "model_calls": 0,
+      "new_runs": 0,
+      "maintenance_applied": false,
+      "status": "held_for_system_owned_recovery_design",
+      "special_guard_deployment_superseded": true
     }
   }
 }

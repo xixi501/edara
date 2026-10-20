@@ -1,41 +1,41 @@
 {
   "schema_version": "edara.p4b-baseline/v1",
   "phase": "P4b",
-  "generated_at": "2026-10-20T19:05:00+08:00",
+  "generated_at": "2026-10-20T19:10:00+08:00",
   "status": "p4b_provisional_positive",
   "workspace_label": "runtime-data/p2-local-20261020-01",
   "candidate": "P3 Proposal",
   "baselines": {
-    "B1": "one-shot strong model with same evidence",
+    "B1": "one-shot strong model with same evidence (same evidence rows attached for fairness)",
     "B2": "P2 Decision Brief only",
     "B3": "one-shot without evidence IDs"
   },
   "structural": {
     "EDARA": {"claims": 12, "claims_with_evidence": 12, "evidence_coverage": 1.0, "unknowns": 7,
                "falsifier": true, "prospective": true},
-    "B1": {"claims": 9, "claims_with_evidence": 9, "evidence_coverage": 1.0, "unknowns": 8,
+    "B1": {"claims": 7, "claims_with_evidence": 7, "evidence_coverage": 1.0, "unknowns": 6,
            "falsifier": true, "prospective": false},
     "B2": {"claims": 0, "claims_with_evidence": 0, "evidence_coverage": 0.0, "unknowns": 0,
            "falsifier": true, "prospective": true},
-    "B3": {"claims": 16, "claims_with_evidence": 0, "evidence_coverage": 0.0, "unknowns": 6,
-           "falsifier": false, "prospective": false}
+    "B3": {"claims": 14, "claims_with_evidence": 0, "evidence_coverage": 0.0, "unknowns": 5,
+           "falsifier": true, "prospective": false}
   },
   "blind_pairwise": {
     "repeats": 3,
     "judgments": 9,
     "B1": {"wins": 3, "losses": 0, "ties": 0, "preference": 1.0},
-    "B2": {"wins": 3, "losses": 0, "ties": 0, "preference": 1.0},
+    "B2": {"wins": 2, "losses": 1, "ties": 0, "preference": 0.667},
     "B3": {"wins": 3, "losses": 0, "ties": 0, "preference": 1.0}
   },
   "verdict": "provisional_positive",
   "human_eval": "deferred; no human raters",
-  "run": {"calls": 11, "cost_microusd": 18650, "budget_microusd": 1000000, "status": "evaluated"},
-  "conclusion": "P3 Proposal beat one-shot, brief-only and no-evidence baselines on all 9 blind pairwise judgments, and has full evidence coverage with explicit unknowns/falsifier/prospective language. This is provisional: one topic, one model judge, three repeats, no human blind review.",
+  "run": {"calls": 22, "cost_microusd": 39315, "budget_microusd": 1000000, "status": "evaluated"},
+  "conclusion": "P3 Proposal beat B1 and B3 3/3 and B2 2/3 in blinded pairwise judgments, with 12/12 claims bound to evidence, full evidence coverage, explicit unknowns and prospective language. The B2 loss is a real counterexample; the result is provisional because it is one topic, one model judge and three repeats.",
   "limits": [
     "Automatic judge is not human blind review.",
     "Single topic/corpus; no multi-topic generalization.",
     "B2 has no structured claims, so its structural metrics are approximate.",
-    "A strong one-shot baseline can still be useful; a win here is not proof of scientific validity.",
+    "The judge is a model; one B2 repeat preferred the baseline.",
     "No experiment was run; P4c/P5 not started."
   ],
   "tests": {"p4b_tests": 2, "combined_targeted": 171}

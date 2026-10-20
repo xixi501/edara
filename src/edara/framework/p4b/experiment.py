@@ -174,10 +174,17 @@ class P4bExperiment:
     def run(self) -> dict:
         if self.repeats < 1:
             raise FrameworkError("invalid_repeats", "repeats must be >= 1")
+        # A rerun replaces the judgment set; proposals/reports remain auditable
+        # through their ids and the new report.
+        self.db.execute("DELETE FROM p4b_judgments")
+        self.db.conn.commit()
         context = {"evidence": self.evidence, "gap": self.candidate.get("gap"),
                    "idea": self.candidate.get("idea"), "method": self.candidate.get("method"),
                    "validation": self.candidate.get("validation")}
         b1 = self._generate("B1", B1_SYSTEM, context)
+        # Fairness: B1 was given the same evidence; attach the same evidence
+        # rows so the judge can inspect quotes, not only claim IDs.
+        b1["evidence"] = self.evidence
         b3 = self._generate("B3", B3_SYSTEM, {key: context[key] for key in ("gap", "idea", "method")})
         candidate = {key: self.candidate.get(key) for key in
                      ("title", "problem", "gap", "idea", "method", "validation", "risks", "unknowns", "claims", "evidence")}

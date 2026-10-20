@@ -33,7 +33,7 @@
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。P2 已用 5 篇本地论文完成跨论文图、3 gaps/ideas、1 method、merge/promote/prune、4 条 review batch、4 条 recovery 与受控 stale/rollback；P2 花费 78,491 微美元，P1+P2 合计 93,870 微美元。P2 本地 gate 达到（带限制）：102 P2 collected tests、10 CLI、review batch 4、recovery 表；stale 是受控演练，无实验。P3 已在同一 P2 workspace 上产出中文 Proposal：12 claims 全部带 evidence ID，Final Reviewer accepted_with_limits（readability 5 / traceability 5 / grounding 4 / falsifiability 5），14 项 Rubric 全部评分，P3 花费 14,144 微美元；P1+P2+P3 合计 108,014 微美元。动态 rubric 已有 versioned registry/observations/learner；P4a 用 6 个合成变体验证 v2/v3：v2 因 overclaim 退步被拒绝，v3 无回归且改进 no_evidence/no_unknowns/overclaim，sandbox 激活，default 保持 v1。P4b 在同一 workspace 对比 B1/B2/B3：P3 Proposal 9/9 blind wins，结构指标 coverage 1.0/12 claims/7 unknowns；结论 provisional_positive；人工盲评 deferred。所有结果仍是 prospective decision aid，不是科学有效性证明。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。P2 已用 5 篇本地论文完成跨论文图、3 gaps/ideas、1 method、merge/promote/prune、4 条 review batch、4 条 recovery 与受控 stale/rollback；P2 花费 78,491 微美元，P1+P2 合计 93,870 微美元。P2 本地 gate 达到（带限制）：102 P2 collected tests、10 CLI、review batch 4、recovery 表；stale 是受控演练，无实验。P3 已在同一 P2 workspace 上产出中文 Proposal：12 claims 全部带 evidence ID，Final Reviewer accepted_with_limits（readability 5 / traceability 5 / grounding 4 / falsifiability 5），14 项 Rubric 全部评分，P3 花费 14,144 微美元；P1+P2+P3 合计 108,014 微美元。动态 rubric 已有 versioned registry/observations/learner；P4a 用 6 个合成变体验证 v2/v3：v2 因 overclaim 退步被拒绝，v3 无回归且改进 no_evidence/no_unknowns/overclaim，sandbox 激活，default 保持 v1。P4b 在同一 workspace 对比 B1/B2/B3：P3 Proposal 8/9 blind wins，结构指标 coverage 1.0/12 claims/7 unknowns；结论 provisional_positive；人工盲评 deferred。所有结果仍是 prospective decision aid，不是科学有效性证明。
 
 ## 2. 目标架构（P1 起）
 
@@ -217,7 +217,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | ADR-028 | 无人工盲评时，新候选只能在 sandbox 试验；default 不自动改 | 自动 proxy 不等于人评 | accepted |
 | ADR-029 | 新候选必须同时不劣于 v1 和上一候选 | 防止相对旧候选的隐式退步 | accepted |
 | ADR-030 | P4b 使用 B1/B2/B3 三种 baseline + 盲评，不只比“可读性” | 防止只证明系统能写 Proposal 而非有增量 | accepted |
-| ADR-031 | 自动 judge 的 9/9 只算 provisional，不替代人工盲评 | 单 judge/单 topic 不足以科学接受 | accepted |
+| ADR-031 | 自动 judge 的 8/9 只算 provisional，不替代人工盲评 | 单 judge/单 topic 不足以科学接受 | accepted |
 
 ## 6. 术语
 

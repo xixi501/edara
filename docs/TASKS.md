@@ -169,6 +169,8 @@
 - [x] UI-2-01 Proposal HITL approve/reject/request_revision/annotate + append-only audit
 - [x] UI-2-02 Rubric candidate 审批（approve sandbox/reject/request validation）
 - [x] UI-3 多 run/topic Comparison 页
+- [x] S-01 Scout v1：topic 检索→reference，0 evidence
+- [ ] S-02 选中 reference 的 PDF→P1a evidence admission
 - [ ] UI-2-03 pause/resume（需要 runner 控制面）
 
 

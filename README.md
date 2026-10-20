@@ -7,7 +7,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已准备未跑；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-ui`。请先读：
+当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已准备未跑；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-scout`、`edara-ui`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)

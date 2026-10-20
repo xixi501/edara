@@ -2,7 +2,7 @@
 
 > 状态：**计划对账完成；P3 命令面正式调整；provider 兼容归一化集中；legacy test debt 完成 bounded audit；人工盲评 deferred；P4c/P5 未启动。**
 > 代码提交：`41bcf11`（收口）、`5acde04`/`6543d35`（legacy 硬退休）、`8b7c71d`（删除旧树）
-> 当前定向测试：175 passed
+> 当前定向测试：181 passed
 
 ## 1. 计划对账
 
@@ -68,7 +68,7 @@ Bounded audit：
 - 不静默删除、不跳过；
 - 不宣称全量套件通过；
 - 单独决定 archive-vs-repair；
-- 当前 gate 只声明定向 175。
+- 当前 gate 只声明定向 181。
 
 Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test-audit-20261020.json)
 
@@ -78,7 +78,7 @@ Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test
 - 归档点：`104ed40`
 - 状态：deleted from current tree after archive tag；入口已移除
 - 记录：[legacy-science-repository](../history/legacy-science-repository.md)
-- 完成：旧 CLI 入口移除、旧测试/代码删除、当前 175 passed
+- 完成：旧 CLI 入口移除、旧测试/代码删除、当前 181 passed
 
 ## 6. 当前停止条件
 

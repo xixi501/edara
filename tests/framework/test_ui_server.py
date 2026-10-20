@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient
 from edara.framework.p1b.fake import FixtureJsonClient
 from edara.framework.p4b.experiment import P4bExperiment
 from edara.framework.p4b.fake import heuristic_generate, heuristic_judge
+from edara.framework.scout.fake import heuristic_search
+from edara.framework.p1b.search import FakeSearchClient
+from edara.framework.scout.runner import ScoutRunner
 from edara.framework.p1a.db import Database
 from edara.framework.p3.db import ensure_schema as ensure_p3
 from edara.framework.p3.rubrics import RubricRegistry
@@ -135,3 +138,18 @@ def test_ui_rubric_candidate_and_reject(tmp_path):
     assert any(item["version"] == version and item["status"] == "rejected" for item in data["versions"])
     actions = client.get(f"/api/runs/{run_id}/actions").json()["actions"]
     assert actions[0]["target_kind"] == "rubric_version"
+
+
+def test_ui_references_are_marked_reference_only(tmp_path):
+    workspace = _workspace(tmp_path)
+    scout = ScoutRunner(workspace, FakeSearchClient(heuristic_search), mode="fake", max_queries=1)
+    try:
+        scout.run("graph neural networks")
+    finally:
+        scout.close()
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    data = client.get(f"/api/runs/{run_id}/references").json()
+    assert data["reference_only"] is True
+    assert data["hits"]
+    assert all(item["status"] == "reference" for item in data["hits"])

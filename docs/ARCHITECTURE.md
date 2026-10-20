@@ -34,6 +34,8 @@ P1a 的独立入口是 `edara-p1a`（`src/edara/framework/p1a/`）：本地 inge
 
 P1b 在同一个 `research.db` 上追加 `GapFinder → NearestWork → Ideator → Critic → compare/promote/prune → Decision Brief`，使用独立 `jobs.phase=p1b` 预算和 statepoints；live 03 已产出 2 gaps / 10 nearest-work / 2 branches / 2 idea + 4 edge reviews / 1 promoted / 1 pruned / 1 latest brief，花费 8,162 微美元。
 
+Scout v1 是独立入口 `edara-scout`：topic → 查询计划 → arXiv metadata → 去重/relevance → `scout_queries/scout_hits/reference_uses`；只产出 reference，不下载 PDF、不 atomize、不写 evidence。真实试跑 code topic：3 queries / 4 hits / 2 references / 2 rejected / 0 evidence，0 模型费用。UI `References` 页明确标注 reference-only。
+
 P2 在本地五篇语料上追加 `canonical mechanism/condition → cross-paper edges → 3 gaps → 3 ideas → P2 Critic → merge/promote/prune → Method/Validation Plan → P2 Decision Brief`；live 产出 27 evidence / 8 mechanisms / 6 cross-edges / 1 method，花费 78,491 微美元。P2 本地 gate 达到（带限制）。
 
 P3 在同一 P2 workspace 上追加 `Editor → Final Reviewer → Proposal.md/json`，产出 12 claims/6 evidence 的中文 Proposal，14 Rubrics 全部评分，花费 14,144 微美元。P4a 用 6 个合成变体和独立 judge 验证 v2/v3：v2 因 overclaim 退步被拒绝；v3 无回归并改进 no_evidence/no_unknowns/overclaim，sandbox 激活，default 保持 v1。P3/P4a 都只验证可读性/可追溯性，不验证科学有效性。

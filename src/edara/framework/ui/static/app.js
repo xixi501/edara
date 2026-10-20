@@ -99,6 +99,7 @@
       if (state.tab === "comparison") return renderComparison(await api("/api/comparison"));
       if (state.tab === "pipeline") return renderPipeline(await api(`/api/runs/${state.active}/pipeline`));
       if (state.tab === "evidence") return renderEvidence(await api(`/api/runs/${state.active}/evidence`));
+      if (state.tab === "references") return renderReferences(await api(`/api/runs/${state.active}/references`));
       if (state.tab === "proposal") return renderProposal(await api(`/api/runs/${state.active}/proposal`));
       if (state.tab === "rubrics") return renderRubrics(await api(`/api/runs/${state.active}/rubrics`));
       if (state.tab === "ledger") return renderLedger(await api(`/api/runs/${state.active}/ledger`));
@@ -187,6 +188,24 @@
       <div class="table-wrap"><table><thead><tr><th>Section</th><th>Claim</th><th>Evidence IDs</th></tr></thead>
       <tbody>${data.claims.map((claim) => `<tr><td>${esc(claim.section)}</td><td>${esc(claim.text)}</td>
         <td class="mono">${esc((claim.evidence_ids || []).join(", "))}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No claims</td></tr>`}</tbody></table></div>`;
+  }
+
+  function renderReferences(data) {
+    const hits = data.hits || [];
+    $("#content").innerHTML = `
+      <div class="card" style="border-color:#efd9a7;background:#fffaf0">
+        <h3>Reference-only discovery</h3>
+        <p>These rows came from Scout metadata search. They are <strong>not evidence</strong> and cannot support Proposal claims until downloaded, atomized, linked and source-reviewed.</p>
+      </div>
+      <div class="section-title"><h2>Queries</h2><span class="muted">${n((data.queries || []).length)}</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Query</th><th>Source</th><th>Status</th><th>Results</th></tr></thead>
+      <tbody>${(data.queries || []).map((item) => `<tr><td>${esc(item.query)}</td><td>${esc(item.source)}</td>
+        <td>${badge(item.status)}</td><td>${n(item.result_count)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No Scout queries</td></tr>`}</tbody></table></div>
+      <div class="section-title"><h2>Hits</h2><span class="muted">${n(hits.filter((item) => item.status === "reference").length)} references · ${n(hits.filter((item) => item.status === "rejected").length)} rejected</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Title</th><th>Authors</th><th>Year</th><th>Source</th><th>Status</th><th>URL</th></tr></thead>
+      <tbody>${hits.map((item) => `<tr><td>${esc(item.title)}<div class="muted">${esc(item.abstract || "")}</div></td>
+        <td>${esc(item.authors || "")}</td><td>${esc(item.year || "")}</td><td>${esc(item.source)}</td>
+        <td>${badge(item.status)}</td><td class="mono">${esc(item.url)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No references</td></tr>`}</tbody></table></div>`;
   }
 
   function renderProposal(data) {

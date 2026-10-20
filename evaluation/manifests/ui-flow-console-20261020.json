@@ -2,7 +2,7 @@
   "schema_version": "edara.ui-flow-console/v1",
   "phase": "P3-UX / UI-1",
   "generated_at": "2026-10-20T20:50:00+08:00",
-  "status": "hitl_rubric_and_comparison_ready",
+  "status": "scout_references_and_hitl_ready",
   "purpose": "Local read-only flow console over existing P2/P3/P4b workspaces; foundation for audited HITL later.",
   "server": {
     "command": "edara-ui --workspace <workspace> [--workspace ...] --host 127.0.0.1 --port 8765",
@@ -16,6 +16,7 @@
     "Comparison",
     "Pipeline",
     "Evidence",
+    "References",
     "Proposal",
     "Rubrics",
     "Ledger",
@@ -34,7 +35,8 @@
     "POST /api/runs/{run_id}/actions",
     "GET /api/comparison",
     "GET /api/runs/{run_id}/rubrics",
-    "POST /api/runs/{run_id}/rubric-actions"
+    "POST /api/runs/{run_id}/rubric-actions",
+    "GET /api/runs/{run_id}/references"
   ],
   "workspaces_verified": [
     "p2-local-20261020-01",
@@ -43,9 +45,9 @@
   ],
   "tests": {
     "file": "tests/framework/test_ui_server.py",
-    "count": 6,
-    "result": "6 passed",
-    "combined_targeted": 177
+    "count": 7,
+    "result": "7 passed",
+    "combined_targeted": 181
   },
   "limits": [
     "No pause/resume or UI-launched run control.",

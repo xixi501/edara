@@ -327,6 +327,17 @@ class Workspace:
                 "B1": pairwise.get("B1", {}), "B2": pairwise.get("B2", {}),
                 "B3": pairwise.get("B3", {})}
 
+    def references(self) -> dict:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "scout_hits"):
+                return {"reference_only": True, "queries": [], "hits": []}
+            return {"reference_only": True,
+                    "queries": self.query(conn, "SELECT * FROM scout_queries ORDER BY rowid DESC LIMIT 100"),
+                    "hits": self.query(conn, "SELECT * FROM scout_hits ORDER BY rowid DESC LIMIT 200")}
+        finally:
+            conn.close()
+
     def all_summaries(self) -> dict:
         return {"runs": [self.summary()]}
 
@@ -403,6 +414,10 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.post("/api/runs/{run_id}/actions")
     def record_action(run_id: str, request: ActionRequest):
         return {"action": get(run_id).record_action(request)}
+
+    @app.get("/api/runs/{run_id}/references")
+    def run_references(run_id: str):
+        return get(run_id).references()
 
     @app.get("/api/runs/{run_id}/rubrics")
     def run_rubrics(run_id: str):

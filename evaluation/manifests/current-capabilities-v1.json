@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.current-capabilities/v1",
   "generated_at": "2026-10-20T19:35:00+08:00",
-  "note": "Current P1-P4b capabilities. The old feature-registry-v1.json is historical and must not be treated as current source acceptance.",
+  "note": "Current P1-P4b + Scout v1 reference discovery + UI. The old feature-registry-v1.json is historical and must not be treated as current source acceptance.",
   "capabilities": [
     {
       "id": "p1a",
@@ -16,6 +16,13 @@
       "entry": "edara-p1b",
       "tests": "tests/framework/test_p1b_slice.py; tests/framework/test_p1b_search.py",
       "evidence": "docs/handoffs/phase1b.md; evaluation/manifests/p1b-decision-brief-20261020.json"
+    },
+    {
+      "id": "scout",
+      "status": "reference_only",
+      "entry": "edara-scout",
+      "tests": "tests/framework/test_scout.py",
+      "evidence": "docs/handoffs/scout-v1.md; evaluation/manifests/scout-v1-20261020.json"
     },
     {
       "id": "p2",

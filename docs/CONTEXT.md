@@ -2,11 +2,11 @@
 
 > 本文件保存**关键文件、架构、不变量、术语和决策记录**，供后续对话/工程接手时快速恢复上下文。当前路线见 [plan](plan.md)，任务清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 
-## 1. 当前状态（P1b）
+## 1. 当前状态（P2）
 
 | 项 | 值 |
 |---|---|
-| 阶段 | P0、P1a 已验收；P1b 工程 gate 达到（带限制，待用户验收）；P2 未启动 |
+| 阶段 | P0/P1 已验收；P2 本地五篇切片完成，P2 全量 gate 未满足；P3 未启动 |
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
@@ -29,11 +29,11 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 199 个测试文件、约 1,292 个 `test_` 函数（P1a/P1b 后） |
+| 当前测试 | 200 个测试文件、约 1,301 个 `test_` 函数（P1a/P1b/P2 后） |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。所有结果仍是 prospective decision aid，不是科学有效性证明。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。P2 已用 5 篇本地论文完成跨论文图、3 gaps/ideas、1 method、merge/promote/prune 与受控 stale/rollback；P2 花费 77,382 微美元，P1+P2 合计 92,761 微美元。P2 全量 gate 仍缺测试/CLI/recovery/review batch。所有结果仍是 prospective decision aid，不是科学有效性证明。
 
 ## 2. 目标架构（P1 起）
 

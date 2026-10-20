@@ -1,0 +1,143 @@
+"""P2 schema appended to the P1 research database.
+
+P1 evidence rows remain authoritative. P2 adds corpus membership, canonical
+mechanisms/conditions, cross-paper edges, gaps, ideas, method branches,
+statepoints, merges and a decision brief.
+"""
+from __future__ import annotations
+
+from ..p1a.db import Database
+from ..p1b.db import ensure_schema as ensure_p1b_schema
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS p2_corpus (
+    reference_id TEXT PRIMARY KEY,
+    paper_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    raw_sha256 TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ingested',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_mechanisms (
+    mechanism_id TEXT PRIMARY KEY,
+    canonical TEXT NOT NULL,
+    aliases TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_mechanism_links (
+    link_id TEXT PRIMARY KEY,
+    mechanism_id TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,
+    paper_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_conditions (
+    condition_id TEXT PRIMARY KEY,
+    condition_key TEXT NOT NULL,
+    normalized TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_condition_links (
+    link_id TEXT PRIMARY KEY,
+    condition_id TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,
+    paper_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_cross_edges (
+    edge_id TEXT PRIMARY KEY,
+    src_evidence TEXT NOT NULL,
+    dst_evidence TEXT NOT NULL,
+    src_paper TEXT NOT NULL,
+    dst_paper TEXT NOT NULL,
+    relation TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    conditions TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'admitted',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_gaps (
+    gap_id TEXT PRIMARY KEY,
+    motif TEXT NOT NULL,
+    claim TEXT NOT NULL,
+    evidence_ids TEXT NOT NULL,
+    mechanism_ids TEXT NOT NULL,
+    conditions TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_ideas (
+    idea_id TEXT PRIMARY KEY,
+    gap_id TEXT NOT NULL,
+    branch_id TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    title TEXT NOT NULL,
+    mechanism TEXT NOT NULL,
+    prediction TEXT NOT NULL,
+    falsifier TEXT NOT NULL,
+    evidence_ids TEXT NOT NULL,
+    mechanism_ids TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_branches (
+    branch_id TEXT PRIMARY KEY,
+    parent_id TEXT,
+    artifact_kind TEXT NOT NULL,
+    artifact_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    score REAL,
+    budget_microusd INTEGER NOT NULL DEFAULT 0,
+    spent_microusd INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_methods (
+    method_id TEXT PRIMARY KEY,
+    idea_id TEXT NOT NULL,
+    branch_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    steps TEXT NOT NULL,
+    validation TEXT NOT NULL,
+    risks TEXT NOT NULL,
+    required_evidence TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_statepoints (
+    statepoint_id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_merges (
+    merge_id TEXT PRIMARY KEY,
+    source_branch_ids TEXT NOT NULL,
+    merged_branch_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS p2_briefs (
+    brief_id TEXT PRIMARY KEY,
+    promoted_branch_id TEXT NOT NULL,
+    method_id TEXT,
+    content_md TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS p2_corpus_paper ON p2_corpus(paper_id);
+CREATE INDEX IF NOT EXISTS p2_cross_src ON p2_cross_edges(src_paper);
+CREATE INDEX IF NOT EXISTS p2_cross_dst ON p2_cross_edges(dst_paper);
+CREATE INDEX IF NOT EXISTS p2_ideas_gap ON p2_ideas(gap_id);
+CREATE INDEX IF NOT EXISTS p2_branches_status ON p2_branches(status);
+"""
+
+
+def ensure_schema(db: Database):
+    ensure_p1b_schema(db)
+    db.conn.executescript(SCHEMA)
+    db.conn.commit()

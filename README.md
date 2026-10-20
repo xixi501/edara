@@ -7,7 +7,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P1b Decision Brief 已达到工程 gate（带限制，待用户验收）**：单篇证据图 → 2 gaps → NearestWork → 2 idea 分支 → 独立 Critic → promote/prune → Decision Brief 已跑通；P2 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，P1 新入口是 `edara-p1a` + `edara-p1b`。请先读：
+当前处于 **P2 本地五篇切片完成，但 P2 全量 gate 未满足**：5 篇本地论文 → 跨论文证据图 → 3 gaps → 3 ideas → 1 method → merge/promote/prune → 受控 stale/rollback；P3 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，P1 新入口是 `edara-p1a` + `edara-p1b`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)
@@ -20,9 +20,9 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 |---|---|
 | 真实 run | `4ee7e52b…` 已归档暂停；0 正式 science、0 Review、0 Proposal |
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
-| 新架构 | P1a + P1b 薄切片已实现并跑通 live：`src/edara/framework/p1a/`、`p1b/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
-| 文档 | P0/P1a 已验收；P1b 交接见 `docs/handoffs/phase1b.md` |
-| 测试 | 当前 199 个测试文件、约 1,292 个 `test_` 函数；旧 test-catalog 271/1,772 为历史，不作当前验收 |
+| 新架构 | P1a/P1b/P2 薄切片已实现并跑通 live：`src/edara/framework/p1a/`、`p1b/`、`p2/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
+| 文档 | P0/P1 已验收；P2 交接见 `docs/handoffs/phase2.md` |
+| 测试 | 当前 200 个测试文件、约 1,301 个 `test_` 函数；P2 测试 12，未达全量 gate 100–150 |
 
 ## 目标架构（P1 起）
 
@@ -50,7 +50,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 ## 开发
 
 - 测试入口：`python tools/test_runner.py run -- ...`。
-- P1a fake 单篇：`python -m edara.framework.p1a run --workspace <tmp> --paper <paper.md> --mode fake`；P1b fake：`python -m edara.framework.p1b run --workspace <p1a-workspace> --mode fake --search fake`；live 入口见 [phase1b 交接](docs/handoffs/phase1b.md)。
+- P1a/P1b/P2 入口见各自 handoff；P2 fake 需要 `--manifest` 与 5 篇本地 Markdown/PDF；live 入口见 [phase2 交接](docs/handoffs/phase2.md)。
 - 环境/操作/恢复边界见 [OPERATIONS](docs/OPERATIONS.md)。
 - 证据分层见 [evaluation/README](evaluation/README.md)。
 - 旧架构/旧运行说明只作历史参考，见 [history/README](docs/history/README.md)。

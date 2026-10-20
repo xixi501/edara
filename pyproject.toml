@@ -15,6 +15,7 @@ dependencies = ["numpy==2.1.3", "PyYAML==6.0.2", "packaging==26.3", "resolvelib=
 edara-framework = "edara.framework.cli:main"
 edara-p1a = "edara.framework.p1a.cli:main"
 edara-p1b = "edara.framework.p1b.cli:main"
+edara-p2 = "edara.framework.p2.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest==8.3.4"]

@@ -246,6 +246,11 @@ class LiveModelClient:
         response = parse_response(raw, prepared=prepared, tools=[], operation_id=call_id)
         content = response.content
         if not isinstance(content, str) or not content.strip():
+            # Some reasoning models put the only text in reasoning_content.
+            # The raw response is already preserved in the call ledger.
+            reasoning = response.additional_kwargs.get("reasoning_content")
+            content = reasoning if isinstance(reasoning, str) else content
+        if not isinstance(content, str) or not content.strip():
             raise ModelOutputError("Model returned no JSON text")
         try:
             value = _parse_json_content(content)

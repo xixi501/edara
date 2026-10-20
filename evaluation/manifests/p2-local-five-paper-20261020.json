@@ -1,0 +1,115 @@
+{
+  "schema_version": "edara.p2-slice-evidence/v1",
+  "phase": "P2",
+  "generated_at": "2026-10-20T17:35:00+08:00",
+  "status": "p2_local_five_paper_slice_passed_full_gate_not_met",
+  "workspace_label": "runtime-data/p2-local-20261020-01",
+  "corpus": {
+    "papers": 5,
+    "titles": [
+      "3D Gaussian Splatting for Real-Time Radiance Field Rendering",
+      "LERF: Language Embedded Radiance Fields",
+      "Segment Anything",
+      "Weakly Supervised 3D Open-vocabulary Segmentation",
+      "Contrastive Lift: 3D Object Instance Segmentation by Slow-Fast Contrastive Fusion"
+    ],
+    "sections_per_paper": 3,
+    "admitted_evidence": 27
+  },
+  "graph": {
+    "mechanisms": 8,
+    "conditions": 8,
+    "cross_edges": 6,
+    "gaps": 3,
+    "ideas": 3,
+    "idea_reviews": 3,
+    "branches": 4,
+    "promoted_idea": 1,
+    "merged_idea": 1,
+    "pruned_idea": 1,
+    "methods": 1,
+    "merges": 1,
+    "brief_versions": 2,
+    "latest_brief_id": "p2brief-88bd0a98747058e7d1f01492",
+    "statepoints": 7,
+    "stale_rollback_drill": true
+  },
+  "run": {
+    "mode": "live",
+    "model_deepseek": "deepseek-flash",
+    "model_critic": "GLM-5.3-flash",
+    "calls": 32,
+    "unknown": 0,
+    "not_sent": 0,
+    "external_maintenance": 0,
+    "cost_microusd": 77382,
+    "budget_microusd": 5000000,
+    "status": "done"
+  },
+  "failures_preserved": [
+    {
+      "kind": "atomize",
+      "reason": "empty content; response text was in reasoning_content and was recovered",
+      "paid_retry": true
+    },
+    {
+      "kind": "canonicalize",
+      "reason": "output truncated at 4096 tokens; rerun with 16384-token profile",
+      "paid_retry": true
+    },
+    {
+      "kind": "find_gaps",
+      "reason": "model returned free-text motifs; normalized to the allowed motif vocabulary",
+      "paid_retry": true
+    },
+    {
+      "kind": "method",
+      "reason": "validation entries were objects; normalized to text",
+      "paid_retry": true
+    }
+  ],
+  "p2_gate": {
+    "verdict": "slice_passed_full_gate_not_met",
+    "user_acceptance": "pending",
+    "met": [
+      "5 local papers",
+      "3 gaps",
+      "3 ideas",
+      "1 method/validation plan",
+      "1 promoted and 1 merged",
+      "1 pruned but preserved",
+      "controlled stale/rollback drill",
+      "77,382 microUSD <= 5,000,000",
+      "0 unknown, 0 not_sent, 0 external maintenance",
+      "old run and user file untouched"
+    ],
+    "not_met": [
+      "P2 test target 100-150: only 12 P2 tests (60 targeted P1/P2/CLI tests pass)",
+      "P2 CLI target 9 commands: 5 implemented (run/status/export/rollback/stale)",
+      "Review batch target 4-8: 3 idea reviews; no batch review table",
+      "one unified recovery table is not implemented; P2 uses jobs.phase='p2' plus reconcile",
+      "no natural stale merge; stale/rollback is a controlled drill",
+      "full repository suite is not green; old science_repository tests fail outside P1/P2"
+    ]
+  },
+  "review_boundary": {
+    "p1": "rule-source-fidelity/v1",
+    "p2": "p2-independent-critic/v1 (GLM-5.3-flash)",
+    "not_proven": [
+      "canonical mechanism equivalence beyond the model proposal",
+      "cross-paper semantic relation validity",
+      "method feasibility or experimental success",
+      "peer review"
+    ]
+  },
+  "tests": {
+    "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_p2_slice.py tests/framework/test_version.py tests/framework/test_cli.py -q",
+    "result": "60 passed",
+    "p2_tests": 12
+  },
+  "notes": [
+    "This is a local five-paper P2 slice, not a systematic review.",
+    "The Method/Plan is prospective; no experiment was run.",
+    "P3 is not started."
+  ]
+}

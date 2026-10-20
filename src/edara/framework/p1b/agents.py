@@ -589,8 +589,9 @@ def write_decision_brief(db: Database, workspace: Path, paper_id: str) -> dict:
     (Path(workspace) / "decision_brief.md").write_text(content, encoding="utf-8")
     (Path(workspace) / "decision_brief.json").write_text(
         json.dumps(json_value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    db.execute("INSERT OR IGNORE INTO p1b_briefs(brief_id,promoted_branch_id,content_md,content_json,created_at) "
-               "VALUES(?,?,?,?,?)",
+    db.execute("INSERT INTO p1b_briefs(brief_id,promoted_branch_id,content_md,content_json,created_at) "
+               "VALUES(?,?,?,?,?) ON CONFLICT(brief_id) DO UPDATE SET content_md=excluded.content_md, "
+               "content_json=excluded.content_json, promoted_branch_id=excluded.promoted_branch_id",
                (brief_id, promoted["branch_id"] if promoted else "none", content,
                 json.dumps(json_value, ensure_ascii=False, sort_keys=True), now()))
     db.meta_set("p1b_brief", brief_id)

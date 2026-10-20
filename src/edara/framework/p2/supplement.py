@@ -11,6 +11,7 @@ from ..scout.admission import AdmissionRunner
 from ..scout.runner import ScoutRunner
 from .db import ensure_schema
 from .targeted import retarget
+from ..scout.query import short_query, terms as query_terms
 
 
 def _sha(value: str) -> str:
@@ -30,7 +31,18 @@ def _query(db: Database, fallback: str) -> str:
     idea = db.fetchone("SELECT title FROM p2_ideas ORDER BY rowid DESC LIMIT 1")
     row = method or idea
     base = row["title"] if row is not None else None
-    return f"{base or fallback} evidence"
+    return f"{short_query(base or fallback, 5)} evidence"
+
+
+def _passes_gate(query: str, title: str, abstract: str) -> bool:
+    text = f"{title} {abstract}".casefold()
+    words = query_terms(query)
+    matched = sum(1 for word in words if word in text)
+    if matched < min(2, len(words)):
+        return False
+    if "codebleu" in words and not any(word in text for word in ("codebleu", "pass@", "code generation")):
+        return False
+    return True
 
 
 def detect(db: Database) -> dict | None:
@@ -99,8 +111,10 @@ def run_request(workspace: str | Path, request_id: str, *, search_client, admiss
                             max_queries=1)
         try:
             scout.run(request["query"], [request["query"]])
-            hit = scout.db.fetchone("SELECT * FROM scout_hits WHERE status='reference' AND relevance>=? "
-                                    "ORDER BY relevance DESC, rowid LIMIT 1", (int(min_relevance),))
+            candidates = scout.db.fetchall("SELECT * FROM scout_hits WHERE status='reference' AND relevance>=? "
+                                           "ORDER BY relevance DESC, rowid", (int(min_relevance),))
+            hit = next((row for row in candidates
+                        if _passes_gate(request["query"], row["title"], row["abstract"])), None)
         finally:
             scout.close()
         if hit is None:
@@ -120,6 +134,11 @@ def run_request(workspace: str | Path, request_id: str, *, search_client, admiss
                        (admitted.get("slice", {}).get("error", "admission failed"), now(), request_id))
             db.conn.commit()
             return {"status": "admission_failed", "request_id": request_id, "admission": admitted}
+        db.execute("INSERT OR IGNORE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,status,created_at) "
+                   "VALUES(?,?,?,?,?,?,?)",
+                   ("scout-" + hit["hit_id"], admitted["paper_id"], hit["title"], hit["external_id"],
+                    admitted["pdf"], "admitted", now()))
+        db.conn.commit()
         targeted = retarget(workspace, admitted["paper_id"], threshold=threshold,
                             critic_client=critic_client, method_client=method_client)
         db.execute("UPDATE p2_supplement_requests SET status=?, paper_id=?, updated_at=? WHERE request_id=?",

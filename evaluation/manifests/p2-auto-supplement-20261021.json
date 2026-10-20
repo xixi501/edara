@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.p2-auto-supplement/v1",
   "generated_at": "2026-10-21T00:45:00+08:00",
-  "status": "fake_validated_live_gated",
+  "status": "live_success",
   "scope": "Policy trigger -> bounded supplied trigger -> Scout reference -> one admission -> targeted retarget",
   "command": "edara-p2 auto-supplement --workspace ...",
   "trigger": {
@@ -30,31 +30,52 @@
     ]
   },
   "limits": [
-    "Live auto selected an irrelevant paper before relevance gate; it is audited but not in P2 corpus",
-    "Second live attempt correctly returned no_reference",
-    "No automatic P3 rerun",
-    "No live successful auto-supplement yet"
+    "P3 v3 is stale after the new P2 method/brief; P4b v3 also predates this retarget",
+    "Semantic Scholar returned 403",
+    "Auto selected from OpenAlex after arXiv returned an irrelevant top hit",
+    "No automatic P3 rerun"
   ],
   "tests": {
     "combined_targeted": 185
   },
   "live": {
-    "first_attempt": "no_reference_gate; an irrelevant hardware-security paper was admitted before the gate and is not in p2_corpus",
-    "second_attempt": "no_reference with min_relevance=3",
-    "requests": [
-      {
-        "id": "p2sup-89373088a074474d",
-        "status": "no_affected_ideas",
-        "paper_id": "paper-live-95fb53903eeb"
-      },
-      {
-        "id": "p2sup-9795ccac53cb430a",
-        "status": "no_reference"
-      }
+    "request_id": "p2sup-a96bda3d2f164ac8",
+    "status": "done",
+    "selected_title": "Identity or Prompt Noise? A Calibrated Invariance Audit of LLM Code Generation",
+    "source": "openalex",
+    "paper_id": "paper-live-fad06697f5db",
+    "evidence": 6,
+    "corpus_papers": 8,
+    "affected_ideas": 3,
+    "affected_gaps": 3,
+    "affected_methods": 2,
+    "reviews": 3,
+    "new_method": "pmethod-cc31ee5f114dee92f1d2",
+    "new_brief": "p2brief-66d9ae5e0929c8f6e035e126",
+    "old_p3_preserved": true,
+    "additional_cost_microusd": 10953,
+    "workspace_total_microusd": 220544,
+    "calls": 104
+  },
+  "query_planning": {
+    "short_query": "calibrate codebleu against execution pass@1 evidence",
+    "sources": [
+      "openalex"
     ],
-    "corpus_papers": 7,
-    "irrelevant_paper_in_corpus": false,
-    "additional_cost_microusd": 6913,
-    "workspace_total_microusd": 209591
+    "min_relevance": 3,
+    "gate": "token overlap + CodeBLEU anchor"
+  },
+  "sources": {
+    "arxiv": "attempted",
+    "openalex": "worked",
+    "crossref": "worked",
+    "semantic_scholar": "HTTP 403 with user key"
+  },
+  "success_criteria": {
+    "request_done": true,
+    "paper_in_corpus": true,
+    "affected_idea": true,
+    "retarget_done": true,
+    "old_proposal_preserved": true
   }
 }

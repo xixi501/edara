@@ -217,6 +217,8 @@ edara-p2 auto-supplement --workspace ...
 - 一次一个 request；
 - 一次一篇 paper；
 - 一次一个 query；
+- `--sources` 支持 arxiv/openalex/crossref/semantic_scholar；
+- `--min-relevance 3` + CodeBLEU anchor gate；
 - 预算 400k；
 - 不自动重跑 P3；
 - trigger 是 finding code 匹配，不是语义判断。
@@ -229,7 +231,22 @@ live 两次：
    该 paper 不在 `p2_corpus`，P2 图未使用，但 evidence 必须保留审计。
 2. 增加 `--min-relevance 3` 后重跑，返回 `no_reference`，没有再次误 admission。
 
-所以 live auto-supplement 还没有成功产出新 P2 图。
+修复后 live 成功：
+
+```text
+request: p2sup-a96bda3d2f164ac8
+selected: Identity or Prompt Noise? A Calibrated Invariance Audit of LLM Code Generation
+source: openalex
+paper in corpus: yes
+affected ideas: 3
+new method: pmethod-cc31ee5f114dee92f1d2
+new brief: p2brief-66d9ae5e0929c8f6e035e126
+status: done
+```
+
+成本从 209,591 增至 220,544 microUSD。
+
+当前 P3 v3 / P4b v3 已再次 stale，因为 P2 method/brief 在 auto-supplement 后变了。
 
 ## 11. 下一步
 

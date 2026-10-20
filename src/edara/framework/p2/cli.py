@@ -21,6 +21,7 @@ from ..p2.runner import P2Runner, PaperSpec
 from ..p1b.fake import FixtureJsonClient
 from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..scout.fake import heuristic_search
+from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
 from ..p2.supplement import create_request, detect, run_request
 
 
@@ -90,6 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--threshold", type=float, default=0.01)
     auto.add_argument("--max-results", type=int, default=2)
     auto.add_argument("--min-relevance", type=int, default=3)
+    auto.add_argument("--sources", default="arxiv", help="arxiv,semantic_scholar,openalex,crossref")
     auto.add_argument("--budget-microusd", type=int, default=400_000)
     impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
     impact.add_argument("--workspace", type=Path, required=True)
@@ -268,7 +270,14 @@ def main(argv: list[str] | None = None) -> int:
             if args.search_mode == "fake":
                 search_client = FakeSearchClient(heuristic_search)
             else:
-                search_client = ArxivSearchClient()
+                factories = {"arxiv": ArxivSearchClient, "semantic_scholar": SemanticScholarClient,
+                             "openalex": OpenAlexClient, "crossref": CrossrefClient}
+                names = [name.strip() for name in args.sources.split(",") if name.strip()]
+                unknown = [name for name in names if name not in factories]
+                if unknown:
+                    raise FrameworkError("unknown_source", "Unknown search source: " + ", ".join(unknown))
+                clients = [factories[name]() for name in names]
+                search_client = clients[0] if len(clients) == 1 else MultiSearchClient(clients)
             if args.critic_model_config is None or args.method_model_config is None:
                 if args.admission_mode == "live" or args.search_mode == "live":
                     raise FrameworkError("model_config_required", "live auto-supplement needs critic/method configs")

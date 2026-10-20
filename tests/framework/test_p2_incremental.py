@@ -101,4 +101,5 @@ def test_policy_auto_supplement_runs_bounded_flow(tmp_path):
     row = db.fetchone("SELECT status,paper_id FROM p2_supplement_requests WHERE request_id=?", (request["request_id"],))
     assert row["status"] in {"done", "no_affected_ideas"}
     assert row["paper_id"]
+    assert db.fetchone("SELECT 1 FROM p2_corpus WHERE paper_id=?", (row["paper_id"],)) is not None
     db.close()

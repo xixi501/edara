@@ -1,0 +1,103 @@
+{
+  "schema_version": "edara.p1b-decision-brief-evidence/v1",
+  "phase": "P1b",
+  "generated_at": "2026-10-20T16:20:00+08:00",
+  "status": "p1b_live_passed_with_limits_pending_user_acceptance",
+  "workspace_label": "runtime-data/p1a-live-20261020-03",
+  "source_paper": {
+    "title": "LERF: Language Embedded Radiance Fields",
+    "paper_id": "paper-live-3c018686f4dc",
+    "raw_sha256": "3c018686f4dcd6f36eaca517d4d5d54a823d170f442f2ef94f6e89aecacd910d",
+    "p1a_evidence": 5,
+    "p1a_atoms": 3,
+    "p1a_statements": 2,
+    "p1a_relations": 4
+  },
+  "p1b_run": {
+    "mode": "live",
+    "search": "arxiv",
+    "gap_model": "deepseek-flash",
+    "idea_model": "deepseek-flash",
+    "critic_model": "GLM-5.3-flash",
+    "gaps": 2,
+    "nearest_work": 6,
+    "ideas": 2,
+    "branches": 2,
+    "idea_reviews": 2,
+    "comparisons": 1,
+    "promoted": 1,
+    "pruned": 1,
+    "brief_versions": 2,
+    "latest_brief_id": "brief-39991b7a7a8bcb93147ea1c5",
+    "calls": 5,
+    "call_phases": ["received", "received", "received", "received", "received"],
+    "failed_format_calls": 1,
+    "failed_format_cost_microusd": 512,
+    "unknown": 0,
+    "not_sent": 0,
+    "cost_microusd": 7494,
+    "budget_microusd": 600000,
+    "status": "done"
+  },
+  "branches": {
+    "promoted": {
+      "branch_id": "br-d086f3503ed30c4d83d9",
+      "title": "Prompt- and Scale-Conditioned Relevancy Calibration",
+      "operator": "measurement",
+      "weighted_score": 4.25,
+      "critic_verdict": "accepted_with_limits"
+    },
+    "pruned_preserved": {
+      "branch_id": "br-f4d78e0458879b0d32b2",
+      "title": "Dual-Path Agreement Replaces Point Threshold for Existence",
+      "operator": "combine",
+      "weighted_score": 3.95,
+      "critic_verdict": "accepted_with_limits"
+    },
+    "gaps_without_ideas": [
+      "gap-02f6f520131b43bb8435b8cb"
+    ]
+  },
+  "p1b_gate": {
+    "verdict": "passed_with_limits",
+    "user_acceptance": "pending",
+    "evidence": [
+      "2 grounded gaps",
+      "6 nearest-work rows in one table",
+      "2 idea branches with different operators",
+      "2 independent Critic reviews",
+      "1 comparison, 1 promoted, 1 pruned but preserved",
+      "1 latest Decision Brief",
+      "7,494 microUSD <= 600,000 microUSD",
+      "0 unknown, 0 not_sent"
+    ],
+    "limits": [
+      "only the first gap was ideated; the second is retained without a branch",
+      "nearest work is query-based arXiv results, not semantically reviewed",
+      "Critic independence is cross-family/profile-level, not peer review",
+      "one critic format failure was preserved at 512 microUSD and followed by an explicit rerun",
+      "no experiment was run; predictions are prospective"
+    ]
+  },
+  "tests": {
+    "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_version.py tests/framework/test_cli.py -q",
+    "result": "40 passed",
+    "p1b_tests": 7,
+    "coverage": [
+      "gaps grounded in admitted evidence",
+      "invalid evidence ID rejected",
+      "nearest-work table and arXiv parser",
+      "two branches with different operators",
+      "independent critic reviews",
+      "compare promotes one and preserves pruned branch",
+      "statepoint rollback",
+      "decision brief assembly",
+      "CLI fake run/status/export"
+    ]
+  },
+  "notes": [
+    "P1b live ran on the P1a live workspace; P1a source rows were not rewritten.",
+    "Old run 4ee7e52b remains read-only.",
+    "P1b is not a scientific validation and does not enter P2 without user acceptance."
+  ]
+}

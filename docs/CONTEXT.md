@@ -2,11 +2,11 @@
 
 > 本文件保存**关键文件、架构、不变量、术语和决策记录**，供后续对话/工程接手时快速恢复上下文。当前路线见 [plan](plan.md)，任务清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 
-## 1. 当前状态（P1a）
+## 1. 当前状态（P1b）
 
 | 项 | 值 |
 |---|---|
-| 阶段 | P0 已验收；P1a 工程 gate 达到（live 03，带限制，待用户验收）；P1b 未启动 |
+| 阶段 | P0、P1a 已验收；P1b 工程 gate 达到（带限制，待用户验收）；P2 未启动 |
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
@@ -14,6 +14,10 @@
 | P1a fake 证据 | `runtime-data/p1a-slice-20261020-v7`：20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0（fixture，不是科学结果） |
 | P1a live 证据 | `runtime-data/p1a-live-20261020-03`：20 sections / 3 selected / 3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元；0 unknown/not_sent |
 | P1a 限制 | reviewer 是 `rule-source-fidelity/v1`，不是独立科学 Review；只选 3 个 section；无真实 kill 注入；不宣称科学有效性 |
+| P1b 实现 | `src/edara/framework/p1b/`（GapFinder/NearestWork/Ideator/Critic/compare/promote/prune/brief/rollback） |
+| P1b live 证据 | 同 workspace `runtime-data/p1a-live-20261020-03`：2 gaps / 6 nearest work / 2 ideas / 2 critic reviews / 1 compare / 1 promoted / 1 pruned / 1 latest brief；7,494 微美元 |
+| P1 合计 | 14,711 微美元（P1a 7,217 + P1b 7,494）≤ $1 |
+| P1b 限制 | 第二个 gap 未生成分支；NearestWork 未做语义审核；Critic 是跨模型但非同行评审；无实验 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
 | 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |
@@ -25,11 +29,11 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 197 个测试文件、约 1,276 个 `test_` 函数（删除 sync 栈后） |
+| 当前测试 | 199 个测试文件、约 1,284 个 `test_` 函数（P1a/P1b 后） |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 已把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake 和 live 路径上跑通，live 03 花费 7,217 微美元。但 reviewer 只是来源保真 gate，不是独立科学 Review；P1b 的 gap/idea/NearestWork 尚未开始。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic → compare/promote/prune → Decision Brief。P1 合计 14,711 微美元。所有结果仍是 prospective decision aid，不是科学有效性证明。
 
 ## 2. 目标架构（P1 起）
 
@@ -78,11 +82,26 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `tests/framework/test_p1a_live_ledger.py` | 预算 reservation/held 原子性 |
 | `tests/fixtures/p1a/paper.md` | 固定 fake 论文 |
 
-### 3.3 计划新增（P1b/P2）
+### 3.3 P1b 已实现
 
 | 路径 | 作用 |
 |---|---|
-| `runtime/jobs.py` | job queue、lease、幂等 |
+| `src/edara/framework/p1b/models.py` | Gap/Idea/Critic/Work 合同与允许 motif/operator |
+| `src/edara/framework/p1b/db.py` | P1b 表、statepoint、comparison、brief；`reviews.scores` |
+| `src/edara/framework/p1b/search.py` | arXiv Atom 检索、显式失败；fake search |
+| `src/edara/framework/p1b/agents.py` | GapFinder、NearestWork、Ideator、Critic、Comparator、promote/prune、Decision Brief、rollback |
+| `src/edara/framework/p1b/policy.py` | P1b action 序列 |
+| `src/edara/framework/p1b/runner.py` | P1b job loop、独立预算、失败保留 |
+| `src/edara/framework/p1b/cli.py` | `edara-p1b run/status/export/rollback` |
+| `src/edara/framework/p1b/fake.py` | 无付费的 deterministic fixture |
+| `tests/framework/test_p1b_slice.py` | gap/branch/compare/prune/brief/rollback/CLI |
+| `tests/framework/test_p1b_search.py` | arXiv Atom 解析与 fake search |
+
+### 3.4 计划新增（P2）
+
+| 路径 | 作用 |
+|---|---|
+| `runtime/jobs.py` | multi-paper job queue、lease、幂等 |
 | `runtime/policy_loop.py` | 事件驱动 Policy |
 | `runtime/agents/scout.py` | 检索/获取/解析/outline |
 | `runtime/agents/atomizer.py` | atom/statement + quote |
@@ -96,7 +115,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `storage/evidence_cards.py` | Evidence Card |
 | `storage/branches.py` | Branch/Statepoint/Budget |
 
-### 3.4 计划删除/归档
+### 3.5 计划删除/归档
 
 - 删除：`runtime/graph.py`、`runtime/policy.py`、`runtime/workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个 sync 测试（P1a；只被测试引用）。
 - 归档：逐案 maintenance/attempt/continuation、5 条反馈 lane（P2）。
@@ -158,6 +177,10 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | ADR-017 | P1a 的 Reviewer 是 `rule-source-fidelity/v1`，只做 quote/endpoint/coverage 机械检查 | 不把机械检查冒充独立科学 Review；科学 Critic 在 P1b/P2 | accepted |
 | ADR-018 | P1a 使用独立 `research.db`，不写旧 `application.sqlite` | 隔离旧 run；旧库只读；P2 再统一 schema | accepted |
 | ADR-019 | P1a live 预算按 quote 原子 reservation，unknown 保留 held | 防止双花/丢失；live 单篇仍需凭证 | accepted |
+| ADR-020 | P1b 追加到同一 P1a `research.db`，用 `jobs.phase='p1b'` 隔离预算与调用 | 保留 P1a 证据权威；不复制两份 evidence | accepted |
+| ADR-021 | NearestWork 是 arXiv 查询表，不是语义最近邻 | 明确检索边界；语义相关性留给后续 Review | accepted |
+| ADR-022 | P1b 只给第一个 grounded gap 生成 2 个分支，其余 gap 保留 | 避免一次扩张；多 gap 分支树留 P2 | accepted |
+| ADR-023 | P1b Critic 使用跨模型 GLM profile，非同行评审 | 提供独立视角但不冒充科学接受 | accepted |
 
 ## 6. 术语
 

@@ -7,7 +7,7 @@ from langchain_core.messages import HumanMessage
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import ModelProfile, PriceProfile
-from edara.framework.p1a.client import BudgetExceeded, LiveModelClient
+from edara.framework.p1a.client import BudgetExceeded, LiveModelClient, _parse_json_content
 from edara.framework.p1a.db import now
 from edara.framework.p1a.db import Database
 from edara.framework.p1a.runner import SliceRunner
@@ -34,6 +34,10 @@ def test_reservation_is_atomic_and_held_quotes_block_second_call(tmp_path: Path)
     prepared = prepare_call(profile, [HumanMessage(content="fixture request")], [], output_limit=4096)
     budget = prepared.quote.cost_bound_microusd * 2 - 1
     client = LiveModelClient(db, profile, budget_microusd=budget)
+    for job_id in ("job-a", "job-b"):
+        db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                   (job_id, "paper-x", "atomize", "p1a", "running", "{}", now()))
+    db.conn.commit()
     assert client.reserved() == 0
     client._reserve("call-a", "job-a", "atomize", prepared, "{}")
     assert client.reserved() == prepared.quote.cost_bound_microusd
@@ -80,3 +84,8 @@ def test_restart_reconcile_closes_stale_dispatch_and_job(tmp_path: Path):
         assert job["status"] == "blocked"
     finally:
         runner.close()
+
+
+def test_json_fence_is_repaired_but_raw_is_preserved():
+    assert _parse_json_content('```json\n{"verdict":"accepted"}\n```') == {"verdict": "accepted"}
+    assert _parse_json_content('prefix {"score": 4} suffix') == {"score": 4}

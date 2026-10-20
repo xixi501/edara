@@ -1,6 +1,6 @@
 # 架构与制品契约
 
-> 状态：P1a。本文描述**当前可运行骨架**、**P1a 薄切片**与**P1b 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P1a 交接见 [phase1a](handoffs/phase1a.md)。
+> 状态：P1b。本文描述**当前可运行骨架**、**P1a/P1b 薄切片**与**P2 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P1b 交接见 [phase1b](handoffs/phase1b.md)。
 
 ## 1. 当前可运行骨架（P0）
 
@@ -17,6 +17,8 @@ cli.py → runtime/host.py → control.py（Policy 图）
 LangGraph 当前用于 control/task 的 checkpoint、thread 与 interrupt；LangChain 用于 task 内的模型/工具循环。真实 phase4 run 绑定 M3 `a5340ca…`，已暂停归档；M4 `bed62bdc…` 已在 maintenance-04 安装/离线验证，未激活。
 
 P1a 的独立入口是 `edara-p1a`（`src/edara/framework/p1a/`）：本地 ingest → Atomizer → Linker → `rule-source-fidelity/v1` → Evidence Map；使用独立 `research.db`，不经过 LangGraph，不写旧 run。它已通过 fake golden slice、LERF PDF fake run 和 live 03（3 atom + 2 statement / 4 relation / 7,217 微美元）；仍不是生产入口，Reviewer 只是 source-fidelity gate。
+
+P1b 在同一个 `research.db` 上追加 `GapFinder → NearestWork → Ideator → Critic → compare/promote/prune → Decision Brief`，使用独立 `jobs.phase=p1b` 预算和 statepoints；live 03 已产出 2 gaps / 2 branches / 1 promoted / 1 pruned / 1 latest brief，花费 7,494 微美元。
 
 **当前已知问题**（详见 CONTEXT/plan）：
 
@@ -123,7 +125,7 @@ Policy 在链外选择下一步，可回退/循环；runtime 是薄 job queue，
 
 | 当前 | 目标 | 阶段 |
 |---|---|---|
-| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1a（fake/live 已通过，带限制） |
+| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1a/P1b（fake/live 已通过，带限制） |
 | `science_repository` 全量 task package | 按 paper/section 的 bounded package（P1a 按 section） | P1a（已落） |
 | `science_submission` 全或无 | partial admission + Evidence Card（P1a 已落） | P1a（已落） |
 | 5 条反馈 lane + 逐案 guard | 一张 recovery 表 | P2 |

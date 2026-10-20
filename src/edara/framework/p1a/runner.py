@@ -87,9 +87,9 @@ class SliceRunner:
     def _start_job(self, paper_id: str, kind: str, payload: dict) -> str:
         job_id = "job-" + uuid.uuid4().hex[:16]
         payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?)",
-                        (job_id, paper_id, kind, "running", payload_json, _sha(payload_json), 1, now(), now()))
+        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (job_id, paper_id, kind, "p1a", "running", payload_json, _sha(payload_json), 1, now(), now()))
         self.db.conn.commit()
         return job_id
 
@@ -210,7 +210,7 @@ class SliceRunner:
         row = self.db.fetchone(
             "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received','received_raw','unknown') "
             "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
-            "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.paper_id=?", (self.paper_id,))
+            "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.paper_id=? AND j.phase='p1a'", (self.paper_id,))
         return int(row["total"] or 0) if row else 0
 
     def status(self) -> dict:

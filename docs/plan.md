@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0 已验收；P1a 工程 gate 已达到（带限制，待用户验收；live 03：3 atom / 2 statement / 4 edge / 9 reviews / 7,217 微美元）。reviewer 仍是 `rule-source-fidelity/v1`，不是独立科学 Review；P1b 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0 已验收；P1a 工程 gate 已达到（带限制）；P1b 工程 gate 已达到（带限制，待用户验收；2 gaps / 2 ideas / 1 promote / 1 prune / 7,494 微美元）。P1 合计 14,711 微美元。P2 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -146,7 +146,9 @@ Review 规则：
 
 **验收**：1–2 gap、2 个 idea、1 份 NearestWork 表、1 次 compare、1 promote、1 prune、1 份 Decision Brief；P1 合计 ≤$1；0 有效对象丢失；0 summary；崩溃/重启幂等。
 
-**交接/停止**：`docs/handoffs/phase1b.md`；不验收 P2 不启动。
+**当前状态（2026-10-20）**：P1b live 已完成：2 gaps、6 条 NearestWork、2 个 idea 分支（measurement/combine）、2 次独立 Critic（GLM-5.3-flash）、1 compare、1 promote、1 prune 保留、1 份最新 Decision Brief；P1b 花费 7,494 微美元，P1 合计 14,711 微美元（≤$1）。限制：第二个 gap 未生成分支；NearestWork 未做语义审核；Critic 不是同行评审；无实验。
+
+**交接/停止**：`docs/handoffs/phase1b.md`；用户验收 P1b 前不启动 P2。
 
 ### P2：多篇证据图 + 方向树 + Method/Plan（≤$5）
 

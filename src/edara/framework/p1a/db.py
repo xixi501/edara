@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     job_id TEXT PRIMARY KEY,
     paper_id TEXT NOT NULL,
     kind TEXT NOT NULL,
+    phase TEXT NOT NULL DEFAULT 'p1a',
     status TEXT NOT NULL,
     payload TEXT NOT NULL,
     input_sha256 TEXT,
@@ -140,7 +141,7 @@ MIGRATIONS = {
     "evidence": {"job_id": "TEXT", "call_id": "TEXT"},
     "relations": {"job_id": "TEXT", "call_id": "TEXT"},
     "reviews": {"target_sha256": "TEXT"},
-    "jobs": {"input_sha256": "TEXT", "attempt": "INTEGER NOT NULL DEFAULT 0"},
+    "jobs": {"phase": "TEXT NOT NULL DEFAULT 'p1a'", "input_sha256": "TEXT", "attempt": "INTEGER NOT NULL DEFAULT 0"},
     "calls": {"attempt": "INTEGER NOT NULL DEFAULT 0"},
 }
 

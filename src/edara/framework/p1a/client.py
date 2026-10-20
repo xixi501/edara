@@ -33,6 +33,33 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _parse_json_content(content: str) -> dict:
+    """Accept one JSON object, including a single Markdown JSON fence.
+
+    The raw response remains in the call ledger. This is bounded format repair
+    only; it does not invent missing fields or retry a scientific failure.
+    """
+    value = content.strip()
+    if value.startswith("```"):
+        value = value[3:]
+        if value[:4].casefold() == "json":
+            value = value[4:]
+        if value.rstrip().endswith("```"):
+            value = value.rstrip()[:-3]
+        value = value.strip()
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        start = min([index for index in (value.find("{"), value.find("[")) if index >= 0], default=-1)
+        end = max(value.rfind("}"), value.rfind("]"))
+        if start < 0 or end <= start:
+            raise
+        parsed = json.loads(value[start:end + 1])
+    if not isinstance(parsed, dict):
+        raise ValueError("Model response must be a JSON object")
+    return parsed
+
+
 class BudgetExceeded(FrameworkError):
     def __init__(self, message: str):
         super().__init__("budget_exceeded", message)
@@ -115,10 +142,11 @@ def heuristic_fake_linker(prompt: str) -> dict:
 class LiveModelClient:
     """One fixed-profile live call at a time; exact raw response and cost."""
 
-    def __init__(self, db: Database, profile: ModelProfile, *, budget_microusd: int):
+    def __init__(self, db: Database, profile: ModelProfile, *, budget_microusd: int, phase: str = "p1a"):
         self.db = db
         self.profile = ModelProfile.model_validate(profile)
         self.budget_microusd = int(budget_microusd)
+        self.phase = phase
         self.last_call_id: str | None = None
         if self.profile.capacity_policy is not None:
             raise FrameworkError("p1a_fixed_profile_required",
@@ -128,16 +156,18 @@ class LiveModelClient:
 
     def reserved(self) -> int:
         row = self.db.fetchone(
-            "SELECT COALESCE(SUM(CASE WHEN phase IN ('prepared','dispatching','received_raw','received','unknown') "
-            "THEN COALESCE(cost_microusd,0)+COALESCE(held_microusd,0) ELSE 0 END),0) AS total FROM calls")
+            "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received_raw','received','unknown') "
+            "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
+            "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.phase=?", (self.phase,))
         return int(row["total"] or 0) if row else 0
 
     def _reserve(self, call_id: str, job_id: str, kind: str, prepared, request: str):
         """Atomically reserve the full quote before touching the network."""
         with self.db.transaction() as conn:
             row = conn.execute(
-                "SELECT COALESCE(SUM(CASE WHEN phase IN ('prepared','dispatching','received_raw','received','unknown') "
-                "THEN COALESCE(cost_microusd,0)+COALESCE(held_microusd,0) ELSE 0 END),0) AS total FROM calls").fetchone()
+                "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received_raw','received','unknown') "
+                "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
+                "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.phase=?", (self.phase,)).fetchone()
             if int(row["total"] or 0) + prepared.quote.cost_bound_microusd > self.budget_microusd:
                 raise BudgetExceeded(
                     f"Budget would exceed {self.budget_microusd} microUSD; "
@@ -218,9 +248,7 @@ class LiveModelClient:
         if not isinstance(content, str) or not content.strip():
             raise ModelOutputError("Model returned no JSON text")
         try:
-            value = json.loads(content)
+            value = _parse_json_content(content)
         except (TypeError, ValueError) as error:
             raise ModelOutputError("Model response is not valid JSON") from error
-        if not isinstance(value, dict):
-            raise ModelOutputError("Model response must be a JSON object")
         return value

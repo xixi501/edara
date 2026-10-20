@@ -1,6 +1,6 @@
 # 架构与制品契约
 
-> 状态：P3。本文描述**当前可运行骨架**、**P1/P2/P3 本地切片**与**P4 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P3 交接见 [phase3](handoffs/phase3.md)。
+> 状态：P4a。本文描述**当前可运行骨架**、**P1/P2/P3/P4a 本地切片**与**P4b 起的目标架构**，三者明确区分；未实现的目标不会写成当前能力。路线见 [plan](plan.md)，关键文件/决策见 [CONTEXT](CONTEXT.md)，P4a 交接见 [phase4a](handoffs/phase4a.md)。
 
 ## 1. 当前可运行骨架（P0）
 
@@ -22,7 +22,7 @@ P1b 在同一个 `research.db` 上追加 `GapFinder → NearestWork → Ideator 
 
 P2 在本地五篇语料上追加 `canonical mechanism/condition → cross-paper edges → 3 gaps → 3 ideas → P2 Critic → merge/promote/prune → Method/Validation Plan → P2 Decision Brief`；live 产出 27 evidence / 8 mechanisms / 6 cross-edges / 1 method，花费 78,491 微美元。P2 本地 gate 达到（带限制）。
 
-P3 在同一 P2 workspace 上追加 `Editor → Final Reviewer → Proposal.md/json`，产出 12 claims/6 evidence 的中文 Proposal，Final Review accepted，花费 9,794 微美元。P3 只验证可读性/可追溯性，不验证科学有效性。
+P3 在同一 P2 workspace 上追加 `Editor → Final Reviewer → Proposal.md/json`，产出 12 claims/6 evidence 的中文 Proposal，14 Rubrics 全部评分，花费 14,144 微美元。P4a 用 6 个合成变体和独立 judge 验证 v2 candidate；因 overclaim 退步被严格 gate 拒绝，default/sandbox 均保持 v1。P3/P4a 都只验证可读性/可追溯性，不验证科学有效性。
 
 **当前已知问题**（详见 CONTEXT/plan）：
 
@@ -129,7 +129,7 @@ Policy 在链外选择下一步，可回退/循环；runtime 是薄 job queue，
 
 | 当前 | 目标 | 阶段 |
 |---|---|---|
-| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1/P2/P3（fake/live 切片已通过，带限制） |
+| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1/P2/P3/P4a（fake/live 切片已通过，带限制） |
 | `science_repository` 全量 task package | 按 paper/section 的 bounded package（P1a 按 section） | P1a（已落） |
 | `science_submission` 全或无 | partial admission + Evidence Card（P1a 已落） | P1a（已落） |
 | 5 条反馈 lane + 逐案 guard | 一张 recovery 表 | P2 |

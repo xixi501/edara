@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制；12 claims / accepted_with_limits / 11 CLI / 16 P3 tests / 14,144 微美元）。P4 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 自动 rubric 演化实验完成，候选 v2 被严格 gate 拒绝（default/sandbox 保持 v1，人工盲评 deferred）。P4b/P4c/P5 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -170,7 +170,9 @@ Review 规则：
 
 **当前状态（2026-10-20）**：P3 最小可用版完成：中文 Proposal 1 份、12 claims 全部带 evidence ID、Final Reviewer accepted_with_limits（readability 5 / traceability 5 / grounding 4 / falsifiability 5）、14 项 Rubric 全部评分、11 个 CLI 命令、P3 花费 14,144 微美元；P1+P2+P3 合计 108,014 微美元。限制：live 首轮 accepted_with_limits 未触发修订；动态 rubric 只有 1 个 observation；无实验。
 
-**交接/停止**：`docs/handoffs/phase3.md`；P4 可选能力另行授权，不自动启动。
+**P4a 当前状态（2026-10-20）**：自动代理实验完成：6 个合成变体、12 次独立 judge、v2 candidate（15 criteria）因 overclaim 退步被严格 gate 拒绝；default/sandbox 均 v1；P4a 花费 24,950 微美元；P1+P2+P3+P4a 合计 132,964 微美元；人工盲评 deferred。
+
+**交接/停止**：`docs/handoffs/phase3.md`、`docs/handoffs/phase4a.md`；P4b/P4c/P5 可选能力另行授权，不自动启动。
 
 ### P4：可选能力
 

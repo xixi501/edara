@@ -157,7 +157,10 @@ class RubricRegistry:
             raise ValueError("Rubric activation requires validation evidence")
         previous = self.active(scope_key)["version"]
         with self.db.transaction() as conn:
-            conn.execute("UPDATE rubric_versions SET status='retired' WHERE version=?", (previous,))
+            # Retiring is global only for the default scope. A sandbox/topic
+            # assignment must not retire the default v1 standard.
+            if scope_key == "default" and previous != version:
+                conn.execute("UPDATE rubric_versions SET status='retired' WHERE version=?", (previous,))
             conn.execute("UPDATE rubric_versions SET status='active', validation=? WHERE version=?",
                          (_canonical(validation), version))
             conn.execute("INSERT INTO rubric_assignments(scope_key,version,updated_at) VALUES(?,?,?) "
@@ -167,6 +170,22 @@ class RubricRegistry:
         self.db.event("p3", "rubric_activated", version,
                       {"scope": scope_key, "previous": previous, "validation": validation})
         return {"scope": scope_key, "version": version, "previous": previous}
+
+    def revert(self, *, scope_key: str, to_version: str = "v1") -> dict:
+        """Revert a non-default assignment without touching the default version."""
+        current = self.active(scope_key)["version"]
+        target = self.db.fetchone("SELECT * FROM rubric_versions WHERE version=?", (to_version,))
+        if target is None:
+            raise ValueError("Target rubric version is missing")
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO rubric_assignments(scope_key,version,updated_at) VALUES(?,?,?) "
+                         "ON CONFLICT(scope_key) DO UPDATE SET version=excluded.version, updated_at=excluded.updated_at",
+                         (scope_key, to_version, now()))
+            if scope_key != "default" and current != to_version:
+                conn.execute("UPDATE rubric_versions SET status='draft' WHERE version=? AND scope_key!=?", (current, "default"))
+        self.db.conn.commit()
+        self.db.event("p3", "rubric_reverted", current, {"scope": scope_key, "to": to_version})
+        return {"scope": scope_key, "from": current, "to": to_version}
 
 
 class RubricLearner:

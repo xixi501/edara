@@ -34,6 +34,7 @@ def test_ui_api_reads_proposal_and_evidence(tmp_path):
     pipeline = client.get(f"/api/runs/{run_id}/pipeline").json()["stages"]
     assert any(stage["id"] == "proposal" and stage["state"] == "done" for stage in pipeline)
     evidence = client.get(f"/api/runs/{run_id}/evidence").json()
+    assert evidence["papers"]
     assert evidence["evidence"]
     assert evidence["claims"]
     proposal = client.get(f"/api/runs/{run_id}/proposal").json()

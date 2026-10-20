@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 STATIC = Path(__file__).with_name("static")
@@ -127,7 +127,7 @@ class Workspace:
     def evidence(self) -> dict:
         conn = self.connect()
         try:
-            papers = self.query(conn, "SELECT paper_id,reference_id,title,status FROM papers ORDER BY rowid")
+            papers = self.query(conn, "SELECT paper_id,title,status FROM papers ORDER BY rowid")
             evidence = self.query(conn, "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
                                         "FROM evidence ORDER BY rowid LIMIT 300")
             claims = self.query(conn, "SELECT claim_id,proposal_id,section,text,evidence_ids "
@@ -184,6 +184,10 @@ def create_app(workspaces: list[Path]) -> FastAPI:
         if run_id not in registry:
             raise HTTPException(404, "unknown run")
         return registry[run_id]
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return Response(status_code=204)
 
     @app.get("/api/health")
     def health():

@@ -8,6 +8,7 @@
 |---|---|
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
+| P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
 | 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |

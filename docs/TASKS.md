@@ -26,8 +26,10 @@
 - [x] P0-13 新建 `evaluation/manifests/p0-baseline-20261020.json`
 - [x] P0-14 更新 `docs/docset.json` 文档职责
 - [x] P0-15 检查文档链接/JSON 合法性
-- [ ] P0-16 写 `docs/handoffs/phase0.md`
-- [ ] P0-17 本地提交 P0 文档改动（不 push/merge）
+- [x] P0-16 写 `docs/handoffs/phase0.md`
+  - 证据：`docs/handoffs/phase0.md`
+- [x] P0-17 本地提交 P0 文档改动（不 push/merge）
+  - 证据：`ddac4f7`（docs: establish phase 0 plan, context, and tasks）
 
 **P0 gate**：P0-04..P0-17 全部完成，用户验收后才进入 P1a。
 

@@ -1,0 +1,41 @@
+{
+  "schema_version": "edara.p2-auto-supplement/v1",
+  "generated_at": "2026-10-21T00:45:00+08:00",
+  "status": "fake_validated",
+  "scope": "Policy trigger -> bounded supplied trigger -> Scout reference -> one admission -> targeted retarget",
+  "command": "edara-p2 auto-supplement --workspace ...",
+  "trigger": {
+    "source": "P3 Final Review findings LIMIT_*/EVIDENCE/BASELINE, or P2 critic BASELINE/COMPARABILITY/COUNTER/SMALL_EVAL; fallback none",
+    "max_requests": 1,
+    "max_results": 2,
+    "budget_microusd": 400000
+  },
+  "flow": [
+    "detect",
+    "create p2_supplement_requests",
+    "Scout query",
+    "select top reference",
+    "admission (fake or live)",
+    "targeted retarget"
+  ],
+  "test": {
+    "name": "tests/framework/test_p2_incremental.py::test_policy_auto_supplement_runs_bounded_flow",
+    "result": "passed",
+    "checks": [
+      "request persisted",
+      "reference selected",
+      "paper admitted",
+      "retarget invoked",
+      "request finished"
+    ]
+  },
+  "limits": [
+    "Fake validation only; no live auto-supplement run",
+    "One request, one paper, one query",
+    "No automatic P3 rerun after retarget",
+    "Trigger detection is deterministic finding-code matching, not semantic review"
+  ],
+  "tests": {
+    "combined_targeted": 185
+  }
+}

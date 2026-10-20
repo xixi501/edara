@@ -173,6 +173,21 @@ CREATE TABLE IF NOT EXISTS p2_derived_archive (
     payload TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS p2_supplement_requests (
+    request_id TEXT PRIMARY KEY,
+    trigger TEXT NOT NULL,
+    target_kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    query TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    max_results INTEGER NOT NULL,
+    budget_microusd INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    paper_id TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS p2_impact_events (
     impact_id TEXT PRIMARY KEY,
     paper_id TEXT NOT NULL,

@@ -10,6 +10,11 @@ from edara.framework.p2.fake import (heuristic_canonical, heuristic_cross, heuri
 from edara.framework.p2.impact import apply as apply_impact
 from edara.framework.p2.incremental import run_with_runner
 from edara.framework.p2.targeted import retarget
+from edara.framework.p2.db import ensure_schema
+from edara.framework.p2.supplement import create_request, run_request
+from edara.framework.p1a.db import Database
+from edara.framework.p1b.search import FakeSearchClient
+from edara.framework.scout.fake import heuristic_search
 from edara.framework.p2.runner import P2Runner, PaperSpec
 
 from tests.framework.test_p2_slice import _paper, _papers, _runner
@@ -70,3 +75,30 @@ def test_p2_supplement_archives_derived_graph_and_rebuilds(tmp_path):
         assert targeted["brief"]["brief_id"]
     finally:
         runner.close()
+
+
+def test_policy_auto_supplement_runs_bounded_flow(tmp_path):
+    runner = _runner(tmp_path)
+    try:
+        runner.run()
+    finally:
+        runner.close()
+    db = Database(tmp_path / "workspace" / "research.db")
+    ensure_schema(db)
+    request = create_request(db, {"trigger": "LIMIT_TEST_COVERAGE", "target_kind": "p3_proposal",
+                                  "target_id": "proposal-x", "query": "code generation evidence",
+                                  "reason": "fixture trigger"}, max_results=1, budget_microusd=400000)
+    db.close()
+    fixture = FixtureJsonClient(p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                p2_method_critic=heuristic_p2_method_critic)
+    path = tmp_path / "supplement.md"
+    _paper(path, "Supplement Paper", "supplement-marker")
+    result = run_request(tmp_path / "workspace", request["request_id"], search_client=FakeSearchClient(heuristic_search),
+                         admission_mode="fake", document=path, critic_client=fixture, method_client=fixture,
+                         threshold=0.0)
+    assert result["status"] in {"done", "no_affected_ideas"}
+    db = Database(tmp_path / "workspace" / "research.db")
+    row = db.fetchone("SELECT status,paper_id FROM p2_supplement_requests WHERE request_id=?", (request["request_id"],))
+    assert row["status"] in {"done", "no_affected_ideas"}
+    assert row["paper_id"]
+    db.close()

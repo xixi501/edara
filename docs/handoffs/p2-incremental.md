@@ -1,6 +1,6 @@
 # P2 受控增量（FF-02）
 
-> 状态：**live 已验证：7 papers；supplement + impact + targeted retarget 均完成。P3 v2 在 retarget 后再次 stale。**
+> 状态：**supplement + impact + targeted retarget 均完成；P3 v3 已生成。Policy auto-supplement 只完成 fake 验证。**
 > 目标：新增论文后，不重新 ingest 已有语料，不覆盖旧 P3 Proposal，只重建 P2 派生图。
 > 代码提交：`c853992`、`8a4cf1c`、`baa0803`（targeted retarget）
 > 代码：`src/edara/framework/p2/incremental.py`
@@ -193,7 +193,37 @@ impact --apply
 - 旧 P2 brief 文件会被新 brief 覆盖，旧内容在 archive 表中；
 - 没有自动判断“新 paper 是否真的影响某个 gap”。
 
-## 10. 下一步
+## 10. Policy auto-supplement（fake）
+
+新增：
+
+```bash
+edara-p2 auto-supplement --workspace ...
+```
+
+流程：
+
+```text
+检测一个 trigger
+→ 创建 p2_supplement_requests
+→ Scout 查询
+→ 选一篇 reference
+→ admission
+→ targeted retarget
+```
+
+限制：
+
+- 一次一个 request；
+- 一次一篇 paper；
+- 一次一个 query；
+- 预算 400k；
+- 不自动重跑 P3；
+- trigger 是 finding code 匹配，不是语义判断。
+
+fake 测试通过；live 未跑。
+
+## 11. 下一步
 
 1. 用 live 跑一次 supplement；
 2. 比较新旧 P2 brief/Proposal；

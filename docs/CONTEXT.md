@@ -137,6 +137,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `docs/handoffs/system-cleanup.md` | 计划对账/provider 兼容/legacy audit |
 | `docs/handoffs/full-flow-row-6215.md` | Scout→admission→6/7-paper→P3 v2→P4b 闭环 |
 | `src/edara/framework/p2/incremental.py` | P2 派生图受控重建；旧 P3 Proposal 不动 |
+| `src/edara/framework/p2/supplement.py` | Policy 触发的一次补证：reference→admission→retarget |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
 | `tests/framework/test_bench_adapter.py` | 7 个 bench adapter tests |

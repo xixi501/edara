@@ -75,6 +75,18 @@ def _parser() -> argparse.ArgumentParser:
     retarget.add_argument("--max-steps", type=int, default=160)
     for name in ("atomize", "canonical", "cross", "gap", "idea", "critic", "method"):
         retarget.add_argument(f"--{name}-model-config", type=Path)
+    auto = c.add_parser("auto-supplement", help="Policy trigger -> one reference -> admission -> targeted retarget")
+    auto.add_argument("--workspace", type=Path, required=True)
+    auto.add_argument("--search-mode", choices=("fake", "live"), default="fake")
+    auto.add_argument("--admission-mode", choices=("fake", "live"), default="fake")
+    auto.add_argument("--document", type=Path)
+    auto.add_argument("--admission-model-config", type=Path)
+    auto.add_argument("--parser-config", type=Path)
+    auto.add_argument("--critic-model-config", type=Path)
+    auto.add_argument("--method-model-config", type=Path)
+    auto.add_argument("--threshold", type=float, default=0.01)
+    auto.add_argument("--max-results", type=int, default=2)
+    auto.add_argument("--budget-microusd", type=int, default=400_000)
     impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
     impact.add_argument("--workspace", type=Path, required=True)
     impact.add_argument("--paper-id", required=True)
@@ -238,6 +250,43 @@ def main(argv: list[str] | None = None) -> int:
             db.close()
             _print(result)
             return 0
+        if args.command == "auto-supplement":
+            db = Database(args.workspace / "research.db")
+            ensure_schema(db)
+            trigger = detect(db)
+            if trigger is None:
+                db.close()
+                _print({"status": "no_trigger"})
+                return 0
+            request = create_request(db, trigger, max_results=args.max_results,
+                                     budget_microusd=args.budget_microusd)
+            db.close()
+            if args.search_mode == "fake":
+                search_client = FakeSearchClient(heuristic_search)
+            else:
+                search_client = ArxivSearchClient()
+            if args.critic_model_config is None or args.method_model_config is None:
+                if args.admission_mode == "live" or args.search_mode == "live":
+                    raise FrameworkError("model_config_required", "live auto-supplement needs critic/method configs")
+                memory = Database(args.workspace / "research.db")
+                fixture = FixtureJsonClient(p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                            p2_method_critic=heuristic_p2_method_critic)
+                critic_client = method_client = fixture
+            else:
+                memory = Database(args.workspace / "research.db")
+                critic_client = LiveModelClient(memory, _load_profile(args.critic_model_config),
+                                                budget_microusd=args.budget_microusd, phase="p2")
+                method_client = LiveModelClient(memory, _load_profile(args.method_model_config),
+                                                budget_microusd=args.budget_microusd, phase="p2")
+            parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+            result = run_request(args.workspace, request["request_id"], search_client=search_client,
+                                 admission_mode=args.admission_mode, document=args.document,
+                                 admission_model_config=args.admission_model_config,
+                                 parser_config=parser_config, critic_client=critic_client,
+                                 method_client=method_client, threshold=args.threshold)
+            memory.close()
+            _print(result)
+            return 0 if result["status"] in {"done", "no_affected_ideas"} else 1
         if args.command == "retarget":
             parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
             papers = _corpus_papers(args.workspace)

@@ -54,7 +54,7 @@
 - [x] P1a-09 删除 sync 栈及 4 个测试
   - 证据：`runtime/graph.py`、`policy.py`、`workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个测试已删除
 - [x] P1a-10 单篇 fake golden slice
-  - 证据：`tests/framework/test_p1a_slice.py` 8 项 + `test_p1a_live_ledger.py` 1 项；LERF PDF fake run `runtime-data/p1a-slice-20261020-v7`（6 admitted/1 relation/7 reviews/$0）
+  - 证据：`tests/framework/test_p1a_slice.py` 8 项 + `test_p1a_live_ledger.py` 2 项；LERF PDF fake run `runtime-data/p1a-slice-20261020-v7`（6 admitted/1 relation/7 reviews/$0）
 - [ ] P1a-11 单篇真实 run（≤$0.4）
   - **阻塞**：当前会话无 `DEEPSEEK_API_KEY`；未发起真实调用
 - [x] P1a-12 `docs/handoffs/phase1a.md`

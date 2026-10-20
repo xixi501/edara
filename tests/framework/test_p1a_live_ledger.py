@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from langchain_core.messages import HumanMessage
 
+from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import ModelProfile, PriceProfile
 from edara.framework.p1a.client import BudgetExceeded, LiveModelClient
 from edara.framework.p1a.db import Database
@@ -40,4 +41,15 @@ def test_reservation_is_atomic_and_held_quotes_block_second_call(tmp_path: Path)
     row = db.fetchone("SELECT phase, held_microusd FROM calls WHERE call_id='call-a'")
     assert row["phase"] == "prepared"
     assert row["held_microusd"] == prepared.quote.cost_bound_microusd
+    db.close()
+
+
+def test_live_missing_credential_creates_no_call(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    db = Database(tmp_path / "research.db")
+    client = LiveModelClient(db, _profile(), budget_microusd=400_000)
+    with pytest.raises(FrameworkError) as error:
+        client.complete_json("system", "user", job_id="job-a", kind="atomize")
+    assert error.value.code == "credential_missing"
+    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
     db.close()

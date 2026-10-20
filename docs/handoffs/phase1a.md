@@ -34,10 +34,10 @@
 
 ```text
 python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_version.py tests/framework/test_cli.py -q
-29 passed in 11.89s
+30 passed in 11.73s
 ```
 
-覆盖：golden slice、partial admission、quote 缺失/歧义、coverage soft gate、unknown stop、budget stop、mode mismatch、empty→incomplete、live reservation/held、CLI fake。
+覆盖：golden slice、partial admission、quote 缺失/歧义、coverage soft gate、unknown stop、budget stop、mode mismatch、empty→incomplete、live reservation/held、missing credential fail-closed、CLI fake。
 
 ### 3.2 LERF PDF fake run
 
@@ -54,7 +54,7 @@ python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/frame
 
 - live 单篇（P1a-11）：**阻塞**，当前会话没有 `DEEPSEEK_API_KEY`；没有发起付费调用。
 - 崩溃注入/进程 kill 的真实恢复：只有代码级 reconcile 与 ledger 测试，没有真实 kill 测试。
-- 全量 pytest：只跑定向 29 项；删除 sync 栈后未跑完整套件。
+- 全量 pytest：只跑定向 30 项；删除 sync 栈后未跑完整套件。
 - 近邻检索/1–2 近邻：P1a 明确不做（ADR-016），P1b 起要求。
 - Feature Registry 未新增 P1a 条目：现有 registry 168 features 本身大量路径失效、标记历史；P1a 用 manifest 记录，registry 重建在 P2 处理。
 

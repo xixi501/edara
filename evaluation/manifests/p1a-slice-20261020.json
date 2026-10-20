@@ -45,7 +45,7 @@
   },
   "tests": {
     "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py -q",
-    "result": "9 passed",
+    "result": "10 passed",
     "coverage": [
       "partial admission with invalid quote",
       "quote ambiguity rejection",
@@ -54,6 +54,7 @@
       "budget exceeded stops",
       "mode isolation",
       "live reservation/held atomicity",
+      "missing credential creates no call",
       "CLI fake run"
     ]
   },

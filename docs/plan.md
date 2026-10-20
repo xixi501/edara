@@ -134,7 +134,7 @@ Review 规则：
 
 **验收**：1 篇（近邻检索为 P1b 起的要求，P1a 不做外部搜索）；2–3 atom、3–5 edge、1 份 Evidence Map、1 次 source-fidelity Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等；not_sent 有界；unknown 保留。
 
-**当前状态（2026-10-20）**：薄 runner、最小 `research.db`、Scout/Atomizer/Linker、Evidence Card、partial admission、CLI 已实现；fake golden slice 9 项测试通过；LERF PDF fake run（20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0）通过；live 单篇因会话无 `DEEPSEEK_API_KEY` 未执行，P1a gate 尚未通过。
+**当前状态（2026-10-20）**：薄 runner、最小 `research.db`、Scout/Atomizer/Linker、Evidence Card、partial admission、CLI 已实现；fake golden slice 10 项测试通过；LERF PDF fake run（20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0）通过；live 单篇因会话无 `DEEPSEEK_API_KEY` 未执行，P1a gate 尚未通过。
 
 **交接/停止**：`docs/handoffs/phase1a.md`；不验收停在本阶段，不进入 P1b。
 

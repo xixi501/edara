@@ -3,6 +3,7 @@
 > 状态：**UI-1 完成；只读；本地单用户；无 HITL 写操作；P4c/P5 未启动。**
 > 日期：2026-10-20
 > 服务：`http://127.0.0.1:8765`
+> 代码提交：`0b1b292`（UI-1）、`08f2460`（papers/favicon 修复）
 > 验证：2 个 UI tests；P1/P2/P3/P4a/P4b/bench/UI/CLI/version 定向 185 passed。
 
 ## 1. 运行

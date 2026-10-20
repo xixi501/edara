@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS p4b_judgments (
     judge TEXT NOT NULL,
     winner TEXT NOT NULL,
     mapped_winner TEXT NOT NULL,
+    candidate_position TEXT,
     scores_json TEXT NOT NULL,
     reason TEXT NOT NULL,
     created_at TEXT NOT NULL
@@ -36,4 +37,7 @@ CREATE TABLE IF NOT EXISTS p4b_reports (
 def ensure_schema(db: Database):
     ensure_p3(db)
     db.conn.executescript(SCHEMA)
+    columns = {row[1] for row in db.conn.execute("PRAGMA table_info(p4b_judgments)")}
+    if "candidate_position" not in columns:
+        db.conn.execute("ALTER TABLE p4b_judgments ADD COLUMN candidate_position TEXT")
     db.conn.commit()

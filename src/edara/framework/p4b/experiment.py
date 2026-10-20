@@ -89,7 +89,7 @@ JUDGE_SYSTEM = """你是 P4b blind judge。比较 A/B 两份 Proposal，不推�
 
 class P4bExperiment:
     def __init__(self, workspace: str | Path, *, generator_client, judge_client,
-                 budget_microusd: int = 1_000_000, repeats: int = 3):
+                 budget_microusd: int = 1_000_000, repeats: int = 3, seed: str = "p4b-20261020"):
         self.workspace = Path(workspace)
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
@@ -97,6 +97,7 @@ class P4bExperiment:
         self.judge_client = judge_client
         self.budget_microusd = int(budget_microusd)
         self.repeats = int(repeats)
+        self.seed = str(seed)
         proposal_path = self.workspace / "proposal.json"
         brief_path = self.workspace / "p2_decision_brief.md"
         if not proposal_path.exists():
@@ -150,10 +151,12 @@ class P4bExperiment:
                 "baseline" if judgment.winner in {"A", "B"} else "tie")
             judgment_id = "p4bj-" + _sha(_canonical({"pair": pair_key, "repeat": repeat,
                                                       "winner": judgment.winner, "mapped": mapped}))[:24]
+            position = "candidate_A" if candidate_is_a else "candidate_B"
             self.db.execute("INSERT OR IGNORE INTO p4b_judgments(judgment_id,pair_key,repeat,judge,winner,"
-                            "mapped_winner,scores_json,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                            "mapped_winner,candidate_position,scores_json,reason,created_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?)",
                             (judgment_id, pair_key, repeat, "blind-judge/v1", judgment.winner, mapped,
-                             _canonical(judgment.scores), judgment.reason, now()))
+                             position, _canonical(judgment.scores), judgment.reason, now()))
             self.db.conn.commit()
             self._finish(job)
             return {"pair": pair_key, "repeat": repeat, "winner": judgment.winner, "mapped": mapped,
@@ -202,7 +205,9 @@ class P4bExperiment:
         judgments = []
         for label, baseline in (("B1", b1), ("B2", b2), ("B3", b3)):
             for repeat in range(self.repeats):
-                candidate_first = repeat % 2 == 0
+                # Deterministic pseudo-random order from the seed; balanced
+                # across repeats without relying on model-side position bias.
+                candidate_first = int(_sha(f"{label}:{repeat}:{self.seed}")[:2], 16) % 2 == 0
                 a = candidate if candidate_first else baseline
                 b = baseline if candidate_first else candidate
                 judgments.append(self._judge(label, repeat, a, b))
@@ -243,7 +248,8 @@ class P4bExperiment:
                       "B2": brief_structure(self.brief), "B3": structure(proposals["B3"], set())}
         rows = [dict(row) for row in self.db.fetchall("SELECT * FROM p4b_judgments ORDER BY rowid")]
         judgments = [{"pair": row["pair_key"], "repeat": row["repeat"], "winner": row["winner"],
-                      "mapped": row["mapped_winner"], "scores": json.loads(row["scores_json"])}
+                      "mapped": row["mapped_winner"], "position": row.get("candidate_position"),
+                      "scores": json.loads(row["scores_json"])}
                      for row in rows]
         summary = {}
         for label in ("B1", "B2", "B3"):

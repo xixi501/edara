@@ -1,0 +1,39 @@
+{
+  "schema_version": "edara.p4b-benchmark-adapter/v1",
+  "phase": "P4b",
+  "generated_at": "2026-10-20T19:30:00+08:00",
+  "status": "adapter_ready_no_real_rows",
+  "purpose": "Materialize AI Idea Bench public development rows into independent P2/P3 workspaces without importing private answers.",
+  "constraints": {
+    "case_schema": "edara.ai-idea-bench-case/v1",
+    "split": "development",
+    "public_fields_only": true,
+    "references": "3-5",
+    "private_answer_rejected": true,
+    "network": "no implicit download; local PDFs required",
+    "overwrite_existing_rows": false
+  },
+  "cli": [
+    "edara-bench inspect --case <case.json>",
+    "edara-bench list --root <case-dir>",
+    "edara-bench materialize --case <case.json> --pdf-root <papers> --output <row-workspace>",
+    "edara-bench papers --row <row-workspace>/row.json"
+  ],
+  "tests": {
+    "file": "tests/framework/test_bench_adapter.py",
+    "count": 5,
+    "result": "5 passed"
+  },
+  "real_rows": {
+    "available": 1,
+    "available_case": "ai-idea-bench-development-row-0000",
+    "additional_rows": "pending official data package / PDFs",
+    "multi_topic_run": "not executed"
+  },
+  "limits": [
+    "No full AI Idea Bench dataset is present locally.",
+    "The current environment cannot fetch GitHub directly.",
+    "The adapter validates and materializes public rows; it does not download papers.",
+    "Private answers are intentionally not read or copied."
+  ]
+}

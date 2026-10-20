@@ -1,0 +1,62 @@
+{
+  "schema_version": "edara.current-capabilities/v1",
+  "generated_at": "2026-10-20T19:35:00+08:00",
+  "note": "Current P1-P4b capabilities. The old feature-registry-v1.json is historical and must not be treated as current source acceptance.",
+  "capabilities": [
+    {
+      "id": "p1a",
+      "status": "accepted",
+      "entry": "edara-p1a",
+      "tests": "tests/framework/test_p1a_slice.py; tests/framework/test_p1a_live_ledger.py",
+      "evidence": "docs/handoffs/phase1a.md; evaluation/manifests/p1a-slice-20261020.json"
+    },
+    {
+      "id": "p1b",
+      "status": "accepted",
+      "entry": "edara-p1b",
+      "tests": "tests/framework/test_p1b_slice.py; tests/framework/test_p1b_search.py",
+      "evidence": "docs/handoffs/phase1b.md; evaluation/manifests/p1b-decision-brief-20261020.json"
+    },
+    {
+      "id": "p2",
+      "status": "accepted_with_limits",
+      "entry": "edara-p2",
+      "tests": "tests/framework/test_p2_slice.py; tests/framework/test_p2_matrix.py",
+      "evidence": "docs/handoffs/phase2.md; evaluation/manifests/p2-local-five-paper-20261020.json"
+    },
+    {
+      "id": "p3",
+      "status": "accepted_with_limits",
+      "entry": "edara-p3",
+      "tests": "tests/framework/test_p3_slice.py; tests/framework/test_p3_rubrics.py",
+      "evidence": "docs/handoffs/phase3.md; evaluation/manifests/p3-proposal-20261020.json"
+    },
+    {
+      "id": "p4a",
+      "status": "sandbox_only",
+      "entry": "edara-p4a",
+      "tests": "tests/framework/test_p4a_rubric_evolution.py",
+      "evidence": "docs/handoffs/phase4a.md; evaluation/manifests/p4a-rubric-evolution-20261020.json"
+    },
+    {
+      "id": "p4b",
+      "status": "provisional_positive",
+      "entry": "edara-p4b",
+      "tests": "tests/framework/test_p4b_baseline.py",
+      "evidence": "docs/handoffs/phase4b.md; evaluation/manifests/p4b-baseline-20261020.json"
+    },
+    {
+      "id": "bench-row-adapter",
+      "status": "adapter_ready_no_real_rows",
+      "entry": "edara-bench",
+      "tests": "tests/framework/test_bench_adapter.py",
+      "evidence": "evaluation/manifests/p4b-benchmark-adapter-20261020.json"
+    }
+  ],
+  "limits": [
+    "P2/P3 are accepted with limits; no experiment.",
+    "P4a v3 is sandbox-only; default remains v1.",
+    "P4b is one-topic provisional; real multi-topic rows are pending.",
+    "Human blind review remains deferred."
+  ]
+}

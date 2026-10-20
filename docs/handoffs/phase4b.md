@@ -84,14 +84,26 @@ EDARA 的优势不是“更长”，而是：
 
 当前只有 1 个真实 topic workspace；3–5 个真实 topic 需要新的论文/语料。harness 已测试，真实多 topic 运行未执行。
 
-## 8. 下一步
+## 8. AI Idea Bench row adapter
+
+新增 `edara-bench`：
+
+- 只接受 `edara.ai-idea-bench-case/v1` 的 `development` public case；
+- 严格字段白名单，`answer`/private 字段直接拒绝；
+- 校验 3–5 篇 references；
+- `materialize` 把论文复制到独立 `inputs/`，生成 `row.json`；
+- `papers` 输出可直接交给 `P2Runner` 的 PaperSpec 列表。
+
+当前只 materialize 了 row-0000 的规则；真实 3–5 个 row 还需要官方数据包/PDF。5 个 adapter tests。
+
+## 9. 下一步
 
 1. **多 topic 复验**：3–5 个 topic，每个跑 P3 + baseline，最好换一个 judge 家族；
 2. **人工盲评**：有人力后做，用于把 v3 sandbox 和 P4b 结论提升；
 3. **P4c 真实实验**：在 value 和多 topic 都通过后再做；
 4. 不自动进入 P5。
 
-## 9. 回滚
+## 10. 回滚
 
 - P4b 只追加 `p4b_*` 表、报告；不改 P3 Proposal/证据/费用；
 - 回滚代码提交即可；报告保留。

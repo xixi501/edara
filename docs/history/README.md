@@ -7,7 +7,9 @@
 | 文档 | 时间/版本 | 状态 | 说明 |
 |---|---|---|---|
 | [HANDOFF-2026-10-20](../HANDOFF-2026-10-20.md) | 2026-10-20 | historical | P0 前交接快照；仍保留原路径以兼容引用，内容不改写 |
-| HANDOFF-2026-10-18 | 2026-10-18 | historical | 更早交接；其中"未启动真实运行"等已过时 |
+| [HANDOFF-2026-10-18](HANDOFF-2026-10-18.md) | 2026-10-18 | historical | 更早交接；其中“未启动真实运行”等已过时 |
+| [HANDOFF-plan333](HANDOFF-plan333.md) | P333 迁移期 | historical | 迁移初期本机交接；已被 phase0+ 取代 |
+| [HANDOFF-plan333-round2](HANDOFF-plan333-round2.md) | P333 迁移期 | historical | 第二轮迁移交接；已被 phase0+ 取代 |
 | 旧 `plan.md` / `ARCHITECTURE.md` / `OPERATIONS.md` | Git `460d4cd` 及更早 | historical | 当前文件已重写；旧版本用 `git show <commit>:docs/...` 查看 |
 | `plan222.md` | P222 冻结规范 | frozen | Rubrics v1 历史来源，不承担当前路线 |
 
@@ -21,7 +23,7 @@
 | `evaluation/manifests/p333-stage8-engineering-v1.json` | historical | 阶段 8 收敛工程证据 |
 | 其他 `p24-*`、`p222-*`、`p333-*` | historical | 各阶段历史验收；不累计成当前源码验收 |
 | `evaluation/manifests/test-catalog-v1.json` | historical/stale | 271 个 current path 已不在当前树；只作历史索引 |
-| `evaluation/manifests/feature-registry-v1.json` | mixed | 168 features；278/397 fixed test 引用文件缺失；需重建 current/historical 分层 |
+| `evaluation/manifests/feature-registry-v1.json` | historical/stale | 168 个旧 feature；当前能力改由 `evaluation/manifests/current-capabilities-v1.json` 记录 |
 
 ## 3. 使用规则
 

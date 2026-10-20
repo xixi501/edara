@@ -29,11 +29,11 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 205 个测试文件、约 1,337 个 `test_` 函数/参数化用例（P4b 后） |
+| 当前测试 | 206 个测试文件、约 1,344 个 `test_` 函数/参数化用例（P4b + bench 后） |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。P2 已用 5 篇本地论文完成跨论文图、3 gaps/ideas、1 method、merge/promote/prune、4 条 review batch、4 条 recovery 与受控 stale/rollback；P2 花费 78,491 微美元，P1+P2 合计 93,870 微美元。P2 本地 gate 达到（带限制）：102 P2 collected tests、10 CLI、review batch 4、recovery 表；stale 是受控演练，无实验。P3 已在同一 P2 workspace 上产出中文 Proposal：12 claims 全部带 evidence ID，Final Reviewer accepted_with_limits（readability 5 / traceability 5 / grounding 4 / falsifiability 5），14 项 Rubric 全部评分，P3 花费 14,144 微美元；P1+P2+P3 合计 108,014 微美元。动态 rubric 已有 versioned registry/observations/learner；P4a 用 6 个合成变体验证 v2/v3：v2 因 overclaim 退步被拒绝，v3 无回归且改进 no_evidence/no_unknowns/overclaim，sandbox 激活，default 保持 v1。P4b 在同一 workspace 对比 B1/B2/B3：P3 Proposal 8/9 blind wins，结构指标 coverage 1.0/12 claims/7 unknowns；结论 provisional_positive；人工盲评 deferred。multi-topic harness 已实现，真实 3–5 topic 待语料。所有结果仍是 prospective decision aid，不是科学有效性证明。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。P2 已用 5 篇本地论文完成跨论文图、3 gaps/ideas、1 method、merge/promote/prune、4 条 review batch、4 条 recovery 与受控 stale/rollback；P2 花费 78,491 微美元，P1+P2 合计 93,870 微美元。P2 本地 gate 达到（带限制）：102 P2 collected tests、10 CLI、review batch 4、recovery 表；stale 是受控演练，无实验。P3 已在同一 P2 workspace 上产出中文 Proposal：12 claims 全部带 evidence ID，Final Reviewer accepted_with_limits（readability 5 / traceability 5 / grounding 4 / falsifiability 5），14 项 Rubric 全部评分，P3 花费 14,144 微美元；P1+P2+P3 合计 108,014 微美元。动态 rubric 已有 versioned registry/observations/learner；P4a 用 6 个合成变体验证 v2/v3：v2 因 overclaim 退步被拒绝，v3 无回归且改进 no_evidence/no_unknowns/overclaim，sandbox 激活，default 保持 v1。P4b 在同一 workspace 对比 B1/B2/B3：P3 Proposal 8/9 blind wins，结构指标 coverage 1.0/12 claims/7 unknowns；结论 provisional_positive；人工盲评 deferred。multi-topic harness 与 AI Idea Bench row adapter 已实现；真实 3–5 topic 待官方 row/PDFs。所有结果仍是 prospective decision aid，不是科学有效性证明。
 
 ## 2. 目标架构（P1 起）
 
@@ -125,7 +125,11 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/p4b/experiment.py` | B1/B2/B3 baseline、结构指标、blind pairwise、report |
 | `src/edara/framework/p4b/cli.py` | `run/status/recompute/report/multitopic` |
 | `src/edara/framework/p4b/multitopic.py` | 多 topic manifest、聚合报告 |
+| `src/edara/framework/bench/case.py` | AI Idea Bench public row 校验/materialize |
+| `src/edara/framework/bench/cli.py` | `inspect/list/materialize/papers` |
+| `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
+| `tests/framework/test_bench_adapter.py` | 5 个 bench adapter tests |
 
 ### 3.7 计划新增（P4c）
 
@@ -220,7 +224,13 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | ADR-030 | P4b 使用 B1/B2/B3 三种 baseline + 盲评，不只比“可读性” | 防止只证明系统能写 Proposal 而非有增量 | accepted |
 | ADR-031 | 自动 judge 的 8/9 只算 provisional，不替代人工盲评 | 单 judge/单 topic 不足以科学接受 | accepted |
 
-## 6. 术语
+## 6. 历史清理
+
+- `HANDOFF-plan333.md`、`HANDOFF-plan333-round2.md`、`HANDOFF-2026-10-18.md` 已移入 `docs/history/`，只在历史索引中保留，不再作为当前执行依据。
+- `docs/docset.json` 的 target manual document count 已与实际文档列表对齐（16），避免“目标 15 / 实际 16”的旧账。
+- 旧 `build/` 是生成物，不纳入源码提交；旧 `plan222.md` 只作为 Rubrics v1 冻结来源保留。
+
+## 7. 术语
 
 - **Atom**：来源绑定的机制主张（mechanism/conditions/effect/limitations/span）。
 - **Statement**：来源绑定的经验发现（dataset/metric/baseline/result/conditions/span）。
@@ -232,7 +242,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 - **NearestWork**：针对 gap/idea 的最近邻检索与差异表。
 - **Admission / Acceptance**：来源有效 / 科学 Review 通过。
 
-## 7. 证据与命令
+## 8. 证据与命令
 
 P0 基线证据：[p0-baseline-20261020.json](../evaluation/manifests/p0-baseline-20261020.json)。当前 run 的只读观测仍可用冻结解释器/observer；不要用开发树直接 resume 旧 run。
 
@@ -246,7 +256,7 @@ git log -1 --oneline
 
 测试统一走 `python tools/test_runner.py run -- ...`；P0 不做代码测试。旧 run 的 request/response/blob/账本/checkpoint 保持只读。
 
-## 8. 文档地图
+## 9. 文档地图
 
 | 文档 | 作用 |
 |---|---|
@@ -259,7 +269,7 @@ git log -1 --oneline
 | [OPERATIONS.md](OPERATIONS.md) | 操作、恢复、安全边界 |
 | [evaluation/README.md](../evaluation/README.md) | 证据分层与当前验收状态 |
 
-## 9. 未知与待验证
+## 10. 未知与待验证
 
 - 单篇 2–3 个 atom 是否能稳定通过 claim 硬 Gate；P1a 验证。
 - 抽取式 Evidence Card 是否足以支撑 gap/idea；P1b 验证。
@@ -268,7 +278,7 @@ git log -1 --oneline
 - 不做抽象摘要是否会导致上下文超限；P1a/P1b 观察。
 - P3 只做可读性验收，科学有效性仍未证明；P4 可选人工盲评/baseline。
 
-## 10. 维护规则
+## 11. 维护规则
 
 - 每阶段开始/结束更新本文件"当前状态"。
 - 新决策追加 ADR；不删除旧 ADR，状态可标 superseded。

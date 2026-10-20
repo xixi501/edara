@@ -151,5 +151,7 @@
 - [x] P4b-03 B3 无 evidence baseline
 - [x] P4b-04 结构指标与随机顺序盲评
 - [x] P4b-05 report/manifest
-- [x] P4b-06 multi-topic harness（manifest + 聚合；真实 3–5 topic 待语料）
-- [ ] P4b-07 人工盲评（deferred）
+- [x] P4b-06 multi-topic harness（manifest + 聚合；真实 3–5 topic 待官方数据）
+- [x] P4b-07 AI Idea Bench row adapter（public-only；3–5 refs；private answer 拒绝）
+- [ ] P4b-08 真实 3–5 row 多 topic（待数据包/PDF）
+- [ ] P4b-09 人工盲评（deferred）

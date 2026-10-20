@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0 已验收；P1a 实现完成（fake golden slice + LERF PDF fake run 已通过），**live 单篇待凭证**，P1a gate 尚未通过。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0 已验收；P1a 工程 gate 已达到（带限制，待用户验收；live 03：3 atom / 2 statement / 4 edge / 9 reviews / 7,217 微美元）。reviewer 仍是 `rule-source-fidelity/v1`，不是独立科学 Review；P1b 未启动。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -134,7 +134,7 @@ Review 规则：
 
 **验收**：1 篇（近邻检索为 P1b 起的要求，P1a 不做外部搜索）；2–3 atom、3–5 edge、1 份 Evidence Map、1 次 source-fidelity Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等；not_sent 有界；unknown 保留。
 
-**当前状态（2026-10-20）**：薄 runner、最小 `research.db`、Scout/Atomizer/Linker、Evidence Card、partial admission、CLI 已实现；fake golden slice 10 项测试通过；LERF PDF fake run（20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0）通过；live 单篇因会话无 `DEEPSEEK_API_KEY` 未执行，P1a gate 尚未通过。
+**当前状态（2026-10-20）**：薄 runner、最小 `research.db`、Scout/Atomizer/Linker、Evidence Card、partial admission、CLI 已实现；P1a 定向 32 项测试通过；LERF PDF fake run 与 live run 均通过。live 03：20 sections / 3 selected / 3 atom + 2 statement / 4 edge / 9 source-fidelity reviews / 7,217 微美元（≤400,000）；无 unknown/not_sent，0 summary，0 外部维护。P1a 工程 gate 达到，但科学有效性未证；待用户验收后进入 P1b。
 
 **交接/停止**：`docs/handoffs/phase1a.md`；不验收停在本阶段，不进入 P1b。
 

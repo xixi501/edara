@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P1a（代码/测试完成，live 待凭证，gate 未通过）**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P1a 工程 gate 达到（带限制，待用户验收）；P1b 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -54,13 +54,13 @@
 - [x] P1a-09 删除 sync 栈及 4 个测试
   - 证据：`runtime/graph.py`、`policy.py`、`workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个测试已删除
 - [x] P1a-10 单篇 fake golden slice
-  - 证据：`tests/framework/test_p1a_slice.py` 8 项 + `test_p1a_live_ledger.py` 2 项；LERF PDF fake run `runtime-data/p1a-slice-20261020-v7`（6 admitted/1 relation/7 reviews/$0）
-- [ ] P1a-11 单篇真实 run（≤$0.4）
-  - **阻塞**：当前会话无 `DEEPSEEK_API_KEY`；未发起真实调用
+  - 证据：`tests/framework/test_p1a_slice.py` 9 项 + `test_p1a_live_ledger.py` 3 项；LERF PDF fake run `runtime-data/p1a-slice-20261020-v7`（6 admitted/1 relation/7 reviews/$0）
+- [x] P1a-11 单篇真实 run（≤$0.4）
+  - 证据：`runtime-data/p1a-live-20261020-03`；3 atom + 2 statement / 4 relation / 9 reviews；4 calls all received，attempt=1；cost 7,217 微美元 ≤400,000；无 unknown/not_sent
 - [x] P1a-12 `docs/handoffs/phase1a.md`
   - 证据：`docs/handoffs/phase1a.md`；记录 fake 通过、live 阻塞、P1a gate 未通过
 
-**P1a gate**：2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等。**当前未通过：live 未跑；fake relation 只有 1 条；Review 为机械 gate。**
+**P1a gate**：2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等。**工程 gate 达到（带限制，待用户验收）**：live 03 为 3 atom / 4 edge / 9 reviews / 7,217 微美元；Review 是机械 source-fidelity gate；崩溃/重启是单测 reconcile，不是真实 kill 注入。
 
 ## P1b：Decision Brief + 两个 idea 分支（≤$0.6）
 

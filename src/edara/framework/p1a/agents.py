@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
@@ -32,14 +33,18 @@ Each atom: claim, mechanism, conditions (array of strings), effect, limitations 
 Each statement: claim, dataset, metric, baseline, result, conditions, limitations, quote.
 The quote must be copied verbatim from the supplied section_text; do not paraphrase it.
 Do not use outside knowledge. Do not create IDs. If the section has no source-bound claim, return empty arrays.
-At most 3 atoms and 3 statements. Keep claims short and specific.
+For this P1a slice, return at most 1 atom and at most 1 statement: choose the single most central mechanism claim and one prose result.
+Prefer a complete sentence with a named dataset/metric/result for a statement.
+Do NOT quote table rows, number-only rows, figure/table captions, reference strings, or fragments starting with "/" or "|".
+If no prose statement exists, return an empty statements array. Keep claims short and specific.
 """
 
 LINKER_SYSTEM = """You are a source-fidelity linker. Given atoms and statements from one paper,
 return exactly one JSON object {"relations": [...]} using only the supplied evidence_id values.
 Each relation: atom_id (an atom), statement_id (a statement), relation in
 supports/contradicts/bounds/extends, reason, conditions (array).
-Do not invent endpoints or evidence. If no defensible relation exists, return {"relations": []}.
+Do not invent endpoints or evidence. At most 5 relations; no duplicate endpoint/relation pair.
+Prefer the most informative relations and keep each reason specific. If no defensible relation exists, return {"relations": []}.
 """
 
 
@@ -49,6 +54,18 @@ def _quote_span(text: str, quote: str) -> tuple[int, int] | None:
         return None
     pos = text.find(quote)
     return pos, pos + len(quote)
+
+
+def _quote_problem(quote: str) -> str | None:
+    """Mechanical non-prose checks; semantic support is still deferred."""
+    stripped = quote.strip()
+    if re.match(r"^[/|]", stripped) or quote.count("/") >= 3:
+        return "table_fragment"
+    if re.match(r"^(figure|table)\b", stripped, re.I):
+        return "caption_fragment"
+    if sum(character.isalpha() for character in quote) < 15:
+        return "too_little_prose"
+    return None
 
 
 def _target_hash(db: Database, target_kind: str, target_id: str) -> str:
@@ -102,7 +119,9 @@ class Atomizer:
         except Exception as error:
             raise ModelOutputError("Atomizer JSON violates its contract: " + str(error)) from error
         admitted, rejected = 0, 0
-        for kind, items in (("atom", output.atoms), ("statement", output.statements)):
+        # P1a is a bounded slice: at most one atom and one statement per
+        # selected section, even if the model returns more.
+        for kind, items in (("atom", output.atoms[:1]), ("statement", output.statements[:1])):
             for item in items:
                 quote = item.quote
                 span = _quote_span(text, quote)
@@ -167,10 +186,15 @@ class Linker:
         atom_ids = {a["evidence_id"] for a in atoms}
         statement_ids = {s["evidence_id"] for s in statements}
         count = 0
-        for item in output.relations:
+        seen = set()
+        for item in output.relations[:5]:
             if item.atom_id not in atom_ids or item.statement_id not in statement_ids:
                 self.db.event(paper_id, "link_rejected", None, {"reason": "endpoint outside admitted evidence"})
                 continue
+            key = (item.atom_id, item.statement_id, item.relation)
+            if key in seen:
+                continue
+            seen.add(key)
             relation_id = "rel-" + _sha(json.dumps({
                 "paper": paper_id, "atom": item.atom_id, "statement": item.statement_id,
                 "relation": item.relation, "reason": item.reason}, sort_keys=True))[:24]
@@ -202,12 +226,16 @@ class RuleReviewer:
                         self.db.fetchall("SELECT section_id,text FROM sections WHERE paper_id=?", (paper_id,))}
         for row in evidence:
             span = _quote_span(section_text.get(row["section_id"], ""), row["quote"])
-            if row["status"] == "rejected" or span is None:
+            problem = _quote_problem(row["quote"])
+            if row["status"] == "rejected" or span is None or problem:
                 self.db.execute("UPDATE evidence SET status='rejected', review_status='rejected' WHERE evidence_id=?",
                                 (row["evidence_id"],))
+                if problem:
+                    code, message = "quote_not_support", f"Quote is not usable prose ({problem}); claim is not admitted as evidence."
+                else:
+                    code, message = "quote_missing", "Exact quote is absent from the assigned section; claim is not admitted as evidence."
                 reviews.append(ReviewDraft(target_kind="evidence", target_id=row["evidence_id"], verdict="rejected",
-                    findings=(Finding(code="quote_missing",
-                        message="Exact quote is absent from the assigned section; claim is not admitted as evidence."),)))
+                    findings=(Finding(code=code, message=message),)))
             else:
                 self.db.execute("UPDATE evidence SET status='admitted', review_status='accepted_with_limits' "
                                 "WHERE evidence_id=?", (row["evidence_id"],))

@@ -16,7 +16,7 @@ cli.py → runtime/host.py → control.py（Policy 图）
 
 LangGraph 当前用于 control/task 的 checkpoint、thread 与 interrupt；LangChain 用于 task 内的模型/工具循环。真实 phase4 run 绑定 M3 `a5340ca…`，已暂停归档；M4 `bed62bdc…` 已在 maintenance-04 安装/离线验证，未激活。
 
-P1a 的独立入口是 `edara-p1a`（`src/edara/framework/p1a/`）：本地 ingest → Atomizer → Linker → `rule-source-fidelity/v1` → Evidence Map；使用独立 `research.db`，不经过 LangGraph，不写旧 run。它已通过 fake golden slice 与 LERF PDF fake run；live 单篇尚未执行，因此不是生产入口。
+P1a 的独立入口是 `edara-p1a`（`src/edara/framework/p1a/`）：本地 ingest → Atomizer → Linker → `rule-source-fidelity/v1` → Evidence Map；使用独立 `research.db`，不经过 LangGraph，不写旧 run。它已通过 fake golden slice、LERF PDF fake run 和 live 03（3 atom + 2 statement / 4 relation / 7,217 微美元）；仍不是生产入口，Reviewer 只是 source-fidelity gate。
 
 **当前已知问题**（详见 CONTEXT/plan）：
 
@@ -123,7 +123,7 @@ Policy 在链外选择下一步，可回退/循环；runtime 是薄 job queue，
 
 | 当前 | 目标 | 阶段 |
 |---|---|---|
-| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1a（fake/live pending） |
+| `runtime/host.py` + LangGraph control/task | 薄 job runner + Policy loop（P1a 已落 `p1a/runner.py`） | P1a（fake/live 已通过，带限制） |
 | `science_repository` 全量 task package | 按 paper/section 的 bounded package（P1a 按 section） | P1a（已落） |
 | `science_submission` 全或无 | partial admission + Evidence Card（P1a 已落） | P1a（已落） |
 | 5 条反馈 lane + 逐案 guard | 一张 recovery 表 | P2 |

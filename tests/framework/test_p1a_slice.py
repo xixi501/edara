@@ -220,3 +220,31 @@ def test_ambiguous_quote_is_rejected(tmp_path):
         assert "quote_missing" in review["findings"]
     finally:
         runner.close()
+
+
+class TableClient(ScriptedClient):
+    def atomize(self, prompt: str) -> dict:
+        data = json.loads(prompt)
+        if data["section_title"] != "Abstract":
+            return {"atoms": [], "statements": []}
+        return {"atoms": [], "statements": [{
+            "claim": "A table row is not a prose result.",
+            "dataset": "", "metric": "", "baseline": "", "result": "",
+            "conditions": [], "limitations": [],
+            "quote": "/ Overall / 18.0% / 54.8% / 80.3% /"
+        }]}
+
+
+def test_table_row_quote_is_rejected(tmp_path):
+    paper = tmp_path / "paper.md"
+    paper.write_text("# T\n\n## Abstract\n\n/ Overall / 18.0% / 54.8% / 80.3% /\n", encoding="utf-8")
+    runner = SliceRunner(tmp_path / "workspace", paper_path=paper, title="Table", client=None, max_sections=1)
+    runner.client = TableClient(runner.db)
+    try:
+        result = runner.run()
+        assert result["status"] == "incomplete"
+        assert result["counts"]["rejected"] == 1
+        review = runner.db.fetchone("SELECT * FROM reviews WHERE target_kind='evidence'")
+        assert "quote_not_support" in review["findings"]
+    finally:
+        runner.close()

@@ -118,7 +118,8 @@ def _select(sections: list[tuple[str, str]], max_sections: int) -> set[int]:
             body_score -= 2
         if "abstract" in headline:
             abstract.append((20 + body_score, -index, index))
-        elif any(word in headline for word in ("experiment", "result", "evaluation", "ablation", "qualitative")):
+        elif any(word in headline for word in ("experiment", "result", "evaluation", "ablation",
+                                                "qualitative", "localization", "existence")):
             experiments.append((14 + body_score, -index, index))
         elif any(word in headline for word in ("method", "approach", "framework", "architecture",
                                                 "model", "supervision", "radiance field", "language field")):

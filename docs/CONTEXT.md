@@ -6,13 +6,14 @@
 
 | 项 | 值 |
 |---|---|
-| 阶段 | P0 已验收；P1a 代码/测试完成，live 单篇待凭证，P1a gate 未通过 |
+| 阶段 | P0 已验收；P1a 工程 gate 达到（live 03，带限制，待用户验收）；P1b 未启动 |
 | branch | `codex/framework-migration` |
 | P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
 | P0 文档提交 | `ddac4f7`（docs: establish phase 0 plan, context, and tasks） |
-| P1a 实现 | `src/edara/framework/p1a/`（commit `b83d03c`）；fake golden slice + LERF PDF fake run 已通过 |
-| P1a 运行证据 | `runtime-data/p1a-slice-20261020-v7`：20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0（fake，不是科学结果） |
-| P1a live 阻塞 | 当前会话无 `DEEPSEEK_API_KEY`；未发起真实模型调用 |
+| P1a 实现 | `src/edara/framework/p1a/`（commits `b83d03c`、`599d234`）；fake + live 均通过 |
+| P1a fake 证据 | `runtime-data/p1a-slice-20261020-v7`：20 sections / 3 selected / 6 admitted / 1 relation / 7 reviews / $0（fixture，不是科学结果） |
+| P1a live 证据 | `runtime-data/p1a-live-20261020-03`：20 sections / 3 selected / 3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元；0 unknown/not_sent |
+| P1a 限制 | reviewer 是 `rule-source-fidelity/v1`，不是独立科学 Review；只选 3 个 section；无真实 kill 注入；不宣称科学有效性 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
 | 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |
@@ -24,11 +25,11 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 197 个测试文件、约 1,273 个 `test_` 函数（删除 sync 栈后） |
+| 当前测试 | 197 个测试文件、约 1,276 个 `test_` 函数（删除 sync 栈后） |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环未打通。P0 完成文档对账与基线；P1a 已把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”跑通，但 live 模型路径尚未验证，且 reviewer 只是来源保真 gate，不是独立科学 Review。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 已把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake 和 live 路径上跑通，live 03 花费 7,217 微美元。但 reviewer 只是来源保真 gate，不是独立科学 Review；P1b 的 gap/idea/NearestWork 尚未开始。
 
 ## 2. 目标架构（P1 起）
 

@@ -8,7 +8,9 @@ from langchain_core.messages import HumanMessage
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import ModelProfile, PriceProfile
 from edara.framework.p1a.client import BudgetExceeded, LiveModelClient
+from edara.framework.p1a.db import now
 from edara.framework.p1a.db import Database
+from edara.framework.p1a.runner import SliceRunner
 from edara.framework.providers.live import prepare_call
 
 
@@ -53,3 +55,28 @@ def test_live_missing_credential_creates_no_call(tmp_path: Path, monkeypatch):
     assert error.value.code == "credential_missing"
     assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
     db.close()
+
+
+def test_restart_reconcile_closes_stale_dispatch_and_job(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    db = Database(workspace / "research.db")
+    db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,cost_microusd,held_microusd,created_at,updated_at) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+               ("call-stale", "job-stale", "atomize", "live", "deepseek-flash", "dispatching", 1, 0, 123,
+                now(), now()))
+    db.execute("INSERT INTO jobs(job_id,paper_id,kind,status,payload,created_at,started_at) VALUES(?,?,?,?,?,?,?)",
+               ("job-stale", "paper-x", "atomize", "running", "{}", now(), now()))
+    db.conn.commit()
+    db.close()
+    paper = tmp_path / "paper.md"
+    paper.write_text("# T\n\n## Abstract\n\nA sentence.\n", encoding="utf-8")
+    runner = SliceRunner(workspace, paper_path=paper, title="x", client=None)
+    try:
+        call = runner.db.fetchone("SELECT phase, held_microusd FROM calls WHERE call_id='call-stale'")
+        job = runner.db.fetchone("SELECT status FROM jobs WHERE job_id='job-stale'")
+        assert call["phase"] == "unknown"
+        assert call["held_microusd"] == 123
+        assert job["status"] == "blocked"
+    finally:
+        runner.close()

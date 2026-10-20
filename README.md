@@ -7,7 +7,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 → 独立评审 → Method/ValidationPlan → Proposal
 ```
 
-当前处于 **P1a 单篇 Evidence Map**：代码与 fake/PDF 流水线已通过，live 单篇因会话无模型凭证未执行；P1a gate 尚未通过。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，新入口是 `edara-p1a`。请先读：
+当前处于 **P1a 单篇 Evidence Map 已达到工程 gate（带限制，待用户验收）**：fake/PDF 与 live 单篇都跑通；P1b 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 仍是旧路径，新入口是 `edara-p1a`。请先读：
 
 - [计划：做什么、怎么做](docs/plan.md)
 - [上下文与决策记录](docs/CONTEXT.md)
@@ -20,9 +20,9 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 |---|---|
 | 真实 run | `4ee7e52b…` 已归档暂停；0 正式 science、0 Review、0 Proposal |
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
-| 新架构 | P1a 薄切片已实现：`src/edara/framework/p1a/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
-| 文档 | P0 已完成并验收；P1a 交接见 `docs/handoffs/phase1a.md` |
-| 测试 | 当前 197 个测试文件、约 1,273 个 `test_` 函数；旧 test-catalog 271/1,772 为历史，不作当前验收 |
+| 新架构 | P1a 薄切片已实现并跑通 live：`src/edara/framework/p1a/`；旧 `edara-framework` 仍是旧路径，不应作为新科研入口 |
+| 文档 | P0 已完成并验收；P1a 交接见 `docs/handoffs/phase1a.md`；P1b 未启动 |
+| 测试 | 当前 197 个测试文件、约 1,276 个 `test_` 函数；旧 test-catalog 271/1,772 为历史，不作当前验收 |
 
 ## 目标架构（P1 起）
 
@@ -42,13 +42,14 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 - 不要为它写新的 maintenance guard 或换冻结包；
 - 不要把旧 test-catalog/feature-registry 的通过数当作当前能力；
 - 不要把 P1a 的 fake 结果当科学结果；reviewer 只是 source-fidelity gate；
-- 不要在没有新 workspace、固定 profile 和凭证的情况下跑 P1a live；
+- 不要把 P1a 的 3 atom/4 edge 当科学接受；P1b 才做 gap/idea/independent Critic；
+- 不要未经新 workspace/固定 profile/预算跑新的 live；
 - 不要 push/merge 或覆盖用户文件。
 
 ## 开发
 
 - 测试入口：`python tools/test_runner.py run -- ...`。
-- P1a fake 单篇：`python -m edara.framework.p1a run --workspace <tmp> --paper <paper.md> --mode fake`；live 入口与阻塞见 [phase1a 交接](docs/handoffs/phase1a.md)。
+- P1a fake 单篇：`python -m edara.framework.p1a run --workspace <tmp> --paper <paper.md> --mode fake`；live 入口与验收见 [phase1a 交接](docs/handoffs/phase1a.md)。
 - 环境/操作/恢复边界见 [OPERATIONS](docs/OPERATIONS.md)。
 - 证据分层见 [evaluation/README](evaluation/README.md)。
 - 旧架构/旧运行说明只作历史参考，见 [history/README](docs/history/README.md)。

@@ -3,7 +3,7 @@
 > 状态：**topic 检索 → reference → 选中后 P1a evidence admission 路径已完成；live 模型调用因缺凭证未执行。**
 > 代码：`src/edara/framework/scout/`
 > UI：`References` 页
-> 代码提交：`e0a18dc`
+> 代码提交：`e0a18dc`、`9842957`（admission）
 > 真实试跑：row-6215 code topic，3 queries / 4 hits / 2 references / 2 rejected / 0 evidence。
 > 成本：0 模型调用。
 

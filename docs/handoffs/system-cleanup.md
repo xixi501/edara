@@ -68,7 +68,7 @@ Bounded audit：
 - 不静默删除、不跳过；
 - 不宣称全量套件通过；
 - 单独决定 archive-vs-repair；
-- 当前 gate 只声明定向 181。
+- 当前 gate 只声明定向 182。
 
 Manifest：[legacy-test-audit-20261020.json](../evaluation/manifests/legacy-test-audit-20261020.json)
 

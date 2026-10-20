@@ -4,7 +4,7 @@
   "scope": "bounded audit of the old ScienceRepository/format-repair test surface; not a full-suite repair",
   "current_gate": {
     "command": "python tools/test_runner.py run -- tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py tests/framework/test_p2_slice.py tests/framework/test_p2_matrix.py tests/framework/test_p3_slice.py tests/framework/test_p3_rubrics.py tests/framework/test_p4a_rubric_evolution.py tests/framework/test_p4b_baseline.py tests/framework/test_bench_adapter.py tests/framework/test_provider_normalization.py tests/framework/test_ui_server.py tests/framework/test_version.py tests/framework/test_cli.py -q",
-    "result": "181 passed",
+    "result": "182 passed",
     "does_not_include": "old storage/science_repository test surface"
   },
   "known_failure": {

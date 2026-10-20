@@ -2,7 +2,7 @@
 
 > 状态：**P1b 工程 gate 达到（带限制，待用户验收）；P2 未启动。**
 > 日期：2026-10-20
-> 代码提交：`ae7627f`、`a107b7f`（feat/fix P1b）
+> 代码提交：`ae7627f`、`a107b7f`、`a8069cf`（feat/fix P1b）
 > 上一阶段：P1a `e087ac7` / 交接 `0923373`
 
 ## 1. 身份与边界
@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | branch | `codex/framework-migration` |
-| P1b code commits | `ae7627f`（主体）、`a107b7f`（idea work/edge critic/budget/reconcile） |
+| P1b code commits | `ae7627f`（主体）、`a107b7f`（idea work/edge critic/budget/reconcile）、`a8069cf`（brief upsert） |
 | P1a code commits | `b83d03c`、`599d234`、`e087ac7` |
 | P1b workspace | `runtime-data/p1a-live-20261020-03`（在 P1a live workspace 上追加 P1b 表） |
 | 旧 run | `4ee7e52b4ead42db8059459cb82c0a3c` 只读；未写旧 DB |
@@ -81,6 +81,7 @@ P1b 测试 15 项：gap grounding/invalid ID、arXiv parser/fake search、branch
 - NearestWork 的语义相关性；它是 query-based arXiv 表，不是人工/模型语义最近邻。
 - 第二个 gap 的 idea 分支：保留了 gap 和 nearest work，但 P1b 只给第一个 gap 生成 2 个分支。
 - P1b Critic 是跨模型/独立 prompt，不是同行评审。
+- 每支 branch 记录 300,000 微美元 budget，但实际硬约束是 P1b 全局 600,000；现有 live 的 per-branch spent 未回填，全局 8,162 为权威。
 - 无实验；所有 prediction 都是 prospective。
 
 ## 5. Gate 对照

@@ -17,7 +17,7 @@
 | P1b 实现 | `src/edara/framework/p1b/`（GapFinder/NearestWork/Ideator/Critic/compare/promote/prune/brief/rollback） |
 | P1b live 证据 | 同 workspace `runtime-data/p1a-live-20261020-03`：2 gaps / 10 nearest work（6 gap + 4 idea 继承）/ 2 ideas / 2 idea critic + 4 edge critic / 1 compare / 1 promoted / 1 pruned / 1 latest brief；8,162 微美元 |
 | P1 合计 | 15,379 微美元（P1a 7,217 + P1b 8,162）≤ $1 |
-| P1b 限制 | 第二个 gap 未生成分支；idea 级 NearestWork 继承 gap 检索；NearestWork 未做语义审核；Critic 是跨模型但非同行评审；无实验 |
+| P1b 限制 | 第二个 gap 未生成分支；idea 级 NearestWork 继承 gap 检索；NearestWork 未做语义审核；Critic 是跨模型但非同行评审；branch budget 已分配但硬约束仍是全局 600,000；无实验 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
 | 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |

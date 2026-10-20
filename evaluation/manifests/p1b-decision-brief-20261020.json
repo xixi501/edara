@@ -92,7 +92,8 @@
       "Critic independence is cross-family/profile-level, not peer review",
       "one critic format failure was preserved at 512 microUSD and followed by an explicit rerun",
       "no experiment was run; predictions are prospective",
-      "idea-level nearest work inherits the gap retrieval; no separate idea query was issued after the arXiv rate limit"
+      "idea-level nearest work inherits the gap retrieval; no separate idea query was issued after the arXiv rate limit",
+      "branch budgets are allocated at 300,000 each; the hard cap is the global 600,000, and per-branch spend attribution is not complete for the pre-feature live run"
     ]
   },
   "tests": {

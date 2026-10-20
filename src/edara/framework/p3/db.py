@@ -25,6 +25,53 @@ CREATE TABLE IF NOT EXISTS p3_claims (
     evidence_ids TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rubric_versions (
+    version TEXT PRIMARY KEY,
+    parent_version TEXT,
+    scope_key TEXT NOT NULL,
+    criteria_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    supporting_runs TEXT NOT NULL,
+    validation TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rubric_assignments (
+    scope_key TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rubric_evaluations (
+    evaluation_id TEXT PRIMARY KEY,
+    proposal_id TEXT NOT NULL,
+    rubric_version TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    ratings_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rubric_observations (
+    observation_id TEXT PRIMARY KEY,
+    evaluation_id TEXT NOT NULL,
+    proposal_id TEXT NOT NULL,
+    scope_key TEXT NOT NULL,
+    rubric_version TEXT NOT NULL,
+    topic TEXT,
+    outcome TEXT NOT NULL,
+    outcome_source TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rubric_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    scope_key TEXT NOT NULL,
+    parent_version TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    change_json TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    supporting_runs TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS p3_revisions (
     revision_id TEXT PRIMARY KEY,
     proposal_id TEXT NOT NULL,

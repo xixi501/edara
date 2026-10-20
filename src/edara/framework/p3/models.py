@@ -25,6 +25,14 @@ class ProposalDraft(BaseModel):
     claims: tuple[ClaimDraft, ...] = ()
 
 
+class RubricRating(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    criterion_id: str = Field(min_length=2)
+    level: Literal["not_met", "major_gap", "stage_adequate", "well_supported", "pending", "not_applicable"]
+    note: str = Field(min_length=1)
+    evidence_ids: tuple[str, ...] = ()
+
+
 class ReviewFinding(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
     code: str = Field(min_length=1)
@@ -35,6 +43,8 @@ class FinalReview(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
     verdict: Literal["accepted", "accepted_with_limits", "incomplete", "rejected"]
     scores: dict[str, int] = Field(default_factory=dict)
+    rubric_version: str = "v1"
+    rubric_ratings: tuple[RubricRating, ...] = ()
     findings: tuple[ReviewFinding, ...] = ()
     reason: str = Field(min_length=4)
 

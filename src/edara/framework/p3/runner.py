@@ -61,7 +61,7 @@ class P3Runner:
                         (str(error), now(), job_id))
         self.db.conn.commit()
 
-    def run(self) -> dict:
+    def run(self, *, rerun_review: bool = False) -> dict:
         if self.editor_client is None or self.reviewer_client is None:
             return self.summary("error", "P3 clients are not configured")
         proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
@@ -82,8 +82,44 @@ class P3Runner:
             proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
         review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
                                   "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
-        if review is None:
+        if review is None or rerun_review:
             job = self._start("p3_final_review", {})
+            try:
+                result = FinalReviewer(self.db, self.reviewer_client).run(job)
+            except BudgetExceeded as error:
+                self._fail(job, error)
+                return self.summary("budget_exceeded", str(error))
+            except FrameworkError as error:
+                self._fail(job, error)
+                return self.summary(error.code, str(error))
+            except Exception as error:
+                self._fail(job, error)
+                return self.summary("error", str(error))
+            self._finish(job, result)
+            review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
+                                      "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
+        revisions = self.db.fetchone("SELECT COUNT(*) n FROM p3_revisions")["n"]
+        if review and review["verdict"] in {"incomplete", "rejected"} and revisions == 0:
+            findings = json.loads(review["findings"])
+            job = self._start("p3_revision", {"findings": findings})
+            try:
+                result = Editor(self.db, self.editor_client).run(job, findings)
+            except BudgetExceeded as error:
+                self._fail(job, error)
+                return self.summary("budget_exceeded", str(error))
+            except FrameworkError as error:
+                self._fail(job, error)
+                return self.summary(error.code, str(error))
+            except Exception as error:
+                self._fail(job, error)
+                return self.summary("error", str(error))
+            self._finish(job, result)
+            revision_id = "p3rev-" + _sha(f"{proposal['proposal_id']}:1:{now()}")[:20]
+            self.db.execute("INSERT INTO p3_revisions(revision_id,proposal_id,round,reason,created_at) "
+                            "VALUES(?,?,?,?,?)",
+                            (revision_id, proposal["proposal_id"], 1, review["verdict"], now()))
+            self.db.conn.commit()
+            job = self._start("p3_final_review", {"revision": revision_id})
             try:
                 result = FinalReviewer(self.db, self.reviewer_client).run(job)
             except BudgetExceeded as error:
@@ -124,6 +160,7 @@ class P3Runner:
             "proposal_status": proposal["status"] if proposal else None,
             "review": review["verdict"] if review else None,
             "claims": self.db.fetchone("SELECT COUNT(*) n FROM p3_claims")["n"] if proposal else 0,
+            "revisions": self.db.fetchone("SELECT COUNT(*) n FROM p3_revisions")["n"],
             "cost_microusd": self.cost(),
             "budget_microusd": self.budget_microusd,
             "workspace": str(self.workspace),

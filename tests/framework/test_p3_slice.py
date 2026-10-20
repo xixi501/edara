@@ -76,6 +76,7 @@ def test_p3_proposal_is_readable_and_traceable(tmp_path):
             assert claim["evidence_ids"]
             assert set(claim["evidence_ids"]) <= evidence_ids
         assert payload["review"]["verdict"] == "accepted_with_limits"
+        assert len(payload["rubric_evaluation"]["ratings"]) == 14
     finally:
         runner.close()
 
@@ -114,7 +115,7 @@ def test_p3_cli_read_commands(tmp_path, capsys):
     finally:
         runner.close()
     capsys.readouterr()
-    for command in ("status", "show", "review", "tree", "ledger", "claims", "sources"):
+    for command in ("status", "show", "review", "tree", "ledger", "claims", "sources", "rubrics"):
         assert p3_main([command, "--workspace", str(workspace)]) == 0
     assert p3_main(["export", "--workspace", str(workspace)]) == 0
     output = capsys.readouterr().out
@@ -133,10 +134,12 @@ def test_p3_cli_run_fake(tmp_path, capsys):
 def test_p3_rejected_review_is_preserved(tmp_path):
     workspace = _p2_workspace(tmp_path)
     def reject(_prompt: str) -> dict:
-        return {"verdict": "rejected", "scores": {"readability": 2, "traceability": 2,
-                "grounding": 2, "falsifiability": 2},
-                "findings": [{"code": "INSUFFICIENT_TRACE", "message": "fixture rejects"}],
-                "reason": "fixture rejection"}
+        value = heuristic_final_review("")
+        value.update({"verdict": "rejected", "scores": {"readability": 2, "traceability": 2,
+                      "grounding": 2, "falsifiability": 2},
+                      "findings": [{"code": "INSUFFICIENT_TRACE", "message": "fixture rejects"}],
+                      "reason": "fixture rejection"})
+        return value
     runner = _p3_runner(workspace, reviewer=reject)
     try:
         result = runner.run()
@@ -155,3 +158,32 @@ def test_p3_requires_p2_artifacts(tmp_path):
     with pytest.raises(FrameworkError) as error:
         P3Runner(workspace, mode="fake")
     assert error.value.code == "p2_artifact_missing"
+
+
+def test_p3_revision_and_re_review(tmp_path):
+    workspace = _p2_workspace(tmp_path)
+    calls = {"n": 0}
+    def first_bad_then_good(prompt: str) -> dict:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {
+                "title": "Incomplete fixture proposal",
+                "problem": "A sufficiently long problem statement.",
+                "gap": "A sufficiently long gap statement.",
+                "idea": "A sufficiently long idea statement.",
+                "method": ["Do a thing."], "validation": ["Compare it."],
+                "risks": [], "unknowns": ["No evidence."],
+                "claims": [{"section": "problem", "text": "Unsupported claim", "evidence_ids": ["ev-invalid"]}],
+            }
+        return heuristic_editor(prompt)
+    runner = _p3_runner(workspace, editor=first_bad_then_good)
+    try:
+        result = runner.run()
+        assert result["status"] == "done"
+        assert result["proposal_status"] == "accepted_with_limits"
+        assert result["review"] == "accepted_with_limits"
+        assert result["revisions"] == 1
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM p3_revisions")["n"] == 1
+        assert calls["n"] == 2
+    finally:
+        runner.close()

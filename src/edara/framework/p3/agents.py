@@ -9,6 +9,7 @@ from ..domain.contracts import FrameworkError
 from ..p1a.client import ModelOutputError
 from ..p1a.db import Database, now
 from .models import ClaimDraft, FinalReview, ProposalDraft
+from .rubrics import RubricRegistry
 
 
 def _sha(value: str) -> str:
@@ -49,7 +50,10 @@ FINAL_SYSTEM = """你是 P3 Final Reviewer，只审查 Proposal 的可读性和�
 请输出一个 JSON 对象：
 {"verdict":"accepted|accepted_with_limits|incomplete|rejected",
  "scores":{"readability":1-5,"traceability":1-5,"grounding":1-5,"falsifiability":1-5},
+ "rubric_version":"...",
+ "rubric_ratings":[{"criterion_id":"...","level":"not_met|major_gap|stage_adequate|well_supported|pending|not_applicable","note":"...","evidence_ids":["..."]}],
  "findings":[{"code":"...","message":"..."}], "reason":"..."}
+必须对 rubric 中每一个 criterion_id 给出一条 rating，不能缺、不能重复；没有证据支持的条目用 pending 或 not_applicable 并说明理由。
 检查：
 - 每个 claim 是否有 evidence ID，且是否真的对应；
 - 是否明确 unknowns 和没有验证的地方；
@@ -90,8 +94,11 @@ class Editor:
                 "method": dict(method), "evidence": evidence, "papers": papers,
                 "mechanisms": mechanisms, "edges": edges, "critic": reviews}
 
-    def run(self, job_id: str) -> dict:
+    def run(self, job_id: str, findings: list[dict] | None = None) -> dict:
         context = self._context()
+        if findings:
+            context = {**context, "review_findings": findings,
+                       "revision_instruction": "只修订 findings 指向的问题；保留已绑定的 evidence ID，不得新增未提供证据。"}
         prompt = _canonical(context)
         raw = self.client.complete_json(EDITOR_SYSTEM, prompt, job_id=job_id, kind="p3_editor")
         try:
@@ -157,13 +164,16 @@ class FinalReviewer:
         self.db = db
         self.client = client
         self.reviewer = "p3-final-reviewer/v1"
+        self.rubrics = RubricRegistry(db)
 
     def run(self, job_id: str) -> dict:
         row = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
         if row is None:
             raise FrameworkError("proposal_missing", "No P3 proposal to review")
         payload = json.loads(row["content_json"])
-        prompt = _canonical({"proposal": payload})
+        rubric = self.rubrics.active()
+        criteria = self.rubrics.criteria(rubric["version"])
+        prompt = _canonical({"proposal": payload, "rubric_version": rubric["version"], "rubric": criteria})
         raw = self.client.complete_json(FINAL_SYSTEM, prompt, job_id=job_id, kind="p3_final_review")
         if isinstance(raw, dict) and isinstance(raw.get("findings"), list):
             raw = {**raw, "findings": [
@@ -171,11 +181,27 @@ class FinalReviewer:
                  if isinstance(item, dict) else {"code": "finding", "message": _cell(item)})
                 for item in raw["findings"]
             ]}
+        if isinstance(raw, dict):
+            raw.setdefault("rubric_version", rubric["version"])
         try:
             review = FinalReview.model_validate(raw)
         except Exception as error:
             raise ModelOutputError("P3 Final Reviewer JSON violates its contract: " + str(error)) from error
+        if len(review.rubric_ratings) != len(criteria):
+            raise ModelOutputError("P3 Final Reviewer must rate every active rubric criterion")
+        try:
+            rubric_eval = self.rubrics.evaluate(
+                row["proposal_id"], rubric["version"], self.reviewer, review.verdict,
+                [item.model_dump(mode="json") for item in review.rubric_ratings])
+        except ValueError as error:
+            raise ModelOutputError("P3 rubric ratings are invalid: " + str(error)) from error
+        observation_id = self.rubrics.record_observation(
+            evaluation_id=rubric_eval["evaluation_id"], proposal_id=row["proposal_id"],
+            scope_key="default", rubric_version=rubric["version"], outcome=review.verdict,
+            outcome_source="p3_final_review")
         findings = [item.model_dump(mode="json") for item in review.findings]
+        findings.append({"code": "rubric_evaluated",
+                         "message": f"{rubric_eval['ratings']} criteria under {rubric['version']} ({observation_id})"})
         scores = {str(key): int(value) for key, value in review.scores.items()}
         effective_verdict = review.verdict
         if row["status"] == "incomplete" and effective_verdict in {"accepted", "accepted_with_limits"}:
@@ -194,8 +220,9 @@ class FinalReviewer:
                         (status, now(), row["proposal_id"]))
         self.db.conn.commit()
         self.db.event("p3", "proposal_reviewed", row["proposal_id"],
-                      {"verdict": effective_verdict, "scores": scores})
-        return {"proposal_id": row["proposal_id"], "verdict": effective_verdict, "review_id": review_id}
+                      {"verdict": effective_verdict, "scores": scores, "rubric": rubric["version"]})
+        return {"proposal_id": row["proposal_id"], "verdict": effective_verdict, "review_id": review_id,
+                "rubric_version": rubric["version"], "rubric_ratings": len(review.rubric_ratings)}
 
 
 def write_proposal(db: Database, workspace: Path) -> dict:
@@ -205,6 +232,8 @@ def write_proposal(db: Database, workspace: Path) -> dict:
     payload = json.loads(row["content_json"])
     review = db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
                          "ORDER BY rowid DESC LIMIT 1", (row["proposal_id"],))
+    rubric_eval = db.fetchone("SELECT * FROM rubric_evaluations WHERE proposal_id=? "
+                              "ORDER BY rowid DESC LIMIT 1", (row["proposal_id"],))
     papers = payload.get("papers", {})
     evidence = payload.get("evidence", [])
     by_id = {item["evidence_id"]: item for item in evidence}
@@ -254,14 +283,25 @@ def write_proposal(db: Database, workspace: Path) -> dict:
                   f"- verdict: `{review['verdict']}`",
                   f"- scores: `{review['scores']}`"]
         lines += [f"- `{item.get('code','')}`: {item.get('message','')}" for item in findings]
-    lines += ["", "## 11. 限制", "",
+    if rubric_eval:
+        ratings = json.loads(rubric_eval["ratings_json"])
+        lines += ["", "## 11. 14-Rubric Review", "",
+                  f"- version: `{rubric_eval['rubric_version']}`",
+                  f"- reviewer: `{rubric_eval['reviewer']}`",
+                  "", "| criterion | level | note |", "|---|---|---|"]
+        for item in ratings:
+            lines.append(f"| {item['criterion_id']} | {item['level']} | {_cell(item['note'])} |")
+    lines += ["", "## 12. 限制", "",
               "- P3 只验证可读性与可追溯性，不验证科学有效性。",
               "- 证据来自 5 篇本地论文、每篇 3 个 section，不是系统综述。",
               "- Method/Validation 是 prospective，没有运行实验。"]
     content = "\n".join(lines) + "\n"
     json_value = {**payload, "status": row["status"],
                   "review": {"verdict": review["verdict"], "scores": review["scores"],
-                             "findings": json.loads(review["findings"])} if review else None}
+                             "findings": json.loads(review["findings"])} if review else None,
+                  "rubric_evaluation": {"version": rubric_eval["rubric_version"],
+                                        "reviewer": rubric_eval["reviewer"],
+                                        "ratings": json.loads(rubric_eval["ratings_json"])} if rubric_eval else None}
     (Path(workspace) / "proposal.md").write_text(content, encoding="utf-8")
     (Path(workspace) / "proposal.json").write_text(
         json.dumps(json_value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")

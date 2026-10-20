@@ -117,15 +117,15 @@
 - [x] P3-02 Editor 装配 Proposal
   - 证据：中文 `proposal.md` / `proposal.json`
 - [x] P3-03 Final Reviewer 终审
-  - 证据：accepted；incomplete 不得 accepted；6 P3 tests
-- [x] P3-04 CLI 9 命令 + `tree` + export
+  - 证据：accepted_with_limits；incomplete 不得 accepted；14 项 Rubric 全部评分；14 P3 tests
+- [x] P3-04 CLI 11 命令 + `tree` + export
   - 证据：run/status/export/show/review/tree/ledger/claims/sources
 - [x] P3-05 可读性/可追溯性验收（不宣称科学有效性）
   - 证据：12 claims 全部带 evidence ID；Final Review readability 5/traceability 5
 - [x] P3-06 `docs/handoffs/phase3.md`
   - 证据：`docs/handoffs/phase3.md`
 
-**P3 gate**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance。**P3 最小可用版达到（带限制）**：accepted / 12 claims / 9 CLI / 6 tests / 9,794 微美元；14 Rubrics 未正式使用。
+**P3 gate**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance。**P3 最小可用版达到（带限制）**：accepted_with_limits / 12 claims / 11 CLI / 14 tests / 14 Rubrics 全部评分 / 14,144 微美元；动态 rubric 未自动激活。
 
 ## P4：可选能力（单独授权）
 

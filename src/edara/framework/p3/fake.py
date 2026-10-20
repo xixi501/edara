@@ -36,9 +36,14 @@ def heuristic_editor(prompt: str) -> dict:
 
 
 def heuristic_final_review(prompt: str) -> dict:
+    from ..design.rubrics_data import SPEC
+    ratings = [{"criterion_id": item["criterion_id"], "level": "stage_adequate",
+                "note": "Deterministic fixture rubric rating.", "evidence_ids": []}
+               for item in SPEC["criteria"]]
     return {
         "verdict": "accepted_with_limits",
         "scores": {"readability": 4, "traceability": 4, "grounding": 4, "falsifiability": 4},
+        "rubric_version": "v1", "rubric_ratings": ratings,
         "findings": [{"code": "fixture_review", "message": "Deterministic fixture review; not a scientific judgment."}],
         "reason": "fixture only",
     }

@@ -14,6 +14,7 @@ from ..p1b.fake import FixtureJsonClient
 from ..p3.agents import write_proposal
 from ..p3.db import ensure_schema
 from ..p3.fake import heuristic_editor, heuristic_final_review
+from ..p3.rubrics import RubricLearner, RubricRegistry
 from ..p3.runner import P3Runner
 
 
@@ -26,7 +27,8 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--budget-microusd", type=int, default=1_000_000)
     run.add_argument("--editor-model-config", type=Path)
     run.add_argument("--reviewer-model-config", type=Path)
-    for name, text in (("status", "Read P3 state"), ("export", "Rewrite proposal.md"),
+    run.add_argument("--rerun-review", action="store_true")
+    for name, text in (("rubrics", "Show active rubric"), ("rubric-learn", "Propose rubric improvements from observations"), ("status", "Read P3 state"), ("export", "Rewrite proposal.md"),
                        ("show", "Print proposal path"), ("review", "Print final review"),
                        ("tree", "Show P2 branches and P3 proposal"), ("ledger", "Show P3 calls"),
                        ("claims", "List proposal claims"), ("sources", "List proposal evidence")):
@@ -74,11 +76,26 @@ def main(argv: list[str] | None = None) -> int:
                                                            budget_microusd=runner.budget_microusd, phase="p3")
                     runner.reviewer_client = LiveModelClient(runner.db, _load_profile(args.reviewer_model_config),
                                                              budget_microusd=runner.budget_microusd, phase="p3")
-                result = runner.run()
+                result = runner.run(rerun_review=args.rerun_review)
             finally:
                 runner.close()
             _print(result, error=result["status"] not in {"done"})
             return 0 if result["status"] == "done" else 1
+        if args.command == "rubrics":
+            db = _db(args.workspace)
+            registry = RubricRegistry(db)
+            active = registry.active()
+            _print({"active": active["version"], "scope": active["scope_key"],
+                    "criteria": len(registry.criteria(active["version"])),
+                    "status": active["status"]})
+            db.close()
+            return 0
+        if args.command == "rubric-learn":
+            db = _db(args.workspace)
+            result = RubricLearner(db).propose()
+            _print(result)
+            db.close()
+            return 0
         if args.command == "status":
             db = _db(args.workspace)
             row = db.fetchone("SELECT proposal_id,status,title FROM p3_proposals ORDER BY rowid DESC LIMIT 1")

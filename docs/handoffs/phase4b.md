@@ -2,6 +2,7 @@
 
 > 状态：**P4b 自动 baseline 验证完成；P3 Proposal 在 9/9 盲评中胜出，结构性指标也占优；结论为 provisional_positive；人工盲评 deferred；P4c/P5 未启动。**
 > 日期：2026-10-20
+> 代码提交：`a89fed4`（feat(p4b): compare P3 proposal against three baselines）
 > 工作区：`runtime-data/p2-local-20261020-01`
 > P4b 花费：**18,650 微美元**（cap 1,000,000）
 > P1+P2+P3+P4a+P4b 合计：**171,482 微美元**
@@ -53,7 +54,7 @@ EDARA 的优势不是“更长”，而是：
 | B2 | 3 | 0 | 0 | 1.0 |
 | B3 | 3 | 0 | 0 | 1.0 |
 
-合计 **9/9** 选择 EDARA。  
+合计 **9/9** 选择 EDARA。
 这是强信号，但仍是 **provisional**：单 judge、单 topic、3 repeats，不是人评。
 
 ## 5. 结论

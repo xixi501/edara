@@ -17,14 +17,13 @@
     "edara-bench inspect --case <case.json>",
     "edara-bench list --root <case-dir>",
     "edara-bench materialize --case <case.json> --pdf-root <papers> --output <row-workspace>",
-    "edara-bench papers --row <row-workspace>/row.json"
+    "edara-bench p2-manifest --row <row.json> --output <papers.json>",
+    "edara-bench run-row --row <row.json> --workspace <pipeline-workspace> --mode live ..."
   ],
   "tests": {
     "file": "tests/framework/test_bench_adapter.py",
-    "count": 5,
-    "result": "5 passed",
-    "bench_adapter_tests": 6,
-    "combined_targeted": 182
+    "count": 7,
+    "result": "7 passed"
   },
   "real_rows": {
     "available": 1,

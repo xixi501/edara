@@ -9,6 +9,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..bench.case import (list_cases, load_public_case, materialize, p2_manifest_for_row,
                           papers_for_row)
+from ..bench.pipeline import run_row
 
 
 def _parser():
@@ -27,6 +28,17 @@ def _parser():
     manifest = c.add_parser("p2-manifest")
     manifest.add_argument("--row", type=Path, required=True)
     manifest.add_argument("--output", type=Path, required=True)
+    pipeline = c.add_parser("run-row")
+    pipeline.add_argument("--row", type=Path, required=True)
+    pipeline.add_argument("--workspace", type=Path, required=True)
+    pipeline.add_argument("--mode", choices=("fake", "live"), default="fake")
+    pipeline.add_argument("--parser-config", type=Path)
+    pipeline.add_argument("--parser-workspace", type=Path)
+    pipeline.add_argument("--model-config", type=Path)
+    pipeline.add_argument("--critic-config", type=Path)
+    pipeline.add_argument("--p2-budget-microusd", type=int, default=5_000_000)
+    pipeline.add_argument("--p3-budget-microusd", type=int, default=1_000_000)
+    pipeline.add_argument("--p4b-budget-microusd", type=int, default=1_000_000)
     return p
 
 
@@ -57,6 +69,15 @@ def main(argv=None) -> int:
             args.output.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             _print({"manifest": str(args.output), "documents": len(value["documents"])})
             return 0
+        if args.command == "run-row":
+            result = run_row(args.row, args.workspace, mode=args.mode,
+                             parser_config=args.parser_config, parser_workspace=args.parser_workspace,
+                             model_config=args.model_config, critic_config=args.critic_config,
+                             p2_budget_microusd=args.p2_budget_microusd,
+                             p3_budget_microusd=args.p3_budget_microusd,
+                             p4b_budget_microusd=args.p4b_budget_microusd)
+            _print(result)
+            return 0 if result.get("status") == "done" else 1
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
         print(json.dumps({"error": {"code": error.code, "message": str(error)}}, ensure_ascii=False),

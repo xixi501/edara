@@ -7,6 +7,7 @@ import pytest
 
 from edara.framework.bench.case import (list_cases, load_public_case, materialize, p2_manifest_for_row,
                                          papers_for_row)
+from edara.framework.bench.pipeline import run_row
 from edara.framework.bench.cli import main as bench_main
 from edara.framework.domain.contracts import FrameworkError
 
@@ -85,3 +86,16 @@ def test_p2_manifest_from_row(tmp_path):
     manifest = p2_manifest_for_row(output / "row.json")
     assert len(manifest["documents"]) == 3
     assert manifest["documents"][0]["reference_id"] == "ref-0"
+
+
+def test_run_row_fake_end_to_end(tmp_path):
+    case_path = _case(tmp_path, refs=3)
+    row = tmp_path / "input-row"
+    materialize(case_path, pdf_root=tmp_path / "papers", output_dir=row)
+    result = run_row(row / "row.json", tmp_path / "pipeline", mode="fake")
+    assert result["status"] == "done"
+    assert result["p3"]["proposal_status"] == "accepted_with_limits"
+    assert result["p4b"]["status"] == "evaluated"
+    assert (tmp_path / "pipeline" / "proposal.md").exists()
+    assert (tmp_path / "pipeline" / "p4b_baseline_report.md").exists()
+    assert (tmp_path / "pipeline" / "pipeline.json").exists()

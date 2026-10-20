@@ -126,10 +126,11 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/p4b/cli.py` | `run/status/recompute/report/multitopic` |
 | `src/edara/framework/p4b/multitopic.py` | 多 topic manifest、聚合报告 |
 | `src/edara/framework/bench/case.py` | AI Idea Bench public row 校验/materialize |
-| `src/edara/framework/bench/cli.py` | `inspect/list/materialize/papers` |
+| `src/edara/framework/bench/cli.py` | `inspect/list/materialize/papers/p2-manifest/run-row` |
+| `src/edara/framework/bench/pipeline.py` | row → P2 → P3 → P4b 一键流水线 |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
-| `tests/framework/test_bench_adapter.py` | 5 个 bench adapter tests |
+| `tests/framework/test_bench_adapter.py` | 7 个 bench adapter tests |
 
 ### 3.7 计划新增（P4c）
 

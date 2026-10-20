@@ -120,7 +120,7 @@ EDARA 的优势不是“更长”，而是：
 - `materialize` 把论文复制到独立 `inputs/`，生成 `row.json`；
 - `papers` 输出可直接交给 `P2Runner` 的 PaperSpec 列表。
 
-当前只 materialize 了 row-0000 的规则；真实 3–5 个 row 还需要官方数据包/PDF。5 个 adapter tests。
+新增 `edara-bench run-row`：`row.json → P2 → P3 → P4b` 一键执行，fake/live 共用同一路径；7 个 adapter tests。真实 3 个 row 已跑；row-6215 待跑。
 
 ## 9. 下一步
 

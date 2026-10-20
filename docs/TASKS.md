@@ -154,6 +154,7 @@
 - [x] P4b-06 multi-topic harness（manifest + 聚合）
 - [x] P4b-07 AI Idea Bench row adapter（public-only；3–5 refs；private answer 拒绝）
 - [x] P4b-08 真实 3 topic（row-13/560/3067）
-- [ ] P4b-09 row-6215（code）P2/P3
-- [ ] P4b-10 第 4–5 个 topic
-- [ ] P4b-11 人工盲评（deferred）
+- [x] P4b-09 一键 `run-row`（row → P2 → P3 → P4b）
+- [ ] P4b-10 row-6215（code）P2/P3
+- [ ] P4b-11 第 4–5 个 topic
+- [ ] P4b-12 人工盲评（deferred）

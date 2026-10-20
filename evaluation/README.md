@@ -17,7 +17,7 @@
 ## 2. 当前状态
 
 - 当前 phase4 run `4ee7e52b…` 已归档暂停：8 decisions、0 science、0 Review、0 Proposal、1 problem_anchor、1,304 reads、284 model operations、202 summary operations、3,555,788 spent、477,771 held。
-- 当前测试：207 个测试文件、约 1,348 个 `test_` 函数（P1/P2/P3/P4a/P4b/bench 后）。
+- 当前测试：207 个测试文件、约 1,349 个 `test_` 函数（P1/P2/P3/P4a/P4b/bench 后）。
 - P1a：fake golden slice 与 LERF PDF fake run 已通过；live 03 通过（3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元）；reviewer 仅 `rule-source-fidelity/v1`，不是独立科学 Review。
 - P1b：live 03 上完成 2 gaps / 10 nearest work / 2 ideas / 2 idea + 4 edge Critic reviews / 1 compare / 1 promote / 1 prune 保留 / 1 最新 Decision Brief，8,162 微美元；P1 合计 15,379 微美元。
 - P2 本地五篇 gate：5 papers / 27 evidence / 8 mechanisms / 6 cross-edges / 3 gaps / 3 ideas / 1 method / merge+promote+prune / 4 条 review batch / 4 条 recovery / 受控 stale+rollback，78,491 微美元；P2 collected 102 tests、10 CLI 命令。

@@ -1,202 +1,227 @@
-# E-DARA系统收敛与科研验证路线图
+# E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
+
+> 状态：P0（文档对账与基线冻结）。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+>
+> 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
+
+## 1. 目标与边界
+
+目标是一个**可恢复、可回溯的 autoresearch agent**：
+
+- Policy 根据当前科研状态选择下一步；
+- 专家 subagents 执行搜索、原子拆解、证据链、gap、idea、Method/Plan、Proposal；
+- 证据链是全局、累积、可查询的；
+- 方向树是局部、竞争、可回退的；
+- 所有科学 claim 绑定 exact quote/span；Review 独立；
+- 预算、unknown、费用和审查历史不被改写。
 
-## 当前目标与边界
+首个可用交付是 **Evidence Map + Decision Brief**，不是“一次生成完整 Proposal”。Proposal 是后续阶段。
 
-framework作为日常开发和新科研运行的唯一主入口。旧系统仅用于历史恢复与必要能力复用；核心能力优先补齐，其余功能待验证。确认冗余的代码、入口、配置和测试应删除，不长期维护两套执行主线。
+当前 phase4 run `4ee7e52b4ead42db8059459cb82c0a3c` 已暂停保全，按 P0 归档；不再 resume、不再开维护包。旧 run、旧响应、旧费用、旧 unknown 和旧 manifest 保持只读。
 
-当前阶段：**阶段4已启动，现暂停保全，先收敛系统自身的运行时恢复**。run为`4ee7e52b4ead42db8059459cb82c0a3c`，campaign为`phase4-proposal-validation-20261019-01`。当前task7及checkpoint保留，无在途请求，owner已释放；外部修复监测`4`暂停。新生成/总额硬上限25.443362美元、外评0均不变；旧run、费用和unknown继续保留。不自动启动、部署尚未应用的专用维护入口或开启新科研轮，不push或merge。
+## 2. 锁定取舍
+
+| 项 | 决定 |
+|---|---|
+| 科研链 | 搜索 → 原子拆解 → 证据链 → gap → 2–3 idea → 独立评审 → Method/Plan → Proposal |
+| 首个交付 | Evidence Map + Decision Brief；Proposal 在 P3 |
+| Runtime | 不再以 LangGraph 为核心；P1 新薄 job runner；LangChain 暂留 subagent 内 |
+| Policy | 科研指挥官；高层 intent + target；事件驱动 |
+| 子 agent | Scout / Atomizer / **独立 Linker** / **GapFinder 与 Ideator 分开** / Critic / Designer / **Editor + Final Reviewer** |
+| 证据结构 | claim 级属性图 + Condition 节点；canonical Mechanism；图是派生视图 |
+| 压缩 | **抽取式 Evidence Card**；exact quote + conditions + limitations；不做 source 抽象摘要 |
+| Review | claim 级来源硬 Gate；覆盖/充分性软 Gate；允许 `accepted_with_limits` / `insufficient` |
+| 多方向 | **证据全局 + 方向树**；best-first/beam；statepoint 回退，保留历史 |
+| 新颖性 | 每个 gap/idea 前独立 NearestWork job；没有 nearest-work 不能 promote |
+| 科研价值验收 | 按用户选择：P3 只做可读性/可追溯性验收；不宣称科学有效性；人工盲评/baseline 放 P4 可选 |
+| 文档 | P0 先清理旧文档，并维护 `plan` / `CONTEXT` / `TASKS` 三份主文档 |
+| 交接 | 正式阶段快照 + 验收门槛；上一阶段未验收，不进入下一阶段 |
 
-整体终点是系统收敛及从真实检索到Proposal的受控验证。科学不足可以形成明确的不完整结论，不以获得accepted为唯一成功结果。工程通过、真实流程完成与科学有效性分别验收。
+## 3. 目标架构
 
-### 最新取舍：恢复由系统自身完成
+### 3.1 科研链
 
-用户已明确：不为每一种异常长期维护独立恢复路径，也不把外部Codex逐次修复、写维护回执、换包和手工resume算作系统自恢复。
+```text
+Frame → Scout（检索/获取/解析 + PaperOutline）
+      → Atomizer（按 section 读；atom/statement + exact quote）
+      → Linker（supports/contradicts/bounds/extends；边带条件/quote）
+      → GapFinder（conflict / unexplored_condition / missing_bridge…）
+      → NearestWork（每个 gap/idea 的最近邻检索）
+      → Ideator（2–3 个方向：operator + 预测 + 反例）
+      → Critic（独立评审）
+      → Designer（Method / ValidationPlan）
+      → Editor（装配 Proposal）
+      → Final Reviewer（终审）
+```
 
-- 常见且能可靠判定的问题，保留少数有界自动处理路径；任务输出问题优先在原任务中反馈与修正。
-- 其他可恢复异常统一进入系统内部的保全、分类和受约束恢复流程，复用现有Policy、host、checkpoint和账本，不新增另一套控制系统。
-- 无法安全恢复时，由系统自行保全、暂停并给出具体原因。统一入口不等于盲重发unknown、重置次数、放宽科学Gate或增加预算。
-- 程序缺陷修复与版本部署属于开发工作，和运行时自恢复分开评价。历史失败、响应、费用与审查证据不改写。
-- 验收重点是注入故障后，系统无需外部代理逐次介入便能继续原任务，或有依据地安全结束；不能用维护脚本和测试数量代替这一结果。
+Policy 在链外选择下一步，可回退/循环：
 
-下一步先确定常见路径的保留范围和统一自动兜底的动作边界，盘点并合并或删除当前一次性维护分支。已验证的漏映射ToolStrategy反馈和当前失败投递可保留；新增模块映射专用maintenance guard尚未部署，按本原则重新决定去留，不继续沿错误类型扩展入口。
+`ingest / atomize / link / find_gap / nearest_work / ideate / critique / design / write / spawn / advance / compare / promote / prune / merge / rollback / repair / stop`。
 
-新对话接手参见[2026-10-20交接快照](HANDOFF-2026-10-20.md)。该文件说明当前代码、冻结运行、预算和未部署改动；本文件仍是唯一后续计划。
+### 3.2 证据链
 
-## 阶段1：查清当前系统，确定能力去向
+- 节点：`Paper / Span / Atom / Statement / Mechanism / Condition / Gap / Idea / Review`。
+- 边：`supports / contradicts / bounds / extends / requires / enables / alternative_to / tested_by / derived_from / combines`。
+- 每条边带 conditions、source_span_ids、status、review_ids。
+- `Condition` 是一等节点（task/dataset/scale/supervision/metric）。
+- `Mechanism` 跨论文 canonical；论文内 atom 是实例。
+- 图是 atom/statement/relation/review 的派生索引，带 artifact 外键，可重建；权威仍是 artifact。
+- Gap motifs：`conflict / unexplored_condition / missing_bridge / isolated_mechanism / baseline_gap / measurement_gap / boundary_gap / transfer_gap / assumption_gap`。
 
-- [x] 梳理问题界定→检索→阅读提取→证据→综合→候选→评审修订的实际入口、调用者和消费者。
-- [x] 将记忆、摘要、预算、恢复和成果接续放回所服务的环节，核对旧系统重要设计。
-- [x] 区分未接入、未触发、执行失败、执行成功但效果未证实；逐项确定保留、补接、合并、冻结或删除。
-- [x] 交付当前流程、能力去向、依赖依据和按影响排序的少数缺口。
+### 3.3 压缩与 Review
 
-完成标准：核心能力均有明确归属，以实际消费者和当前证据判断，不以代码存在或旧验收代替。盘点发现不自动全部变成开发任务。
+三层：
 
-## 阶段2：删除冗余，收敛代码和目录
+1. **Evidence Store（无损）**：PDF、section、span、exact quote、hash。
+2. **Evidence Card（抽取式）**：claim + exact quotes + conditions + limitations + source；没有 quote 不能 admitted。
+3. **Working Context（有损）**：3–8 张 card + 1-hop graph + current failure + schema；只压缩状态/工具回执，不压缩 source。
 
-- [x] 先核验历史恢复的固定源码、冻结包及依赖记录，再移除当前发行包的旧执行入口。
-- [x] 抽取实际仍需的小范围旧能力，保留判定规则和有效测试，删除无当前用途的执行树、配置、工具和旧专用测试。
-- [x] 合并重复职责，按用途整理目录，分离当前说明和历史运行流水。
-- [x] 同步导入、公开导出、CLI、打包资源、配置、测试发现、脚本、文档链接及源码/恢复清单。
-- [x] 完成干净安装、入口、导入、打包和恢复兼容检查；记录每批删除及移动清单。
+Review 规则：
 
-完成标准：当前发行包只包含仍支持的能力；没有悬空导入、失效入口或由结构变化导致的恢复损坏。不设置删除数量目标，不用新的legacy目录代替删除。
+| code | 性质 | 处理 |
+|---|---|---|
+| `quote_missing` / `quote_not_support` / `source_unauthorized` | blocking | 该 claim rejected |
+| `condition_unknown` / `limitation_missing` | non-blocking | accepted_with_limits |
+| `coverage_gap` / `baseline_missing` | non-blocking | gap/finding |
+| `insufficient_context` | 非科学负评 | 补 quote/read_section；不重开 task |
+| `insufficient_repeat` | 停止 | 保留 open issue，不再循环 |
 
-## 阶段3：补通核心能力，验证实际配合
+每 claim 最多 1 次修订 + 1 次复审；`insufficient` 不能当 accepted。Reviewer 看 quote + 前后 chunk + paper outline，可按需 `read_section`；不看作者摘要。
 
-- [x] 核验材料读取与实际投递、首次摘要保护和输出容量。
-- [x] 核验原任务错误反馈、科学补证、修订及独立复审。
-- [x] 完成现有恢复适配的剩余审查和固定源码验证，核对成果接续、原次数、累计预算与未知预留。
-- [x] 核验检索、方法与实验提取、证据适用性、贡献审查的实际衔接。
-- [x] 使用隔离工作区和fake provider验证完整路径、中断恢复及幂等性。
+### 3.4 方向树
 
-完成标准：信息实际交付并由后续环节消费；恢复不重复生成/计费、不刷新科学纠错机会、不丢unknown。非核心增强功能记录用途与启用条件，暂不要求全部上线。
+- 证据全局累积；Search/Atomize/Link 不是竞争分支，失败 scout 不删除论文。
+- Gap/Idea/Method 用 branch；`Branch` 有 parent、status、budget、statepoint。
+- 状态：`open/active/succeeded/failed/pruned/merged/stale/blocked`。
+- 操作：spawn / advance / compare / promote / prune / merge / rollback / stop。
+- 回退：active 指针移到祖先 statepoint；子分支 artifacts/费用/unknown 保留，标记 stale/pruned；不删除、不覆盖。
+- best-first/beam：breadth 2–3、depth 2–3；每分支预算；全局 cap；先不上 MCTS。
+- merge 冲突不能静默合并；Critic/Reviewer 出 `merge_conflict`，Policy 决定保留/新分支。
 
-## 旧run工程待办：暂停保留
+### 3.5 Runtime
 
-原run `4d533adbc813449ba4b5ac84aa7a598f`及其监测继续暂停。原响应、失败、费用、unknown和checkpoint完整保留；恢复、对账另列工程事项，不作为新科研验证的启动前置条件。
+- `jobs`：queued/running/done/failed/blocked；lease + input hash；崩溃后 lease 过期 + 幂等提交。
+- `calls`：request/response/cost/phase；not_sent/unknown/settled；与 artifact 提交同事务。
+- `decisions`：observation hash、action space、intent/target、branch_id、rationale、cost。
+- `statepoints`：分支执行位置。
+- 单进程、单 writer、SQLite WAL；P1 并发 2，P2 并发 4。
+- 部分提交：有效 atom/statement 先入库；缺 relation/mapping/coverage 记 finding；不回滚整单。
 
-- 不再执行上一版阶段4的task4、task10恢复清单，本方案不授予旧run继续消费的权限。
-- 旧unknown仅账单对账仍未接通，现有恢复适配尚未部署；这些事实不能因新验证开始而视为解决。
-- 未来恢复旧run须另行明确工程范围，并合并核对旧、新两边费用和预留，不能双重使用余额。
-- 新验证不证明旧任务已经完成，不将新成果、审查或状态写回旧run。
+## 4. 阶段计划
 
-## 阶段4：独立验证科研价值，持续推进完整受审Proposal
+### P0：文档对账与基线冻结
 
-### 目标与当前进度
+**目标**：先消除旧文档误导，建立三份主文档和可核对基线；不做代码重构。
 
-科研主线是使用整理后的系统，从原五篇论文和自主补证出发，尽可能推进完整受审Proposal，评价产出的可靠性、知识增量和研究可执行性。
+**交付**：
 
-不在首批提取或一次Review后强制暂停，取消上一版的8美元暂停触发值。首轮判断科研可用性，暂不安排普通模型对照，不据此宣称系统优于普通模型或具有跨领域泛化能力。
+- 当前 run 归档；只读核对 decisions/science/reviews/proposal/reads/operations/费用；
+- 记录 branch/HEAD、source version、工作树、用户修改；
+- 文档对账：重写 `plan` / `ARCHITECTURE` / `OPERATIONS` / `README` / `evaluation/README`；标历史 `HANDOFF-2026-10-20`、`test-catalog`、`feature-registry`；
+- 生成 `CONTEXT`、`TASKS`、`history/README`；
+- `docs/handoffs/phase0.md`；
+- `evaluation/manifests/p0-baseline-20261020.json`。
 
-- [x] 离线组合链路已验证：独立起点、科学覆盖、记忆、中断恢复及fake Proposal；这不是新的真实科研结果。
-- [x] 确定原五篇原文加自主补证、独立新工作区、剩余预算硬上限及以下验收标准。
-- [x] 按明确授权重新核账，冻结源码、依赖、配置、材料并通过零发送预览。
-- [x] 核验预览与实际初始请求及记忆隔离，确认无旧生成内容或私有验收答案。
-- [x] 已按明确指令启动并进行监督；当前暂停收敛运行时自恢复，此项不表示科研完成。
-- [ ] 收尾时分别报告工程状态、科研内容质量、正式Gate资格及累计费用，不以内部accepted数量替代科研价值。
+**验收**：当前 run 零写入；spent/held/unknown/source 与 pilot 一致；三份主文档存在且链接有效；旧证据未删；P0 交接完整。
 
-### 验证样本与复用边界
+**交接/停止**：P0 未验收，不进入 P1a。
 
-起始材料为原五篇用户论文：LERF、3D Gaussian Splatting、Segment Anything、Contrastive Lift、Weakly Supervised 3D Open-vocabulary Segmentation。保留原公开研究领域，由系统通过检索、阅读和综合形成具体问题，不预设新方法或标准答案。
+### P1a：单篇 Evidence Map（≤$0.4）
 
-允许自主检索近期相关工作、机制与组合先例、直接基线和失败边界。旧run找到过哪些论文不直接进入新验证，系统重新执行本次检索和筛选。
+**目标**：`Scout → Atomizer → Linker → Evidence Map + Review`，不做分支树。
 
-| 内容 | 新验证处理 |
-| --- | --- |
-| 原五篇PDF | 复用原始字节，核对身份、版本与哈希 |
-| 已验证程序、科学规则、模型及价格配置 | 继续使用，冻结实际版本与差异 |
-| Docling安装和模型资源 | 身份一致时复用 |
-| 旧解析对象、解析缓存 | 首版不复制；沿现有独立入口，在新空缓存重新解析五篇 |
-| 旧原子、关系、综合、候选、审查和摘要 | 不导入新验证 |
-| 旧工作历史、读集、记忆、checkpoint、操作 | 不导入；新工作区从空状态建立 |
-| 旧费用和unknown | 留在旧账本，参与总体预算核算，不成为新科研任务的控制身份 |
+**交付**：薄 runner；最小 `research.db`；Scout/Atomizer/Linker；Evidence Card；claim 硬 Gate/覆盖软 Gate；partial admission；关闭 summary/memory；删除 sync 测试栈。
 
-使用现有`independent_research`入口，建立新空workspace、campaign、validation scope和候选身份，无前驱。不开发新的研究或恢复框架。原五篇输入符合现有准备入口，无需先改小样本接口或解析迁移策略。
+**验收**：1 篇 + 1–2 近邻；2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等；not_sent 有界；unknown 保留。
 
-准备时检查实际初始请求和记忆边界，确认没有旧草稿、纠正答案或私有验收内容混入。新run已由实际创建回执记录为`4ee7e52b4ead42db8059459cb82c0a3c`，无前驱；运行标识没有沿用旧run。
+**交接/停止**：`docs/handoffs/phase1a.md`；不验收停在本阶段，不进入 P1b。
 
-### 预算
+### P1b：Decision Brief + 两个 idea 分支（≤$0.6）
 
-新验证额度按启动前只读核账计算：
+**目标**：`GapFinder → NearestWork → Ideator（2 分支）→ Critic → compare/promote/prune → Decision Brief`。
 
-**新额度＝原30美元总投入－旧已结算费用－旧未知预留。**
+**交付**：GapFinder/Ideator/Critic/BriefWriter；NearestWork（Scout 模式）；branches/statepoints；2 个 idea 分支；1 次 compare、1 promote、1 prune；Decision Brief。
 
-下表是最近只读核账的规划基线，不代替启动前重核：
+**验收**：1–2 gap、2 个 idea、1 份 NearestWork 表、1 次 compare、1 promote、1 prune、1 份 Decision Brief；P1 合计 ≤$1；0 有效对象丢失；0 summary；崩溃/重启幂等。
 
-| 项目 | 金额 |
-| --- | ---: |
-| 原总投入上限 | $30 |
-| 旧已结算 | $3.537602 |
-| 旧未知预留 | $1.019036 |
-| 新验证最高额度 | **$25.443362** |
+**交接/停止**：`docs/handoffs/phase1b.md`；不验收 P2 不启动。
 
-新campaign的生成和总额硬上限均设为重核后的余额，外评为0；内部独立Reviewer使用生成预算。现有系统没有跨工作区自动合并的预算账本，因此：
+### P2：多篇证据图 + 方向树 + Method/Plan（≤$5）
 
-- 费用分别记账，启动前和收尾时合并核算。
-- 旧run全程暂停，本方案不授予它继续消费的权限。
-- 不修改旧账本伪造额度转移，也不向新run重新配置30美元。
-- 未来恢复旧run前必须重新核对两边累计费用和预留。
-- 旧预留释放不会自动增加新run额度；没有新增预算授权就不得扩大新上限。
+**目标**：3–5 篇；跨论文证据图；2–3 gap；2–3 idea；每支 1–2 method；best-first；Brief 或 Proposal。
 
-### 执行、恢复与暂停条件
+**交付**：完整 Policy/subagents；canonical mechanism/条件对齐；merge/stale/rollback；Review 4–8 条/批；一张 recovery 表；删除旧 lane/guard/attempt/continuation；CLI 9 命令；冻结 study/report/experiment。
 
-获得后续明确启动指令后，沿现有流程持续推进：
+**验收**：3–5 篇、2–3 gap、2–3 idea、1–2 method、1 promote/merge、1 prune、1 次 stale/rollback；≤$5；0 unknown 重发；0 未入账；0 外部维护；0 有效对象丢失；测试 100–150。
 
-检索与筛选 → 阅读提取 → 独立来源审查 → 证据与综合 → 两个候选及贡献评估 → 比较选择 → Method／ValidationPlan → 独立终审及必要挑战。
+**交接/停止**：`docs/handoffs/phase2.md`；不验收 P3 不启动。
 
-人工核查穿插进行，不成为每个阶段的停机审批。发现科学问题，进入原补证、修订和独立复审；合法科学负评或材料数量少不单独构成停止理由。
+### P3：Proposal + UX
 
-普通工程缺陷自主定位、通用修复、离线验证，再利用同run维护或兼容接续继续，保留本次验证已经产生的成果，不重新开科研轮刷机会。
+**目标**：Editor 装配 + Final Reviewer + 可读 Proposal + CLI/export。
 
-已确认未发送的连接失败沿原有界机制处理。新unknown保留预留；首次需要模型传输恢复时，通过已有维护入口核验并显式启用本run的有界恢复，不直接写metadata、不伪造授权。之后符合证据条件的尝试沿同operation恢复，次数累计，耗尽后不自动续额。该授权仅涉及新验证自身的操作，不处理旧run的unknown。
+**交付**：选中/merge 分支 → Designer Method/Plan → Editor → Final Reviewer；`edara init/ask/ingest/run/status/show/review/ledger/export`；`status --tree`；export Evidence Map/Decision Brief/Proposal；14 Rubrics 只用于 Proposal Review。
 
-满足以下条件时暂停或结束：
+**验收**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance；费用/unknown/分支记录完整。P3 只做可读性/可追溯性验收，不宣称科学有效性。
 
-- 达到完整受审Proposal的既有资格，结束本轮并核验。
-- 预算无法支持后续合法工作，保留不完整结果并结束。
-- 合法科研工作耗尽，按真实结论结束，不自动开启下一轮。
-- 工程问题暂时没有安全推进路径，先协作暂停、保存响应并定位；可修复后在本轮授权内继续。
-- 未知结果、费用异常、权限或服务问题无法安全处理时，暂停保全并报告。
-- 修复需要改变研究方向、科学标准或增加预算时，说明具体分歧，不自行扩大范围。
+**交接/停止**：`docs/handoffs/phase3.md`；P4 可选能力另行授权。
 
-协作暂停存在观测延迟，已在途请求必须正常收尾；不杀请求回收费用，不将未确认结果改成未发送。
+### P4：可选能力
 
-### 科研价值与人工验收
+人工盲评/baseline、JEV、memory、外部评委、真实实验、报告编译、Study/Reporting。每项单独开关、预算、验收；不自动进入主线。
 
-程序继续核对来源、版本、实际投递、独立性、预算和正式提交；科学判断使用现有六维材料覆盖、十四项rubrics、独立Review及挑战，不新增评分系统。
+## 5. 阶段交接规则
 
-| 维度 | 需要看到的内容 |
-| --- | --- |
-| 阅读与提取 | 关键机制、实验和限制来自具体正文；引用真正支持陈述，不能只检查ID存在或已经读取 |
-| 检索充分性 | 找到并比较直接近邻、重要基线和已知边界，保留查询与筛选依据；检索次数不代表充分性 |
-| 问题与贡献 | 从研究领域收敛到具体问题，说明已有工作解决了什么、仍缺什么，以及候选能增加什么认识 |
-| 证据链 | 区分事实、推断和新假设；保留条件、来源依赖和反证，不用主题归属代替方法论证 |
-| 方法与验证 | 提出可以区分候选解释的预测、对照、指标、实验单位及失败条件，不用未来实验跳过应完成的文献核验 |
-| 审查与修订 | Reviewer能指出实质问题，修订确实回应问题；未解决项继续保留，不靠重复提交获得通过 |
-| 实际使用价值 | 产出能帮助研究者决定值得做什么、为什么值得做、怎样验证，以及何时应放弃 |
+每阶段结束写 `docs/handoffs/phaseN.md`，至少包含：
 
-优先人工抽查LERF与Weakly 3D OVS的机制、实验口径和限制，再覆盖新候选真正依赖的近邻材料。旧错误仅作为验收线索，核查依据须回到原文；这些线索和参考判断不进入新模型工作包或记忆。
+1. 身份：branch、HEAD、source version、工作树、用户修改；
+2. 范围：目标、未做事项；
+3. 改动：新增/修改/删除文件；schema/CLI 变化；
+4. 验证：测试命令/结果、真实/fake run、费用/unknown、崩溃恢复、分支操作；
+5. 验收清单：逐条通过/未通过/未验证；
+6. 未决问题/风险与下一阶段依赖；
+7. 回滚：上一阶段 branch/commit 或 statepoint；旧 run 只读；
+8. 下一阶段入口。
 
-Agent整理“具体主张—原文位置—适用条件—独立意见—修订变化”证据表，供用户人工审阅。人工抽查不直接改写正式Review状态。
+硬规则：上一阶段未验收，不进入下一阶段；不用新 run 掩盖失败；不 push/merge；不覆盖用户文件和未跟踪改动；每阶段结束由用户验收。
 
-完整Proposal可以保留合法的待验证义务，不要求实验结果已经成立。若最终不足，必须说明缺少哪项证据或论证，不能将流程完成、制品数量或内部accepted数量当作科研价值证明。
+## 6. 删除/冻结
 
-## 阶段5：迁移收益复核、对照与扩展验证
+| 对象 | 阶段 | 处理 |
+|---|---|---|
+| `runtime/graph.py`、`policy.py`、`workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个 sync 测试 | P1a | 删除 |
+| 逐案 guard、maintenance-preview/apply、attempt/continuation | P2 | 归档；旧 run 冻结包只读 |
+| 5 条反馈 lane | P2 | 合并为一张 recovery 表 |
+| `study_*`、`report_*`、`experiments` | P2 | 冻结为 optional |
+| summary/memory 默认路径 | P1a | 关闭；代码留待 A/B |
+| test-catalog/feature-registry 旧条目 | P0/P2 | 标历史/重建 |
+| 19 CLI 命令 | P2/P3 | 收敛为 9 |
 
-- [ ] 依据阶段4的内容、费用、修订和恢复证据，判断系统的实际研究价值及仍未发挥作用的能力。
-- [ ] 如需比较普通模型或扩展到其他研究样本，另行确定公平的输入、工具权限、预算和评价协议；不把首例结果当作优越性或泛化证明。
-- [ ] 复核重要旧能力是否保留、重复职责是否减少、恢复是否可靠及修改影响是否容易验证。
-- [ ] 收益不足时针对具体职责简化或撤回设计，保留不完整结论，不默认增加功能。
+保留：ledger reserve/settle、unknown 不重发、source/document/chunk/hash、exact quote、独立 Review、版本 hash、owner 锁、statepoint。
 
-完成标准：对有证据的收益、仍无法判断的收益及明确问题分别给出结论。对照、扩展研究、真实实验、报告自动化和规则学习不在阶段4结束后自动启动，执行范围与预算另行明确。
+## 7. 测试与指标
 
-## 删除与接口规则
+- P0：文档链接/引用检查；无代码测试。
+- P1a：20–30 个核心测试（ledger/unknown、Evidence Card、quote 硬 Gate、partial admission、crash/restart）。
+- P1b：15–20 个（NearestWork、branch spawn/compare/promote/prune、statepoint）。
+- P2：总计 100–150（multi-paper、graph、merge/stale/rollback、concurrency、recovery）。
+- 指标：attributability、coverage、false rejection、unsupported claim rate、成本、重复读取比例。
+- 不以测试数、fake node 数、artifact 数、内部 accepted 数代替科研价值。
 
-- 当前代码不必永久保留历史分支；历史依靠固定Git版本、冻结包和依赖记录。原run和原始研究证据不参与代码清理。
-- 有效旧行为迁移测试，退役行为删除测试，不为掩盖失败删断言。有限适配层须有实际消费者及退出条件。
-- 保持edara.framework包根与当前支持CLI稳定；内部模块按职责调整，调用方同步更新。退出edara-agent前解除当前主线对旧执行树的不必要依赖。
-- src放运行代码；tests放验证；tools放维护工具；configs/requirements放配置和依赖；docs放当前说明；evaluation放验收证据。
-- 核对checkpoint类型路径、源码指纹及恢复文件清单。结构变化保留兼容依据，不关闭校验、不热改冻结包。
-- 测试使用tools/test_runner.py及仓库外隔离目录；安装内容变化须检查干净wheel。不顺带升级依赖、改变科学标准或模型策略。
+## 8. 风险与假设
 
-## 本轮完成与下一步
+- P1a/P1b 仍偏大：每阶段只做单篇；不验收就停。
+- 图抽取错误：Reviewer 审核 atom/edge；小词表；每篇限节点/边；图可重建。
+- Review 误拒：claim 硬 Gate + 覆盖软 Gate；`insufficient` 不冒充 rejected；拒绝必须引用 quote。
+- 分支爆炸/重复计费：证据全局共享；breadth 2–3、depth 2–3、分支预算；best-first。
+- 模型能力：单篇 2–3 atom 仍失败，瓶颈是模型/任务；换更强模型或更窄任务。
+- 文档清理耗时：P0 只做对账/重写当前文档，不重写所有历史 manifest。
+- 旧证据：旧 run 只读；冻结包保留；不迁移旧 DB。
 
-阶段1—3已完成本轮范围的盘点、收敛和离线验证。当前发行包只保留framework主入口；旧执行树、专用工具/配置/测试及旧跨run循环已删除，必要恢复规则归入framework。通用维护测试移到tests/maintenance，plan222.md因冻结Rubrics仍引用而保留为历史规范，不再承担当前路线职责。
+## 9. 维护规则
 
-实现提交`5246dfb`，固定源码`f114ad69…`分批共379项通过、1项Windows文件符号链接权限跳过；并非执行了全部测试。独立科研起点＋X41＋memory组合链路完成fake Proposal及中断/终态幂等恢复。原容量夹具失败、修改及补验全部留存。干净离线wheel安装、唯一入口、完整源码闭包及fake演示通过。
-
-阶段4新run于2026-10-20实际启动；当前仍绑定M3源码a5340ca7…，task7及checkpoint暂停保全，无在途，owner已释放。最新核账spent3555788、unknown held477771微美元，正式science/Review仍0。M3原summary执行恢复及原unknown保留证据有效；task5后续稿漏6条relation模块映射的失败、原raw与费用58024继续保留。M4漏映射反馈与当前失败投递已在bed62源码上93项定向验证通过并完成零发送冻结，但没有应用维护回执或启动。用户最新方向要求系统自身自动恢复，专用模块维护guard部署方案已搁置，外部修复监测4已暂停；先明确少数常见自动路径和统一自动兜底，再决定代码合并/删除及运行接续。原预算、旧账本和所有unknown不变。
-
-## 执行与证据
-
-每批工作：核对原因→实施→验证→记录证据→本地提交。普通工程选择由Agent处理；科研方向、预算增加或无法判断的兼容性问题列明分歧再讨论。计划仅保留当前阶段和完成标准，运行明细进入既有结构化证据。
-
-- 当前流程与能力职责：[ARCHITECTURE](ARCHITECTURE.md)。
-- 当前配置、维护与恢复：[OPERATIONS](OPERATIONS.md)。
-- 本轮收敛证据：[阶段8验收的maintenance.framework_convergence](../evaluation/manifests/p333-stage8-engineering-v1.json)。
-- 最近已保存的运行快照（使用时核对run与campaign身份）：[pilot.latest_observed](../evaluation/manifests/p333-stage6-live-pilot-v1.json)。
-- 前轮未部署恢复适配：[X43 maintenance.p24_x18_framework_adapter](../evaluation/manifests/p333-materials-validation-v1.json)。
-
-本次修改前的路线图保存在Git提交`6bb5d39`的`docs/plan.md`，可用`git show 6bb5d39:docs/plan.md`查看；旧验收JSON不随本次文档修改而改写。
-
-迁移前旧计划完整保存在Git提交`a025370d9b3869695df9fa363912bba8705ed516`的`docs/plan.md`，blob为`215ae98a06f7e59845e381497d56b67b04c3040a`。可用`git show a025370:docs/plan.md`查看。旧验收继续绑定其原源码，不追溯改写。
+- 本文件只写目标、阶段、验收、交接；不写流水账。
+- 关键文件、ADR、当前状态写 [CONTEXT](CONTEXT.md)。
+- 可勾选任务、证据路径写 [TASKS](TASKS.md)。
+- 每阶段开始/结束更新三份文档；每完成一个任务勾选并写证据。
+- 历史文档和 manifest 只追加索引，不改写；真实 run、响应、费用、失败保持原样。

@@ -139,6 +139,60 @@
         "community behavior",
         "enforcement and reporting"
       ]
+    },
+    {
+      "change_kind": "project_context_and_decision_record",
+      "code_signals": [
+        "src/edara/framework",
+        "evaluation/manifests/feature-registry-v1.json",
+        "docs/plan.md"
+      ],
+      "document": "docs/CONTEXT.md",
+      "stable_scope": [
+        "key files",
+        "architecture summary",
+        "decision records",
+        "invariants",
+        "glossary"
+      ]
+    },
+    {
+      "change_kind": "phase_task_checklist",
+      "code_signals": [
+        "src/edara/framework",
+        "docs/plan.md",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "docs/TASKS.md",
+      "stable_scope": [
+        "phase checklist",
+        "acceptance",
+        "evidence paths"
+      ]
+    },
+    {
+      "change_kind": "historical_run_snapshot",
+      "code_signals": [
+        "evaluation/manifests/p333-stage6-live-pilot-v1.json"
+      ],
+      "document": "docs/HANDOFF-2026-10-20.md",
+      "stable_scope": [
+        "pre-P0 snapshot",
+        "historical evidence"
+      ]
+    },
+    {
+      "change_kind": "historical_document_index",
+      "code_signals": [
+        "evaluation/manifests/test-catalog-v1.json",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "docs/history/README.md",
+      "stable_scope": [
+        "historical documents",
+        "manifest index",
+        "current-versus-historical boundary"
+      ]
     }
   ],
   "documents": [
@@ -287,6 +341,60 @@
       "path": ".github/pull_request_template.md",
       "replacement_paths": [],
       "role": "pull_request_evidence_intake"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/framework",
+        "evaluation/manifests/feature-registry-v1.json",
+        "docs/plan.md"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "architecture_owners",
+      "path": "docs/CONTEXT.md",
+      "replacement_paths": [],
+      "role": "context_and_decision_record"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/framework",
+        "docs/plan.md",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "project_maintainer",
+      "path": "docs/TASKS.md",
+      "replacement_paths": [],
+      "role": "phase_task_checklist"
+    },
+    {
+      "authoritative_sources": [
+        "evaluation/manifests/p333-stage6-live-pilot-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "historical",
+      "owner_role": "project_maintainer",
+      "path": "docs/HANDOFF-2026-10-20.md",
+      "replacement_paths": [
+        "docs/handoffs/phase0.md"
+      ],
+      "role": "historical_run_snapshot"
+    },
+    {
+      "authoritative_sources": [
+        "evaluation/manifests/test-catalog-v1.json",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "historical",
+      "owner_role": "project_maintainer",
+      "path": "docs/history/README.md",
+      "replacement_paths": [
+        "docs/plan.md",
+        "docs/CONTEXT.md"
+      ],
+      "role": "historical_document_index"
     }
   ],
   "policies": {
@@ -299,5 +407,5 @@
   },
   "runtime_markdown_assets": [],
   "schema_version": "edara.public-docset/v2",
-  "target_manual_document_count": 11
+  "target_manual_document_count": 15
 }

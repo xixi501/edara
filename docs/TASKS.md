@@ -1,0 +1,105 @@
+# E-DARA 任务清单
+
+> 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
+> 当前阶段：**P0**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+
+## P0：文档对账与基线冻结
+
+- [x] P0-01 只读核对当前 run 的 decisions/science/reviews/proposal/reads/operations/费用
+  - 证据：`4ee7e52b...`：8 decisions、0 science、0 review、1 problem_anchor、1,304 reads、284 model ops、202 summary ops、3,555,788 spent、477,771 held
+- [x] P0-02 记录 branch/HEAD/工作树/用户修改
+  - 证据：branch `codex/framework-migration`；HEAD `460d4cd475fd00c89081cdd110f1b236ec55261d`；仅 `docs/GROUP-MEETING-2026-10-19.md` 用户修改
+- [x] P0-03 归档当前 run，确认不再 resume/开维护包
+  - 证据：本文件/`docs/handoffs/phase0.md`；运行目录未写入
+- [x] P0-04 重写 `docs/plan.md`
+  - 证据：本 commit；三份主文档链接有效
+- [x] P0-05 新建 `docs/CONTEXT.md`
+  - 证据：本文件同 commit；含 ADR-001..015
+- [x] P0-06 新建 `docs/TASKS.md`
+  - 证据：本文件
+- [x] P0-07 重写 `docs/ARCHITECTURE.md` 为当前/目标架构
+- [x] P0-08 重写 `docs/OPERATIONS.md` 为 P0/P1 操作与安全边界
+- [x] P0-09 重写 `README.md` 当前状态/能力/限制
+- [x] P0-10 更新 `evaluation/README.md` 证据分层/历史状态
+- [x] P0-11 标历史 `docs/HANDOFF-2026-10-20.md`、test-catalog、feature-registry
+- [x] P0-12 新建 `docs/history/README.md` 历史索引
+- [x] P0-13 新建 `evaluation/manifests/p0-baseline-20261020.json`
+- [x] P0-14 更新 `docs/docset.json` 文档职责
+- [x] P0-15 检查文档链接/JSON 合法性
+- [ ] P0-16 写 `docs/handoffs/phase0.md`
+- [ ] P0-17 本地提交 P0 文档改动（不 push/merge）
+
+**P0 gate**：P0-04..P0-17 全部完成，用户验收后才进入 P1a。
+
+## P1a：单篇 Evidence Map（≤$0.4）
+
+- [ ] P1a-01 建立薄 runner：jobs/lease/幂等提交
+- [ ] P1a-02 建立最小 `research.db` schema
+- [ ] P1a-03 Scout：检索/获取/解析/PaperOutline
+- [ ] P1a-04 Atomizer：按 section 提取 atom/statement + exact quote
+- [ ] P1a-05 Linker：supports/contradicts/bounds/extends 边
+- [ ] P1a-06 Evidence Card + claim 硬 Gate/覆盖软 Gate
+- [ ] P1a-07 partial admission（有效对象先入库）
+- [ ] P1a-08 关闭 summary/memory；按 section/chunk 读
+- [ ] P1a-09 删除 sync 栈及 4 个测试
+- [ ] P1a-10 单篇 fake golden slice
+- [ ] P1a-11 单篇真实 run（≤$0.4）
+- [ ] P1a-12 `docs/handoffs/phase1a.md`
+
+**P1a gate**：2–3 atom、3–5 edge、1 份 Evidence Map、1 次 Review；≤$0.4；0 外部维护；0 有效对象丢失；0 summary；崩溃/重启幂等。
+
+## P1b：Decision Brief + 两个 idea 分支（≤$0.6）
+
+- [ ] P1b-01 GapFinder：gap motifs
+- [ ] P1b-02 NearestWork：每个 gap/idea 的最近邻检索
+- [ ] P1b-03 Ideator：2 个 idea 分支 + operator/prediction/falsifier
+- [ ] P1b-04 Critic：独立评审 idea/edge
+- [ ] P1b-05 Branch/Statepoint/Budget：spawn/compare/promote/prune
+- [ ] P1b-06 Decision Brief 装配
+- [ ] P1b-07 分支失败/剪枝保留证据/费用
+- [ ] P1b-08 单篇 fake/真实 run（P1 合计 ≤$1）
+- [ ] P1b-09 `docs/handoffs/phase1b.md`
+
+**P1b gate**：1–2 gap、2 idea、1 NearestWork 表、1 compare、1 promote、1 prune、1 份 Decision Brief；≤$0.6；0 有效对象丢失；0 summary。
+
+## P2：多篇证据图 + 方向树 + Method/Plan（≤$5）
+
+- [ ] P2-01 3–5 篇检索/解析/证据图
+- [ ] P2-02 canonical mechanism + Condition 对齐
+- [ ] P2-03 2–3 gap、2–3 idea、method 分支
+- [ ] P2-04 best-first；promote/prune/merge/stale/rollback
+- [ ] P2-05 完整 subagents；Critic 独立模型家族/context
+- [ ] P2-06 Review 4–8 条/批；partial admission
+- [ ] P2-07 一张 recovery 表；删除 lane/guard/attempt/continuation
+- [ ] P2-08 CLI 9 命令；冻结 study/report/experiment
+- [ ] P2-09 测试 100–150；真实多篇 run（≤$5）
+- [ ] P2-10 `docs/handoffs/phase2.md`
+
+**P2 gate**：3–5 篇、2–3 gap、2–3 idea、1–2 method、1 promote/merge、1 prune、1 stale/rollback；0 unknown 重发；0 未入账；0 外部维护。
+
+## P3：Proposal + UX
+
+- [ ] P3-01 选中/merge 分支 → Designer Method/Plan
+- [ ] P3-02 Editor 装配 Proposal
+- [ ] P3-03 Final Reviewer 终审
+- [ ] P3-04 CLI 9 命令 + `status --tree` + export
+- [ ] P3-05 可读性/可追溯性验收（不宣称科学有效性）
+- [ ] P3-06 `docs/handoffs/phase3.md`
+
+**P3 gate**：一份可读 Proposal 或明确 incomplete；人能回答缺口/依据/验证/反证；无 fake acceptance。
+
+## P4：可选能力（单独授权）
+
+- [ ] P4-01 人工盲评/baseline
+- [ ] P4-02 JEV 选段
+- [ ] P4-03 memory
+- [ ] P4-04 外部评委
+- [ ] P4-05 真实实验/报告/Study
+
+## 文档维护
+
+- [ ] 每阶段开始：更新 plan 当前阶段、CONTEXT 当前状态、TASKS gate
+- [ ] 每阶段结束：写 `docs/handoffs/phaseN.md`；更新三份主文档
+- [ ] 每个 ADR：追加到 CONTEXT，不删除旧 ADR
+- [ ] 历史文档/manifest：只追加索引，不改写
+- [ ] 用户文件 `docs/GROUP-MEETING-2026-10-19.md`：不覆盖、不提交

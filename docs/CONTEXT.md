@@ -1,0 +1,190 @@
+# E-DARA 上下文与决策记录
+
+> 本文件保存**关键文件、架构、不变量、术语和决策记录**，供后续对话/工程接手时快速恢复上下文。当前路线见 [plan](plan.md)，任务清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+
+## 1. 当前状态（P0）
+
+| 项 | 值 |
+|---|---|
+| branch | `codex/framework-migration` |
+| P0 起始 HEAD | `460d4cd475fd00c89081cdd110f1b236ec55261d` |
+| 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
+| 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
+| run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |
+| 真实 run 源码 | M3 `a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7` |
+| M4 准备 | `bed62bdc...` / `f1bba4e`，maintenance-04 已安装/离线验证，**未激活到 run** |
+| 正式 science 制品 | 0 |
+| 独立 Review / 候选 / Proposal | 0 / 0 / 0；仅 1 个初始 `problem_anchor` |
+| 读集记录 | 1,304 |
+| 模型调用 operation | 284（attempts 292） |
+| 摘要 operation | 202（attempts 209） |
+| 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
+| 当前测试 | 199 个测试文件、约 1,287 个 `test_` 函数 |
+| 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
+| 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
+
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环未打通。P0 只做文档对账与基线，不改运行代码。
+
+## 2. 目标架构（P1 起）
+
+```text
+Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
+      → Ideator → Critic → Designer → Editor → Final Reviewer
+```
+
+- **Policy**：科研指挥官，输出 `intent + target`，事件驱动；不直接调工具。
+- **Subagents**：Scout（检索/获取/解析/PaperOutline）、Atomizer（按 section 提取）、Linker（证据边）、GapFinder（图 motif）、Ideator（方向）、Critic（独立评审）、Designer（Method/Plan）、Editor（装配）、Final Reviewer（终审）。
+- **证据图**：全局、累积、共享；节点/边 + Condition + canonical Mechanism；图是 artifact 的派生索引。
+- **方向树**：局部、竞争、可回退；Branch/Statepoint/Budget；全局证据不被分支失败删除。
+- **Runtime**：SQLite job queue + lease + 幂等提交；不以 LangGraph 为核心；LangChain 暂留 subagent 内部。
+
+## 3. 关键文件
+
+### 3.1 当前仍可参考的既有实现
+
+| 文件 | 作用 | 备注 |
+|---|---|---|
+| `src/edara/framework/runtime/host.py` | 当前 live 并发/唤醒 | P1 起由薄 runner 替代 |
+| `src/edara/framework/runtime/control.py` | Policy 控制图 | 目标形态参考，不保留 LangGraph 依赖 |
+| `src/edara/framework/runtime/task_graph.py` | 任务执行图 | 目标 subagent/job 的参考 |
+| `src/edara/framework/storage/live_calls.py` | 调用/预算/unknown 账本 | 规则保留，P1 适配新表 |
+| `src/edara/framework/storage/science_repository.py` | 科学观察/任务包 | 需拆小、去全量 coverage |
+| `src/edara/framework/storage/science_submission.py` | 科学提交 | 需 partial admission；参考 `_record_extraction_modules` |
+| `src/edara/framework/storage/proposal_repository.py` | Proposal 链 | P3 参考 |
+| `src/edara/framework/design/rubrics_data.py` | 14 项 Rubrics | 保留为 Proposal Review checklist |
+| `src/edara/framework/providers/live.py` | 真实模型/重试/容量 | 规则保留，P1 适配 |
+| `src/edara/framework/literature/` | 检索/解析/Docling | 保留 |
+| `src/edara/framework/storage/blobs.py` | 内容寻址 | 保留 |
+
+### 3.2 计划新增（P1）
+
+| 路径 | 作用 |
+|---|---|
+| `runtime/jobs.py` | job queue、lease、幂等 |
+| `runtime/policy_loop.py` | 事件驱动 Policy |
+| `runtime/agents/scout.py` | 检索/获取/解析/outline |
+| `runtime/agents/atomizer.py` | atom/statement + quote |
+| `runtime/agents/linker.py` | 证据边 |
+| `runtime/agents/gapfinder.py` | gap motifs |
+| `runtime/agents/ideator.py` | idea + operator |
+| `runtime/agents/critic.py` | 独立 Review |
+| `runtime/agents/brief.py` | Decision Brief 装配 |
+| `domain/frame.py` | Frame（provided/derived） |
+| `storage/research_db.py` | 新 schema/连接 |
+| `storage/evidence_cards.py` | Evidence Card |
+| `storage/branches.py` | Branch/Statepoint/Budget |
+
+### 3.3 计划删除/归档
+
+- 删除：`runtime/graph.py`、`runtime/policy.py`、`runtime/workers.py`、`domain/kernel.py`、`storage/repository.py`、`storage/calls.py` 及 4 个 sync 测试（P1a；只被测试引用）。
+- 归档：逐案 maintenance/attempt/continuation、5 条反馈 lane（P2）。
+- 冻结：`study_*`、`report_*`、`experiments`（P2，optional）。
+- 历史：旧 test-catalog/feature-registry、旧 handoff、旧 plan/architecture/operations（Git/历史索引保留）。
+
+## 4. 数据模型与不变量
+
+### 4.1 对象
+
+`Frame / Paper / Section / Span / Atom / Statement / Mechanism / Condition / Gap / Idea / Review / Branch / Statepoint / Job / Call / Decision`。
+
+### 4.2 不变量
+
+1. **admission ≠ acceptance**：来源/schema/引用/预算有效只产生 `admitted`；科学接受只能由匹配 hash 的 Review 产生。
+2. **claim 必须有 exact quote/span**；没有 quote 不能 admitted。
+3. **不做 source 抽象摘要**；上下文压缩只做抽取式 Evidence Card + 导航 outline。
+4. **图是派生视图**：`atoms/statements/relations/reviews` 是权威；`graph_nodes/edges` 可重建。
+5. **Condition 是一等节点**；`conflict` 必须条件可比，否则记 `bounds`。
+6. **Mechanism canonical**；论文内 atom 是实例；合并/别名需 Reviewer。
+7. **证据全局，方向局部**；分支失败不删除全局 evidence。
+8. **回退不删除**：statepoint 指针移动；子分支 artifacts/费用/unknown 保留。
+9. **预算花费不可退**；未花分配可回收；unknown hold 不因 prune 释放。
+10. **unknown 不盲重发**；not_sent 有界重试；代码异常暂停。
+11. **Review 独立**：Reviewer 不看作者对话/摘要，只看 artifact + source + frame。
+12. **每 claim 最多 1 次修订 + 1 次复审**；`insufficient` 不能当 accepted。
+13. **旧 run 只读**；不迁移旧 DB、不改写旧响应/费用/失败。
+
+### 4.3 Review codes
+
+| code | 性质 | 处理 |
+|---|---|---|
+| `quote_missing` / `quote_not_support` / `source_unauthorized` | blocking | claim rejected |
+| `condition_unknown` / `limitation_missing` | non-blocking | accepted_with_limits |
+| `coverage_gap` / `baseline_missing` | non-blocking | gap/finding |
+| `insufficient_context` | 非科学负评 | 补 quote/read_section |
+| `insufficient_repeat` | 停止 | open issue，不再循环 |
+
+## 5. 决策记录（ADR）
+
+| ID | 决策 | 理由 | 状态 |
+|---|---|---|---|
+| ADR-001 | 首个交付 Evidence Map + Decision Brief，不先追完整 Proposal | 先证明科研前半段可用；失败也留下价值 | accepted |
+| ADR-002 | 当前 phase4 run 归档，不再 resume | 0 正式 science；继续投入边际收益低 | accepted |
+| ADR-003 | 目标 runtime 不用 LangGraph，改薄 job queue | 当前 LangGraph 产生两套图/host、588MB checkpoint、2.49MB prompt；工程负担未下降 | accepted（P1 验证） |
+| ADR-004 | Policy 保留为科研指挥官 | 用户目标是有状态的自适应 autoresearch；当前问题是菜单/状态，不是 Policy 本身 | accepted |
+| ADR-005 | Policy 动作用高层 intent + target | 避免模型直接调工具/越权；subagent 内部才用工具循环 | accepted |
+| ADR-006 | 证据图 claim 级 + Condition 节点 + canonical Mechanism | 支持 gap/transfer/combine；条件可比是冲突判断前提 | accepted |
+| ADR-007 | 图是 artifact 的派生视图 | 避免两套权威；可重建、可审计 | accepted |
+| ADR-008 | 压缩用抽取式 Evidence Card，不做 source 抽象摘要 | 避免摘要丢条件/细节导致来源审查失败 | accepted |
+| ADR-009 | Review：claim 硬 Gate + 覆盖软 Gate；允许 insufficient | 该过的过、该缺的缺；避免全或无和无限循环 | accepted |
+| ADR-010 | 证据全局 + 方向树；失败 scout 不删论文 | 搜索/证据是累积的；竞争只发生在 idea/method | accepted |
+| ADR-011 | 方向树 best-first/beam；statepoint 回退保留历史 | 研究奖励稀疏，先不上 MCTS；回退不删除证据/费用 | accepted |
+| ADR-012 | P1 拆 P1a/P1b | 避免运行时+数据模型+科研流程同时重写 | accepted |
+| ADR-013 | 每个 gap/idea 独立 NearestWork | 防止旧想法当新想法；Critic 必须有最近邻证据 | accepted |
+| ADR-014 | P0 先清理文档并建三份主文档 | 旧 plan/registry/catalog 会误导；先统一事实 | accepted |
+| ADR-015 | P3 只做可读性/可追溯性验收，不宣称科学有效性 | 用户选择；科学评价放 P4 可选 | accepted |
+
+## 6. 术语
+
+- **Atom**：来源绑定的机制主张（mechanism/conditions/effect/limitations/span）。
+- **Statement**：来源绑定的经验发现（dataset/metric/baseline/result/conditions/span）。
+- **Evidence Card**：claim + exact quote(s) + conditions + limitations + source；压缩的唯一合法形态。
+- **Gap**：图上的结构机会（冲突、未测条件、缺桥、缺基线等）。
+- **Idea**：gap 子图 + operator + 预测/反例 + 最近邻 + 验证草图。
+- **Branch**：一条竞争性研究方向；有预算、状态、statepoint。
+- **Statepoint**：分支已提交 job/artifact 的执行位置；回退指针，不是 DB 副本。
+- **NearestWork**：针对 gap/idea 的最近邻检索与差异表。
+- **Admission / Acceptance**：来源有效 / 科学 Review 通过。
+
+## 7. 证据与命令
+
+P0 基线证据：[p0-baseline-20261020.json](../evaluation/manifests/p0-baseline-20261020.json)。当前 run 的只读观测仍可用冻结解释器/observer；不要用开发树直接 resume 旧 run。
+
+常用只读核对：
+
+```powershell
+git status --short --branch
+git log -1 --oneline
+# SQLite 只读：mode=ro + PRAGMA query_only=ON
+```
+
+测试统一走 `python tools/test_runner.py run -- ...`；P0 不做代码测试。旧 run 的 request/response/blob/账本/checkpoint 保持只读。
+
+## 8. 文档地图
+
+| 文档 | 作用 |
+|---|---|
+| [plan.md](plan.md) | 当前路线图：做什么、怎么做、阶段/验收 |
+| `CONTEXT.md` | 本文件：关键文件、架构、决策、术语 |
+| [TASKS.md](TASKS.md) | 可勾选任务清单与证据路径 |
+| `docs/handoffs/phaseN.md` | 每阶段交接快照 |
+| [history/README.md](history/README.md) | 历史文档/证据索引，不作为当前验收 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 当前/目标架构说明 |
+| [OPERATIONS.md](OPERATIONS.md) | 操作、恢复、安全边界 |
+| [evaluation/README.md](../evaluation/README.md) | 证据分层与当前验收状态 |
+
+## 9. 未知与待验证
+
+- 单篇 2–3 个 atom 是否能稳定通过 claim 硬 Gate；P1a 验证。
+- 抽取式 Evidence Card 是否足以支撑 gap/idea；P1b 验证。
+- NearestWork 的检索质量/成本；P1b 验证。
+- 方向树 breadth/depth 与预算的最佳组合；P2 验证。
+- 不做抽象摘要是否会导致上下文超限；P1a/P1b 观察。
+- P3 只做可读性验收，科学有效性仍未证明；P4 可选人工盲评/baseline。
+
+## 10. 维护规则
+
+- 每阶段开始/结束更新本文件"当前状态"。
+- 新决策追加 ADR；不删除旧 ADR，状态可标 superseded。
+- 关键文件变化同步"关键文件"表。
+- 不把运行流水写进本文件；流水进 handoff/manifest。
+- 历史文档只追加索引，不改写；用户文件不动。

@@ -25,12 +25,16 @@ def project_observation(observation):
     """Keep current control facts; historical prose stays in exact-read memory."""
     value = observation.model_dump(mode="json")
     handled, research = set(), []
+    maintenance_failures = {failure["task_id"] for view in value["research"]
+        for failure in view.get("current_execution_failures", ())
+        if failure.get("maintenance_receipt") and failure.get("current_failure") is not None}
     for view in value["research"]:
         proposal = view.get("proposal", {})
         feedback = [*view.get("source_review_feedback", ()), *view.get("author_feedback", ()),
                     *proposal.get("review_submission_feedback", ())]
         handled.update(item["original_task_id"] for item in feedback
-                       if item.get("status") in {"handled", "superseded"})
+                       if item.get("status") in {"handled", "superseded"}
+                       and item["original_task_id"] not in maintenance_failures)
         item = {key: view[key] for key in (
             "target_id", "question", "question_revision", "evidence_revision", "sources_count",
             "documents_count", "review_pending", "unextracted_document_ids", "pending_extract_span_ids",
@@ -59,6 +63,9 @@ def project_observation(observation):
             if open_gaps.intersection(outcome["intent"]["request"]["gap_ids"])]
         item["active_feedback"] = [_feedback_projection(entry) for entry in feedback
                                    if entry.get("status") not in {"handled", "superseded"}]
+        if view.get("current_execution_failures"):
+            item["current_execution_failures"] = [failure for failure in view["current_execution_failures"]
+                                                  if failure["task_id"] not in handled]
         if proposal:
             item["proposal"] = {key: proposal[key] for key in (
                 "problem", "anchor_id", "subjects", "selection", "no_progress", "revision_progress", "resources") if key in proposal}

@@ -320,9 +320,10 @@ def _module_mapping_problem(task, repo, draft):
         package = repo._package(db, task)
         mappings = extraction_mapping_diagnostics(repo, db, task, package, draft,
                                                   repo._science_reads(db, task.task_id))
-    defects = [item for item in mappings if item["code"] == "module_mapping"]
+    defects = [item for item in mappings if item["code"] in {"module_mapping", "missing_module_mapping"}]
     if defects:
-        return ("Mapped scientific objects must cite at least one of their module's exact source spans. "
+        return ("Every newly extracted atom, statement and relation needs an explicit module mapping. "
+                "Mapped scientific objects must cite at least one of their module's exact source spans. "
                 "Correct your module declarations using the authorized objects and original sources; "
                 "do not invent citations or reread already delivered text solely to change the read count. "
                 + json.dumps(defects, sort_keys=True, ensure_ascii=False))

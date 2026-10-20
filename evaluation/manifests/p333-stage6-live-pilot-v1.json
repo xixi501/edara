@@ -4869,23 +4869,23 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-20T02:06:08.305362+00:00",
+    "observed_at": "2026-10-20T02:47:37.157718+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
     "mode": "independent_research",
-    "paused": false,
+    "paused": true,
     "stopped": false,
-    "owner_os_lock": "held",
-    "frozen_python_process_verified": true,
+    "owner_os_lock": "free",
+    "frozen_python_process_verified": false,
     "control_snapshot_verified": true,
     "source_version": "a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7",
     "counts": {
-      "decisions": 7,
+      "decisions": 8,
       "documents": 10,
       "proposal_artifacts": 1,
       "science_artifacts": 0,
-      "science_reads": 1056,
+      "science_reads": 1304,
       "science_reviews": 0,
       "sources": 11
     },
@@ -4899,11 +4899,11 @@
         "phase": "received"
       },
       {
-        "attempts": 204,
-        "cost": 1998266,
+        "attempts": 292,
+        "cost": 3219483,
         "held": 0,
         "kind": "model",
-        "operations": 197,
+        "operations": 284,
         "phase": "received"
       },
       {
@@ -4915,17 +4915,17 @@
         "phase": "received"
       },
       {
-        "attempts": 145,
-        "cost": 228388,
+        "attempts": 209,
+        "cost": 336305,
         "held": 477771,
         "kind": "summary",
-        "operations": 138,
+        "operations": 202,
         "phase": "received"
       }
     ],
     "campaign": {
       "held_microusd": 477771,
-      "spent_microusd": 2226654
+      "spent_microusd": 3555788
     },
     "current_failures": [
       {
@@ -4952,16 +4952,26 @@
         "code": "scope_violation",
         "message": "Source span lies outside the task package",
         "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:4:method:extract"
+      },
+      {
+        "code": "unbound_artifact",
+        "message": "Every newly extracted scientific object needs an explicit module mapping",
+        "original_failure": {
+          "code": "outcome_unknown",
+          "message": "Provider request deadline elapsed before a complete raw response was captured; no automatic resend",
+          "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
+        },
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
       }
     ],
     "pending_task_ids": [
-      "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
+      "4ee7e52b4ead42db8059459cb82c0a3c:decision:7:method:extract"
     ],
     "automation_status": "ACTIVE",
-    "note": "M3 exact same-run maintenance restored the original summary operation: send1 unknown retained, send2 received/cost697, original hold477771 unchanged. Original task continues; no new run/task or scientific acceptance is claimed. Original stop decision and failure remain immutable.",
+    "note": "Native task7 cooperatively paused and drained while the proven missing-mapping/current-failure delivery defect is repaired. No new scientific submission. Original task5 raw/failure/cost58024 and M3 original unknown hold477771 remain. Proposed M4 is source-only: no task5 replay, retry grant, or task7 package replacement.",
     "control_snapshot_reason": null,
-    "last_verified_control_at": "2026-10-20T02:06:08.305362+00:00",
-    "pending_task_evidence": "Frozen verified control snapshot.",
+    "last_verified_control_at": "2026-10-20T02:47:37.157718+00:00",
+    "pending_task_evidence": "Verified control snapshot.",
     "sleep_interruption": {
       "evidence": "Windows Power-Troubleshooter event 1",
       "sleep_at": "2026-10-19T18:35:07.9021397Z",
@@ -4975,6 +4985,18 @@
       "assessment": "Original deadline failure and hold retained; explicit bounded same-operation recovery received and settled the second attempt.",
       "outcome": "original_attempt_unknown_preserved; second_attempt_received",
       "slot_release_receipt": "maintenance-02/summary-deadline-slot-release.json"
+    },
+    "post_recovery_submission": {
+      "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract",
+      "operation_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract/worker/111",
+      "response_sha256": "0bf6335871c2ee152abd6fd246a35d059816132dbe0ad1ca4f78938fce3c410e",
+      "send_count": 1,
+      "cost_microusd": 58024,
+      "code": "unbound_artifact",
+      "message": "Every newly extracted scientific object needs an explicit module mapping",
+      "successor_task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:7:method:extract",
+      "formal_submission": false,
+      "original_unknown_preserved": true
     }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",

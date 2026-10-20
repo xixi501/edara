@@ -87,6 +87,10 @@ edara-framework maintenance-apply --workspace <workspace> --run-id <run-id> --in
 
 `catalog_screening_guards` 仅接收已保存、完整结算的作者稿及其精确目录筛选失败：冻结材料目录中有该来源、没有解析文档，稿中使用 `catalog` 与空引用，且全稿没有其他越权绑定。预览同时验证原 task、正常 worker 请求及真实 wire；unknown、未结算、格式修复引文和混合越权均不能借此准入。此 guard 只更新执行绑定，不生成失败任务 replay、重试 grant 或新任务；已有后继从自己的 checkpoint 继续，旧稿、失败和费用全部保留。
 
+`module_mapping_guards` 用于同类执行反馈部署：绑定最新完整结算的正常作者稿、实际wire、原HTTP与归一化稿一致性，以及当前有效的漏映射失败。原始失败和维护后新失败分别保留；共享模块结构校验继续拒绝重复、越权、缺读、不可靠引用等混合缺陷。此入口只切换执行源码，不修改旧稿、不重放失败任务、不授新次数或预算；已有后继保持原冻结包与checkpoint。新输出的未映射atom、statement或relation由原ToolStrategy逐项反馈给作者，程序不替作者选择模块或补科学关系。
+
+Policy紧凑观察和工程记忆使用同一只读失败视图，明确原失败、当前失败及维护回执。旧`handled/superseded`不能盖住维护后的新失败；旧工程摘要在状态指纹变化后仅作为历史，不能继续充当当前错误解释。该视图不改变任务菜单权限、正式Review状态或科学Gate。
+
 `local_read_batch_guards` 绑定原 `operation_id`、最新 worker `checkpoint_id` 和 `error_task_id`。只有完整结算的正常 worker 本地读取批次、全部既有工具准入记录，以及该 checkpoint 保存的工具节点 `database is locked` 错误共同成立时，才允许部署已验收的本地执行修复。它不生成任务重放或传输重试额度；原 checkpoint 继续未完成工具，已保存的模型响应和成功 ToolMessage 复用。未知响应、未结算、非本地工具、错误 checkpoint 或普通 scope 拒绝不能借此恢复。
 
 新生成的 `resume.py` 分别保存 stdout、stderr 与原 CLI 退出码。CLI 的错误JSON即使只写入stderr，也会保留为失败结果；警告不取代错误，空或非JSON输出产生明确的包装器诊断，不再用空stdout解析错误掩盖原故障。旧冻结脚本不热改，读取旧运行时仍应核对其原stderr。

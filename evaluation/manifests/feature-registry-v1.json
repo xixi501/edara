@@ -24063,6 +24063,14 @@
             "evidence_location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
             "evidence_field": "maintenance.local_read_lock_contention",
             "fixed_test_nodes_passed": 90
+          },
+          "missing_module_mapping_current_failure": {
+            "status": "offline_validated_pending_deployment",
+            "problem": "A complete extract draft omitted all relation module keys, but only wrong existing mappings received ToolStrategy feedback. The post-maintenance failure was retained in metadata but compact Policy and engineering memory still exposed the original timeout.",
+            "scope": "Extend existing read-only mapping diagnostics and original ToolStrategy; project effective execution failures with original/receipt provenance into Policy and engineering memory. Do not edit frozen task packages, invent scientific mappings, replay task5, add grants, or weaken submission/Review Gates.",
+            "evidence": "evaluation/manifests/p333-completed-review-feedback-v1.json#maintenance.missing_module_mapping_current_failure",
+            "source_version": "bed62bdc78414d95dab078b388c62fa408ddd435b5a26f7a6349f8eb212df2b5",
+            "distinct_passed": 93
           }
         }
       },
@@ -24077,7 +24085,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-completed-review-feedback-v1.json",
         "schema_version": "edara.completed-review-feedback-acceptance/v1",
-        "sha256": "77494ead72cd08aafe899ffbb94be0f335072594ab62b95f2f610d785285af81",
+        "sha256": "d1a5271a30d1af4913c3e8eb9ebf447e2695c057e02bd9015bf905e881bd34a8",
         "verdict": "passed",
         "verdict_field": "maintenance.first_delivery.status"
       },

@@ -2313,6 +2313,178 @@
           }
         ]
       }
+    },
+    "missing_module_mapping_current_failure": {
+      "status": "offline_validated_pending_deployment",
+      "source_version": "bed62bdc78414d95dab078b388c62fa408ddd435b5a26f7a6349f8eb212df2b5",
+      "actual_diagnosis": {
+        "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
+        "task_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract",
+        "operation_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract/worker/111",
+        "response_sha256": "0bf6335871c2ee152abd6fd246a35d059816132dbe0ad1ca4f78938fce3c410e",
+        "send_count": 1,
+        "cost_microusd": 58024,
+        "missing_relation_mappings": 6,
+        "atoms_and_statements_mapped": true,
+        "formal_submission": false,
+        "new_failure_absent_from_policy_and_successor_wire": true,
+        "original_unknown_recovered_before_this_failure": true
+      },
+      "preserved_boundaries": [
+        "Original author alone chooses or revises module mappings; no program-written science.",
+        "Existing source/read/authority/currentness and independent Review Gates unchanged.",
+        "Original failed task5 is not replayed; pending task7 package/checkpoint continues unchanged.",
+        "Source-only maintenance has no retry grant or budget reset; M3 unknown hold477771 and attempts retained.",
+        "Effective failure is a read-only projection with original failure and maintenance receipt; no parallel failure store."
+      ],
+      "zero_send_diagnostic": {
+        "preview_id": "4db80a6176f9d9458e4ae639fa249b3a8e0af093cf7443c2d7d6c422c31c7c4d",
+        "missing_module_mapping_items": 6,
+        "grants": [],
+        "replay": [],
+        "applied": false
+      },
+      "checks": {
+        "same_task_feedback_actual_wire": true,
+        "no_program_written_science": true,
+        "normalized_raw_binding": true,
+        "mixed_structure_and_authority_rejected": true,
+        "original_failure_and_unknown_retained": true,
+        "current_failure_policy_and_memory_delivery": true,
+        "stale_summary_excluded": true,
+        "old_handled_does_not_hide_new_failure": true,
+        "source_only_no_replay_or_grant": true,
+        "pending_successor_checkpoint_preserved": true
+      },
+      "full_suite": false,
+      "scientific_acceptance_claimed": false,
+      "validation": {
+        "source_version": "bed62bdc78414d95dab078b388c62fa408ddd435b5a26f7a6349f8eb212df2b5",
+        "distinct_passed": 93,
+        "batches": [
+          {
+            "name": "phase4-module-mapping-final.xml",
+            "sha256": "f4b0260cf79798a8770cba6b439afd6086e4774b2bc4090c5eceee4230edd407",
+            "nodes": [
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_reaches_next_worker_wire_and_author_corrects_it[atom]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_reaches_next_worker_wire_and_author_corrects_it[statement]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_reaches_next_worker_wire_and_author_corrects_it[relation]",
+              "tests.framework.test_missing_module_mapping_feedback::test_mapping_feedback_checkpoint_reuses_saved_response_and_original_task[after_response_saved]",
+              "tests.framework.test_missing_module_mapping_feedback::test_mapping_feedback_checkpoint_reuses_saved_response_and_original_task[after_worker_result]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_does_not_soften_other_scope_or_endpoint_errors[foreign_span]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_does_not_soften_other_scope_or_endpoint_errors[unknown_endpoint]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_does_not_soften_other_scope_or_endpoint_errors[unknown_mapping_key]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_does_not_soften_other_scope_or_endpoint_errors[foreign_document]",
+              "tests.framework.test_missing_module_mapping_feedback::test_missing_mapping_diagnostics_preserve_unread_obligations",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_mapping_guard_changes_source_only_and_keeps_failed_history[False]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_mapping_guard_changes_source_only_and_keeps_failed_history[True]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_preserves_pending_successor_checkpoint_and_never_replays_failed_task",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[wrong_failure]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[unknown]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[unsettled]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[wrong_task]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[duplicate]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[missing_wire]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[tampered_wire]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[missing_raw]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[summary]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_rejects_unproved_or_ineligible_original_draft[tampered_normalized_response]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_checks_complete_raw_draft_beyond_its_failure_label[duplicate_module-unbound_source]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_checks_complete_raw_draft_beyond_its_failure_label[duplicate_span-unread_source]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_checks_complete_raw_draft_beyond_its_failure_label[blank_reason-invalid_model_output]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_checks_complete_raw_draft_beyond_its_failure_label[uncertain_module-uncertain_source]",
+              "tests.framework.test_missing_module_mapping_feedback::test_module_guard_checks_complete_raw_draft_beyond_its_failure_label[omitted_required_module-invalid_model_output]"
+            ],
+            "passed": 28
+          },
+          {
+            "name": "phase4-current-failure-final-bed62.xml",
+            "sha256": "98757be501381bf32cec0e2fa4d6f7732894df14891b7d182158f96a738cddde",
+            "nodes": [
+              "tests.framework.test_current_maintenance_failure::test_current_failure_observation_preserves_original_and_recovery_identity",
+              "tests.framework.test_current_maintenance_failure::test_policy_wire_and_memory_use_current_failure_without_reusing_old_summary",
+              "tests.framework.test_current_maintenance_failure::test_failure_projection_excludes_other_target_and_private_evaluation[False]",
+              "tests.framework.test_current_maintenance_failure::test_failure_projection_excludes_other_target_and_private_evaluation[True]"
+            ],
+            "passed": 4
+          },
+          {
+            "name": "phase4-mapping-adjacent-bed62.xml",
+            "sha256": "ccd2ff7a31d78b3e40c679bf36de0ec94c3b14ef357052777c56ae621b5e57df",
+            "nodes": [
+              "tests.framework.test_module_mapping_feedback::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[None]",
+              "tests.framework.test_module_mapping_feedback::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_response_saved]",
+              "tests.framework.test_module_mapping_feedback::test_live_module_mapping_feedback_corrects_in_original_task_then_submits_and_recovers[after_worker_result]",
+              "tests.framework.test_module_mapping_feedback::test_module_mapping_diagnostics_are_shared_with_submit_without_fake_read_progress",
+              "tests.framework.test_module_mapping_feedback::test_module_feedback_does_not_hide_authorization_errors[foreign_artifact]",
+              "tests.framework.test_module_mapping_feedback::test_module_feedback_does_not_hide_authorization_errors[foreign_source]",
+              "tests.framework.test_module_mapping_feedback::test_module_feedback_does_not_hide_authorization_errors[foreign_module_citation]",
+              "tests.framework.test_extraction_module_coverage::test_initial_gap_is_a_material_coverage_need_not_the_raw_topic",
+              "tests.framework.test_extraction_module_coverage::test_author_module_receipt_retains_source_versions_exclusions_and_pending_work",
+              "tests.framework.test_extraction_module_coverage::test_incremental_module_reuses_existing_atom_without_regenerating_it_and_replays_once",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unread]",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[wrong_source]",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[duplicate]",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[missing]",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unknown_mapping]",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[unmapped_object]",
+              "tests.framework.test_extraction_module_coverage::test_bad_module_binding_rolls_back_objects_but_retains_original_paid_response[uncertain]",
+              "tests.framework.test_extraction_module_coverage::test_parsing_limited_module_keeps_gap_without_repeated_extraction_offer",
+              "tests.framework.test_extraction_module_coverage::test_unchanged_pending_module_does_not_refresh_its_extraction_work",
+              "tests.framework.test_extraction_module_coverage::test_module_receipt_and_objects_share_submission_rollback_then_idempotent_recovery",
+              "tests.framework.test_extraction_module_coverage::test_module_metadata_cannot_rewrite_the_saved_author_declaration",
+              "tests.framework.test_extraction_module_coverage::test_module_mapping_cannot_be_swapped_with_another_read_source_object",
+              "tests.framework.test_extraction_module_coverage::test_scientific_object_key_cannot_shadow_the_typed_module_receipt_binding",
+              "tests.framework.test_extraction_module_coverage::test_legacy_extraction_and_initial_gap_keep_their_original_contract",
+              "tests.framework.test_source_read_feedback::test_two_source_read_defects_recover_in_same_task_and_submit[None]",
+              "tests.framework.test_source_read_feedback::test_two_source_read_defects_recover_in_same_task_and_submit[after_response_saved]",
+              "tests.framework.test_source_read_feedback::test_two_source_read_defects_recover_in_same_task_and_submit[after_worker_result]",
+              "tests.framework.test_source_read_feedback::test_source_read_feedback_does_not_swallow_foreign_source_scope",
+              "tests.framework.test_source_read_feedback::test_catalogue_correction_preserves_real_source_read_obligations[False]",
+              "tests.framework.test_source_read_feedback::test_catalogue_correction_preserves_real_source_read_obligations[True]",
+              "tests.framework.test_catalog_feedback_maintenance::test_catalog_guard_changes_only_execution_binding_and_retains_failed_task",
+              "tests.framework.test_catalog_feedback_maintenance::test_catalog_guard_preserves_existing_successor_checkpoint_without_resending",
+              "tests.framework.test_policy_memory::test_policy_memory_reads_bind_decision[native]",
+              "tests.framework.test_policy_memory::test_policy_memory_reads_bind_decision[single_action_json/v1]",
+              "tests.framework.test_policy_memory::test_policy_memory_cross_run_reference_does_not_expand_menu",
+              "tests.framework.test_policy_memory::test_policy_memory_summary_call_shares_current_budget_and_consumption",
+              "tests.framework.test_policy_memory::test_policy_memory_shared_summary_keeps_original_task_fees_and_consumption",
+              "tests.framework.test_policy_memory::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[schema-native]",
+              "tests.framework.test_policy_memory::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[schema-single_action_json/v1]",
+              "tests.framework.test_policy_memory::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[illegal_action-native]",
+              "tests.framework.test_policy_memory::test_policy_memory_decision_feedback_retains_snapshot_and_read_chain[illegal_action-single_action_json/v1]",
+              "tests.framework.test_policy_memory::test_policy_memory_feedback_can_read_again_and_preserves_b_baseline[native]",
+              "tests.framework.test_policy_memory::test_policy_memory_feedback_can_read_again_and_preserves_b_baseline[single_action_json/v1]",
+              "tests.framework.test_policy_memory::test_policy_memory_read_after_feedback_does_not_refresh_defect_progress",
+              "tests.framework.test_policy_memory::test_policy_memory_restarts_saved_tool_step_without_resend",
+              "tests.framework.test_policy_memory::test_policy_memory_transport_recovery_preserves_original_rules[not_sent]",
+              "tests.framework.test_policy_memory::test_policy_memory_transport_recovery_preserves_original_rules[outcome_unknown]",
+              "tests.framework.test_policy_memory::test_policy_memory_tool_argument_errors_return_audited_feedback_without_execution[tool0]",
+              "tests.framework.test_policy_memory::test_policy_memory_tool_argument_errors_return_audited_feedback_without_execution[tool1]",
+              "tests.framework.test_policy_memory::test_policy_memory_tool_permission_failure_is_not_structural_feedback",
+              "tests.framework.test_policy_memory::test_policy_memory_worker_completion_yields_stale_then_fresh_observation",
+              "tests.framework.test_policy_memory::test_policy_memory_tampered_delivery_cannot_be_admitted[snapshot]",
+              "tests.framework.test_policy_memory::test_policy_memory_tampered_delivery_cannot_be_admitted[read_receipt]",
+              "tests.framework.test_policy_memory::test_policy_projection_excludes_handled_failures_from_active_work",
+              "tests.framework.test_policy_memory::test_policy_projection_keeps_unextracted_material_ids_and_quality_state",
+              "tests.framework.test_research_memory::test_engineering_memory_retains_original_unknown_reservation",
+              "tests.framework.test_research_memory::test_engineering_repair_and_successor_references_expire_summary",
+              "tests.framework.test_research_memory::test_old_accepted_is_rechecked_and_summary_becomes_stale",
+              "tests.framework.test_research_memory::test_blind_and_private_filter_before_matching_and_read",
+              "tests.framework.test_engineering_stop_recovery::test_exact_stopped_summary_recovers_original_checkpoint_and_keeps_money",
+              "tests.framework.test_execution_maintenance::test_apply_rollback_cannot_leave_partial_grant"
+            ],
+            "passed": 61
+          }
+        ],
+        "full_suite": false
+      },
+      "development_history": [
+        "Initial normalized-response tamper case proved the guard needed raw-to-normalized equality; fixed and revalidated.",
+        "Prior partial batch interrupted after independent review found old handled markers hiding newer maintenance failures.",
+        "Private evaluation visibility fixture initially lacked the required packet; fixture corrected without weakening authorization.",
+        "Mixed module-structure cases motivated sharing the original hard checks rather than introducing a second acceptance validator."
+      ]
     }
   }
 }

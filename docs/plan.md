@@ -171,7 +171,7 @@ Agent整理“具体主张—原文位置—适用条件—独立意见—修订
 
 实现提交`5246dfb`，固定源码`f114ad69…`分批共379项通过、1项Windows文件符号链接权限跳过；并非执行了全部测试。独立科研起点＋X41＋memory组合链路完成fake Proposal及中断/终态幂等恢复。原容量夹具失败、修改及补验全部留存。干净离线wheel安装、唯一入口、完整源码闭包及fake演示通过。
 
-阶段4新run于2026-10-20实际启动，现已通过同run maintenance-03继续（源码a5340ca7…，Git 303c0b6）。M2本地读取修复保留；本次补齐整次deadline传输证据、完整raw在关闭异常/连续取消下的保存，以及精确工程stop恢复。固定源码102个不同fake节点分批通过，1项Windows符号链接权限不足跳过，开发失败与补验未删除。新冻结179个Python文件及原配置/依赖已核；应用前后80张保护表、原metadata和checkpoint相等，原stop与失败保留。实际原summary同请求send1→2 received，第二次cost697微美元；第一次unknown及hold477771保留，原task5继续，无新run或重新提取。最近2026-10-20T02:06:08.305362+00:00：spent2226654、总held477771微美元（含原unknown477771），正式science/Review仍0；owner及冻结父子进程活跃，控制快照按pilot记录。预算上限25443362及旧账本不变，监测已指向M3；执行恢复不等于科学通过或旧费用对账完成。
+阶段4新run于2026-10-20实际启动，现已通过同run maintenance-03继续（源码a5340ca7…，Git 303c0b6）。M2本地读取修复保留；本次补齐整次deadline传输证据、完整raw在关闭异常/连续取消下的保存，以及精确工程stop恢复。固定源码102个不同fake节点分批通过，1项Windows符号链接权限不足跳过，开发失败与补验未删除。新冻结179个Python文件及原配置/依赖已核；应用前后80张保护表、原metadata和checkpoint相等，原stop与失败保留。实际原summary同请求send1→2 received，第二次cost697微美元；第一次unknown及hold477771保留，原task5继续，无新run或重新提取。最近2026-10-20T02:47:37.157718+00:00：task5稿的6条relation缺少模块映射，Gate正确拒收，但新错误未进Policy/task7实际请求。已协作暂停task7并收尾，owner释放、无在途，spent3555788、held477771微美元，正式science/Review仍0。正在原X42反馈路径补漏映射诊断与当前失败/记忆投递；固定bed62源码离线验收中，真实零发送预览已精确识别6项、grants/replay为空。M4将只切源码、继续原task7，不重放task5、不改冻结包、不加额度；科学Gate及旧账本保持。
 
 ## 执行与证据
 

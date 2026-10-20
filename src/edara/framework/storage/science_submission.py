@@ -178,6 +178,14 @@ def extraction_mapping_diagnostics(repo, db, task, package, draft, reads):
         for item in drafts:
             objects[kind].setdefault(item.key, item)  # Submission admits the first occurrence, never a later shadow.
     result = []
+    mapped = {kind: set() for kind in objects}
+
+    def object_spans(kind, item):
+        if kind == "relation":
+            if item.atom_key not in objects["atom"] or item.statement_key not in objects["statement"]:
+                raise FrameworkError("unbound_source", "Relationship endpoints must identify submitted objects")
+            return set(objects["atom"][item.atom_key].span_ids) | set(objects["statement"][item.statement_key].span_ids)
+        return set(item.span_ids)
 
     def check(module, path, identity, cited):
         if not cited <= authorized:
@@ -201,14 +209,10 @@ def extraction_mapping_diagnostics(repo, db, task, package, draft, reads):
                            ("relation", module.relation_keys)):
             if len(keys) != len(set(keys)) or not set(keys) <= objects[kind].keys():
                 raise FrameworkError("unbound_artifact", "Module mapping requires objects from this exact extraction draft")
+            mapped[kind].update(keys)
             for position, key in enumerate(keys):
                 item = objects[kind][key]
-                if kind == "relation":
-                    if item.atom_key not in objects["atom"] or item.statement_key not in objects["statement"]:
-                        raise FrameworkError("unbound_source", "Relationship endpoints must identify submitted objects")
-                    cited = set(objects["atom"][item.atom_key].span_ids) | set(objects["statement"][item.statement_key].span_ids)
-                else:
-                    cited = set(item.span_ids)
+                cited = object_spans(kind, item)
                 check(module, f"extraction_coverage.{index}.{kind}_keys.{position}", key, cited)
         if len(module.artifact_ids) != len(set(module.artifact_ids)) or not set(module.artifact_ids) <= set(package.artifact_ids):
             raise FrameworkError("unbound_artifact", "Reused module objects must belong to the task's frozen readable artifacts")
@@ -218,7 +222,60 @@ def extraction_mapping_diagnostics(repo, db, task, package, draft, reads):
                 raise FrameworkError("stale_dependency", "Reused module evidence must be a current scientific object")
             check(module, f"extraction_coverage.{index}.artifact_ids.{position}", identity,
                   repo._artifact_spans(db, identity))
+    for kind, items in objects.items():
+        for key in sorted(items.keys() - mapped[kind]):
+            cited = object_spans(kind, items[key])
+            if not cited <= authorized:
+                raise FrameworkError("scope_violation", "Unmapped object cites a source outside this task's document grant")
+            result.append({"code":"missing_module_mapping", "path":"extraction_coverage",
+                           "object_kind":kind, "object_id":key, "mapping_field":kind + "_keys",
+                           "object_span_ids":sorted(cited)})
+            if cited - actual:
+                result.append({"code":"unread_source", "path":"extraction_coverage",
+                               "object_id":key, "required_span_ids":sorted(cited - actual)})
     return result
+
+
+def extraction_module_structure(repo, db, task, package, draft, reads):
+    """Existing module structure checks shared by submission and maintenance proof."""
+    documents = {doc.document_id: doc for doc in repo._documents(db, task)}
+    actual_reads = {read.span_id: read for read in reads}
+    requirements = {(item.source_id, item.document_id): set(item.module_ids)
+                    for item in package.extraction_requirements or ()}
+    baseline = {(item['source_id'], item['document_id'], item['module_id']): item
+                for item in (package.material_coverage or {}).get('extraction_modules', ())}
+    declared = set()
+    for module in draft.extraction_coverage or ():
+        identity = (module.source_id, module.document_id, module.module_id)
+        pair = identity[:2]
+        document = documents.get(module.document_id)
+        if (identity in declared or pair not in requirements or document is None
+                or document.source_id != module.source_id):
+            raise FrameworkError('unbound_source', 'Extraction module is duplicated or outside its frozen source/document scope')
+        if identity in baseline and module.module_id not in requirements[pair]:
+            raise FrameworkError('invalid_model_output', 'An already covered module is not assigned for extraction again')
+        declared.add(identity)
+        refs = {span.span_id: span for span in document.spans}
+        if (len(module.span_ids) != len(set(module.span_ids)) or not set(module.span_ids) <= refs.keys()
+                or not set(module.span_ids) <= actual_reads.keys()):
+            raise FrameworkError('unread_source', 'Module citations require exact source spans actually read by this task')
+        if any(actual_reads[key].text_sha256 != refs[key].text_sha256
+                or actual_reads[key].document_id != module.document_id
+                or (actual_reads[key].run_id, actual_reads[key].task_id) != (repo.run_id, task.task_id)
+                for key in module.span_ids):
+            raise FrameworkError('unbound_source', "Module source content differs from the task's actual readings")
+        if not module.reason.strip():
+            raise FrameworkError('invalid_model_output', 'Module dispositions require a concrete reason')
+        if module.status == 'extracted':
+            if not module.span_ids or not (module.atom_keys or module.statement_keys or module.relation_keys or module.artifact_ids):
+                raise FrameworkError('invalid_model_output', 'Extracted modules require explicit source-bound scientific objects')
+            if any(refs[key].uncertain for key in module.span_ids):
+                raise FrameworkError('uncertain_source', 'An extracted module requires reliable citations; preserve parsing limits explicitly')
+    if {identity[:2] for identity in declared} != requirements.keys() or any(
+            not {(source, document, key) for key in expected} <= declared
+            for (source, document), expected in requirements.items()):
+        raise FrameworkError('invalid_model_output', 'Module receipt must preserve every assigned source and outstanding module')
+    return documents, requirements, baseline
 
 
 class ScienceSubmission:
@@ -331,37 +388,17 @@ class ScienceSubmission:
             raise FrameworkError("invalid_model_output", "Extraction must declare relevant concrete modules and any unresolved coverage")
         mapping_defects = extraction_mapping_diagnostics(self, db, task, package, draft, reads)
         if mapping_defects:
-            code = "unread_source" if any(item["code"] == "unread_source" for item in mapping_defects) else "invalid_model_output"
+            code = ("unread_source" if any(item["code"] == "unread_source" for item in mapping_defects)
+                    else "unbound_artifact" if any(item["code"] == "missing_module_mapping" for item in mapping_defects)
+                    else "invalid_model_output")
             raise FrameworkError(code, "Extraction module source mappings are invalid: " + dump(mapping_defects))
-        documents = {doc.document_id: doc for doc in self._documents(db, task)}
-        actual_reads = {read.span_id: read for read in reads}
-        requirements = {(item.source_id, item.document_id): set(item.module_ids)
-                        for item in package.extraction_requirements or ()}
-        baseline = {(item["source_id"], item["document_id"], item["module_id"]): item
-                    for item in (package.material_coverage or {}).get("extraction_modules", ())}
-        declared, items, covered = set(), [], set()
+        documents, _, baseline = extraction_module_structure(self, db, task, package, draft, reads)
+        items = []
         for module in draft.extraction_coverage:
             identity = (module.source_id, module.document_id, module.module_id)
-            pair = identity[:2]
-            document = documents.get(module.document_id)
-            if (identity in declared or pair not in requirements or document is None
-                    or document.source_id != module.source_id):
-                raise FrameworkError("unbound_source", "Extraction module is duplicated or outside its frozen source/document scope")
+            document = documents[module.document_id]
             previous = baseline.get(identity)
-            if previous is not None and module.module_id not in requirements[pair]:
-                raise FrameworkError("invalid_model_output", "An already covered module is not assigned for extraction again")
-            declared.add(identity)
             refs = {span.span_id: span for span in document.spans}
-            if (len(module.span_ids) != len(set(module.span_ids)) or not set(module.span_ids) <= refs.keys()
-                    or not set(module.span_ids) <= actual_reads.keys()):
-                raise FrameworkError("unread_source", "Module citations require exact source spans actually read by this task")
-            if any(actual_reads[key].text_sha256 != refs[key].text_sha256
-                    or actual_reads[key].document_id != module.document_id
-                    or (actual_reads[key].run_id, actual_reads[key].task_id) != (self.run_id, task.task_id)
-                    for key in module.span_ids):
-                raise FrameworkError("unbound_source", "Module source content differs from the task's actual readings")
-            if not module.reason.strip():
-                raise FrameworkError("invalid_model_output", "Module dispositions require a concrete reason")
             mapped = {kind: [] for kind in ("atom", "statement", "relation")}
             for kind, keys in (("atom", module.atom_keys), ("statement", module.statement_keys), ("relation", module.relation_keys)):
                 if len(keys) != len(set(keys)) or not set(keys) <= submitted_ids[kind].keys():
@@ -383,8 +420,6 @@ class ScienceSubmission:
                                  "content_sha256": digest(json.loads(raw)), "span_ids": sorted(cited)})
             if module.status == "extracted" and (not bindings or not module.span_ids):
                 raise FrameworkError("invalid_model_output", "Extracted modules require explicit source-bound scientific objects")
-            if module.status == "extracted" and any(refs[key].uncertain for key in module.span_ids):
-                raise FrameworkError("uncertain_source", "An extracted module requires reliable citations; preserve parsing limits explicitly")
             document_fingerprint = digest(document.model_dump(mode="json"))
             progress = digest([document_fingerprint, module.module_id, module.status,
                                sorted(module.span_ids), bindings])
@@ -404,11 +439,6 @@ class ScienceSubmission:
                 "meaning": "Author-declared module coverage; not independent scientific acceptance."}
             item["coverage_sha256"] = digest(item)
             items.append(item)
-            covered.add(pair)
-        if covered != requirements.keys() or any(
-                not {(source, document, key) for key in expected} <= declared
-                for (source, document), expected in requirements.items()):
-            raise FrameworkError("invalid_model_output", "Module receipt must preserve every assigned source and outstanding module")
         if not {identity for values in submitted_ids.values() for identity in values.values()} <= {
                 identity for item in items for identity in item["artifact_ids"]}:
             raise FrameworkError("unbound_artifact", "Every newly extracted scientific object needs an explicit module mapping")

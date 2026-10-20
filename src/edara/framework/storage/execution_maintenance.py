@@ -33,6 +33,7 @@ EXECUTION_FILES = {
     "framework/providers/live.py", "framework/runtime/host.py", "framework/runtime/science.py",
     "framework/runtime/proposal.py", "framework/version.py",
     "framework/providers/recovery_policy.py",
+    "framework/storage/policy_context.py", "framework/storage/research_memory.py",
     # Removed paths remain explicit migration inputs, never runtime imports.
     "agent/model_recovery.py", "llm/transfer_diagnostics.py", "artifacts.py", "errors.py",
 }
@@ -185,6 +186,59 @@ def _catalog_screening_guard(repo, db, task_id):
             "request_ref": row["request_ref"], "response_ref": row["response_ref"],
             "send_count": row["send_count"], "cost_microusd": row["cost"],
             "package_sha256": sha(package.model_dump(mode="json")), "catalog_source_ids": list(sources)}
+
+
+def _module_mapping_guard(repo, db, task_id):
+    """Deploy author feedback only; never replay or edit the failed draft."""
+    from langchain_core.messages import AIMessage, messages_from_dict, message_to_dict
+    from ..domain.workspace import ScopedBlob
+    from ..domain.science_output import validate_draft
+    from ..runtime.science import _source_read_problem, _catalog_screening_ids
+    from .science_submission import extraction_mapping_diagnostics, extraction_module_structure
+    from .worker_delivery import verified_worker_request
+
+    task = repo._task(db, task_id)
+    failure = failure_state(db, repo.run_id, task_id)
+    current = failure['current_failure'] if failure else None
+    row = db.execute("SELECT * FROM operations WHERE run_id=? AND task_id=? AND kind='model' ORDER BY rowid DESC LIMIT 1",
+                     (repo.run_id,task_id)).fetchone()
+    if (task.work_kind != 'extract' or task.role != 'evidence' or current != {
+            'code':'unbound_artifact', 'message':'Every newly extracted scientific object needs an explicit module mapping'}
+            or repo.is_cancelled(task_id)
+            or db.execute('SELECT 1 FROM commits WHERE run_id=? AND task_id=?',(repo.run_id,task_id)).fetchone()
+            or not row or row['phase'] != 'received' or row['cost'] is None or row['hold'] or not row['response_ref']):
+        raise FrameworkError('maintenance_ineligible','Module feedback requires its exact settled, uncommitted missing-mapping failure')
+    request = verified_worker_request(repo,task,row,db=db)
+    if request is None:
+        raise FrameworkError('maintenance_ineligible','Module feedback requires the original normal worker request and response')
+    response = messages_from_dict([repo.blobs.get(ScopedBlob.model_validate_json(row['response_ref']))])[0]
+    if (not isinstance(response,AIMessage) or response.invalid_tool_calls or len(response.tool_calls) != 1
+            or response.tool_calls[0]['name'] != 'ScienceDraft'):
+        raise FrameworkError('maintenance_ineligible','Module feedback requires a complete saved ScienceDraft')
+    if repo.workspace.identity['mode'] == 'live':
+        from ..domain.live import PreparedModelCall, RawModelResponse
+        from ..providers.live import parse_response
+        captured = db.execute('SELECT reference FROM operation_raw_responses WHERE operation_id=?',
+                              (row['operation_id'],)).fetchone()
+        raw = RawModelResponse.model_validate(repo.blobs.get(ScopedBlob.model_validate_json(captured[0])))
+        parsed = parse_response(raw, prepared=PreparedModelCall.model_validate(request['prepared_call']),
+                                tools=request['tools'], operation_id=row['operation_id'])
+        if message_to_dict(parsed) != message_to_dict(response):
+            raise FrameworkError('identity_conflict','Saved module feedback draft differs from the original HTTP response')
+    package = repo._package(db,task)
+    draft = validate_draft(response.tool_calls[0]['args'],task,
+        material_coverage=bool(package.material_coverage),scientific_coverage=bool(package.scientific_coverage_contract),
+        eligible_evidence_ids=package.eligible_evidence_ids)
+    problem, _ = _source_read_problem(task,repo,draft)
+    defects = extraction_mapping_diagnostics(repo,db,task,package,draft,repo._science_reads(db,task_id))
+    extraction_module_structure(repo,db,task,package,draft,repo._science_reads(db,task_id))
+    if (problem or _catalog_screening_ids(task,package,draft,repo._documents(db,task)) or not defects
+            or any(item['code'] != 'missing_module_mapping' for item in defects)):
+        raise FrameworkError('maintenance_ineligible','Saved draft has another unresolved feedback defect')
+    return {'task_id':task_id,'failure_state':failure,'operation_id':row['operation_id'],
+            'request_ref':row['request_ref'],'response_ref':row['response_ref'],
+            'send_count':row['send_count'],'cost_microusd':row['cost'],
+            'package_sha256':sha(package.model_dump(mode='json')),'diagnostics':defects}
 
 
 def _local_read_batch_guard(repo, db, target):
@@ -430,6 +484,10 @@ def _preview(repo, db, specification):
                         for target in specification.get("local_read_batch_guards", [])]
     if len(local_read_guards) != len({item["task_id"] for item in local_read_guards}):
         raise FrameworkError("maintenance_ineligible", "Duplicate local read checkpoint targets")
+    module_guards = [_module_mapping_guard(repo, db, task_id)
+                     for task_id in specification.get('module_mapping_guards', [])]
+    if len(module_guards) != len({item['task_id'] for item in module_guards}):
+        raise FrameworkError('maintenance_ineligible','Duplicate module feedback targets')
     unknown_recovery = []
     legacy_deadlines = specification.get('legacy_deadline_operations', [])
     if (not isinstance(legacy_deadlines, list) or any(not isinstance(op, str) for op in legacy_deadlines)
@@ -467,11 +525,11 @@ def _preview(repo, db, specification):
             prospective[identity]=prospective.get(identity,0)+amount
             if prospective[identity]>remaining:
                 raise FrameworkError('resource_limit','Combined recovery reservations exceed an existing budget scope')
-    if not grants and not replay and not extraction_guards and not catalog_guards and not local_read_guards and not unknown_recovery:
+    if not grants and not replay and not extraction_guards and not catalog_guards and not local_read_guards and not module_guards and not unknown_recovery:
         raise FrameworkError("maintenance_ineligible", "Maintenance needs an exact blocked operation or saved feedback target")
     engineering_stop = None
     if specification.get('engineering_stop'):
-        if grants or replay or extraction_guards or catalog_guards or local_read_guards:
+        if grants or replay or extraction_guards or catalog_guards or local_read_guards or module_guards:
             raise FrameworkError('maintenance_ineligible','Engineering stop recovery cannot include unrelated maintenance targets')
         engineering_stop = _engineering_stop_guard(repo, db, specification['engineering_stop'], unknown_recovery)
     body = {"version": VERSION, "run_id": repo.run_id, "from_source": info["source_version"], "to_source": source_version(),
@@ -479,7 +537,8 @@ def _preview(repo, db, specification):
             "grants": grants, "replay": replay,
             **({'extraction_guards':extraction_guards} if extraction_guards else {}),
             **({'catalog_screening_guards':catalog_guards} if catalog_guards else {}),
-            **({'local_read_batch_guards':local_read_guards} if local_read_guards else {})}
+            **({'local_read_batch_guards':local_read_guards} if local_read_guards else {}),
+            **({'module_mapping_guards':module_guards} if module_guards else {})}
     if unknown_recovery:
         from .model_recovery_adapter import AUTOMATIC_POLICY
         body.update(unknown_recovery=unknown_recovery,model_recovery_policy=dict(AUTOMATIC_POLICY),
@@ -554,6 +613,20 @@ def unsent_grant(repo, db, row, fact):
 
 def recovered_task(db, task_id):
     return _get(db, PREFIX + "task:" + task_id) is not None and recovery_failure(db, task_id) is None
+
+
+def failure_state(db, run_id, task_id):
+    """Current execution diagnosis with immutable original failure provenance."""
+    row = db.execute('SELECT code,message FROM failures WHERE run_id=? AND task_id=?',
+                     (run_id, task_id)).fetchone()
+    if row is None:
+        return None
+    original = {'code':row['code'], 'message':row['message']}
+    binding = _get(db, PREFIX + 'task:' + task_id)
+    current = recovery_failure(db, task_id) if binding is not None else original
+    return {'task_id':task_id, 'original_failure':original,
+            'current_failure':({'code':current['code'], 'message':current['message']} if current else None),
+            'maintenance_receipt':binding['receipt'] if binding else None}
 
 
 def recovery_failure(db, task_id):

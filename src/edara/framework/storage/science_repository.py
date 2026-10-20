@@ -132,6 +132,16 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         synthesis = synthesis_states(self, db, target_id)
         if synthesis:
             result["author_feedback"] = synthesis
+        from .execution_maintenance import failure_state
+        current_failures = [state for item in db.execute(
+            "SELECT f.task_id FROM failures f JOIN tasks t USING(run_id,task_id) "
+            "WHERE f.run_id=? AND json_extract(t.data,'$.target_id')=? "
+            "AND json_extract(t.data,'$.work_kind')!='external_evaluation' ORDER BY f.rowid",
+            (self.run_id, target_id))
+            if (state := failure_state(db, self.run_id, item["task_id"])) is not None
+            and state["current_failure"] is not None]
+        if current_failures:
+            result["current_execution_failures"] = current_failures
         coverage = material_state(self, db, target_id)
         if coverage is not None:
             result["material_coverage"] = coverage

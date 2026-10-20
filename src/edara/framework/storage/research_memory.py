@@ -173,7 +173,10 @@ def _origin(repo, db, table, run_id, identity, *, source_identity=None):
              "review_ids": record.get("review_ids", []),
              "source_review_references": [review["reference"] for review in source_reviews]}
     content = raw
+    failure_status = None
     if table == "failures":
+        from .execution_maintenance import failure_state
+        failure_status = failure_state(db, run_id, task_id)
         operations = [dict(row) for row in db.execute(
             "SELECT operation_id,kind,phase,send_count,cost AS cost_microusd,hold AS reserved_microusd "
             "FROM operations WHERE run_id=? AND task_id=? AND operation_id NOT LIKE '%/memory-summary/%' ORDER BY operation_id",
@@ -202,6 +205,7 @@ def _origin(repo, db, table, run_id, identity, *, source_identity=None):
                 "receipt": receipt_ref, "failure": dict(failure) if failure else None})
         config = db.execute("SELECT data FROM live_configs WHERE run_id=?", (run_id,)).fetchone()
         engineering = {"operations": operations, "format_repair_bindings": repairs, "correction_successors": successors,
+                       "failure_state": failure_status,
                        "frozen_config_sha256": _digest(json.loads(config[0])) if config else None,
                        "source_version": info["source_version"]}
         state["engineering"] = engineering
@@ -211,7 +215,8 @@ def _origin(repo, db, table, run_id, identity, *, source_identity=None):
         "campaign_id": info["campaign_id"], "origin_goal": info["goal"],
         "blind_safe": blind_safe, "current": current, "review_status": status,
         "current_verification": "current_source" if compatible else "historical_not_reverified",
-        "state_fingerprint": _digest(state), "keywords": sorted(_tokens(raw) | _tokens(info["goal"])),
+        "state_fingerprint": _digest(state), "keywords": sorted(_tokens(raw) | _tokens(info["goal"])
+            | (_tokens(failure_status) if failure_status is not None else set())),
         "review_keywords": sorted(set().union(*(_tokens(review["data"]) for review in source_reviews))),
         "advisory": True, "evidence_eligibility": "requires_current_task_adoption_and_review"}
     return entry, content, source_reviews

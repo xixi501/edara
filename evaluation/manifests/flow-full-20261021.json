@@ -1,12 +1,12 @@
 {
   "schema_version": "edara.full-flow-runner/v1",
   "generated_at": "2026-10-21T01:20:00+08:00",
-  "status": "partial_fake_validated",
+  "status": "live_completed_negative",
   "command": "edara-flow full --row ... --workspace ... --mode fake|live [--auto-supplement]",
   "scope": "raw row -> P2 -> P3 -> optional auto-supplement -> P3 versioned -> P4b",
   "validated": {
     "no_auto_supplement": "fake row pipeline passed",
-    "auto_supplement_path": "implemented but not exercised end-to-end in tests/live"
+    "auto_supplement_path": "live path completed on full-row-6215-rel03b, but final P4b was provisional_negative and the auto search required an explicit query override after the derived query returned no_reference"
   },
   "requires_for_auto": [
     "P3 review trigger",
@@ -15,11 +15,27 @@
     "affected ideas"
   ],
   "limits": [
-    "auto path requires a real trigger before it will run",
-    "live full not run",
-    "auto path returns no_trigger if P3 has no relevant finding"
+    "Initial full run failed at P3 reviewer placeholder; P3 filtering fixed",
+    "Auto-derived query returned no_reference; explicit query override used",
+    "Final B1 preference 0.167 is negative",
+    "This workspace is not v4; v4 remains unchanged",
+    "No automatic rerun of the initial failed P3 command"
   ],
   "tests": {
     "combined_targeted": 187
+  },
+  "live": {
+    "workspace": "D:/E-DARA-framework-data/bench-rows/full-row-6215-rel03b",
+    "initial_p3": "failed: reviewer added an extra rubric placeholder; filtered missing/unknown criterion ids",
+    "recovered_p3": "accepted_with_limits (12 claims)",
+    "auto_request": "p2sup-43456acf1bd444ea",
+    "selected": "CodeScore: Evaluating Code Generation by Learning Code Execution",
+    "source": "openalex",
+    "query_override": "CodeBLEU pass@k code generation evaluation",
+    "corpus_papers": 6,
+    "p3_v2_claims": 9,
+    "p4b": "B1 0.167 / B2 0.667 / B3 1.0; provisional_negative",
+    "cost_microusd": 118089,
+    "calls": 54
   }
 }

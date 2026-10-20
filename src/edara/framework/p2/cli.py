@@ -92,6 +92,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument("--max-results", type=int, default=2)
     auto.add_argument("--min-relevance", type=int, default=3)
     auto.add_argument("--sources", default="arxiv", help="arxiv,semantic_scholar,openalex,crossref")
+    auto.add_argument("--query", help="optional explicit search query override")
     auto.add_argument("--budget-microusd", type=int, default=400_000)
     impact = c.add_parser("impact", help="Detect or mark artifacts affected by a new paper")
     impact.add_argument("--workspace", type=Path, required=True)
@@ -265,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
                 _print({"status": "no_trigger"})
                 return 0
             request = create_request(db, trigger, max_results=args.max_results,
-                                     budget_microusd=args.budget_microusd)
+                                     budget_microusd=args.budget_microusd, query=args.query)
             db.close()
             if args.search_mode == "fake":
                 search_client = FakeSearchClient(heuristic_search)

@@ -68,7 +68,7 @@ def run_full(row_path: str | Path, workspace: str | Path, *, mode: str = "fake",
              model_config: str | Path | None = None, critic_config: str | Path | None = None,
              admission_model_config: str | Path | None = None,
              auto_supplement: bool = False, sources: str = "openalex", document: str | Path | None = None,
-             min_relevance: int = 3, max_results: int = 2,
+             auto_query: str | None = None, min_relevance: int = 3, max_results: int = 2,
              p2_budget_microusd: int = 5_000_000, p3_budget_microusd: int = 1_000_000,
              p4b_budget_microusd: int = 1_000_000, repeats: int = 3) -> dict:
     out = Path(workspace)
@@ -90,7 +90,7 @@ def run_full(row_path: str | Path, workspace: str | Path, *, mode: str = "fake",
     if trigger is None:
         db.close()
         return {"status": "no_trigger", "base": base}
-    request = create_request(db, trigger, max_results=max_results, budget_microusd=400_000)
+    request = create_request(db, trigger, max_results=max_results, budget_microusd=400_000, query=auto_query)
     db.close()
     db, critic, method = _auto_clients(out, mode, critic_config, model_config)
     try:

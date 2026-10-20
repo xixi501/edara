@@ -76,7 +76,7 @@ def detect(db: Database) -> dict | None:
 
 
 def create_request(db: Database, trigger: dict, *, max_results: int = 2,
-                   budget_microusd: int = 400_000) -> dict:
+                   budget_microusd: int = 400_000, query: str | None = None) -> dict:
     existing = db.fetchone("SELECT * FROM p2_supplement_requests WHERE target_id=? AND status IN ('proposed','running') "
                            "ORDER BY rowid DESC LIMIT 1", (trigger["target_id"],))
     if existing:
@@ -85,7 +85,7 @@ def create_request(db: Database, trigger: dict, *, max_results: int = 2,
     db.execute("INSERT INTO p2_supplement_requests(request_id,trigger,target_kind,target_id,query,reason,"
                "max_results,budget_microusd,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                (request_id, trigger["trigger"], trigger["target_kind"], trigger["target_id"],
-                trigger["query"], trigger["reason"], int(max_results), int(budget_microusd), "proposed",
+                query or trigger["query"], trigger["reason"], int(max_results), int(budget_microusd), "proposed",
                 now(), now()))
     db.conn.commit()
     db.event("p2", "supplement_requested", request_id, {"trigger": trigger["trigger"],

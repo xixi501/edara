@@ -35,6 +35,7 @@ def _parser():
     full.add_argument("--auto-supplement", action="store_true")
     full.add_argument("--sources", default="openalex")
     full.add_argument("--document", type=Path)
+    full.add_argument("--auto-query")
     full.add_argument("--min-relevance", type=int, default=3)
     full.add_argument("--max-results", type=int, default=2)
     full.add_argument("--p2-budget-microusd", type=int, default=5_000_000)
@@ -53,7 +54,8 @@ def main(argv=None) -> int:
                               model_config=args.model_config, critic_config=args.critic_config,
                               admission_model_config=args.admission_model_config,
                               auto_supplement=args.auto_supplement, sources=args.sources,
-                              document=args.document, min_relevance=args.min_relevance,
+                              document=args.document, auto_query=args.auto_query,
+                              min_relevance=args.min_relevance,
                               max_results=args.max_results,
                               p2_budget_microusd=args.p2_budget_microusd,
                               p3_budget_microusd=args.p3_budget_microusd,

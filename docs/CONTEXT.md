@@ -141,6 +141,7 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/p2/supplement.py` | Policy 触发的一次补证：reference→admission→retarget |
 | `src/edara/framework/scout/query.py` | 短查询规划；避免长标题 OR 噪声 |
 | `src/edara/framework/scout/sources.py` | OpenAlex/Crossref/Semantic Scholar metadata client |
+| `src/edara/framework/p3/agents.py` | Final Reviewer 过滤未知 criterion 占位（provider normalization） |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
 | `tests/framework/test_bench_adapter.py` | 7 个 bench adapter tests |

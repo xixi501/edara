@@ -181,7 +181,8 @@
 - [x] REL-01 冻结 v4 为当前正式版本
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）
 - [x] REL-03a raw row→P2→P3→P4b 一条命令（fake）
-- [ ] REL-03b auto-supplement 路径端到端验证
+- [x] REL-03b auto-supplement 路径端到端跑通（full-row-6215-rel03b；P4b provisional_negative；需显式 query）
+- [ ] REL-03c 无显式 query 的稳定 auto 触发
 - [x] FF-04 live P2 supplement（7 papers，旧 Proposal 保留）
 - [x] FF-05 P3 版本化重跑（v2 创建，v1 归档保留）
 - [x] FF-06 新旧 Proposal + P4b 对比

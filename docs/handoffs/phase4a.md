@@ -2,6 +2,7 @@
 
 > 状态：**P4a 自动代理实验完成；候选 v2 被严格 gate 拒绝；default/sandbox 均保持 v1；人工盲评 deferred；P4b/P4c/P5 未启动。**
 > 日期：2026-10-20
+> 代码提交：`120bac5`（feat(p4a): add automatic rubric evolution experiment）
 > 工作区：`runtime-data/p2-local-20261020-01`
 > P4a 花费：**24,950 微美元**（cap 1,000,000）
 > P1+P2+P3+P4a 合计：**132,964 微美元**
@@ -64,9 +65,9 @@
 
 ## 6. 下一步（需要用户决定）
 
-1. **保持 v1**，把 v2 作为 draft 保留；  
-2. 有 3–5 个 topic 和人工盲评后，重跑 P4a；  
-3. 或先做 P4b（JEV/memory/external judge）但不宣称 rubric 已改进；  
+1. **保持 v1**，把 v2 作为 draft 保留；
+2. 有 3–5 个 topic 和人工盲评后，重跑 P4a；
+3. 或先做 P4b（JEV/memory/external judge）但不宣称 rubric 已改进；
 4. P4c 真实实验、P5 均未启动。
 
 ## 7. 回滚

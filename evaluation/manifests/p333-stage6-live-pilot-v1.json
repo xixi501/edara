@@ -4869,7 +4869,7 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "observed_at": "2026-10-19T18:20:36.155883+00:00",
+    "observed_at": "2026-10-20T00:05:10.403900+00:00",
     "run_id": "4ee7e52b4ead42db8059459cb82c0a3c",
     "campaign_id": "phase4-proposal-validation-20261019-01",
     "workspace_id": "80098064f3a74d27b479f53dcfa807c9",
@@ -4878,13 +4878,13 @@
     "stopped": false,
     "owner_os_lock": "held",
     "frozen_python_process_verified": true,
-    "control_snapshot_verified": false,
+    "control_snapshot_verified": true,
     "source_version": "8f04acd2d4486fd8e33e8e52236c0a8cc905b04683725730db9d0369e7dead48",
     "counts": {
       "decisions": 6,
       "sources": 11,
       "documents": 10,
-      "science_reads": 823,
+      "science_reads": 1037,
       "science_artifacts": 0,
       "science_reviews": 0,
       "proposal_artifacts": 1
@@ -4900,18 +4900,10 @@
       },
       {
         "kind": "model",
-        "phase": "dispatching",
-        "operations": 1,
-        "attempts": 1,
-        "cost": null,
-        "held": 530950
-      },
-      {
-        "kind": "model",
         "phase": "received",
-        "operations": 151,
-        "attempts": 155,
-        "cost": 1418219,
+        "operations": 177,
+        "attempts": 183,
+        "cost": 1786334,
         "held": 0
       },
       {
@@ -4924,16 +4916,24 @@
       },
       {
         "kind": "summary",
+        "phase": "dispatching",
+        "operations": 1,
+        "attempts": 1,
+        "cost": null,
+        "held": 477771
+      },
+      {
+        "kind": "summary",
         "phase": "received",
-        "operations": 102,
-        "attempts": 105,
-        "cost": 172092,
+        "operations": 127,
+        "attempts": 131,
+        "cost": 212167,
         "held": 0
       }
     ],
     "campaign": {
-      "spent_microusd": 1590311,
-      "held_microusd": 530950
+      "spent_microusd": 1998501,
+      "held_microusd": 477771
     },
     "current_failures": [
       {
@@ -4966,10 +4966,22 @@
       "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract"
     ],
     "automation_status": "ACTIVE",
-    "note": "Maintenance02 restored the exact partial native tool batch, 30 to 35 ToolMessages, without resending worker41. New native work continues. Controller snapshot changed during active work and was rechecked; not a blocker. task3 later failed the unchanged reliable-source Gate and task4 an out-of-package span; their original responses/failures/fees remain. Native decision5 extract is pending. No formal scientific artifacts or independent reviews yet.",
-    "control_snapshot_reason": "snapshot_changed",
-    "last_verified_control_at": "2026-10-19T18:05:41.191941+00:00",
-    "pending_task_evidence": "Separate mode=ro/query_only SQL transaction; no fabricated verified controller menu."
+    "note": "Native decision5 extract remains pending with no new task failure. No formal scientific artifact or independent review. The apparent long wait overlaps a verified Windows system sleep; the original summary operation remains dispatching/send1 and is not reclassified or resent. Original failures and all fees remain.",
+    "control_snapshot_reason": null,
+    "last_verified_control_at": "2026-10-20T00:05:10.403900+00:00",
+    "pending_task_evidence": "Verified frozen observer control snapshot; OS owner byte lock held and frozen Python parent/child commands verified.",
+    "sleep_interruption": {
+      "evidence": "Windows Power-Troubleshooter event 1",
+      "sleep_at": "2026-10-19T18:35:07.9021397Z",
+      "wake_at": "2026-10-19T23:56:11.5479607Z",
+      "operation_id": "4ee7e52b4ead42db8059459cb82c0a3c:decision:5:method:extract/worker/34/summary/664bad357aa2587d8559517d60712a534fadc010aecf6e3b5d5565a2705e5b0c",
+      "dispatch_at": "2026-10-19T18:35:20.156257Z",
+      "saved_capacity_timeout_seconds": 5400,
+      "actual_wire_max_tokens": 393216,
+      "send_count": 1,
+      "held_microusd": 477771,
+      "assessment": "Wall time includes system sleep. No proof of transport closure or a returned timeout; retain the original request and hold and let the existing timeout/recovery boundary report its outcome."
+    }
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",

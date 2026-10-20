@@ -171,7 +171,7 @@ Agent整理“具体主张—原文位置—适用条件—独立意见—修订
 
 实现提交`5246dfb`，固定源码`f114ad69…`分批共379项通过、1项Windows文件符号链接权限跳过；并非执行了全部测试。独立科研起点＋X41＋memory组合链路完成fake Proposal及中断/终态幂等恢复。原容量夹具失败、修改及补验全部留存。干净离线wheel安装、唯一入口、完整源码闭包及fake演示通过。
 
-阶段4新run于2026-10-20实际启动，现已通过同run maintenance-02继续（源码8f04acd2…，实现Git a172897）。两次32/35条本地读取的SQLite竞争已隔离复现并修复；固定源码90项定向测试通过，原35条ToolMessage从30补齐至35，worker41仍send1/cost19726，请求响应未变。维护前后79张保护表、原metadata及checkpoint一致，无task replay或retry grant。后续提取稿被可靠解析引用门槛拒绝，另一任务的越界span也保留失败；当前原生decision5继续，未降低Gate或从头开run。最近基线2026-10-19T18:20:36Z：spent1590311、正常在途hold530950微美元，正式science/Review仍0。owner与真实进程活跃，变化中的control快照已重核，未当故障；实时状态及原证据见pilot.latest_observed，上限25443362、旧账本费用和unknown保持。
+阶段4新run于2026-10-20实际启动，现通过同run maintenance-02继续（源码8f04acd2…，实现Git a172897）。两次32/35条本地读取的SQLite竞争已隔离复现并修复；固定源码90项定向测试通过，原35条ToolMessage从30补齐至35，worker41仍send1/cost19726，请求响应未变。维护前后79张保护表、原metadata及checkpoint一致，无task replay或retry grant。后续来源可靠性及越界span拒绝均保留，原生decision5继续，未降低Gate。最近只读核实2026-10-20T00:05:10.403900+00:00：spent1998501、正常在途hold477771微美元，正式science/Review仍0；冻结父子进程、owner锁及control均已核实。Windows记录2026-10-19T18:35:07Z至23:56:11Z休眠，长间隔不能直接当活跃网络超时；原摘要请求send1、原容量超时5400秒，仍由现有机制收尾，未重发或释放预留。证据见pilot.latest_observed；本轮上限25443362、旧账本费用和unknown保持。
 
 ## 执行与证据
 

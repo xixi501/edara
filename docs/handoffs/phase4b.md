@@ -1,11 +1,11 @@
 # Phase 4b 交接：Baseline 价值验证
 
-> 状态：**P4b 自动 baseline 验证完成；multi-topic harness 已实现；P3 Proposal 在 8/9 盲评中胜出（B1 2/3，B2 3/3，B3 3/3），结构性指标也占优；结论为 provisional_positive；人工盲评 deferred；P4c/P5 未启动。**
+> 状态：**P4b 单 topic 8/9 provisional_positive；3-topic multi-topic 结果为 2 positive / 1 inconclusive；总体 B1 6胜2负1平、B2 7胜2负、B3 9胜；人工盲评 deferred；P4c/P5 未启动。**
 > 日期：2026-10-20
 > 代码提交：`a89fed4`（P4b 主体）、`f86a626`（B1 evidence-fair）、`bcf6d82`（random order / final 8/9）、`a1371f8`（multi-topic harness）、`3c46abe`（bench adapter / cleanup）
 > 工作区：`runtime-data/p2-local-20261020-01`
-> P4b 花费：**58,880 微美元**（cap 1,000,000）
-> P1+P2+P3+P4a+P4b 合计：**211,712 微美元**
+> P4b 花费：**164,921 微美元**（含单 topic 58,880 + 3-topic 106,041；cap 1,000,000/次）
+> P1+P2+P3+P4a+P4b 合计：**478,292 微美元**
 
 ## 1. 目的
 
@@ -82,7 +82,33 @@ EDARA 的优势不是“更长”，而是：
 - 汇总 per-topic verdict 与 overall preference；
 - 不合成 topic，不把单 topic 结果外推。
 
-当前只有 1 个真实 topic workspace；3–5 个真实 topic 需要新的论文/语料。harness 已测试，真实多 topic 运行未执行。
+已实际运行 **3 个 topic**：
+
+| topic | verdict | B1 | B2 | B3 |
+|---|---|---|---|---|
+| 3d-language-field | provisional_positive | 2/3 | 3/3 | 3/3 |
+| medical-segmentation | provisional_positive | 3/3 | 2/3 | 3/3 |
+| rl-general-agents | inconclusive | 1/3（1 tie） | 2/3 | 3/3 |
+
+总体：B1 6胜2负1平（0.722），B2 7胜2负（0.778），B3 9胜（1.0）。
+`row-6215`（code generation）已 materialize，但尚未跑 P2/P3；因此目前是 3 个 topic，不是 4 个。
+
+真实数据来源：AI Idea Bench 2025 public `target_paper_data.json` + `Idea_bench_data.zip`，用 HTTP Range 只抽取所选 PDF，未整包下载 31GB，未读取 answer。
+
+新增 topic 成本：
+
+| topic | P2 | P3 |
+|---|---:|---:|
+| medical-segmentation | 84,223 | 12,128 |
+| rl-general-agents | 55,799 | 8,389 |
+
+真实 PDF 暴露出 provider 格式差异，已做有界归一化：
+
+- Atomizer 的 null 标量 -> `""`；
+- Canonicalizer 的 `mechanism/name` -> `canonical`；
+- CrossLinker 的字符串 `conditions` -> 单元素数组。
+
+这些归一化有 3 个独立 tests；不改变 evidence 绑定或 Review 语义。
 
 ## 8. AI Idea Bench row adapter
 
@@ -98,7 +124,7 @@ EDARA 的优势不是“更长”，而是：
 
 ## 9. 下一步
 
-1. **多 topic 复验**：3–5 个 topic，每个跑 P3 + baseline，最好换一个 judge 家族；
+1. **补第 4–5 个 topic**：`row-6215` 已准备，只差 P2/P3；再选 1 个不同领域；
 2. **人工盲评**：有人力后做，用于把 v3 sandbox 和 P4b 结论提升；
 3. **P4c 真实实验**：在 value 和多 topic 都通过后再做；
 4. 不自动进入 P5。

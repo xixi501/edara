@@ -105,3 +105,9 @@ def papers_for_row(row_path: str | Path) -> list[PaperSpec]:
     if not (3 <= len(papers) <= 5):
         raise FrameworkError("invalid_row", "A row needs 3-5 papers")
     return papers
+
+
+def p2_manifest_for_row(row_path: str | Path) -> dict:
+    papers = papers_for_row(row_path)
+    return {"documents": [{"reference_id": item.reference_id, "title": item.title,
+                            "path": str(item.path)} for item in papers]}

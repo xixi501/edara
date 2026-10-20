@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from edara.framework.bench.case import list_cases, load_public_case, materialize, papers_for_row
+from edara.framework.bench.case import (list_cases, load_public_case, materialize, p2_manifest_for_row,
+                                         papers_for_row)
 from edara.framework.bench.cli import main as bench_main
 from edara.framework.domain.contracts import FrameworkError
 
@@ -75,3 +76,12 @@ def test_list_and_cli(tmp_path, capsys):
     assert bench_main(["materialize", "--case", str(case_path), "--pdf-root",
                        str(tmp_path / "papers"), "--output", str(tmp_path / "row")]) == 0
     assert bench_main(["papers", "--row", str(tmp_path / "row" / "row.json")]) == 0
+
+
+def test_p2_manifest_from_row(tmp_path):
+    case_path = _case(tmp_path, refs=3)
+    output = tmp_path / "row"
+    materialize(case_path, pdf_root=tmp_path / "papers", output_dir=output)
+    manifest = p2_manifest_for_row(output / "row.json")
+    assert len(manifest["documents"]) == 3
+    assert manifest["documents"][0]["reference_id"] == "ref-0"

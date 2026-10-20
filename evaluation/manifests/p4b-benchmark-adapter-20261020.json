@@ -22,7 +22,9 @@
   "tests": {
     "file": "tests/framework/test_bench_adapter.py",
     "count": 5,
-    "result": "5 passed"
+    "result": "5 passed",
+    "bench_adapter_tests": 6,
+    "combined_targeted": 182
   },
   "real_rows": {
     "available": 1,

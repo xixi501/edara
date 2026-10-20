@@ -1,7 +1,7 @@
 # E-DARA 任务清单
 
 > 维护规则：每完成一项改为 `[x]`，并在"证据"列写 commit、文件、run 目录或命令；未验收的阶段不得勾选阶段 gate。
-> 当前阶段：**P4b baseline 验证完成（provisional_positive）；multi-topic harness 已实现，真实 3–5 topic 待语料；人工盲评 deferred；P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
+> 当前阶段：**P4b 3-topic 完成（2 positive / 1 inconclusive）；row-6215 待跑；人工盲评 deferred；P4c/P5 未启动**。详细路线见 [plan](plan.md)，上下文/决策见 [CONTEXT](CONTEXT.md)。
 
 ## P0：文档对账与基线冻结
 
@@ -151,7 +151,9 @@
 - [x] P4b-03 B3 无 evidence baseline
 - [x] P4b-04 结构指标与随机顺序盲评
 - [x] P4b-05 report/manifest
-- [x] P4b-06 multi-topic harness（manifest + 聚合；真实 3–5 topic 待官方数据）
+- [x] P4b-06 multi-topic harness（manifest + 聚合）
 - [x] P4b-07 AI Idea Bench row adapter（public-only；3–5 refs；private answer 拒绝）
-- [ ] P4b-08 真实 3–5 row 多 topic（待数据包/PDF）
-- [ ] P4b-09 人工盲评（deferred）
+- [x] P4b-08 真实 3 topic（row-13/560/3067）
+- [ ] P4b-09 row-6215（code）P2/P3
+- [ ] P4b-10 第 4–5 个 topic
+- [ ] P4b-11 人工盲评（deferred）

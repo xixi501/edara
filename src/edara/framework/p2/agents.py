@@ -130,6 +130,40 @@ or the cross-paper bridge is only a renamed mechanism.
 """
 
 
+def _normalise_canonical(raw):
+    """Accept provider aliases (mechanism/name) only before contract validation."""
+    if not isinstance(raw, dict):
+        return raw
+    value = {**raw}
+    mechanisms = []
+    for item in value.get("mechanisms", []) if isinstance(value.get("mechanisms"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        item = {**item}
+        item["canonical"] = item.get("canonical") or item.get("mechanism") or item.get("name") or ""
+        aliases = item.get("aliases") or []
+        item["aliases"] = ([str(aliases)] if isinstance(aliases, str) else
+                          [str(alias) for alias in aliases] if isinstance(aliases, (list, tuple)) else [])
+        links = item.get("evidence_ids") or []
+        item["evidence_ids"] = ([str(links)] if isinstance(links, str) else
+                               [str(link) for link in links] if isinstance(links, (list, tuple)) else [])
+        mechanisms.append(item)
+    value["mechanisms"] = mechanisms
+    conditions = []
+    for item in value.get("conditions", []) if isinstance(value.get("conditions"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        item = {**item}
+        item["key"] = item.get("key") or item.get("condition") or item.get("name") or ""
+        item["normalized"] = item.get("normalized") or item.get("description") or item["key"]
+        links = item.get("evidence_ids") or []
+        item["evidence_ids"] = ([str(links)] if isinstance(links, str) else
+                               [str(link) for link in links] if isinstance(links, (list, tuple)) else [])
+        conditions.append(item)
+    value["conditions"] = conditions
+    return value
+
+
 class Canonicalizer:
     def __init__(self, db: Database, client):
         self.db = db
@@ -142,7 +176,7 @@ class Canonicalizer:
         prompt = _canonical({"papers": paper_ids, "evidence": evidence})
         raw = self.client.complete_json(CANONICAL_SYSTEM, prompt, job_id=job_id, kind="canonicalize")
         try:
-            output = CanonicalOutput.model_validate(raw)
+            output = CanonicalOutput.model_validate(_normalise_canonical(raw))
         except Exception as error:
             raise ModelOutputError("Canonicalizer JSON violates its contract: " + str(error)) from error
         ids = {row["evidence_id"] for row in evidence}
@@ -179,6 +213,27 @@ class Canonicalizer:
         return {"mechanisms": mechanisms, "conditions": conditions}
 
 
+def _normalise_cross(raw):
+    if not isinstance(raw, dict):
+        return raw
+    value = {**raw}
+    edges = []
+    for item in value.get("edges", []) if isinstance(value.get("edges"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        item = {**item}
+        conditions = item.get("conditions")
+        if isinstance(conditions, str):
+            item["conditions"] = [conditions]
+        elif not isinstance(conditions, (list, tuple)):
+            item["conditions"] = []
+        else:
+            item["conditions"] = [str(condition) for condition in conditions]
+        edges.append(item)
+    value["edges"] = edges
+    return value
+
+
 class CrossLinker:
     def __init__(self, db: Database, client):
         self.db = db
@@ -192,7 +247,7 @@ class CrossLinker:
                              "conditions": conditions})
         raw = self.client.complete_json(CROSS_SYSTEM, prompt, job_id=job_id, kind="cross_edges")
         try:
-            output = CrossOutput.model_validate(raw)
+            output = CrossOutput.model_validate(_normalise_cross(raw))
         except Exception as error:
             raise ModelOutputError("CrossLinker JSON violates its contract: " + str(error)) from error
         by_id = {row["evidence_id"]: row for row in evidence}

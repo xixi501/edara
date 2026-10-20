@@ -1,0 +1,133 @@
+{
+  "schema_version": "edara.p4b-multitopic/v1",
+  "phase": "P4b",
+  "generated_at": "2026-10-20T20:20:00+08:00",
+  "status": "p4b_multitopic_partial_positive",
+  "topics": [
+    {
+      "name": "3d-language-field",
+      "case_id": "ai-idea-bench-development-row-0000",
+      "workspace": "runtime-data/p2-local-20261020-01",
+      "verdict": "provisional_positive",
+      "B1": {
+        "wins": 2,
+        "losses": 1,
+        "ties": 0
+      },
+      "B2": {
+        "wins": 3,
+        "losses": 0,
+        "ties": 0
+      },
+      "B3": {
+        "wins": 3,
+        "losses": 0,
+        "ties": 0
+      }
+    },
+    {
+      "name": "medical-segmentation",
+      "case_id": "ai-idea-bench-development-row-0560",
+      "workspace": "runtime-data/bench-rows/workspaces/row-560",
+      "verdict": "provisional_positive",
+      "B1": {
+        "wins": 3,
+        "losses": 0,
+        "ties": 0
+      },
+      "B2": {
+        "wins": 2,
+        "losses": 1,
+        "ties": 0
+      },
+      "B3": {
+        "wins": 3,
+        "losses": 0,
+        "ties": 0
+      }
+    },
+    {
+      "name": "rl-general-agents",
+      "case_id": "ai-idea-bench-development-row-3067",
+      "workspace": "runtime-data/bench-rows/workspaces/row-3067",
+      "verdict": "inconclusive",
+      "B1": {
+        "wins": 1,
+        "losses": 1,
+        "ties": 1
+      },
+      "B2": {
+        "wins": 2,
+        "losses": 1,
+        "ties": 0
+      },
+      "B3": {
+        "wins": 3,
+        "losses": 0,
+        "ties": 0
+      }
+    }
+  ],
+  "overall": {
+    "topics": 3,
+    "positive": 2,
+    "negative": 0,
+    "inconclusive": 1,
+    "B1": {
+      "wins": 6,
+      "losses": 2,
+      "ties": 1,
+      "n": 9,
+      "preference": 0.722
+    },
+    "B2": {
+      "wins": 7,
+      "losses": 2,
+      "ties": 0,
+      "n": 9,
+      "preference": 0.778
+    },
+    "B3": {
+      "wins": 9,
+      "losses": 0,
+      "ties": 0,
+      "n": 9,
+      "preference": 1.0
+    }
+  },
+  "corpora": {
+    "source": "AI Idea Bench 2025 public target_paper_data + Idea_bench_data.zip",
+    "download": "remote HTTP-range extraction only; no 31GB full download",
+    "rows_materialized": [
+      13,
+      560,
+      3067,
+      6215
+    ],
+    "rows_run": [
+      13,
+      560,
+      3067
+    ],
+    "row_6215": "materialized only; P2/P3 not run",
+    "answers_used": false
+  },
+  "cost_microusd": 106041,
+  "prior_p4b_microusd": 58880,
+  "p4b_total_microusd": 164921,
+  "total_pipeline_microusd": 478292,
+  "human_eval": "deferred",
+  "conclusion": "P4b is positive on 3D and medical, but inconclusive on RL versus B1. The aggregate is not a uniform win; B1 remains a strong baseline. This is still automatic judging, one judge family and no human blind review.",
+  "limits": [
+    "Only 3 topics were run; the code-generation row 6215 is prepared but not run.",
+    "The benchmark rows are public data, but official dev/test labels are not asserted for the locally selected indices.",
+    "No human blind evaluation; automatic judge can share biases with generated proposals.",
+    "No experiment was run.",
+    "P4c/P5 not started."
+  ],
+  "tests": {
+    "p4b_tests": 4,
+    "bench_adapter_tests": 6,
+    "combined_targeted": 182
+  }
+}

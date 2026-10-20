@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..bench.case import list_cases, load_public_case, materialize, papers_for_row
+from ..bench.case import (list_cases, load_public_case, materialize, p2_manifest_for_row,
+                          papers_for_row)
 
 
 def _parser():
@@ -23,6 +24,9 @@ def _parser():
     mat.add_argument("--output", type=Path, required=True)
     papers = c.add_parser("papers")
     papers.add_argument("--row", type=Path, required=True)
+    manifest = c.add_parser("p2-manifest")
+    manifest.add_argument("--row", type=Path, required=True)
+    manifest.add_argument("--output", type=Path, required=True)
     return p
 
 
@@ -47,6 +51,11 @@ def main(argv=None) -> int:
         if args.command == "papers":
             _print({"papers": [{"reference_id": item.reference_id, "title": item.title,
                                 "path": str(item.path)} for item in papers_for_row(args.row)]})
+            return 0
+        if args.command == "p2-manifest":
+            value = p2_manifest_for_row(args.row)
+            args.output.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            _print({"manifest": str(args.output), "documents": len(value["documents"])})
             return 0
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:

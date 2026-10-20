@@ -1,6 +1,6 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b baseline 验证完成（P3 Proposal 8/9 blind wins，provisional_positive）；人工盲评 deferred；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现，真实 3–5 topic 待官方 row/PDFs。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+> 状态：P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
 
@@ -170,7 +170,7 @@ Review 规则：
 
 **当前状态（2026-10-20）**：P3 最小可用版完成：中文 Proposal 1 份、12 claims 全部带 evidence ID、Final Reviewer accepted_with_limits（readability 5 / traceability 5 / grounding 4 / falsifiability 5）、14 项 Rubric 全部评分、11 个 CLI 命令、P3 花费 14,144 微美元；P1+P2+P3 合计 108,014 微美元。限制：live 首轮 accepted_with_limits 未触发修订；动态 rubric 只有 1 个 observation；无实验。
 
-**P4b 当前状态（2026-10-20）**：P3 Proposal vs B1 one-shot/B2 P2 Brief/B3 no-evidence：8/9 blind pairwise wins；EDARA 12/12 claims 有 evidence、coverage 1.0；P4b 花费 58,880 微美元；P1+P2+P3+P4a+P4b 合计 211,712 微美元；结论 provisional_positive，人工盲评 deferred。P4c/P5 未启动。
+**P4b 当前状态（2026-10-20）**：单 topic 8/9；3-topic multi-topic 为 2 positive / 1 inconclusive：B1 6胜2负1平（0.722）、B2 7胜2负（0.778）、B3 9胜（1.0）。row-6215（code）已 materialize 但未跑。P4b 总花费 164,921 微美元；P1+P2+P3+P4a+P4b 合计 478,292 微美元。人工盲评 deferred；P4c/P5 未启动。
 
 **P4a 当前状态（2026-10-20）**：自动代理实验完成：6 个合成变体、24 次独立 judge；v2（15 criteria）因 overclaim 退步被拒绝；v3（17 criteria）相对 v1/v2 无回归并改进 no_evidence/no_unknowns/overclaim，仅在 sandbox 激活；default 保持 v1；P4a 花费 44,818 微美元；P1+P2+P3+P4a 合计 152,832 微美元；人工盲评 deferred。
 

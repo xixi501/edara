@@ -40,14 +40,14 @@
     },
     {
       "id": "p4b",
-      "status": "provisional_positive",
+      "status": "provisional_positive_3topics",
       "entry": "edara-p4b",
       "tests": "tests/framework/test_p4b_baseline.py",
-      "evidence": "docs/handoffs/phase4b.md; evaluation/manifests/p4b-baseline-20261020.json"
+      "evidence": "docs/handoffs/phase4b.md; evaluation/manifests/p4b-baseline-20261020.json; evaluation/manifests/p4b-multitopic-20261020.json"
     },
     {
       "id": "bench-row-adapter",
-      "status": "adapter_ready_no_real_rows",
+      "status": "adapter_ready_real_rows_materialized",
       "entry": "edara-bench",
       "tests": "tests/framework/test_bench_adapter.py",
       "evidence": "evaluation/manifests/p4b-benchmark-adapter-20261020.json"

@@ -50,7 +50,7 @@ def parse_arxiv(xml_text: str) -> list[WorkItem]:
 
 
 class ArxivSearchClient:
-    def __init__(self, *, timeout: float = 25.0, max_results: int = 3, min_interval_seconds: float = 3.0):
+    def __init__(self, *, timeout: float = 45.0, max_results: int = 3, min_interval_seconds: float = 3.0):
         self.timeout = timeout
         self.max_results = max_results
         self.min_interval_seconds = min_interval_seconds
@@ -93,12 +93,24 @@ class ArxivSearchClient:
                 "sortOrder": "descending",
             })
             url = "https://export.arxiv.org/api/query?" + params
-            try:
-                with httpx.Client(timeout=self.timeout, follow_redirects=True, trust_env=False,
-                                  headers={"User-Agent": "E-DARA-P1b/0.1"}) as client:
-                    response = client.get(url)
-            except httpx.HTTPError as error:
-                raise FrameworkError("search_unavailable", "arXiv request failed: " + type(error).__name__) from error
+            response = None
+            last_error = None
+            for attempt in range(2):
+                try:
+                    with httpx.Client(timeout=self.timeout, follow_redirects=True, trust_env=False,
+                                      headers={"User-Agent": "E-DARA-P1b/0.1"}) as client:
+                        response = client.get(url)
+                    break
+                except (httpx.TimeoutException, httpx.ConnectError) as error:
+                    last_error = error
+                    if attempt == 0:
+                        time.sleep(3)
+                        continue
+                    raise FrameworkError("search_unavailable", "arXiv request failed: " + type(error).__name__) from error
+                except httpx.HTTPError as error:
+                    raise FrameworkError("search_unavailable", "arXiv request failed: " + type(error).__name__) from error
+            if response is None:
+                raise FrameworkError("search_unavailable", "arXiv request failed: " + type(last_error).__name__)
             if response.status_code != 200:
                 raise FrameworkError("search_http_error", f"arXiv returned HTTP {response.status_code}")
             works = []

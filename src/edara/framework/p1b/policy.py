@@ -16,7 +16,10 @@ class P1bState:
     gaps_needing_work: int
     gap_attempted: bool
     ideas: int
+    ideas_needing_work: int
     reviewed_ideas: int
+    edges: int
+    reviewed_edges: int
     comparison: int
     promoted: int
     brief: int
@@ -36,7 +39,11 @@ def load_state(db: Database, paper_id: str) -> P1bState:
         gaps_needing_work=count("SELECT COUNT(*) n FROM p1b_gaps WHERE paper_id=? AND nearest_work_done=0", (paper_id,)),
         gap_attempted=db.meta_get("p1b_gaps_attempted") == "1",
         ideas=count("SELECT COUNT(*) n FROM p1b_ideas"),
+        ideas_needing_work=count("SELECT COUNT(*) n FROM p1b_ideas WHERE nearest_work_done=0"),
         reviewed_ideas=count("SELECT COUNT(DISTINCT target_id) n FROM reviews WHERE target_kind='idea'"),
+        edges=count("SELECT COUNT(*) n FROM relations WHERE status='admitted'"),
+        reviewed_edges=count("SELECT COUNT(DISTINCT target_id) n FROM reviews WHERE target_kind='relation' "
+                             "AND reviewer='independent-critic/v1'"),
         comparison=count("SELECT COUNT(*) n FROM p1b_comparisons"),
         promoted=count("SELECT COUNT(*) n FROM p1b_branches WHERE status='promoted'"),
         brief=count("SELECT COUNT(*) n FROM p1b_briefs"),
@@ -57,6 +64,12 @@ class P1bPolicy:
         if state.ideas == 0:
             return P1bPolicyDecision(action="ideate", target=state.paper_id,
                                      reason="A grounded gap exists but no idea branch has been spawned.")
+        if state.ideas_needing_work > 0:
+            return P1bPolicyDecision(action="idea_work", target=state.paper_id,
+                                     reason="Every idea needs its own nearest-work lookup, not only the gap lookup.")
+        if state.reviewed_edges < state.edges:
+            return P1bPolicyDecision(action="edge_critic", target=state.paper_id,
+                                     reason="Admitted evidence relations need an independent semantic Critic.")
         if state.reviewed_ideas < state.ideas:
             return P1bPolicyDecision(action="critic", target=state.paper_id,
                                      reason="Every idea needs an independent Critic review before comparison.")

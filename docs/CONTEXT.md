@@ -15,9 +15,9 @@
 | P1a live 证据 | `runtime-data/p1a-live-20261020-03`：20 sections / 3 selected / 3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元；0 unknown/not_sent |
 | P1a 限制 | reviewer 是 `rule-source-fidelity/v1`，不是独立科学 Review；只选 3 个 section；无真实 kill 注入；不宣称科学有效性 |
 | P1b 实现 | `src/edara/framework/p1b/`（GapFinder/NearestWork/Ideator/Critic/compare/promote/prune/brief/rollback） |
-| P1b live 证据 | 同 workspace `runtime-data/p1a-live-20261020-03`：2 gaps / 6 nearest work / 2 ideas / 2 critic reviews / 1 compare / 1 promoted / 1 pruned / 1 latest brief；7,494 微美元 |
-| P1 合计 | 14,711 微美元（P1a 7,217 + P1b 7,494）≤ $1 |
-| P1b 限制 | 第二个 gap 未生成分支；NearestWork 未做语义审核；Critic 是跨模型但非同行评审；无实验 |
+| P1b live 证据 | 同 workspace `runtime-data/p1a-live-20261020-03`：2 gaps / 10 nearest work（6 gap + 4 idea 继承）/ 2 ideas / 2 idea critic + 4 edge critic / 1 compare / 1 promoted / 1 pruned / 1 latest brief；8,162 微美元 |
+| P1 合计 | 15,379 微美元（P1a 7,217 + P1b 8,162）≤ $1 |
+| P1b 限制 | 第二个 gap 未生成分支；idea 级 NearestWork 继承 gap 检索；NearestWork 未做语义审核；Critic 是跨模型但非同行评审；无实验 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
 | 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |
@@ -29,11 +29,11 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 199 个测试文件、约 1,284 个 `test_` 函数（P1a/P1b 后） |
+| 当前测试 | 199 个测试文件、约 1,292 个 `test_` 函数（P1a/P1b 后） |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
-当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic → compare/promote/prune → Decision Brief。P1 合计 14,711 微美元。所有结果仍是 prospective decision aid，不是科学有效性证明。
+当前结论：系统有可信的检索/解析/读集/账本/checkpoint 骨架；科研闭环仍未打通。P0 完成文档对账与基线；P1a 把“单篇 → atom/statement → relation → source-fidelity review → Evidence Map”在 fake/live 跑通；P1b 在同一个 P1a 证据库上完成 gap → nearest work → 2 idea branches → 独立 Critic（idea + edge）→ compare/promote/prune → Decision Brief。P1 合计 15,379 微美元。所有结果仍是 prospective decision aid，不是科学有效性证明。
 
 ## 2. 目标架构（P1 起）
 

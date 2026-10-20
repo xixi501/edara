@@ -67,23 +67,23 @@
 - [x] P1b-01 GapFinder：gap motifs
   - 证据：`p1b/agents.py`；live 2 gaps（measurement_gap、transfer_gap）
 - [x] P1b-02 NearestWork：每个 gap/idea 的最近邻检索
-  - 证据：arXiv Atom 检索；6 条 work，2 个 gap 各 3 条
+  - 证据：arXiv Atom 检索；10 条 work：6 条 gap 级 + 4 条 idea 级（继承 gap 检索）
 - [x] P1b-03 Ideator：2 个 idea 分支 + operator/prediction/falsifier
   - 证据：2 branches：measurement / combine
 - [x] P1b-04 Critic：独立评审 idea/edge
-  - 证据：GLM-5.3-flash 2 条 accepted_with_limits；scores 绑定 target hash
+  - 证据：GLM-5.3-flash 2 条 idea + 4 条 edge reviews；scores 绑定 target hash
 - [x] P1b-05 Branch/Statepoint/Budget：spawn/compare/promote/prune
-  - 证据：1 compare、1 promote、1 prune 保留；statepoints before_promote/promoted
+  - 证据：2 branches，每支 300,000 微美元 budget；1 compare、1 promote、1 prune 保留；statepoints before_promote/promoted；现有 live 的 spent 追踪为 0，全局 8,162 为权威
 - [x] P1b-06 Decision Brief 装配
   - 证据：`decision_brief.md`/`.json`；最新 brief `brief-39991b7a7a8bcb93147ea1c5`
 - [x] P1b-07 分支失败/剪枝保留证据/费用
   - 证据：pruned branch 保留；失败 critic 格式调用 512 微美元保留；unknown/not_sent=0
 - [x] P1b-08 单篇 fake/真实 run（P1 合计 ≤$1）
-  - 证据：P1a 7,217 + P1b 7,494 = 14,711 微美元；live 5 calls，1 次格式失败后显式重跑
+  - 证据：P1a 7,217 + P1b 8,162 = 15,379 微美元；live 9 calls，1 次格式失败后显式重跑
 - [x] P1b-09 `docs/handoffs/phase1b.md`
   - 证据：`docs/handoffs/phase1b.md`；记录 live、限制和 P2 入口
 
-**P1b gate**：1–2 gap、2 idea、1 NearestWork 表、1 compare、1 promote、1 prune、1 份 Decision Brief；≤$0.6；0 有效对象丢失；0 summary。**工程 gate 达到（带限制，待用户验收）**：2 gaps / 2 ideas / 6 works / 1 compare / 1 promote / 1 prune 保留 / 1 最新 brief / 7,494 微美元；第二个 gap 未生成分支；NearestWork 未语义审核；Critic 非同行评审。
+**P1b gate**：1–2 gap、2 idea、1 NearestWork 表、1 compare、1 promote、1 prune、1 份 Decision Brief；≤$0.6；0 有效对象丢失；0 summary。**工程 gate 达到（带限制，待用户验收）**：2 gaps / 2 ideas / 10 works / 4 edge reviews / 1 compare / 1 promote / 1 prune 保留 / 1 最新 brief / 8,162 微美元；第二个 gap 未生成分支；idea work 继承 gap 检索；NearestWork 未语义审核；Critic 非同行评审。
 
 ## P2：多篇证据图 + 方向树 + Method/Plan（≤$5）
 

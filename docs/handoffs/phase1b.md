@@ -16,7 +16,7 @@
 | 旧 run | `4ee7e52b4ead42db8059459cb82c0a3c` 只读；未写旧 DB |
 | 用户修改 | `docs/GROUP-MEETING-2026-10-19.md` 未触碰、未提交 |
 | 模型 | Gap/Idea：DeepSeek `deepseek-flash`；Critic：GLM `GLM-5.3-flash` |
-| 预算 | P1a 7,217 + P1b 7,494 = **14,711 微美元**（≤ $1） |
+| 预算 | P1a 7,217 + P1b 8,162 = **15,379 微美元**（≤ $1） |
 
 ## 2. 本阶段做了什么
 
@@ -42,16 +42,16 @@ workspace 同上。
 | 项 | 值 |
 |---|---|
 | gaps | 2（measurement_gap、transfer_gap） |
-| nearest work | 6 条（每个 gap 3 条） |
+| nearest work | 10 条（6 条 gap 级 + 4 条 idea 级，idea 级继承 gap 检索） |
 | ideas / branches | 2 / 2（measurement、combine） |
-| Critic reviews | 2，均 accepted_with_limits |
+| Critic reviews | 2 条 idea + 4 条 edge，均 accepted_with_limits |
 | compare | 1 |
 | promote / prune | 1 / 1（pruned branch 保留） |
-| Decision Brief | 1 个最新版本（`brief-39991b7a7a8bcb93147ea1c5`） |
-| calls | 5 个 received；1 次 format failure 后显式重跑 |
+| Decision Brief | 1 个最新版本（`brief-d96bf9615802139618288987`）；3 个历史版本保留 |
+| calls | 9 个 received；1 次 format failure 后显式重跑 |
 | unknown / not_sent | 0 / 0 |
-| P1b cost | 7,494 微美元 |
-| P1 total | 14,711 微美元 |
+| P1b cost | 8,162 微美元 |
+| P1 total | 15,379 微美元 |
 | 状态 | `done` |
 
 Promoted：
@@ -69,15 +69,15 @@ python tools/test_runner.py run -- \
   tests/framework/test_p1a_slice.py tests/framework/test_p1a_live_ledger.py \
   tests/framework/test_p1b_slice.py tests/framework/test_p1b_search.py \
   tests/framework/test_version.py tests/framework/test_cli.py -q
-40 passed in 12.54s
+48 passed in 13.46s
 ```
 
-P1b 测试 7 项：gap grounding/invalid ID、arXiv parser/fake search、branch spawn、independent critic、compare/promote/prune preservation、statepoint rollback、Decision Brief、CLI fake/status/export。
+P1b 测试 15 项：gap grounding/invalid ID、arXiv parser/fake search、branch spawn、independent critic、compare/promote/prune preservation、statepoint rollback、Decision Brief、CLI fake/status/export。
 
 **未验证**：
 
 - 全量 pytest（只跑定向 40 项）。
-- 真实进程 kill 注入；statepoint/rollback 有单测，不是实际崩溃演练。
+- 真实进程 kill 注入；P1b runner 有 stale job/call reconcile 单测，不是实际崩溃演练。
 - NearestWork 的语义相关性；它是 query-based arXiv 表，不是人工/模型语义最近邻。
 - 第二个 gap 的 idea 分支：保留了 gap 和 nearest work，但 P1b 只给第一个 gap 生成 2 个分支。
 - P1b Critic 是跨模型/独立 prompt，不是同行评审。
@@ -89,12 +89,12 @@ P1b 测试 7 项：gap grounding/invalid ID、arXiv parser/fake search、branch 
 |---|---|---|
 | 1–2 gap | 通过 | 2 |
 | 2 idea | 通过 | 2 个不同 operator |
-| 1 NearestWork 表 | 通过 | 6 行 |
+| 1 NearestWork 表 | 通过 | 10 行（6 gap + 4 idea） |
 | 1 compare | 通过 | 1 |
 | 1 promote | 通过 | 1 |
 | 1 prune（保留） | 通过 | 1，branch 行仍在 |
 | 1 Decision Brief | 通过 | 最新版本 |
-| ≤$0.6 | 通过 | 7,494 微美元 |
+| ≤$0.6 | 通过 | 8,162 微美元 |
 | 0 有效对象丢失 | 通过 | 失败/剪枝/旧分支保留 |
 | 0 summary | 通过 | 无 summary 调用 |
 

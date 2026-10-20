@@ -56,8 +56,15 @@ class CriticOutput(Contract):
     reason: str = Field(min_length=4)
 
 
+class EdgeCriticOutput(Contract):
+    verdict: Literal["accepted", "accepted_with_limits", "insufficient", "rejected"] = Field()
+    scores: dict[str, int] = Field(default_factory=dict)
+    findings: tuple[CriticFinding, ...] = ()
+    reason: str = Field(min_length=4)
+
+
 class P1bPolicyDecision(Contract):
-    action: Literal["find_gaps", "nearest_work", "ideate", "critic", "compare", "promote", "brief", "stop"]
+    action: Literal["find_gaps", "nearest_work", "ideate", "idea_work", "edge_critic", "critic", "compare", "promote", "brief", "stop"]
     target: str | None = None
     reason: str = Field(min_length=1)
 

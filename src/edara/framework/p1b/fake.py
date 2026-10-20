@@ -75,6 +75,13 @@ def heuristic_critic(prompt: str) -> dict:
             "reason": "The fixture idea is grounded and falsifiable, but it is not a real scientific review."}
 
 
+def heuristic_edge_critic(prompt: str) -> dict:
+    return {"verdict": "accepted_with_limits",
+            "scores": {"support": 4, "specificity": 4},
+            "findings": [{"code": "fixture_edge_review", "message": "Deterministic fixture edge review."}],
+            "reason": "The fixture relation is mechanically plausible but not scientifically reviewed."}
+
+
 def heuristic_work(query: str) -> list[WorkItem]:
     return [WorkItem(source="fixture", external_id="fixture-1",
                      title=f"Fixture nearest work for: {query}", authors="Fixture Author",

@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS p1b_gaps (
 CREATE TABLE IF NOT EXISTS p1b_nearest_work (
     work_id TEXT PRIMARY KEY,
     gap_id TEXT NOT NULL,
+    idea_id TEXT,
     source TEXT NOT NULL,
     query TEXT NOT NULL,
     external_id TEXT NOT NULL,
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS p1b_ideas (
     nearest_work_ids TEXT NOT NULL,
     evidence_ids TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft',
+    nearest_work_done INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS p1b_branches (
@@ -57,6 +59,8 @@ CREATE TABLE IF NOT EXISTS p1b_branches (
     idea_id TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
     score REAL,
+    budget_microusd INTEGER NOT NULL DEFAULT 0,
+    spent_microusd INTEGER NOT NULL DEFAULT 0,
     reason TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -96,10 +100,15 @@ def ensure_schema(db: Database):
         "reviews": {"scores": "TEXT"},
         "p1b_gaps": {"search_query": "TEXT NOT NULL DEFAULT ''",
                      "nearest_work_done": "INTEGER NOT NULL DEFAULT 0"},
+        "p1b_ideas": {"nearest_work_done": "INTEGER NOT NULL DEFAULT 0"},
+        "p1b_nearest_work": {"idea_id": "TEXT"},
+        "p1b_branches": {"budget_microusd": "INTEGER NOT NULL DEFAULT 0",
+                         "spent_microusd": "INTEGER NOT NULL DEFAULT 0"},
     }
     for table, columns in migrations.items():
         existing = {row[1] for row in db.conn.execute(f"PRAGMA table_info({table})")}
         for name, definition in columns.items():
             if name not in existing:
                 db.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+    db.conn.execute("UPDATE p1b_branches SET budget_microusd=300000 WHERE budget_microusd=0")
     db.conn.commit()

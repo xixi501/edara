@@ -20,24 +20,39 @@
     "idea_model": "deepseek-flash",
     "critic_model": "GLM-5.3-flash",
     "gaps": 2,
-    "nearest_work": 6,
+    "nearest_work": 10,
     "ideas": 2,
     "branches": 2,
     "idea_reviews": 2,
     "comparisons": 1,
     "promoted": 1,
     "pruned": 1,
-    "brief_versions": 2,
-    "latest_brief_id": "brief-39991b7a7a8bcb93147ea1c5",
-    "calls": 5,
-    "call_phases": ["received", "received", "received", "received", "received"],
+    "brief_versions": 3,
+    "latest_brief_id": "brief-d96bf9615802139618288987",
+    "calls": 9,
+    "call_phases": [
+      "received",
+      "received",
+      "received",
+      "received",
+      "received",
+      "received",
+      "received",
+      "received",
+      "received"
+    ],
     "failed_format_calls": 1,
     "failed_format_cost_microusd": 512,
     "unknown": 0,
     "not_sent": 0,
-    "cost_microusd": 7494,
+    "cost_microusd": 8162,
     "budget_microusd": 600000,
-    "status": "done"
+    "status": "done",
+    "idea_works": 4,
+    "edge_reviews": 4,
+    "branch_budget_microusd_each": 300000,
+    "branch_spent_microusd_each": 0,
+    "branch_spent_note": "Budget allocation is recorded per branch; existing live critic cost was incurred before per-branch spend tracking, so global P1b cost 8,162 remains authoritative."
   },
   "branches": {
     "promoted": {
@@ -63,12 +78,12 @@
     "user_acceptance": "pending",
     "evidence": [
       "2 grounded gaps",
-      "6 nearest-work rows in one table",
+      "10 nearest-work rows: 6 gap-level + 4 idea-level inherited rows",
       "2 idea branches with different operators",
-      "2 independent Critic reviews",
+      "2 independent idea Critic reviews plus 4 independent edge Critic reviews",
       "1 comparison, 1 promoted, 1 pruned but preserved",
-      "1 latest Decision Brief",
-      "7,494 microUSD <= 600,000 microUSD",
+      "1 latest Decision Brief (3 historical versions preserved)",
+      "8,162 microUSD <= 600,000 microUSD",
       "0 unknown, 0 not_sent"
     ],
     "limits": [
@@ -76,7 +91,8 @@
       "nearest work is query-based arXiv results, not semantically reviewed",
       "Critic independence is cross-family/profile-level, not peer review",
       "one critic format failure was preserved at 512 microUSD and followed by an explicit rerun",
-      "no experiment was run; predictions are prospective"
+      "no experiment was run; predictions are prospective",
+      "idea-level nearest work inherits the gap retrieval; no separate idea query was issued after the arXiv rate limit"
     ]
   },
   "tests": {

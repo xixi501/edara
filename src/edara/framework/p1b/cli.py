@@ -12,7 +12,8 @@ from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
 from ..p1b.agents import rollback, write_decision_brief
 from ..p1b.db import ensure_schema
-from ..p1b.fake import FixtureJsonClient, heuristic_critic, heuristic_gap, heuristic_ideas, heuristic_work
+from ..p1b.fake import (FixtureJsonClient, heuristic_critic, heuristic_edge_critic, heuristic_gap,
+                        heuristic_ideas, heuristic_work)
 from ..p1b.runner import P1bRunner
 from ..p1b.search import ArxivSearchClient, FakeSearchClient
 
@@ -74,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 if args.mode == "fake":
                     fixture = FixtureJsonClient(find_gaps=heuristic_gap, ideate=heuristic_ideas,
-                                                critic=heuristic_critic)
+                                                critic=heuristic_critic, edge_critic=heuristic_edge_critic)
                     runner.gap_client = fixture
                     runner.idea_client = fixture
                     runner.critic_client = fixture

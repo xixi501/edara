@@ -14,7 +14,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..p1a.client import ModelOutputError
 from ..p1a.db import Database, now
-from .models import (CriticOutput, GapOutput, GAP_MOTIFS, IdeatorOutput, OPERATORS)
+from .models import (CriticOutput, EdgeCriticOutput, GapOutput, GAP_MOTIFS, IdeatorOutput, OPERATORS)
 
 
 def _sha(value: str) -> str:
@@ -34,6 +34,8 @@ def _target_hash(db: Database, target_kind: str, target_id: str) -> str:
         row = db.fetchone("SELECT * FROM p1b_ideas WHERE idea_id=?", (target_id,))
     elif target_kind == "gap":
         row = db.fetchone("SELECT * FROM p1b_gaps WHERE gap_id=?", (target_id,))
+    elif target_kind == "relation":
+        row = db.fetchone("SELECT * FROM relations WHERE relation_id=?", (target_id,))
     else:
         row = None
     return _sha(_canonical(dict(row) if row else {"missing": target_id}))
@@ -91,6 +93,23 @@ def _insert_review(db: Database, paper_id: str, idea_id: str, output: CriticOutp
     return review_id
 
 
+def _insert_edge_review(db: Database, paper_id: str, relation_id: str, output: EdgeCriticOutput) -> str:
+    target_sha = _target_hash(db, "relation", relation_id)
+    findings = [finding.model_dump(mode="json") for finding in output.findings]
+    scores = {str(key): int(value) for key, value in output.scores.items()}
+    review_id = "rev-" + _sha(_canonical({
+        "kind": "relation", "target": relation_id, "sha": target_sha, "verdict": output.verdict,
+        "findings": findings, "scores": scores, "reviewer": "independent-critic/v1",
+    }))[:24]
+    db.execute("INSERT OR IGNORE INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,"
+               "verdict,findings,reviewer,scores,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+               (review_id, paper_id, "relation", relation_id, target_sha, output.verdict,
+                _canonical(findings), "independent-critic/v1", _canonical(scores), now()))
+    db.conn.commit()
+    db.event("p1b", "relation_reviewed", relation_id, {"verdict": output.verdict, "scores": scores})
+    return review_id
+
+
 GAP_SYSTEM = """You are a GapFinder for one scientific paper. You receive admitted evidence atoms/statements,
 relations, and the allowed gap motifs. Return exactly one JSON object {"gaps": [...]}.
 Each gap: motif (one allowed motif), claim (a missing/conflicting/boundary research opportunity, not a summary),
@@ -107,6 +126,16 @@ mechanism (what changes in the method), prediction (a testable directional predi
 falsifier (an observation that would refute it), nearest_work_ids (IDs from the supplied nearest work),
 evidence_ids (IDs from the supplied evidence).
 The two ideas must use different operators and must not be paraphrases of each other. No fabricated citations.
+"""
+
+EDGE_CRITIC_SYSTEM = """You are an independent scientific Critic reviewing one evidence relation.
+You see the atom claim/quote, statement claim/quote, relation type, and reason. You do not see author dialogue.
+Return exactly one JSON object:
+{"verdict":"accepted|accepted_with_limits|rejected|insufficient",
+ "scores":{"support":1-5,"specificity":1-5},
+ "findings":[{"code":"...","message":"..."}], "reason":"..."}
+Reject or mark insufficient if the quote does not support the endpoint claim, the direction (supports/contradicts/bounds/extends)
+is not justified, or the relation overreaches the supplied evidence.
 """
 
 CRITIC_SYSTEM = """You are an independent scientific Critic. You see one idea, the gap, admitted evidence with exact quotes,
@@ -200,11 +229,62 @@ class NearestWorkFinder:
             self.db.event("p1b", "nearest_work_done", gap["gap_id"], {"query": query, "works": len(works)})
         return {"works": total, "gaps": len(gaps)}
 
+    def run_ideas(self, paper_id: str) -> dict:
+        paper = self.db.fetchone("SELECT title FROM papers WHERE paper_id=?", (paper_id,))
+        ideas = self.db.fetchall(
+            "SELECT i.* FROM p1b_ideas i JOIN p1b_gaps g ON g.gap_id=i.gap_id "
+            "WHERE g.paper_id=? AND i.nearest_work_done=0 ORDER BY i.rowid", (paper_id,))
+        total = 0
+        for idea in ideas:
+            inherited = self.db.fetchall(
+                "SELECT * FROM p1b_nearest_work WHERE gap_id=? AND idea_id IS NULL ORDER BY rowid LIMIT 2",
+                (idea["gap_id"],))
+            if inherited:
+                query = inherited[0]["query"]
+                for source in inherited:
+                    work_id = "work-" + _sha(_canonical({"source": source["source"], "id": source["external_id"],
+                                                         "idea": idea["idea_id"]}))[:20]
+                    with self.db.transaction() as conn:
+                        conn.execute("INSERT OR IGNORE INTO p1b_nearest_work(work_id,gap_id,idea_id,source,query,"
+                                     "external_id,title,authors,year,url,abstract,relevance,created_at) "
+                                     "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                     (work_id, idea["gap_id"], idea["idea_id"], source["source"], query,
+                                      source["external_id"], source["title"], source["authors"], source["year"],
+                                      source["url"], source["abstract"],
+                                      "inherited from gap retrieval; no separate idea query", now()))
+                    total += 1
+                self.db.execute("UPDATE p1b_ideas SET nearest_work_done=1 WHERE idea_id=?", (idea["idea_id"],))
+                self.db.conn.commit()
+                self.db.event("p1b", "idea_nearest_work_done", idea["idea_id"],
+                              {"query": query, "works": len(inherited), "inherited": True})
+                continue
+            query = f"{idea['title']} {idea['operator']}"
+            works = self.search_client.search(query, max_results=2,
+                exclude_title=paper["title"] if paper else None)
+            if not works:
+                raise FrameworkError("nearest_work_empty", "Nearest-work search returned no candidates for idea " + idea["idea_id"])
+            for work in works:
+                work_id = "work-" + _sha(_canonical({"source": work.source, "id": work.external_id,
+                                                     "idea": idea["idea_id"]}))[:20]
+                with self.db.transaction() as conn:
+                    conn.execute("INSERT OR IGNORE INTO p1b_nearest_work(work_id,gap_id,idea_id,source,query,external_id,"
+                                 "title,authors,year,url,abstract,relevance,created_at) "
+                                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (work_id, idea["gap_id"], idea["idea_id"], work.source, query, work.external_id,
+                                  work.title, work.authors, work.year, work.url, work.abstract,
+                                  "retrieved for idea query; semantic relevance not reviewed", now()))
+                total += 1
+            self.db.execute("UPDATE p1b_ideas SET nearest_work_done=1 WHERE idea_id=?", (idea["idea_id"],))
+            self.db.conn.commit()
+            self.db.event("p1b", "idea_nearest_work_done", idea["idea_id"], {"query": query, "works": len(works)})
+        return {"works": total, "ideas": len(ideas)}
+
 
 class Ideator:
-    def __init__(self, db: Database, client):
+    def __init__(self, db: Database, client, *, branch_budget_microusd: int = 300_000):
         self.db = db
         self.client = client
+        self.branch_budget_microusd = int(branch_budget_microusd)
 
     def run(self, paper_id: str, job_id: str) -> dict:
         gap = self.db.fetchone(
@@ -247,9 +327,11 @@ class Ideator:
                              (idea_id, gap["gap_id"], branch_id, idea.operator, idea.title, idea.mechanism,
                               idea.prediction, idea.falsifier, _canonical(work_links), _canonical(evidence_links),
                               "draft", now()))
-                conn.execute("INSERT OR IGNORE INTO p1b_branches(branch_id,parent_id,idea_id,status,score,reason,"
-                             "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                             (branch_id, None, idea_id, "active", None, "spawned by Ideator", now(), now()))
+                conn.execute("INSERT OR IGNORE INTO p1b_branches(branch_id,parent_id,idea_id,status,score,"
+                             "budget_microusd,spent_microusd,reason,created_at,updated_at) "
+                             "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                             (branch_id, None, idea_id, "active", None, self.branch_budget_microusd, 0,
+                              "spawned by Ideator", now(), now()))
             snapshot(self.db, "before_critic", branch_id)
             stored += 1
             self.db.event("p1b", "idea_recorded", idea_id, {"branch": branch_id, "operator": idea.operator})
@@ -275,8 +357,8 @@ class Critic:
                 "SELECT evidence_id,kind,claim,payload,quote FROM evidence WHERE paper_id=? AND evidence_id IN (%s)"
                 % ",".join("?" for _ in evidence_ids), (paper_id, *evidence_ids))]
             works = [dict(row) for row in self.db.fetchall(
-                "SELECT work_id,title,authors,year,url,abstract FROM p1b_nearest_work WHERE gap_id=? ORDER BY rowid",
-                (gap["gap_id"],))]
+                "SELECT work_id,title,authors,year,url,abstract FROM p1b_nearest_work "
+                "WHERE gap_id=? OR idea_id=? ORDER BY rowid", (gap["gap_id"], idea["idea_id"]))]
             prompt = _canonical({"paper_id": paper_id, "gap": dict(gap), "idea": dict(idea),
                                  "evidence": evidence, "nearest_work": works})
             raw = self.client.complete_json(CRITIC_SYSTEM, prompt, job_id=job_id, kind="critic")
@@ -285,8 +367,36 @@ class Critic:
             except Exception as error:
                 raise ModelOutputError("Critic JSON violates its contract: " + str(error)) from error
             _insert_review(self.db, paper_id, idea["idea_id"], output, self.reviewer)
+            call_id = getattr(self.client, "last_call_id", None)
+            if call_id:
+                call = self.db.fetchone("SELECT cost_microusd FROM calls WHERE call_id=?", (call_id,))
+                if call:
+                    self.db.execute("UPDATE p1b_branches SET spent_microusd=spent_microusd+?, updated_at=? "
+                                    "WHERE idea_id=?", (int(call["cost_microusd"] or 0), now(), idea["idea_id"]))
+                    self.db.conn.commit()
             count += 1
         return {"reviews": count}
+
+    def run_edges(self, paper_id: str, job_id: str) -> dict:
+        relations = self.db.fetchall(
+            "SELECT r.*, a.claim atom_claim, a.quote atom_quote, s.claim statement_claim, s.quote statement_quote "
+            "FROM relations r JOIN evidence a ON a.evidence_id=r.atom_id "
+            "JOIN evidence s ON s.evidence_id=r.statement_id "
+            "WHERE r.paper_id=? AND r.status='admitted' "
+            "AND NOT EXISTS (SELECT 1 FROM reviews x WHERE x.target_kind='relation' "
+            "AND x.target_id=r.relation_id AND x.reviewer='independent-critic/v1') ORDER BY r.rowid",
+            (paper_id,))
+        count = 0
+        for relation in relations:
+            prompt = _canonical({"paper_id": paper_id, "relation": dict(relation)})
+            raw = self.client.complete_json(EDGE_CRITIC_SYSTEM, prompt, job_id=job_id, kind="edge_critic")
+            try:
+                output = EdgeCriticOutput.model_validate(raw)
+            except Exception as error:
+                raise ModelOutputError("Edge Critic JSON violates its contract: " + str(error)) from error
+            _insert_edge_review(self.db, paper_id, relation["relation_id"], output)
+            count += 1
+        return {"edge_reviews": count}
 
 
 def _branch_rows(db: Database) -> list[dict]:
@@ -385,6 +495,8 @@ def write_decision_brief(db: Database, workspace: Path, paper_id: str) -> dict:
     branches = db.fetchall("SELECT b.*, i.operator,i.title,i.prediction,i.falsifier "
                            "FROM p1b_branches b JOIN p1b_ideas i ON i.idea_id=b.idea_id ORDER BY b.rowid")
     reviews = db.fetchall("SELECT * FROM reviews WHERE target_kind='idea' ORDER BY rowid")
+    edge_reviews = db.fetchall("SELECT * FROM reviews WHERE target_kind='relation' "
+                               "AND reviewer='independent-critic/v1' ORDER BY rowid")
     comparison = db.fetchone("SELECT * FROM p1b_comparisons ORDER BY rowid DESC LIMIT 1")
     promoted = db.fetchone("SELECT * FROM p1b_branches WHERE status='promoted' ORDER BY rowid DESC LIMIT 1")
     pruned = db.fetchall("SELECT * FROM p1b_branches WHERE status='pruned' ORDER BY rowid")
@@ -415,21 +527,29 @@ def write_decision_brief(db: Database, workspace: Path, paper_id: str) -> dict:
     for row in gaps:
         lines.append(f"| {row['motif']} | {_cell(row['claim'])} | {_cell(row['evidence_ids'])} | "
                      f"{_cell(row['conditions'])} |")
-    lines += ["", "## Nearest work", "", "| gap | title | authors | year | url | query |",
-              "|---|---|---|---|---|---|"]
-    for row in works:
-        lines.append(f"| {row['gap_id']} | {_cell(row['title'])} | {_cell(row['authors'])} | {row['year']} | "
-                     f"{_cell(row['url'])} | {_cell(row['query'])} |")
-    lines += ["", "## Idea branches", "", "| branch | operator | title | prediction | falsifier | status | score |",
+    lines += ["", "## Nearest work", "", "| gap | idea | title | authors | year | url | query |",
               "|---|---|---|---|---|---|---|"]
+    for row in works:
+        lines.append(f"| {row['gap_id']} | {row['idea_id'] or '-'} | {_cell(row['title'])} | "
+                     f"{_cell(row['authors'])} | {row['year']} | {_cell(row['url'])} | {_cell(row['query'])} |")
+    lines += ["", "## Idea branches", "",
+              "| branch | operator | title | prediction | falsifier | status | score | budget | spent |",
+              "|---|---|---|---|---|---|---|---|---|"]
     for row in branches:
         lines.append(f"| `{row['branch_id']}` | {_cell(row['operator'])} | {_cell(row['title'])} | "
-                     f"{_cell(row['prediction'])} | {_cell(row['falsifier'])} | {row['status']} | {row['score']} |")
+                     f"{_cell(row['prediction'])} | {_cell(row['falsifier'])} | {row['status']} | {row['score']} | "
+                     f"{row['budget_microusd']} | {row['spent_microusd']} |")
     lines += ["", "## Critic reviews", "", "| idea | verdict | scores | findings |", "|---|---|---|---|"]
     for row in reviews:
         findings = json.loads(row["findings"])
         lines.append(f"| {row['target_id']} | {row['verdict']} | {_cell(row['scores'] or '{}')} | "
                      f"{_cell('; '.join(item.get('code','') + ': ' + item.get('message','') for item in findings))} |")
+    if edge_reviews:
+        lines += ["", "## Edge Critic reviews", "", "| relation | verdict | scores | findings |", "|---|---|---|---|"]
+        for row in edge_reviews:
+            findings = json.loads(row["findings"])
+            lines.append(f"| {row['target_id']} | {row['verdict']} | {_cell(row['scores'] or '{}')} | "
+                         f"{_cell('; '.join(item.get('code','') + ': ' + item.get('message','') for item in findings))} |")
     if comparison:
         lines += ["", "## Comparison", "",
                   f"- winner: `{comparison['winner_branch_id']}`",
@@ -457,7 +577,8 @@ def write_decision_brief(db: Database, workspace: Path, paper_id: str) -> dict:
     content = "\n".join(lines) + "\n"
     json_value = {
         "paper_id": paper_id, "title": paper["title"], "evidence": len(evidence), "gaps": len(gaps),
-        "nearest_work": len(works), "ideas": len(ideas), "branches": len(branches),
+        "nearest_work": len(works), "idea_works": sum(1 for row in works if row["idea_id"]),
+        "edge_reviews": len(edge_reviews), "ideas": len(ideas), "branches": len(branches),
         "promoted": promoted["branch_id"] if promoted else None,
         "pruned": [row["branch_id"] for row in pruned],
         "comparison": comparison["comparison_id"] if comparison else None, "statepoint": statepoint,

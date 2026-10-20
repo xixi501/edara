@@ -57,6 +57,27 @@ class P1bRunner:
             self.budget_microusd = int(self.db.meta_get("p1b_budget_microusd"))
         self.db.meta_set("p1b_run_id", self.db.meta_get("p1b_run_id") or uuid.uuid4().hex)
         self.policy = P1bPolicy()
+        self._reconcile()
+
+    def _reconcile(self):
+        """Conservatively close P1b work left by a previous process."""
+        stale_calls = self.db.fetchall(
+            "SELECT c.call_id,c.held_microusd FROM calls c JOIN jobs j ON j.job_id=c.job_id "
+            "WHERE j.phase='p1b' AND c.phase IN ('prepared','dispatching','received_raw')")
+        for row in stale_calls:
+            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
+                            (row["held_microusd"] or 0, "p1b_process_restart_before_settlement", now(),
+                             row["call_id"]))
+        if stale_calls:
+            self.db.conn.commit()
+            self.db.event("p1b", "stale_calls_closed", None, {"calls": len(stale_calls)})
+        running = self.db.fetchall("SELECT job_id FROM jobs WHERE phase='p1b' AND status='running'")
+        for row in running:
+            self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
+                            ("p1b_process_restart", now(), row["job_id"]))
+        if running:
+            self.db.conn.commit()
+            self.db.event("p1b", "stale_jobs_blocked", None, {"jobs": len(running)})
 
     def _record(self, state, decision):
         decision_id = "dec-" + uuid.uuid4().hex[:16]
@@ -126,7 +147,35 @@ class P1bRunner:
             if decision.action == "ideate":
                 job = self._start("ideate", {})
                 try:
-                    result = Ideator(self.db, self.idea_client).run(self.paper_id, job)
+                    result = Ideator(self.db, self.idea_client,
+                                     branch_budget_microusd=max(1, self.budget_microusd // 2)).run(self.paper_id, job)
+                except BudgetExceeded as error:
+                    self._fail(job, error)
+                    return self.summary("budget_exceeded", str(error))
+                except FrameworkError as error:
+                    self._fail(job, error)
+                    return self.summary(error.code, str(error))
+                except Exception as error:
+                    self._fail(job, error)
+                    return self.summary("error", str(error))
+                self._finish(job, result)
+                continue
+            if decision.action == "idea_work":
+                job = self._start("idea_work", {})
+                try:
+                    result = NearestWorkFinder(self.db, self.search_client).run_ideas(self.paper_id)
+                except FrameworkError as error:
+                    self._fail(job, error)
+                    return self.summary(error.code, str(error))
+                except Exception as error:
+                    self._fail(job, error)
+                    return self.summary("error", str(error))
+                self._finish(job, result)
+                continue
+            if decision.action == "edge_critic":
+                job = self._start("edge_critic", {})
+                try:
+                    result = Critic(self.db, self.critic_client).run_edges(self.paper_id, job)
                 except BudgetExceeded as error:
                     self._fail(job, error)
                     return self.summary("budget_exceeded", str(error))
@@ -157,6 +206,9 @@ class P1bRunner:
                 job = self._start("compare", {})
                 try:
                     result = Comparator(self.db).run(self.paper_id)
+                except FrameworkError as error:
+                    self._fail(job, error)
+                    return self.summary(error.code, str(error))
                 except Exception as error:
                     self._fail(job, error)
                     return self.summary("error", str(error))
@@ -199,6 +251,9 @@ class P1bRunner:
             "promoted": self.db.fetchone("SELECT COUNT(*) n FROM p1b_branches WHERE status='promoted'")["n"],
             "pruned": self.db.fetchone("SELECT COUNT(*) n FROM p1b_branches WHERE status='pruned'")["n"],
             "idea_reviews": self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE target_kind='idea'")["n"],
+            "edge_reviews": self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE target_kind='relation' "
+                                             "AND reviewer='independent-critic/v1'")["n"],
+            "ideas_with_own_work": self.db.fetchone("SELECT COUNT(*) n FROM p1b_ideas WHERE nearest_work_done=1")["n"],
             "comparisons": self.db.fetchone("SELECT COUNT(*) n FROM p1b_comparisons")["n"],
             "briefs": self.db.fetchone("SELECT COUNT(*) n FROM p1b_briefs")["n"],
         }

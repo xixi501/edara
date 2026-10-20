@@ -19,7 +19,7 @@
 - 当前 phase4 run `4ee7e52b…` 已归档暂停：8 decisions、0 science、0 Review、0 Proposal、1 problem_anchor、1,304 reads、284 model operations、202 summary operations、3,555,788 spent、477,771 held。
 - 当前测试：199 个测试文件、约 1,284 个 `test_` 函数（P1a/P1b 后）。
 - P1a：fake golden slice 与 LERF PDF fake run 已通过；live 03 通过（3 atom + 2 statement / 4 relation / 9 reviews / 7,217 微美元）；reviewer 仅 `rule-source-fidelity/v1`，不是独立科学 Review。
-- P1b：live 03 上完成 2 gaps / 6 nearest work / 2 ideas / 2 Critic reviews / 1 compare / 1 promote / 1 prune 保留 / 1 最新 Decision Brief，7,494 微美元；P1 合计 14,711 微美元。P1b 工程 gate 达到（带限制，待用户验收）。
+- P1b：live 03 上完成 2 gaps / 10 nearest work / 2 ideas / 2 idea + 4 edge Critic reviews / 1 compare / 1 promote / 1 prune 保留 / 1 最新 Decision Brief，8,162 微美元；P1 合计 15,379 微美元。P1b 工程 gate 达到（带限制，待用户验收）。
 - `test-catalog-v1.json`：271 个 current path 全部不在当前树中；只作历史。
 - `feature-registry-v1.json`：168 features；397 个 fixed test 文件引用中 278 个不存在；混合当前与历史，不能直接当当前验收。
 - P0 基线：[p0-baseline-20261020.json](manifests/p0-baseline-20261020.json)。

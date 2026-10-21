@@ -63,6 +63,18 @@ class P2GapOutput(Contract):
     gaps: tuple[P2GapDraft, ...] = ()
 
 
+class ExperimentCard(Contract):
+    hypothesis: str = Field(min_length=8)
+    manipulation: str = Field(min_length=8)
+    conditions: tuple[str, ...] = Field(min_length=2)
+    baseline: tuple[str, ...] = Field(min_length=1)
+    primary_outcome: str = Field(min_length=3)
+    data: tuple[str, ...] = Field(min_length=1)
+    repetitions: int = Field(ge=2, le=100)
+    analysis_unit: str = Field(min_length=2)
+    resource_envelope: str = Field(min_length=3)
+
+
 class P2IdeaDraft(Contract):
     title: str = Field(min_length=4)
     gap_id: str = Field(min_length=1)
@@ -73,6 +85,7 @@ class P2IdeaDraft(Contract):
     evidence_ids: tuple[str, ...] = ()
     mechanism_ids: tuple[str, ...] = ()
     rq_ids: tuple[str, ...] = ()
+    experiment: "ExperimentCard | None" = None
 
 
 class P2IdeaOutput(Contract):

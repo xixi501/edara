@@ -16,7 +16,7 @@ from ..p1b.models import CriticOutput
 from ..provider_compat import normalise_canonical, normalise_cross
 from ..topic.contract import active as active_contract, valid_rq_ids
 from .models import (CanonicalOutput, CrossOutput, GAP_MOTIFS, MethodCriticOutput, MethodOutput,
-                     P2GapOutput, P2IdeaDraft, P2IdeaOutput)
+                     ExperimentCard, P2GapOutput, P2IdeaDraft, P2IdeaOutput)
 
 
 def _sha(value: str) -> str:
@@ -361,6 +361,45 @@ class P2IdeaReviser:
                          (new["title"], new["mechanism"], new["prediction"], new["falsifier"], new["rq_ids"], idea_id))
         self.db.conn.commit()
         return {"revision_id": revision_id, "idea_id": idea_id, "rq_ids": json.loads(new["rq_ids"])}
+
+
+CARD_SYSTEM = """You are an ExperimentCardDesigner. Output only a structured experiment card for one idea.
+Return exactly one JSON object:
+{"experiment":{"hypothesis":"...","manipulation":"...","conditions":["..."],"baseline":["..."],
+"primary_outcome":"...","data":["..."],"repetitions":2,"analysis_unit":"...","resource_envelope":"..."}}
+Rules:
+- conditions >= 2; baseline >= 1; data >= 1; repetitions >= 2.
+- Make the primary RQ manipulation explicit.
+- Do not invent evidence or claim any experiment has run.
+"""
+
+
+class ExperimentCardDesigner:
+    def __init__(self, db: Database, client):
+        self.db = db
+        self.client = client
+
+    def run(self, idea_id: str, job_id: str, *, attempts: int = 2) -> dict:
+        row = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea_id,))
+        if row is None:
+            raise FrameworkError("idea_missing", "Experiment card target does not exist")
+        contract = active_contract(self.db)
+        prompt = _canonical({"topic_contract": contract.model_dump(mode="json") if contract else None,
+                             "idea": dict(row)})
+        last_error = "no experiment card"
+        for attempt in range(attempts):
+            raw = self.client.complete_json(CARD_SYSTEM, prompt,
+                                            job_id=f"{job_id}:{attempt}", kind="p2_experiment_card")
+            try:
+                card = ExperimentCard.model_validate(raw.get("experiment", raw))
+            except Exception as error:
+                last_error = str(error)
+                continue
+            self.db.execute("UPDATE p2_ideas SET experiment_json=?, status='draft' WHERE idea_id=?",
+                            (_canonical(card.model_dump(mode="json")), idea_id))
+            self.db.conn.commit()
+            return {"idea_id": idea_id, "experiment": card.model_dump(mode="json"), "attempt": attempt + 1}
+        raise FrameworkError("experiment_card_missing", last_error)
 
 
 class P2Critic:

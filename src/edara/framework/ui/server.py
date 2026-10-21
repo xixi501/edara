@@ -385,7 +385,7 @@ class Workspace:
                                                 "FROM policy_steps WHERE policy_run_id=? ORDER BY step",
                                           (run["policy_run_id"],))
                 run["can_pause"] = run["status"] == "running"
-                run["can_resume"] = bool(run.pop("resumable")) and run["status"] in {"paused", "cancelled", "running"}
+                run["can_resume"] = bool(run.pop("resumable")) and run["status"] in {"paused", "cancelled"}
             return {"runs": runs}
         finally:
             conn.close()

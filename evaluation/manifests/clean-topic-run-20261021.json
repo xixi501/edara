@@ -1,0 +1,34 @@
+{
+  "schema_version": "edara.clean-topic-run/v1",
+  "generated_at": "2026-10-21T12:50:00+08:00",
+  "topic": "clean execution feedback code generation evaluation",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/topics/clean-execution-feedback-code-generation-45c808f6",
+  "seed_uploads": 6,
+  "policy_run_id": "policy-6015f011f0034a7f",
+  "status": "done",
+  "corpus_after": 11,
+  "p2_briefs": 1,
+  "steps": 4,
+  "failure": null,
+  "outcome": "clean_p2_p3_p4b_completed",
+  "does_not_establish": [
+    "human review",
+    "scientific validation",
+    "causal experiment"
+  ],
+  "next": [
+    "treat as clean draft; review claims",
+    "no v5 unless requested"
+  ],
+  "p3_proposal": "p3prop-562645df1e217be4105d65d1",
+  "p3_status": "accepted_with_limits",
+  "claims": 14,
+  "p4b": {
+    "verdict": "provisional_positive",
+    "B1": 0.833,
+    "B2": 1.0,
+    "B3": 1.0
+  },
+  "run_cost_microusd": 114346,
+  "workspace_total_cost_microusd": 172165
+}

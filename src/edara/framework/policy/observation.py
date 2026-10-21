@@ -142,6 +142,8 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         conn1.close()
     min_papers = int((brief or {}).get("min_papers") or 3)
     max_papers = int((brief or {}).get("max_papers") or 12)
+    if state.papers >= max_papers:
+        candidates = []
     allowed = _allowed(state, allow_new_version, uploads=uploads, candidates=len(candidates),
                        brief=brief, coverage=coverage, min_papers=min_papers, max_papers=max_papers,
                        has_topic=bool(topic.get("topic")), skip_optional=skip_optional)

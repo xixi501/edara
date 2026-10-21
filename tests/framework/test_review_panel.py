@@ -27,5 +27,5 @@ def test_empty_panel_is_blocked():
 
 def test_partial_majority_needs_arbitration():
     result = aggregate([vote("aligned"), vote("partially_aligned"), vote("partially_aligned")])
-    assert result.verdict == "misaligned"
-    assert result.arbitration_required is False
+    assert result.verdict == "partially_aligned"
+    assert result.arbitration_required is True

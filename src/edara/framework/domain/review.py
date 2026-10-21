@@ -49,10 +49,10 @@ def aggregate(votes: list[ReviewVote]) -> PanelDecision:
         return PanelDecision(verdict="aligned", votes=len(votes), aligned=aligned, partial=partial,
                              misaligned=0, arbitration_required=False,
                              reason=f"{aligned}/{len(votes)} aligned; no misaligned vote")
-    if misaligned + partial + insufficient > aligned:
-        return PanelDecision(verdict="misaligned", votes=len(votes), aligned=aligned, partial=partial,
-                             misaligned=misaligned, arbitration_required=False,
-                             reason="majority is not aligned")
+    if partial or insufficient:
+        return PanelDecision(verdict="partially_aligned", votes=len(votes), aligned=aligned, partial=partial,
+                             misaligned=0, arbitration_required=True,
+                             reason="no misaligned vote; revision/arbitration required")
     return PanelDecision(verdict="partially_aligned", votes=len(votes), aligned=aligned, partial=partial,
                          misaligned=0, arbitration_required=True,
                          reason="no aligned majority; arbitration required")

@@ -50,6 +50,9 @@ class TopicContract(Contract):
 
 def ensure_schema(db: Database) -> None:
     db.conn.executescript(SCHEMA)
+    columns = {row["name"] for row in db.fetchall("PRAGMA table_info(topic_contracts)")}
+    if "scope_rq_ids" not in columns:
+        db.execute("ALTER TABLE topic_contracts ADD COLUMN scope_rq_ids TEXT NOT NULL DEFAULT '[]'")
     db.conn.commit()
 
 

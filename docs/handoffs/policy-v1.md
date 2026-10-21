@@ -179,7 +179,7 @@ edara-policy run \
 ## 10. Pause / Resume / UI
 
 - `p2` live shadow：`policy-7562569505f24366`；
-- `supplement` live shadow：`policy-446e0af337b44c0c`，supplement done 后因未配置 P3 client 停止；
+- `supplement` live shadow：`policy-c4d1fc3de60c4ccf`，supplement done → p3 10 claims → stop；
 - `edara-policy pause/cancel --run ...` 设置协作式控制状态；
 - `edara-policy run --resume RUN` 从下一个 step 继续；
 - `policy_runs.config_json` 保存 resume 配置；

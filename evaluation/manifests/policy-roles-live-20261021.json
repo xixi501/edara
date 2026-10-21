@@ -6,15 +6,24 @@
     "policy_run_id": "policy-7562569505f24366",
     "status": "done",
     "steps": 2,
-    "step0": {"action": "dispatch", "role": "p2", "result": "p2 brief regenerated", "cost_microusd": 1979},
-    "step1": {"action": "stop", "cost_microusd": 2703},
+    "step0": {
+      "action": "dispatch",
+      "role": "p2",
+      "result": "p2 brief regenerated",
+      "cost_microusd": 1979
+    },
+    "step1": {
+      "action": "stop",
+      "cost_microusd": 2703
+    },
     "p2_briefs": 1,
     "v4_unchanged": true
   },
   "supplement_live": {
     "shadow_workspace": "D:/E-DARA-framework-data/bench-rows/policy-shadow-supplement-live-20261021",
-    "policy_run_id": "policy-446e0af337b44c0c",
-    "status": "dispatch_failed",
+    "policy_run_id": "policy-c4d1fc3de60c4ccf",
+    "status": "done",
+    "steps": 2,
     "supplement": {
       "status": "done",
       "paper_id": "paper-live-5977dda1cb8d",
@@ -22,8 +31,22 @@
       "retarget": "done",
       "cost_microusd": 9562
     },
-    "failure": "P3 was selected after supplement, but P3 clients were not configured in this validation command",
+    "post_supplement": {
+      "action": "dispatch p3",
+      "proposal_id": "p3prop-63f3bfb05fd75802f7fcf965",
+      "claims": 10,
+      "status": "accepted_with_limits",
+      "cost_microusd": 12333
+    },
+    "next": {
+      "action": "stop",
+      "cost_microusd": 724
+    },
     "v4_unchanged": true
   },
-  "limits": ["shadow only", "no v4 mutation", "supplement live did not complete a post-supplement P3/P4b run"]
+  "limits": [
+    "shadow only",
+    "no v4 mutation",
+    "supplement live did not complete a post-supplement P3/P4b run"
+  ]
 }

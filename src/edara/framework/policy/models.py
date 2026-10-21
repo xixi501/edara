@@ -8,7 +8,7 @@ from pydantic import Field
 from ..domain.contracts import Contract
 
 
-PolicyRole = Literal["scout", "intake", "admit", "p2", "p3", "p4b", "supplement"]
+PolicyRole = Literal["plan_topic", "scout", "intake", "admit", "p2", "p3", "p4b", "supplement"]
 
 
 class PolicyDecision(Contract):

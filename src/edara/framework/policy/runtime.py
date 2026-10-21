@@ -12,8 +12,10 @@ from ..p1b.fake import FixtureJsonClient
 from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
+from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
 from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient
+from ..topic.planner import TopicPlanner
 from .dispatch import Dispatcher
 from .model import PolicyModel
 from .models import PolicyDecision
@@ -99,6 +101,19 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                  if config.get("p2_parser_config") else None)
     parser = (json.loads(Path(config["parser_config"]).read_text(encoding="utf-8"))
               if config.get("parser_config") else None)
+    min_papers = int(config.get("min_papers", 3))
+    max_papers = int(config.get("max_papers", 12))
+    topic_client = (LiveModelClient(memory, load_profile(config["topic_model_config"]),
+                                    budget_microusd=budget, phase="topic")
+                    if config.get("topic_model_config") else
+                    LiveModelClient(memory, load_profile(config["policy_model_config"]),
+                                    budget_microusd=budget, phase="topic"))
+    coverage_client = (LiveModelClient(memory, load_profile(config["coverage_model_config"]),
+                                       budget_microusd=budget, phase="coverage")
+                       if config.get("coverage_model_config") else
+                       (LiveModelClient(memory, load_profile(config["audit_model_config"]),
+                                        budget_microusd=budget, phase="coverage")
+                        if config.get("audit_model_config") else None))
     dispatcher = Dispatcher(workspace, mode="live",
                             p3_editor=client("p3_editor_model_config", "p3"),
                             p3_reviewer=client("p3_reviewer_model_config", "p3"),
@@ -111,5 +126,8 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             admission_mode=config.get("supplement_admission_mode", "fake"),
                             admission_model_config=config.get("supplement_admission_model_config"),
                             parser_config=parser,
-                            supplement_document=config.get("supplement_document"))
+                            supplement_document=config.get("supplement_document"),
+                            topic_planner=TopicPlanner(topic_client, min_papers=min_papers, max_papers=max_papers),
+                            coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
+                            min_papers=min_papers, max_papers=max_papers)
     return Runtime(policy, audit, dispatcher, memory)

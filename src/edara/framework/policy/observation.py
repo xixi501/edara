@@ -19,16 +19,23 @@ def _has(conn, table: str) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
 
-def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: int = 0) -> list[dict]:
+def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: int = 0,
+             brief: dict | None = None, coverage: dict | None = None,
+             min_papers: int = 3, max_papers: int = 12, has_topic: bool = False) -> list[dict]:
     roles = []
+    if has_topic and brief is None and uploads == 0:
+        roles.append({"role": "plan_topic", "new_version": False, "reason": "topic has no search brief"})
     if uploads:
         roles.append({"role": "intake", "new_version": False, "reason": "uploaded papers are not ingested"})
-    if state.papers == 0 and not uploads:
-        roles.append({"role": "scout", "new_version": False, "reason": "corpus is empty"})
     if candidates:
         roles.append({"role": "admit", "new_version": False, "reason": "reference candidates are waiting"})
-    if not state.p2_brief and state.papers > 0:
-        roles.append({"role": "p2", "new_version": False, "reason": "P2 brief/method missing"})
+    sufficient = bool(coverage and coverage.get("sufficient"))
+    if brief is not None and state.papers < max_papers and (not sufficient or state.papers < min_papers):
+        roles.append({"role": "scout", "new_version": False, "reason": "coverage is not sufficient"})
+    if not state.p2_brief and state.papers > 0 and (
+            (brief is not None and state.papers >= min_papers and sufficient) or not has_topic):
+        roles.append({"role": "p2", "new_version": False,
+                      "reason": "corpus meets the coverage floor" if brief is not None else "legacy P2 corpus"})
     if state.p2_brief:
         roles.append({"role": "p3", "new_version": allow_new_version and (state.stale_p3 or not state.p3_proposal),
                       "reason": "new version only if explicitly allowed" if (state.stale_p3 or not state.p3_proposal) else "P2 is complete"})
@@ -92,7 +99,24 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
                 "SELECT COUNT(*) n FROM p2_corpus WHERE reference_id LIKE 'upload-%'").fetchone()[0] or 0))
     finally:
         conn0.close()
-    allowed = _allowed(state, allow_new_version, uploads=uploads, candidates=len(candidates))
+    brief = None
+    coverage = None
+    conn1 = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
+    conn1.row_factory = sqlite3.Row
+    try:
+        if _has(conn1, "topic_briefs"):
+            row = conn1.execute("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1").fetchone()
+            brief = json.loads(row["content_json"]) if row else None
+        if _has(conn1, "coverage_assessments"):
+            row = conn1.execute("SELECT content_json FROM coverage_assessments ORDER BY rowid DESC LIMIT 1").fetchone()
+            coverage = json.loads(row["content_json"]) if row else None
+    finally:
+        conn1.close()
+    min_papers = int((brief or {}).get("min_papers") or 3)
+    max_papers = int((brief or {}).get("max_papers") or 12)
+    allowed = _allowed(state, allow_new_version, uploads=uploads, candidates=len(candidates),
+                       brief=brief, coverage=coverage, min_papers=min_papers, max_papers=max_papers,
+                       has_topic=bool(topic.get("topic")))
     if spent_microusd is None:
         conn = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
         try:
@@ -105,6 +129,8 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         "workspace": str(Path(workspace)),
         "state": state.to_dict(),
         "topic": {"text": topic.get("topic"), "mode": topic.get("mode"), "uploads_pending": uploads},
+        "topic_brief": brief,
+        "coverage": coverage,
         "candidates": candidates,
         "allowed": allowed,
         "constraints": {"allow_new_version": allow_new_version, "max_steps": None,

@@ -191,7 +191,16 @@ edara-policy run \
 - unresolved reserved → `unknown_step`；
 - artifact 已出现 → `done_recovered`，不重复 dispatch。
 
-## 11. Topic intake / Scout / Admit
+## 11. Topic Planner / Coverage Judge
+
+- DeepSeek Topic Planner 生成 `topic_briefs`；
+- GLM Coverage Judge 生成 `coverage_assessments`；
+- 查询复用 canonical `scout/query.py`；
+- p2 gate：`papers >= min_papers` 且 `coverage.sufficient`；
+- live：`policy-1e4956b886934ef3`，5 个查询方向，3 次 coverage，2 papers，未进入 p2；
+- 旧的 `scout/runner.py` 重复 `plan_queries` 已删除，统一到 `scout/query.py`。
+
+## 12. Topic intake / Scout / Admit
 
 - `POST /api/topics`（multipart）创建 topic workspace；
 - 模式：
@@ -206,7 +215,7 @@ edara-policy run \
 - upload live：`policy-772ab97845e04d71`，intake 后 corpus 1，evidence 0（等待 P2）；
 - upload PDF 只进入 corpus，不自动产生 evidence。
 
-## 12. Pause / Resume / UI
+## 13. Pause / Resume / UI
 
 - `p2` live shadow：`policy-7562569505f24366`；
 - `supplement` live shadow：`policy-c4d1fc3de60c4ccf`，supplement done → p3 10 claims → stop；
@@ -218,7 +227,7 @@ edara-policy run \
 - UI Start 目前只开放 fake smoke，live 走 API/CLI；
 - UI worker 是单进程线程，不再是每次 Resume 起 subprocess。
 
-## 13. 下一步
+## 14. 下一步
 
 1. 给 p2/supplement 做 fake shadow；
 2. 给 scout 做 reference-only dispatcher；

@@ -14,11 +14,14 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int, default=8765)
     for name in ("policy-model-config", "audit-model-config", "p3-editor-model-config",
                  "p3-reviewer-model-config", "p4b-generator-model-config", "p4b-judge-model-config",
-                 "p2-model-config", "p2-critic-model-config", "p2-parser-config", "parser-config"):
+                 "p2-model-config", "p2-critic-model-config", "p2-parser-config", "parser-config",
+                 "topic-model-config", "coverage-model-config"):
         p.add_argument("--" + name, type=Path)
     p.add_argument("--supplement-source", default="openalex")
     p.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
     p.add_argument("--supplement-admission-model-config", type=Path)
+    p.add_argument("--min-papers", type=int, default=3)
+    p.add_argument("--max-papers", type=int, default=12)
     return p
 
 
@@ -34,7 +37,8 @@ def main(argv=None) -> int:
                 if key.endswith("_config") and value is not None}
     if defaults:
         defaults.update({"supplement_source": args.supplement_source,
-                         "supplement_admission_mode": args.supplement_admission_mode})
+                         "supplement_admission_mode": args.supplement_admission_mode,
+                         "min_papers": args.min_papers, "max_papers": args.max_papers})
     app = create_app(args.workspace, policy_defaults=defaults)
     print(f"E-DARA UI: http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")

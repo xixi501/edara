@@ -100,10 +100,12 @@ class PolicyLoop:
             row = self.db.fetchone("SELECT request_id,status FROM p2_supplement_requests "
                                    "WHERE status IN ('proposed','running') ORDER BY rowid LIMIT 1")
             return {"request_id": row["request_id"] if row else None}
+        if role == "plan_topic":
+            return {"topic_briefs": count("topic_briefs")}
         if role == "intake":
             return {"p2_corpus": count("p2_corpus")}
         if role == "scout":
-            return {"scout_hits": count("scout_hits")}
+            return {"scout_hits": count("scout_hits"), "coverage": count("coverage_assessments")}
         if role == "admit":
             return {"p2_corpus": count("p2_corpus")}
         return {}

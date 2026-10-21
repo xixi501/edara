@@ -1,0 +1,30 @@
+{
+  "schema_version": "edara.topic-planner/v1",
+  "generated_at": "2026-10-21T10:30:00+08:00",
+  "topic": "execution feedback code generation evaluation",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/topics/execution-feedback-code-generation-evalu-c0a774d4",
+  "policy_run_id": "policy-1e4956b886934ef3",
+  "status": "max_steps",
+  "planner": {
+    "model": "DeepSeek",
+    "query_directions": 5,
+    "min_papers": 3,
+    "max_papers": 12,
+    "brief_id": "tbrief-adcd0545d81f4004"
+  },
+  "coverage_judge": {
+    "model": "GLM-5.3-flash",
+    "assessments": 3,
+    "sufficient": false,
+    "reason": "2 papers, below min_papers=3"
+  },
+  "actions": [
+    {"step": 0, "action": "plan_topic", "cost_microusd": 1302},
+    {"step": 1, "action": "scout", "cost_microusd": 1434, "queries": 6},
+    {"step": 2, "action": "admit", "target": "sh-25d935bbaa86656434b3", "cost_microusd": 7295},
+    {"step": 3, "action": "admit", "target": "sh-e16c114e1209c2154b9f", "cost_microusd": 7045}
+  ],
+  "corpus_after": 2,
+  "total_cost_microusd": 17076,
+  "limits": ["max_steps ended before third admission/P2", "no P2/P3 for this new topic", "coverage judge correctly kept p2 blocked"]
+}

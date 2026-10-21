@@ -15,8 +15,10 @@ from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic,
                        heuristic_p2_gaps, heuristic_p2_ideas, heuristic_p2_method,
                        heuristic_p2_method_critic)
+from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
 from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
+from ..topic.planner import TopicPlanner
 from .control import set_status
 from .dispatch import Dispatcher
 from .loop import PolicyLoop
@@ -92,6 +94,10 @@ def _parser():
     run.add_argument("--p3-reviewer-model-config", type=Path)
     run.add_argument("--p4b-generator-model-config", type=Path)
     run.add_argument("--p4b-judge-model-config", type=Path)
+    run.add_argument("--topic-model-config", type=Path)
+    run.add_argument("--coverage-model-config", type=Path)
+    run.add_argument("--min-papers", type=int, default=3)
+    run.add_argument("--max-papers", type=int, default=12)
     run.add_argument("--p2-model-config", type=Path)
     run.add_argument("--p2-critic-model-config", type=Path)
     run.add_argument("--p2-parser-config", type=Path)
@@ -179,7 +185,17 @@ def main(argv=None) -> int:
                                        admission_mode=args.supplement_admission_mode,
                                        admission_model_config=args.supplement_admission_model_config,
                                        parser_config=parser_config,
-                                       supplement_document=args.supplement_document)
+                                       supplement_document=args.supplement_document,
+                                       topic_planner=TopicPlanner(
+                                           LiveModelClient(memory, _profile(args.topic_model_config or args.policy_model_config),
+                                                           budget_microusd=args.budget_microusd, phase="topic"),
+                                           min_papers=args.min_papers, max_papers=args.max_papers),
+                                       coverage_judge=CoverageJudge(
+                                           LiveModelClient(memory, _profile(args.coverage_model_config or args.audit_model_config),
+                                                           budget_microusd=args.budget_microusd, phase="coverage")
+                                           if (args.coverage_model_config or args.audit_model_config) else None,
+                                           min_papers=args.min_papers, max_papers=args.max_papers),
+                                       min_papers=args.min_papers, max_papers=args.max_papers)
             config = {key: (str(value) if isinstance(value, Path) else value)
                       for key, value in vars(args).items() if key not in {"command", "workspace"}}
             result = PolicyLoop(args.workspace, policy, dispatcher, mode=args.mode,

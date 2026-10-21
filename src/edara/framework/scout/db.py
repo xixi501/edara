@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS reference_uses (
     note TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS coverage_assessments (
+    assessment_id TEXT PRIMARY KEY,
+    topic TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 

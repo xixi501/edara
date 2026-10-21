@@ -11,7 +11,10 @@ from ..p2.supplement import run_request
 from ..p3.runner import P3Runner
 from ..p4b.experiment import P4bExperiment
 from ..scout.admission import AdmissionRunner
+from ..scout.coverage import CoverageJudge
+from ..scout.db import ensure_schema as ensure_scout
 from ..scout.runner import ScoutRunner
+from ..topic.planner import TopicPlanner
 from ..topic.service import ingest_uploads, read as read_topic
 from .models import PolicyDecision
 from .observation import target_detail
@@ -23,8 +26,13 @@ class Dispatcher:
                  p2_clients: dict | None = None, p2_parser_config: dict | None = None,
                  supplement_search=None, scout_search=None, admission_mode: str = "fake",
                  admission_model_config: str | Path | None = None,
-                 parser_config: dict | None = None, supplement_document=None):
+                 parser_config: dict | None = None, supplement_document=None,
+                 topic_planner=None, coverage_judge=None, min_papers: int = 3, max_papers: int = 12):
         self.scout_search = scout_search
+        self.topic_planner = topic_planner or TopicPlanner(min_papers=min_papers, max_papers=max_papers)
+        self.coverage_judge = coverage_judge or CoverageJudge(min_papers=min_papers, max_papers=max_papers)
+        self.min_papers = int(min_papers)
+        self.max_papers = int(max_papers)
         self.workspace = Path(workspace)
         self.mode = mode
         self.p3_editor = p3_editor
@@ -39,6 +47,20 @@ class Dispatcher:
         self.parser_config = parser_config
         self.supplement_document = supplement_document
 
+    def _assess(self, candidates: list[dict]):
+        db = Database(self.workspace / "research.db")
+        ensure_p2(db)
+        ensure_scout(db)
+        try:
+            brief = TopicPlanner.latest(db)
+            if brief is None:
+                return None
+            result = self.coverage_judge.assess(self.workspace, brief, candidates)
+            CoverageJudge.save(db, brief.topic, result)
+            return result.model_dump(mode="json")
+        finally:
+            db.close()
+
     def dispatch(self, decision: PolicyDecision) -> dict:
         if decision.action == "inspect":
             return target_detail(self.workspace, decision.target or "")
@@ -46,6 +68,17 @@ class Dispatcher:
             return {"status": "stopped"}
         if decision.action != "dispatch":
             raise FrameworkError("invalid_policy_action", "Unknown action")
+        if decision.role == "plan_topic":
+            topic = read_topic(self.workspace).get("topic")
+            if not topic:
+                raise FrameworkError("topic_missing", "plan_topic needs a topic workspace")
+            brief = self.topic_planner.plan(topic, job_id="topic-plan")
+            db = Database(self.workspace / "research.db")
+            try:
+                brief_id = TopicPlanner.save(db, brief)
+            finally:
+                db.close()
+            return {"status": "done", "brief_id": brief_id, "brief": brief.model_dump(mode="json")}
         if decision.role == "p2":
             db = Database(self.workspace / "research.db")
             try:
@@ -74,24 +107,32 @@ class Dispatcher:
             finally:
                 runner.close()
         if decision.role == "intake":
-            result = ingest_uploads(self.workspace, parser_config=self.parser_config)
+            result = ingest_uploads(self.workspace, parser_config=self.parser_config, mode=self.mode)
             if result.get("status") not in {"ingested", "no_uploads"}:
                 raise FrameworkError("dispatch_failed", f"intake failed: {result}")
-            return result
+            return {**result, "coverage": self._assess([])}
         if decision.role == "scout":
             if self.scout_search is None:
                 raise FrameworkError("dispatch_not_configured", "scout requires a search client")
-            topic = read_topic(self.workspace).get("topic") or ""
-            query = decision.target or topic
-            scout = ScoutRunner(self.workspace, self.scout_search, mode=self.mode, max_results=6, max_queries=1)
+            db = Database(self.workspace / "research.db")
             try:
-                scout.run(topic, [query])
+                brief = TopicPlanner.latest(db)
+            finally:
+                db.close()
+            if brief is None:
+                raise FrameworkError("topic_brief_missing", "scout requires a topic brief")
+            queries = [query for direction in brief.query_directions for query in direction.queries][:6]
+            if decision.target:
+                queries.insert(0, decision.target)
+            scout = ScoutRunner(self.workspace, self.scout_search, mode=self.mode, max_results=6, max_queries=6)
+            try:
+                scout.run(read_topic(self.workspace).get("topic") or brief.topic, queries)
                 hits = [dict(row) for row in scout.db.fetchall(
-                    "SELECT hit_id,title,relevance,status FROM scout_hits WHERE admission_status IS NULL "
-                    "ORDER BY relevance DESC, rowid LIMIT 8")]
+                    "SELECT hit_id,title,abstract,relevance,status FROM scout_hits WHERE admission_status IS NULL "
+                    "ORDER BY relevance DESC, rowid LIMIT 12")]
             finally:
                 scout.close()
-            return {"status": "done", "query": query, "hits": hits}
+            return {"status": "done", "queries": queries, "hits": hits, "coverage": self._assess(hits)}
         if decision.role == "admit":
             if not decision.target:
                 raise FrameworkError("invalid_policy_decision", "admit requires a hit id")
@@ -115,9 +156,12 @@ class Dispatcher:
                            ("scout-" + decision.target, result["paper_id"], hit["title"] if hit else result["paper_id"],
                             hit["external_id"] if hit else decision.target, result["pdf"], "admitted", now()))
                 db.conn.commit()
+                candidates = [dict(row) for row in db.fetchall(
+                    "SELECT hit_id,title,abstract,relevance,status FROM scout_hits "
+                    "WHERE admission_status IS NULL ORDER BY relevance DESC, rowid LIMIT 12")]
             finally:
                 db.close()
-            return result
+            return {**result, "coverage": self._assess(candidates)}
         if decision.role == "supplement":
             if self.supplement_search is None:
                 raise FrameworkError("dispatch_not_configured", "supplement requires a search client")

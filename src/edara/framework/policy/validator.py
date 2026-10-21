@@ -47,8 +47,16 @@ def validate(decision: PolicyDecision, observation: dict, *, allow_new_version: 
         errors.append("dispatch requires a positive budget")
     if decision.role in {"admit", "intake"} and decision.budget_microusd < 20_000:
         errors.append("admit/intake requires at least 20000 microUSD")
-    if decision.role == "p2" and state.get("papers", 0) == 0:
-        errors.append("p2 requires a nonempty corpus")
+    if decision.role == "p2":
+        brief = observation.get("topic_brief") or {}
+        coverage = observation.get("coverage") or {}
+        if state.get("papers", 0) == 0:
+            errors.append("p2 requires a nonempty corpus")
+        if brief:
+            if state.get("papers", 0) < int(brief.get("min_papers") or 3):
+                errors.append("p2 requires min_papers")
+            if not coverage.get("sufficient"):
+                errors.append("p2 requires a sufficient coverage assessment")
     if decision.role == "p3" and not state.get("p2_brief"):
         errors.append("p3 requires a complete P2")
     if decision.role == "p4b" and not state.get("p3_review"):

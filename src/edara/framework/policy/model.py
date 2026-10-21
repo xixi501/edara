@@ -8,13 +8,15 @@ from .models import AuditDecision, PolicyDecision
 
 DECISION_SYSTEM = """You are the E-DARA Policy commander. Choose exactly one next action.
 Return one JSON object only:
-{"action":"dispatch|inspect|stop","role":"scout|p2|p3|p4b|supplement|null",
+{"action":"dispatch|inspect|stop","role":"plan_topic|scout|intake|admit|p2|p3|p4b|supplement|null",
  "target":null,"new_version":false,"budget_microusd":0,"reason":"...","expected_observation":"..."}
 Rules:
 - Only choose roles listed in observation.allowed.
+- plan_topic is required before scout when a topic has no topic_brief.
+- p2 is invalid until corpus >= topic_brief.min_papers AND coverage.sufficient is true.
+- If observation.candidates is non-empty, admit before scout or p2.
 - For admit, target MUST be one exact hit_id copied from observation.candidates; null or invented IDs are invalid.
 - For admit or intake, budget_microusd must be at least 20000.
-- If observation.candidates is non-empty, choose admit before p2; p2 is invalid while the corpus is empty.
 - For scout, target may be a short query string; it is not a paper ID.
 - p3 with new_version=true is only valid when constraints.allow_new_version is true.
 - inspect only when you need bounded detail about a specific artifact.

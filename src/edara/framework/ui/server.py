@@ -466,6 +466,22 @@ class Workspace:
         updates = {key: value for key, value in request.model_dump().items() if value}
         return self.policy_update_config(policy_run_id, updates)
 
+    def review_inbox(self) -> dict:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "review_panels"):
+                return {"panels": []}
+            rows = self.query(conn, "SELECT panel_id,target_kind,target_id,aggregate_verdict,created_at "
+                                    "FROM review_panels WHERE aggregate_verdict!='aligned' "
+                                    "AND NOT EXISTS (SELECT 1 FROM review_arbitrations a WHERE a.panel_id=review_panels.panel_id) "
+                                    "ORDER BY rowid DESC LIMIT 30")
+            for row in rows:
+                row["votes"] = self.query(conn, "SELECT reviewer,model_family,verdict,confidence "
+                                                "FROM review_votes WHERE panel_id=? ORDER BY rowid", (row["panel_id"],))
+            return {"panels": rows}
+        finally:
+            conn.close()
+
     def policy_statepoints(self) -> dict:
         conn = self.connect()
         try:
@@ -639,6 +655,10 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None) -> F
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/switch-profile")
     def switch_profile_policy_run(run_id: str, policy_run_id: str, request: ProfileSwitchRequest):
         return get(run_id).policy_switch_profile(policy_run_id, request)
+
+    @app.get("/api/runs/{run_id}/review-inbox")
+    def review_inbox(run_id: str):
+        return get(run_id).review_inbox()
 
     @app.get("/api/runs/{run_id}/statepoints")
     def policy_statepoints(run_id: str):

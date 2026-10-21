@@ -20,13 +20,16 @@ def _sha(value: str) -> str:
 
 class P3Runner:
     def __init__(self, workspace: str | Path, *, mode: str = "live", budget_microusd: int = 1_000_000,
-                 editor_client=None, reviewer_client=None, alignment_panel=None):
+                 editor_client=None, reviewer_client=None, alignment_panel=None,
+                 experiment_panel=None, claim_panel=None):
         self.workspace = Path(workspace)
         self.mode = mode
         self.budget_microusd = int(budget_microusd)
         self.editor_client = editor_client
         self.reviewer_client = reviewer_client
         self.alignment_panel = alignment_panel
+        self.experiment_panel = experiment_panel
+        self.claim_panel = claim_panel
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
         ensure_from_brief(self.db)
@@ -125,8 +128,8 @@ class P3Runner:
                 self.db.conn.commit()
                 raise FrameworkError("proposal_id_collision",
                                      "Versioned P3 generation produced the same proposal_id; old proposal restored")
+        contract = ensure_from_brief(self.db)
         if self.alignment_panel is not None:
-            contract = ensure_from_brief(self.db)
             if contract is not None:
                 gate = self.alignment_panel.evaluate(
                     contract, json.loads(proposal["content_json"]), kind="p3_proposal",
@@ -139,6 +142,20 @@ class P3Runner:
                                     (now(), proposal["proposal_id"]))
                     self.db.conn.commit()
                     return {**self.summary("topic_misaligned"), "alignment": gate}
+        for panel, status in ((self.experiment_panel, "experiment_not_ready"),
+                              (self.claim_panel, "claim_unsupported")):
+            if panel is None or contract is None:
+                continue
+            gate = panel.evaluate(contract, json.loads(proposal["content_json"]), kind=panel.kind,
+                                  target_id=proposal["proposal_id"],
+                                  artifact_sha256=proposal["content_sha256"] or "",
+                                  job_id=f"p3-{panel.kind}-{proposal['proposal_id']}")
+            self.db.event("p3", f"{panel.kind}_reviewed", proposal["proposal_id"], gate)
+            if gate["decision"]["verdict"] != "aligned":
+                self.db.execute("UPDATE p3_proposals SET status='incomplete', updated_at=? WHERE proposal_id=?",
+                                (now(), proposal["proposal_id"]))
+                self.db.conn.commit()
+                return {**self.summary(status), panel.kind: gate}
         review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
                                   "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
         if review is None or rerun_review:

@@ -58,6 +58,29 @@ Rules:
 - Do not invent RQ ids.
 """
 
+EXPERIMENT_SYSTEM = """You are an independent Experiment Readiness Reviewer. You do not rewrite the proposal.
+Judge whether the proposed experiment is identifiable, repeatable, feasible, and ethically bounded.
+Return exactly one JSON object:
+{"verdict":"aligned|partially_aligned|misaligned|insufficient",
+ "confidence":0.0,
+ "findings":[{"code":"...","message":"..."}],
+ "required_changes":["..."]}
+Block or revise if baseline/control, unit of analysis, repeats/power, data/model/API/GPU access,
+leakage control, stop conditions, or ethics are missing.
+"""
+
+CLAIM_SYSTEM = """You are an independent Claim–Evidence Auditor. You do not improve the proposal.
+For every claim, decide whether the supplied exact evidence supports it.
+Return exactly one JSON object:
+{"verdict":"aligned|partially_aligned|misaligned|insufficient",
+ "confidence":0.0,
+ "findings":[{"code":"...","message":"...","claim_index":0}],
+ "required_changes":["..."]}
+Use misaligned if any central claim is unsupported; partial if support is only indirect.
+"""
+
+MODE_PROMPTS = {"topic": ALIGN_SYSTEM, "experiment": EXPERIMENT_SYSTEM, "claim": CLAIM_SYSTEM}
+
 
 class AlignmentReview(Contract):
     verdict: Literal["aligned", "partially_aligned", "misaligned", "insufficient"]

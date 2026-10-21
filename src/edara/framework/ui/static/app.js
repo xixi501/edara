@@ -253,7 +253,7 @@
   function renderPolicy(data) {
     const runs = data.runs || [];
     $("#content").innerHTML = `
-      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume uses the stored run configuration. Start uses configured live profiles when available, otherwise fake.</p><button class="btn" onclick="policyStart()">Start Policy</button></div>
+      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume uses the stored run configuration. Start uses configured live profiles when available, otherwise fake.</p><button class="btn" onclick="policyStart()">Start Policy</button> <button class="btn" onclick="reviewInbox()">Review inbox</button></div>
       ${runs.map((run) => `<div class="section-title"><h2 class="mono">${esc(run.policy_run_id)}</h2>
         <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span>
         <span style="margin-left:12px">${run.can_pause ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','pause')">Pause</button>` : ""}
@@ -268,6 +268,17 @@
         <tbody>${(run.steps || []).map((step) => `<tr><td>${n(step.step)}</td><td>${esc(step.action)}</td>
           <td>${esc(step.role || "—")}</td><td>${badge(step.status)}</td><td>${money(step.cost_microusd)}</td>
           <td>${esc(step.error || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No steps</td></tr>`}</tbody></table></div>`).join("") || `<div class="card muted">No Policy runs</div>`}`;
+  }
+
+  async function reviewInbox() {
+    try {
+      const data = await api(`/api/runs/${state.active}/review-inbox`);
+      const panels = data.panels || [];
+      $("#content").innerHTML = `<div class="card"><h3>Review inbox</h3>${panels.length ? panels.map((p) =>
+        `<div class="section-title"><strong class="mono">${esc(p.target_kind)}</strong> ${esc(p.target_id)} · ${esc(p.aggregate_verdict)}
+         <div class="muted">${(p.votes || []).map((v) => `${esc(v.reviewer)}:${esc(v.verdict)}`).join(" · ")}</div></div>`).join("")
+        : '<p class="muted">No open review panels.</p>'}</div>`;
+    } catch (error) { $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`; }
   }
 
   async function policyStart() {

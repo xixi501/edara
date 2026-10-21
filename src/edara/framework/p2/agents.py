@@ -429,8 +429,9 @@ class P2MethodCritic:
 
 
 class P2Decider:
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, *, alignment_panel=None):
         self.db = db
+        self.alignment_panel = alignment_panel
 
     def _score(self, review) -> dict:
         weights = {"novelty": 0.30, "grounding": 0.30, "testability": 0.25, "specificity": 0.15}
@@ -456,6 +457,24 @@ class P2Decider:
             if not eligible:
                 raise FrameworkError("topic_mapping_missing",
                                      "No accepted P2 idea cites a TopicBrief rq_id; replan instead of promoting")
+            if self.alignment_panel is not None:
+                aligned = []
+                for item in eligible[:2]:
+                    idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?",
+                                            (item["branch"]["artifact_id"],))
+                    if idea is None:
+                        continue
+                    gate = self.alignment_panel.evaluate(
+                        contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
+                        artifact_sha256=_sha(_canonical(dict(idea))),
+                        job_id=f"p2-align-{idea['idea_id']}")
+                    item["alignment"] = gate["decision"]
+                    if gate["decision"]["verdict"] == "aligned":
+                        aligned.append(item)
+                eligible = aligned
+                if not eligible:
+                    raise FrameworkError("topic_misaligned",
+                                         "No P2 idea passed the Topic Alignment Panel; replan instead of promoting")
         if len(eligible) < 2:
             raise FrameworkError("insufficient_accepted_ideas", "P2 needs two accepted idea branches")
         eligible.sort(key=lambda r: (r["weighted"], r["scores"].get("testability", 0),

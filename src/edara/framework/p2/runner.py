@@ -36,7 +36,7 @@ class P2Runner:
                  cross_client=None, gap_client=None, idea_client=None, critic_client=None,
                  method_client=None, parser_config: dict | None = None,
                  parser_workspace: str | Path | None = None, max_sections: int = 3,
-                 max_steps: int = 120):
+                 max_steps: int = 120, alignment_panel=None):
         self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.papers = list(papers)
@@ -53,6 +53,7 @@ class P2Runner:
         self.parser_workspace = Path(parser_workspace) if parser_workspace else self.workspace
         self.max_sections = max_sections
         self.max_steps = max_steps
+        self.alignment_panel = alignment_panel
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
         ensure_from_brief(self.db)
@@ -246,7 +247,7 @@ class P2Runner:
                     elif decision.action == "critic":
                         result = P2Critic(self.db, self.critic_client).run(self.paper_ids, job)
                     elif decision.action == "decide":
-                        result = P2Decider(self.db).run()
+                        result = P2Decider(self.db, alignment_panel=self.alignment_panel).run()
                     elif decision.action == "method":
                         result = MethodDesigner(self.db, self.method_client,
                                                 branch_budget_microusd=max(1, self.budget_microusd // 3)).run(self.paper_ids, job)

@@ -365,11 +365,15 @@ class P2IdeaReviser:
 
 CARD_SYSTEM = """You are an ExperimentCardDesigner. Output only a structured experiment card for one idea.
 Return exactly one JSON object:
-{"experiment":{"hypothesis":"...","manipulation":"...","conditions":["..."],"baseline":["..."],
-"primary_outcome":"...","data":["..."],"repetitions":2,"analysis_unit":"...","resource_envelope":"..."}}
+{"experiment":{"hypothesis":"...","manipulation":"...","primary_rq_id":"rq-1",
+"factors":[{"name":"...","levels":["...","..."]}],
+"conditions":[{"label":"...","factor_levels":{"factor":"level"}}],
+"baseline":["condition label"],"primary_outcome":"...","data":["..."],
+"repetitions":2,"analysis_unit":"...","resource_envelope":"..."}}
 Rules:
-- conditions >= 2; baseline >= 1; data >= 1; repetitions >= 2.
-- Make the primary RQ manipulation explicit.
+- At least one factor must have two levels.
+- Every condition must map to declared factor levels.
+- Baseline must be one of the condition labels.
 - Do not invent evidence or claim any experiment has run.
 """
 

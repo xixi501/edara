@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..p1b.models import CriticFinding
 
@@ -63,16 +63,42 @@ class P2GapOutput(Contract):
     gaps: tuple[P2GapDraft, ...] = ()
 
 
+class ExperimentFactor(Contract):
+    name: str = Field(min_length=2)
+    levels: tuple[str, ...] = Field(min_length=2)
+
+
+class ExperimentCondition(Contract):
+    label: str = Field(min_length=2)
+    factor_levels: dict[str, str] = Field(default_factory=dict)
+
+
 class ExperimentCard(Contract):
     hypothesis: str = Field(min_length=8)
     manipulation: str = Field(min_length=8)
-    conditions: tuple[str, ...] = Field(min_length=2)
+    primary_rq_id: str = ""
+    factors: tuple[ExperimentFactor, ...] = Field(min_length=1)
+    conditions: tuple[ExperimentCondition, ...] = Field(min_length=2)
     baseline: tuple[str, ...] = Field(min_length=1)
     primary_outcome: str = Field(min_length=3)
     data: tuple[str, ...] = Field(min_length=1)
     repetitions: int = Field(ge=2, le=100)
     analysis_unit: str = Field(min_length=2)
     resource_envelope: str = Field(min_length=3)
+
+    @model_validator(mode="after")
+    def coherent_design(self):
+        allowed = {factor.name: set(factor.levels) for factor in self.factors}
+        if not any(len(levels) >= 2 for levels in allowed.values()):
+            raise ValueError("at least one factor needs two levels")
+        labels = {condition.label for condition in self.conditions}
+        for condition in self.conditions:
+            for name, level in condition.factor_levels.items():
+                if name not in allowed or level not in allowed[name]:
+                    raise ValueError(f"condition {condition.label} uses an undeclared factor level")
+        if not set(self.baseline) <= labels:
+            raise ValueError("baseline must be a declared condition label")
+        return self
 
 
 class P2IdeaDraft(Contract):

@@ -31,7 +31,9 @@ def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: in
     if candidates:
         roles.append({"role": "admit", "new_version": False, "reason": "reference candidates are waiting"})
     sufficient = bool(coverage and coverage.get("sufficient"))
-    if brief is not None and state.papers < max_papers and (not sufficient or state.papers < min_papers):
+    unavailable = bool(coverage and "coverage judge unavailable" in str(coverage.get("reason", "")))
+    if brief is not None and state.papers < max_papers and not unavailable and (
+            not sufficient or state.papers < min_papers):
         roles.append({"role": "scout", "new_version": False, "reason": "coverage is not sufficient"})
     if not state.p2_brief and state.papers > 0 and (
             (brief is not None and state.papers >= min_papers) or not has_topic):
@@ -161,6 +163,7 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         "topic": {"text": topic.get("topic"), "mode": topic.get("mode"), "uploads_pending": uploads},
         "topic_brief": brief,
         "coverage": coverage,
+        "coverage_unavailable": bool(coverage and "coverage judge unavailable" in str(coverage.get("reason", ""))),
         "candidates": candidates,
         "corpus": corpus,
         "rejected_candidates": rejected_candidates,

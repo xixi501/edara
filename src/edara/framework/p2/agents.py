@@ -467,9 +467,9 @@ class P2Decider:
                     gate = self.alignment_panel.evaluate(
                         contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
                         artifact_sha256=_sha(_canonical(dict(idea))),
-                        job_id=f"p2-align-{idea['idea_id']}")
+                        job_id=f"p2-align-{idea['idea_id']}-{__import__('uuid').uuid4().hex[:6]}")
                     item["alignment"] = gate["decision"]
-                    if gate["decision"]["verdict"] == "aligned":
+                    if gate["decision"]["verdict"] in {"aligned", "partially_aligned"}:
                         aligned.append(item)
                 eligible = aligned
                 if not eligible:

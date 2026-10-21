@@ -12,8 +12,8 @@ from ..p1a.agents import Atomizer, Linker, RuleReviewer
 from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
 from ..p1a.ingest import ingest_paper
-from .agents import (Canonicalizer, CrossLinker, MethodDesigner, P2Critic, P2Decider,
-                     P2GapFinder, P2Ideator, P2MethodCritic, rollback, write_decision_brief)
+from .agents import (Canonicalizer, CrossLinker, ExperimentCardDesigner, MethodDesigner, P2Critic,
+                     P2Decider, P2GapFinder, P2Ideator, P2MethodCritic, rollback, write_decision_brief)
 from ..topic.contract import ensure_from_brief
 from .db import ensure_schema
 from .policy import P2Policy, load_state
@@ -247,7 +247,11 @@ class P2Runner:
                     elif decision.action == "critic":
                         result = P2Critic(self.db, self.critic_client).run(self.paper_ids, job)
                     elif decision.action == "decide":
-                        result = P2Decider(self.db, alignment_panel=self.alignment_panel).run()
+                        result = P2Decider(
+                            self.db, alignment_panel=self.alignment_panel,
+                            card_designer=ExperimentCardDesigner(self.db, self.idea_client),
+                            critic_runner=P2Critic(self.db, self.critic_client),
+                            paper_ids=self.paper_ids).run()
                     elif decision.action == "method":
                         result = MethodDesigner(self.db, self.method_client,
                                                 branch_budget_microusd=max(1, self.budget_microusd // 3)).run(self.paper_ids, job)

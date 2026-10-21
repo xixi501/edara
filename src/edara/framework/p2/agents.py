@@ -543,11 +543,14 @@ class P2MethodCritic:
 
 
 class P2Decider:
-    def __init__(self, db: Database, *, alignment_panel=None, reviser=None, card_designer=None):
+    def __init__(self, db: Database, *, alignment_panel=None, reviser=None, card_designer=None,
+                 critic_runner=None, paper_ids=None):
         self.db = db
         self.alignment_panel = alignment_panel
         self.reviser = reviser
         self.card_designer = card_designer
+        self.critic_runner = critic_runner
+        self.paper_ids = list(paper_ids or [])
 
     def _score(self, review) -> dict:
         weights = {"novelty": 0.30, "grounding": 0.30, "testability": 0.25, "specificity": 0.15}

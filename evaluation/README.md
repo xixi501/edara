@@ -85,6 +85,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [budget-v2-20261021.json](manifests/budget-v2-20261021.json) | pause → grant → resume live |
 | [clean-topic-run-20261021.json](manifests/clean-topic-run-20261021.json) | clean 11-paper P2→P3→P4b |
 | [topic-alignment-replay-20261021.json](manifests/topic-alignment-replay-20261021.json) | system leakage proposal blocked by 3-reviewer topic gate |
+| [p2-topic-gate-replan-20261021.json](manifests/p2-topic-gate-replan-20261021.json) | P2 replan blocked before promotion |
 | [p2-targeted-retarget-20261021.json](manifests/p2-targeted-retarget-20261021.json) | P2 targeted retarget；live 重评 2 ideas |
 | [p2-auto-supplement-20261021.json](manifests/p2-auto-supplement-20261021.json) | Policy auto-supplement；fake + live OpenAlex 成功 |
 | [legacy-test-audit-20261020.json](manifests/legacy-test-audit-20261020.json) | 旧 ScienceRepository 测试债 bounded audit；5 failed/1 passed |

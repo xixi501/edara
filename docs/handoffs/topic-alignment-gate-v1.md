@@ -50,12 +50,13 @@
 
 ## 尚未实现
 
-- Experiment Readiness Reviewer；
-- Claim–Evidence Auditor；
+- Experiment Readiness Reviewer（已加 prompt/可注入 P3Runner，但 CLI/Dispatcher 尚未完整接线）；
+- Claim–Evidence Auditor（已加 prompt/可注入 P3Runner，但 CLI/Dispatcher 尚未完整接线）；
 - 第三模型 arbiter / 人类仲裁 UI；
 - P4b negative：当前已改为 `p4b_negative` 状态，尚未自动 replan/revise；
 - UI Review Inbox；
-- 3 个 GLM reviewer 仅作 replay，尚未形成多家族投票；
+- 3 个 GLM reviewer 仅作 replay；P2 live 为 2 DeepSeek + 1 GLM，仍不是 3 家族；
+- P2 replan 已被 Gate 阻断（当前 topic），但没有自动生成新的 aligned P2；
 - live panel 验证。
 
 ## 测试

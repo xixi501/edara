@@ -1,0 +1,16 @@
+{
+  "schema_version": "edara.p2-topic-gate-replan/v1",
+  "generated_at": "2026-10-21T16:20:00+08:00",
+  "workspace": "D:/E-DARA-framework-data/topics/low-probability-forecasting-bias-in-sing-88e9da8c",
+  "policy_run_id": "policy-796d1d98c0324c0f",
+  "old_p2_archive": "p2inc-d3393c2664294ae4",
+  "outcome": "topic_misaligned",
+  "ideas": [
+    {"title": "Calibration as the dependent variable in a controlled coordination-structure sweep", "rq_ids": ["rq-3", "rq-4"], "panel": "misaligned"},
+    {"title": "Does the capability-saturation threshold predict calibration saturation?", "rq_ids": ["rq-3", "rq-4", "rq-5"], "panel": "misaligned"}
+  ],
+  "votes": "2 deepseek partial + 1 glm aligned -> not aligned",
+  "conclusion": "P2 did not promote a branch; the gate prevented a new off-topic promotion.",
+  "limitations": ["The panel had two DeepSeek reviewers and one GLM reviewer, not three distinct families."],
+  "tests": {"combined_targeted": 243}
+}

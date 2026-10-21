@@ -213,3 +213,15 @@ def test_p2_read_commands(tmp_path, capsys):
     for command in ("papers", "graph", "gaps", "ideas", "methods"):
         assert p2_main([command, "--workspace", str(workspace)]) == 0
     assert "papers" in capsys.readouterr().out
+
+
+def test_flat_experiment_card_is_assembled():
+    from edara.framework.p2.agents import assemble_experiment_card
+    raw = {"hypothesis": "A sufficiently long hypothesis.", "manipulation": "A sufficiently long manipulation.",
+           "primary_rq_id": "rq-1", "factor_names": ["condition"], "factor_levels": {"condition": ["a", "b"]},
+           "condition_labels": ["a", "b"], "condition_levels": [{"condition": "a"}, {"condition": "b"}],
+           "baseline": "a", "primary_outcome": "metric", "data": ["fixture"],
+           "repetitions": 2, "analysis_unit": "item", "resource_envelope": "CPU"}
+    card = assemble_experiment_card(raw, {"prediction": "p", "mechanism": "m", "rq_ids": "[]"})
+    assert card["baseline"] == ["a"]
+    assert card["factors"][0]["levels"] == ["a", "b"]

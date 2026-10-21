@@ -363,19 +363,51 @@ class P2IdeaReviser:
         return {"revision_id": revision_id, "idea_id": idea_id, "rq_ids": json.loads(new["rq_ids"])}
 
 
-CARD_SYSTEM = """You are an ExperimentCardDesigner. Output only a structured experiment card for one idea.
-Return exactly one JSON object:
-{"experiment":{"hypothesis":"...","manipulation":"...","primary_rq_id":"rq-1",
-"factors":[{"name":"...","levels":["...","..."]}],
-"conditions":[{"label":"...","factor_levels":{"factor":"level"}}],
-"baseline":["condition label"],"primary_outcome":"...","data":["..."],
-"repetitions":2,"analysis_unit":"...","resource_envelope":"..."}}
+CARD_SYSTEM = """You are an ExperimentCardDesigner. Output one flat JSON object; do not nest.
+Required keys:
+{"hypothesis":"...","manipulation":"...","primary_rq_id":"rq-1",
+"factor_names":["..."],"factor_levels":{"factor":["level","level"]},
+"condition_labels":["..."],"condition_levels":[{"factor":"level"}],
+"baseline":"one condition label","primary_outcome":"...","data":["..."],
+"repetitions":2,"analysis_unit":"...","resource_envelope":"..."}
 Rules:
-- At least one factor must have two levels.
-- Every condition must map to declared factor levels.
-- Baseline must be one of the condition labels.
+- At least one factor needs two levels.
+- condition_levels[i] maps condition_labels[i] to declared factor levels.
+- baseline must equal one condition label.
 - Do not invent evidence or claim any experiment has run.
 """
+
+
+def assemble_experiment_card(raw: dict, idea: dict) -> dict:
+    """Turn a flat model response into the canonical card; no topic-specific logic."""
+    if not isinstance(raw, dict):
+        raise ValueError("card response must be an object")
+    if "factors" in raw and "conditions" in raw and "hypothesis" in raw:
+        return raw
+    names = raw.get("factor_names") or []
+    levels = raw.get("factor_levels") or {}
+    factors = [{"name": name, "levels": levels.get(name, [])} for name in names]
+    labels = raw.get("condition_labels") or []
+    condition_levels = raw.get("condition_levels") or []
+    conditions = []
+    for index, label in enumerate(labels):
+        mapping = condition_levels[index] if index < len(condition_levels) else {}
+        conditions.append({"label": label, "factor_levels": mapping if isinstance(mapping, dict) else {}})
+    baseline = raw.get("baseline")
+    if isinstance(baseline, str):
+        baseline = [baseline]
+    data = raw.get("data")
+    if isinstance(data, dict):
+        data = [json.dumps(data, ensure_ascii=False, sort_keys=True)]
+    return {"hypothesis": raw.get("hypothesis") or idea.get("prediction", ""),
+            "manipulation": raw.get("manipulation") or idea.get("mechanism", ""),
+            "primary_rq_id": raw.get("primary_rq_id") or (json.loads(idea.get("rq_ids") or "[]") or [""])[0],
+            "factors": factors, "conditions": conditions, "baseline": baseline or [],
+            "primary_outcome": raw.get("primary_outcome") or idea.get("prediction", ""),
+            "data": data or ["data source must be specified"],
+            "repetitions": raw.get("repetitions", 2),
+            "analysis_unit": raw.get("analysis_unit") or "item",
+            "resource_envelope": raw.get("resource_envelope") or "unspecified; verify before execution"}
 
 
 class ExperimentCardDesigner:
@@ -383,19 +415,21 @@ class ExperimentCardDesigner:
         self.db = db
         self.client = client
 
-    def run(self, idea_id: str, job_id: str, *, attempts: int = 2) -> dict:
+    def run(self, idea_id: str, job_id: str, *, attempts: int = 3,
+            findings: list[str] | None = None) -> dict:
         row = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea_id,))
         if row is None:
             raise FrameworkError("idea_missing", "Experiment card target does not exist")
         contract = active_contract(self.db)
         prompt = _canonical({"topic_contract": contract.model_dump(mode="json") if contract else None,
-                             "idea": dict(row)})
+                             "idea": dict(row), "findings": findings or []})
         last_error = "no experiment card"
         for attempt in range(attempts):
-            raw = self.client.complete_json(CARD_SYSTEM, prompt,
-                                            job_id=f"{job_id}:{attempt}", kind="p2_experiment_card")
+            repair = f"\nPrevious schema error: {last_error}" if attempt else ""
             try:
-                card = ExperimentCard.model_validate(raw.get("experiment", raw))
+                raw = self.client.complete_json(CARD_SYSTEM, prompt + repair,
+                                                job_id=f"{job_id}:{attempt}", kind="p2_experiment_card")
+                card = ExperimentCard.model_validate(assemble_experiment_card(raw, dict(row)))
             except Exception as error:
                 last_error = str(error)
                 continue

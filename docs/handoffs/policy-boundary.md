@@ -20,17 +20,19 @@ edara-flow run
 - 不做自由选择；
 - 不是 Policy。
 
-### B. Policy planner
+### B. Policy inspector / bounded loop
 
 ```text
 edara-policy plan --workspace ...
+edara-policy run --workspace ... [--execute]
 ```
 
 特点：
 
-- 只读；
-- 根据当前 workspace 状态给出 next action；
-- 不执行；
+- `plan` 只读；
+- `run` 使用 DeepSeek 决策，`--execute` 时有界派发；
+- 高风险动作经 GLM 审计；
+- 当前 v1 只启用 p3/p4b；
 - 当前动作集合有限：
   - run_scout
   - run_p2
@@ -42,11 +44,13 @@ edara-policy plan --workspace ...
 
 ### C. Experiment loop
 
-目前没有真正的：
+当前已经有一个**有界**循环：
 
 ```text
-Policy -> choose -> act -> observe -> choose ...
+Policy -> choose -> validate/audit -> act -> observe -> choose ...
 ```
+
+但 v1 只覆盖 p3/p4b，不是全自动补证。
 
 现有 `auto-supplement` 是：
 
@@ -101,14 +105,14 @@ reason: P2, P3 and P4b are present and consistent
 5. 不允许 Policy 直接用模型输出改状态；
 6. 不允许跳过 evidence/source review。
 
-## 5. 当前结论
+## 5. 当前结论（2026-10-21 live 后）
 
 系统目前是：
 
-> 可复现 pipeline + 只读 policy planner + 有界 auto-supplement。
+> 可复现 pipeline + 有界 DeepSeek PolicyLoop + GLM 高风险审计 + 有界 auto-supplement。
 
 不是：
 
-> 自主科研 agent。
+> 无限制自主科研 agent。
 
 后续任何“Policy 执行”功能，都必须先证明它比固定 pipeline 多做了什么，否则只是给固定流程换名字。

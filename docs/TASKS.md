@@ -181,7 +181,9 @@
 - [x] REL-01 冻结 v4 为当前正式版本
 - [x] REL-01b `--allow-new-version` 版本锁
 - [x] REL-01c 误入论文 `quarantine` 审计隔离
-- [x] POLICY-01 只读 mission policy planner + UI
+- [x] POLICY-01 mission state inspector + UI
+- [x] POLICY-02 DeepSeek PolicyLoop + GLM 高风险审计
+- [x] POLICY-03 v4 stop live + shadow p3/p4b live
 - [x] UI-04 Versions 页与 Policy next action
 - [x] QUERY-01 query planner 离线测试
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）

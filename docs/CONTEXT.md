@@ -142,7 +142,8 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/scout/query.py` | 短查询规划；避免长标题 OR 噪声 |
 | `src/edara/framework/scout/sources.py` | OpenAlex/Crossref/Semantic Scholar metadata client |
 | `src/edara/framework/p3/agents.py` | Final Reviewer 过滤未知 criterion 占位（provider normalization） |
-| `src/edara/framework/policy/state.py` | 只读 mission policy planner |
+| `src/edara/framework/policy/state.py` | 只读 mission state inspector |
+| `src/edara/framework/policy/loop.py` | DeepSeek PolicyLoop + GLM 高风险审计 |
 | `src/edara/framework/p2/quarantine.py` | out-of-scope paper 审计隔离 |
 | `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |

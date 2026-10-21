@@ -77,7 +77,14 @@ p4b_baseline_report_v1..v3.md/json
 - `edara-policy plan` 当前返回 `stop`；
 - 误入硬件论文已 quarantine，evidence 保留但 UI/P2 排除。
 
-## 7. UI 版本与 Policy
+## 7. PolicyLoop
+
+- DeepSeek 决策，GLM 审计高风险动作；
+- live v4：`policy-6ba68f4e9a204d6f` → `stop`，无 dispatch；
+- shadow stale-P3：`policy-d3f07efc5602459c` → p3 → p4b → stop；
+- 详见 [policy-v1](policy-v1.md)。
+
+## 8. UI 版本与 Policy
 
 UI 新增：
 

@@ -103,6 +103,7 @@
       if (state.tab === "pipeline") return renderPipeline(await api(`/api/runs/${state.active}/pipeline`));
       if (state.tab === "evidence") return renderEvidence(await api(`/api/runs/${state.active}/evidence`));
       if (state.tab === "references") return renderReferences(await api(`/api/runs/${state.active}/references`));
+      if (state.tab === "policy") return renderPolicy(await api(`/api/runs/${state.active}/policy-runs`));
       if (state.tab === "versions") return renderVersions(await api(`/api/runs/${state.active}/versions`));
       if (state.tab === "proposal") return renderProposal(await api(`/api/runs/${state.active}/proposal`));
       if (state.tab === "rubrics") return renderRubrics(await api(`/api/runs/${state.active}/rubrics`));
@@ -216,6 +217,18 @@
       <tbody>${hits.map((item) => `<tr><td>${esc(item.title)}<div class="muted">${esc(item.abstract || "")}</div></td>
         <td>${esc(item.authors || "")}</td><td>${esc(item.year || "")}</td><td>${esc(item.source)}</td>
         <td>${badge(item.status)}</td><td class="mono">${esc(item.url)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No references</td></tr>`}</tbody></table></div>`;
+  }
+
+  function renderPolicy(data) {
+    const runs = data.runs || [];
+    $("#content").innerHTML = `
+      <div class="card"><h3>Policy runs</h3><p>Read-only audit of model decisions, high-risk audits and dispatched roles. No execution controls.</p></div>
+      ${runs.map((run) => `<div class="section-title"><h2 class="mono">${esc(run.policy_run_id)}</h2>
+        <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Step</th><th>Action</th><th>Role</th><th>Status</th><th>Cost</th><th>Error</th></tr></thead>
+        <tbody>${(run.steps || []).map((step) => `<tr><td>${n(step.step)}</td><td>${esc(step.action)}</td>
+          <td>${esc(step.role || "—")}</td><td>${badge(step.status)}</td><td>${money(step.cost_microusd)}</td>
+          <td>${esc(step.error || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No steps</td></tr>`}</tbody></table></div>`).join("") || `<div class="card muted">No Policy runs</div>`}`;
   }
 
   function renderVersions(data) {

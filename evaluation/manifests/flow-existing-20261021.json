@@ -25,6 +25,6 @@
     "P3 --new-p3 can create another version; do not run casually after v4 freeze"
   ],
   "tests": {
-    "combined_targeted": 197
+    "combined_targeted": 203
   }
 }

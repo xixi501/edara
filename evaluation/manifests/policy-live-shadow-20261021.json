@@ -1,0 +1,70 @@
+{
+  "schema_version": "edara.policy-live/v1",
+  "generated_at": "2026-10-21T01:45:00+08:00",
+  "mode": "shadow_stale_p3",
+  "source_workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+  "shadow_workspace": "D:/E-DARA-framework-data/bench-rows/policy-shadow-stale-20261021",
+  "policy_run_id": "policy-d3f07efc5602459c",
+  "status": "done",
+  "steps": 3,
+  "actions": [
+    {
+      "step": 0,
+      "action": "dispatch",
+      "role": "p3",
+      "new_version": true,
+      "audit": "approve",
+      "cost_microusd": 7823,
+      "result": "p3prop-7713bb6fe8e29f3b8ebdffa5 accepted_with_limits 8 claims"
+    },
+    {
+      "step": 1,
+      "action": "dispatch",
+      "role": "p4b",
+      "audit": null,
+      "cost_microusd": 16165,
+      "result": "evaluated / inconclusive"
+    },
+    {
+      "step": 2,
+      "action": "stop",
+      "role": null,
+      "audit": null,
+      "cost_microusd": 698
+    }
+  ],
+  "total_cost_microusd": 24686,
+  "budget_microusd": 50000,
+  "audit": {
+    "model": "GLM-5.3-flash",
+    "scope": "high-risk p3 dispatch",
+    "verdict": "approve"
+  },
+  "v4_unchanged": true,
+  "p4b": {
+    "B1": {
+      "wins": 1,
+      "losses": 1,
+      "ties": 1,
+      "preference": 0.5
+    },
+    "B2": {
+      "wins": 2,
+      "losses": 1,
+      "ties": 0,
+      "preference": 0.667
+    },
+    "B3": {
+      "wins": 3,
+      "losses": 0,
+      "ties": 0,
+      "preference": 1.0
+    },
+    "verdict": "inconclusive"
+  },
+  "limits": [
+    "Shadow workspace copied from v4; P3/P4b were removed in the copy only.",
+    "No human review; P4b is a model judge.",
+    "The p3 action was audited; p4b is low-risk."
+  ]
+}

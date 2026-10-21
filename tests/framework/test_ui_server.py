@@ -172,3 +172,11 @@ def test_ui_versions_exposes_current_and_history(tmp_path):
     assert data["current"]
     assert data["versions"]
     assert data["versions"][0]["current"] is True
+
+
+def test_ui_policy_runs_read_only(tmp_path):
+    workspace = _workspace(tmp_path)
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    data = client.get(f"/api/runs/{run_id}/policy-runs").json()
+    assert "runs" in data

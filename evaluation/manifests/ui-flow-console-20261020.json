@@ -17,6 +17,7 @@
     "Pipeline",
     "Evidence",
     "References",
+    "Policy",
     "Versions",
     "Proposal",
     "Rubrics",
@@ -48,9 +49,9 @@
   ],
   "tests": {
     "file": "tests/framework/test_ui_server.py",
-    "count": 9,
-    "result": "9 passed",
-    "combined_targeted": 197
+    "count": 10,
+    "result": "10 passed",
+    "combined_targeted": 203
   },
   "limits": [
     "No pause/resume or UI-launched run control.",

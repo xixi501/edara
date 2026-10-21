@@ -106,13 +106,13 @@
     "p3": "edara-p3 status --workspace ...",
     "p4b": "edara-p4b report --workspace ...",
     "flow": "edara-flow run --workspace ... --mode fake|live",
-    "policy": "edara-policy plan --workspace ...",
+    "policy": "edara-policy run --workspace ... --execute",
     "flow_full": "edara-flow full --row ... --workspace ..."
   },
   "tests": {
-    "combined_targeted": 197,
-    "files": 23,
-    "functions": 116
+    "combined_targeted": 203,
+    "files": 24,
+    "functions": 122
   },
   "version_guard": {
     "new_p3_requires": "--allow-new-version",
@@ -130,8 +130,9 @@
     "read_only": true
   },
   "ui": {
-    "tabs": 10,
+    "tabs": 11,
     "versions": true,
-    "policy": true
+    "policy": true,
+    "policy_runs": true
   }
 }

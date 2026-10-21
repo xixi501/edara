@@ -369,6 +369,22 @@ class Workspace:
         finally:
             conn.close()
 
+    def policy_runs(self) -> dict:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "policy_runs"):
+                return {"runs": []}
+            runs = self.query(conn, "SELECT policy_run_id,status,mode,policy_model,audit_model,"
+                                    "max_steps,budget_microusd,error,started_at,ended_at "
+                                    "FROM policy_runs ORDER BY rowid DESC LIMIT 10")
+            for run in runs:
+                run["steps"] = self.query(conn, "SELECT step,action,role,status,error,cost_microusd "
+                                                "FROM policy_steps WHERE policy_run_id=? ORDER BY step",
+                                          (run["policy_run_id"],))
+            return {"runs": runs}
+        finally:
+            conn.close()
+
     def policy(self) -> dict:
         from ..policy.state import plan
         return plan(self.path)
@@ -460,6 +476,10 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.post("/api/runs/{run_id}/actions")
     def record_action(run_id: str, request: ActionRequest):
         return {"action": get(run_id).record_action(request)}
+
+    @app.get("/api/runs/{run_id}/policy-runs")
+    def run_policy_runs(run_id: str):
+        return get(run_id).policy_runs()
 
     @app.get("/api/runs/{run_id}/versions")
     def run_versions(run_id: str):

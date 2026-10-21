@@ -1,0 +1,24 @@
+{
+  "schema_version": "edara.policy-live/v1",
+  "generated_at": "2026-10-21T01:45:00+08:00",
+  "mode": "v4_stop",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+  "policy_run_id": "policy-6ba68f4e9a204d6f",
+  "status": "done",
+  "decision": {
+    "action": "stop",
+    "role": null,
+    "new_version": false,
+    "reason": "P2 complete, P3 accepted_with_limits, no stale P3, no pending supplement, no allowed new version"
+  },
+  "steps": 1,
+  "dispatch_count": 0,
+  "cost_microusd": 574,
+  "v4_unchanged": {
+    "p3_proposals": 4,
+    "current_proposal": "p3prop-13a3357553925f6b93a44e42",
+    "claims": 9
+  },
+  "audit": "not invoked because stop is not a high-risk dispatch",
+  "boundary": "This validates observation/decision/stop, not action dispatch."
+}

@@ -37,6 +37,7 @@ class TopicContract(Contract):
     user_topic: str
     brief: TopicBrief
     rq_ids: tuple[str, ...]
+    scope_rq_ids: tuple[str, ...] = ()
     out_of_scope: tuple[str, ...] = ()
 
     @property
@@ -45,7 +46,16 @@ class TopicContract(Contract):
 
     @property
     def primary_rq_ids(self) -> tuple[str, ...]:
-        return self.rq_ids[:2]
+        return (self.scope_rq_ids or self.rq_ids)[:1]
+
+    @property
+    def supporting_rq_ids(self) -> tuple[str, ...]:
+        return (self.scope_rq_ids or self.rq_ids)[1:]
+
+    @property
+    def out_of_scope_rq_ids(self) -> tuple[str, ...]:
+        scope = set(self.scope_rq_ids or self.rq_ids)
+        return tuple(rq for rq in self.rq_ids if rq not in scope)
 
 
 def ensure_schema(db: Database) -> None:
@@ -69,7 +79,7 @@ def freeze(db: Database, brief: TopicBrief, *, user_topic: str,
                 json.dumps(list(rq_ids)), json.dumps(list(out_of_scope), ensure_ascii=False), now()))
     db.conn.commit()
     return TopicContract(contract_id=contract_id, user_topic=user_topic, brief=brief,
-                         rq_ids=rq_ids, out_of_scope=out_of_scope)
+                         rq_ids=rq_ids, scope_rq_ids=rq_ids[:3], out_of_scope=out_of_scope)
 
 
 def active(db: Database) -> TopicContract | None:
@@ -80,6 +90,7 @@ def active(db: Database) -> TopicContract | None:
     return TopicContract(contract_id=row["contract_id"], user_topic=row["user_topic"],
                          brief=TopicBrief.model_validate(json.loads(row["brief_json"])),
                          rq_ids=tuple(json.loads(row["rq_ids"])),
+                         scope_rq_ids=tuple(json.loads(row["scope_rq_ids"] or "[]")),
                          out_of_scope=tuple(json.loads(row["out_of_scope"] or "[]")))
 
 

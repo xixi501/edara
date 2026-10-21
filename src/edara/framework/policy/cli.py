@@ -54,7 +54,7 @@ def _p2_clients(db, args, budget):
                                   budget_microusd=budget, phase="p2") for name in names}
 
 
-def _alignment_panel(workspace, paths, budget, *, mode: str = "topic"):
+def _alignment_panel(workspace, paths, budget, *, mode: str = "topic", arbiter_path=None):
     if not paths:
         return None
     db = Database(workspace / "research.db")
@@ -64,7 +64,14 @@ def _alignment_panel(workspace, paths, budget, *, mode: str = "topic"):
         reviewers.append(TopicReviewer(
             LiveModelClient(db, profile, budget_microusd=budget, phase="alignment"),
             reviewer=f"{mode}-{index + 1}", family=profile.model_family, mode=mode))
-    return AlignmentPanel(db, reviewers, kind="p3_proposal" if mode == "topic" else f"p3_{mode}")
+    arbiter = None
+    if arbiter_path:
+        profile = _profile(arbiter_path)
+        arbiter = TopicReviewer(
+            LiveModelClient(db, profile, budget_microusd=budget, phase="alignment_arbiter"),
+            reviewer=f"{mode}-arbiter", family=profile.model_family, mode=mode)
+    return AlignmentPanel(db, reviewers, kind="p3_proposal" if mode == "topic" else f"p3_{mode}",
+                          arbiter=arbiter)
 
 
 def _supplement_search(args):
@@ -105,6 +112,7 @@ def _parser():
     run.add_argument("--policy-model-config", type=Path)
     run.add_argument("--audit-model-config", type=Path)
     run.add_argument("--alignment-model-config", type=Path, action="append", default=[])
+    run.add_argument("--alignment-arbiter-model-config", type=Path)
     run.add_argument("--p3-editor-model-config", type=Path)
     run.add_argument("--p3-reviewer-model-config", type=Path)
     run.add_argument("--p4b-generator-model-config", type=Path)
@@ -203,11 +211,14 @@ def main(argv=None) -> int:
                 p2_parser = json.loads(args.p2_parser_config.read_text(encoding="utf-8")) if args.p2_parser_config else None
                 parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
                 alignment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                                   args.budget_microusd, mode="topic")
+                                                   args.budget_microusd, mode="topic",
+                                                   arbiter_path=args.alignment_arbiter_model_config)
                 experiment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                                    args.budget_microusd, mode="experiment")
+                                                    args.budget_microusd, mode="experiment",
+                                                    arbiter_path=args.alignment_arbiter_model_config)
                 claim_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                               args.budget_microusd, mode="claim")
+                                               args.budget_microusd, mode="claim",
+                                               arbiter_path=args.alignment_arbiter_model_config)
                 dispatcher = Dispatcher(args.workspace, mode="live", p3_editor=p3_editor,
                                        p3_reviewer=p3_reviewer, p4b_generator=p4b_generator,
                                        p4b_judge=p4b_judge,

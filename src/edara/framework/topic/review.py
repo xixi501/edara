@@ -99,9 +99,9 @@ class TopicReviewer:
         self.mode = mode
 
     def review(self, contract: TopicContract, artifact: dict, *, kind: str, job_id: str) -> tuple[ReviewVote, AlignmentReview]:
-        user = json.dumps({"topic_contract": contract.model_dump(mode="json"),
-                           "artifact_kind": kind, "artifact": artifact},
-                          ensure_ascii=False, sort_keys=True)
+        from ..domain.review_packet import project as project_packet
+        packet = project_packet(contract, artifact, kind=kind)
+        user = json.dumps(packet.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)
         raw = self.client.complete_json(MODE_PROMPTS[self.mode], user, job_id=job_id,
                                          kind=f"{self.mode}_alignment")
         review = AlignmentReview.model_validate(raw)

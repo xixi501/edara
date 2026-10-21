@@ -4,11 +4,15 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..p1a.db import Database
+from ..p1a.db import Database, now
+from ..p2.db import ensure_schema as ensure_p2
 from ..p2.runner import P2Runner, PaperSpec
 from ..p2.supplement import run_request
 from ..p3.runner import P3Runner
 from ..p4b.experiment import P4bExperiment
+from ..scout.admission import AdmissionRunner
+from ..scout.runner import ScoutRunner
+from ..topic.service import ingest_uploads, read as read_topic
 from .models import PolicyDecision
 from .observation import target_detail
 
@@ -17,9 +21,10 @@ class Dispatcher:
     def __init__(self, workspace: str | Path, *, mode: str = "fake",
                  p3_editor=None, p3_reviewer=None, p4b_generator=None, p4b_judge=None,
                  p2_clients: dict | None = None, p2_parser_config: dict | None = None,
-                 supplement_search=None, admission_mode: str = "fake",
+                 supplement_search=None, scout_search=None, admission_mode: str = "fake",
                  admission_model_config: str | Path | None = None,
                  parser_config: dict | None = None, supplement_document=None):
+        self.scout_search = scout_search
         self.workspace = Path(workspace)
         self.mode = mode
         self.p3_editor = p3_editor
@@ -68,6 +73,51 @@ class Dispatcher:
                 return result
             finally:
                 runner.close()
+        if decision.role == "intake":
+            result = ingest_uploads(self.workspace, parser_config=self.parser_config)
+            if result.get("status") not in {"ingested", "no_uploads"}:
+                raise FrameworkError("dispatch_failed", f"intake failed: {result}")
+            return result
+        if decision.role == "scout":
+            if self.scout_search is None:
+                raise FrameworkError("dispatch_not_configured", "scout requires a search client")
+            topic = read_topic(self.workspace).get("topic") or ""
+            query = decision.target or topic
+            scout = ScoutRunner(self.workspace, self.scout_search, mode=self.mode, max_results=6, max_queries=1)
+            try:
+                scout.run(topic, [query])
+                hits = [dict(row) for row in scout.db.fetchall(
+                    "SELECT hit_id,title,relevance,status FROM scout_hits WHERE admission_status IS NULL "
+                    "ORDER BY relevance DESC, rowid LIMIT 8")]
+            finally:
+                scout.close()
+            return {"status": "done", "query": query, "hits": hits}
+        if decision.role == "admit":
+            if not decision.target:
+                raise FrameworkError("invalid_policy_decision", "admit requires a hit id")
+            admission = AdmissionRunner(self.workspace)
+            try:
+                result = admission.run(decision.target, mode=self.admission_mode,
+                                       model_config=self.admission_model_config,
+                                       parser_config=self.parser_config,
+                                       budget_microusd=max(0, decision.budget_microusd))
+            finally:
+                admission.close()
+            if result.get("status") != "admitted":
+                detail = (result.get("slice") or {}).get("error") or result.get("error") or ""
+                raise FrameworkError("dispatch_failed", f"admission failed: {result.get('status')}: {detail}")
+            db = Database(self.workspace / "research.db")
+            ensure_p2(db)
+            hit = db.fetchone("SELECT title,external_id FROM scout_hits WHERE hit_id=?", (decision.target,))
+            try:
+                db.execute("INSERT OR REPLACE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,"
+                           "status,created_at) VALUES(?,?,?,?,?,?,?)",
+                           ("scout-" + decision.target, result["paper_id"], hit["title"] if hit else result["paper_id"],
+                            hit["external_id"] if hit else decision.target, result["pdf"], "admitted", now()))
+                db.conn.commit()
+            finally:
+                db.close()
+            return result
         if decision.role == "supplement":
             if self.supplement_search is None:
                 raise FrameworkError("dispatch_not_configured", "supplement requires a search client")

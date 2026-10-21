@@ -1,0 +1,56 @@
+{
+  "schema_version": "edara.topic-intake/v1",
+  "generated_at": "2026-10-21T09:50:00+08:00",
+  "topic": "code generation evaluation methods",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/topics/code-generation-evaluation-methods-305d9dbf",
+  "mode": "scout",
+  "policy_run_id": "policy-f51b5ba032a94247",
+  "status": "max_steps",
+  "actions": [
+    {
+      "step": 0,
+      "action": "dispatch",
+      "role": "scout",
+      "cost_microusd": 509,
+      "result": "reference candidates only"
+    },
+    {
+      "step": 1,
+      "action": "dispatch",
+      "role": "admit",
+      "target": "sh-105c24b8dc673d0a0a91",
+      "cost_microusd": 6722,
+      "result": "EVOR admitted: 1 corpus paper, 6 evidence"
+    }
+  ],
+  "corpus_after": 1,
+  "evidence_after": 6,
+  "total_cost_microusd": 7231,
+  "ui": {
+    "topic_form": true,
+    "modes": [
+      "scout",
+      "upload"
+    ],
+    "upload_api": "POST /api/topics multipart",
+    "upload_test": "test_ui_create_topic_with_pdf_upload"
+  },
+  "limits": [
+    "upload path stages ingest but does not yet run P2 in this manifest",
+    "no P3 for new topics yet",
+    "scout uses explicit arxiv source"
+  ],
+  "upload": {
+    "workspace": "D:/E-DARA-framework-data/bench-rows/topics/uploaded-code-generation-evidence-01c0eb1b",
+    "mode": "upload",
+    "policy_run_id": "policy-772ab97845e04d71",
+    "status": "max_steps",
+    "action": "dispatch intake",
+    "corpus_after": 1,
+    "evidence_after": 0,
+    "cost_microusd": 702,
+    "limits": [
+      "intake stages corpus only; evidence requires P2 atomization"
+    ]
+  }
+}

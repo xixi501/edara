@@ -13,6 +13,17 @@
         <div class="brand-mark">E</div>
         <div><div class="brand-name">E-DARA</div><div class="brand-sub">FLOW CONSOLE</div></div>
       </div>
+      <div class="side-label">New topic</div>
+      <div class="topic-form">
+        <input id="topic-input" placeholder="Research topic" maxlength="300">
+        <select id="topic-mode">
+          <option value="scout">No uploads · use Scout</option>
+          <option value="upload">Upload PDFs</option>
+        </select>
+        <input id="topic-files" type="file" accept=".pdf" multiple>
+        <button id="create-topic" class="btn">Create topic</button>
+        <div id="topic-status" class="topic-status"></div>
+      </div>
       <div class="side-label">Workspaces</div>
       <div id="runs" class="run-list"><div class="muted">Loading…</div></div>
       <div class="side-foot">

@@ -191,7 +191,22 @@ edara-policy run \
 - unresolved reserved → `unknown_step`；
 - artifact 已出现 → `done_recovered`，不重复 dispatch。
 
-## 11. Pause / Resume / UI
+## 11. Topic intake / Scout / Admit
+
+- `POST /api/topics`（multipart）创建 topic workspace；
+- 模式：
+  - `scout`：不上传，Policy 可 `scout` 出 reference；
+  - `upload`：上传 PDF 后，Policy 先 `intake`；
+- `scout` 只产生 `scout_hits`，不产生 evidence；
+- `admit` 每次只允许一篇，GLM 审计；
+- topic live shadow：
+  - run `policy-f51b5ba032a94247`
+  - scout → admit EVOR
+  - 1 paper / 6 evidence
+- upload live：`policy-772ab97845e04d71`，intake 后 corpus 1，evidence 0（等待 P2）；
+- upload PDF 只进入 corpus，不自动产生 evidence。
+
+## 12. Pause / Resume / UI
 
 - `p2` live shadow：`policy-7562569505f24366`；
 - `supplement` live shadow：`policy-c4d1fc3de60c4ccf`，supplement done → p3 10 claims → stop；
@@ -203,7 +218,7 @@ edara-policy run \
 - UI Start 目前只开放 fake smoke，live 走 API/CLI；
 - UI worker 是单进程线程，不再是每次 Resume 起 subprocess。
 
-## 12. 下一步
+## 13. 下一步
 
 1. 给 p2/supplement 做 fake shadow；
 2. 给 scout 做 reference-only dispatcher；

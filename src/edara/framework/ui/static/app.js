@@ -64,6 +64,37 @@
       : "";
   }
 
+  async function loadRuns(select = true) {
+    const data = await api("/api/runs");
+    state.runs = data.runs || [];
+    renderRuns();
+    if (select && state.runs.length) await selectRun(state.runs[0].run_id);
+  }
+
+  async function createTopic() {
+    const topic = $("#topic-input").value.trim();
+    const mode = $("#topic-mode").value;
+    const files = $("#topic-files").files;
+    const status = $("#topic-status");
+    if (topic.length < 3) { status.textContent = "Enter a topic"; return; }
+    if (mode === "upload" && !files.length) { status.textContent = "Choose at least one PDF"; return; }
+    const form = new FormData();
+    form.append("topic", topic);
+    form.append("mode", mode);
+    for (const file of files) form.append("files", file);
+    status.textContent = "Creating…";
+    try {
+      const response = await fetch("/api/topics", {method: "POST", body: form});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || `${response.status}`);
+      status.textContent = "Created";
+      await loadRuns(false);
+      await selectRun(data.run_id);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
   function renderRuns() {
     $("#runs").innerHTML = state.runs.map((run) => `
       <button class="run ${run.run_id === state.active ? "active" : ""}" data-run="${esc(run.run_id)}">
@@ -222,7 +253,7 @@
   function renderPolicy(data) {
     const runs = data.runs || [];
     $("#content").innerHTML = `
-      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume uses the stored run configuration. Start is fake-only in this UI.</p><button class="btn" onclick="policyStart()">Start fake smoke</button></div>
+      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume uses the stored run configuration. Start uses configured live profiles when available, otherwise fake.</p><button class="btn" onclick="policyStart()">Start Policy</button></div>
       ${runs.map((run) => `<div class="section-title"><h2 class="mono">${esc(run.policy_run_id)}</h2>
         <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span>
         <span style="margin-left:12px">${run.can_pause ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','pause')">Pause</button>` : ""}
@@ -236,9 +267,11 @@
 
   async function policyStart() {
     try {
+      const defaults = await api("/api/policy-defaults");
       await api(`/api/runs/${state.active}/policy-runs/start`, {method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({mode: "fake", execute: true, max_steps: 2, budget_microusd: 10000})});
+        body: JSON.stringify({mode: defaults.available ? "live" : "fake", execute: true,
+                              max_steps: 4, budget_microusd: 50000})});
       setTimeout(() => renderTab(), 350);
     } catch (error) {
       $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;
@@ -409,15 +442,12 @@
   document.querySelectorAll("#tabs button").forEach((button) => {
     button.onclick = () => setTab(button.dataset.tab);
   });
+  $("#create-topic").onclick = createTopic;
 
   (async () => {
     try {
-      const data = await api("/api/runs");
-      state.runs = data.runs || [];
-      renderRuns();
-      if (state.runs.length) {
-        await selectRun(state.runs[0].run_id);
-      } else {
+      await loadRuns();
+      if (!state.runs.length) {
         $("#content").innerHTML = `<div class="error">No workspace loaded. Start edara-ui with --workspace.</div>`;
       }
     } catch (error) {

@@ -188,6 +188,8 @@
 - [x] POLICY-05 pause/resume/cancel + UI controls
 - [x] POLICY-06 run lease, idempotency, action budget validation
 - [x] POLICY-07 in-process UI worker; no per-resume subprocess
+- [x] TOPIC-01 topic intake + optional PDF upload
+- [x] SCOUT-01 reference-only scout + single-paper admit
 - [x] UI-04 Versions 页与 Policy next action
 - [x] QUERY-01 query planner 离线测试
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）

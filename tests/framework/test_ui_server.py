@@ -239,3 +239,24 @@ def test_ui_policy_start_fake_worker(tmp_path):
         time.sleep(0.05)
     else:
         raise AssertionError("fake policy worker did not finish")
+
+
+def test_ui_create_topic_without_upload(tmp_path):
+    workspace = _workspace(tmp_path)
+    client = TestClient(create_app([workspace]))
+    response = client.post("/api/topics", data={"topic": "A new evidence topic", "mode": "scout"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["mode"] == "scout"
+    assert any(item["run_id"] == data["run_id"] for item in client.get("/api/runs").json()["runs"])
+
+
+def test_ui_create_topic_with_pdf_upload(tmp_path):
+    workspace = _workspace(tmp_path)
+    client = TestClient(create_app([workspace]))
+    response = client.post("/api/topics", data={"topic": "Upload topic", "mode": "upload"},
+                           files=[("files", ("paper.pdf", b"%PDF-1.4 fixture", "application/pdf"))])
+    assert response.status_code == 200
+    data = response.json()
+    assert data["documents"]
+    assert list((Path(data["workspace"]) / "inputs").glob("*.pdf"))

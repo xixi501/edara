@@ -12,6 +12,13 @@ def _parser() -> argparse.ArgumentParser:
                    help="P2/P3 workspace research.db directory; repeat for multiple runs")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
+    for name in ("policy-model-config", "audit-model-config", "p3-editor-model-config",
+                 "p3-reviewer-model-config", "p4b-generator-model-config", "p4b-judge-model-config",
+                 "p2-model-config", "p2-critic-model-config", "p2-parser-config", "parser-config"):
+        p.add_argument("--" + name, type=Path)
+    p.add_argument("--supplement-source", default="openalex")
+    p.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
+    p.add_argument("--supplement-admission-model-config", type=Path)
     return p
 
 
@@ -23,7 +30,12 @@ def main(argv=None) -> int:
         print('UI dependencies missing. Install with: uv pip install -e ".[ui]"', file=sys.stderr)
         return 2
     from .server import create_app
-    app = create_app(args.workspace)
+    defaults = {key.replace("-", "_"): str(value) for key, value in vars(args).items()
+                if key.endswith("_config") and value is not None}
+    if defaults:
+        defaults.update({"supplement_source": args.supplement_source,
+                         "supplement_admission_mode": args.supplement_admission_mode})
+    app = create_app(args.workspace, policy_defaults=defaults)
     print(f"E-DARA UI: http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

@@ -11,7 +11,7 @@ from ..domain.live import ModelProfile
 from ..p1a.client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
 from ..p1a.db import Database
 from ..p1b.fake import FixtureJsonClient
-from ..p1b.search import FakeSearchClient
+from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic,
                        heuristic_p2_gaps, heuristic_p2_ideas, heuristic_p2_method,
                        heuristic_p2_method_critic)
@@ -54,11 +54,9 @@ def _p2_clients(db, args, budget):
 def _supplement_search(args):
     if args.mode == "fake":
         return FakeSearchClient(heuristic_search)
-    factories = {"arxiv": None, "semantic_scholar": SemanticScholarClient,
+    factories = {"arxiv": ArxivSearchClient, "semantic_scholar": SemanticScholarClient,
                  "openalex": OpenAlexClient, "crossref": CrossrefClient}
     names = [name.strip() for name in args.supplement_source.split(",") if name.strip()]
-    if "arxiv" in names:
-        raise FrameworkError("supplement_source_disabled", "arXiv supplement source is not enabled in Policy v1")
     clients = [factories[name]() for name in names if name in factories]
     if not clients:
         raise FrameworkError("unknown_source", args.supplement_source)
@@ -177,6 +175,7 @@ def main(argv=None) -> int:
                                        p2_clients=_p2_clients(memory, args, args.budget_microusd),
                                        p2_parser_config=p2_parser,
                                        supplement_search=_supplement_search(args),
+                                       scout_search=_supplement_search(args),
                                        admission_mode=args.supplement_admission_mode,
                                        admission_model_config=args.supplement_admission_model_config,
                                        parser_config=parser_config,

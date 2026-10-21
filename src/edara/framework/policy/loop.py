@@ -100,6 +100,12 @@ class PolicyLoop:
             row = self.db.fetchone("SELECT request_id,status FROM p2_supplement_requests "
                                    "WHERE status IN ('proposed','running') ORDER BY rowid LIMIT 1")
             return {"request_id": row["request_id"] if row else None}
+        if role == "intake":
+            return {"p2_corpus": count("p2_corpus")}
+        if role == "scout":
+            return {"scout_hits": count("scout_hits")}
+        if role == "admit":
+            return {"p2_corpus": count("p2_corpus")}
         return {}
 
     def _reserve_dispatch(self, step: int, observation: dict, decision: PolicyDecision) -> str:
@@ -231,11 +237,20 @@ class PolicyLoop:
                     require_valid(decision, observation, allow_new_version=self.allow_new_version,
                                   remaining_microusd=observation["budget"]["remaining_microusd"])
                 except FrameworkError as exc:
-                    self._record_step(step, observation, decision, audit=None, status="rejected", error=str(exc))
-                    self.db.execute("UPDATE policy_runs SET status='invalid_decision', error=?, ended_at=? WHERE policy_run_id=?",
-                                    (str(exc), now(), self.run_id))
-                    self.db.conn.commit()
-                    return {"status": "invalid_decision", "run_id": self.run_id, "error": str(exc)}
+                    # One semantic repair. The first invalid action is not
+                    # silently executed or silently accepted.
+                    try:
+                        decision = self.policy_model.decide(
+                            observation, repair_error=str(exc), job_id=f"{self.run_id}:repair:{step}")
+                        require_valid(decision, observation, allow_new_version=self.allow_new_version,
+                                      remaining_microusd=observation["budget"]["remaining_microusd"])
+                    except Exception as repair_error:
+                        self._record_step(step, observation, decision, audit=None, status="rejected",
+                                          error=str(repair_error))
+                        self.db.execute("UPDATE policy_runs SET status='invalid_decision', error=?, ended_at=? "
+                                        "WHERE policy_run_id=?", (str(repair_error), now(), self.run_id))
+                        self.db.conn.commit()
+                        return {"status": "invalid_decision", "run_id": self.run_id, "error": str(repair_error)}
                 if self.execute and decision.action == "dispatch":
                     available = self._remaining()
                     if available <= 0:

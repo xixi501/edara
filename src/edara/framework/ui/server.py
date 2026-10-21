@@ -9,15 +9,17 @@ import hashlib
 import json
 import re
 import sqlite3
+import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .policy_worker import PolicyWorkerManager
+from ..topic import service as topic_service
 
 STATIC = Path(__file__).with_name("static")
 AUDIT_SQL = """
@@ -439,12 +441,15 @@ class Workspace:
         return {"runs": [self.summary()]}
 
 
-def create_app(workspaces: list[Path]) -> FastAPI:
+def create_app(workspaces: list[Path], policy_defaults: dict | None = None) -> FastAPI:
     if not workspaces:
         raise ValueError("At least one workspace is required")
     registry = {w.run_id: w for w in (Workspace(p) for p in workspaces)}
+    topic_root = Path(workspaces[0]).resolve().parent / "topics"
+    topic_root.mkdir(parents=True, exist_ok=True)
     app = FastAPI(title="E-DARA Flow Console", version="0.1.0")
     app.state.policy_workers = PolicyWorkerManager()
+    app.state.policy_defaults = policy_defaults or {}
 
     def get(run_id: str) -> Workspace:
         if run_id not in registry:
@@ -458,6 +463,35 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.get("/api/health")
     def health():
         return {"status": "ok", "runs": len(registry)}
+
+    @app.get("/api/policy-defaults")
+    def policy_defaults():
+        return {"available": bool(app.state.policy_defaults),
+                "mode": "live" if app.state.policy_defaults else "fake"}
+
+    @app.post("/api/topics")
+    async def create_topic(topic: str = Form(...), mode: str = Form("scout"),
+                           files: list[UploadFile] = File(default=[])):
+        if mode not in {"scout", "upload"}:
+            raise HTTPException(400, "mode must be scout or upload")
+        if mode == "upload" and not files:
+            raise HTTPException(400, "upload mode requires at least one PDF")
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = []
+            for upload in files:
+                name = Path(upload.filename or "paper.pdf").name
+                if not name.lower().endswith(".pdf"):
+                    raise HTTPException(400, f"unsupported file: {name}")
+                target = Path(temporary) / name
+                target.write_bytes(await upload.read())
+                paths.append(target)
+            try:
+                result = topic_service.create(topic_root, topic, mode=mode, files=paths)
+            except Exception as error:
+                raise HTTPException(400, str(error)) from error
+        workspace = Workspace(Path(result["workspace"]))
+        registry[workspace.run_id] = workspace
+        return {"run_id": workspace.run_id, **result}
 
     @app.get("/api/runs")
     def runs():
@@ -520,7 +554,8 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.post("/api/runs/{run_id}/policy-runs/start")
     def start_policy_run(run_id: str, request: PolicyStartRequest):
         workspace = get(run_id)
-        config = dict(request.configs)
+        config = dict(app.state.policy_defaults)
+        config.update(request.configs)
         config.update({"mode": request.mode, "execute": request.execute, "max_steps": request.max_steps,
                        "budget_microusd": request.budget_microusd,
                        "allow_new_version": request.allow_new_version})

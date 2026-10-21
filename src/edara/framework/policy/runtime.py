@@ -9,7 +9,7 @@ from ..domain.live import ModelProfile
 from ..p1a.client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
 from ..p1a.db import Database
 from ..p1b.fake import FixtureJsonClient
-from ..p1b.search import FakeSearchClient
+from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from ..scout.fake import heuristic_search
@@ -58,7 +58,8 @@ def _search(config):
     if config.get("mode") == "fake":
         return FakeSearchClient(heuristic_search)
     names = [name.strip() for name in str(config.get("supplement_source", "openalex")).split(",") if name.strip()]
-    factories = {"semantic_scholar": None, "openalex": OpenAlexClient, "crossref": CrossrefClient}
+    factories = {"arxiv": ArxivSearchClient, "semantic_scholar": None,
+                 "openalex": OpenAlexClient, "crossref": CrossrefClient}
     clients = [factories[name]() for name in names if name in factories and factories[name]]
     if not clients:
         raise FrameworkError("unknown_source", str(names))
@@ -106,6 +107,7 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             p2_clients=_p2_clients(memory, config, budget),
                             p2_parser_config=p2_parser,
                             supplement_search=_search(config),
+                            scout_search=_search(config),
                             admission_mode=config.get("supplement_admission_mode", "fake"),
                             admission_model_config=config.get("supplement_admission_model_config"),
                             parser_config=parser,

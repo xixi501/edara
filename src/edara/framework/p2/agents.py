@@ -16,7 +16,7 @@ from ..p1b.models import CriticOutput
 from ..provider_compat import normalise_canonical, normalise_cross
 from ..topic.contract import active as active_contract, valid_rq_ids
 from .models import (CanonicalOutput, CrossOutput, GAP_MOTIFS, MethodCriticOutput, MethodOutput,
-                     P2GapOutput, P2IdeaOutput)
+                     P2GapOutput, P2IdeaDraft, P2IdeaOutput)
 
 
 def _sha(value: str) -> str:

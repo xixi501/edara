@@ -1,0 +1,26 @@
+{
+  "schema_version": "edara.topic-p2-gate/v1",
+  "generated_at": "2026-10-21T10:55:00+08:00",
+  "topic": "execution feedback code generation evaluation",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/topics/execution-feedback-code-generation-evalu-c0a774d4",
+  "policy_run_id": "policy-aec5ab0745ca444d",
+  "status": "audit_revise",
+  "corpus_papers": 10,
+  "p2_briefs": 0,
+  "coverage": {
+    "papers": 10,
+    "sufficient": false,
+    "reason": "corpus covers core execution-feedback pipeline but lacks training/verification and feedback-granularity dimensions"
+  },
+  "last_action": {
+    "role": "admit",
+    "target": "sh-5f2ac04f1266be79dbdc",
+    "title": "JaCoText: A Pretrained Model for Java Code-Text Generation",
+    "audit_verdict": "revise",
+    "audit_reason": "candidate does not use execution feedback and falls under the topic exclusion"
+  },
+  "p2_started": false,
+  "outcome": "blocked_correctly",
+  "interpretation": "3-paper floor was exceeded, but the model coverage judge still judged the corpus insufficient. P2 was not forced.",
+  "next": "expand missing query directions (RL/verifier training, feedback granularity/test generation) and re-run; do not lower coverage gate."
+}

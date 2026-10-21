@@ -81,6 +81,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [policy-roles-live-20261021.json](manifests/policy-roles-live-20261021.json) | p2 live shadow / supplement live dispatch |
 | [topic-intake-20261021.json](manifests/topic-intake-20261021.json) | topic → scout → admit live shadow |
 | [topic-planner-20261021.json](manifests/topic-planner-20261021.json) | topic brief + coverage judge live |
+| [policy-p2-gate-20261021.json](manifests/policy-p2-gate-20261021.json) | 3+ papers but coverage blocked P2 |
 | [p2-targeted-retarget-20261021.json](manifests/p2-targeted-retarget-20261021.json) | P2 targeted retarget；live 重评 2 ideas |
 | [p2-auto-supplement-20261021.json](manifests/p2-auto-supplement-20261021.json) | Policy auto-supplement；fake + live OpenAlex 成功 |
 | [legacy-test-audit-20261020.json](manifests/legacy-test-audit-20261020.json) | 旧 ScienceRepository 测试债 bounded audit；5 failed/1 passed |

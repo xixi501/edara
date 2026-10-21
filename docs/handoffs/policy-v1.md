@@ -197,7 +197,8 @@ edara-policy run \
 - GLM Coverage Judge 生成 `coverage_assessments`；
 - 查询复用 canonical `scout/query.py`；
 - p2 gate：`papers >= min_papers` 且 `coverage.sufficient`；
-- live：`policy-1e4956b886934ef3`，5 个查询方向，3 次 coverage，2 papers，未进入 p2；
+- live：`policy-1e4956b886934ef3`，5 个查询方向，3 次 coverage，2 papers；
+- 后续 `policy-aec5ab0745ca444d`：corpus 10，coverage 仍 insufficient，GLM 拒绝 JaCoText，P2 被正确阻断；
 - 旧的 `scout/runner.py` 重复 `plan_queries` 已删除，统一到 `scout/query.py`。
 
 ## 12. Topic intake / Scout / Admit

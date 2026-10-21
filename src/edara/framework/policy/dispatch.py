@@ -136,6 +136,13 @@ class Dispatcher:
         if decision.role == "admit":
             if not decision.target:
                 raise FrameworkError("invalid_policy_decision", "admit requires a hit id")
+            budget_db = Database(self.workspace / "research.db")
+            try:
+                previous = int(budget_db.meta_get("run_budget_microusd") or 0)
+                budget_db.meta_set("run_budget_microusd",
+                                   str(max(decision.budget_microusd, previous, 50_000)))
+            finally:
+                budget_db.close()
             admission = AdmissionRunner(self.workspace)
             try:
                 result = admission.run(decision.target, mode=self.admission_mode,

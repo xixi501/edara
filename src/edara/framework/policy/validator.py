@@ -55,8 +55,8 @@ def validate(decision: PolicyDecision, observation: dict, *, allow_new_version: 
         if brief:
             if state.get("papers", 0) < int(brief.get("min_papers") or 3):
                 errors.append("p2 requires min_papers")
-            if not coverage.get("sufficient"):
-                errors.append("p2 requires a sufficient coverage assessment")
+            if not coverage.get("sufficient") and not decision.accept_coverage_gap:
+                errors.append("p2 with insufficient coverage requires accept_coverage_gap")
     if decision.role == "p3" and not state.get("p2_brief"):
         errors.append("p3 requires a complete P2")
     if decision.role == "p4b" and not state.get("p3_review"):

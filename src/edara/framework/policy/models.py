@@ -16,6 +16,7 @@ class PolicyDecision(Contract):
     role: PolicyRole | None = None
     target: str | None = None
     new_version: bool = False
+    accept_coverage_gap: bool = False
     budget_microusd: int = Field(default=0, ge=0)
     reason: str = Field(min_length=3, max_length=2000)
     expected_observation: str = Field(default="", max_length=2000)

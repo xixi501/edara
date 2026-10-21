@@ -22,4 +22,6 @@ def test_p2_requires_min_papers_and_coverage():
     assert any("min_papers" in error for error in errors)
     errors = validate(decision, _obs(3, sufficient=False), allow_new_version=False, remaining_microusd=50_000)
     assert any("coverage" in error for error in errors)
+    accepted = decision.model_copy(update={"accept_coverage_gap": True})
+    assert validate(accepted, _obs(3, sufficient=False), allow_new_version=False, remaining_microusd=50_000) == []
     assert validate(decision, _obs(3, sufficient=True), allow_new_version=False, remaining_microusd=50_000) == []

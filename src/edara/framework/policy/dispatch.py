@@ -140,7 +140,7 @@ class Dispatcher:
             try:
                 previous = int(budget_db.meta_get("run_budget_microusd") or 0)
                 budget_db.meta_set("run_budget_microusd",
-                                   str(max(decision.budget_microusd, previous, 50_000)))
+                                   str(max(previous + max(decision.budget_microusd, 20_000), 50_000)))
             finally:
                 budget_db.close()
             admission = AdmissionRunner(self.workspace)

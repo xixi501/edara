@@ -33,9 +33,12 @@ def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: in
     if brief is not None and state.papers < max_papers and (not sufficient or state.papers < min_papers):
         roles.append({"role": "scout", "new_version": False, "reason": "coverage is not sufficient"})
     if not state.p2_brief and state.papers > 0 and (
-            (brief is not None and state.papers >= min_papers and sufficient) or not has_topic):
+            (brief is not None and state.papers >= min_papers) or not has_topic):
         roles.append({"role": "p2", "new_version": False,
-                      "reason": "corpus meets the coverage floor" if brief is not None else "legacy P2 corpus"})
+                      "coverage_sufficient": sufficient,
+                      "reason": ("corpus meets the paper floor; coverage gap can be accepted with audit"
+                                 if not sufficient else "corpus meets the coverage floor")
+                      if brief is not None else "legacy P2 corpus"})
     if state.p2_brief:
         roles.append({"role": "p3", "new_version": allow_new_version and (state.stale_p3 or not state.p3_proposal),
                       "reason": "new version only if explicitly allowed" if (state.stale_p3 or not state.p3_proposal) else "P2 is complete"})
@@ -90,7 +93,7 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         if _has(conn0, "scout_hits"):
             candidates = [dict(row) for row in conn0.execute(
                 "SELECT hit_id,title,abstract,source,relevance,status FROM scout_hits "
-                "WHERE admission_status IS NULL ORDER BY relevance DESC, rowid LIMIT 16")]
+                "WHERE admission_status IS NULL AND relevance >= 3 ORDER BY relevance DESC, rowid LIMIT 16")]
             query = topic.get("topic") or ""
             candidates = [item for item in candidates
                           if _passes_gate(query, item.get("title", ""), item.get("abstract", ""))][:8]

@@ -198,7 +198,8 @@ edara-policy run \
 - 查询复用 canonical `scout/query.py`；
 - p2 gate：`papers >= min_papers` 且 `coverage.sufficient`；
 - live：`policy-1e4956b886934ef3`，5 个查询方向，3 次 coverage，2 papers；
-- 后续 `policy-aec5ab0745ca444d`：corpus 10，coverage 仍 insufficient，GLM 拒绝 JaCoText，P2 被正确阻断；
+- 后续 `policy-2ca997d88b6e4a4c`：corpus 12，coverage sufficient，P2 完成（3 gaps/3 ideas/1 method）；动作实际 70,309 超过 50,000 action budget，状态 budget_exceeded；
+- 该 run 误收了 1 篇硬件 SoK；已加 relevance>=3 候选过滤。
 - 旧的 `scout/runner.py` 重复 `plan_queries` 已删除，统一到 `scout/query.py`。
 
 ## 12. Topic intake / Scout / Admit

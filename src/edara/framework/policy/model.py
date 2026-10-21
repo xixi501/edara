@@ -9,11 +9,13 @@ from .models import AuditDecision, PolicyDecision
 DECISION_SYSTEM = """You are the E-DARA Policy commander. Choose exactly one next action.
 Return one JSON object only:
 {"action":"dispatch|inspect|stop","role":"plan_topic|scout|intake|admit|p2|p3|p4b|supplement|null",
- "target":null,"new_version":false,"budget_microusd":0,"reason":"...","expected_observation":"..."}
+ "target":null,"new_version":false,"accept_coverage_gap":false,"budget_microusd":0,"reason":"...","expected_observation":"..."}
 Rules:
 - Only choose roles listed in observation.allowed.
 - plan_topic is required before scout when a topic has no topic_brief.
-- p2 is invalid until corpus >= topic_brief.min_papers AND coverage.sufficient is true.
+- p2 requires corpus >= topic_brief.min_papers and usually needs at least 100000 microUSD; do not use a tiny P2 budget.
+- If coverage.sufficient is false but the paper floor is met, you MAY choose p2 with accept_coverage_gap=true and a concrete reason; the action still goes through GLM audit and produces a limited/with-limits result.
+- Prefer scout/admit when a targeted missing direction can still be filled; do not bypass the floor.
 - If observation.candidates is non-empty, admit before scout or p2.
 - For admit, target MUST be one exact hit_id copied from observation.candidates; null or invented IDs are invalid.
 - For admit or intake, budget_microusd must be at least 20000.

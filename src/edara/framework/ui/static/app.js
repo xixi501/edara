@@ -239,7 +239,7 @@
       await api(`/api/runs/${state.active}/policy-runs/start`, {method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({mode: "fake", execute: true, max_steps: 2, budget_microusd: 10000})});
-      await renderTab();
+      setTimeout(() => renderTab(), 350);
     } catch (error) {
       $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;
     }

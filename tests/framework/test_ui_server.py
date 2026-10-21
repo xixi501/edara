@@ -196,3 +196,25 @@ def test_ui_policy_pause_and_cancel(tmp_path):
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
     assert client.post(f"/api/runs/{run_id}/policy-runs/policy-test/pause").status_code == 200
     assert client.post(f"/api/runs/{run_id}/policy-runs/policy-test/cancel").status_code == 200
+
+
+def test_ui_policy_resume_uses_stored_config(tmp_path, monkeypatch):
+    workspace = _workspace(tmp_path)
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.db import ensure_schema
+    db = Database(workspace / "research.db")
+    ensure_schema(db)
+    db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
+               "budget_microusd,config_sha256,config_json,status,started_at) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+               ("policy-resume", str(workspace), "fake", "fake", "fake", 1, 1000, "0" * 64,
+                '{"mode":"fake","max_steps":1,"budget_microusd":1000,"execute":false}', "paused", "now"))
+    db.conn.commit(); db.close()
+    class FakeProcess:
+        pid = 1234
+    monkeypatch.setattr("edara.framework.ui.server.subprocess.Popen", lambda *a, **k: FakeProcess())
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    response = client.post(f"/api/runs/{run_id}/policy-runs/policy-resume/resume")
+    assert response.status_code == 200
+    assert response.json()["status"] == "resume_started"

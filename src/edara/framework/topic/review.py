@@ -91,16 +91,19 @@ class AlignmentReview(Contract):
 
 
 class TopicReviewer:
-    def __init__(self, client, *, reviewer: str = "topic-alignment", family: str = "unknown"):
+    def __init__(self, client, *, reviewer: str = "topic-alignment", family: str = "unknown",
+                 mode: str = "topic"):
         self.client = client
         self.reviewer = reviewer
         self.family = family
+        self.mode = mode
 
     def review(self, contract: TopicContract, artifact: dict, *, kind: str, job_id: str) -> tuple[ReviewVote, AlignmentReview]:
         user = json.dumps({"topic_contract": contract.model_dump(mode="json"),
                            "artifact_kind": kind, "artifact": artifact},
                           ensure_ascii=False, sort_keys=True)
-        raw = self.client.complete_json(ALIGN_SYSTEM, user, job_id=job_id, kind="topic_alignment")
+        raw = self.client.complete_json(MODE_PROMPTS[self.mode], user, job_id=job_id,
+                                         kind=f"{self.mode}_alignment")
         review = AlignmentReview.model_validate(raw)
         return ReviewVote(reviewer=self.reviewer, model_family=self.family, verdict=review.verdict,
                           confidence=review.confidence,
@@ -109,10 +112,14 @@ class TopicReviewer:
 
 
 class AlignmentPanel:
-    def __init__(self, db: Database, reviewers: list[TopicReviewer], *, rubric_version: str = "topic-alignment-v1"):
+    def __init__(self, db: Database, reviewers: list[TopicReviewer], *,
+                 rubric_version: str = "topic-alignment-v1", kind: str = "p3_proposal",
+                 arbiter: TopicReviewer | None = None):
         self.db = db
         self.reviewers = reviewers
         self.rubric_version = rubric_version
+        self.kind = kind
+        self.arbiter = arbiter
         self.db.conn.executescript(SCHEMA)
         self.db.conn.commit()
 
@@ -131,8 +138,15 @@ class AlignmentPanel:
             reviews.append(review.model_dump(mode="json"))
         decision = aggregate(votes)
         if decision.verdict == "partially_aligned" and decision.arbitration_required:
-            decision = decision.model_copy(update={"verdict": "misaligned",
-                                                   "reason": decision.reason + "; no arbiter configured"})
+            if self.arbiter is not None:
+                arb_vote, arb_review = self.arbiter.review(contract, artifact, kind=kind,
+                                                           job_id=f"{job_id}:arbiter")
+                votes.append(arb_vote.model_copy(update={"artifact_sha256": artifact_sha256}))
+                reviews.append(arb_review.model_dump(mode="json"))
+                decision = aggregate(votes)
+            if decision.verdict != "aligned":
+                decision = decision.model_copy(update={"verdict": "misaligned",
+                                                       "reason": decision.reason + "; arbitration failed"})
         panel_id = f"panel-{target_id[:12]}-{artifact_sha256[:12]}"
         with self.db.transaction() as conn:
             conn.execute("INSERT OR REPLACE INTO review_panels(panel_id,target_kind,target_id,artifact_sha256,"

@@ -343,10 +343,20 @@ class PolicyLoop:
                 if decision.role == "p4b" and isinstance(result, dict) and \
                         result.get("verdict") == "provisional_negative":
                     self._finish_reserved(dispatch_step, audit=audit, status="done", result=result)
-                    self.db.execute("UPDATE policy_runs SET status='p4b_negative', ended_at=? WHERE policy_run_id=?",
-                                    (now(), self.run_id))
+                    replan = None
+                    if hasattr(self.dispatcher, "replan_p2") and self._remaining() > 0:
+                        try:
+                            replan = self.dispatcher.replan_p2(
+                                "p4b_negative", budget_microusd=min(150_000, self._remaining()))
+                        except Exception as exc:
+                            replan = {"status": "error", "error": str(exc)}
+                    status = "replanned_p2" if replan and replan.get("status") == "done" else "p4b_negative"
+                    self.db.execute("UPDATE policy_runs SET status=?, error=?, ended_at=? WHERE policy_run_id=?",
+                                    (status, None if status == "replanned_p2" else "p4b negative; replan unavailable",
+                                     now(), self.run_id))
                     self.db.conn.commit()
-                    return {"status": "p4b_negative", "run_id": self.run_id, "result": result}
+                    return {"status": status, "run_id": self.run_id, "result": result,
+                            "replan": replan}
                 if self._total_cost() - self.start_cost > self.budget_microusd:
                     self._finish_reserved(dispatch_step, audit=audit, status="budget_exceeded",
                                           error=f"total {self._total_cost() - self.start_cost} exceeded run budget",

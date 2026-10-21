@@ -43,6 +43,10 @@ class TopicContract(Contract):
     def by_id(self) -> dict[str, str]:
         return {rq_id: question for rq_id, question in zip(self.rq_ids, self.brief.research_questions)}
 
+    @property
+    def primary_rq_ids(self) -> tuple[str, ...]:
+        return self.rq_ids[:2]
+
 
 def ensure_schema(db: Database) -> None:
     db.conn.executescript(SCHEMA)

@@ -54,7 +54,7 @@ def _p2_clients(db, args, budget):
                                   budget_microusd=budget, phase="p2") for name in names}
 
 
-def _alignment_panel(workspace, paths, budget):
+def _alignment_panel(workspace, paths, budget, *, mode: str = "topic"):
     if not paths:
         return None
     db = Database(workspace / "research.db")
@@ -63,8 +63,8 @@ def _alignment_panel(workspace, paths, budget):
         profile = _profile(path)
         reviewers.append(TopicReviewer(
             LiveModelClient(db, profile, budget_microusd=budget, phase="alignment"),
-            reviewer=f"alignment-{index + 1}", family=profile.model_family))
-    return AlignmentPanel(db, reviewers)
+            reviewer=f"{mode}-{index + 1}", family=profile.model_family, mode=mode))
+    return AlignmentPanel(db, reviewers, kind="p3_proposal" if mode == "topic" else f"p3_{mode}")
 
 
 def _supplement_search(args):
@@ -203,11 +203,17 @@ def main(argv=None) -> int:
                 p2_parser = json.loads(args.p2_parser_config.read_text(encoding="utf-8")) if args.p2_parser_config else None
                 parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
                 alignment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                                   args.budget_microusd)
+                                                   args.budget_microusd, mode="topic")
+                experiment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
+                                                    args.budget_microusd, mode="experiment")
+                claim_panel = _alignment_panel(args.workspace, args.alignment_model_config,
+                                               args.budget_microusd, mode="claim")
                 dispatcher = Dispatcher(args.workspace, mode="live", p3_editor=p3_editor,
                                        p3_reviewer=p3_reviewer, p4b_generator=p4b_generator,
                                        p4b_judge=p4b_judge,
                                        alignment_panel=alignment_panel,
+                                       experiment_panel=experiment_panel,
+                                       claim_panel=claim_panel,
                                        p2_clients=_p2_clients(memory, args, args.budget_microusd),
                                        p2_parser_config=p2_parser,
                                        supplement_search=_supplement_search(args),

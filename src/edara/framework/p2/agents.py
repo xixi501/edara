@@ -453,13 +453,13 @@ class P2Decider:
                          "rq_ids": rq_ids, **self._score(review)})
         eligible = [r for r in rows if r["review"] and r["review"]["verdict"] in {"accepted", "accepted_with_limits"}]
         if contract is not None:
-            eligible = [r for r in eligible if set(r["rq_ids"]) & set(contract.rq_ids)]
+            eligible = [r for r in eligible if set(r["rq_ids"]) & set(contract.primary_rq_ids)]
             if not eligible:
                 raise FrameworkError("topic_mapping_missing",
-                                     "No accepted P2 idea cites a TopicBrief rq_id; replan instead of promoting")
+                                     "No accepted P2 idea cites a primary TopicBrief rq_id; replan instead of promoting")
             if self.alignment_panel is not None:
                 aligned = []
-                for item in eligible[:2]:
+                for item in eligible:
                     idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?",
                                             (item["branch"]["artifact_id"],))
                     if idea is None:
@@ -475,34 +475,39 @@ class P2Decider:
                 if not eligible:
                     raise FrameworkError("topic_misaligned",
                                          "No P2 idea passed the Topic Alignment Panel; replan instead of promoting")
-        if len(eligible) < 2:
-            raise FrameworkError("insufficient_accepted_ideas", "P2 needs two accepted idea branches")
+        if not eligible:
+            raise FrameworkError("insufficient_accepted_ideas", "P2 needs at least one accepted idea branch")
         eligible.sort(key=lambda r: (r["weighted"], r["scores"].get("testability", 0),
                                      r["scores"].get("novelty", 0)), reverse=True)
         winner = eligible[0]
-        merge_source = eligible[1]
-        stale_or_prune = [r for r in rows if r["branch"]["branch_id"] not in
-                          {winner["branch"]["branch_id"], merge_source["branch"]["branch_id"]}]
+        merge_source = eligible[1] if len(eligible) > 1 else None
+        keep = {winner["branch"]["branch_id"]}
+        if merge_source is not None:
+            keep.add(merge_source["branch"]["branch_id"])
+        stale_or_prune = [r for r in rows if r["branch"]["branch_id"] not in keep]
         before = snapshot(self.db, "before_decision")
-        merge_id = "merge-" + _sha(winner["branch"]["branch_id"] + merge_source["branch"]["branch_id"])[:20]
+        merge_id = ("merge-" + _sha(winner["branch"]["branch_id"] + merge_source["branch"]["branch_id"])[:20]
+                    if merge_source is not None else None)
         with self.db.transaction() as conn:
             conn.execute("UPDATE p2_branches SET status='promoted', score=?, reason=?, updated_at=? WHERE branch_id=?",
                          (winner["weighted"], "highest weighted P2 critic score", now(), winner["branch"]["branch_id"]))
-            conn.execute("UPDATE p2_branches SET status='merged', score=?, reason=?, updated_at=? WHERE branch_id=?",
-                         (merge_source["weighted"], "merged into promoted branch; preserved", now(),
-                          merge_source["branch"]["branch_id"]))
-            conn.execute("INSERT OR IGNORE INTO p2_merges(merge_id,source_branch_ids,merged_branch_id,reason,created_at) "
-                         "VALUES(?,?,?,?,?)",
-                         (merge_id, _canonical([winner["branch"]["branch_id"], merge_source["branch"]["branch_id"]]),
-                          winner["branch"]["branch_id"], "merge the two accepted ideas into one direction", now()))
+            if merge_source is not None:
+                conn.execute("UPDATE p2_branches SET status='merged', score=?, reason=?, updated_at=? WHERE branch_id=?",
+                             (merge_source["weighted"], "merged into promoted branch; preserved", now(),
+                              merge_source["branch"]["branch_id"]))
+                conn.execute("INSERT OR IGNORE INTO p2_merges(merge_id,source_branch_ids,merged_branch_id,reason,created_at) "
+                             "VALUES(?,?,?,?,?)",
+                             (merge_id, _canonical([winner["branch"]["branch_id"], merge_source["branch"]["branch_id"]]),
+                              winner["branch"]["branch_id"], "merge accepted ideas into one direction", now()))
             for item in stale_or_prune:
                 conn.execute("UPDATE p2_branches SET status='pruned', score=?, reason=?, updated_at=? WHERE branch_id=?",
                              (item["weighted"], "lower weighted P2 critic score; preserved", now(),
                               item["branch"]["branch_id"]))
         winner_id = winner["branch"]["branch_id"]
         self.db.meta_set("p2_promoted_branch", winner_id)
-        self.db.event("p2", "branch_promoted", winner_id, {"merged": merge_source["branch"]["branch_id"],
-                                                            "statepoint": before})
+        self.db.event("p2", "branch_promoted", winner_id, {
+            "merged": merge_source["branch"]["branch_id"] if merge_source else None,
+            "statepoint": before})
         after = snapshot(self.db, "after_decision")
         return {"winner": winner, "merged": merge_source, "pruned": stale_or_prune,
                 "merge_id": merge_id, "before_statepoint": before, "after_statepoint": after}

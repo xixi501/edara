@@ -6,6 +6,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database, now
 from ..p2.db import ensure_schema as ensure_p2
+from ..p2.incremental import archive_derived
 from ..p2.runner import P2Runner, PaperSpec
 from ..p2.supplement import run_request
 from ..p3.runner import P3Runner
@@ -28,7 +29,7 @@ class Dispatcher:
                  admission_model_config: str | Path | None = None,
                  parser_config: dict | None = None, supplement_document=None,
                  topic_planner=None, coverage_judge=None, min_papers: int = 3, max_papers: int = 12,
-                 alignment_panel=None):
+                 alignment_panel=None, experiment_panel=None, claim_panel=None):
         self.scout_search = scout_search
         self.topic_planner = topic_planner or TopicPlanner(min_papers=min_papers, max_papers=max_papers)
         self.coverage_judge = coverage_judge or CoverageJudge(min_papers=min_papers, max_papers=max_papers)
@@ -42,12 +43,44 @@ class Dispatcher:
         self.p4b_judge = p4b_judge
         self.p2_clients = p2_clients or {}
         self.alignment_panel = alignment_panel
+        self.experiment_panel = experiment_panel
+        self.claim_panel = claim_panel
         self.p2_parser_config = p2_parser_config
         self.supplement_search = supplement_search
         self.admission_mode = admission_mode
         self.admission_model_config = admission_model_config
         self.parser_config = parser_config
         self.supplement_document = supplement_document
+
+    def replan_p2(self, reason: str, *, budget_microusd: int = 150_000) -> dict:
+        """Archive P2-derived artifacts and regenerate a new P2 attempt."""
+        if not self.p2_clients:
+            raise FrameworkError("dispatch_not_configured", "P2 replan requires P2 clients")
+        db = Database(self.workspace / "research.db")
+        try:
+            rows = db.fetchall("SELECT reference_id,title,source_path FROM p2_corpus ORDER BY rowid")
+            event_id, archived = archive_derived(db, reason, [])
+        finally:
+            db.close()
+        papers = [PaperSpec(reference_id=row["reference_id"], title=row["title"],
+                            path=Path(row["source_path"])) for row in rows]
+        runner = P2Runner(self.workspace, papers, mode=self.mode,
+                          budget_microusd=budget_microusd,
+                          parser_config=self.p2_parser_config,
+                          atomize_client=self.p2_clients.get("atomize"),
+                          canonical_client=self.p2_clients.get("canonical"),
+                          cross_client=self.p2_clients.get("cross"),
+                          gap_client=self.p2_clients.get("gap"),
+                          idea_client=self.p2_clients.get("idea"),
+                          critic_client=self.p2_clients.get("critic"),
+                          method_client=self.p2_clients.get("method"),
+                          alignment_panel=self.alignment_panel)
+        try:
+            result = runner.run()
+        finally:
+            runner.close()
+        return {"event_id": event_id, "archived": archived, "status": result.get("status"),
+                "error": result.get("error"), "p2": result}
 
     def _assess(self, candidates: list[dict]):
         db = Database(self.workspace / "research.db")
@@ -196,7 +229,9 @@ class Dispatcher:
         if decision.role == "p3":
             runner = P3Runner(self.workspace, mode=self.mode,
                               budget_microusd=max(0, decision.budget_microusd),
-                              alignment_panel=self.alignment_panel)
+                              alignment_panel=self.alignment_panel,
+                              experiment_panel=self.experiment_panel,
+                              claim_panel=self.claim_panel)
             try:
                 runner.editor_client = self.p3_editor
                 runner.reviewer_client = self.p3_reviewer

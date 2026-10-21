@@ -570,7 +570,8 @@ class P2Decider:
             rq_ids = json.loads(idea["rq_ids"] or "[]") if idea else []
             rows.append({"branch": dict(branch), "review": dict(review) if review else None,
                          "rq_ids": rq_ids, **self._score(review)})
-        eligible = [r for r in rows if r["review"] and r["review"]["verdict"] in {"accepted", "accepted_with_limits"}]
+        eligible = [r for r in rows if r["review"] and r["review"]["verdict"] in
+                    {"accepted", "accepted_with_limits", "insufficient"}]
         if contract is not None:
             eligible = [r for r in eligible if set(r["rq_ids"]) & set(contract.primary_rq_ids)]
             if not eligible:
@@ -582,6 +583,30 @@ class P2Decider:
                     idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?",
                                             (item["branch"]["artifact_id"],))
                     if idea is None:
+                        continue
+                    for repair_no in range(2):
+                        review = self.db.fetchone(
+                            "SELECT * FROM reviews WHERE target_kind='p2_idea' AND target_id=? "
+                            "ORDER BY rowid DESC LIMIT 1", (idea["idea_id"],))
+                        if review is None or review["verdict"] in {"accepted", "accepted_with_limits"}:
+                            break
+                        if self.reviser is None or self.critic_runner is None:
+                            break
+                        findings = json.loads(review["findings"] or "[]")
+                        self.reviser.run(idea["idea_id"], [str(x) for x in findings],
+                                         f"p2-critic-revise-{idea['idea_id']}-{repair_no}")
+                        self.critic_runner.run(
+                            self.paper_ids, f"p2-critic-rereview-{idea['idea_id']}-{repair_no}",
+                            force_idea_ids=[idea["idea_id"]])
+                        idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea["idea_id"],))
+                    review = self.db.fetchone(
+                        "SELECT * FROM reviews WHERE target_kind='p2_idea' AND target_id=? "
+                        "ORDER BY rowid DESC LIMIT 1", (idea["idea_id"],))
+                    if review is None or review["verdict"] not in {"accepted", "accepted_with_limits"}:
+                        self.db.execute(
+                            "UPDATE p2_branches SET status='exhausted', reason=?, updated_at=? WHERE branch_id=?",
+                            ("critic repair exhausted", now(), item["branch"]["branch_id"]))
+                        self.db.conn.commit()
                         continue
                     gate = self.alignment_panel.evaluate(
                         contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],

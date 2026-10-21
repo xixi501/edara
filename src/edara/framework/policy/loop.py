@@ -340,6 +340,13 @@ class PolicyLoop:
                     return {"status": "dispatch_failed", "run_id": self.run_id, "error": str(exc)}
                 actual = self._total_cost() - cost_before
                 self._settle_reservation()
+                if decision.role == "p4b" and isinstance(result, dict) and \
+                        result.get("verdict") == "provisional_negative":
+                    self._finish_reserved(dispatch_step, audit=audit, status="done", result=result)
+                    self.db.execute("UPDATE policy_runs SET status='p4b_negative', ended_at=? WHERE policy_run_id=?",
+                                    (now(), self.run_id))
+                    self.db.conn.commit()
+                    return {"status": "p4b_negative", "run_id": self.run_id, "result": result}
                 if self._total_cost() - self.start_cost > self.budget_microusd:
                     self._finish_reserved(dispatch_step, audit=audit, status="budget_exceeded",
                                           error=f"total {self._total_cost() - self.start_cost} exceeded run budget",

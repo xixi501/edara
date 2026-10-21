@@ -179,3 +179,17 @@ def test_audit_revise_returns_control_to_policy(tmp_path):
     result = PolicyLoop(workspace, policy, RecordingDispatcher(), mode="fake", execute=True,
                         allow_new_version=True, audit_model=ReviseAudit()).run()
     assert result["status"] == "done"
+
+
+def test_p4b_negative_requires_a_decision_not_silent_stop(tmp_path):
+    workspace = _workspace(tmp_path)
+
+    class NegativeDispatcher:
+        def dispatch(self, decision):
+            return {"status": "evaluated", "verdict": "provisional_negative", "role": decision.role}
+
+    policy = ScriptedPolicy([PolicyDecision(action="dispatch", role="p4b", budget_microusd=1000,
+                                             reason="baseline")])
+    result = PolicyLoop(workspace, policy, NegativeDispatcher(), mode="fake", execute=True,
+                        max_steps=2).run()
+    assert result["status"] == "p4b_negative"

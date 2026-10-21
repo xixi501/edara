@@ -53,8 +53,9 @@
 - Experiment Readiness Reviewer；
 - Claim–Evidence Auditor；
 - 第三模型 arbiter / 人类仲裁 UI；
-- P4b negative → replan/revise；
+- P4b negative：当前已改为 `p4b_negative` 状态，尚未自动 replan/revise；
 - UI Review Inbox；
+- 3 个 GLM reviewer 仅作 replay，尚未形成多家族投票；
 - live panel 验证。
 
 ## 测试

@@ -8,8 +8,16 @@ from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile
-from ..p1a.client import LiveModelClient
+from ..p1a.client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
 from ..p1a.db import Database
+from ..p1b.fake import FixtureJsonClient
+from ..p1b.search import FakeSearchClient
+from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic,
+                       heuristic_p2_gaps, heuristic_p2_ideas, heuristic_p2_method,
+                       heuristic_p2_method_critic)
+from ..scout.fake import heuristic_search
+from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
+from .control import set_status
 from .dispatch import Dispatcher
 from .loop import PolicyLoop
 from .model import PolicyModel
@@ -23,6 +31,38 @@ def _profile(path: Path) -> ModelProfile:
     elif isinstance(value.get("profile"), dict):
         value = value["profile"]
     return ModelProfile.model_validate(value)
+
+
+def _p2_clients(db, args, budget):
+    if args.mode == "fake":
+        atomize = FakeModelClient(db, atomizer=heuristic_fake_atomizer, linker=heuristic_fake_linker)
+        fixture = FixtureJsonClient(canonicalize=heuristic_canonical, cross_edges=heuristic_cross,
+                                    p2_gaps=heuristic_p2_gaps, p2_ideas=heuristic_p2_ideas,
+                                    p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
+                                    p2_method_critic=heuristic_p2_method_critic)
+        return {"atomize": atomize, "canonical": fixture, "cross": fixture, "gap": fixture,
+                "idea": fixture, "critic": fixture, "method": fixture}
+    if args.p2_model_config is None:
+        raise FrameworkError("model_config_required", "live P2 needs --p2-model-config")
+    profile = _profile(args.p2_model_config)
+    critic_profile = _profile(args.p2_critic_model_config) if args.p2_critic_model_config else profile
+    names = ("atomize", "canonical", "cross", "gap", "idea", "critic", "method")
+    return {name: LiveModelClient(db, critic_profile if name == "critic" else profile,
+                                  budget_microusd=budget, phase="p2") for name in names}
+
+
+def _supplement_search(args):
+    if args.mode == "fake":
+        return FakeSearchClient(heuristic_search)
+    factories = {"arxiv": None, "semantic_scholar": SemanticScholarClient,
+                 "openalex": OpenAlexClient, "crossref": CrossrefClient}
+    names = [name.strip() for name in args.supplement_source.split(",") if name.strip()]
+    if "arxiv" in names:
+        raise FrameworkError("supplement_source_disabled", "arXiv supplement source is not enabled in Policy v1")
+    clients = [factories[name]() for name in names if name in factories]
+    if not clients:
+        raise FrameworkError("unknown_source", args.supplement_source)
+    return clients[0] if len(clients) == 1 else MultiSearchClient(clients)
 
 
 class StopPolicy:
@@ -54,11 +94,24 @@ def _parser():
     run.add_argument("--p3-reviewer-model-config", type=Path)
     run.add_argument("--p4b-generator-model-config", type=Path)
     run.add_argument("--p4b-judge-model-config", type=Path)
+    run.add_argument("--p2-model-config", type=Path)
+    run.add_argument("--p2-critic-model-config", type=Path)
+    run.add_argument("--p2-parser-config", type=Path)
+    run.add_argument("--supplement-source", default="openalex")
+    run.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
+    run.add_argument("--supplement-admission-model-config", type=Path)
+    run.add_argument("--parser-config", type=Path)
+    run.add_argument("--supplement-document", type=Path)
+    run.add_argument("--resume")
     runs = c.add_parser("runs")
     runs.add_argument("--workspace", type=Path, required=True)
     show = c.add_parser("show")
     show.add_argument("--workspace", type=Path, required=True)
     show.add_argument("--run", required=True)
+    for name, status in (("pause", "paused"), ("cancel", "cancelled")):
+        control = c.add_parser(name)
+        control.add_argument("--workspace", type=Path, required=True)
+        control.add_argument("--run", required=True)
     return p
 
 
@@ -67,6 +120,11 @@ def main(argv=None) -> int:
     try:
         if args.command in {"plan", "state"}:
             print(json.dumps(plan(args.workspace), ensure_ascii=False, sort_keys=True, indent=2))
+            return 0
+        if args.command in {"pause", "cancel"}:
+            print(json.dumps(set_status(args.workspace, args.run,
+                                        "paused" if args.command == "pause" else "cancelled"),
+                             ensure_ascii=False, indent=2))
             return 0
         if args.command == "runs":
             db = Database(args.workspace / "research.db")
@@ -110,13 +168,24 @@ def main(argv=None) -> int:
                 p4b_judge = (LiveModelClient(memory, _profile(args.p4b_judge_model_config),
                                              budget_microusd=args.budget_microusd, phase="p4b")
                              if args.p4b_judge_model_config else None)
+                p2_parser = json.loads(args.p2_parser_config.read_text(encoding="utf-8")) if args.p2_parser_config else None
+                parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
                 dispatcher = Dispatcher(args.workspace, mode="live", p3_editor=p3_editor,
                                        p3_reviewer=p3_reviewer, p4b_generator=p4b_generator,
-                                       p4b_judge=p4b_judge)
+                                       p4b_judge=p4b_judge,
+                                       p2_clients=_p2_clients(memory, args, args.budget_microusd),
+                                       p2_parser_config=p2_parser,
+                                       supplement_search=_supplement_search(args),
+                                       admission_mode=args.supplement_admission_mode,
+                                       admission_model_config=args.supplement_admission_model_config,
+                                       parser_config=parser_config,
+                                       supplement_document=args.supplement_document)
+            config = {key: (str(value) if isinstance(value, Path) else value)
+                      for key, value in vars(args).items() if key not in {"command", "workspace"}}
             result = PolicyLoop(args.workspace, policy, dispatcher, mode=args.mode,
                                 max_steps=args.max_steps, budget_microusd=args.budget_microusd,
                                 allow_new_version=args.allow_new_version, execute=args.execute,
-                                audit_model=audit).run()
+                                audit_model=audit, run_id=args.resume, config=config).run()
             print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, default=str))
             return 0 if result["status"] in {"done", "max_steps"} else 1
         raise FrameworkError("invalid_command", "Unknown command")

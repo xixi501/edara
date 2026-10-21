@@ -1,7 +1,7 @@
 """Read-only local UI API for E-DARA workspaces.
 
-The API intentionally opens SQLite in read-only mode and never writes run
-state. HITL actions will be a separate, audited write layer later.
+The API is read-only for research artifacts; Policy controls write only a
+cooperative pause/cancel flag and append to the Policy ledger.
 """
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import hashlib
 import json
 import re
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Literal
 
@@ -375,15 +377,75 @@ class Workspace:
             if not self._has(conn, "policy_runs"):
                 return {"runs": []}
             runs = self.query(conn, "SELECT policy_run_id,status,mode,policy_model,audit_model,"
-                                    "max_steps,budget_microusd,error,started_at,ended_at "
+                                    "max_steps,budget_microusd,error,started_at,ended_at,"
+                                    "(config_json IS NOT NULL) AS resumable "
                                     "FROM policy_runs ORDER BY rowid DESC LIMIT 10")
             for run in runs:
                 run["steps"] = self.query(conn, "SELECT step,action,role,status,error,cost_microusd "
                                                 "FROM policy_steps WHERE policy_run_id=? ORDER BY step",
                                           (run["policy_run_id"],))
+                run["can_pause"] = run["status"] == "running"
+                run["can_resume"] = bool(run.pop("resumable")) and run["status"] in {"paused", "cancelled", "running"}
             return {"runs": runs}
         finally:
             conn.close()
+
+    def policy_control(self, policy_run_id: str, action: str) -> dict:
+        from ..policy.control import set_status
+        if action in {"pause", "cancel"}:
+            return set_status(self.path, policy_run_id, "paused" if action == "pause" else "cancelled")
+        if action != "resume":
+            raise HTTPException(400, "unknown policy control")
+        conn = self.connect()
+        try:
+            row = self.one(conn, "SELECT policy_run_id,status,config_json FROM policy_runs WHERE policy_run_id=?",
+                           (policy_run_id,))
+        finally:
+            conn.close()
+        if row is None:
+            raise HTTPException(404, "unknown policy run")
+        if row["status"] not in {"paused", "cancelled"}:
+            raise HTTPException(409, f"cannot resume from {row['status']}")
+        if not row["config_json"]:
+            raise HTTPException(409, "policy run has no stored config")
+        config = json.loads(row["config_json"])
+        command = [sys.executable, "-m", "edara.framework.policy", "run",
+                   "--workspace", str(self.path), "--resume", policy_run_id,
+                   "--mode", str(config.get("mode", "live")),
+                   "--max-steps", str(config.get("max_steps", 4)),
+                   "--budget-microusd", str(config.get("budget_microusd", 50_000))]
+        if config.get("execute"):
+            command.append("--execute")
+        if config.get("allow_new_version"):
+            command.append("--allow-new-version")
+        for key, flag in (("policy_model_config", "--policy-model-config"),
+                          ("audit_model_config", "--audit-model-config"),
+                          ("p3_editor_model_config", "--p3-editor-model-config"),
+                          ("p3_reviewer_model_config", "--p3-reviewer-model-config"),
+                          ("p4b_generator_model_config", "--p4b-generator-model-config"),
+                          ("p4b_judge_model_config", "--p4b-judge-model-config"),
+                          ("p2_model_config", "--p2-model-config"),
+                          ("p2_critic_model_config", "--p2-critic-model-config"),
+                          ("p2_parser_config", "--p2-parser-config"),
+                          ("parser_config", "--parser-config"),
+                          ("supplement_admission_model_config", "--supplement-admission-model-config"),
+                          ("supplement_document", "--supplement-document")):
+            if config.get(key):
+                command += [flag, str(config[key])]
+        if config.get("supplement_source"):
+            command += ["--supplement-source", str(config["supplement_source"])]
+        if config.get("supplement_admission_mode"):
+            command += ["--supplement-admission-mode", str(config["supplement_admission_mode"])]
+        process = subprocess.Popen(command, cwd=str(self.path), stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, close_fds=True)
+        db = self.write_connect()
+        try:
+            db.execute("UPDATE policy_runs SET status='running', ended_at=NULL WHERE policy_run_id=?",
+                       (policy_run_id,))
+            db.commit()
+        finally:
+            db.close()
+        return {"policy_run_id": policy_run_id, "status": "resume_started", "pid": process.pid}
 
     def policy(self) -> dict:
         from ..policy.state import plan
@@ -480,6 +542,10 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     @app.get("/api/runs/{run_id}/policy-runs")
     def run_policy_runs(run_id: str):
         return get(run_id).policy_runs()
+
+    @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/{action}")
+    def control_policy_run(run_id: str, policy_run_id: str, action: str):
+        return get(run_id).policy_control(policy_run_id, action)
 
     @app.get("/api/runs/{run_id}/versions")
     def run_versions(run_id: str):

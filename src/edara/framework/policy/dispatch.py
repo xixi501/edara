@@ -4,6 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..p1a.db import Database
+from ..p2.runner import P2Runner, PaperSpec
+from ..p2.supplement import run_request
 from ..p3.runner import P3Runner
 from ..p4b.experiment import P4bExperiment
 from .models import PolicyDecision
@@ -12,13 +15,24 @@ from .observation import target_detail
 
 class Dispatcher:
     def __init__(self, workspace: str | Path, *, mode: str = "fake",
-                 p3_editor=None, p3_reviewer=None, p4b_generator=None, p4b_judge=None):
+                 p3_editor=None, p3_reviewer=None, p4b_generator=None, p4b_judge=None,
+                 p2_clients: dict | None = None, p2_parser_config: dict | None = None,
+                 supplement_search=None, admission_mode: str = "fake",
+                 admission_model_config: str | Path | None = None,
+                 parser_config: dict | None = None, supplement_document=None):
         self.workspace = Path(workspace)
         self.mode = mode
         self.p3_editor = p3_editor
         self.p3_reviewer = p3_reviewer
         self.p4b_generator = p4b_generator
         self.p4b_judge = p4b_judge
+        self.p2_clients = p2_clients or {}
+        self.p2_parser_config = p2_parser_config
+        self.supplement_search = supplement_search
+        self.admission_mode = admission_mode
+        self.admission_model_config = admission_model_config
+        self.parser_config = parser_config
+        self.supplement_document = supplement_document
 
     def dispatch(self, decision: PolicyDecision) -> dict:
         if decision.action == "inspect":
@@ -27,6 +41,54 @@ class Dispatcher:
             return {"status": "stopped"}
         if decision.action != "dispatch":
             raise FrameworkError("invalid_policy_action", "Unknown action")
+        if decision.role == "p2":
+            db = Database(self.workspace / "research.db")
+            try:
+                rows = db.fetchall("SELECT reference_id,title,source_path FROM p2_corpus ORDER BY rowid")
+            finally:
+                db.close()
+            if not rows:
+                raise FrameworkError("p2_corpus_empty", "P2 dispatch needs a nonempty corpus")
+            papers = [PaperSpec(reference_id=row["reference_id"], title=row["title"],
+                                path=Path(row["source_path"])) for row in rows]
+            runner = P2Runner(self.workspace, papers, mode=self.mode,
+                              budget_microusd=max(0, decision.budget_microusd),
+                              parser_config=self.p2_parser_config,
+                              atomize_client=self.p2_clients.get("atomize"),
+                              canonical_client=self.p2_clients.get("canonical"),
+                              cross_client=self.p2_clients.get("cross"),
+                              gap_client=self.p2_clients.get("gap"),
+                              idea_client=self.p2_clients.get("idea"),
+                              critic_client=self.p2_clients.get("critic"),
+                              method_client=self.p2_clients.get("method"))
+            try:
+                result = runner.run()
+                if result.get("status") != "done":
+                    raise FrameworkError("dispatch_failed", f"P2 dispatch failed: {result.get('status')}: {result.get('error')}")
+                return result
+            finally:
+                runner.close()
+        if decision.role == "supplement":
+            if self.supplement_search is None:
+                raise FrameworkError("dispatch_not_configured", "supplement requires a search client")
+            db = Database(self.workspace / "research.db")
+            try:
+                request = db.fetchone("SELECT request_id FROM p2_supplement_requests "
+                                      "WHERE status IN ('proposed','running') ORDER BY rowid LIMIT 1")
+            finally:
+                db.close()
+            if request is None:
+                raise FrameworkError("supplement_request_missing", "no pending supplement request")
+            result = run_request(self.workspace, request["request_id"], search_client=self.supplement_search,
+                                 admission_mode=self.admission_mode,
+                                 document=self.supplement_document,
+                                 admission_model_config=self.admission_model_config,
+                                 parser_config=self.parser_config,
+                                 critic_client=self.p2_clients.get("critic"),
+                                 method_client=self.p2_clients.get("method"))
+            if result.get("status") not in {"done", "no_affected_ideas"}:
+                raise FrameworkError("dispatch_failed", f"supplement failed: {result.get('status')}")
+            return result
         if decision.role == "p3":
             runner = P3Runner(self.workspace, mode=self.mode,
                               budget_microusd=max(0, decision.budget_microusd))

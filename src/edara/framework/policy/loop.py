@@ -22,7 +22,8 @@ class PolicyLoop:
     def __init__(self, workspace: str | Path, policy_model, dispatcher, *, mode: str = "live",
                  max_steps: int = 4, budget_microusd: int = 50_000,
                  allow_new_version: bool = False, execute: bool = True, audit_model=None,
-                 policy_model_name: str = "policy", audit_model_name: str = "audit"):
+                 policy_model_name: str = "policy", audit_model_name: str = "audit",
+                 run_id: str | None = None, config: dict | None = None):
         self.workspace = Path(workspace)
         self.policy_model = policy_model
         self.dispatcher = dispatcher
@@ -34,10 +35,17 @@ class PolicyLoop:
         self.audit_model = audit_model
         self.policy_model_name = policy_model_name
         self.audit_model_name = audit_model_name
+        self.config = config or {}
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
-        self.start_cost = self._total_cost()
-        self.run_id = "policy-" + uuid.uuid4().hex[:16]
+        self.resume = run_id is not None
+        self.run_id = run_id or ("policy-" + uuid.uuid4().hex[:16])
+        prior = 0
+        if self.resume:
+            row = self.db.fetchone("SELECT COALESCE(SUM(cost_microusd),0) n FROM policy_steps WHERE policy_run_id=?",
+                                   (self.run_id,))
+            prior = int(row["n"] or 0)
+        self.start_cost = max(0, self._total_cost() - prior)
         self._seen = None
 
     def _total_cost(self) -> int:
@@ -51,10 +59,16 @@ class PolicyLoop:
         sha = _sha({"workspace": str(self.workspace), "mode": self.mode,
                     "model": self.policy_model_name, "audit": self.audit_model_name,
                     "max_steps": self.max_steps, "budget": self.budget_microusd})
-        self.db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
-                        "budget_microusd,config_sha256,status,error,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                        (self.run_id, str(self.workspace), self.mode, self.policy_model_name,
-                         self.audit_model_name, self.max_steps, self.budget_microusd, sha, status, error, now()))
+        if self.resume:
+            self.db.execute("UPDATE policy_runs SET status=?, error=?, ended_at=NULL WHERE policy_run_id=?",
+                            (status, error, self.run_id))
+        else:
+            self.db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
+                            "budget_microusd,config_sha256,config_json,status,error,started_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (self.run_id, str(self.workspace), self.mode, self.policy_model_name,
+                             self.audit_model_name, self.max_steps, self.budget_microusd, sha,
+                             json.dumps(self.config, ensure_ascii=False, sort_keys=True), status, error, now()))
         self.db.conn.commit()
 
     def _record_step(self, step: int, observation: dict, decision: PolicyDecision, *,
@@ -76,7 +90,15 @@ class PolicyLoop:
     def run(self) -> dict:
         self._record_run("running")
         try:
-            for step in range(self.max_steps):
+            start_step = 0
+            if self.resume:
+                row = self.db.fetchone("SELECT COALESCE(MAX(step),-1) n FROM policy_steps WHERE policy_run_id=?",
+                                       (self.run_id,))
+                start_step = int(row["n"] or -1) + 1
+            for step in range(start_step, self.max_steps):
+                current = self.db.fetchone("SELECT status FROM policy_runs WHERE policy_run_id=?", (self.run_id,))
+                if current and current["status"] in {"paused", "cancelled"}:
+                    return {"status": current["status"], "run_id": self.run_id, "steps": step}
                 if self._remaining() <= 0:
                     self._record_run("budget_exceeded")
                     return {"status": "budget_exceeded", "run_id": self.run_id, "steps": step}

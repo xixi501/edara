@@ -12,8 +12,8 @@
     return `<span class="badge ${esc(v)}">${esc(v)}</span>`;
   };
 
-  async function api(path) {
-    const response = await fetch(path);
+  async function api(path, options) {
+    const response = await fetch(path, options);
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     return response.json();
   }
@@ -222,13 +222,25 @@
   function renderPolicy(data) {
     const runs = data.runs || [];
     $("#content").innerHTML = `
-      <div class="card"><h3>Policy runs</h3><p>Read-only audit of model decisions, high-risk audits and dispatched roles. No execution controls.</p></div>
+      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume starts the stored run configuration.</p></div>
       ${runs.map((run) => `<div class="section-title"><h2 class="mono">${esc(run.policy_run_id)}</h2>
-        <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span></div>
+        <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span>
+        <span style="margin-left:12px">${run.can_pause ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','pause')">Pause</button>` : ""}
+          ${run.can_resume ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','resume')">Resume</button>` : ""}
+          ${run.status === "running" ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','cancel')">Cancel</button>` : ""}</span></div>
         <div class="table-wrap"><table><thead><tr><th>Step</th><th>Action</th><th>Role</th><th>Status</th><th>Cost</th><th>Error</th></tr></thead>
         <tbody>${(run.steps || []).map((step) => `<tr><td>${n(step.step)}</td><td>${esc(step.action)}</td>
           <td>${esc(step.role || "—")}</td><td>${badge(step.status)}</td><td>${money(step.cost_microusd)}</td>
           <td>${esc(step.error || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No steps</td></tr>`}</tbody></table></div>`).join("") || `<div class="card muted">No Policy runs</div>`}`;
+  }
+
+  async function policyControl(policyRunId, action) {
+    try {
+      await api(`/api/runs/${state.active}/policy-runs/${policyRunId}/${action}`, {method: "POST"});
+      await renderTab();
+    } catch (error) {
+      $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;
+    }
   }
 
   function renderVersions(data) {

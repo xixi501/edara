@@ -36,13 +36,15 @@ stop
 实际启用并验证：
 
 ```text
+p2
+supplement
 p3
 p4b
 inspect
 stop
 ```
 
-`scout`、`p2`、`supplement` 有白名单/前置条件，但 v1 dispatcher 尚未启用，调用会明确失败。
+`p2` / `supplement` 已有 dispatcher 和 fake 接线测试；live 只验证了 p3/p4b。`scout` 仍未启用。
 
 ## 3. 模型
 
@@ -148,17 +150,26 @@ edara-policy run \
 
 ## 8. 限制
 
-- v1 只验证 p3/p4b；
-- scout/p2/supplement 未启用；
+- live 只验证 p3/p4b；p2/supplement 是 fake 接线测试；
+- scout 未启用；
+- pause/cancel 是协作式，只在 step 边界生效；
 - audit 只看动作风险，不看科学正确性；
 - no-progress 只比较连续同签名；
 - 没有 runner pause/resume；
 - live 验证只跑一次，不能说明 Policy 稳定；
 - shadow 是副本，不是 v4。
 
-## 9. 下一步
+## 9. Pause / Resume / UI
 
-1. 启用 `p2` / `supplement` 前先做离线/ fake；
-2. 做 Policy run pause/resume；
-3. 做 UI 的 Policy run 详情；
+- `edara-policy pause/cancel --run ...` 设置协作式控制状态；
+- `edara-policy run --resume RUN` 从下一个 step 继续；
+- `policy_runs.config_json` 保存 resume 配置；
+- UI Policy 页提供 Pause/Resume/Cancel；Resume 通过本地 subprocess 继续；
+- UI 不提供任意 shell。
+
+## 10. 下一步
+
+1. 给 p2/supplement 做 fake shadow；
+2. 给 scout 做 reference-only dispatcher；
+3. 给 pause/resume 做进程级取消（当前只在 step 边界）；
 4. 不要自动在 v4 生成新版本。

@@ -32,7 +32,7 @@ edara-policy run --workspace ... [--execute]
 - `plan` 只读；
 - `run` 使用 DeepSeek 决策，`--execute` 时有界派发；
 - 高风险动作经 GLM 审计；
-- 当前 v1 只启用 p3/p4b；
+- 当前 v1 live 启用 p3/p4b；p2/supplement 是 fake 接线。
 - 当前动作集合有限：
   - run_scout
   - run_p2
@@ -50,7 +50,7 @@ edara-policy run --workspace ... [--execute]
 Policy -> choose -> validate/audit -> act -> observe -> choose ...
 ```
 
-但 v1 只覆盖 p3/p4b，不是全自动补证。
+p2/supplement 已接线，但 live 只验证 p3/p4b；仍不是全自动补证。
 
 现有 `auto-supplement` 是：
 

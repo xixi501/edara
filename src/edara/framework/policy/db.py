@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS policy_runs (
     max_steps INTEGER NOT NULL,
     budget_microusd INTEGER NOT NULL,
     config_sha256 TEXT NOT NULL,
+    config_json TEXT,
     status TEXT NOT NULL,
     error TEXT,
     started_at TEXT NOT NULL,
@@ -41,4 +42,7 @@ CREATE INDEX IF NOT EXISTS policy_steps_run ON policy_steps(policy_run_id, step)
 
 def ensure_schema(db: Database):
     db.conn.executescript(SCHEMA)
+    columns = {row[1] for row in db.conn.execute("PRAGMA table_info(policy_runs)")}
+    if "config_json" not in columns:
+        db.conn.execute("ALTER TABLE policy_runs ADD COLUMN config_json TEXT")
     db.conn.commit()

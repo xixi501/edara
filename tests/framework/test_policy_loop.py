@@ -83,3 +83,30 @@ def test_observation_is_bounded_and_includes_allowed_roles(tmp_path):
     assert any(item["role"] == "p4b" for item in observation["allowed"])
     assert "proposal" not in observation
     assert observation["observation_sha256"]
+
+
+def test_policy_loop_pause_and_resume(tmp_path):
+    from edara.framework.policy.control import set_status
+
+    workspace = _workspace(tmp_path)
+
+    class PauseDispatcher:
+        def __init__(self, run_id):
+            self.run_id = run_id
+            self.calls = []
+
+        def dispatch(self, decision):
+            self.calls.append(decision)
+            set_status(workspace, self.run_id, "paused")
+            return {"status": "done"}
+
+    loop = PolicyLoop(workspace, ScriptedPolicy([
+        PolicyDecision(action="dispatch", role="p4b", budget_microusd=1000, reason="pause fixture")]),
+        None, mode="fake", execute=True, max_steps=2)
+    loop.dispatcher = PauseDispatcher(loop.run_id)
+    first = loop.run()
+    assert first["status"] == "paused"
+    resumed = PolicyLoop(workspace, ScriptedPolicy([PolicyDecision(action="stop", reason="resumed")]),
+                         RecordingDispatcher(), mode="fake", execute=True, max_steps=2,
+                         run_id=first["run_id"]).run()
+    assert resumed["status"] == "done"

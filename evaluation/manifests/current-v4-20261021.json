@@ -110,9 +110,9 @@
     "flow_full": "edara-flow full --row ... --workspace ..."
   },
   "tests": {
-    "combined_targeted": 203,
-    "files": 24,
-    "functions": 122
+    "combined_targeted": 207,
+    "files": 25,
+    "functions": 126
   },
   "version_guard": {
     "new_p3_requires": "--allow-new-version",

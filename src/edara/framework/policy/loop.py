@@ -230,7 +230,8 @@ class PolicyLoop:
                 observation = build(self.workspace, budget_microusd=self.budget_microusd,
                                     allow_new_version=self.allow_new_version,
                                     recent_steps=[],
-                                    spent_microusd=cost_before - self.start_cost)
+                                    spent_microusd=cost_before - self.start_cost,
+                                    skip_optional=bool(self.config.get("skip_optional", False)))
                 decision, error = None, None
                 for attempt in range(2):
                     try:

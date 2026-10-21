@@ -194,6 +194,7 @@
 - [x] REFACTOR-01 remove duplicate Scout query planner
 - [x] BUDGET-01 run hard cap + stage soft target
 - [x] BUDGET-02 paused_budget + explicit budget grants + UI recovery
+- [x] BUDGET-03 skip optional / switch profile / rollback decisions
 - [x] UI-04 Versions 页与 Policy next action
 - [x] QUERY-01 query planner 离线测试
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）

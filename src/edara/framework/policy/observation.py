@@ -21,7 +21,8 @@ def _has(conn, table: str) -> bool:
 
 def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: int = 0,
              brief: dict | None = None, coverage: dict | None = None,
-             min_papers: int = 3, max_papers: int = 12, has_topic: bool = False) -> list[dict]:
+             min_papers: int = 3, max_papers: int = 12, has_topic: bool = False,
+             skip_optional: bool = False) -> list[dict]:
     roles = []
     if has_topic and brief is None and uploads == 0:
         roles.append({"role": "plan_topic", "new_version": False, "reason": "topic has no search brief"})
@@ -39,12 +40,13 @@ def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: in
                       "reason": ("corpus meets the paper floor; coverage gap can be accepted with audit"
                                  if not sufficient else "corpus meets the coverage floor")
                       if brief is not None else "legacy P2 corpus"})
-    if state.p2_brief:
-        roles.append({"role": "p3", "new_version": allow_new_version and (state.stale_p3 or not state.p3_proposal),
-                      "reason": "new version only if explicitly allowed" if (state.stale_p3 or not state.p3_proposal) else "P2 is complete"})
-    if state.p3_review and state.p4b_reports == 0:
+    if state.p2_brief and (not state.p3_proposal or not state.p3_review or
+                           (state.stale_p3 and allow_new_version)):
+        roles.append({"role": "p3", "new_version": bool(state.p3_proposal and (state.stale_p3 or state.p3_review)),
+                      "reason": "P3 is missing, unreviewed, or explicitly allowed to refresh"})
+    if not skip_optional and state.p3_review and state.p4b_reports == 0:
         roles.append({"role": "p4b", "new_version": False, "reason": "reviewed P3 has no baseline"})
-    if state.pending_supplements:
+    if not skip_optional and state.pending_supplements:
         roles.append({"role": "supplement", "new_version": False, "reason": "one pending request"})
     return roles
 
@@ -82,7 +84,8 @@ def target_detail(workspace: str | Path, target: str, *, limit: int = 8) -> dict
 
 
 def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: bool,
-          recent_steps: list[dict] | None = None, spent_microusd: int | None = None) -> dict:
+          recent_steps: list[dict] | None = None, spent_microusd: int | None = None,
+          skip_optional: bool = False) -> dict:
     state = inspect(workspace)
     topic = read_topic(workspace)
     uploads = len(topic.get("documents") or [])
@@ -119,7 +122,7 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
     max_papers = int((brief or {}).get("max_papers") or 12)
     allowed = _allowed(state, allow_new_version, uploads=uploads, candidates=len(candidates),
                        brief=brief, coverage=coverage, min_papers=min_papers, max_papers=max_papers,
-                       has_topic=bool(topic.get("topic")))
+                       has_topic=bool(topic.get("topic")), skip_optional=skip_optional)
     if spent_microusd is None:
         conn = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
         try:
@@ -137,6 +140,7 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         "candidates": candidates,
         "allowed": allowed,
         "constraints": {"allow_new_version": allow_new_version, "max_steps": None,
+                        "skip_optional": skip_optional,
                         "budget_microusd": int(budget_microusd), "out_of_scope_papers": []},
         "budget": {"spent_microusd": spent, "remaining_microusd": max(0, int(budget_microusd) - spent)},
         "recent_steps": (recent_steps or [])[-5:],

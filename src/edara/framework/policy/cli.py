@@ -108,6 +108,7 @@ def _parser():
     run.add_argument("--supplement-document", type=Path)
     run.add_argument("--resume")
     run.add_argument("--retry-unknown", action="store_true")
+    run.add_argument("--skip-optional", action="store_true")
     runs = c.add_parser("runs")
     runs.add_argument("--workspace", type=Path, required=True)
     show = c.add_parser("show")

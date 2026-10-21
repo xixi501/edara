@@ -260,6 +260,9 @@
           ${run.can_resume ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','resume')">Resume</button>` : ""}
           ${run.status === "paused_budget" ? `<button class="btn" onclick="policyBudget('${esc(run.policy_run_id)}')">Add budget</button>` : ""}
           ${run.status === "running" ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','cancel')">Cancel</button>` : ""}
+          ${run.status === "paused_budget" || run.status === "paused" ? `<button class="btn" onclick="policySkip('${esc(run.policy_run_id)}')">Skip optional</button>` : ""}
+          ${run.status === "paused_budget" || run.status === "paused" ? `<button class="btn" onclick="policySwitch('${esc(run.policy_run_id)}')">Switch profile</button>` : ""}
+          ${run.status === "paused_budget" || run.status === "paused" ? `<button class="btn" onclick="policyRollback('${esc(run.policy_run_id)}')">Rollback</button>` : ""}
           ${run.status === "paused_budget" ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','stop')">Stop</button>` : ""}</span></div>
         <div class="table-wrap"><table><thead><tr><th>Step</th><th>Action</th><th>Role</th><th>Status</th><th>Cost</th><th>Error</th></tr></thead>
         <tbody>${(run.steps || []).map((step) => `<tr><td>${n(step.step)}</td><td>${esc(step.action)}</td>
@@ -292,6 +295,36 @@
     } catch (error) {
       $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;
     }
+  }
+
+  async function policySkip(policyRunId) {
+    try {
+      await api(`/api/runs/${state.active}/policy-runs/${policyRunId}/skip-optional`, {method: "POST"});
+      await renderTab();
+    } catch (error) { $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`; }
+  }
+
+  async function policySwitch(policyRunId) {
+    const policyPath = prompt("Policy model config path:");
+    if (!policyPath) return;
+    const auditPath = prompt("Audit model config path (optional):") || null;
+    try {
+      await api(`/api/runs/${state.active}/policy-runs/${policyRunId}/switch-profile`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({policy_model_config: policyPath, audit_model_config: auditPath})});
+      await renderTab();
+    } catch (error) { $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`; }
+  }
+
+  async function policyRollback(policyRunId) {
+    const statepoint = prompt("Statepoint ID:");
+    if (!statepoint) return;
+    try {
+      await api(`/api/runs/${state.active}/policy-runs/${policyRunId}/rollback`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({statepoint})});
+      await renderTab();
+    } catch (error) { $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`; }
   }
 
   async function policyControl(policyRunId, action) {

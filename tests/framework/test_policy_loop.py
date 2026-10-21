@@ -64,6 +64,10 @@ def test_policy_loop_rejects_new_version_without_flag(tmp_path):
 
 def test_policy_loop_audit_reject_blocks_dispatch(tmp_path):
     workspace = _workspace(tmp_path)
+    from edara.framework.p1a.db import Database
+    db = Database(workspace / "research.db")
+    db.execute("DELETE FROM reviews WHERE target_kind='p3_proposal'")
+    db.conn.commit(); db.close()
 
     class RejectAudit:
         def audit(self, decision, observation, *, job_id=None):

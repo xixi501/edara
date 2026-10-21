@@ -260,3 +260,22 @@ def test_ui_create_topic_with_pdf_upload(tmp_path):
     data = response.json()
     assert data["documents"]
     assert list((Path(data["workspace"]) / "inputs").glob("*.pdf"))
+
+
+def test_ui_budget_and_skip_optional(tmp_path):
+    workspace = _workspace(tmp_path)
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.db import ensure_schema
+    db = Database(workspace / "research.db")
+    ensure_schema(db)
+    db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
+               "budget_microusd,config_sha256,config_json,status,started_at) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+               ("policy-budget-ui", str(workspace), "fake", "fake", "fake", 1, 1000, "0" * 64,
+                '{"mode":"fake","max_steps":1,"budget_microusd":1000,"execute":false}', "paused_budget", "now"))
+    db.conn.commit(); db.close()
+    app = create_app([workspace]); client = TestClient(app)
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/budget",
+                       json={"amount_microusd": 1000, "actor": "test", "reason": "continue"}).status_code == 200
+    assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/skip-optional").status_code == 200

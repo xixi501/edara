@@ -1,0 +1,16 @@
+{
+  "schema_version": "edara.budget-v2/v1",
+  "generated_at": "2026-10-21T12:10:00+08:00",
+  "workspace": "D:/E-DARA-framework-data/bench-rows/topics/execution-feedback-code-generation-evalu-c0a774d4",
+  "policy_run_id": "policy-acf5dc4f8ba14e35",
+  "run_budget_microusd": 20000,
+  "events": [
+    {"type": "paused_budget", "reason": "policy decision quote 22266 > 20000", "new_calls": 0},
+    {"type": "budget_grant", "amount_microusd": 50000, "effective_microusd": 70000, "actor": "user"},
+    {"type": "resume", "result": "stop", "reason": "P3 accepted_with_limits; skip_optional leaves no safe role"}
+  ],
+  "status_after_grant": "done",
+  "interpretation": "Run budget is a hard cap; action/policy decisions pause before new calls. A user grant extends the effective budget without overwriting the original.",
+  "tests": {"combined_targeted": 223},
+  "limits": ["This validates pause/grant/resume on an already-reviewed P3, not a fresh action."]
+}

@@ -63,6 +63,8 @@ def validate(decision: PolicyDecision, observation: dict, *, allow_new_version: 
         errors.append("p4b requires a reviewed P3")
     if decision.role == "supplement" and not state.get("pending_supplements"):
         errors.append("supplement requires a pending request")
+    if decision.role in {"p4b", "supplement"} and observation.get("constraints", {}).get("skip_optional"):
+        errors.append("optional roles are disabled by skip_optional")
     if decision.role == "admit":
         candidates = {item.get("hit_id") for item in observation.get("candidates", [])}
         if not decision.target or decision.target not in candidates:

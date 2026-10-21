@@ -60,6 +60,15 @@ class BudgetRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class ProfileSwitchRequest(BaseModel):
+    policy_model_config: str | None = None
+    audit_model_config: str | None = None
+
+
+class RollbackRequest(BaseModel):
+    statepoint: str = Field(min_length=1, max_length=120)
+
+
 class PolicyStartRequest(BaseModel):
     mode: Literal["fake", "live"] = "fake"
     execute: bool = True
@@ -434,6 +443,51 @@ class Workspace:
         return grant(self.path, policy_run_id, request.amount_microusd,
                      actor=request.actor, reason=request.reason)
 
+    def policy_update_config(self, policy_run_id: str, updates: dict, *, status: str = "paused") -> dict:
+        conn = self.write_connect()
+        try:
+            row = conn.execute("SELECT config_json FROM policy_runs WHERE policy_run_id=?",
+                               (policy_run_id,)).fetchone()
+            if row is None:
+                raise HTTPException(404, "unknown policy run")
+            config = json.loads(row["config_json"] or "{}")
+            config.update(updates)
+            conn.execute("UPDATE policy_runs SET config_json=?, status=? WHERE policy_run_id=?",
+                         (json.dumps(config, ensure_ascii=False, sort_keys=True), status, policy_run_id))
+            conn.commit()
+            return {"policy_run_id": policy_run_id, "status": status}
+        finally:
+            conn.close()
+
+    def policy_skip_optional(self, policy_run_id: str) -> dict:
+        return self.policy_update_config(policy_run_id, {"skip_optional": True})
+
+    def policy_switch_profile(self, policy_run_id: str, request: ProfileSwitchRequest) -> dict:
+        updates = {key: value for key, value in request.model_dump().items() if value}
+        return self.policy_update_config(policy_run_id, updates)
+
+    def policy_statepoints(self) -> dict:
+        conn = self.connect()
+        try:
+            if not self._has(conn, "p2_statepoints"):
+                return {"statepoints": []}
+            return {"statepoints": self.query(conn, "SELECT statepoint_id,label,created_at FROM p2_statepoints "
+                                                     "ORDER BY rowid DESC LIMIT 30")}
+        finally:
+            conn.close()
+
+    def policy_rollback(self, policy_run_id: str, request: RollbackRequest) -> dict:
+        from ..p2.agents import rollback
+        from ..p2.db import ensure_schema as ensure_p2
+        db = Database(self.db_path)
+        try:
+            ensure_p2(db)
+            result = rollback(db, request.statepoint)
+        finally:
+            db.close()
+        self.policy_update_config(policy_run_id, {}, status="paused")
+        return result
+
     def policy(self) -> dict:
         from ..policy.state import plan
         return plan(self.path)
@@ -577,6 +631,22 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None) -> F
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/budget")
     def budget_policy_run(run_id: str, policy_run_id: str, request: BudgetRequest):
         return get(run_id).policy_budget(policy_run_id, request)
+
+    @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/skip-optional")
+    def skip_optional_policy_run(run_id: str, policy_run_id: str):
+        return get(run_id).policy_skip_optional(policy_run_id)
+
+    @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/switch-profile")
+    def switch_profile_policy_run(run_id: str, policy_run_id: str, request: ProfileSwitchRequest):
+        return get(run_id).policy_switch_profile(policy_run_id, request)
+
+    @app.get("/api/runs/{run_id}/statepoints")
+    def policy_statepoints(run_id: str):
+        return get(run_id).policy_statepoints()
+
+    @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/rollback")
+    def rollback_policy_run(run_id: str, policy_run_id: str, request: RollbackRequest):
+        return get(run_id).policy_rollback(policy_run_id, request)
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/{action}")
     def control_policy_run(run_id: str, policy_run_id: str, action: str):

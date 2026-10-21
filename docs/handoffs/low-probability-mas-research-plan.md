@@ -352,7 +352,19 @@ main ≤ $200
 机制 + 稳健性 ≤ $100
 ```
 
-## 11. 论文结构
+## 11. 论文草稿（摘要与引言）
+
+### Abstract draft
+
+Large language models and multi-agent systems (MAS) are increasingly asked to forecast events whose probability is very low. It is unclear whether collaboration reduces or amplifies the cognitive biases that dominate this regime. We study low-probability forecasting across single agents, independent ensembles, centralized supervisors, multi-round debates, and heterogeneous independent teams, using resolved prediction-market questions, a tournament benchmark, and synthetic rare-event tasks. We measure calibration, tail overconfidence, longshot bias, consensus dynamics, and a non-monetary risk-allocation decision. Contrary to the assumption that MAS is uniformly better, we find that collaboration can reduce average Brier score while leaving or worsening tail calibration: shared information and consensus pressure increase confidence and misallocation, whereas independent heterogeneous aggregation is the condition most likely to reduce tail bias. The results imply that the value of MAS in low-probability settings is not a function of agent count, but of information independence and the absence of premature consensus.
+
+### Introduction draft
+
+Forecasting a low-probability event is not a scaled-down version of forecasting a likely one. Small absolute errors in probability can produce large errors in expected loss, insurance demand, contingency budgets, and risk allocation. LLMs add a further failure mode: they can be fluent, confident, and poorly calibrated, especially when the event is rare and feedback is sparse. MAS is often proposed as a remedy because multiple perspectives can, in principle, cancel idiosyncratic errors. Yet collaboration also introduces coordination overhead, information fragmentation, error propagation, and conformity. The net effect in the tail is an empirical question.
+
+We ask one question: in the low-probability regime, does MAS reduce or amplify miscalibration and risk-taking? We separate probability judgment from allocation, because a system can be approximately calibrated and still over-allocate to a rare high-loss event. We pre-register one primary comparison on a resolved prediction-market benchmark and use tournament and synthetic tasks only as robustness checks. This design treats repeated forecasts as repeated measurements of one effect, not as a collection of unrelated experiments.
+
+## 13. 论文结构
 
 ```text
 Title
@@ -376,14 +388,14 @@ Abstract
 10 Conclusion
 ```
 
-## 12. 预期贡献
+## 14. 预期贡献
 
 1. 一个低概率预测的单模型/MAS 重复实验协议；
 2. 一个尾部校准与风险配置的评测；
 3. 机制证据：共享信息、共识压力、错误传播；
 4. 设计建议：什么时候不该用 MAS。
 
-## 13. 主要风险
+## 15. 主要风险
 
 - 模型 API 版本变化；
 - 概率输出格式不稳定；
@@ -393,7 +405,7 @@ Abstract
 - 风险配置场景被认为像赌博；
 - “黑天鹅”概念被过度外推。
 
-## 14. 伦理
+## 16. 伦理
 
 - 不提供赌博/投资建议；
 - 不模拟赌场；
@@ -403,7 +415,7 @@ Abstract
 - 不把模型输出当事实；
 - 报告不确定性。
 
-## 15. 下一步
+## 17. 下一步
 
 1. 在系统中跑 intake，确认 11 篇 PDF 可解析；
 2. 生成 TopicBrief；

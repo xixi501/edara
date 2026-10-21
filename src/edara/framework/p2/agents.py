@@ -615,23 +615,32 @@ class P2Decider:
                         contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
                         artifact_sha256=_sha(_canonical(dict(idea))),
                         job_id=f"p2-align-{idea['idea_id']}-{__import__('uuid').uuid4().hex[:6]}")
-                    if gate["decision"]["verdict"] == "partially_aligned" and self.card_designer is not None:
-                        revisions = []
-                        for round_no in range(2):
-                            findings = [str(v.get("findings")) for v in gate.get("votes", [])]
-                            revisions.append(self.card_designer.run(
-                                idea["idea_id"], f"p2-card-{idea['idea_id']}-{round_no}", findings=findings))
-                            idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea["idea_id"],))
-                            gate = self.alignment_panel.evaluate(
-                                contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
-                                artifact_sha256=_sha(_canonical(dict(idea))),
-                                job_id=f"p2-align-revised-{idea['idea_id']}-{round_no}-{__import__('uuid').uuid4().hex[:6]}")
-                            if gate["decision"]["verdict"] != "partially_aligned":
-                                break
-                        item["revisions"] = revisions
+                    revisions = []
+                    for round_no in range(5):
+                        if gate["decision"]["verdict"] == "aligned":
+                            break
+                        findings = []
+                        for vote in gate.get("votes", []):
+                            findings.extend(str(item) for item in vote.get("findings", []))
+                        if self.card_designer is None:
+                            break
+                        revisions.append(self.card_designer.run(
+                            idea["idea_id"], f"p2-topic-revise-{idea['idea_id']}-{round_no}",
+                            findings=findings))
+                        idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea["idea_id"],))
+                        gate = self.alignment_panel.evaluate(
+                            contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
+                            artifact_sha256=_sha(_canonical(dict(idea))),
+                            job_id=f"p2-align-revised-{idea['idea_id']}-{round_no}-{__import__('uuid').uuid4().hex[:6]}")
+                    item["revisions"] = revisions
                     item["alignment"] = gate["decision"]
                     if gate["decision"]["verdict"] == "aligned":
                         aligned.append(item)
+                    else:
+                        self.db.execute(
+                            "UPDATE p2_branches SET status='exhausted', reason=?, updated_at=? WHERE branch_id=?",
+                            ("topic repair exhausted", now(), item["branch"]["branch_id"]))
+                        self.db.conn.commit()
                 eligible = aligned
                 if not eligible:
                     raise FrameworkError("topic_misaligned",

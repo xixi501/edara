@@ -137,7 +137,8 @@ class AlignmentPanel:
             votes.append(vote.model_copy(update={"artifact_sha256": artifact_sha256}))
             reviews.append(review.model_dump(mode="json"))
         decision = aggregate(votes)
-        if decision.verdict == "partially_aligned" and decision.arbitration_required:
+        disagreement = any(vote.verdict != "misaligned" for vote in votes)
+        if decision.verdict in {"partially_aligned", "misaligned"} and disagreement:
             if self.arbiter is not None:
                 arb_vote, arb_review = self.arbiter.review(contract, artifact, kind=kind,
                                                            job_id=f"{job_id}:arbiter")

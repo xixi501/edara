@@ -159,3 +159,23 @@ def test_resume_recovers_step_when_artifact_appeared(tmp_path):
     result = PolicyLoop(workspace, ScriptedPolicy([PolicyDecision(action="stop", reason="recovered stop")]),
                         RecordingDispatcher(), mode="fake", execute=True, run_id=run_id).run()
     assert result["status"] == "done"
+
+
+def test_audit_revise_returns_control_to_policy(tmp_path):
+    workspace = _workspace(tmp_path)
+    from edara.framework.p1a.db import Database
+    db = Database(workspace / "research.db")
+    db.execute("DELETE FROM reviews WHERE target_kind='p3_proposal'")
+    db.conn.commit(); db.close()
+
+    class ReviseAudit:
+        def audit(self, decision, observation, *, job_id=None):
+            return AuditDecision(verdict="revise", risk="high", reason="choose another candidate")
+
+    policy = ScriptedPolicy([
+        PolicyDecision(action="dispatch", role="p3", new_version=True, budget_microusd=1000, reason="first"),
+        PolicyDecision(action="stop", reason="audit revise handled"),
+    ])
+    result = PolicyLoop(workspace, policy, RecordingDispatcher(), mode="fake", execute=True,
+                        allow_new_version=True, audit_model=ReviseAudit()).run()
+    assert result["status"] == "done"

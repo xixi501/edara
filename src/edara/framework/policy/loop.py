@@ -293,6 +293,11 @@ class PolicyLoop:
                                         (str(exc), now(), self.run_id))
                         self.db.conn.commit()
                         return {"status": "audit_failed", "run_id": self.run_id, "error": str(exc)}
+                    if audit["verdict"] == "revise":
+                        self._finish_reserved(dispatch_step, audit=audit, status="audit_revise",
+                                              error=audit.get("reason"))
+                        self._settle_reservation()
+                        continue
                     if audit["verdict"] != "approve":
                         self._finish_reserved(dispatch_step, audit=audit, status="audit_" + audit["verdict"],
                                               error=audit.get("reason"))

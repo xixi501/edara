@@ -66,7 +66,8 @@ def read(workspace: str | Path) -> dict:
 
 
 def ingest_uploads(workspace: str | Path, *, parser_config: dict | None = None,
-                   parser_workspace: str | Path | None = None, max_sections: int = 3) -> dict:
+                   parser_workspace: str | Path | None = None, max_sections: int = 3,
+                   mode: str = "live") -> dict:
     workspace = Path(workspace)
     spec = read(workspace)
     documents = spec.get("documents") or []
@@ -82,7 +83,7 @@ def ingest_uploads(workspace: str | Path, *, parser_config: dict | None = None,
                 raise FrameworkError("upload_missing", str(path))
             paper = ingest_paper(db, workspace, path, title=item.get("title") or path.stem,
                                  parser_config=parser_config, parser_workspace=parser_workspace,
-                                 max_sections=max_sections, mode="live")
+                                 max_sections=max_sections, mode=mode)
             with db.transaction() as conn:
                 conn.execute("INSERT OR REPLACE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,"
                              "status,created_at) VALUES(?,?,?,?,?,?,?)",

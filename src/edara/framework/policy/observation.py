@@ -92,6 +92,10 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
     candidates = []
     conn0 = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
     conn0.row_factory = sqlite3.Row
+    corpus = []
+    rejected_candidates = []
+    off_scope = []
+    last_audit = None
     try:
         if _has(conn0, "scout_hits"):
             candidates = [dict(row) for row in conn0.execute(
@@ -100,6 +104,24 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
             query = topic.get("topic") or ""
             candidates = [item for item in candidates
                           if _passes_gate(query, item.get("title", ""), item.get("abstract", ""))][:8]
+            rejected_candidates = [dict(row) for row in conn0.execute(
+                "SELECT hit_id,title,relevance,admission_status FROM scout_hits "
+                "WHERE admission_status IN ('admission_failed','rejected') OR status='rejected' "
+                "ORDER BY rowid DESC LIMIT 8")]
+        if _has(conn0, "p2_corpus"):
+            corpus = [dict(row) for row in conn0.execute(
+                "SELECT paper_id,title FROM p2_corpus ORDER BY rowid LIMIT 30")]
+        if _has(conn0, "p2_excluded_papers"):
+            off_scope = [dict(row) for row in conn0.execute(
+                "SELECT paper_id,reason FROM p2_excluded_papers ORDER BY rowid DESC LIMIT 10")]
+        if _has(conn0, "policy_steps"):
+            row = conn0.execute("SELECT audit_json FROM policy_steps "
+                                "WHERE audit_json IS NOT NULL ORDER BY rowid DESC LIMIT 1").fetchone()
+            if row:
+                try:
+                    last_audit = json.loads(row["audit_json"])
+                except Exception:
+                    last_audit = None
         if uploads:
             uploads = max(0, uploads - int(conn0.execute(
                 "SELECT COUNT(*) n FROM p2_corpus WHERE reference_id LIKE 'upload-%'").fetchone()[0] or 0))
@@ -138,6 +160,10 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         "topic_brief": brief,
         "coverage": coverage,
         "candidates": candidates,
+        "corpus": corpus,
+        "rejected_candidates": rejected_candidates,
+        "off_scope_papers": off_scope,
+        "last_audit": last_audit,
         "allowed": allowed,
         "constraints": {"allow_new_version": allow_new_version, "max_steps": None,
                         "skip_optional": skip_optional,

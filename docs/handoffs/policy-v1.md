@@ -217,7 +217,7 @@ edara-policy run \
 - upload live：`policy-772ab97845e04d71`，intake 后 corpus 1，evidence 0（等待 P2）；
 - upload PDF 只进入 corpus，不自动产生 evidence。
 
-## 13. Pause / Resume / UI
+## 14. Pause / Resume / UI
 
 - `p2` live shadow：`policy-7562569505f24366`；
 - `supplement` live shadow：`policy-c4d1fc3de60c4ccf`，supplement done → p3 10 claims → stop；
@@ -229,7 +229,7 @@ edara-policy run \
 - UI Start 目前只开放 fake smoke，live 走 API/CLI；
 - UI worker 是单进程线程，不再是每次 Resume 起 subprocess。
 
-## 14. 下一步
+## 15. 下一步
 
 1. 给 p2/supplement 做 fake shadow；
 2. 给 scout 做 reference-only dispatcher；

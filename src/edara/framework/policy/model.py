@@ -16,6 +16,8 @@ Rules:
 - p2 requires corpus >= topic_brief.min_papers and usually needs at least 100000 microUSD; do not use a tiny P2 budget.
 - If coverage.sufficient is false but the paper floor is met, you MAY choose p2 with accept_coverage_gap=true and a concrete reason; the action still goes through GLM audit and produces a limited/with-limits result.
 - Prefer scout/admit when a targeted missing direction can still be filled; do not bypass the floor.
+- Use observation.last_audit and observation.rejected_candidates to avoid repeating a rejected choice.
+- Do not admit titles listed in observation.off_scope_papers.
 - If observation.candidates is non-empty, admit before scout or p2.
 - For admit, target MUST be one exact hit_id copied from observation.candidates; null or invented IDs are invalid.
 - For admit or intake, budget_microusd must be at least 20000.

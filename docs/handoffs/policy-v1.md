@@ -44,7 +44,7 @@ inspect
 stop
 ```
 
-`p2` / `supplement` 已有 dispatcher 和 fake 接线测试；live 只验证了 p3/p4b。`scout` 仍未启用。
+`p2` 有 fake shadow：`policy-efeeac12925b46c1` 重建 brief 后 stop；`supplement` 有 fake 接线测试，shadow 因 workspace 模式不匹配未完成。live 只验证了 p3/p4b。`scout` 仍未启用。
 
 ## 3. 模型
 

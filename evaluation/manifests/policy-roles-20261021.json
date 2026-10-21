@@ -1,0 +1,23 @@
+{
+  "schema_version": "edara.policy-role-validation/v1",
+  "generated_at": "2026-10-21T09:05:00+08:00",
+  "p2": {
+    "mode": "fake_shadow",
+    "source_workspace": "D:/E-DARA-framework-data/bench-rows/scout-row-6215-v3",
+    "shadow_workspace": "D:/E-DARA-framework-data/bench-rows/policy-shadow-p2-brief-20261021",
+    "policy_run_id": "policy-efeeac12925b46c1",
+    "status": "done",
+    "steps": 2,
+    "actions": ["dispatch p2", "stop"],
+    "result": "P2 brief regenerated; dispatch wiring verified",
+    "limits": ["fake clients", "shadow only", "not a live P2 model run"]
+  },
+  "supplement": {
+    "mode": "fake_unit",
+    "tests": "tests/framework/test_policy_dispatch.py",
+    "result": "dispatcher resolves a pending request and invokes run_request",
+    "shadow_attempt": "blocked: workspace was created for mode live, not fake",
+    "limits": ["no live supplement", "no fake shadow admission", "no real network"]
+  },
+  "v4_unchanged": true
+}

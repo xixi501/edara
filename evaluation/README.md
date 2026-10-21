@@ -77,6 +77,7 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 | [query-planner-offline-20261021.json](manifests/query-planner-offline-20261021.json) | query planner 离线样本 |
 | [policy-live-v4-20261021.json](manifests/policy-live-v4-20261021.json) | Policy v4 stop；无 dispatch |
 | [policy-live-shadow-20261021.json](manifests/policy-live-shadow-20261021.json) | Policy shadow p3→p4b→stop |
+| [policy-roles-20261021.json](manifests/policy-roles-20261021.json) | p2 fake shadow / supplement fake unit |
 | [p2-targeted-retarget-20261021.json](manifests/p2-targeted-retarget-20261021.json) | P2 targeted retarget；live 重评 2 ideas |
 | [p2-auto-supplement-20261021.json](manifests/p2-auto-supplement-20261021.json) | Policy auto-supplement；fake + live OpenAlex 成功 |
 | [legacy-test-audit-20261020.json](manifests/legacy-test-audit-20261020.json) | 旧 ScienceRepository 测试债 bounded audit；5 failed/1 passed |

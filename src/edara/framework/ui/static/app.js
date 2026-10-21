@@ -222,7 +222,7 @@
   function renderPolicy(data) {
     const runs = data.runs || [];
     $("#content").innerHTML = `
-      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume starts the stored run configuration.</p></div>
+      <div class="card"><h3>Policy runs</h3><p>Audit of model decisions, high-risk audits and dispatched roles. Pause/cancel are cooperative between steps; resume uses the stored run configuration. Start is fake-only in this UI.</p><button class="btn" onclick="policyStart()">Start fake smoke</button></div>
       ${runs.map((run) => `<div class="section-title"><h2 class="mono">${esc(run.policy_run_id)}</h2>
         <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span>
         <span style="margin-left:12px">${run.can_pause ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','pause')">Pause</button>` : ""}
@@ -232,6 +232,17 @@
         <tbody>${(run.steps || []).map((step) => `<tr><td>${n(step.step)}</td><td>${esc(step.action)}</td>
           <td>${esc(step.role || "—")}</td><td>${badge(step.status)}</td><td>${money(step.cost_microusd)}</td>
           <td>${esc(step.error || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No steps</td></tr>`}</tbody></table></div>`).join("") || `<div class="card muted">No Policy runs</div>`}`;
+  }
+
+  async function policyStart() {
+    try {
+      await api(`/api/runs/${state.active}/policy-runs/start`, {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({mode: "fake", execute: true, max_steps: 2, budget_microusd: 10000})});
+      await renderTab();
+    } catch (error) {
+      $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;
+    }
   }
 
   async function policyControl(policyRunId, action) {

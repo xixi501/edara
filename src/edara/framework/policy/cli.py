@@ -43,7 +43,7 @@ def _p2_clients(db, args, budget):
         return {"atomize": atomize, "canonical": fixture, "cross": fixture, "gap": fixture,
                 "idea": fixture, "critic": fixture, "method": fixture}
     if args.p2_model_config is None:
-        raise FrameworkError("model_config_required", "live P2 needs --p2-model-config")
+        return {}
     profile = _profile(args.p2_model_config)
     critic_profile = _profile(args.p2_critic_model_config) if args.p2_critic_model_config else profile
     names = ("atomize", "canonical", "cross", "gap", "idea", "critic", "method")

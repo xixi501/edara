@@ -9,8 +9,6 @@ import hashlib
 import json
 import re
 import sqlite3
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +16,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from .policy_worker import PolicyWorkerManager
 
 STATIC = Path(__file__).with_name("static")
 AUDIT_SQL = """
@@ -50,6 +50,15 @@ class RubricActionRequest(BaseModel):
     version: str = Field(min_length=1, max_length=80)
     actor: str = Field(min_length=1, max_length=80)
     reason: str = Field(min_length=3, max_length=2000)
+
+
+class PolicyStartRequest(BaseModel):
+    mode: Literal["fake", "live"] = "fake"
+    execute: bool = True
+    max_steps: int = Field(default=4, ge=1, le=12)
+    budget_microusd: int = Field(default=50_000, ge=0)
+    allow_new_version: bool = False
+    configs: dict[str, Any] = Field(default_factory=dict)
 
 
 def _run_id(path: Path) -> str:
@@ -408,44 +417,8 @@ class Workspace:
             raise HTTPException(409, f"cannot resume from {row['status']}")
         if not row["config_json"]:
             raise HTTPException(409, "policy run has no stored config")
-        config = json.loads(row["config_json"])
-        command = [sys.executable, "-m", "edara.framework.policy", "run",
-                   "--workspace", str(self.path), "--resume", policy_run_id,
-                   "--mode", str(config.get("mode", "live")),
-                   "--max-steps", str(config.get("max_steps", 4)),
-                   "--budget-microusd", str(config.get("budget_microusd", 50_000))]
-        if config.get("execute"):
-            command.append("--execute")
-        if config.get("allow_new_version"):
-            command.append("--allow-new-version")
-        for key, flag in (("policy_model_config", "--policy-model-config"),
-                          ("audit_model_config", "--audit-model-config"),
-                          ("p3_editor_model_config", "--p3-editor-model-config"),
-                          ("p3_reviewer_model_config", "--p3-reviewer-model-config"),
-                          ("p4b_generator_model_config", "--p4b-generator-model-config"),
-                          ("p4b_judge_model_config", "--p4b-judge-model-config"),
-                          ("p2_model_config", "--p2-model-config"),
-                          ("p2_critic_model_config", "--p2-critic-model-config"),
-                          ("p2_parser_config", "--p2-parser-config"),
-                          ("parser_config", "--parser-config"),
-                          ("supplement_admission_model_config", "--supplement-admission-model-config"),
-                          ("supplement_document", "--supplement-document")):
-            if config.get(key):
-                command += [flag, str(config[key])]
-        if config.get("supplement_source"):
-            command += ["--supplement-source", str(config["supplement_source"])]
-        if config.get("supplement_admission_mode"):
-            command += ["--supplement-admission-mode", str(config["supplement_admission_mode"])]
-        process = subprocess.Popen(command, cwd=str(self.path), stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, close_fds=True)
-        db = self.write_connect()
-        try:
-            db.execute("UPDATE policy_runs SET status='running', ended_at=NULL WHERE policy_run_id=?",
-                       (policy_run_id,))
-            db.commit()
-        finally:
-            db.close()
-        return {"policy_run_id": policy_run_id, "status": "resume_started", "pid": process.pid}
+        return {"policy_run_id": policy_run_id, "status": "resume_ready",
+                "config": json.loads(row["config_json"])}
 
     def policy(self) -> dict:
         from ..policy.state import plan
@@ -471,6 +444,7 @@ def create_app(workspaces: list[Path]) -> FastAPI:
         raise ValueError("At least one workspace is required")
     registry = {w.run_id: w for w in (Workspace(p) for p in workspaces)}
     app = FastAPI(title="E-DARA Flow Console", version="0.1.0")
+    app.state.policy_workers = PolicyWorkerManager()
 
     def get(run_id: str) -> Workspace:
         if run_id not in registry:
@@ -543,9 +517,24 @@ def create_app(workspaces: list[Path]) -> FastAPI:
     def run_policy_runs(run_id: str):
         return get(run_id).policy_runs()
 
+    @app.post("/api/runs/{run_id}/policy-runs/start")
+    def start_policy_run(run_id: str, request: PolicyStartRequest):
+        workspace = get(run_id)
+        config = dict(request.configs)
+        config.update({"mode": request.mode, "execute": request.execute, "max_steps": request.max_steps,
+                       "budget_microusd": request.budget_microusd,
+                       "allow_new_version": request.allow_new_version})
+        policy_run_id = app.state.policy_workers.start(workspace.path, config)
+        return {"policy_run_id": policy_run_id, "status": "started"}
+
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/{action}")
     def control_policy_run(run_id: str, policy_run_id: str, action: str):
-        return get(run_id).policy_control(policy_run_id, action)
+        workspace = get(run_id)
+        if action == "resume":
+            data = workspace.policy_control(policy_run_id, action)
+            app.state.policy_workers.resume(workspace.path, policy_run_id, data["config"])
+            return {"policy_run_id": policy_run_id, "status": "resumed"}
+        return workspace.policy_control(policy_run_id, action)
 
     @app.get("/api/runs/{run_id}/versions")
     def run_versions(run_id: str):

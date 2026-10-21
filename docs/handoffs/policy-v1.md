@@ -159,15 +159,36 @@ edara-policy run \
 - live 验证只跑一次，不能说明 Policy 稳定；
 - shadow 是副本，不是 v4。
 
-## 9. Pause / Resume / UI
+## 9. Runtime v2
 
+已加：
+
+- `policy_runs.owner_id / lease_expires_at / heartbeat_at`；
+- 单 owner lease，第二个 worker 被拒绝；
+- `policy_steps.idempotency_key` 唯一索引；
+- `reserved_microusd`，action 执行前预留、执行后结算；
+- 实际 action 成本超过预算时状态为 `budget_exceeded`；
+- 全流程 step 边界 heartbeat。
+
+限制：
+
+- 失败重试的 attempt 还没有 UI；
+- 进行中的模型调用不能中断；
+- 旧步骤的 idempotency_key 为空，不参与唯一约束。
+
+## 10. Pause / Resume / UI
+
+- `p2` live shadow：`policy-7562569505f24366`；
+- `supplement` live shadow：`policy-446e0af337b44c0c`，supplement done 后因未配置 P3 client 停止；
 - `edara-policy pause/cancel --run ...` 设置协作式控制状态；
 - `edara-policy run --resume RUN` 从下一个 step 继续；
 - `policy_runs.config_json` 保存 resume 配置；
 - UI Policy 页提供 Pause/Resume/Cancel；Resume 通过本地 subprocess 继续；
-- UI 不提供任意 shell。
+- UI 不提供任意 shell；
+- UI Start 目前只开放 fake smoke，live 走 API/CLI；
+- UI worker 是单进程线程，不再是每次 Resume 起 subprocess。
 
-## 10. 下一步
+## 11. 下一步
 
 1. 给 p2/supplement 做 fake shadow；
 2. 给 scout 做 reference-only dispatcher；

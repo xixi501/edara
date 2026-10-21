@@ -9,6 +9,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database, now
 from .db import ensure_schema
+from .lease import acquire, heartbeat, release
 from .models import PolicyDecision
 from .observation import build
 from .validator import require_valid, requires_audit
@@ -23,7 +24,8 @@ class PolicyLoop:
                  max_steps: int = 4, budget_microusd: int = 50_000,
                  allow_new_version: bool = False, execute: bool = True, audit_model=None,
                  policy_model_name: str = "policy", audit_model_name: str = "audit",
-                 run_id: str | None = None, config: dict | None = None):
+                 run_id: str | None = None, config: dict | None = None, owner_id: str | None = None,
+                 resume: bool | None = None):
         self.workspace = Path(workspace)
         self.policy_model = policy_model
         self.dispatcher = dispatcher
@@ -36,9 +38,10 @@ class PolicyLoop:
         self.policy_model_name = policy_model_name
         self.audit_model_name = audit_model_name
         self.config = config or {}
+        self.owner_id = owner_id or ("owner-" + uuid.uuid4().hex[:16])
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
-        self.resume = run_id is not None
+        self.resume = (run_id is not None) if resume is None else bool(resume)
         self.run_id = run_id or ("policy-" + uuid.uuid4().hex[:16])
         prior = 0
         if self.resume:
@@ -53,32 +56,44 @@ class PolicyLoop:
         return int(row["n"] or 0)
 
     def _remaining(self) -> int:
-        return max(0, self.budget_microusd - (self._total_cost() - self.start_cost))
+        reserved = int(self.db.fetchone("SELECT COALESCE(reserved_microusd,0) n FROM policy_runs WHERE policy_run_id=?",
+                                        (self.run_id,))["n"] or 0)
+        return max(0, self.budget_microusd - (self._total_cost() - self.start_cost) - reserved)
+
+    def _reserve(self, amount: int):
+        self.db.execute("UPDATE policy_runs SET reserved_microusd=? WHERE policy_run_id=?", (int(amount), self.run_id))
+        self.db.conn.commit()
+
+    def _settle_reservation(self):
+        self.db.execute("UPDATE policy_runs SET reserved_microusd=0 WHERE policy_run_id=?", (self.run_id,))
+        self.db.conn.commit()
 
     def _record_run(self, status: str, error: str | None = None):
         sha = _sha({"workspace": str(self.workspace), "mode": self.mode,
                     "model": self.policy_model_name, "audit": self.audit_model_name,
                     "max_steps": self.max_steps, "budget": self.budget_microusd})
         if self.resume:
-            self.db.execute("UPDATE policy_runs SET status=?, error=?, ended_at=NULL WHERE policy_run_id=?",
-                            (status, error, self.run_id))
+            self.db.execute("UPDATE policy_runs SET status=?, error=?, ended_at=NULL, owner_id=?, heartbeat_at=? "
+                            "WHERE policy_run_id=?", (status, error, self.owner_id, now(), self.run_id))
         else:
             self.db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
-                            "budget_microusd,config_sha256,config_json,status,error,started_at) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                            "budget_microusd,config_sha256,config_json,owner_id,reserved_microusd,status,error,started_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (self.run_id, str(self.workspace), self.mode, self.policy_model_name,
                              self.audit_model_name, self.max_steps, self.budget_microusd, sha,
-                             json.dumps(self.config, ensure_ascii=False, sort_keys=True), status, error, now()))
+                             json.dumps(self.config, ensure_ascii=False, sort_keys=True), self.owner_id, 0,
+                             status, error, now()))
         self.db.conn.commit()
 
     def _record_step(self, step: int, observation: dict, decision: PolicyDecision, *,
                      audit: dict | None, status: str, result=None, error: str | None = None,
                      cost_before: int | None = None):
         before = cost_before if cost_before is not None else getattr(self, "_step_cost_before", self._total_cost())
-        self.db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,observation_sha256,action,role,target,"
-                        "decision_json,audit_json,status,error,cost_microusd,result_json,created_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        ("pstep-" + uuid.uuid4().hex[:16], self.run_id, step,
+        key = f"{step}:{decision.action}:{decision.role or ''}:{decision.target or ''}"
+        self.db.execute("INSERT OR IGNORE INTO policy_steps(step_id,policy_run_id,step,idempotency_key,attempt,"
+                        "observation_sha256,action,role,target,decision_json,audit_json,status,error,cost_microusd,"
+                        "result_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        ("pstep-" + uuid.uuid4().hex[:16], self.run_id, step, key, 1,
                          observation["observation_sha256"], decision.action, decision.role, decision.target,
                          json.dumps(decision.model_dump(mode="json"), ensure_ascii=False, sort_keys=True),
                          json.dumps(audit, ensure_ascii=False, sort_keys=True) if audit else None,
@@ -88,15 +103,22 @@ class PolicyLoop:
         self.db.conn.commit()
 
     def run(self) -> dict:
+        if self.resume:
+            acquire(self.db, self.run_id, self.owner_id)
         self._record_run("running")
         try:
+            if not self.resume:
+                acquire(self.db, self.run_id, self.owner_id)
             start_step = 0
             if self.resume:
                 row = self.db.fetchone("SELECT COALESCE(MAX(step),-1) n FROM policy_steps WHERE policy_run_id=?",
                                        (self.run_id,))
                 start_step = int(row["n"] or -1) + 1
             for step in range(start_step, self.max_steps):
-                current = self.db.fetchone("SELECT status FROM policy_runs WHERE policy_run_id=?", (self.run_id,))
+                heartbeat(self.db, self.run_id, self.owner_id)
+                current = self.db.fetchone("SELECT status,owner_id FROM policy_runs WHERE policy_run_id=?", (self.run_id,))
+                if current and current["owner_id"] != self.owner_id:
+                    return {"status": "lease_lost", "run_id": self.run_id, "steps": step}
                 if current and current["status"] in {"paused", "cancelled"}:
                     return {"status": current["status"], "run_id": self.run_id, "steps": step}
                 if self._remaining() <= 0:
@@ -186,6 +208,7 @@ class PolicyLoop:
                     self._record_step(step, observation, decision, audit=None, status="dry_run",
                                       result={"status": "dry_run", "action": decision.action, "role": decision.role})
                     continue
+                self._reserve(decision.budget_microusd)
                 try:
                     result = self.dispatcher.dispatch(decision)
                 except Exception as exc:
@@ -194,10 +217,25 @@ class PolicyLoop:
                                     (str(exc), now(), self.run_id))
                     self.db.conn.commit()
                     return {"status": "dispatch_failed", "run_id": self.run_id, "error": str(exc)}
+                actual = self._total_cost() - cost_before
+                self._settle_reservation()
+                if actual > decision.budget_microusd:
+                    self._record_step(step, observation, decision, audit=audit, status="budget_exceeded",
+                                      error=f"actual {actual} exceeded action budget {decision.budget_microusd}",
+                                      result=result)
+                    self.db.execute("UPDATE policy_runs SET status='budget_exceeded', ended_at=? WHERE policy_run_id=?",
+                                    (now(), self.run_id))
+                    self.db.conn.commit()
+                    return {"status": "budget_exceeded", "run_id": self.run_id, "actual_microusd": actual}
                 self._record_step(step, observation, decision, audit=audit, status="done", result=result)
             self.db.execute("UPDATE policy_runs SET status='max_steps', ended_at=? WHERE policy_run_id=?",
                             (now(), self.run_id))
             self.db.conn.commit()
             return {"status": "max_steps", "run_id": self.run_id}
         finally:
+            try:
+                self._settle_reservation()
+                release(self.db, self.run_id, self.owner_id)
+            except Exception:
+                pass
             self.db.close()

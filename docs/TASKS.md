@@ -186,6 +186,8 @@
 - [x] POLICY-03 v4 stop live + shadow p3/p4b live
 - [x] POLICY-04 p2/supplement dispatcher + fake tests
 - [x] POLICY-05 pause/resume/cancel + UI controls
+- [x] POLICY-06 run lease, idempotency, action budget validation
+- [x] POLICY-07 in-process UI worker; no per-resume subprocess
 - [x] UI-04 Versions 页与 Policy next action
 - [x] QUERY-01 query planner 离线测试
 - [x] REL-02 一条命令恢复 P2→P3/P4b（fake；P2 已存在）

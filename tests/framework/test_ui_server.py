@@ -210,11 +210,32 @@ def test_ui_policy_resume_uses_stored_config(tmp_path, monkeypatch):
                ("policy-resume", str(workspace), "fake", "fake", "fake", 1, 1000, "0" * 64,
                 '{"mode":"fake","max_steps":1,"budget_microusd":1000,"execute":false}', "paused", "now"))
     db.conn.commit(); db.close()
-    class FakeProcess:
-        pid = 1234
-    monkeypatch.setattr("edara.framework.ui.server.subprocess.Popen", lambda *a, **k: FakeProcess())
-    client = TestClient(create_app([workspace]))
+    app = create_app([workspace])
+    seen = {}
+    monkeypatch.setattr(app.state.policy_workers, "resume",
+                        lambda path, run_id, config: seen.update({"run_id": run_id, "config": config}))
+    client = TestClient(app)
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
     response = client.post(f"/api/runs/{run_id}/policy-runs/policy-resume/resume")
     assert response.status_code == 200
-    assert response.json()["status"] == "resume_started"
+    assert response.json()["status"] == "resumed"
+    assert seen["run_id"] == "policy-resume"
+
+
+def test_ui_policy_start_fake_worker(tmp_path):
+    import time
+    workspace = _workspace(tmp_path)
+    client = TestClient(create_app([workspace]))
+    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+    response = client.post(f"/api/runs/{run_id}/policy-runs/start",
+                           json={"mode": "fake", "execute": True, "max_steps": 1,
+                                 "budget_microusd": 1000})
+    assert response.status_code == 200
+    policy_run_id = response.json()["policy_run_id"]
+    for _ in range(20):
+        runs = client.get(f"/api/runs/{run_id}/policy-runs").json()["runs"]
+        if any(item["policy_run_id"] == policy_run_id and item["status"] == "done" for item in runs):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("fake policy worker did not finish")

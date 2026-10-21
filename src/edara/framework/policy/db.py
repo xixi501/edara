@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS policy_runs (
     budget_microusd INTEGER NOT NULL,
     config_sha256 TEXT NOT NULL,
     config_json TEXT,
+    owner_id TEXT,
+    lease_expires_at TEXT,
+    heartbeat_at TEXT,
+    reserved_microusd INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL,
     error TEXT,
     started_at TEXT NOT NULL,
@@ -24,6 +28,8 @@ CREATE TABLE IF NOT EXISTS policy_steps (
     step_id TEXT PRIMARY KEY,
     policy_run_id TEXT NOT NULL,
     step INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    attempt INTEGER NOT NULL DEFAULT 1,
     observation_sha256 TEXT NOT NULL,
     action TEXT NOT NULL,
     role TEXT,
@@ -42,7 +48,16 @@ CREATE INDEX IF NOT EXISTS policy_steps_run ON policy_steps(policy_run_id, step)
 
 def ensure_schema(db: Database):
     db.conn.executescript(SCHEMA)
-    columns = {row[1] for row in db.conn.execute("PRAGMA table_info(policy_runs)")}
-    if "config_json" not in columns:
-        db.conn.execute("ALTER TABLE policy_runs ADD COLUMN config_json TEXT")
+    run_columns = {row[1] for row in db.conn.execute("PRAGMA table_info(policy_runs)")}
+    for name, ddl in (("config_json", "TEXT"), ("owner_id", "TEXT"), ("lease_expires_at", "TEXT"),
+                      ("heartbeat_at", "TEXT"), ("reserved_microusd", "INTEGER NOT NULL DEFAULT 0")):
+        if name not in run_columns:
+            db.conn.execute(f"ALTER TABLE policy_runs ADD COLUMN {name} {ddl}")
+    step_columns = {row[1] for row in db.conn.execute("PRAGMA table_info(policy_steps)")}
+    if "idempotency_key" not in step_columns:
+        db.conn.execute("ALTER TABLE policy_steps ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''")
+    if "attempt" not in step_columns:
+        db.conn.execute("ALTER TABLE policy_steps ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
+    db.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS policy_steps_key ON policy_steps(policy_run_id, idempotency_key) "
+                    "WHERE idempotency_key <> ''")
     db.conn.commit()

@@ -561,6 +561,16 @@ class P2Decider:
         normalized = {k: max(0, min(5, int(scores.get(k, 0)))) for k in weights}
         return {"weighted": round(sum(normalized[k] * w for k, w in weights.items()), 3), "scores": normalized}
 
+    def _direct_coverage(self, panel_id: str, contract) -> int:
+        allowed = set(contract.primary_rq_ids) | set(contract.supporting_rq_ids)
+        score = 0
+        for row in self.db.fetchall("SELECT payload_json FROM review_votes WHERE panel_id=?", (panel_id,)):
+            payload = json.loads(row["payload_json"] or "{}")
+            for rq_id, level in (payload.get("rq_coverage") or {}).items():
+                if rq_id in allowed and level == "direct":
+                    score += 1
+        return score
+
     def run(self) -> dict:
         contract = active_contract(self.db)
         rows = []
@@ -635,6 +645,7 @@ class P2Decider:
                     item["revisions"] = revisions
                     item["alignment"] = gate["decision"]
                     if gate["decision"]["verdict"] == "aligned":
+                        item["direct_coverage"] = self._direct_coverage(gate["panel_id"], contract)
                         aligned.append(item)
                     else:
                         self.db.execute(
@@ -647,7 +658,8 @@ class P2Decider:
                                          "No P2 idea passed the Topic Alignment Panel; replan instead of promoting")
         if not eligible:
             raise FrameworkError("insufficient_accepted_ideas", "P2 needs at least one accepted idea branch")
-        eligible.sort(key=lambda r: (r["weighted"], r["scores"].get("testability", 0),
+        eligible.sort(key=lambda r: (r.get("direct_coverage", 0), r["weighted"],
+                                     r["scores"].get("testability", 0),
                                      r["scores"].get("novelty", 0)), reverse=True)
         winner = eligible[0]
         merge_source = eligible[1] if len(eligible) > 1 else None

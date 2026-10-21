@@ -176,7 +176,22 @@ edara-policy run \
 - 进行中的模型调用不能中断；
 - 旧步骤的 idempotency_key 为空，不参与唯一约束。
 
-## 10. Pause / Resume / UI
+## 10. Crash-safe dispatch
+
+- dispatch 前先写 `policy_steps(status=reserved)`，并保存 artifact baseline；
+- dispatch 成功后 update 同一行；
+- resume 时 reserved/running 行不会被自动重跑；
+- 若 baseline 显示 artifact 已增加，标 `done_recovered`；
+- 否则标 `unknown`，run 状态 `unknown_step`；
+- 只有 `--retry-unknown` 才创建新 attempt；
+- 代价：unknown step 需要显式处理，不会假装成功。
+
+测试：
+
+- unresolved reserved → `unknown_step`；
+- artifact 已出现 → `done_recovered`，不重复 dispatch。
+
+## 11. Pause / Resume / UI
 
 - `p2` live shadow：`policy-7562569505f24366`；
 - `supplement` live shadow：`policy-c4d1fc3de60c4ccf`，supplement done → p3 10 claims → stop；
@@ -188,7 +203,7 @@ edara-policy run \
 - UI Start 目前只开放 fake smoke，live 走 API/CLI；
 - UI worker 是单进程线程，不再是每次 Resume 起 subprocess。
 
-## 11. 下一步
+## 12. 下一步
 
 1. 给 p2/supplement 做 fake shadow；
 2. 给 scout 做 reference-only dispatcher；

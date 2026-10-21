@@ -103,6 +103,7 @@ def _parser():
     run.add_argument("--parser-config", type=Path)
     run.add_argument("--supplement-document", type=Path)
     run.add_argument("--resume")
+    run.add_argument("--retry-unknown", action="store_true")
     runs = c.add_parser("runs")
     runs.add_argument("--workspace", type=Path, required=True)
     show = c.add_parser("show")
@@ -185,7 +186,8 @@ def main(argv=None) -> int:
             result = PolicyLoop(args.workspace, policy, dispatcher, mode=args.mode,
                                 max_steps=args.max_steps, budget_microusd=args.budget_microusd,
                                 allow_new_version=args.allow_new_version, execute=args.execute,
-                                audit_model=audit, run_id=args.resume, config=config).run()
+                                audit_model=audit, run_id=args.resume, config=config,
+                                retry_unknown=args.retry_unknown).run()
             print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, default=str))
             return 0 if result["status"] in {"done", "max_steps"} else 1
         raise FrameworkError("invalid_command", "Unknown command")

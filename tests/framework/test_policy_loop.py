@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from edara.framework.policy.loop import PolicyLoop
 from edara.framework.policy.models import AuditDecision, PolicyDecision
 from edara.framework.policy.observation import build
@@ -110,3 +112,46 @@ def test_policy_loop_pause_and_resume(tmp_path):
                          RecordingDispatcher(), mode="fake", execute=True, max_steps=2,
                          run_id=first["run_id"]).run()
     assert resumed["status"] == "done"
+
+
+def _seed_reserved(workspace, *, baseline, run_id="policy-crash"):
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.db import ensure_schema
+    db = Database(workspace / "research.db")
+    ensure_schema(db)
+    db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
+               "budget_microusd,config_sha256,status,started_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+               (run_id, str(workspace), "fake", "fake", "fake", 3, 1000, "0" * 64, "running", "now"))
+    db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,attempt,baseline_json,"
+               "observation_sha256,action,role,target,decision_json,status,cost_microusd,created_at) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+               ("pstep-crash", run_id, 0, "0:dispatch:p3:", 1, json.dumps(baseline),
+                "0" * 64, "dispatch", "p3", None, "{}", "reserved", 0, "now"))
+    db.conn.commit(); db.close()
+    return run_id
+
+
+def test_resume_blocks_unresolved_reserved_step(tmp_path):
+    import json
+    workspace = _workspace(tmp_path)
+    from edara.framework.p1a.db import Database
+    db = Database(workspace / "research.db")
+    count = db.fetchone("SELECT COUNT(*) n FROM p3_proposals")["n"]
+    db.close()
+    run_id = _seed_reserved(workspace, baseline={"p3_proposals": count})
+    result = PolicyLoop(workspace, ScriptedPolicy([]), RecordingDispatcher(), mode="fake",
+                        execute=True, run_id=run_id).run()
+    assert result["status"] == "unknown_step"
+
+
+def test_resume_recovers_step_when_artifact_appeared(tmp_path):
+    import json
+    from edara.framework.p1a.db import Database
+    workspace = _workspace(tmp_path)
+    db = Database(workspace / "research.db")
+    count = db.fetchone("SELECT COUNT(*) n FROM p3_proposals")["n"]
+    db.close()
+    run_id = _seed_reserved(workspace, baseline={"p3_proposals": count - 1})
+    result = PolicyLoop(workspace, ScriptedPolicy([PolicyDecision(action="stop", reason="recovered stop")]),
+                        RecordingDispatcher(), mode="fake", execute=True, run_id=run_id).run()
+    assert result["status"] == "done"

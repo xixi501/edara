@@ -46,7 +46,7 @@ class PolicyWorkerManager:
                                allow_new_version=bool(config.get("allow_new_version", False)),
                                execute=bool(config.get("execute", True)),
                                audit_model=runtime.audit, run_id=run_id, resume=resume,
-                               config=config).run()
+                               config=config, retry_unknown=bool(config.get("retry_unknown", False))).run()
                 except Exception as error:
                     self.errors[run_id] = str(error)
                 finally:

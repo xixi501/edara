@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS policy_steps (
     step INTEGER NOT NULL,
     idempotency_key TEXT NOT NULL,
     attempt INTEGER NOT NULL DEFAULT 1,
+    baseline_json TEXT,
     observation_sha256 TEXT NOT NULL,
     action TEXT NOT NULL,
     role TEXT,
@@ -58,6 +59,8 @@ def ensure_schema(db: Database):
         db.conn.execute("ALTER TABLE policy_steps ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''")
     if "attempt" not in step_columns:
         db.conn.execute("ALTER TABLE policy_steps ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
+    if "baseline_json" not in step_columns:
+        db.conn.execute("ALTER TABLE policy_steps ADD COLUMN baseline_json TEXT")
     db.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS policy_steps_key ON policy_steps(policy_run_id, idempotency_key) "
                     "WHERE idempotency_key <> ''")
     db.conn.commit()

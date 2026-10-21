@@ -15,6 +15,7 @@ from ..p1a.db import Database, now
 from ..p1b.models import CriticOutput
 from ..provider_compat import normalise_canonical, normalise_cross
 from ..topic.contract import active as active_contract, valid_rq_ids
+from .evidence import inherit as inherit_evidence
 from .models import (CanonicalOutput, CrossOutput, GAP_MOTIFS, MethodCriticOutput, MethodOutput,
                      ExperimentCard, P2GapOutput, P2IdeaDraft, P2IdeaOutput)
 
@@ -584,6 +585,8 @@ class P2Decider:
                                             (item["branch"]["artifact_id"],))
                     if idea is None:
                         continue
+                    inherit_evidence(self.db, idea["idea_id"])
+                    idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea["idea_id"],))
                     for repair_no in range(2):
                         review = self.db.fetchone(
                             "SELECT * FROM reviews WHERE target_kind='p2_idea' AND target_id=? "

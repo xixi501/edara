@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..p1a.db import Database, now
 from .db import ensure_schema
+from .query import plan_queries
 
 
 def _sha(value: str) -> str:
@@ -40,17 +41,6 @@ def relevance(topic: str, title: str, abstract: str) -> int:
     terms = topic_terms(topic)
     text = f"{title} {abstract}".casefold()
     return sum(1 for term in terms if term in text)
-
-
-def plan_queries(topic: str, *, max_queries: int = 4) -> list[str]:
-    text = re.sub(r"^the topic of this paper is\s+", "", topic.strip(), flags=re.I).strip(" .")
-    text = " ".join(text.split())
-    if not text:
-        return []
-    words = [word for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9-]+", text)]
-    base = " ".join(words[:8]) or text
-    values = [text, f"{base} survey", f"{base} benchmark", f"{base} method"]
-    return list(dict.fromkeys(value for value in values if value))[:max_queries]
 
 
 class ScoutRunner:

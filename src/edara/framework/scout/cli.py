@@ -12,7 +12,8 @@ from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..scout.admission import AdmissionRunner
 from ..scout.db import ensure_schema
 from ..scout.fake import heuristic_search
-from ..scout.runner import ScoutRunner, plan_queries
+from ..scout.query import plan_queries
+from ..scout.runner import ScoutRunner
 
 
 def _parser():

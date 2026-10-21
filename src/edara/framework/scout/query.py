@@ -32,5 +32,5 @@ def plan_queries(text: str, max_queries: int = 4) -> list[str]:
     short = short_query(text)
     if not short:
         return [text]
-    variants = [text, short, f"{short} benchmark", f"{short} survey"]
+    variants = [text, f"{text} survey", f"{text} benchmark", f"{text} method"]
     return list(dict.fromkeys(value for value in variants if value))[:max_queries]

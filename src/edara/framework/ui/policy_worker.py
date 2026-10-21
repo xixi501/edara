@@ -18,6 +18,7 @@ from ..policy.runtime import build
 class PolicyWorkerManager:
     def __init__(self):
         self.jobs: dict[str, threading.Thread] = {}
+        self.workspaces: dict[str, Path] = {}
         self.errors: dict[str, str] = {}
         self._lock = threading.Lock()
 
@@ -26,6 +27,10 @@ class PolicyWorkerManager:
             current = self.jobs.get(run_id)
             if current is not None and current.is_alive():
                 raise FrameworkError("policy_run_active", run_id)
+            for other, path in self.workspaces.items():
+                other_thread = self.jobs.get(other)
+                if path == workspace and other_thread is not None and other_thread.is_alive():
+                    raise FrameworkError("workspace_policy_active", str(workspace))
 
             def work():
                 try:
@@ -46,9 +51,11 @@ class PolicyWorkerManager:
                     self.errors[run_id] = str(error)
                 finally:
                     runtime.close()
+                    self.workspaces.pop(run_id, None)
 
             thread = threading.Thread(target=work, name=f"policy-{run_id}", daemon=True)
             self.jobs[run_id] = thread
+            self.workspaces[run_id] = workspace
             thread.start()
 
     def start(self, workspace: Path, config: dict) -> str:

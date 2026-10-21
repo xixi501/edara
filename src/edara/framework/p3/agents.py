@@ -8,6 +8,7 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..p1a.client import ModelOutputError
 from ..p1a.db import Database, now
+from ..topic.contract import active as active_contract, coverage_complete
 from .models import ClaimDraft, FinalReview, ProposalDraft
 from .rubrics import RubricRegistry
 
@@ -49,6 +50,7 @@ EDITOR_SYSTEM = """你是 E-DARA 的 Editor。请把已有的跨论文证据、g
 只输出一个 JSON 对象：
 {"title":"...", "problem":"...", "gap":"...", "idea":"...",
  "method":["..."], "validation":["..."], "risks":["..."], "unknowns":["..."],
+ "rq_coverage":{"rq-1":"direct|partial|missing"},
  "claims":[{"section":"problem|gap|idea|method|validation","text":"...","evidence_ids":["..."]}]}
 规则：
 1. 必须用中文；技术术语可保留英文。
@@ -56,6 +58,7 @@ EDITOR_SYSTEM = """你是 E-DARA 的 Editor。请把已有的跨论文证据、g
 3. 没有证据支持的判断放入 unknowns，不要写成已证明事实。
 4. validation 至少包含比较对象、指标或可反证条件。
 5. 不要声称实验已经完成。
+6. 如果提供 topic_contract，rq_coverage 必须覆盖全部 rq_ids，不得虚构 RQ。
 """
 
 FINAL_SYSTEM = """你是 P3 Final Reviewer，只审查 Proposal 的可读性和可追溯性，不宣称科学有效性。
@@ -102,9 +105,11 @@ class Editor:
         edges = [dict(row) for row in self.db.fetchall("SELECT * FROM p2_cross_edges WHERE status='admitted'")]
         reviews = [dict(row) for row in self.db.fetchall(
             "SELECT target_id,verdict,scores,findings FROM reviews WHERE target_kind='p2_idea'")]
+        contract = active_contract(self.db)
         return {"promoted": dict(promoted), "idea": dict(idea), "gap": dict(gap) if gap else None,
                 "method": dict(method), "evidence": evidence, "papers": papers,
-                "mechanisms": mechanisms, "edges": edges, "critic": reviews}
+                "mechanisms": mechanisms, "edges": edges, "critic": reviews,
+                "topic_contract": contract.model_dump(mode="json") if contract else None}
 
     def run(self, job_id: str, findings: list[dict] | None = None) -> dict:
         context = self._context()
@@ -135,6 +140,9 @@ class Editor:
             missing.append("method")
         if not draft.validation:
             missing.append("validation")
+        contract = active_contract(self.db)
+        if not coverage_complete(contract, dict(draft.rq_coverage)):
+            missing.append("rq_coverage")
         status = "incomplete" if missing or len(claims) < 3 else "draft"
         proposal_id = "p3prop-" + _sha(_canonical({"branch": context["promoted"]["branch_id"],
                                                     "method": context["method"]["method_id"],
@@ -145,6 +153,7 @@ class Editor:
             "title": draft.title, "problem": draft.problem, "gap": draft.gap, "idea": draft.idea,
             "method": list(draft.method), "validation": list(draft.validation),
             "risks": list(draft.risks), "unknowns": list(draft.unknowns),
+            "rq_coverage": dict(draft.rq_coverage),
             "claims": [claim.model_dump(mode="json") for claim in claims],
             "missing": missing, "dropped_claims": dropped,
             "evidence": context["evidence"], "papers": context["papers"],

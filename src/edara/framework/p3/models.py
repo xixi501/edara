@@ -22,6 +22,7 @@ class ProposalDraft(BaseModel):
     validation: tuple[str, ...] = Field(min_length=1)
     risks: tuple[str, ...] = ()
     unknowns: tuple[str, ...] = ()
+    rq_coverage: dict[str, str] = {}
     claims: tuple[ClaimDraft, ...] = ()
 
 

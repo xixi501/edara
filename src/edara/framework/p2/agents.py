@@ -14,6 +14,7 @@ from ..p1a.client import ModelOutputError
 from ..p1a.db import Database, now
 from ..p1b.models import CriticOutput
 from ..provider_compat import normalise_canonical, normalise_cross
+from ..topic.contract import active as active_contract, valid_rq_ids
 from .models import (CanonicalOutput, CrossOutput, GAP_MOTIFS, MethodCriticOutput, MethodOutput,
                      P2GapOutput, P2IdeaOutput)
 
@@ -106,13 +107,14 @@ GAP_SYSTEM = """You are a multi-paper GapFinder. You receive cross-paper mechani
 Return exactly one JSON object {"gaps":[...]}. Each gap: motif, claim, evidence_ids (at least two, from at least two papers),
 mechanism_ids, conditions, reason. Return 2-3 gaps. A gap must identify a missing bridge, conflict, boundary or
 measurement problem across papers, not a generic "more work" request. Do not invent IDs.
+If topic_contract is supplied, each gap must include rq_ids from that contract that the gap can answer.
 """
 
 IDEA_SYSTEM = """You are a multi-paper Ideator. You receive gaps, cross-paper mechanisms/conditions and evidence.
 Return exactly one JSON object {"ideas":[...]} with 3 distinct ideas. Each idea: title, gap_id (one supplied gap),
 operator in transfer/combine/resolve_conflict/boundary_test/measurement/substitute, mechanism, prediction, falsifier,
 evidence_ids, mechanism_ids. Use different operators; no fabricated citations. Predictions must be testable and
-falsifiers concrete.
+falsifiers concrete. If topic_contract is supplied, every idea must include at least one rq_ids value from it.
 """
 
 METHOD_SYSTEM = """You are a Method/ValidationPlan designer. You receive one selected idea, its gap, and cross-paper evidence.
@@ -243,8 +245,10 @@ class P2GapFinder:
         mechanisms = [dict(row) for row in self.db.fetchall("SELECT * FROM p2_mechanisms")]
         conditions = [dict(row) for row in self.db.fetchall("SELECT * FROM p2_conditions")]
         edges = [dict(row) for row in self.db.fetchall("SELECT * FROM p2_cross_edges WHERE status='admitted'")]
+        contract = active_contract(self.db)
         prompt = _canonical({"papers": paper_ids, "evidence": evidence, "mechanisms": mechanisms,
-                             "conditions": conditions, "edges": edges})
+                             "conditions": conditions, "edges": edges,
+                             "topic_contract": contract.model_dump(mode="json") if contract else None})
         raw = self.client.complete_json(GAP_SYSTEM, prompt, job_id=job_id, kind="p2_gaps")
         if isinstance(raw, dict) and isinstance(raw.get("gaps"), list):
             raw = {**raw, "gaps": [
@@ -265,10 +269,11 @@ class P2GapFinder:
             gap_id = "pgap-" + _sha(_canonical({"claim": gap.claim, "evidence": links}))[:20]
             with self.db.transaction() as conn:
                 conn.execute("INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,"
-                             "conditions,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                             "conditions,reason,rq_ids,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                              (gap_id, gap.motif, gap.claim, _canonical(links),
                               _canonical([m for m in gap.mechanism_ids if m in mech_ids]),
-                              _canonical(list(gap.conditions)), gap.reason, "proposed", now()))
+                              _canonical(list(gap.conditions)), gap.reason,
+                              _canonical(list(valid_rq_ids(self.db, gap.rq_ids))), "proposed", now()))
             count += 1
         return {"gaps": count}
 
@@ -285,7 +290,9 @@ class P2Ideator:
             raise FrameworkError("gap_missing", "P2 Ideator needs at least one gap")
         evidence = _evidence(self.db, paper_ids)
         mechanisms = [dict(row) for row in self.db.fetchall("SELECT * FROM p2_mechanisms")]
-        prompt = _canonical({"gaps": gaps, "evidence": evidence, "mechanisms": mechanisms})
+        contract = active_contract(self.db)
+        prompt = _canonical({"gaps": gaps, "evidence": evidence, "mechanisms": mechanisms,
+                             "topic_contract": contract.model_dump(mode="json") if contract else None})
         raw = self.client.complete_json(IDEA_SYSTEM, prompt, job_id=job_id, kind="p2_ideas")
         try:
             output = P2IdeaOutput.model_validate(raw)
@@ -303,12 +310,13 @@ class P2Ideator:
             branch_id = "pbr-" + _sha(idea_id)[:20]
             with self.db.transaction() as conn:
                 conn.execute("INSERT OR IGNORE INTO p2_ideas(idea_id,gap_id,branch_id,operator,title,mechanism,"
-                             "prediction,falsifier,evidence_ids,mechanism_ids,status,created_at) "
-                             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                             "prediction,falsifier,evidence_ids,mechanism_ids,rq_ids,status,created_at) "
+                             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                              (idea_id, idea.gap_id, branch_id, idea.operator, idea.title, idea.mechanism,
                               idea.prediction, idea.falsifier,
                               _canonical([e for e in idea.evidence_ids if e in valid_evidence]),
-                              _canonical([m for m in idea.mechanism_ids if m in valid_mech]), "draft", now()))
+                              _canonical([m for m in idea.mechanism_ids if m in valid_mech]),
+                              _canonical(list(valid_rq_ids(self.db, idea.rq_ids))), "draft", now()))
                 conn.execute("INSERT OR IGNORE INTO p2_branches(branch_id,parent_id,artifact_kind,artifact_id,status,"
                              "score,budget_microusd,spent_microusd,reason,created_at,updated_at) "
                              "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -433,13 +441,21 @@ class P2Decider:
         return {"weighted": round(sum(normalized[k] * w for k, w in weights.items()), 3), "scores": normalized}
 
     def run(self) -> dict:
+        contract = active_contract(self.db)
         rows = []
         for branch in self.db.fetchall("SELECT * FROM p2_branches WHERE artifact_kind='idea' ORDER BY rowid"):
             review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p2_idea' AND target_id=? "
                                       "ORDER BY rowid DESC LIMIT 1", (branch["artifact_id"],))
+            idea = self.db.fetchone("SELECT rq_ids FROM p2_ideas WHERE idea_id=?", (branch["artifact_id"],))
+            rq_ids = json.loads(idea["rq_ids"] or "[]") if idea else []
             rows.append({"branch": dict(branch), "review": dict(review) if review else None,
-                         **self._score(review)})
+                         "rq_ids": rq_ids, **self._score(review)})
         eligible = [r for r in rows if r["review"] and r["review"]["verdict"] in {"accepted", "accepted_with_limits"}]
+        if contract is not None:
+            eligible = [r for r in eligible if set(r["rq_ids"]) & set(contract.rq_ids)]
+            if not eligible:
+                raise FrameworkError("topic_mapping_missing",
+                                     "No accepted P2 idea cites a TopicBrief rq_id; replan instead of promoting")
         if len(eligible) < 2:
             raise FrameworkError("insufficient_accepted_ideas", "P2 needs two accepted idea branches")
         eligible.sort(key=lambda r: (r["weighted"], r["scores"].get("testability", 0),

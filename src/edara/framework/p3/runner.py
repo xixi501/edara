@@ -10,6 +10,7 @@ from ..domain.contracts import FrameworkError
 from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
 from .agents import Editor, FinalReviewer, write_proposal
+from ..topic.contract import ensure_from_brief
 from .db import ensure_schema
 
 
@@ -27,6 +28,7 @@ class P3Runner:
         self.reviewer_client = reviewer_client
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
+        ensure_from_brief(self.db)
         promoted = self.db.fetchone("SELECT * FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'")
         method = self.db.fetchone("SELECT * FROM p2_methods ORDER BY rowid DESC LIMIT 1")
         if promoted is None or method is None:

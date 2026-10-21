@@ -56,6 +56,7 @@ class P2GapDraft(Contract):
     mechanism_ids: tuple[str, ...] = ()
     conditions: tuple[str, ...] = ()
     reason: str = Field(min_length=4)
+    rq_ids: tuple[str, ...] = ()
 
 
 class P2GapOutput(Contract):
@@ -71,6 +72,7 @@ class P2IdeaDraft(Contract):
     falsifier: str = Field(min_length=8)
     evidence_ids: tuple[str, ...] = ()
     mechanism_ids: tuple[str, ...] = ()
+    rq_ids: tuple[str, ...] = ()
 
 
 class P2IdeaOutput(Contract):

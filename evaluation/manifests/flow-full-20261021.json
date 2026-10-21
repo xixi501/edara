@@ -22,7 +22,7 @@
     "No automatic rerun of the initial failed P3 command"
   ],
   "tests": {
-    "combined_targeted": 229
+    "combined_targeted": 236
   },
   "live": {
     "workspace": "D:/E-DARA-framework-data/bench-rows/full-row-6215-rel03b",

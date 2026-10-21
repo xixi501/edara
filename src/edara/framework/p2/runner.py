@@ -14,6 +14,7 @@ from ..p1a.db import Database, now
 from ..p1a.ingest import ingest_paper
 from .agents import (Canonicalizer, CrossLinker, MethodDesigner, P2Critic, P2Decider,
                      P2GapFinder, P2Ideator, P2MethodCritic, rollback, write_decision_brief)
+from ..topic.contract import ensure_from_brief
 from .db import ensure_schema
 from .policy import P2Policy, load_state
 
@@ -54,6 +55,7 @@ class P2Runner:
         self.max_steps = max_steps
         self.db = Database(self.workspace / "research.db")
         ensure_schema(self.db)
+        ensure_from_brief(self.db)
         self.db.meta_set("p2_mode", self.mode)
         self.db.meta_set("p2_schema", "edara.p2/v1")
         if self.db.meta_get("p2_budget_microusd") is None:

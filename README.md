@@ -23,7 +23,7 @@ E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是
 | 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
 | 当前架构 | P1a/P1b/P2/P3/P4a/P4b/bench/Scout/UI 已实现：`src/edara/framework/{p1a,p1b,p2,p3,p4a,p4b,bench,scout,ui}/`；旧 `edara-framework` 已删除 |
 | 文档 | P3 交接 `phase3.md`；P4a `phase4a.md`；P4b `phase4b.md`；P4b provisional positive |
-| 测试 | 当前 32 个测试文件、148 个 `test_` 函数；UI 16、Scout 5、P4b 4、bench adapter 7；P1/P2/P3/P4a/P4b/bench/Scout/P2-incremental/auto-supplement/flow-full/policy/version 定向 **229 passed** |
+| 测试 | 当前 34 个测试文件、155 个 `test_` 函数；UI 16、Scout 5、P4b 4、bench adapter 7；P1/P2/P3/P4a/P4b/bench/Scout/P2-incremental/auto-supplement/flow-full/policy/version 定向 **236 passed** |
 | 最新真实闭环 | row-6215：8-paper auto-supplement + P3 v4（9 claims）+ 四版本 P4b；工作区总费用 244,531 microUSD |
 
 ## 目标架构（P1 起）

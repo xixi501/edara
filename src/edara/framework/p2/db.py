@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS p2_gaps (
     mechanism_ids TEXT NOT NULL,
     conditions TEXT NOT NULL,
     reason TEXT NOT NULL,
+    rq_ids TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'proposed',
     created_at TEXT NOT NULL
 );
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS p2_ideas (
     falsifier TEXT NOT NULL,
     evidence_ids TEXT NOT NULL,
     mechanism_ids TEXT NOT NULL,
+    rq_ids TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'draft',
     created_at TEXT NOT NULL
 );
@@ -207,4 +209,14 @@ CREATE TABLE IF NOT EXISTS p2_impact_events (
 def ensure_schema(db: Database):
     ensure_p1b_schema(db)
     db.conn.executescript(SCHEMA)
+    _add_column(db, "p2_gaps", "rq_ids", "TEXT NOT NULL DEFAULT '[]'")
+    _add_column(db, "p2_ideas", "rq_ids", "TEXT NOT NULL DEFAULT '[]'")
+    from ..topic.contract import ensure_schema as ensure_topic_contract
+    ensure_topic_contract(db)
     db.conn.commit()
+
+
+def _add_column(db: Database, table: str, column: str, definition: str):
+    columns = {row["name"] for row in db.fetchall(f"PRAGMA table_info({table})")}
+    if column not in columns:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")

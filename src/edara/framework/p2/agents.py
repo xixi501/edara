@@ -326,6 +326,43 @@ class P2Ideator:
         return {"ideas": len(ideas)}
 
 
+IDEA_REVISION_SYSTEM = """You are a P2 Idea Reviser. Rewrite one idea in place using the reviewer's required changes.
+Return exactly one JSON object: {"title","mechanism","prediction","falsifier","rq_ids":[...]}.
+Keep the same gap and evidence; do not invent evidence. Make the primary RQ manipulation executable.
+"""
+
+
+class P2IdeaReviser:
+    def __init__(self, db: Database, client):
+        self.db = db
+        self.client = client
+
+    def run(self, idea_id: str, findings: list[str], job_id: str) -> dict:
+        row = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea_id,))
+        if row is None:
+            raise FrameworkError("idea_missing", "revision target does not exist")
+        contract = active_contract(self.db)
+        prompt = _canonical({"topic_contract": contract.model_dump(mode="json") if contract else None,
+                             "idea": dict(row), "findings": findings})
+        raw = self.client.complete_json(IDEA_REVISION_SYSTEM, prompt, job_id=job_id, kind="p2_idea_revision")
+        draft = P2IdeaDraft.model_validate({**raw, "gap_id": row["gap_id"],
+                                            "operator": row["operator"]})
+        old = _canonical(dict(row))
+        new = {"title": draft.title, "mechanism": draft.mechanism, "prediction": draft.prediction,
+               "falsifier": draft.falsifier,
+               "rq_ids": _canonical(list(valid_rq_ids(self.db, draft.rq_ids)))}
+        revision_id = "p2rev-" + _sha(_canonical({"idea": idea_id, "old": old, "new": new}))[:20]
+        with self.db.transaction() as conn:
+            conn.execute("INSERT OR IGNORE INTO p2_idea_revisions(revision_id,idea_id,old_json,new_json,findings,created_at) "
+                         "VALUES(?,?,?,?,?,?)",
+                         (revision_id, idea_id, old, _canonical(new), _canonical(findings), now()))
+            conn.execute("UPDATE p2_ideas SET title=?,mechanism=?,prediction=?,falsifier=?,rq_ids=?,status='draft' "
+                         "WHERE idea_id=?",
+                         (new["title"], new["mechanism"], new["prediction"], new["falsifier"], new["rq_ids"], idea_id))
+        self.db.conn.commit()
+        return {"revision_id": revision_id, "idea_id": idea_id, "rq_ids": json.loads(new["rq_ids"])}
+
+
 class P2Critic:
     def __init__(self, db: Database, client):
         self.db = db
@@ -429,9 +466,10 @@ class P2MethodCritic:
 
 
 class P2Decider:
-    def __init__(self, db: Database, *, alignment_panel=None):
+    def __init__(self, db: Database, *, alignment_panel=None, reviser=None):
         self.db = db
         self.alignment_panel = alignment_panel
+        self.reviser = reviser
 
     def _score(self, review) -> dict:
         weights = {"novelty": 0.30, "grounding": 0.30, "testability": 0.25, "specificity": 0.15}
@@ -468,8 +506,19 @@ class P2Decider:
                         contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
                         artifact_sha256=_sha(_canonical(dict(idea))),
                         job_id=f"p2-align-{idea['idea_id']}-{__import__('uuid').uuid4().hex[:6]}")
+                    if gate["decision"]["verdict"] == "partially_aligned" and self.reviser is not None:
+                        findings = [str(v.get("findings")) for v in gate.get("votes", [])]
+                        revised = self.reviser.run(
+                            idea["idea_id"], findings,
+                            f"p2-revise-{idea['idea_id']}-{__import__('uuid').uuid4().hex[:6]}")
+                        idea = self.db.fetchone("SELECT * FROM p2_ideas WHERE idea_id=?", (idea["idea_id"],))
+                        gate = self.alignment_panel.evaluate(
+                            contract, dict(idea), kind="p2_idea", target_id=idea["idea_id"],
+                            artifact_sha256=_sha(_canonical(dict(idea))),
+                            job_id=f"p2-align-revised-{idea['idea_id']}-{__import__('uuid').uuid4().hex[:6]}")
+                        item["revision"] = revised
                     item["alignment"] = gate["decision"]
-                    if gate["decision"]["verdict"] in {"aligned", "partially_aligned"}:
+                    if gate["decision"]["verdict"] == "aligned":
                         aligned.append(item)
                 eligible = aligned
                 if not eligible:

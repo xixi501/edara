@@ -19,6 +19,7 @@ from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
 from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
 from ..topic.planner import TopicPlanner
+from ..topic.review import AlignmentPanel, TopicReviewer
 from .control import set_status
 from .dispatch import Dispatcher
 from .loop import PolicyLoop
@@ -51,6 +52,19 @@ def _p2_clients(db, args, budget):
     names = ("atomize", "canonical", "cross", "gap", "idea", "critic", "method")
     return {name: LiveModelClient(db, critic_profile if name == "critic" else profile,
                                   budget_microusd=budget, phase="p2") for name in names}
+
+
+def _alignment_panel(workspace, paths, budget):
+    if not paths:
+        return None
+    db = Database(workspace / "research.db")
+    reviewers = []
+    for index, path in enumerate(paths):
+        profile = _profile(path)
+        reviewers.append(TopicReviewer(
+            LiveModelClient(db, profile, budget_microusd=budget, phase="alignment"),
+            reviewer=f"alignment-{index + 1}", family=profile.model_family))
+    return AlignmentPanel(db, reviewers)
 
 
 def _supplement_search(args):
@@ -90,6 +104,7 @@ def _parser():
     run.add_argument("--budget-microusd", type=int, default=50_000)
     run.add_argument("--policy-model-config", type=Path)
     run.add_argument("--audit-model-config", type=Path)
+    run.add_argument("--alignment-model-config", type=Path, action="append", default=[])
     run.add_argument("--p3-editor-model-config", type=Path)
     run.add_argument("--p3-reviewer-model-config", type=Path)
     run.add_argument("--p4b-generator-model-config", type=Path)
@@ -187,9 +202,12 @@ def main(argv=None) -> int:
                              if args.p4b_judge_model_config else None)
                 p2_parser = json.loads(args.p2_parser_config.read_text(encoding="utf-8")) if args.p2_parser_config else None
                 parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+                alignment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
+                                                   args.budget_microusd)
                 dispatcher = Dispatcher(args.workspace, mode="live", p3_editor=p3_editor,
                                        p3_reviewer=p3_reviewer, p4b_generator=p4b_generator,
                                        p4b_judge=p4b_judge,
+                                       alignment_panel=alignment_panel,
                                        p2_clients=_p2_clients(memory, args, args.budget_microusd),
                                        p2_parser_config=p2_parser,
                                        supplement_search=_supplement_search(args),
@@ -208,7 +226,8 @@ def main(argv=None) -> int:
                                            if (args.coverage_model_config or args.audit_model_config) else None,
                                            min_papers=args.min_papers, max_papers=args.max_papers),
                                        min_papers=args.min_papers, max_papers=args.max_papers)
-            config = {key: (str(value) if isinstance(value, Path) else value)
+            config = {key: ([str(item) for item in value] if key == "alignment_model_config" else
+                            str(value) if isinstance(value, Path) else value)
                       for key, value in vars(args).items() if key not in {"command", "workspace"}}
             result = PolicyLoop(args.workspace, policy, dispatcher, mode=args.mode,
                                 max_steps=args.max_steps, budget_microusd=args.budget_microusd,

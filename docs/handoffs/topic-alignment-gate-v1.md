@@ -1,6 +1,6 @@
 # Topic Alignment Gate v1
 
-> 状态：Phase 1 已实现；Panel/仲裁/Rubric v2 尚待实现。
+> 状态：Phase 1 确定性 Gate + Phase 2 Topic Panel + Phase 3 v2 candidate 已实现；P4b replan 与 UI 尚未完成。
 > 目标：阻止 P2/P3 在没有回答 TopicBrief 的情况下继续。
 
 ## 已实现
@@ -39,15 +39,23 @@
 - `aligned` 需要多数且无 misaligned；
 - 其余 → `partially_aligned` + arbitration。
 
+## Phase 2/3 已实现
+
+- `topic/review.py`：Topic Alignment Reviewer、3 人 panel、`review_panels/review_votes`；
+- P2 `P2Decider` 可接 `AlignmentPanel`，非 aligned 不 promote；
+- P3 `P3Runner` 在 Final Review 前跑 panel，非 aligned 直接 `topic_misaligned`；
+- `design/rubrics_v2.py`：v1 + 6 条新 criteria，`v2-candidate` 只注册 draft，不激活；
+- `policy/cli.py` 增加 `--alignment-model-config`（可重复 3 次）；
+- `policy/runtime.py` 支持 `alignment_model_configs`。
+
 ## 尚未实现
 
-- Topic Alignment Reviewer prompt/client；
 - Experiment Readiness Reviewer；
 - Claim–Evidence Auditor；
-- 3 模型投票与第三模型/人类仲裁；
-- Rubric v2；
+- 第三模型 arbiter / 人类仲裁 UI；
 - P4b negative → replan/revise；
-- UI Review Inbox。
+- UI Review Inbox；
+- live panel 验证。
 
 ## 测试
 

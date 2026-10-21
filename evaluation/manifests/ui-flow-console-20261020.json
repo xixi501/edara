@@ -51,7 +51,7 @@
     "file": "tests/framework/test_ui_server.py",
     "count": 16,
     "result": "16 passed",
-    "combined_targeted": 236
+    "combined_targeted": 242
   },
   "limits": [
     "No pause/resume or UI-launched run control.",

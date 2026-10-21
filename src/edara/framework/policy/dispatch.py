@@ -27,7 +27,8 @@ class Dispatcher:
                  supplement_search=None, scout_search=None, admission_mode: str = "fake",
                  admission_model_config: str | Path | None = None,
                  parser_config: dict | None = None, supplement_document=None,
-                 topic_planner=None, coverage_judge=None, min_papers: int = 3, max_papers: int = 12):
+                 topic_planner=None, coverage_judge=None, min_papers: int = 3, max_papers: int = 12,
+                 alignment_panel=None):
         self.scout_search = scout_search
         self.topic_planner = topic_planner or TopicPlanner(min_papers=min_papers, max_papers=max_papers)
         self.coverage_judge = coverage_judge or CoverageJudge(min_papers=min_papers, max_papers=max_papers)
@@ -40,6 +41,7 @@ class Dispatcher:
         self.p4b_generator = p4b_generator
         self.p4b_judge = p4b_judge
         self.p2_clients = p2_clients or {}
+        self.alignment_panel = alignment_panel
         self.p2_parser_config = p2_parser_config
         self.supplement_search = supplement_search
         self.admission_mode = admission_mode
@@ -98,7 +100,8 @@ class Dispatcher:
                               gap_client=self.p2_clients.get("gap"),
                               idea_client=self.p2_clients.get("idea"),
                               critic_client=self.p2_clients.get("critic"),
-                              method_client=self.p2_clients.get("method"))
+                              method_client=self.p2_clients.get("method"),
+                              alignment_panel=self.alignment_panel)
             try:
                 result = runner.run()
                 if result.get("status") != "done":
@@ -192,7 +195,8 @@ class Dispatcher:
             return result
         if decision.role == "p3":
             runner = P3Runner(self.workspace, mode=self.mode,
-                              budget_microusd=max(0, decision.budget_microusd))
+                              budget_microusd=max(0, decision.budget_microusd),
+                              alignment_panel=self.alignment_panel)
             try:
                 runner.editor_client = self.p3_editor
                 runner.reviewer_client = self.p3_reviewer

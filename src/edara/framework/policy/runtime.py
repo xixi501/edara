@@ -16,6 +16,7 @@ from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
 from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient
 from ..topic.planner import TopicPlanner
+from ..topic.review import AlignmentPanel, TopicReviewer
 from .dispatch import Dispatcher
 from .model import PolicyModel
 from .models import PolicyDecision
@@ -114,6 +115,16 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                        (LiveModelClient(memory, load_profile(config["audit_model_config"]),
                                         budget_microusd=budget, phase="coverage")
                         if config.get("audit_model_config") else None))
+    alignment_paths = config.get("alignment_model_configs") or []
+    alignment_panel = None
+    if alignment_paths:
+        reviewers = []
+        for index, path in enumerate(alignment_paths):
+            profile = load_profile(path)
+            reviewers.append(TopicReviewer(
+                LiveModelClient(memory, profile, budget_microusd=budget, phase="alignment"),
+                reviewer=f"alignment-{index + 1}", family=profile.model_family))
+        alignment_panel = AlignmentPanel(memory, reviewers)
     dispatcher = Dispatcher(workspace, mode="live",
                             p3_editor=client("p3_editor_model_config", "p3"),
                             p3_reviewer=client("p3_reviewer_model_config", "p3"),
@@ -129,5 +140,6 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             supplement_document=config.get("supplement_document"),
                             topic_planner=TopicPlanner(topic_client, min_papers=min_papers, max_papers=max_papers),
                             coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
-                            min_papers=min_papers, max_papers=max_papers)
+                            min_papers=min_papers, max_papers=max_papers,
+                            alignment_panel=alignment_panel)
     return Runtime(policy, audit, dispatcher, memory)

@@ -44,6 +44,14 @@ CREATE TABLE IF NOT EXISTS policy_steps (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS policy_steps_run ON policy_steps(policy_run_id, step);
+CREATE TABLE IF NOT EXISTS budget_grants (
+    grant_id TEXT PRIMARY KEY,
+    policy_run_id TEXT NOT NULL,
+    amount_microusd INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 

@@ -113,10 +113,16 @@ def _parser():
     show = c.add_parser("show")
     show.add_argument("--workspace", type=Path, required=True)
     show.add_argument("--run", required=True)
-    for name, status in (("pause", "paused"), ("cancel", "cancelled")):
+    for name, status in (("pause", "paused"), ("cancel", "cancelled"), ("stop", "stopped")):
         control = c.add_parser(name)
         control.add_argument("--workspace", type=Path, required=True)
         control.add_argument("--run", required=True)
+    budget = c.add_parser("budget")
+    budget.add_argument("--workspace", type=Path, required=True)
+    budget.add_argument("--run", required=True)
+    budget.add_argument("--amount-microusd", type=int, required=True)
+    budget.add_argument("--actor", default="user")
+    budget.add_argument("--reason", required=True)
     return p
 
 
@@ -126,10 +132,15 @@ def main(argv=None) -> int:
         if args.command in {"plan", "state"}:
             print(json.dumps(plan(args.workspace), ensure_ascii=False, sort_keys=True, indent=2))
             return 0
-        if args.command in {"pause", "cancel"}:
+        if args.command in {"pause", "cancel", "stop"}:
             print(json.dumps(set_status(args.workspace, args.run,
-                                        "paused" if args.command == "pause" else "cancelled"),
+                                        {"pause": "paused", "cancel": "cancelled", "stop": "stopped"}[args.command]),
                              ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "budget":
+            from .budget import grant
+            print(json.dumps(grant(args.workspace, args.run, args.amount_microusd,
+                                   actor=args.actor, reason=args.reason), ensure_ascii=False, indent=2))
             return 0
         if args.command == "runs":
             db = Database(args.workspace / "research.db")

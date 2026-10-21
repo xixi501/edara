@@ -54,6 +54,12 @@ class RubricActionRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+class BudgetRequest(BaseModel):
+    amount_microusd: int = Field(gt=0)
+    actor: str = "user"
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class PolicyStartRequest(BaseModel):
     mode: Literal["fake", "live"] = "fake"
     execute: bool = True
@@ -396,15 +402,16 @@ class Workspace:
                                                 "FROM policy_steps WHERE policy_run_id=? ORDER BY step",
                                           (run["policy_run_id"],))
                 run["can_pause"] = run["status"] == "running"
-                run["can_resume"] = bool(run.pop("resumable")) and run["status"] in {"paused", "cancelled"}
+                run["can_resume"] = bool(run.pop("resumable")) and run["status"] in {"paused", "cancelled", "paused_budget"}
             return {"runs": runs}
         finally:
             conn.close()
 
     def policy_control(self, policy_run_id: str, action: str) -> dict:
         from ..policy.control import set_status
-        if action in {"pause", "cancel"}:
-            return set_status(self.path, policy_run_id, "paused" if action == "pause" else "cancelled")
+        if action in {"pause", "cancel", "stop"}:
+            return set_status(self.path, policy_run_id,
+                              {"pause": "paused", "cancel": "cancelled", "stop": "stopped"}[action])
         if action != "resume":
             raise HTTPException(400, "unknown policy control")
         conn = self.connect()
@@ -415,12 +422,17 @@ class Workspace:
             conn.close()
         if row is None:
             raise HTTPException(404, "unknown policy run")
-        if row["status"] not in {"paused", "cancelled"}:
+        if row["status"] not in {"paused", "cancelled", "paused_budget"}:
             raise HTTPException(409, f"cannot resume from {row['status']}")
         if not row["config_json"]:
             raise HTTPException(409, "policy run has no stored config")
         return {"policy_run_id": policy_run_id, "status": "resume_ready",
                 "config": json.loads(row["config_json"])}
+
+    def policy_budget(self, policy_run_id: str, request: BudgetRequest) -> dict:
+        from ..policy.budget import grant
+        return grant(self.path, policy_run_id, request.amount_microusd,
+                     actor=request.actor, reason=request.reason)
 
     def policy(self) -> dict:
         from ..policy.state import plan
@@ -561,6 +573,10 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None) -> F
                        "allow_new_version": request.allow_new_version})
         policy_run_id = app.state.policy_workers.start(workspace.path, config)
         return {"policy_run_id": policy_run_id, "status": "started"}
+
+    @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/budget")
+    def budget_policy_run(run_id: str, policy_run_id: str, request: BudgetRequest):
+        return get(run_id).policy_budget(policy_run_id, request)
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/{action}")
     def control_policy_run(run_id: str, policy_run_id: str, action: str):

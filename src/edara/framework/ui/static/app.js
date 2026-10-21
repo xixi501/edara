@@ -258,7 +258,9 @@
         <span class="muted">${esc(run.status)} · ${money(run.budget_microusd)} budget</span>
         <span style="margin-left:12px">${run.can_pause ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','pause')">Pause</button>` : ""}
           ${run.can_resume ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','resume')">Resume</button>` : ""}
-          ${run.status === "running" ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','cancel')">Cancel</button>` : ""}</span></div>
+          ${run.status === "paused_budget" ? `<button class="btn" onclick="policyBudget('${esc(run.policy_run_id)}')">Add budget</button>` : ""}
+          ${run.status === "running" ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','cancel')">Cancel</button>` : ""}
+          ${run.status === "paused_budget" ? `<button class="btn" onclick="policyControl('${esc(run.policy_run_id)}','stop')">Stop</button>` : ""}</span></div>
         <div class="table-wrap"><table><thead><tr><th>Step</th><th>Action</th><th>Role</th><th>Status</th><th>Cost</th><th>Error</th></tr></thead>
         <tbody>${(run.steps || []).map((step) => `<tr><td>${n(step.step)}</td><td>${esc(step.action)}</td>
           <td>${esc(step.role || "—")}</td><td>${badge(step.status)}</td><td>${money(step.cost_microusd)}</td>
@@ -272,6 +274,20 @@
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({mode: defaults.available ? "live" : "fake", execute: true,
                               max_steps: 4, budget_microusd: 50000})});
+      setTimeout(() => renderTab(), 350);
+    } catch (error) {
+      $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;
+    }
+  }
+
+  async function policyBudget(policyRunId) {
+    const amount = Number(prompt("Additional budget in microUSD:", "50000"));
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    try {
+      await api(`/api/runs/${state.active}/policy-runs/${policyRunId}/budget`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({amount_microusd: amount, actor: "ui", reason: "user budget grant"})});
+      await api(`/api/runs/${state.active}/policy-runs/${policyRunId}/resume`, {method: "POST"});
       setTimeout(() => renderTab(), 350);
     } catch (error) {
       $("#content").innerHTML = `<div class="card error">${esc(error.message)}</div>`;

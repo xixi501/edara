@@ -7,7 +7,9 @@ import uuid
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
+from .budget import effective as effective_budget
 from .db import ensure_schema
 from .lease import acquire, heartbeat, release
 from .models import PolicyDecision
@@ -46,6 +48,7 @@ class PolicyLoop:
         self.run_id = run_id or ("policy-" + uuid.uuid4().hex[:16])
         prior = 0
         if self.resume:
+            self.budget_microusd = effective_budget(self.db, self.run_id)
             row = self.db.fetchone("SELECT COALESCE(SUM(cost_microusd),0) n FROM policy_steps WHERE policy_run_id=?",
                                    (self.run_id,))
             prior = int(row["n"] or 0)
@@ -68,6 +71,13 @@ class PolicyLoop:
     def _settle_reservation(self):
         self.db.execute("UPDATE policy_runs SET reserved_microusd=0 WHERE policy_run_id=?", (self.run_id,))
         self.db.conn.commit()
+
+    def _pause_budget(self, reason: str) -> dict:
+        self._settle_reservation()
+        self.db.execute("UPDATE policy_runs SET status='paused_budget', error=?, ended_at=? WHERE policy_run_id=?",
+                        (reason, now(), self.run_id))
+        self.db.conn.commit()
+        return {"status": "paused_budget", "run_id": self.run_id, "reason": reason}
 
     def _record_run(self, status: str, error: str | None = None):
         sha = _sha({"workspace": str(self.workspace), "mode": self.mode,
@@ -214,8 +224,7 @@ class PolicyLoop:
                 if current and current["status"] in {"paused", "cancelled"}:
                     return {"status": current["status"], "run_id": self.run_id, "steps": step}
                 if self._remaining() <= 0:
-                    self._record_run("budget_exceeded")
-                    return {"status": "budget_exceeded", "run_id": self.run_id, "steps": step}
+                    return self._pause_budget("run budget exhausted")
                 cost_before = self._total_cost()
                 self._step_cost_before = cost_before
                 observation = build(self.workspace, budget_microusd=self.budget_microusd,
@@ -228,6 +237,8 @@ class PolicyLoop:
                         decision = self.policy_model.decide(
                             observation, repair_error=error, job_id=f"{self.run_id}:step:{step}")
                         break
+                    except BudgetExceeded as exc:
+                        return self._pause_budget(str(exc))
                     except Exception as exc:
                         error = str(exc)
                 if decision is None:
@@ -256,11 +267,7 @@ class PolicyLoop:
                 if self.execute and decision.action == "dispatch":
                     available = self._remaining()
                     if available <= 0:
-                        self._record_step(step, observation, decision, audit=None, status="budget_exceeded")
-                        self.db.execute("UPDATE policy_runs SET status='budget_exceeded', ended_at=? WHERE policy_run_id=?",
-                                        (now(), self.run_id))
-                        self.db.conn.commit()
-                        return {"status": "budget_exceeded", "run_id": self.run_id}
+                        return self._pause_budget("run budget exhausted before dispatch")
                     if decision.budget_microusd > available:
                         decision = decision.model_copy(update={"budget_microusd": available})
                 dispatch_step = (self._reserve_dispatch(step, observation, decision)
@@ -277,6 +284,8 @@ class PolicyLoop:
                     try:
                         audit = self.audit_model.audit(decision, observation,
                                                        job_id=f"{self.run_id}:audit:{step}").model_dump(mode="json")
+                    except BudgetExceeded as exc:
+                        return self._pause_budget(str(exc))
                     except Exception as exc:
                         self._record_step(step, observation, decision, audit=None, status="audit_failed", error=str(exc))
                         self.db.execute("UPDATE policy_runs SET status='audit_failed', error=?, ended_at=? WHERE policy_run_id=?",
@@ -314,6 +323,9 @@ class PolicyLoop:
                 self._reserve(decision.budget_microusd)
                 try:
                     result = self.dispatcher.dispatch(decision)
+                except BudgetExceeded as exc:
+                    self._finish_reserved(dispatch_step, audit=audit, status="dispatch_failed", error=str(exc))
+                    return self._pause_budget(str(exc))
                 except Exception as exc:
                     self._finish_reserved(dispatch_step, audit=audit, status="dispatch_failed", error=str(exc))
                     self.db.execute("UPDATE policy_runs SET status='dispatch_failed', error=?, ended_at=? WHERE policy_run_id=?",
@@ -322,14 +334,16 @@ class PolicyLoop:
                     return {"status": "dispatch_failed", "run_id": self.run_id, "error": str(exc)}
                 actual = self._total_cost() - cost_before
                 self._settle_reservation()
-                if actual > decision.budget_microusd:
+                if self._total_cost() - self.start_cost > self.budget_microusd:
                     self._finish_reserved(dispatch_step, audit=audit, status="budget_exceeded",
-                                          error=f"actual {actual} exceeded action budget {decision.budget_microusd}",
+                                          error=f"total {self._total_cost() - self.start_cost} exceeded run budget",
                                           result=result)
-                    self.db.execute("UPDATE policy_runs SET status='budget_exceeded', ended_at=? WHERE policy_run_id=?",
-                                    (now(), self.run_id))
-                    self.db.conn.commit()
-                    return {"status": "budget_exceeded", "run_id": self.run_id, "actual_microusd": actual}
+                    return self._pause_budget("run budget exhausted after dispatch")
+                if actual > decision.budget_microusd:
+                    self._finish_reserved(dispatch_step, audit=audit, status="done_with_overrun",
+                                          error=f"actual {actual} exceeded soft action budget {decision.budget_microusd}",
+                                          result=result)
+                    continue
                 self._finish_reserved(dispatch_step, audit=audit, status="done", result=result)
             self.db.execute("UPDATE policy_runs SET status='max_steps', ended_at=? WHERE policy_run_id=?",
                             (now(), self.run_id))

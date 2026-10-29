@@ -575,6 +575,46 @@ def validate_core_set(raw, packet):
     return result
 
 
+def _core_review_source_coverage(material, findings):
+    """Count exact atom/criterion support, never a whole group's blanket verdict.
+
+    A partially grounded group can leave checks open only when its references
+    belong to papers in that group. Other sections provide context, not exact
+    support. Single-atom wrong-source and wholly ungrounded findings still fail.
+    """
+    atom_sources = {atom["atom_id"]: {
+        ref for source in material["sources"] if source.get("paper_id") == atom.get("paper_id")
+        for ref in (source.get("paper_id"), source.get("source_ref"), atom.get("section_id")) if ref}
+        for atom in material["atoms"]}
+    paper_by_atom = {atom["atom_id"]: atom.get("paper_id") for atom in material["atoms"]}
+    accepted = {key: set() for key in ("source_semantics", "unit_conditions")}
+    examined = {key: set() for key in accepted}
+    ungrounded = {key: set() for key in accepted}
+    for finding in findings:
+        if finding.criterion not in accepted:
+            continue
+        atoms, refs = set(finding.atom_ids), set(finding.source_refs)
+        if finding.verdict == "needs_revision":
+            examined[finding.criterion].update(atoms)
+            continue
+        supported = {atom for atom in atoms if refs & atom_sources.get(atom, set())}
+        missing = atoms - supported
+        if missing:
+            papers = {paper_by_atom.get(atom) for atom in atoms}
+            group_refs = {ref for source in material["sources"] if source.get("paper_id") in papers
+                          for ref in (source.get("paper_id"), source.get("source_ref"),
+                                      *(s.get("section_id") for s in source["sections"])) if ref}
+            if len(atoms) < 2 or not supported or not refs <= group_refs:
+                _fail("Source-semantic acceptance must cite each atom's corresponding source material")
+        elif not refs:
+            _fail("Source-semantic acceptance must cite each atom's corresponding source material")
+        accepted[finding.criterion].update(supported)
+        examined[finding.criterion].update(supported)
+        ungrounded[finding.criterion].update(missing)
+    unresolved = {key: values - examined[key] for key, values in ungrounded.items()}
+    return accepted, unresolved, atom_sources
+
+
 def validate_core_review(raw, packet):
     material = _material(packet, "core_review")
     result = CoreSetReview.model_validate(raw)
@@ -583,22 +623,15 @@ def validate_core_review(raw, packet):
     core = {v.atom_id for v in draft.items if v.role == "core"}
     refs = _source_refs(material)
     seen, criteria = set(), set()
-    semantically_checked = {key: set() for key in ("source_semantics", "unit_conditions")}
-    atom_sources = {atom["atom_id"]: {
-        ref for source in material["sources"] if source.get("paper_id") == atom.get("paper_id")
-        for ref in (source.get("paper_id"), source.get("source_ref"), atom.get("section_id")) if ref}
-        for atom in material["atoms"]}
     for item in result.findings:
         _subset(item.atom_ids, known, "Review atom references")
         allowed_refs = refs | {v["candidate_id"] for v in material["candidates"]} if item.criterion in {"relevance", "coverage"} else refs
         _subset(item.source_refs, allowed_refs, "Review source references")
         seen.update(item.atom_ids)
         criteria.add(item.criterion)
-        if item.criterion in semantically_checked and item.verdict == "accepted":
-            if not item.source_refs or any(
-                    not set(item.source_refs) & atom_sources.get(identity, set()) for identity in item.atom_ids):
-                _fail("Source-semantic acceptance must cite each atom's corresponding source material")
-            semantically_checked[item.criterion].update(item.atom_ids)
+    semantically_checked, unresolved, _ = _core_review_source_coverage(material, result.findings)
+    if any(unresolved.values()):
+        _fail("Source-semantic acceptance must cite each atom's corresponding source material")
     if criteria != set(CRITERIA) or seen != known:
         _fail("Independent Review must cover the complete candidate set and rubric")
     negative = any(item.verdict == "needs_revision" for item in result.findings)

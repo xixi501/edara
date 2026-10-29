@@ -32,6 +32,7 @@ Return only the requested findings; other checks and an overall verdict are outs
 COVERAGE_ERRORS = {
     "Independent Review must cover the complete candidate set and rubric",
     "Core semantics and units need independent source-backed findings",
+    "Source-semantic acceptance must cite each atom's corresponding source material",
 }
 
 
@@ -58,19 +59,13 @@ def _missing_checks(packet, report):
     core={item.atom_id for item in draft.items if item.role=="core"}
     refs=contracts._source_refs(material)
     candidates={item["candidate_id"] for item in material["candidates"]}
-    atom_sources={atom["atom_id"]:{ref for source in material["sources"] if source.get("paper_id")==atom.get("paper_id")
-        for ref in (source.get("paper_id"),source.get("source_ref"),atom.get("section_id")) if ref}
-        for atom in material["atoms"]}
-    seen=set();criteria=set();accepted={criterion:set() for criterion in ("source_semantics","unit_conditions")}
+    seen=set();criteria=set()
     for finding in reviewed.findings:
         contracts._subset(finding.atom_ids,known,"Original Review atom references")
         contracts._subset(finding.source_refs,refs|candidates if finding.criterion in {"relevance","coverage"} else refs,
                           "Original Review source references")
         seen.update(finding.atom_ids);criteria.add(finding.criterion)
-        if finding.criterion in accepted and finding.verdict=="accepted":
-            if not finding.source_refs or any(not set(finding.source_refs)&atom_sources.get(atom,set()) for atom in finding.atom_ids):
-                _fail("An incorrect original source-backed finding cannot be changed by completion")
-            accepted[finding.criterion].update(finding.atom_ids)
+    accepted,ungrounded,atom_sources=contracts._core_review_source_coverage(material,reviewed.findings)
     if criteria!=set(contracts.CRITERIA):
         _fail("This bounded completion requires the original five-criterion report")
     if (reviewed.verdict=="accepted")==any(f.verdict=="needs_revision" for f in reviewed.findings):
@@ -80,10 +75,10 @@ def _missing_checks(packet, report):
         missing.append({"check_id":"core-check-"+digest([packet["packet_sha256"],criterion,atom])[:20],
             "criterion":criterion,"atom_id":atom,"proposed_role":known[atom].role,
             "source_material_refs":sorted(atom_sources.get(atom,set()))})
-    if reviewed.verdict=="accepted":
-        for criterion in ("source_semantics","unit_conditions"):
-            for item in draft.items:
-                if item.atom_id in core-accepted[criterion]:add(criterion,item.atom_id)
+    for criterion in ("source_semantics","unit_conditions"):
+        required=ungrounded[criterion] | (core-accepted[criterion] if reviewed.verdict=="accepted" else set())
+        for item in draft.items:
+            if item.atom_id in required:add(criterion,item.atom_id)
     covered=seen|{item["atom_id"] for item in missing}
     for item in draft.items:
         if item.atom_id not in covered:add("relevance",item.atom_id)

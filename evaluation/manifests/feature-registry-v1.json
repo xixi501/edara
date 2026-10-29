@@ -35622,7 +35622,7 @@
         "cross-stage"
       ],
       "problem": "A captured and settled independent CoreSet Review can retain valid findings while omitting source-semantic, unit-condition or whole-candidate rubric checks. The current paper-selection completion authority cannot authorize scientific Review supplementation, and an accepted but incomplete original verdict must not predetermine the missing judgments.",
-      "expected_behavior": "Derive exact missing checks from the original frozen CoreSet Review request/raw/contract/profile/round/draft/report while leaving validate_core_review unchanged. Preserve original findings, verdicts, reasons, order, failures and fees under server-locked hashes. Send the complete original ScopeProjector/ReviewPacket exactly once plus missing check obligations, but no previous Reviewer judgment text or feedback, external VStress or old Idea. Use dedicated core-review-completion/v1 authority and core_review_completion_authorization, output-correction/v6, the original independent Reviewer profile, existing R2 quotation/Topic-run-action budgets, one bounded child and saved-response replay; paper_selection authority cannot authorize it and unknown cannot acquire another slot. Supplemental check_id/verdict/reason/source_refs may be accepted or needs_revision. Deterministically append to unchanged original findings and derive the combined verdict so any negative remains needs_revision, never locking the original positive result. Run the entire original validator after combination, preserving seen==known, full rubric and every selected core source-backed semantics/units/quotation Gate. Charge the new child separately within the same Topic cap; normal pipeline formal publication and all-core exploration remain required.",
+      "expected_behavior": "Derive exact missing checks from the original frozen CoreSet Review request/raw/contract/profile/round/draft/report while retaining all scientific Gate obligations; X116 supersedes the original frozen-validator implementation constraint with shared exact pair coverage. Preserve original findings, verdicts, reasons, order, failures and fees under server-locked hashes. Send the complete original ScopeProjector/ReviewPacket exactly once plus missing check obligations, but no previous Reviewer judgment text or feedback, external VStress or old Idea. Use dedicated core-review-completion/v1 authority and core_review_completion_authorization, output-correction/v6, the original independent Reviewer profile, existing R2 quotation/Topic-run-action budgets, one bounded child and saved-response replay; paper_selection authority cannot authorize it and unknown cannot acquire another slot. Supplemental check_id/verdict/reason/source_refs may be accepted or needs_revision. Deterministically append to unchanged original findings and derive the combined verdict so any negative remains needs_revision, never locking the original positive result. Run the entire original validator after combination, preserving seen==known, full rubric and every selected core source-backed semantics/units/quotation Gate. Charge the new child separately within the same Topic cap; normal pipeline formal publication and all-core exploration remain required.",
       "non_goals": [
         "No weakening of validate_core_review, seen==known, whole rubric, per-core semantics/units, source bindings, quotation checks, independent Review or all-core scientific Gates.",
         "No paper_selection-authority reuse for Review, changed original findings/verdict/reasons/order, original response/failure/fee rewrite or forced accepted combination.",
@@ -35670,7 +35670,7 @@
         "observation": "Verified committed pyproject/Git anchor only, not the current dirty source identity. Exact pre-X113 affected source/tests/Registry/authoritative documents and dirty patch are preserved in data_root/topic-core-round-20261028/new-round/core-review-completion/registration-baseline/source-manifest.json and source-before.zip. The complete validate_core_review function and SHA are frozen separately in that manifest and must remain unchanged. X107 explicitly permits only topic_paper_selection; this planned dedicated Review completion cannot borrow that permission. Registration precedes implementation authorization."
       },
       "implementation": {
-        "boundary": "Derive exact missing checks from the original frozen CoreSet Review request/raw/contract/profile/round/draft/report while leaving validate_core_review unchanged. Preserve original findings, verdicts, reasons, order, failures and fees under server-locked hashes. Send the complete original ScopeProjector/ReviewPacket exactly once plus missing check obligations, but no previous Reviewer judgment text or feedback, external VStress or old Idea. Use dedicated core-review-completion/v1 authority and core_review_completion_authorization, output-correction/v6, the original independent Reviewer profile, existing R2 quotation/Topic-run-action budgets, one bounded child and saved-response replay; paper_selection authority cannot authorize it and unknown cannot acquire another slot. Supplemental check_id/verdict/reason/source_refs may be accepted or needs_revision. Deterministically append to unchanged original findings and derive the combined verdict so any negative remains needs_revision, never locking the original positive result. Run the entire original validator after combination, preserving seen==known, full rubric and every selected core source-backed semantics/units/quotation Gate. Charge the new child separately within the same Topic cap; normal pipeline formal publication and all-core exploration remain required.",
+        "boundary": "Derive exact missing checks from the original frozen CoreSet Review request/raw/contract/profile/round/draft/report while retaining all scientific Gate obligations; X116 supersedes the original frozen-validator implementation constraint with shared exact pair coverage. Preserve original findings, verdicts, reasons, order, failures and fees under server-locked hashes. Send the complete original ScopeProjector/ReviewPacket exactly once plus missing check obligations, but no previous Reviewer judgment text or feedback, external VStress or old Idea. Use dedicated core-review-completion/v1 authority and core_review_completion_authorization, output-correction/v6, the original independent Reviewer profile, existing R2 quotation/Topic-run-action budgets, one bounded child and saved-response replay; paper_selection authority cannot authorize it and unknown cannot acquire another slot. Supplemental check_id/verdict/reason/source_refs may be accepted or needs_revision. Deterministically append to unchanged original findings and derive the combined verdict so any negative remains needs_revision, never locking the original positive result. Run the entire original validator after combination, preserving seen==known, full rubric and every selected core source-backed semantics/units/quotation Gate. Charge the new child separately within the same Topic cap; normal pipeline formal publication and all-core exploration remain required.",
         "commits": [],
         "paths": [
           "src/edara/framework/execution/correction.py",
@@ -35991,6 +35991,110 @@
           "evidence": "evaluation/manifests/current-capabilities-v1.json#policy_reference_recovery_20261029",
           "status": "in_progress",
           "note": "143 affected tests passed; historical failure and source-bound logs retained outside Git. Real current-round recovery pending."
+        }
+      }
+    },
+    {
+      "feature_id": "P333-X116",
+      "title": "Exact pair coverage for partial grouped CoreSet reviews",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Grouped independent reviews may cite only some exact sections; previous validator rejects the entire group before existing missing-check completion can assess ungrounded pairs.",
+      "expected_behavior": "Distinguish partially source-backed grouped Review findings from single-atom wrong-source or wholly unbacked findings. Count only exact supported atom/criterion pairs. A partial group must contain at least one exact-backed pair and cite only source material from papers of its listed atoms; every missing claimed pair, including noncore, remains an obligation. Original report alone still fails; existing bounded independent completion appends exact missing checks without sending old Reviewer judgments. Preserve original report, response, failure and fees. All candidate/rubric, per-core semantics/units/quote and independent all-core Gates remain; any negative finding makes the combined verdict needs_revision. Supersede X113 frozen-validator implementation constraint while retaining its scientific obligations and one-child authority.",
+      "non_goals": [
+        "No automatic citation insertion or source-semantic acceptance; no resampling already grounded opinions.",
+        "No changes to historical raw, findings, failures, costs, budget limits, original profiles or unknown delivery handling."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md"
+      ],
+      "consumers": [
+        "CoreSet independent Review validator",
+        "Existing X113 missing-check authority and R2 output correction",
+        "Normal CoreSet publication and all-core Gate"
+      ],
+      "dependencies": {
+        "components": [
+          "Existing X113 completion_basis, immutable ReviewPacket and normal R2 correction; no alternative controller required"
+        ],
+        "feature_ids": [
+          "P333-X113",
+          "P333-X114"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "84f5858750af5167b65bbf1246625446909a6913",
+        "dirty": true,
+        "dirty_patch_sha256": "c38d84f2ec07d4027f87a58d27c07cfe64f26ed69438334e79975d1a2ecae9bd",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/topic_core_contracts.py",
+            "sha256": "9407ab9c7e44388b4aac9ec40bce1cfdd01c0365b506ef36ba78889a68bdc211"
+          },
+          {
+            "path": "src/edara/framework/policy/core_review_completion.py",
+            "sha256": "c628d5bbfacc0a79e104fa9374e8cc3df98530def8f5275d3cacc44bfe4d096a"
+          },
+          {
+            "path": "tests/framework/test_core_review_completion.py",
+            "sha256": "cbbcfab40196a2fd029929214e969ff22441f3991f65f330d2792a7fde2871a0"
+          },
+          {
+            "path": "tests/framework/test_core_review_completion_execution.py",
+            "sha256": "5288bf6924c5291ca73a15d9406589ded45d5dabbfb45cd7695fc60b3b2b6bde"
+          }
+        ],
+        "input_bundle_sha256": "332dbaf2c490968d70634beda5e25b8a8da9d00ce77362212f704b9caa985edd",
+        "observation": "Registration precedes code changes. Fresh round paused with no inflight operations. Original grouped unit_conditions finding covers 12 atoms; 4 lack their exact section references, while all cited sections belong to papers in the group. Original complete settled response, failures and costs preserved. Existing X113/R2 completion reused; no parallel controller."
+      },
+      "implementation": {
+        "boundary": "Distinguish partially source-backed grouped Review findings from single-atom wrong-source or wholly unbacked findings. Count only exact supported atom/criterion pairs. A partial group must contain at least one exact-backed pair and cite only source material from papers of its listed atoms; every missing claimed pair, including noncore, remains an obligation. Original report alone still fails; existing bounded independent completion appends exact missing checks without sending old Reviewer judgments. Preserve original report, response, failure and fees. All candidate/rubric, per-core semantics/units/quote and independent all-core Gates remain; any negative finding makes the combined verdict needs_revision. Supersede X113 frozen-validator implementation constraint while retaining its scientific obligations and one-child authority.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/policy/core_review_completion.py",
+          "tests/framework/test_core_review_completion.py",
+          "tests/framework/test_core_review_completion_execution.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_core_review_completion.py::test_grouped_missing_pairs_include_noncore_and_preserve_original_findings",
+          "tests/framework/test_core_review_completion.py::test_partial_group_never_hides_incorrect_source_binding",
+          "tests/framework/test_core_review_completion_execution.py::test_grouped_completion_preserves_original_response_and_normal_gate"
+        ],
+        "metrics": [
+          {
+            "metric_id": "ungrounded_pairs_require_independent_review",
+            "evidence_field": "checks.ungrounded_pairs_require_independent_review",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "reason": "Generic fixed-response replay; current fresh round independently recorded outside Git.",
+          "cases": [],
+          "manifest": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "offline_validation": {
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_grouped_review_20261029",
+          "status": "in_progress",
+          "note": "117 distinct affected cases pass across preserved initial and focused correction runs; independent live supplement pending."
         }
       }
     }

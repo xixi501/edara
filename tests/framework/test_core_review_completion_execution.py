@@ -15,7 +15,7 @@ from edara.framework.execution.store import transaction
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.policy import core_review_completion as completion, topic_core as core, topic_core_contracts as contracts
 from edara.framework.policy.entrypoints import start_job, finish_job
-from tests.framework.test_core_review_completion import completion_factory, completion_case, supplement
+from tests.framework.test_core_review_completion import completion_factory, completion_case, supplement, grouped_report
 from tests.framework.test_research_rounds import research, CAP
 from tests.framework.test_retained_liabilities import liability_rows
 
@@ -132,6 +132,12 @@ def test_review_completion_authority_cannot_be_widened(completion_case,field,val
     with pytest.raises(FrameworkError):
         with repair(c,authority=auth):pass
     assert len(c['sent'])==before
+
+
+@pytest.mark.parametrize('negative',[False,True])
+def test_grouped_completion_preserves_original_response_and_normal_gate(completion_factory,negative):
+    case=completion_factory(mutate=grouped_report)
+    test_original_profile_completion_preserves_science_and_reaches_exact_core_gate(case,negative)
 
 
 def test_independent_review_cannot_use_paper_authority_or_another_profile(completion_case):

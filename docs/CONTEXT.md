@@ -10,6 +10,8 @@
 
 atomize的singular/plural兼容归属X54既有结构化输出投影，是原冻结schema下的无损格式维护；不归入X113科学补缺，也不按字段新建Feature。当前独立维护索引记录新源码/测试，原X54 frozen baseline/result/implementation/fixed_tests保持。
 
+新fresh轮的12篇初始来源已完成；新的CoreDraft提出15核心、11支持、2背景和1排除。其独立CoreReview被准确章节覆盖检查阻塞，尚未冻结核心。X116先登记后扩展已有X113补审：分组意见未准确支持的atom/criterion按缺项处理，只有来源确属组内论文且至少一个准确支持时可申请；原报告单独仍不合格，原判断保留，补审负评可阻止接受。此决定替换X113初版固定validator实现的约束，保留完整科学义务；旧轮13核心的历史结果不因此更改。
+
 ## 当前恢复：CoreSet独立Review缺项追加（2026-10-29，X113）
 
 本轮33候选、13拟选核心的原Review保存5 findings但缺21 checks（2 semantics、11 units、8非core relevance）。X113保持完整原Gate，采用专属授权和单child补充，旧判断锁在服务器而不作为补充prompt中的正面引导；新组合允许needs_revision，不继承原accepted锁正。复用X107执行/预算/回执机制，不借paper_selection权限。

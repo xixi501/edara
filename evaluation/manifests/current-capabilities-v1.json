@@ -10178,5 +10178,55 @@
     "live_original_operations_unchanged": 4,
     "live_correction_attempts": 1,
     "live_correction_cost_microusd": 691
+  },
+  "core_grouped_review_20261029": {
+    "feature_id": "P333-X116",
+    "baseline_commit": "84f5858750af5167b65bbf1246625446909a6913",
+    "verified_at": "2026-10-29T15:17:03.612578+00:00",
+    "source_version": "0434d0dd881f8df5fa9991cb13f72ea8e348654196a46f9598e3483cacabb249",
+    "runs": [
+      {
+        "name": "core-grouped-reproduction",
+        "tests": 2,
+        "failed": 2,
+        "errors": 0,
+        "seconds": 1.737,
+        "sha256": "3b2444d5564b403f8c296ec0baf1d885a1d7fa7acb2def7eed58fe3c28709e10"
+      },
+      {
+        "name": "core-grouped-01",
+        "tests": 116,
+        "failed": 2,
+        "errors": 0,
+        "seconds": 39.457,
+        "sha256": "3155793436486052027e9f13ec6b450285660997475034c37b10271e3c2a322d"
+      },
+      {
+        "name": "core-grouped-02",
+        "tests": 6,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 4.126,
+        "sha256": "e73794784bc7069662952dc1f408155ae77afa72a47306c5211b53016ec7de91"
+      }
+    ],
+    "checks": {
+      "ungrounded_pairs_require_independent_review": true,
+      "noncore_obligations_preserved": true,
+      "negative_supplement_prevents_acceptance": true,
+      "original_response_failure_cost_preserved": true,
+      "unknown_does_not_reopen_slot": true,
+      "live_recovery_completed": false
+    },
+    "readonly_preview": {
+      "missing_checks": 14,
+      "core_checks": 13,
+      "noncore_checks": 1,
+      "real_model_calls": 0,
+      "database_changed": false,
+      "quote_bound_microusd": 173535,
+      "capacity_status": "unverified"
+    },
+    "note": "114 passed and 2 fixture expectations failed because foreign IDs were rejected earlier by the immutable wire schema. Corrected these assertions; 6 targeted tests passed, including the added different-paper context rejection. Combined 117 distinct affected cases now pass; live scientific completion pending."
   }
 }

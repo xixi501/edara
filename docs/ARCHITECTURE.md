@@ -18,7 +18,9 @@ AdmissionRunner 的下载、已处理来源复用及已解析章节读取统一�
 
 ## P333-X113：CoreSet Review缺项追加
 
-policy/core_review_completion.py以completion_basis/build_authorization从原冻结request/raw/contract/profile/round/CoreSet packet与报告推导缺项，core-review-completion/v1绑定原报告/5 findings和missing_checks摘要、max_attempts=1。validate_core_review函数保持原样：seen==known、完整rubric、各拟选核心的source_semantics/unit_conditions及对应来源/quote绑定不变；错误的已有来源绑定不能被伪装成缺项。
+policy/core_review_completion.py以completion_basis/build_authorization从原冻结request/raw/contract/profile/round/CoreSet packet与报告推导缺项，core-review-completion/v1绑定原报告/5 findings和missing_checks摘要、max_attempts=1。seen==known、完整rubric、各拟选核心的source_semantics/unit_conditions及对应来源/quote要求保持。
+
+X116替换X113初版“validator函数字节不变”的实现约束：validator与缺项推导共用准确atom/criterion来源覆盖投影。分组正面意见只有部分原子被准确来源支持时，至少一个原子须已有准确引用，且全部引用必须来自该组原子所属论文；同论文其他章节仅作上下文，不算该原子的准确支持。单原子错绑、整组无准确支持、外来来源继续拒绝。每个未支持的原有声明（含非core）与尚缺核心检查均须独立补审；原报告单独仍失败。已有正确支持的检查不重采样，原findings不删改；组合任一负评仍为needs_revision，全部核心接受仍须准确来源及quote证据。
 
 model_packet/completion_schema保留完整原ScopeProjector/ReviewPacket，仅出现一次；只向补充模型发送缺项check_id及所需材料，输出为check_id/verdict/reason/source_refs。原Reviewer findings/判词/理由/反馈仅由服务器锁定hash，不进入模型输入或schema，不加入外部VStress/旧Idea。completion_result保留原findings顺序和值、追加新findings，按全部原/新判断推导组合verdict：任一needs_revision即needs_revision，原accepted不锁正；再运行完整原validator。
 

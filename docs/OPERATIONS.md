@@ -53,6 +53,8 @@ round-preview用SQLite mode=ro/query_only核对契约、mandate、预算、租�
 
 使用core_review_completion.completion_basis/build_authorization核对原完整settled响应与准确缺项，通过既有R2 correction提交独立core_review_completion_authorization，wire为output-correction/v6。冻结原request/raw/contract/profile/round/CoreSet/报告、原findings和missing_checks摘要及一个child；不能用paper_selection授权、改已有判断、重买整份意见或因unknown再开槽。补充仍可needs_revision，组合任一负评即needs_revision，所有原Core Review Gate照常执行。
 
+X116允许从部分准确绑定的分组意见派生缺项：同组论文的另一章节不会自动补成准确引用；缺失的非core声明同样进入补审。先核对冻结packet与当前CoreSet一致、原完整settled响应和缺项失败保留，再使用同一预览、预算、原Reviewer profile及单child。没有准确支持的整组、单原子错绑或引用另一论文不能获得这项权限。补充可以拒绝；恢复本身不发布CoreSet，也不授予Idea或Plan资格。
+
 完整原packet只出现一次，旧Reviewer判断文本不发送，服务器保留hash。原成功调用实测input/output为385161/4453 tokens；补充wire比原请求增加29061 bytes，这不是新的token计数，capacity仍unverified。报价上界173535 microUSD与实际费用分开；原Reviewer profile不变，预算仍用原Topic/run/action范围。
 
 actual-completion-proof.json记录child call-c6f2145cdfcb970c17c28842、exec-86177a57a14a44d2b561527a869aecd2仅1 attempt，settled46824 microUSD；原5 findings不变，追加21 checks后组合accepted。该proof时正式CoreSet记录尚未发布；随后actual-core-set-frozen.json记录正常pipeline正式消费原5+补21组合Review并accepted冻结13核心/3 coverage gaps，记录为core-record-cfc640aeab51172f7ddd42225780c307。resume-progress-22.json显示进入core_exploration、13 required/0 reviewed、usable_for_idea=false；进行中的目标绑定查询不按全局失败处理。

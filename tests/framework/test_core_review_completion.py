@@ -8,6 +8,7 @@ from jsonschema import Draft202012Validator
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope,job_scope
 from edara.framework.execution.output_catalog import semantic_failure
+from edara.framework.execution.output_contract import OutputIssue
 from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import canonical
 from edara.framework.p1a.client import LiveModelClient
@@ -141,3 +142,61 @@ def test_original_bad_source_binding_is_not_missing_check_authority(completion_f
     case=completion_factory(mutate=lambda body:body["findings"][0].update(source_refs=[]))
     with pytest.raises(FrameworkError):
         completion.completion_basis(case["db"].conn,case["origin"])
+
+
+def grouped_report(body):
+    body["findings"][0].update(atom_ids=["e1","e2","e3"],source_refs=["s"])
+
+
+@pytest.mark.parametrize("negative",[False,True])
+def test_grouped_missing_pairs_include_noncore_and_preserve_original_findings(completion_factory,negative):
+    case=completion_factory(mutate=grouped_report)
+    with pytest.raises(FrameworkError,match="corresponding source material"):
+        contracts.validate_core_review(case["original_report"],case["packet"])
+    basis=completion.completion_basis(case["db"].conn,case["origin"])
+    assert [(x["criterion"],x["atom_id"]) for x in basis["missing_checks"]]==[
+        ("source_semantics","e2"),("source_semantics","e3"),("unit_conditions","e2")]
+    assert basis["missing_checks"][1]["proposed_role"]=="supporting"
+    assert "ORIGINAL_REPORT_FINDING_" not in json.dumps(completion.model_packet(basis))
+    combined=completion.completion_result(case["original_report"],supplement(basis,negative=negative),basis)
+    assert combined["findings"][:5]==case["original_report"]["findings"]
+    assert combined["verdict"]==("needs_revision" if negative else "accepted")
+    contracts.validate_core_review(combined,case["packet"])
+    # A positive grouped claim about a noncore atom cannot silently disappear.
+    incomplete=deepcopy(combined);incomplete["findings"].pop(6)
+    with pytest.raises(FrameworkError,match="corresponding source material"):
+        contracts.validate_core_review(incomplete,case["packet"])
+
+
+@pytest.mark.parametrize("atoms,refs",[
+    (["e2"],["s"]),(["e2","e3"],["s"]),(["e1","e2"],[]),
+    (["e1","e2"],["s","foreign-source"]),(["e1","foreign-atom"],["s"]),
+])
+def test_partial_group_never_hides_incorrect_source_binding(completion_factory,atoms,refs):
+    if "foreign-atom" in atoms or "foreign-source" in refs:
+        # The immutable wire contract rejects foreign IDs before publication.
+        with pytest.raises(OutputIssue,match="enum"):
+            completion_factory(mutate=lambda body:body["findings"][0].update(atom_ids=atoms,source_refs=refs))
+        return
+    case=completion_factory(mutate=lambda body:body["findings"][0].update(atom_ids=atoms,source_refs=refs))
+    with pytest.raises(FrameworkError):
+        completion.completion_basis(case["db"].conn,case["origin"])
+
+
+def test_other_section_in_group_paper_does_not_establish_exact_pair(completion_factory):
+    case=completion_factory(mutate=lambda body:body["findings"][0].update(
+        atom_ids=["e1","e2"],source_refs=["s","s3"]))
+    basis=completion.completion_basis(case["db"].conn,case["origin"])
+    assert ("source_semantics","e2") in [(c["criterion"],c["atom_id"]) for c in basis["missing_checks"]]
+    combined=completion.completion_result(case["original_report"],supplement(basis),basis)
+    contracts.validate_core_review(combined,case["packet"])
+
+
+def test_partial_group_cannot_use_another_papers_context(completion_case):
+    material=deepcopy(completion_case["packet"]["review_packet"]["artifact"])
+    material["sources"].append({"paper_id":"other-paper","source_ref":"other-source",
+                                "sections":[{"section_id":"other-section"}]})
+    report=deepcopy(completion_case["original_report"])
+    report["findings"][0].update(atom_ids=["e1","e2"],source_refs=["s","other-section"])
+    with pytest.raises(FrameworkError,match="corresponding source material"):
+        contracts._core_review_source_coverage(material,contracts.CoreSetReview.model_validate(report).findings)

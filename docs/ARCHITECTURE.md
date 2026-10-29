@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X115：Policy引用约束与原交付schema恢复
+
+organize_evidence的ReadTask.problem_refs加入现有action_contract引用登记，schema与消费者使用同一可用问题别名及结构化诊断。错误引用仍被拒绝，原合同已有policy_task授权时才能使用既有有界纠正，锁定原offer_id，保留原响应、失败、attempt和费用，后续行动审计与科学Gate继续生效。
+
+selection_packet复用原先用于preparation的已交付schema恢复：所有带OutputContract的保存Policy请求，先核对原packet生成的完整输出schema与原合同，再把原schema放回同一Offer验证完整菜单、目录、观察和repair输入。新schema不改写旧请求，不授予新字段或新引用；无合同的旧QuestionTask仍走精确历史形状。没有新增控制器、修复循环或付费调用协议。
+
 ## P333-X114：审核后端点投影与完整来源发布
 
 scout/admission.project_source_evidence 是纯读取投影，生产提取结果与 policy/atom_evidence 保存结果消费使用同一实现。extracted_evidence_ids 保留原提取清单，evidence_ids 只包含当前通过来源忠实性审核的端点；evidence_projection 绑定原论文/raw SHA、选中章节、目标摘要和被排除项的 Review ID/目标摘要/findings。缺失、跨来源、跨处理轮次、未审核、原文或审核指纹改变均拒绝，不能静默过滤。明确拒绝必须有对应的当前 RuleReviewer 回执。零有效端点形成 no_source_bound_evidence 或 no_relevant_sections，不调用关系模型，也不自动写 sufficient/gap。

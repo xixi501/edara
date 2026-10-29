@@ -263,7 +263,7 @@ GROUPED_CONCLUSION_REFS = (*CONCLUSION_REFS,
                    ("$defs", "GroupedSearchDisposition", "properties", "source_refs", "items")),
 )
 SPECS = {
-    "organize_evidence": ActionSpec(ReadTask),
+    "organize_evidence": ActionSpec(ReadTask, (PROBLEMS,)),
     "seek_evidence": ActionSpec(SearchTask, (PROBLEMS,)),
     "admit_evidence": ActionSpec(ReadTask, (PROBLEMS,), ("source", "upload", "paper"), required_target=True),
     "inspect": ActionSpec(ReadTask, (PROBLEMS,), ("source", "upload", "paper", "section", "version", "evidence", "search", "collection", "execution", "family", "policy_step", "outcome", "problem", "job")),

@@ -96,6 +96,28 @@ def test_schema_registry_disagreement_fails_before_model_dispatch(monkeypatch):
     assert failed.value.diagnostics["failures"][0]["correctable"] is False
 
 
+@pytest.mark.parametrize('problems', [True, False])
+def test_organize_task_schema_and_consumer_share_problem_references(research, problems):
+    observation = view(research)
+    observation['topic_core'] = {'round_id': 'round-fixture', 'operations': [
+        {'operation': 'paper_selection', 'summary': 'Select relevant sources.'}]}
+    if not problems:
+        observation['problems'] = []
+    offer = next(o for o in offers_from_view(observation) if o.action == 'organize_evidence')
+    task = {'purpose': 'Organize source material.', 'problem_refs': []}
+    if problems:
+        task['problem_refs'] = [next(k for k, v in offer.catalog.items() if v['kind'] == 'problem')]
+    assert Draft202012Validator(offer.task_schema).is_valid(task)
+    compile_selection(offer, _selection(offer, task))
+    task['problem_refs'] = ['unbound-storage-id']
+    assert not Draft202012Validator(offer.task_schema).is_valid(task)
+    with pytest.raises(FrameworkError) as failed:
+        compile_selection(offer, _selection(offer, task))
+    detail = failed.value.diagnostics['failures'][0]
+    assert detail['field_path'] == 'research_task.problem_refs.0'
+    assert detail['correctable'] is True
+
+
 def test_new_audit_uses_shared_output_targets_and_rejects_source_as_evidence():
     observation = observed()
     observation["literature_hits"] = [{"hit_id": "source-A", "title": "Unadmitted source metadata"}]

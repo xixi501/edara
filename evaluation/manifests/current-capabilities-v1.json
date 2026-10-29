@@ -9937,14 +9937,14 @@
   },
   "source_endpoint_projection": {
     "feature_id": "P333-X114",
-    "status": "offline_verified",
+    "status": "live_running",
     "scope": "Generic reviewed endpoints and source publication, followed by offline and fresh real-round acceptance",
     "evidence_root": "data_root/mainchain-fresh-20261029",
     "reproduction": {
       "failed": 2,
       "evidence": "reproduction.xml"
     },
-    "live_round_started": false,
+    "live_round_started": true,
     "scientific_target_achieved": false,
     "history_preserved": true,
     "source_version": "7d0a0300d4ac0e305ca935741b81d9aeca7b967af3b410bf18667d6eab2fc404",
@@ -9970,6 +9970,39 @@
       "replay_new_calls": 0,
       "real_model_calls": 0
     },
-    "registry_valid_features": 229
+    "registry_valid_features": 229,
+    "implementation_commit": "cbe0cca774d3772073484e35d1f352946be73e50",
+    "live_round_id": "round-5215502107992897136155b3d3bc980e",
+    "live_execution_id": "exec-d6b9d32c4d7242e28d033f38d7162fd3",
+    "live_launch_record": "data_root/mainchain-fresh-20261029/live-launch-record.json"
+  },
+  "policy_reference_recovery_20261029": {
+    "feature_id": "P333-X115",
+    "verified_at": "2026-10-29T13:24:13.932886+00:00",
+    "source_version": "d18f2b6a684d2ffe2af57e20a871deeb5fe33043f9e7d055d31117858e7d1d02",
+    "runs": [
+      {
+        "name": "policy-repair-01",
+        "tests": 37,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 4.98,
+        "sha256": "0096f4a9619162b0f9c341bd0c5e98dba6f163042f977131311ab7e55efa5b78"
+      },
+      {
+        "name": "policy-repair-02",
+        "tests": 143,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 12.115,
+        "sha256": "3c00796fc3cd8deb60c218a7c1b4be70d9cf49dd590c5b6b9a8617806a0e50cb"
+      }
+    ],
+    "checks": {
+      "saved_schema_and_response_preserved": true,
+      "original_packet_readonly_verifies": true,
+      "live_recovery_completed": false
+    },
+    "note": "Initial 36 passed / 1 assertion failed because both original-input rejection paths are valid; assertion now verifies operation_identity_conflict. Final affected suite 143 passed. No scientific gate changed."
   }
 }

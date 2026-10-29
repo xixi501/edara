@@ -35806,7 +35806,9 @@
       },
       "implementation": {
         "boundary": "Generic source projection and complete source publication in existing admission/Policy paths, with bounded recovery and fresh-round validation.",
-        "commits": [],
+        "commits": [
+          "cbe0cca774d3772073484e35d1f352946be73e50"
+        ],
         "paths": [
           "src/edara/framework/scout/admission.py",
           "src/edara/framework/policy/atom_evidence.py",
@@ -35863,6 +35865,108 @@
         "commits": [],
         "preserve_evidence": true,
         "strategy": "git_revert"
+      }
+    },
+    {
+      "feature_id": "P333-X115",
+      "title": "Policy reference contracts and immutable delivered-schema replay",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "The organize_evidence ReadTask omits problem_refs from the shared reference registry, so schemas accept storage IDs while the compiler rejects them without bounded-correction diagnostics. Historical schema replay is inconsistently limited to one preparation protocol.",
+      "expected_behavior": "Register every organize_evidence problem reference in the existing structural contract; use the same typed alias checks and existing frozen policy_task correction. Rebuild immutable saved Policy menus with their originally delivered content-addressed task schemas while still checking the complete original menu, reference identities, observation, repair input and OutputContract. Preserve original failures, responses, attempts and costs; corrected drafts still require the normal action audit and scientific Gates.",
+      "non_goals": [
+        "No new controller or repair loop; no reviewer resampling, scientific acceptance, unknown resend or budget reset.",
+        "No change to old records or source/Review scope."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/TASKS.md"
+      ],
+      "consumers": [
+        "PolicyModel saved selection replay",
+        "Shared Policy task schema and typed compiler",
+        "Existing R2 policy_task correction"
+      ],
+      "dependencies": {
+        "components": [
+          "Existing selection_packet delivered-schema replay and shared action_contract registry; archived scan finds no replacement immutable Policy mechanism"
+        ],
+        "feature_ids": [
+          "P333-X54",
+          "P333-X114"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "cbe0cca774d3772073484e35d1f352946be73e50",
+        "dirty": true,
+        "dirty_patch_sha256": "94bd82d4bd32d9de33ad5a45cbedda8b5741956db97aae1e5fa2054f7ad5ec1b",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "e67950bcdc9a3f368b2cb600153a4a085d84963642943ea9994391ccf0b08579"
+          },
+          {
+            "path": "src/edara/framework/policy/selection_packet.py",
+            "sha256": "e48cb4a0f5163b2cc74511550018953433b83fc50d2bb1f2ef33c07d38cbf9ba"
+          },
+          {
+            "path": "tests/framework/test_policy_correction.py",
+            "sha256": "a612fb949a0c9c1dc0c7da99a7cfd37dbb4a0ae1bdc1729d2d5c4fd12f03070c"
+          },
+          {
+            "path": "tests/framework/test_policy_action_contract.py",
+            "sha256": "fa659747348406e257fb1b83c996ac3a748300d554432f769a7f1d1de79b787e"
+          }
+        ],
+        "input_bundle_sha256": "0b91bc5ec63693f45bb91442539a5716695485b10cb24e1d378e804d354ab502",
+        "observation": "Source untouched since X114 commit. Existing user AGENTS.md and fresh-launch documentation updates remain. The live failure is a settled response; no worker or in-flight call remains. Registration precedes implementation."
+      },
+      "implementation": {
+        "boundary": "Reuse the existing registry, immutable saved schema validation and bounded correction; no new recovery command.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/selection_packet.py",
+          "tests/framework/test_policy_correction.py",
+          "tests/framework/test_policy_action_contract.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_correction.py::test_organize_reference_registry_fix_recovers_original_paid_selection",
+          "tests/framework/test_policy_action_contract.py::test_organize_task_schema_and_consumer_share_problem_references"
+        ],
+        "metrics": [
+          {
+            "metric_id": "saved_schema_and_response_preserved",
+            "evidence_field": "checks.saved_schema_and_response_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "reason": "Generic offline failure/recovery fixture; live new-round recovery reported separately.",
+          "cases": [],
+          "manifest": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "offline_validation": {
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#policy_reference_recovery_20261029",
+          "status": "in_progress",
+          "note": "143 affected tests passed; historical failure and source-bound logs retained outside Git. Real current-round recovery pending."
+        }
       }
     }
   ],

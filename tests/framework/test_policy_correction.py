@@ -61,13 +61,60 @@ def test_policy_corrects_the_frozen_offer_task_and_replays_without_rebuy(researc
         assert OperationService(db.conn).get(origin)["raw"] == original["raw"]
         changed = deepcopy(observation)
         changed["problems"] = []
-        with pytest.raises(FrameworkError, match="Original Policy input differs"):
+        with pytest.raises(FrameworkError) as changed_input:
             policy.select([offer.model_dump(mode="json") for offer in offers], changed, job_id="policy-original")
+        assert changed_input.value.code == 'operation_identity_conflict'
     assert [item["correction"] for item in sent] == [False, True]
     assert sent[1]["packet"]["locked_fields"] == {"offer_id": good["offer_id"]}
     assert sent[1]["packet"]["original_output"] == malformed
     assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='policy_audit'")["n"] == 0
     assert db.fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == 0
+
+
+def test_organize_reference_registry_fix_recovers_original_paid_selection(research, monkeypatch):
+    from dataclasses import replace
+    from edara.framework.policy.action_contract import SPECS
+    from edara.framework.policy.selection_packet import saved_selection_request
+    db, _, _ = research
+    observation = view(research)
+    observation['topic_core'] = {'round_id': 'round-fixture', 'operations': [
+        {'operation': 'paper_selection', 'summary': 'Select relevant sources for this round.'}]}
+    current = offers_from_view(observation)
+    chosen = next(o for o in current if o.action == 'organize_evidence')
+    alias = next(k for k, v in chosen.catalog.items() if v['kind'] == 'problem')
+    good = {'offer_id': chosen.offer_id, 'reason': 'Read sources for the declared problem.',
+            'research_task': {'purpose': 'Select relevant source material.', 'problem_refs': [alias]}}
+    malformed = deepcopy(good)
+    malformed['research_task']['problem_refs'] = [chosen.catalog[alias]['id']]
+    sent = _send(monkeypatch, malformed, good)
+    client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+    with execution_scope(db, kind='policy-fixture', budget_microusd=200_000,
+                         config={'profile': _profile().model_dump(mode='json')}):
+        _job(db, 'organize-original')
+        with monkeypatch.context() as historical:
+            historical.setitem(SPECS, 'organize_evidence', replace(SPECS['organize_evidence'], references=()))
+            old = offers_from_view(observation)
+            with pytest.raises(OutputIssue):
+                PolicyModel(client).select([o.model_dump(mode='json') for o in old], observation,
+                                           job_id='organize-original')
+        assert len(sent) == 1
+        origin = client.last_call_id
+        original = deepcopy(OperationService(db.conn).get(origin))
+        request = deepcopy(saved_selection_request(client, 'organize-original'))
+        policy = PolicyModel(client)
+        selected = policy.select([o.model_dump(mode='json') for o in current], observation,
+                                 job_id='organize-original')
+        assert selected.model_dump(mode='json') == good
+        assert offer_to_decision(chosen, selected).problem_ids == (chosen.catalog[alias]['id'],)
+        assert policy.select([o.model_dump(mode='json') for o in current], observation,
+                             job_id='organize-original') == selected
+        assert saved_selection_request(client, 'organize-original') == request
+        after = OperationService(db.conn).get(origin)
+        assert after['raw'] == original['raw'] and after['attempts'] == original['attempts']
+        assert all(item in after['processing'] for item in original['processing'])
+    assert [item['correction'] for item in sent] == [False, True]
+    assert sent[1]['packet']['locked_fields'] == {'offer_id': chosen.offer_id}
+    assert sent[1]['packet']['original_output'] == malformed
 
 
 @pytest.mark.parametrize("fault", ["missing_scientific_field", "outside_evidence"])

@@ -221,8 +221,8 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
 def verify_saved_selection(saved, frozen, observation, repair_error=None):
     """Replay never substitutes a saved answer for different caller inputs."""
     packet = json.loads(saved["user"])
-    if packet.get('observation',{}).get('preparation_task_runtime')=='preparation-task/v2':
-        # New saved calls own their delivered schema. Recheck envelope bindings,
+    if saved.get('output_contract') is not None:
+        # Contract-bound saved calls own their delivered schema. Recheck envelope bindings,
         # not today's task-model schema definitions. The R2 request/receipt hash
         # remains the authority for this immutable saved request.
         from ..execution.output_contract import OutputContract

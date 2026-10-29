@@ -10062,6 +10062,37 @@
       "available_microusd": 15584759,
       "source_commit": "70b681d733b80292a869880dc4d208ad18f620f3",
       "source_version": "81bb48bf80442eb077229b97aec0a6cb1bf90f0b4bababe10828ac47317373e7"
+    },
+    "live_first_core_checkpoint": {
+      "path": "data_root/mainchain-fresh-20261029/first-core-checkpoint.json",
+      "sha256": "9610a5766f2dcf30ec495a321c3bb6ee6fe991c168260ac105550aa85455b47b",
+      "source_version": "d6910d08efe5f816ce49c6502a0272abd847267c3980ec2034fb14bc6b997e31",
+      "implementation_commit": "ca8cff54c1fa2d416ca02ae64e73fc31fe90ec07",
+      "observed_at": "2026-10-29T18:43:38.092599+00:00",
+      "core": {
+        "stage": "core_exploration",
+        "counts": {
+          "required": 15,
+          "reviewed": 1,
+          "sufficient": 0,
+          "gap": 1,
+          "pending": 14,
+          "technical_wait": 0,
+          "evidence_units": 46
+        },
+        "usable_for_idea": false,
+        "blocking_reasons": [
+          "topic_core_exploration_required"
+        ]
+      },
+      "round_settled_cost_microusd": 844740,
+      "topic_settled_cost_microusd": 4156600,
+      "historical_unknown_hold_microusd": 771860,
+      "calls_measured": 187,
+      "same_model_input_duplicate_groups": 0,
+      "multiple_attempt_operations": 0,
+      "policy_cost_microusd": 494508,
+      "note": "Snapshot includes a new Policy request in flight; its temporary hold is retained in the original proof. First qualified exploration is a scoped gap, not empirical confirmation. All-core Gate still blocks Idea."
     }
   },
   "policy_reference_recovery_20261029": {
@@ -10825,7 +10856,27 @@
       "path": "data_root/mainchain-fresh-20261029/exploration-binding-live-preview.json",
       "sha256": "fc4291a9df2ed3d25ad60fa67aaad0bc1fc52c61e941253582d4510febf2739e"
     },
-    "note": "119 affected tests and complete fresh workflow pass on source d00feb55856c6891e4dc8cf12c4df0944de579d41409b9812e50729b6a15b1c5. Two positive cases fail before the change. Original live gap opinion has 13 exact fact/Review bindings, omits four duplicate IDs and is unchanged. Read-only readiness is not publication. The following read-scope maintenance is verified separately."
+    "note": "119 affected tests and complete fresh workflow pass on source d00feb55856c6891e4dc8cf12c4df0944de579d41409b9812e50729b6a15b1c5. Two positive cases fail before the change. Original live gap opinion has 13 exact fact/Review bindings, omits four duplicate IDs and is unchanged. Read-only readiness is not publication. The following read-scope maintenance is verified separately.",
+    "implementation_commit": "ca8cff54c1fa2d416ca02ae64e73fc31fe90ec07",
+    "live_publication": {
+      "path": "data_root/mainchain-fresh-20261029/first-core-checkpoint.json",
+      "sha256": "9610a5766f2dcf30ec495a321c3bb6ee6fe991c168260ac105550aa85455b47b",
+      "source_version": "d6910d08efe5f816ce49c6502a0272abd847267c3980ec2034fb14bc6b997e31",
+      "implementation_commit": "ca8cff54c1fa2d416ca02ae64e73fc31fe90ec07",
+      "observed_at": "2026-10-29T18:43:38.092599+00:00",
+      "assessment": {
+        "record_id": "core-record-fed415ddbb3f64c5e609bfd37fe2afad",
+        "target_id": "ev-38d6b568178693ff45f91284",
+        "status": "gap",
+        "call_id": "call-7dbaebae1cd990f35a32182e",
+        "job_id": "job-7e9ed602986b4b33b6c75acd78b6b25b",
+        "packet_sha256": "67240294ae8f99f622ff52da4606f1daf84f3b7f88cb6cf1f7ed49589461e0be",
+        "created_at": "2026-10-29T18:40:49.974068+00:00"
+      },
+      "original_opinion_preserved": true,
+      "recovery_model_calls": 0,
+      "assessment_cost_microusd": 6311
+    }
   },
   "core_packet_reads_20261030": {
     "feature_id": "P333-X75",
@@ -10866,6 +10917,7 @@
       "path": "data_root/mainchain-fresh-20261029/core-packet-scoped-after.json",
       "sha256": "64a4402f3fb54ecdb25527c4db62ab2cc7a0b772a64ef0ae404e2c177d949d81"
     },
-    "note": "One existing scoped_read decorator on the pure builder; no cross-call cache or new controller. Actual packet CPU profile falls from 29.77 to 7.29 seconds. 58 affected boundary/receipt/invalidation tests pass after this change; the complete fresh workflow immediately preceding it is separate source-bound evidence."
+    "note": "One existing scoped_read decorator on the pure builder; no cross-call cache or new controller. Actual packet CPU profile falls from 29.77 to 7.29 seconds. 58 affected boundary/receipt/invalidation tests pass after this change; the complete fresh workflow immediately preceding it is separate source-bound evidence.",
+    "implementation_commit": "ca8cff54c1fa2d416ca02ae64e73fc31fe90ec07"
   }
 }

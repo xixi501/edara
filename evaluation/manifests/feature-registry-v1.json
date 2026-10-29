@@ -36162,7 +36162,9 @@
       },
       "implementation": {
         "boundary": "Within the existing public PDF download, resolve one HTML landing page reached from an explicit DOI URL only when metadata repeats that exact DOI and declares one distinct citation_pdf_url. Keep the original URL, DOI, page hash and declaration in the HTTP receipt, validate each destination with the existing pinned public HTTPS transport, clear cookies, enforce the same 60-second and six-request boundary plus a 2 MiB HTML and aggregate byte limit, and require a complete final PDF. Wrong/missing/conflicting DOI, ambiguous links, unsafe destinations, a second HTML page, access challenges and non-PDF output remain blocked. Resume the original atom evidence operation without rebuying captured search, screening, source extraction or reviews; preserve original HTTP failure events and model fees. No new controller, model role, budget, source ID replacement or scientific acceptance. Existing access guards block old invalid-HTML failures before the repaired downloader runs. Add one capability-bound technical retry only for an original HTTP 200 HTML/pdf_invalid receipt from an exact DOI URL, without challenge and without a previous doi-pdf-declaration/v1 attempt. The new downloader marks every outcome with its discovery capability; a new failed attempt closes this retry, ordinary Retry-After remains bounded at three. No challenge/permission/unknown or arbitrary invalid PDF qualifies.",
-        "commits": [],
+        "commits": [
+          "bbbd8032999eb9ae2d0f8fb072d179e272f6b39f"
+        ],
         "paths": [
           "src/edara/framework/scout/landing.py",
           "src/edara/framework/scout/admission.py",
@@ -36208,7 +36210,130 @@
         "offline_validation": {
           "status": "in_progress",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#doi_pdf_landing_20261029",
-          "note": "88 affected tests pass after the preserved source-guard integration failure; real resume pending."
+          "note": "88 affected cases passed; full fresh workflow passed to plan_reviewed in 179.15 seconds. Original DOI failure recovered by normal resume, complete PDF verified, original 88 model operations unchanged; target scientific exploration still pending."
+        }
+      }
+    },
+    {
+      "feature_id": "P333-X118",
+      "title": "Shared source draft contracts and automatic bounded correction",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Target relation author output uses an unconstrained schema while its consumer requires exact candidate identities, leaving routine structural defects outside normal correction.",
+      "expected_behavior": "Use one packet-bound schema for exact candidate coverage and reference validation; missing, repeated or foreign identifiers fail structurally before publication. Reuse existing source_draft correction with at most two paid R2 children for unpublished within-source and target relation drafts. Normal consumers automatically recover compatible captured v1 drafts under the registered role policy, appending delivered/effective contract hashes to correction provenance without replacing the old contract, request, raw, failure or fee. Same slots survive pause, interruption, unknown and replay. A correction remains an author draft, never an independent opinion or scientific acceptance; Critic and all-core Gate remain mandatory. No new recovery command, manual candidate edits, special operation authority or controller.",
+      "non_goals": [
+        "No independent Review resampling or opinion rewriting.",
+        "No historical response mutation, unknown resend, budget increase or case-specific recovery script."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md"
+      ],
+      "consumers": [
+        "Source and target relation draft consumers",
+        "R2 output correction and pending-output recovery",
+        "Independent relation Critic and core exploration Gate"
+      ],
+      "dependencies": {
+        "components": [
+          "Existing source_draft and complete_validated path replaces divergent target consumer checks; no additional orchestration dependency."
+        ],
+        "feature_ids": [
+          "P333-X60",
+          "P333-X114"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "bbbd8032999eb9ae2d0f8fb072d179e272f6b39f",
+        "dirty": true,
+        "dirty_patch_sha256": "c38d84f2ec07d4027f87a58d27c07cfe64f26ed69438334e79975d1a2ecae9bd",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/output_catalog.py",
+            "sha256": "ef740e0c92265ef75df6cae5ea3f7eecfbd73149342cc2b83567d17aa8167a6a"
+          },
+          {
+            "path": "src/edara/framework/execution/output_contract.py",
+            "sha256": "cfe5039ed16bd524562e988df0f0762ae66127d877b041de35b78c237a857682"
+          },
+          {
+            "path": "src/edara/framework/execution/correction.py",
+            "sha256": "869eac0760374bc2b0b3e16d9deceef8f309b7886e26e5c39cef7c9092055b08"
+          },
+          {
+            "path": "src/edara/framework/execution/output.py",
+            "sha256": "bef9976fa2a9aa5b46d63baa65bf3c3dc9fe0db7ea97f298b85d55ee7f4ba024"
+          },
+          {
+            "path": "src/edara/framework/p2/agents.py",
+            "sha256": "58ae04c1f6611afce8533fd1f2b131557b2ad6f87cc7bd8fceae300d78dda1f8"
+          },
+          {
+            "path": "tests/framework/test_source_relation_contract.py",
+            "sha256": "2a3b5717e49fc8223471fbda57a0e7178b9760083733d57e7e2139fe8bf8dbbc"
+          },
+          {
+            "path": "tests/framework/test_atom_evidence_loop.py",
+            "sha256": "1c580e9ef5ecac56f367e9284f72d58b5541241cbfedff6d5b993461be02a32a"
+          }
+        ],
+        "input_bundle_sha256": "95e94aeb22a9097b5f67a0b02f6b787c820ea7d8d7dc8024603c5d36a966a4ba",
+        "observation": "Registered before code changes. Fresh execution paused at revision 9 with worker stopped; target relation output includes every supplied candidate plus a foreign extra ID. Delivered contract lacks typed endpoints and correction authority; original failure retained."
+      },
+      "implementation": {
+        "boundary": "Use one packet-bound schema for exact candidate coverage and reference validation; missing, repeated or foreign identifiers fail structurally before publication. Reuse existing source_draft correction with at most two paid R2 children for unpublished within-source and target relation drafts. Normal consumers automatically recover compatible captured v1 drafts under the registered role policy, appending delivered/effective contract hashes to correction provenance without replacing the old contract, request, raw, failure or fee. Same slots survive pause, interruption, unknown and replay. A correction remains an author draft, never an independent opinion or scientific acceptance; Critic and all-core Gate remain mandatory. No new recovery command, manual candidate edits, special operation authority or controller.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/execution/output_contract.py",
+          "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/output.py",
+          "src/edara/framework/p2/agents.py",
+          "tests/framework/test_source_relation_contract.py",
+          "tests/framework/test_atom_evidence_loop.py",
+          "tests/framework/test_target_relation_correction.py",
+          "tests/framework/test_fresh_topic_workflow.py",
+          "tests/framework/test_topic_core_workflow.py",
+          "tests/framework/test_output_roles.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_target_relation_correction.py::test_relation_contract_exact_set",
+          "tests/framework/test_target_relation_correction.py::test_original_consumer_corrects_and_replays_without_rebuying",
+          "tests/framework/test_fresh_topic_workflow.py::test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan"
+        ],
+        "metrics": [
+          {
+            "metric_id": "automatic_structural_correction_keeps_independent_gate",
+            "evidence_field": "checks.automatic_structural_correction_keeps_independent_gate",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "reason": "Generic fixed provider and normal consumer regression; real recovery recorded separately.",
+          "cases": [],
+          "manifest": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "offline_validation": {
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#source_draft_contract_20261029",
+          "status": "in_progress",
+          "note": "178 affected cases plus full offline fresh chain to plan_reviewed passed; v1 output recovered by original consumer across pause/resume; original paid work unchanged. Real scientific run pending."
         }
       }
     }

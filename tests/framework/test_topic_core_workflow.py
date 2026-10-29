@@ -135,9 +135,11 @@ class MixedAuthor(ContrastAuthor):
 
 class MixedEvidence:
     def __init__(self,db,live):self.live=live;self.fixed=EvidenceResponse(db)
+    def __getattr__(self,name):return getattr(self.live,name)
     def complete_json(self,system,user,**kwargs):
         assert OLD not in user
-        return (self.live if 'evidence_target' in json.loads(user) else self.fixed).complete_json(system,user,**kwargs)
+        return (self.live if 'evidence_target' in json.loads(user) or kwargs.get('kind')=='output_correction'
+                else self.fixed).complete_json(system,user,**kwargs)
 
 
 class CoreThenPlan(PlanWorkflowPolicy):

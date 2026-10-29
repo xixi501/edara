@@ -10285,6 +10285,14 @@
         "errors": 0,
         "seconds": 12.625,
         "sha256": "8e3f1544437d891d347ddb7087bc8bfc93320914713275aab951c33e6e96ec71"
+      },
+      {
+        "name": "fresh-workflow-04",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 179.148,
+        "sha256": "e47dbb4e814a46238a6ad780fa66ba5beb096ee2ce7522fffab8e57984ffb4d4"
       }
     ],
     "checks": {
@@ -10294,7 +10302,7 @@
       "search_screen_not_repurchased": true,
       "failed_capability_retry_stops": true,
       "scientific_gate_unchanged": true,
-      "live_recovery_completed": false
+      "live_recovery_completed": true
     },
     "readonly_preview": {
       "status": "retry_ready",
@@ -10303,6 +10311,85 @@
       "real_model_calls": 0,
       "database_changes": 0
     },
-    "note": "Initial 51 passed / 1 integration failure exposed the old source-access guard. Registered the recovery extension before editing it; 88 affected tests then passed. Live source remains paused pending ordinary resume."
+    "note": "Normal original consumer recovered the exact declared PDF; original failed HTTP event and 88 prior model operations unchanged. Scientific qualification still requires independent exploration.",
+    "live_evidence": {
+      "path": "data_root/mainchain-fresh-20261029/public-landing-live-download-proof.json",
+      "sha256": "cb5f394c5e3ee13b0dd7f4fc7b2ab4bb3df4ebf41f46507ebce48b636f77bdc7"
+    }
+  },
+  "source_draft_contract_20261029": {
+    "feature_id": "P333-X118",
+    "baseline_commit": "bbbd8032999eb9ae2d0f8fb072d179e272f6b39f",
+    "source_version": "ae8f323b545499978584528779229b3f62f1bf8a66203fb83f9ec326eaaf7123",
+    "verified_at": "2026-10-29T16:30:51.741244+00:00",
+    "runs": [
+      {
+        "name": "target-contract-01",
+        "tests": 42,
+        "failed": 16,
+        "errors": 0,
+        "seconds": 3.98,
+        "sha256": "7cb4bb2b2287aadcf27c8edd29e2f4bf6e587b2f3d38e15563de047995ab928a"
+      },
+      {
+        "name": "target-contract-02",
+        "tests": 42,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 2.7,
+        "sha256": "05d499ff91516b29e9a447493dc5f4afc22850923097b59e79caa7eb5fb85940"
+      },
+      {
+        "name": "target-contract-regression",
+        "tests": 83,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 15.531,
+        "sha256": "d0c7fb457c2417858d80ec949cb92082f3b48a7c6fe3663b66d71101208db5c2"
+      },
+      {
+        "name": "target-contract-extra",
+        "tests": 53,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 1.098,
+        "sha256": "c0da869ebcc56332d9a8af9352e09c2b6d8150ca8cb934c4fc3059b824904ac3"
+      },
+      {
+        "name": "fresh-workflow-05",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 6.888,
+        "sha256": "bed12b6b608a730484752d1a1ccd04abaf7c833886a8846be62739ffbc963fb5"
+      },
+      {
+        "name": "fresh-workflow-06",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 178.336,
+        "sha256": "3c9d8b50c6caecbdd3ede7c8aa065ae90c25840f99f68dbe8aca3ed14be23862"
+      },
+      {
+        "name": "fresh-workflow-07",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 178.701,
+        "sha256": "ff153658529848fc4b76e8c5206c9d5c579dfa3963b1c6bf700b62677ce2fc8f"
+      }
+    ],
+    "checks": {
+      "automatic_structural_correction_keeps_independent_gate": true,
+      "delivered_contract_and_raw_preserved": true,
+      "missing_duplicate_foreign_ids_rejected": true,
+      "unknown_not_resent": true,
+      "captured_correction_not_repurchased": true,
+      "normal_runtime_policy_dispatcher_pause_resume": true,
+      "offline_plan_reviewed": true,
+      "real_plan_reviewed": false
+    },
+    "note": "178 affected cases pass plus full fresh chain with v1 author failure, automatic bounded correction and pause/resume. Earlier schema keyword failure, fixture adapter failure and obsolete dispatch-count assertion are retained; no science or paid-call count was weakened. Read-only real preview is available_to_original_consumer; live resume pending."
   }
 }

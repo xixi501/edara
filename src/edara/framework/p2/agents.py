@@ -281,17 +281,12 @@ class CrossLinker:
         saved = self.db.fetchone("SELECT status,result FROM jobs WHERE job_id=?", (child,))
         if saved["status"] == "done" and saved["result"]:
             return json.loads(saved["result"])
-        raw = self.client.complete_json(system, prompt, job_id=child, kind="atom_evidence_relations")
-        try:
-            output = AtomEvidenceRelationOutput.model_validate(raw)
-        except Exception as error:
-            raise semantic_failure(self.db, self.client, ModelOutputError("Target relation output violates its contract: " + str(error)), "atom-evidence-relations/v1") from error
-        observed = [item.evidence_id for item in output.assessments]
-        valid = len(observed) == len(set(observed)) and set(observed) == set(ids)
-        require_live_contract(self.db, self.client, valid,
-            "Target relations must cover every frozen candidate exactly once", "atom-evidence-relations/v1")
-        if not valid:
-            raise FrameworkError("evidence_target_invalid", "Target relations must cover every frozen candidate exactly once")
+        from ..execution.correction import complete_validated
+        from ..execution.output_catalog import contract_for_call
+        from ..execution.output_contract import decode_output
+        contract = contract_for_call("atom_evidence_relations", prompt)
+        output = complete_validated(self.client, system, prompt, job_id=child, kind="atom_evidence_relations",
+            validator=lambda value: AtomEvidenceRelationOutput.model_validate(decode_output(value, contract)["payload"]))
         require_job(self.db.conn, child, publish=True)
         by_id = {item["evidence_id"]: item for item in evidence}
         assessments, edges = [], []

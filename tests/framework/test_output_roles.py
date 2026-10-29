@@ -51,6 +51,8 @@ def test_each_static_role_has_a_closed_real_schema(kind):
               if kind == "policy_author_idea" else {})
     if kind == "atom_evidence_sections":
         packet = {"max_sections": 2, "sections": [{"section_id": "section-one"}]}
+    if kind == "atom_evidence_relations":
+        packet = {"target_atom": {"evidence_id": "target"}, "candidates": [{"evidence_id": "candidate"}]}
     contract = contract_for_call(kind, json.dumps(packet))
     value = _sample(contract.output_schema)
     assert decode_output(value, contract)["payload"] == value

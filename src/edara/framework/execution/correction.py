@@ -504,6 +504,7 @@ def _material(origin, contract, proof, locked, number, previous, issue, *, proto
                 'effective_contract_sha256':digest(contract.model_dump(mode='json',by_alias=True))}
                if protocol == COMPLETION_REQUEST_PROTOCOL else {}),
             "mode": contract.correction_policy.mode,
+            **({"contract_evolution": proof["contract_evolution"]} if proof.get("contract_evolution") else {}),
             "original_request": {k: origin["request"][k] for k in ("system", "user")},
             "original_output": proof["result"], "previous_output": previous,
             "diagnostics": detail, "locked_fields": locked,
@@ -651,6 +652,8 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
     if not op or not op["request"].get("output_contract"):
         raise FrameworkError("output_correction_unbound", "Original frozen output contract is required")
     contract = OutputContract.model_validate(op["request"]["output_contract"])
+    from .output_catalog import source_draft_contract
+    contract, evolution = source_draft_contract(contract, op["request"]["user"])
     completion = None
     if contract.role == 'topic_core_review' and contract.correction_policy is not None:
         raise FrameworkError('output_correction_forbidden','Independent Review completion requires separate frozen execution authority')
@@ -663,11 +666,9 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
             raise FrameworkError('output_completion_authority_invalid','Draft and independent Review authorities are not interchangeable')
         contract = _completion_contract(conn,operation_id,completion)
     if contract.correction_policy.mode == "source_draft":
-        from .output_catalog import contract_for_call, SOURCE_RELATION_PROTOCOL
-        packet = json.loads(op["request"]["user"])
-        expected = contract_for_call("link", op["request"]["user"])
-        if (contract.role != "link" or packet.get("protocol") != SOURCE_RELATION_PROTOCOL
-                or contract != expected):
+        from .output_catalog import contract_for_call
+        expected = contract_for_call(contract.role, op["request"]["user"])
+        if contract != expected:
             raise FrameworkError("output_correction_unbound", "Source correction requires its exact typed frozen relation draft")
     captured = operations.captured_response(operation_id)
     if captured["finish_reason"] != "stop":
@@ -683,6 +684,8 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
         if contract.correction_policy.mode == 'review_completion':
             from ..policy.core_review_completion import completion_basis
             original['review_completion_basis'] = completion_basis(conn, operation_id)
+    if evolution:
+        original = {**original, "contract_evolution": evolution}
     value = original["result"]
     locked = {}
     if original.get('source_format') == 'captured_text':
@@ -757,7 +760,10 @@ def _child(conn, origin, number, material, job_id):
             if row(conn,'SELECT 1 FROM policy_topic_core_records WHERE call_id=? LIMIT 1',(origin['operation_id'],)):
                 raise FrameworkError('output_correction_published','Published Core decisions cannot acquire another completion')
         if not slot and material.get("mode") == "source_draft" and has_table(conn, "relations"):
-            if row(conn, "SELECT 1 FROM relations WHERE call_id=? LIMIT 1", (origin["operation_id"],)):
+            published = row(conn, "SELECT 1 FROM relations WHERE call_id=? LIMIT 1", (origin["operation_id"],))
+            if has_table(conn, "p2_target_edge_bindings"):
+                published = published or row(conn, "SELECT 1 FROM p2_target_edge_bindings WHERE call_id=? LIMIT 1", (origin["operation_id"],))
+            if published or row(conn, "SELECT 1 FROM jobs WHERE job_id=? AND status='done'", (origin["job_id"],)):
                 raise FrameworkError("output_correction_published", "Published source relations cannot acquire another draft correction")
         if not slot:
             child = "job-correct-" + digest([origin["operation_id"], number])[:24]
@@ -891,6 +897,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
             payload = {"number": number, "original_error": initial, "before": proof["result"], "after": decoded,
                        "scientific_content_equal": False, "correction_processing_id": receipt["processing_id"],
                        "requires": _requires(contract, locked),
+                       **({"contract_evolution": proof["contract_evolution"]} if proof.get("contract_evolution") else {}),
                  **({"completion_projection":completion_projection} if completion_projection else {}),
                        **({"explanatory_annotations": explanations} if explanations else {})}
             processing_id = _append(conn, origin, number, child_op, payload)
@@ -1011,6 +1018,7 @@ saved decision. A recorded correction is not scientific acceptance.
                 "original_error": initial_diagnostics, "before": proof["result"], "after": value,
                 "scientific_content_equal": False, "correction_processing_id": receipt["processing_id"],
                 "requires": _requires(contract, locked),
+                **({"contract_evolution": proof["contract_evolution"]} if proof.get("contract_evolution") else {}),
                  **({"completion_projection":completion_projection} if completion_projection else {}),
                 **({"explanatory_annotations": explanations} if explanations else {})}
     if (saved["raw_id"] != proof["raw_id"] or saved["processor_version"] != f"{PROTOCOL}:{number}"
@@ -1055,8 +1063,8 @@ eligibility. Only real delegated author packets have this registered consumer.
             decode_output(payload, contract)
         except (OutputIssue, ValidationError, FrameworkError) as error:
             return {"consumer_valid": False, "consumer_correctable": _correctable(error, payload, contract),
-                    "consumer_diagnostics": diagnostics(error), "consumer_validator": "source-relation-draft/v2"}
-        return {"consumer_valid": True, "consumer_correctable": False, "consumer_validator": "source-relation-draft/v2"}
+                    "consumer_diagnostics": diagnostics(error), "consumer_validator": contract.semantic_validator}
+        return {"consumer_valid": True, "consumer_correctable": False, "consumer_validator": contract.semantic_validator}
     if contract.correction_policy.mode == 'preparation_task':
         try:
             validate_preparation_output(payload, packet)
@@ -1221,6 +1229,8 @@ def validate_correction_request(conn, job_id, request):
     if request["system"] not in systems or protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL} or type(number) is not int or number not in (1, 2):
         raise FrameworkError("output_correction_unbound", "No registered correction request")
     origin, contract, proof, locked = _origin(conn, origin_id)
+    if material.get("contract_evolution") != proof.get("contract_evolution"):
+        raise FrameworkError("output_correction_unbound", "Correction lost its delivered/effective contract provenance")
     if number > contract.correction_policy.max_attempts:
         raise FrameworkError('output_correction_unbound','The original completion limit cannot be renewed')
     if protocol in {COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL}:

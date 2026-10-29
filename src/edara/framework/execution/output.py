@@ -343,9 +343,9 @@ def pending_outputs(conn):
             status = "ready"
         decision = json.loads(step["decision_json"])
         correction = None
-        source_draft = (decision.get("action") == "admit_evidence" and origin_job
-                        and origin_job.get("kind") == "link"
-                        and (operation["request"].get("output_contract") or {}).get("correction_policy", {}).get("mode") == "source_draft")
+        from .output_contract import SOURCE_DRAFT_ROLES
+        source_draft = (origin_job and origin_job.get("kind") in SOURCE_DRAFT_ROLES
+                        and (operation["request"].get("output_contract") or {}).get("role") == origin_job["kind"])
         if (operation.get("raw") is not None and origin_job and (source_draft or
                 decision.get("action") == "author_artifact"
                 and origin_job.get("kind") == "policy_author_" + str(decision.get("artifact_kind")))):

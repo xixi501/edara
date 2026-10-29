@@ -154,7 +154,7 @@ def _compile_schema(schema):
 # Register a role once; schemas for assessments/Reviews alone grant no retry.
 AUTHOR_DRAFT_KINDS = ("idea", "method", "proposal", "experiment_plan")
 AUTHOR_DRAFT_ROLES = frozenset("policy_author_" + kind for kind in AUTHOR_DRAFT_KINDS)
-SOURCE_DRAFT_ROLES = frozenset({"link"})
+SOURCE_DRAFT_ROLES = frozenset({"link", "atom_evidence_relations"})
 
 
 class CorrectionPolicy(Contract):

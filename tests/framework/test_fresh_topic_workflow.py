@@ -46,7 +46,7 @@ CAPTION='Figure 1. A comparison of the bounded response across conditions.'
 EXTRA_TEXT='# Threshold measurement\n\n'+QUOTE+'\n\n'+CAPTION
 
 
-def fixed_boundaries(monkeypatch,tmp_path,trace):
+def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
     profile=_profile();monkeypatch.setenv(profile.credential_env,'offline-fixture')
     resources=tmp_path/'parser-resources';resources.mkdir()
     manifest=resources/'resource-manifest.json';manifest.write_text('{}')
@@ -67,12 +67,34 @@ def fixed_boundaries(monkeypatch,tmp_path,trace):
     class FixedSourceClient:
         def __new__(cls,db,**kwargs):return LiveModelClient(db,profile,budget_microusd=CAP,phase='p1a')
     monkeypatch.setattr('edara.framework.scout.admission.FakeModelClient',FixedSourceClient)
+    if relation_recovery:
+        from edara.framework.execution import correction
+        from tests.framework.test_target_relation_correction import legacy
+        output_request=LiveModelClient._output_request
+        def delivered_v1(self,system,user,kind,output_contract=None):
+            if kind=='atom_evidence_relations':output_contract=legacy()
+            return output_request(self,system,user,kind,output_contract)
+        monkeypatch.setattr(LiveModelClient,'_output_request',delivered_v1)
+        child=correction._child
+        def pause_before_correction(conn,origin,number,material,job_id):
+            if material.get('contract_evolution') and not any(x['event']=='correction_pause' for x in trace):
+                service=RuntimeService(conn);state=service.get_execution(origin['execution_id'])
+                service.control(origin['execution_id'],'pause',expected_control_revision=state['control_revision'],
+                    idempotency_key='fixture-pause-before-correction')
+                trace.append({'event':'correction_pause','operation_id':origin['operation_id']})
+            return child(conn,origin,number,material,job_id)
+        monkeypatch.setattr(correction,'_child',pause_before_correction)
     async def send(prepared,configured):
         packet=json.loads(prepared.body['messages'][-1]['content'])
         assert OLD not in json.dumps(packet) and OLD_SOURCE not in json.dumps(packet)
         trace.append({'event':'fixed_http','packet':packet,'thread':threading.get_ident()})
         kind=packet.get('kind')
-        if kind in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review','core_exploration'}:
+        if packet.get('mode')=='source_draft':
+            original=json.loads(packet['original_request']['user'])
+            value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
+                'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
+                'limitations':['No independent replication claim']} for c in original['candidates']]}
+        elif kind in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review','core_exploration'}:
             material=packet['review_packet']['artifact']
             if kind=='paper_selection':
                 value={'items':[{'candidate_id':c['candidate_id'],'verdict':'accepted' if c['source']=='original_input' else 'supporting',
@@ -131,6 +153,9 @@ def fixed_boundaries(monkeypatch,tmp_path,trace):
             value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
                 'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
                 'limitations':['No independent replication claim']} for c in packet['candidates']]}
+            if relation_recovery and not any(x['event']=='relation_defect' for x in trace):
+                value['assessments'].append({**value['assessments'][0],'evidence_id':'foreign-candidate'})
+                trace.append({'event':'relation_defect'})
         else:
             assert packet['target_kind']=='cross_relation',packet
             value={'verdict':'accepted_with_limits','scores':{'support':4,'specificity':4},
@@ -294,25 +319,42 @@ def verify_fresh(workspace,receipt,baseline,instances,trace):
         first_author=next(i for i,d in enumerate(dispatches) if d['action']=='author_artifact')
         assessments=[i for i,d in enumerate(dispatches) if d['parameters'].get('core_operation')=='core_exploration']
         assert len(assessments)==3 and max(assessments)<first_author
-        assert len([d for d in dispatches[:first_author] if d['parameters'].get('evidence_target')])==3
+        targets=[d['parameters']['evidence_target'] for d in dispatches[:first_author] if d['parameters'].get('evidence_target')]
+        assert len({t['need_id'] for t in targets})==3
+        assert len(targets)==3+sum(x['event']=='correction_pause' for x in trace)
+        assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='atom_evidence_relations'")['n']==3
         assert RuntimeService(db.conn).budget()['limit_microusd']==CAP
         return {**proof,'fresh_core_atom_ids':sorted(members),'parse_invocations':2,'old_history_unchanged':True,'all_core_before_author':True}
     finally:db.close()
 
 
 def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,monkeypatch):
-    trace=[];instances=[];profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace)
+    trace=[];instances=[];profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,relation_recovery=True)
     workspace,receipt,baseline=prepare_fresh_case(tmp_path/'single',profile)
     config=fresh_config(receipt,profile);runtime=factory_for(profile,parser_config,trace,instances)(workspace,config)
     try:
         loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,audit_model=runtime.audit,config=config)
-        result=loop.run();assert result['status']=='plan_reviewed',result
+        result=loop.run();assert result['status']=='paused',result
+        frozen={table:[dict(r) for r in runtime.memory.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                for table in ('execution_raw_responses','execution_attempts','execution_processing','reviews')}
+        service=RuntimeService(runtime.memory.conn);state=service.get_execution(loop.execution_id)
+        service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
+                        idempotency_key='fixture-resume-correction')
+        result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+            audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+        assert result['status']=='plan_reviewed',result
+        for table,old in frozen.items():
+            current=[dict(r) for r in runtime.memory.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+            assert all(row in current for row in old),table
+        assert runtime.memory.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n']==1
         proof=verify_fresh(workspace,receipt,baseline,instances,trace)
         count=runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']
         replay=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
             audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True).run()
         assert replay['status']=='completed' and runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
-        write_proof(tmp_path,'fresh-topic-single-proof.json',{**proof,'replay_new_calls':0,'real_model_calls':0})
+        write_proof(tmp_path,'fresh-topic-single-proof.json',{**proof,'replay_new_calls':0,'real_model_calls':0,
+            'captured_v1_draft_corrected_by_original_consumer':True,'pause_resume_preserved_paid_work':True,
+            'correction_calls':1})
     finally:runtime.close()
 
 

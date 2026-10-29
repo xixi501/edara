@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X118：关系草稿共用输入约束与有界纠错
+
+来源内关联与跨来源补证均使用现有 source_draft/complete_validated/R2。目标关系的模型交付 schema、保存结果消费与纠错共用同一候选集合：ID enum、总数及逐 ID contains 共同要求恰好覆盖一次，顺序自由；不再把引用完整性仅留在最后的消费者检查。缺失、重复、外来 ID 属于未发布草稿结构问题。最多两个新纠错 child，不能递归授权；已发布关系或 done 消费者不能再取得新槽。
+
+注册角色的旧 v1 静态 schema 可按完整原输入派生当前约束；仅已知原模型 schema 精确匹配时适用，其他自定义 schema、无类型输入和独立 Reviewer 不获新权限。原交付 contract/request/raw/失败/费用保留，contract_evolution 将原/有效合同 hash 纳入新 child 请求及校正回执，读取和派发均核验。pending-output 与原消费者共用此资格，无专用修复命令、人工操作 ID 授权或新控制器。纠错是新作者草稿，原来源核验、独立关系 Critic、全核心探索 Gate 保持。
+
 ## P333-X117：DOI落地页的明确PDF声明
 
 scout/landing只解释原始DOI URL指向的一个HTML页：页面必须回显准确DOI，且只有一个不同的citation_pdf_url。没有元数据、DOI缺失/冲突、多个PDF、普通网页链接或第二个HTML页均不构成可下载来源。下载器继续使用原有PublicHTTPTransport逐目的地校验、地址绑定和无凭据GET；整个下载仍限60秒、6次请求及原总字节额度，HTML另限2 MiB。原URL、页面hash、DOI与PDF声明进入public-source-http/v1回执；最终仍须完整PDF，不据此授予证据或科学资格。

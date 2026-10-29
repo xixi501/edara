@@ -1,5 +1,13 @@
 # E-DARA 上下文与决策记录
 
+## 当前简化：统一关系草稿契约（X118）
+
+用户要求系统自己纠正可修复错误，并允许替换过度复杂的历史设计。首个核心的关系作者返回全部候选加一个外来 ID，暴露了静态输出 schema 与消费者精确覆盖要求分离。X118取消这处重复约束，复用 source_draft 及原 R2 自动纠错；旧静态合同按注册的来源作者角色审计演进，不继续新增按 operation 授权的修复入口。独立科学意见不会获得此作者权限。
+
+方案参考 [Pydantic AI 输出校验](https://pydantic.dev/docs/ai/core-concepts/output/)、[LangChain 结构化输出](https://docs.langchain.com/oss/python/langchain/structured-output) 与 [Instructor 有界重试](https://python.useinstructor.com/concepts/retrying/) 的 schema 校验、具体错误反馈及有限次数原则；不引入新框架依赖。保留本项目原始响应、各次费用、unknown 和独立 Gate 的既有边界。
+
+X117已经通过普通 resume 下载原 DOI 明确声明的完整 PDF，准确原文 hash 和 HTTP 失败历史保持；保护的88个既有模型操作没有重买。该版本完整离线 fresh 主链通过（179.15秒），真实第一核心尚未完成独立探索审核。
+
 ## 当前决定：通用主链稳定化与新的 fresh 轮次（2026-10-29，X114）
 
 用户已明确授权实施通用主链修复、离线验收和新的 fresh-derived 研究轮次，直至首个独立审核合格的 plan_reviewed。该决定取代先前“只交接、暂不启动新轮”的阶段约束。新轮只继承原题与五份原始 PDF，旧科学轮保持历史，不专门补写旧来源绑定或迁移其科学结果。

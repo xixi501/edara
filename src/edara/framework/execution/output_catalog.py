@@ -10,7 +10,7 @@ from copy import deepcopy
 from importlib import import_module
 
 from ..domain.contracts import FrameworkError
-from .output_contract import AUTHOR_DRAFT_ROLES, OutputContract
+from .output_contract import AUTHOR_DRAFT_ROLES, SOURCE_DRAFT_ROLES, OutputContract
 
 SOURCE_RELATION_PROTOCOL = "source-relation-draft/v2"
 
@@ -330,6 +330,23 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if kind == "atom_evidence_sections":
             schema["properties"]["section_ids"].update(maxItems=packet["max_sections"], uniqueItems=True)
             schema["properties"]["section_ids"]["items"] = {"enum": [item["section_id"] for item in packet["sections"]]}
+        if kind == "atom_evidence_relations":
+            candidates = packet.get("candidates")
+            if (not isinstance(candidates, list) or not candidates or
+                    any(not isinstance(item, dict) or not isinstance(item.get("evidence_id"), str)
+                        or not item["evidence_id"] for item in candidates)):
+                raise FrameworkError("source_relation_input_invalid", "Target relations need explicit candidate identities")
+            ids = [item["evidence_id"] for item in candidates]
+            if len(ids) != len(set(ids)) or packet.get("target_atom", {}).get("evidence_id") in ids:
+                raise FrameworkError("source_relation_input_invalid", "Relation candidates must be distinct and exclude the target")
+            item = schema["$defs"]["AtomEvidenceRelation"]
+            item["properties"]["evidence_id"] = {"type": "string", "enum": ids}
+            # Count identities, not whole objects: uniqueItems alone permits two
+            # assessments of the same candidate with different reasons.
+            schema["properties"]["assessments"].update(minItems=len(ids), maxItems=len(ids), allOf=[
+                {"contains": {"type": "object", "properties": {"evidence_id": {"const": identity}},
+                              "required": ["evidence_id"], "additionalProperties": True}} for identity in ids])
+            schema["required"] = ["assessments"]
         if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1':
             schema = preparation_output_schema(packet)
             metadata.update(protocol=packet['protocol'], plan_version_id=packet['plan_version_id'])
@@ -397,7 +414,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                      if key in packet})
     correction = ({"mode": "policy_task"} if kind == "policy_selection" else
                   {"mode": "author_draft"} if kind in AUTHOR_DRAFT_ROLES else
-                  {"mode": "source_draft"} if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else
+                  {"mode": "source_draft"} if kind == "atom_evidence_relations" or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else
                   {"mode": "preparation_task"} if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1' else None)
     from ..policy.action_contract import CONCLUSION_NOTE_ALIASES
     references = {}
@@ -412,6 +429,31 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                           packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
                           **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),
                           **({"version": "structured-output/v2", "correction_policy": correction} if correction else {}))
+
+
+def source_draft_contract(delivered, user):
+    """Bind the shared source author policy to an unchanged captured packet.
+
+    A v1 static schema can be strengthened for an unpublished source draft.
+    Independent opinions and arbitrary/custom schemas gain no authority here.
+    The caller preserves the delivered contract and records the evolution.
+    """
+    if delivered.role not in SOURCE_DRAFT_ROLES:
+        return delivered, None
+    current = contract_for_call(delivered.role, user)
+    if current.correction_policy is None:
+        return delivered, None
+    if delivered == current:
+        return delivered, None
+    legacy = OutputContract(role=delivered.role, schema=_model(*_MODELS[delivered.role]),
+        semantic_validator=delivered.role + "/v1", metadata_echoes=current.metadata_echoes,
+        wire_version="schema-only/v1")
+    if delivered != legacy:
+        raise FrameworkError("output_correction_unbound", "Source correction needs its registered delivered schema and exact input")
+    from .store import digest
+    return current, {"protocol": "source-draft-contract/v1", "role": delivered.role,
+        "delivered_sha256": digest(delivered.model_dump(mode="json", by_alias=True)),
+        "effective_sha256": digest(current.model_dump(mode="json", by_alias=True))}
 
 
 def semantic_failure(db, client, error, validator_id):

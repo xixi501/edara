@@ -34713,6 +34713,15 @@
           "problem": "Live independent core-exploration offers are enabled but carry null public target_ref and identical summaries, hiding which exact core each Review concerns from Policy.",
           "expected_behavior": "Bind new core-exploration offers to the existing generic identity field, so public target_ref uses the exact evidence catalog alias. Keep the original core_target consumer binding, frozen old offers, scientific review/Gate and paid decisions unchanged. No new packet version, controller or forced scientific selection.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#exploration_offer_target_20261030"
+        },
+        "core_feedback_guidance_20261030": {
+          "status": "accepted",
+          "baseline_commit": "8a2f6fcfd0196932e4b525f12448e7f5f85b3917",
+          "registered_before_code": true,
+          "input_sha256": "b6af108a7345d2b99104af9b14673da5189c63cc4e35744a4e44a4cd8a7246a1",
+          "problem": "Live Policy sees enabled exact-core independent assessment offers and searched receipts, but repeatedly searches before collecting independent feedback. Existing core-stage guidance describes only search and omits the assessment/feedback cycle. The actual receipt state is correct.",
+          "expected_behavior": "Clarify guidance inside the existing observation: obtain an available independent assessment before further searching that core, then use needs_more feedback to guide additional work. No forced menu ordering, new controller, all-relation quota, scientific acceptance, or change to old frozen requests.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_feedback_guidance_20261030"
         }
       }
     },

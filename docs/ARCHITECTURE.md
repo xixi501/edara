@@ -4,6 +4,8 @@
 
 新的core_exploration操作通过现有identity字段绑定目标，PolicyOffer.public使用同一证据目录投影target_ref，使多个待审核核心可区分。core_target继续供原消费者核对；旧冻结观察未带identity时仍重建原选项和原调用包，不改旧ID、付费决策或菜单协议。此展示修复不强制选择顺序，也不改变独立评估及全核心Gate。
 
+search_obligations的核心阶段提示说明既有补证→独立评估→按反馈补证的循环：评估选项可用时，先取得该核心的独立反馈。searched只代表检索义务完成；needs_more、技术等待、逐核心充分性及全核心Gate仍由原回执和审核决定。提示不增加行动门禁，不要求四种关系齐全或耗尽检索额度，冻结旧观察仍按原提示重放。
+
 ## P333-X119：原子补证按实际任务依赖恢复
 
 continuation核对原owned round及其完整target/queries、当前atom内容hash、冻结need/scope/limits、显式evidence_refs与研究/mandate/focus等绑定。正常嵌套准入可在另一来源job发布证据，其他need也可进展；它们不再因改变全局证据目录或need计数而使已准入任务过期。准确原文、章节、来源与轮次核验仍由原来源消费者执行，独立关系及全核心Gate保持。

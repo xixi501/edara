@@ -10669,6 +10669,48 @@
       "path": "data_root/mainchain-fresh-20261029/core-offer-live-preview.json",
       "sha256": "21c35a05057279bd37085766efa4e1f7850cc7ff74d4b6e62df72c2fb77fbd31"
     },
-    "note": "One missing target binding reproduced before the change. 82 affected tests pass after frozen-view replay handling; the previously paid real Policy packet also replays exactly. New operations use existing identity/target_ref; no controller, packet version, forced action ordering or scientific acceptance change. The already passed full fresh workflow is separate prior-source evidence, not rerun for this display binding."
+    "note": "One missing target binding reproduced before the change. 82 affected tests pass after frozen-view replay handling; the previously paid real Policy packet also replays exactly. New operations use existing identity/target_ref; no controller, packet version, forced action ordering or scientific acceptance change. The already passed full fresh workflow is separate prior-source evidence, not rerun for this display binding.",
+    "implementation_commit": "8a2f6fc",
+    "live_target_visibility": {
+      "steps": [
+        26,
+        27
+      ],
+      "exact_refs": [
+        "e24",
+        "e7"
+      ],
+      "evidence": "data_root/mainchain-fresh-20261029/core-feedback-guidance-proof.json"
+    }
+  },
+  "core_feedback_guidance_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "8a2f6fcfd0196932e4b525f12448e7f5f85b3917",
+    "source_version": "ae7ae9893ea372e5bcb0a7bb80b3c49a044fcbb7924ea8b179bfc7d093ad3868",
+    "verified_at": "2026-10-29T18:06:42.888877+00:00",
+    "runs": [
+      {
+        "name": "core-feedback-guidance-01",
+        "tests": 72,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 26.906,
+        "sha256": "e49470a11aeac9321d4b4cda3bc1ba59b7f5e453ec22e1a232a96b87fa9664a8"
+      }
+    ],
+    "checks": {
+      "actual_receipt_projection_correct": true,
+      "two_saved_paid_packets_replay": true,
+      "all_core_gate_preserved": true,
+      "model_calls": 0,
+      "database_changes": 0
+    },
+    "proof": {
+      "path": "data_root/mainchain-fresh-20261029/core-feedback-guidance-proof.json",
+      "sha256": "e13e094b6e18041c5ffe931cc8397468e095b84bd257644675d463fca9220189"
+    },
+    "note": "Only new-observation stage guidance changes. Existing menu, execution, search limits and independent assessments remain authoritative. Live model behavior and scientific outcome remain pending; no claim that wording forces a decision.",
+    "registry_validation_note": "First registry check rejected abbreviated baseline hash; normalized to the exact registered commit, no source change."
   }
 }

@@ -359,7 +359,11 @@ def observation_projection(conn, view):
             value.update(stage=core.get('stage'),status=(core.get('blocking_reasons') or ['topic_core_not_ready'])[0],
                          blocking_reasons=list(core.get('blocking_reasons') or ['topic_core_not_ready']),
                          author_basis=_deferred_author_basis(view,core),
-                         stage_guidance=('Explore each frozen core through its atom-targeted evidence Offers; source units do not expand the core set.'
+                         stage_guidance=('Explore each frozen core through its atom-targeted evidence Offers; source units do not expand the core set. '
+                             'When an independent core_exploration Offer is enabled for a core, obtain that assessment before spending on further searches for that core. '
+                             'Use its needs_more feedback to choose additional evidence work; do not exhaust every relation type or search allowance first. '
+                             'A searched receipt means the search duty is complete, not that exploration is scientifically sufficient. '
+                             'Only independent assessment and the all-core Gate establish readiness for Idea.'
                              if core.get('core_set_id') else
                              'Complete this stage: select Topic sources, read selected sources, then form and independently review the core set. '
                              'Citation-atom search duties are not active before core membership is established. '

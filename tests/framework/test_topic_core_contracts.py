@@ -214,6 +214,44 @@ def test_one_reviewed_relation_can_support_scoped_sufficiency_without_four_type_
     Draft202012Validator(output_schema("core_exploration", p)).validate(raw)
 
 
+@pytest.mark.parametrize('verdict', ['sufficient', 'gap'])
+def test_cited_facts_use_exact_packet_reviews_without_duplicate_model_transcription(verdict):
+    target, trace, raw = exploration_fixture()
+    trace['reads'][0]['source_ref'] = 'source-1'
+    trace['candidate_dispositions'] = [{'disposition_ref': 'd1', 'target_sha256': digest(target),
+        'hit_id': 'source-1', 'query_refs': ['q1'], 'relevant': True, 'reason': 'Read this source',
+        'screen_job_id': 'screen1', 'screen_result_sha256': digest('screen1')}]
+    raw.update(verdict=verdict, review_refs=[])
+    if verdict == 'gap':
+        raw['gap'] = {'explored_scope': 'The recorded target and sources',
+            'exploration_basis': 'Reviewed evidence leaves a bounded uncertainty',
+            'unresolved_question': 'Whether the effect transfers to other conditions',
+            'not_established': ['No general effect has been established']}
+    result = validate_exploration(raw, exploration_packet(target, trace))
+    assert result.model_dump(mode='json') == raw
+
+
+@pytest.mark.parametrize('fault', ['missing', 'different_review', 'fidelity', 'rejected',
+                                   'ambiguous', 'foreign_explicit_ref'])
+def test_fact_review_binding_does_not_infer_missing_or_invalid_independent_reviews(fault):
+    target, trace, raw = exploration_fixture()
+    raw['review_refs'] = []
+    if fault == 'missing':
+        trace['reviews'] = []
+    elif fault == 'different_review':
+        trace['reviews'][0]['review_id'] = 'another-review'
+    elif fault == 'fidelity':
+        trace['reviews'][0].update(reviewer='rule-source-fidelity/v1', target_kind='evidence')
+    elif fault == 'rejected':
+        trace['reviews'][0]['verdict'] = 'rejected'
+    elif fault == 'ambiguous':
+        trace['reviews'].append({**trace['reviews'][0], 'review_ref': 'duplicate-ref'})
+    else:
+        raw['review_refs'] = ['foreign']
+    with pytest.raises(FrameworkError):
+        validate_exploration(raw, exploration_packet(target, trace))
+
+
 @pytest.mark.parametrize("fault", ["wrong_target", "unknown", "pending", "missing_queries",
                                    "missing_facts", "wrong_review", "fidelity_review", "foreign_fact"])
 def test_exploration_cannot_bypass_exact_target_or_independent_relation_review(fault):

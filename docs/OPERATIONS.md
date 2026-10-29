@@ -8,6 +8,8 @@
 
 若原Policy已选core_exploration但旧最终验证器报action_reference_invalid at target，核对原冻结Offer、core_target与已付selection；类型登记修复后普通resume即可重放原有效选择。不得编辑target、删除原失败或重买Policy判断。只读完整validator通过只证明可以继续派发，独立评估结果仍待原消费者产生。
 
+独立探索意见漏列事实已经准确绑定的Review ID时，原pending-output路径会用冻结包重新核验完整事实审核关系；不增加恢复命令或纠错调用。正常resume保留原gap/sufficient等判词、原引用、响应、语义失败与费用，再由原消费者发布。实际缺少独立Review、审核失效/拒绝或外来引用依旧阻塞，不能把“漏抄ID”作为补造审核的依据。
+
 ## X119 与本地重复字段恢复
 
 恢复原执行时，系统自动重新检查未完成的原子补证任务；旧stale原因保留在source_task_reconsidered事件中。无须修改状态表或发起替代补证。目标、引用、研究范围、来源及原R2权限依旧必须有效。完整JSON中的重复字段若严格同值，原消费者自动追加本地解释，无需output-recover人工调用，也不调用模型；冲突重复字段继续阻塞。

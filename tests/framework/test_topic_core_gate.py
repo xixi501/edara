@@ -181,6 +181,51 @@ def assert_blocked(harness):
     assert error.value.code == "topic_core_not_ready"
 
 
+@pytest.mark.parametrize('verdict', ['sufficient', 'gap'])
+def test_original_exploration_opinion_recovers_via_fact_review_binding_without_rebuy(harness, monkeypatch, verdict):
+    from edara.framework.execution.output import record_semantic_failure
+    harness.portfolio()
+    original_response = harness.response
+    def response(operation, packet, **kwargs):
+        value = original_response(operation, packet, **kwargs)
+        if operation == 'core_exploration':
+            value.update(fact_refs=[f['fact_ref'] for f in packet['review_packet']['artifact']['exploration']['facts']],
+                         review_refs=[])
+        return value
+    monkeypatch.setattr(harness, 'response', response)
+    packet, value, job, call = harness.capture('core_exploration', 'e1', verdict=verdict)
+    current = contracts.validate_exploration
+    def legacy(raw, packet):
+        result = current(raw, packet)
+        if result.fact_refs and not result.review_refs:
+            raise FrameworkError('topic_core_contract_invalid', 'Scientific facts require their independent relation Review')
+        return result
+    with job_scope(harness.db, job):
+        with monkeypatch.context() as old:
+            old.setattr(contracts, 'validate_exploration', legacy)
+            with pytest.raises(FrameworkError) as error:
+                core.record_output(harness.db.conn, operation='core_exploration', packet=packet,
+                                   result=value, job_id=job, call_id=call)
+            failure = record_semantic_failure(harness.db.conn, call, error.value, 'topic-core-consumer/v1')
+            finish_job(harness.db, job, status='blocked', error=failure)
+        tables = ('execution_attempts', 'execution_raw_responses', 'execution_processing')
+        before = {name: [dict(r) for r in harness.db.fetchall('SELECT * FROM ' + name)] for name in tables}
+        calls = harness.db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+        pending = core.unpublished_output(harness.db.conn, 'core_exploration', packet)
+        assert pending['call_id'] == call and pending['model_calls_required'] == 0
+        assert pending['result'] == value
+        result = core.record_output(harness.db.conn, operation='core_exploration', packet=packet,
+                                    result=pending['result'], job_id=job, call_id=call)
+        finish_job(harness.db, job, result=result)
+    assert result['status'] == verdict
+    assert harness.db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == calls
+    for name, rows in before.items():
+        after = [dict(r) for r in harness.db.fetchall('SELECT * FROM ' + name)]
+        assert all(row in after for row in rows)
+    assert core.projection(harness.db.conn)['counts']['reviewed'] == 1
+    assert_blocked(harness)  # Two other cores remain unreviewed.
+
+
 def test_no_core_or_unreviewed_draft_blocks_idea(harness):
     assert_blocked(harness)
     harness.portfolio(review=False)

@@ -10770,6 +10770,102 @@
       "path": "data_root/mainchain-fresh-20261029/core-target-live-preview.json",
       "sha256": "21c992e73725653b2f66dc4fa0b6233af498a1207ee314878c26044ca3da5403"
     },
-    "note": "The before test reproduces the target visibility regression; the corrected test exercises compilation and final validation. 59 affected tests and the complete fresh workflow pass. The real paid selection replays and validates read-only without correction; actual independent assessment remains pending normal resume."
+    "note": "The before test reproduces the target visibility regression; the corrected test exercises compilation and final validation. 59 affected tests and the complete fresh workflow pass. The real paid selection replays and validates read-only without correction; actual independent assessment remains pending normal resume.",
+    "implementation_commit": "1b1d775a4e6cb34d375e16bcf079583efbe2f478",
+    "live_recovery": {
+      "path": "data_root/mainchain-fresh-20261029/core-target-live-proof.json",
+      "sha256": "3ac659cf3dce60dca374525ba0aacfe9a59ae248a893ef2a69dd7937e9c17849"
+    }
+  },
+  "exploration_review_binding_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "1b1d775a4e6cb34d375e16bcf079583efbe2f478",
+    "source_version": "d00feb55856c6891e4dc8cf12c4df0944de579d41409b9812e50729b6a15b1c5",
+    "verified_at": "2026-10-29T18:37:26.166675+00:00",
+    "runs": [
+      {
+        "name": "exploration-binding-before",
+        "tests": 2,
+        "failed": 2,
+        "errors": 0,
+        "seconds": 0.182,
+        "sha256": "d6e6324ada2ed01e1d487d70d46706d17de34a88da2706ff3c0af1012d14df35"
+      },
+      {
+        "name": "exploration-binding-01",
+        "tests": 119,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 27.244,
+        "sha256": "38af823e8aa6d5f3d7a75d379a8b10560d38738b6359a930a2a20396e3a8a68a"
+      },
+      {
+        "name": "fresh-workflow-12",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 169.794,
+        "sha256": "8ddeb5b5798a2cb062fee7da063fd7049700d451e1a4001671727609ee5a103e"
+      }
+    ],
+    "checks": {
+      "original_opinion_and_explicit_refs_unchanged": true,
+      "fact_reviews_required": true,
+      "wrong_missing_rejected_fidelity_or_ambiguous_reviews_rejected": true,
+      "normal_unpublished_consumer_zero_rebuy": true,
+      "all_core_gate_preserved": true,
+      "full_fresh_plan_reviewed": true,
+      "terminal_replay_new_calls": 0,
+      "experiment_dispatches": 0,
+      "real_model_calls": 0,
+      "database_changes": 0
+    },
+    "live_preview": {
+      "path": "data_root/mainchain-fresh-20261029/exploration-binding-live-preview.json",
+      "sha256": "fc4291a9df2ed3d25ad60fa67aaad0bc1fc52c61e941253582d4510febf2739e"
+    },
+    "note": "119 affected tests and complete fresh workflow pass on source d00feb55856c6891e4dc8cf12c4df0944de579d41409b9812e50729b6a15b1c5. Two positive cases fail before the change. Original live gap opinion has 13 exact fact/Review bindings, omits four duplicate IDs and is unchanged. Read-only readiness is not publication. The following read-scope maintenance is verified separately."
+  },
+  "core_packet_reads_20261030": {
+    "feature_id": "P333-X75",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "1b1d775a4e6cb34d375e16bcf079583efbe2f478",
+    "source_version": "d6910d08efe5f816ce49c6502a0272abd847267c3980ec2034fb14bc6b997e31",
+    "verified_at": "2026-10-29T18:37:26.166728+00:00",
+    "runs": [
+      {
+        "name": "core-packet-reads-01",
+        "tests": 58,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 27.123,
+        "sha256": "a5cb93a08cb6d9cc25108f041134d945ec11cce694e61d444a012f57a10021e1"
+      }
+    ],
+    "checks": {
+      "original_packet_exactly_equal": true,
+      "read_scope_invalidation_tests_pass": true,
+      "model_calls": 0,
+      "database_changes": 0
+    },
+    "before": {
+      "seconds": 29.767065718770027,
+      "packet_equal": true,
+      "database_changes": 0,
+      "model_calls": 0,
+      "path": "data_root/mainchain-fresh-20261029/core-packet-unscoped-before.json",
+      "sha256": "dc678c57f6c62304e05891a67a3ee8d38505430a251b619e94002ddc4cbf5eb1"
+    },
+    "after": {
+      "source_version": "d6910d08efe5f816ce49c6502a0272abd847267c3980ec2034fb14bc6b997e31",
+      "seconds": 7.287342023104429,
+      "packet_equal": true,
+      "database_changes": 0,
+      "model_calls": 0,
+      "path": "data_root/mainchain-fresh-20261029/core-packet-scoped-after.json",
+      "sha256": "64a4402f3fb54ecdb25527c4db62ab2cc7a0b772a64ef0ae404e2c177d949d81"
+    },
+    "note": "One existing scoped_read decorator on the pure builder; no cross-call cache or new controller. Actual packet CPU profile falls from 29.77 to 7.29 seconds. 58 affected boundary/receipt/invalidation tests pass after this change; the complete fresh workflow immediately preceding it is separate source-bound evidence."
   }
 }

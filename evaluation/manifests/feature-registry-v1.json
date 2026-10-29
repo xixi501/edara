@@ -29097,6 +29097,15 @@
           "problem": "Read-only live profile: 31.16 seconds for one Policy snapshot, including 11.63 seconds in source_pending; 56 source actions each load the full jobs table and walk ownership in Python.",
           "expected_behavior": "Replace the full-table Python walk with an exact root lookup and recursive SQL restricted to descendants in the same execution. Preserve decisions, descendant boundaries, pending-call semantics and read-only output. No cache, state, Gate or Policy architecture change.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#owned_source_reads_20261030"
+        },
+        "core_packet_reads_20261030": {
+          "status": "accepted",
+          "baseline_commit": "1b1d775a4e6cb34d375e16bcf079583efbe2f478",
+          "registered_before_code": true,
+          "input_sha256": "fcbb9ed4bec0170eab204ae69230c8fe20b986f13eb226183e101900544fa8c5",
+          "problem": "The pure core action_packet builder lacks an outer existing read_scope: one real packet takes 29.77 seconds and repeats source admission reads 105 times. The identical packet inside one read_scope takes 6.82 seconds.",
+          "expected_behavior": "Wrap only the pure packet builder in the existing scoped_read mechanism. Share lower-level reads within one SQLite snapshot, with no cross-call cache, new controller or change to dispatch/control/financial/scientific authority. Verify exact real packet equality and existing read invalidation boundaries.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_packet_reads_20261030"
         }
       }
     },
@@ -34731,6 +34740,15 @@
           "problem": "The public core target binding also populates compiled PolicyDecision.target, but organize_evidence still permits no target kind. A valid paid core_exploration selection is rejected by the final validator; the previous test compiled without running this validator.",
           "expected_behavior": "The existing action reference validator recognizes an evidence target only for core_exploration and only when it exactly matches the server-bound core_target. Foreign kinds, different core targets and other organizer operations remain rejected. Original selection/request/raw/cost are replayed with no model correction; independent assessment and all-core Gate remain required.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_target_binding_20261030"
+        },
+        "exploration_review_binding_20261030": {
+          "status": "accepted",
+          "baseline_commit": "1b1d775a4e6cb34d375e16bcf079583efbe2f478",
+          "registered_before_code": true,
+          "input_sha256": "4261fb0603bd2bee7a828383467e7484a1d87512c87e2a373c3de35ed6eaf331",
+          "problem": "A complete independent exploration opinion cites admitted facts but omits some duplicate relation Review IDs. Every cited fact already binds its exact independent Review in the system-built frozen packet; requiring the model to repeat the IDs blocks a valid opinion.",
+          "expected_behavior": "Resolve cited facts through their exact existing packet Review binding, preserving accepted/accepted_with_limits, independent Critic and cross-relation requirements. Explicit review_refs remain validated and unchanged; missing, stale, wrong-kind, negative or ambiguous actual Reviews still fail. Reuse original raw opinion and scientific verdict through the existing pending/unpublished consumer without extra review or manual editing. This replaces only redundant model transcription, not the independent review Gate.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#exploration_review_binding_20261030"
         }
       }
     },

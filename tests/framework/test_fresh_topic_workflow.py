@@ -137,7 +137,9 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                     'query_refs':[x['query_ref'] for x in evidence['queries']],
                     'read_refs':[x['read_ref'] for x in evidence['reads']],
                     'fact_refs':[x['fact_ref'] for x in evidence['facts']],
-                    'review_refs':[x['review_ref'] for x in evidence['reviews']],
+                    # Facts carry exact system-verified Review bindings; the
+                    # independent model need not transcribe those IDs twice.
+                    'review_refs':[],
                     'reason':'New-round source reads and independent relation assessments delimit this exact mechanism.',
                     'developments':['The measured response changes with the observation threshold.'],
                     'applicability':['Only the explicit fixture conditions.'],'limitations':['No experiment or population effect established.'],

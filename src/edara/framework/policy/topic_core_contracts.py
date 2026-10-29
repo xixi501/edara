@@ -686,12 +686,14 @@ def validate_exploration(raw, packet):
                         _fail("Relevant unread or failed sources are not an empty evidence gap")
         for identity in result.fact_refs:
             fact = collections["facts"][identity]
-            matching = [review for key, review in collections["reviews"].items() if key in result.review_refs
-                        and review.get("review_id") == fact.get("review_id")
+            # The system already binds each fact to its exact Review. A second
+            # model-authored ID list is optional citation detail, not authority.
+            matching = [review for review in collections["reviews"].values()
+                        if fact.get("review_id") and review.get("review_id") == fact["review_id"]
                         and review.get("target_kind") == "cross_relation"
                         and review.get("reviewer") == "independent-critic/v1"
                         and review.get("review_verdict", review.get("verdict")) in {"accepted", "accepted_with_limits"}]
-            if fact.get("actual_relation") not in {"supports", "contradicts", "bounds", "extends"} or not matching:
+            if fact.get("actual_relation") not in {"supports", "contradicts", "bounds", "extends"} or len(matching) != 1:
                 _fail("Scientific facts require their independent relation Review")
     if result.verdict == "sufficient" and not result.fact_refs:
         _fail("Sufficiency needs reviewed evidence, not a source-fidelity status")

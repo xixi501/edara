@@ -6,6 +6,10 @@
 
 编译后的organize_evidence仅在core_operation=core_exploration且target与系统绑定的core_target完全一致时接受evidence类型目标；其他整理操作、错类型及另一核心的目标仍拒绝。原消费者继续验证冻结核心身份及探索回执。引用展示、编译与最终验证必须一起验收，不能用编译成功代替实际入口验证。
 
+核心探索评估的fact_refs通过系统构造的冻结包解析准确Review绑定。每条科学事实仍须唯一的independent-critic/v1、cross_relation及accepted/accepted_with_limits回执；来源、关系内容与审核目标由原材料投影严格核对。review_refs保留为模型显式引用，外来引用仍拒绝，但不再要求重复列出已由fact_refs绑定的全部Review ID。原判词、理由、事实及显式引用均不改写，旧语义失败和费用保留，原pending/unpublished消费者可零调用重新验证。
+
+纯读取的topic_core.action_packet使用既有scoped_read，使一次构包中的来源回执核验共享同一SQLite快照。作用域退出即释放，写入与轮次变化沿用原失效规则；派发、控制、租约及预算不缓存，不新增缓存层。
+
 search_obligations的核心阶段提示说明既有补证→独立评估→按反馈补证的循环：评估选项可用时，先取得该核心的独立反馈。searched只代表检索义务完成；needs_more、技术等待、逐核心充分性及全核心Gate仍由原回执和审核决定。提示不增加行动门禁，不要求四种关系齐全或耗尽检索额度，冻结旧观察仍按原提示重放。
 
 ## P333-X119：原子补证按实际任务依赖恢复

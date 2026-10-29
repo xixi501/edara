@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from ..domain.contracts import FrameworkError
 from ..execution.store import canonical, digest, has_table, now, row, rows, transaction
+from ..execution.read_scope import scoped_read
 from . import research_rounds
 
 PROTOCOL = 'topic-core-first-atom/v2'
@@ -174,6 +175,7 @@ def topic_search(conn):
     return topic_state(conn)
 
 
+@scoped_read
 def action_packet(conn, operation, target_id=None):
     from . import topic_core_contracts as contracts
     from . import topic_core_materials as materials

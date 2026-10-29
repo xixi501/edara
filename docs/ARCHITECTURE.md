@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X114：审核后端点投影与完整来源发布
+
+scout/admission.project_source_evidence 是纯读取投影，生产提取结果与 policy/atom_evidence 保存结果消费使用同一实现。extracted_evidence_ids 保留原提取清单，evidence_ids 只包含当前通过来源忠实性审核的端点；evidence_projection 绑定原论文/raw SHA、选中章节、目标摘要和被排除项的 Review ID/目标摘要/findings。缺失、跨来源、跨处理轮次、未审核、原文或审核指纹改变均拒绝，不能静默过滤。明确拒绝必须有对应的当前 RuleReviewer 回执。零有效端点形成 no_source_bound_evidence 或 no_relevant_sections，不调用关系模型，也不自动写 sufficient/gap。
+
+保存 source job/result 不改写；消费者追加 source_endpoints_projected 回执并用当前投影调用 CrossLinker。来源忠实性只证明原文绑定，关系意义仍必须经过独立 Critic；CrossLinker 的端点资格、跨论文约束和全核心科学 Gate 保持。
+
+AdmissionRunner 的下载、已处理来源复用及已解析章节读取统一经过 _publish_source，原 R2 job 的发布资格、处理轮次和原文哈希确认后，在同一事务登记 scout_hits 的准确论文绑定并追加原有来源事件。既有绑定冲突拒绝，不按标题或文献 work 等价推断原文字节等价。沿用现有 source_state、事件、R2 和 round 存储；归档 user_material_imports 的 raw/document 绑定原则已在 source_state 中复用，不恢复旧存储或建立第二套控制流程。
+
 ## P333-X113：CoreSet Review缺项追加
 
 policy/core_review_completion.py以completion_basis/build_authorization从原冻结request/raw/contract/profile/round/CoreSet packet与报告推导缺项，core-review-completion/v1绑定原报告/5 findings和missing_checks摘要、max_attempts=1。validate_core_review函数保持原样：seen==known、完整rubric、各拟选核心的source_semantics/unit_conditions及对应来源/quote绑定不变；错误的已有来源绑定不能被伪装成缺项。

@@ -50,6 +50,11 @@ def _evidence(db, paper, identity, *, claim=None):
 def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(research, tmp_path, monkeypatch):
     db, _, _ = research
     quote = _source(db, mode="live")
+    caption = "Figure 1. A comparison of the bounded response across conditions."
+    body = quote + "\n\n" + caption
+    db.execute("UPDATE sections SET text=?,text_sha256=? WHERE section_id='other-2'",
+               (body, hashlib.sha256(body.encode()).hexdigest()))
+    db.conn.commit()
     target = _target(db, max_sections=1)
     profile = _profile()
     monkeypatch.setenv(profile.credential_env, "offline-fixture")
@@ -61,7 +66,9 @@ def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(
         if "sections" in packet:
             value = {"section_ids": ["other-2"], "reason": "The threshold changes the measured bounded effect"}
         elif "section_text" in packet:
-            value = {"atoms": [], "statements": [{"claim": quote, "quote": quote, "metric": "bounded response", "conditions": ["changed threshold"]}]}
+            value = {"atoms": [], "statements": [
+                {"claim": text, "quote": text, "metric": "bounded response", "conditions": ["changed threshold"]}
+                for text in (quote, caption)]}
         elif "candidates" in packet:
             value = {"assessments": [{"evidence_id": item["evidence_id"], "actual_relation": "contradicts",
                 "reason": "The measured effect reverses under the comparable condition", "conditions": ["changed threshold"],
@@ -84,6 +91,10 @@ def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(
                 source = runner.run_sections("other", None, mode="live", model_config=profile.model_dump(mode="json"),
                     budget_microusd=1_000_000, evidence_target=target)
                 assert source["selected_section_ids"] == ["other-2"] and len(source["evidence_ids"]) == 1
+                assert len(source["extracted_evidence_ids"]) == 2
+                assert len(source["evidence_projection"]["excluded"]) == 1
+                rejected = source["evidence_projection"]["excluded"][0]
+                assert db.fetchone("SELECT verdict FROM reviews WHERE review_id=?", (rejected["review_id"],))["verdict"] == "rejected"
                 assert source["extracted_section_ids"] == ["other-2"]  # legacy atomized=1 cannot suppress a new need
                 edges = CrossLinker(db, client).run_target(target, source["evidence_ids"], parent)
                 review = Critic(db, client).run_cross_edges(target, edges["edge_ids"], parent)

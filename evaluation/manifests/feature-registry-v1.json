@@ -35727,6 +35727,143 @@
         "preserve_evidence": true,
         "strategy": "git_revert"
       }
+    },
+    {
+      "feature_id": "P333-X114",
+      "title": "Reviewed source endpoint projection and complete admission bindings across fresh/replayed paths",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Targeted extraction returns pre-RuleReviewer evidence IDs and can pass rejected endpoints to CrossLinker. The parsed-section admission path returns without binding the current Scout hit, so exact Core exploration receipts fail despite completed source work.",
+      "expected_behavior": "Use one strict provenance-checked current source-fidelity projection after extraction and on saved source consumption. Exclude only explicitly reviewed rejections with immutable review references; reject missing, foreign, unreviewed or changed sources. Zero endpoints produce an auditable no-source-bound-evidence disposition without relation calls or scientific acceptance. Every successful admission path publishes the exact current-round hit/paper/raw binding through existing R2 and events. Preserve original jobs, raw outputs, failures, reviews, fees, independent relationship Critic and all-core Gates. Validate normal fresh and interrupted/replayed paths, then start a raw-input-only round within the existing Topic budget through first qualified plan_reviewed.",
+      "non_goals": [
+        "No old-round scientific migration or targeted historical state rewrite.",
+        "No new controller, ledger, provider, implicit credentials, budget grant, unknown resend, experiments or real multi-Topic batch.",
+        "No weakening of source, independent Review or all-core Gates."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "AdmissionRunner targeted extraction and all source publication paths",
+        "Policy atom-evidence saved-source consumer",
+        "TopicCore exploration material projection and fresh Runtime/Policy/Dispatcher workflow"
+      ],
+      "dependencies": {
+        "components": [
+          "Existing source_state, RuleReviewer hashes, source receipts and R2 saved-result consumption",
+          "Archived user_material_imports raw-hash/document binding principle; reuse current implementation rather than restore retired storage"
+        ],
+        "feature_ids": [
+          "P333-X92",
+          "P333-X105",
+          "P333-X106",
+          "P333-X111"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "210ebb4574dbd573256a596b95f42b8dcd9c72b9",
+        "dirty": true,
+        "dirty_patch_sha256": "c38d84f2ec07d4027f87a58d27c07cfe64f26ed69438334e79975d1a2ecae9bd",
+        "inputs": [
+          {
+            "path": "src/edara/framework/scout/admission.py",
+            "sha256": "5164ef71a24c123038939afdfd5eeb4966eaa510864a12d14933f54dd8ed78e9"
+          },
+          {
+            "path": "src/edara/framework/policy/atom_evidence.py",
+            "sha256": "9754d2372f51b65214d914c320c12f7d9d66bcd6db7824741c38f2291ff9ecbe"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core_materials.py",
+            "sha256": "407b52094e6b49302ec3fdc0b99ceaacf4700beefe8fac0686242f3ed49f9234"
+          },
+          {
+            "path": "src/edara/framework/p2/agents.py",
+            "sha256": "58ae04c1f6611afce8533fd1f2b131557b2ad6f87cc7bd8fceae300d78dda1f8"
+          },
+          {
+            "path": "tests/framework/test_atom_evidence_sources.py",
+            "sha256": "009a8a9fce64976ab4ae7754dbeddfc2a31780b58954dbdbdd2175dd18064413"
+          },
+          {
+            "path": "tests/framework/test_atom_evidence_loop.py",
+            "sha256": "49d7138d64216ee66cf24bf8e2b26a96bffb9582e15d7d17fb7f89fba970e962"
+          },
+          {
+            "path": "tests/framework/test_fresh_topic_workflow.py",
+            "sha256": "2a8ba3e720605d0e567c006ce0066b7410fce7071539601624e2c1b635b52805"
+          }
+        ],
+        "input_bundle_sha256": "893259fa096b1bd401e3096f8ac11ae228ac9e9d8f85b897707b76eac5098170",
+        "observation": "All affected baseline files match the committed checkpoint; only the pre-existing user AGENTS.md modification is dirty. Registration precedes implementation. Read-only production evidence confirms both defects; historical input/result and gate code are preserved."
+      },
+      "implementation": {
+        "boundary": "Generic source projection and complete source publication in existing admission/Policy paths, with bounded recovery and fresh-round validation.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/scout/admission.py",
+          "src/edara/framework/policy/atom_evidence.py",
+          "tests/framework/test_source_endpoint_projection.py",
+          "tests/framework/test_atom_evidence_sources.py",
+          "tests/framework/test_atom_evidence_loop.py",
+          "tests/framework/test_fresh_topic_workflow.py",
+          "tests/framework/test_topic_core_materials.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_source_endpoint_projection.py::test_reviewed_projection_preserves_rejections_and_zero_endpoint_disposition",
+          "tests/framework/test_source_endpoint_projection.py::test_projection_rejects_unbound_or_changed_evidence",
+          "tests/framework/test_atom_evidence_sources.py::test_target_selection_extraction_relation_and_review_use_frozen_http_inputs",
+          "tests/framework/test_atom_evidence_loop.py::test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence",
+          "tests/framework/test_fresh_topic_workflow.py::test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old round remains paused. Synthetic generic fixtures reproduce the two observed failures; new real round evidence is reported separately."
+        },
+        "metrics": [
+          {
+            "metric_id": "reviewed_endpoint_projection",
+            "evidence_field": "checks.reviewed_endpoint_projection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "all_source_paths_bind_exact_source",
+            "evidence_field": "checks.all_source_paths_bind_exact_source",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "original_responses_and_fees_preserved",
+            "evidence_field": "checks.original_responses_and_fees_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_scientific_gates_preserved",
+            "evidence_field": "checks.independent_scientific_gates_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

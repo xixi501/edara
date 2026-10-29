@@ -1,0 +1,90 @@
+from copy import deepcopy
+import hashlib
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.p1a.agents import RuleReviewer
+from edara.framework.scout import admission
+from tests.framework.test_atom_evidence_sources import _source, _evidence, _target
+from tests.framework.test_research_versions import research
+
+
+PROSE = "The bounded effect reverses when the observation threshold changes."
+CAPTION = "Figure 1. A comparison of the bounded response across conditions."
+
+
+def reviewed_source(db, quotes=(PROSE, CAPTION)):
+    _source(db)
+    body = "\n\n".join(quotes)
+    db.execute("UPDATE sections SET text=?,text_sha256=? WHERE section_id='other-2'",
+               (body, hashlib.sha256(body.encode()).hexdigest()))
+    db.conn.commit()
+    ids = []
+    for index, quote in enumerate(quotes):
+        identity = "source-" + str(index)
+        _evidence(db, "other", identity, claim=quote)
+        start = body.index(quote)
+        db.execute("UPDATE evidence SET quote=?,quote_start=?,quote_end=? WHERE evidence_id=?",
+                   (quote, start, start + len(quote), identity))
+        db.conn.commit()
+        ids.append(identity)
+    db.conn.commit()
+    RuleReviewer(db).run("other")
+    return {"status": "admitted", "paper_id": "other", "evidence_target": _target(db),
+            "selected_section_ids": ["other-2"], "evidence_ids": ids,
+            "source_state": admission.source_state(db.conn, paper_id="other")}
+
+
+@pytest.mark.parametrize("quotes", [(PROSE, CAPTION), (CAPTION,)])
+def test_reviewed_projection_preserves_rejections_and_zero_endpoint_disposition(research, quotes):
+    db, _, _ = research
+    source = reviewed_source(db, quotes)
+    original = deepcopy(source)
+    history = {table: [dict(row) for row in db.fetchall("SELECT * FROM " + table)]
+               for table in ("evidence", "reviews", "calls", "jobs")}
+    changes = db.conn.total_changes
+    projected = admission.project_source_evidence(db, source, evidence_target=source["evidence_target"])
+    expected = ["source-0"] if PROSE in quotes else []
+    assert projected["evidence_ids"] == expected
+    assert projected["extracted_evidence_ids"] == source["evidence_ids"]
+    assert projected["status"] == ("admitted" if expected else "no_source_bound_evidence")
+    exclusions = projected["evidence_projection"]["excluded"]
+    assert len(exclusions) == 1
+    assert exclusions[0]["review_id"]
+    assert source == original and db.conn.total_changes == changes
+    assert admission.project_source_evidence(db, projected, evidence_target=source["evidence_target"]) == projected
+    for table, rows in history.items():
+        assert [dict(row) for row in db.fetchall("SELECT * FROM " + table)] == rows
+
+
+@pytest.mark.parametrize("defect", ["missing", "foreign_paper", "foreign_section", "unreviewed", "missing_review",
+                                    "changed_claim", "changed_text", "changed_bytes", "changed_target", "foreign_round"])
+def test_projection_rejects_unbound_or_changed_evidence(research, monkeypatch, defect):
+    db, _, _ = research
+    source = reviewed_source(db)
+    target = deepcopy(source["evidence_target"])
+    if defect == "missing":
+        source["evidence_ids"].append("missing")
+    elif defect == "foreign_paper":
+        db.execute("UPDATE evidence SET paper_id='p' WHERE evidence_id='source-0'")
+    elif defect == "foreign_section":
+        db.execute("UPDATE evidence SET section_id='other-1' WHERE evidence_id='source-0'")
+    elif defect == "unreviewed":
+        db.execute("UPDATE evidence SET review_status='not_reviewed' WHERE evidence_id='source-0'")
+    elif defect == "missing_review":
+        db.execute("DELETE FROM reviews WHERE target_id='source-1'")
+    elif defect == "changed_claim":
+        db.execute("UPDATE evidence SET claim='Changed scientific proposition' WHERE evidence_id='source-1'")
+    elif defect == "changed_text":
+        db.execute("UPDATE sections SET text='Changed source content' WHERE section_id='other-2'")
+    elif defect == "changed_bytes":
+        db.execute("UPDATE papers SET raw_sha256='changed' WHERE paper_id='other'")
+    elif defect == "changed_target":
+        source["evidence_target"] = {**target, "atom_id": "other-target"}
+    else:
+        monkeypatch.setattr(admission, "processing_scope", lambda conn: "round-other")
+    db.conn.commit()
+    with pytest.raises(FrameworkError) as error:
+        admission.project_source_evidence(db, source, evidence_target=target)
+    assert error.value.code == "evidence_source_invalid"

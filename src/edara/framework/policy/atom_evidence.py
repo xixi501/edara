@@ -411,7 +411,7 @@ def run(actions, decision, job_id):
     """One bounded round; persisted child jobs own all recovery and expenditure."""
     from ..p1b.agents import Critic
     from ..p2.agents import CrossLinker
-    from ..scout.admission import AdmissionRunner
+    from ..scout.admission import AdmissionRunner, project_source_evidence
     from ..scout.runner import ScoutRunner
     from ..execution.context import job_scope, current_context
     from .entrypoints import start_job, finish_job
@@ -460,6 +460,7 @@ def run(actions, decision, job_id):
     selected = {a["hit_id"] for a in screen["assessments"] if a["relevant"]}
     chosen = [h for h in hits if h["hit_id"] in selected][:bounds["max_candidates"]]
     cards, failures, reads, reused, unread = [], [], [], [], [h["hit_id"] for h in hits if h["hit_id"] in selected and h not in chosen]
+    source_projections = []
     for index, hit in enumerate(chosen):
         try:
             reservation = reserve_read(db.conn, target, hit, job_id)
@@ -493,15 +494,21 @@ def run(actions, decision, job_id):
             (canonical(source), target["need_id"], reservation["source_key"]))
         db.conn.commit()
         reads.append(source)
-        if source.get('status') in {'no_relevant_sections', 'no_source_bound_evidence'}:
-            continue
-        if source.get("status") != "admitted":
+        if source.get("status") not in {"admitted", "no_relevant_sections", "no_source_bound_evidence"}:
             failures.append({"hit_id": hit["hit_id"], "outcome": source})
+            continue
+        effective = project_source_evidence(db, source, evidence_target=target)
+        projection = {"source_job_id": child, "hit_id": hit["hit_id"], **effective["evidence_projection"]}
+        source_projections.append(projection)
+        if not db.fetchone("SELECT 1 FROM events WHERE kind='source_endpoints_projected' AND reference=? AND payload=?",
+                           (child, json.dumps(projection, ensure_ascii=False, sort_keys=True))):
+            db.event(source["paper_id"], "source_endpoints_projected", child, projection)
+        if effective["status"] != "admitted":
             continue
         if source['paper_id'] == actions.research._evidence(target['atom_id'])['paper_id']:
             reused.append(hit['hit_id'])
             continue
-        evidence_ids = [identity for identity in source.get('evidence_ids', []) if identity != target['atom_id']]
+        evidence_ids = [identity for identity in effective['evidence_ids'] if identity != target['atom_id']]
         if not evidence_ids:
             continue
         relations = CrossLinker(db, assessor).run_target(target, evidence_ids, job_id)
@@ -520,6 +527,7 @@ def run(actions, decision, job_id):
                 "detail_ref": {"action": "inspect", "target": evidence["evidence_id"]}})
     result = {"status": "done", "protocol": PROTOCOL, "evidence_target": target, "search": search,
               "screen": screen, "reads": reads, "cards": cards, "acquisition_failures": failures,
+              "source_projections": source_projections,
               "unread_source_refs": unread, "duplicate_source_refs": duplicates, "reused_source_refs": reused,
               "search_failures": search.get('errors', []),
               "search_outcome": "no_hits" if not hits else "results_returned", "scientific_acceptance": False}

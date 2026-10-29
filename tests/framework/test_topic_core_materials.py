@@ -202,33 +202,13 @@ def test_carried_cross_paper_facts_require_both_source_endpoints_and_keep_origin
     text = db.fetchone("SELECT text FROM sections WHERE section_id='s'")["text"]
     db.execute("UPDATE sections SET text_sha256=? WHERE section_id='s'", (hashlib.sha256(text.encode()).hexdigest(),))
     db.conn.commit()
-    import io
-    import urllib.parse
-    from edara.framework.scout.sources import CrossrefClient
-    def search_client(mapping):
-        requests = []
-        def respond(request, timeout):
-            query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["query"][0]
-            requests.append(query)
-            works = mapping[query]
-            body = {"status": "ok", "message": {"items": [
-                {"DOI": work.external_id, "title": [work.title], "URL": work.url,
-                 "abstract": work.abstract, "issued": {"date-parts": [[2026]]}}
-                for work in works]}}
-            response = io.BytesIO(json.dumps(body).encode())
-            response.status, response.headers = 200, {}
-            response.geturl = lambda: request.full_url
-            return response
-        client = CrossrefClient(opener=respond)
-        client.queries = requests
-        return client
-    monkeypatch.setattr("tests.framework.test_atom_evidence_loop.FakeSearchClient", search_client)
-    test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(research, tmp_path, monkeypatch)
+    test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(research, tmp_path, monkeypatch, 'accepted')
     current = saved_round(db)
     target = atom_binding(db.conn, "e1")
     with pytest.raises(FrameworkError, match="outside explicit round carryover"):
         exploration_materials(db.conn, ROUND, target)
-    current["materials"]["papers"].append({"paper_id": "other", "raw_sha256": "raw-other", "sections": []})
+    current["materials"]["papers"].append({"paper_id": "other",
+        "raw_sha256": db.fetchone("SELECT raw_sha256 FROM papers WHERE paper_id='other'")["raw_sha256"], "sections": []})
     db.execute("UPDATE policy_research_rounds SET data_json=? WHERE round_id=?", (canonical(current), ROUND))
     db.conn.commit()
     before = db.conn.total_changes

@@ -1,25 +1,38 @@
 """Policy delegation reaches the real fixed-HTTP source and independent Critic path."""
 import json
+import hashlib
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
 
 from edara.framework.execution.context import execution_scope, job_scope
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1b.models import WorkItem
-from edara.framework.p1b.search import FakeSearchClient
 from edara.framework.policy.actions import ResearchActions
 from edara.framework.policy.atom_evidence import limits, need_state
 from edara.framework.policy.dispatch import Dispatcher
 from edara.framework.policy.entrypoints import start_job
 from edara.framework.policy.science import PolicyScienceService
 from edara.framework.scout.runner import ScoutRunner
+from edara.framework.scout.sources import CrossrefClient
 from tests.framework.test_atom_evidence_sources import _source, _target
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_p1a_live_ledger import _profile
 from tests.framework.test_research_versions import research
+from tests.framework.test_scout_multi_transport import opener
 
 
-def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(research, tmp_path, monkeypatch):
+@pytest.mark.parametrize('source_case', ['accepted', 'mixed', 'all_rejected', 'saved_source', 'saved_review'])
+def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(research, tmp_path, monkeypatch, source_case):
     db, _, contract = research
     quote = _source(db, mode='live')
+    caption = 'Figure 1. A comparison of the bounded response across conditions.'
+    body = quote + '\n\n' + caption
+    db.execute("UPDATE sections SET text=?,text_sha256=? WHERE section_id='other-2'",
+               (body, hashlib.sha256(body.encode()).hexdigest()))
+    db.conn.commit()
+    quotes = [caption] if source_case == 'all_rejected' else [quote] if source_case == 'accepted' else [quote, caption]
     target = _target(db, max_sections=1)
     profile = _profile()
     monkeypatch.setenv(profile.credential_env, 'offline-fixture')
@@ -35,7 +48,8 @@ def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(rese
         elif 'sections' in packet:
             result = {'section_ids': ['other-2'], 'reason': 'This section measures the target mechanism'}
         elif 'section_text' in packet:
-            result = {'atoms': [], 'statements': [{'claim': quote, 'quote': quote, 'metric': 'bounded response', 'conditions': ['changed threshold']}]}
+            result = {'atoms': [], 'statements': [{'claim': text, 'quote': text, 'metric': 'bounded response',
+                'conditions': ['changed threshold']} for text in quotes]}
         elif 'candidates' in packet:
             result = {'assessments': [{'evidence_id': e['evidence_id'], 'actual_relation': 'contradicts',
                 'reason': 'The direction reverses within the stated condition', 'conditions': ['changed threshold'],
@@ -48,11 +62,38 @@ def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(rese
         return _raw(prepared, content=json.dumps(result), model=configured.model)
 
     monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    if source_case in {'saved_source', 'saved_review'}:
+        from edara.framework.p2.agents import CrossLinker
+        from edara.framework.p1b.agents import Critic
+        from edara.framework.scout.admission import AdmissionRunner
+        boundary, method = (CrossLinker, 'run_target') if source_case == 'saved_source' else (Critic, 'run_cross_edges')
+        original_boundary = getattr(boundary, method)
+        interrupted = []
+        def interrupt_once(self, *args, **kwargs):
+            if not interrupted:
+                interrupted.append(True)
+                if source_case == 'saved_review':
+                    original_boundary(self, *args, **kwargs)
+                raise FrameworkError('fixture_interruption', 'Interrupt after completed source/review publication')
+            return original_boundary(self, *args, **kwargs)
+        monkeypatch.setattr(boundary, method, interrupt_once)
+        if source_case == 'saved_source':
+            original_source = AdmissionRunner.run
+            def old_producer(self, *args, **kwargs):
+                result = original_source(self, *args, **kwargs)
+                # Freeze a pre-projection source shape, as a previous producer did.
+                result['evidence_ids'] = result.pop('extracted_evidence_ids')
+                result.pop('evidence_projection')
+                return result
+            monkeypatch.setattr(AdmissionRunner, 'run', old_producer)
     works = [WorkItem(source='crossref', external_id=identity, title=title, authors='Fixture', year='2026',
         url='https://doi.org/'+identity, abstract=abstract) for identity, title, abstract in [
             ('10.1000/direct', 'Different domain threshold test', 'The bounded effect reverses at the measurement threshold.'),
             ('10.1000/background', 'Topic background', 'Only shared topic vocabulary; no mechanism measurement.')]]
-    search = FakeSearchClient({'mechanism query': works})
+    search_calls = []
+    search = CrossrefClient(opener=opener({'status': 'ok', 'message': {'items': [
+        {'DOI': item.external_id, 'title': [item.title], 'abstract': item.abstract, 'URL': item.url,
+         'issued': {'date-parts': [[2026]]}} for item in works]}}, search_calls))
     science = PolicyScienceService(db.conn)
     science.initialize()
     mandate = science.ensure_mandate(contract['version_id'])
@@ -70,27 +111,54 @@ def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(rese
             finally:
                 scout.close()
             direct = next(h for h in found['literature_hits'] if h['external_id'] == '10.1000/direct')
-            db.execute('UPDATE scout_hits SET admitted_paper_id=? WHERE hit_id=?', ('other', direct['hit_id']))
+            # Exercise the ordinary exact-document lookup for an unbound hit.
+            # Admission must publish the hit binding itself after section reads.
+            document = tmp_path / 'existing-source.pdf'
+            document.write_bytes(b'%PDF-1.4 fixed source bytes %%EOF')
+            db.execute('UPDATE papers SET raw_sha256=? WHERE paper_id=?',
+                       (hashlib.sha256(document.read_bytes()).hexdigest(), 'other'))
             db.conn.commit()
+            dispatcher.supplement_document = document
             command = {'action': 'seek_evidence', 'contract_version': contract['version_id'],
                 'mandate_version': mandate['mandate_version'], 'budget_microusd': 1_000_000,
                 'reason': 'Resolve a bounded atomic evidence need', 'problem_ids': [],
                 'parameters': {'queries': ['mechanism query'], 'max_results': 5, 'evidence_target': target}}
             actions = ResearchActions(dispatcher, db)
+            history = {}
+            saved_source = None
+            if source_case in {'saved_source', 'saved_review'}:
+                with pytest.raises(FrameworkError, match='Interrupt after'):
+                    actions.dispatch(command)
+                saved_source = dict(db.fetchone("SELECT job_id,result FROM jobs WHERE kind='atom_evidence_source' AND status='done'"))
+                history = {table: [dict(row) for row in db.fetchall('SELECT * FROM ' + table + ' ORDER BY rowid')]
+                           for table in ('execution_raw_responses', 'execution_attempts', 'reviews')}
             first = actions.dispatch(command)
+            if history:
+                assert dict(db.fetchone('SELECT job_id,result FROM jobs WHERE job_id=?', (saved_source['job_id'],))) == saved_source
+                for table, rows in history.items():
+                    assert [dict(row) for row in db.fetchall('SELECT * FROM ' + table + ' ORDER BY rowid')][:len(rows)] == rows
+            assert db.fetchone('SELECT admitted_paper_id FROM scout_hits WHERE hit_id=?',
+                               (direct['hit_id'],))['admitted_paper_id'] == 'other'
             again = actions.dispatch(command)
             assert again == first
-    assert len(search.queries) == 1
-    assert len(sends) == 5
+    assert len(search_calls) == 1
+    expected_calls = 3 if source_case == 'all_rejected' else 5
+    assert len(sends) == expected_calls
     assert all(p.get('evidence_target', p.get('artifact', {}).get('evidence_target')) == target for p in sends)
-    assert len(first['reads']) == 1 and len(first['cards']) == 1
-    assert first['cards'][0]['actual_relation'] == 'contradicts'
-    assert first['cards'][0]['review_id'] and first['cards'][0]['independence'] == 'not_established'
-    assert first['cards'][0]['measurement'] == 'bounded response'
-    assert first['new_fact_count'] == 1 and first['support_gap_closed'] is False
+    assert len(first['reads']) == 1
+    expected_facts = 0 if source_case == 'all_rejected' else 1
+    assert len(first['cards']) == first['new_fact_count'] == expected_facts
+    if expected_facts:
+        assert first['cards'][0]['actual_relation'] == 'contradicts'
+        assert first['cards'][0]['review_id'] and first['cards'][0]['independence'] == 'not_established'
+        assert first['cards'][0]['measurement'] == 'bounded response'
+    assert first['support_gap_closed'] is False
+    assert need_state(db.conn, target)['scientific_sufficiency'] == 'not_determined'
+    assert len(first['source_projections'][0]['excluded']) == (0 if source_case == 'accepted' else 1)
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='source_endpoints_projected'")['n'] == 1
     assert need_state(db.conn, target)['queries'] == 1
-    assert db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n'] == 5
-    assert db.fetchone('SELECT COUNT(*) n FROM execution_attempts')['n'] == 5
+    assert db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n'] == expected_calls
+    assert db.fetchone('SELECT COUNT(*) n FROM execution_attempts')['n'] == expected_calls
     assert db.fetchone('SELECT COUNT(*) n FROM research_versions')['n'] == 0
 
 

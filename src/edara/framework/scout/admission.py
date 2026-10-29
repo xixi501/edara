@@ -234,6 +234,70 @@ def source_state(conn, *, paper_id=None, document_sha256=None, source_ref=None, 
             "unprocessed_section_ids": [s["section_id"] for s in sections if not s["atomized"]], "sections": sections}
 
 
+def project_source_evidence(db, source, *, evidence_target):
+    """Pure current source-fidelity projection; original extraction stays intact."""
+    from ..execution.store import digest
+    from ..p1a.agents import RuleReviewer, _target_hash
+    from ..policy.atom_evidence import validate_target
+    from ..policy.research_rounds import paper_processing_scope
+
+    def invalid(message):
+        raise FrameworkError("evidence_source_invalid", message)
+
+    target = validate_target(db.conn, evidence_target)
+    if source.get("evidence_target") != target:
+        invalid("The source result must retain its exact evidence target")
+    paper_id = source.get("paper_id")
+    paper = db.fetchone("SELECT raw_sha256 FROM papers WHERE paper_id=?", (paper_id,))
+    state = source.get("source_state") or {}
+    if not paper or state.get("paper_id") != paper_id or state.get("document_sha256") != paper["raw_sha256"]:
+        invalid("The source result lost its exact paper and original-byte binding")
+    scope = processing_scope(db.conn)
+    if scope and paper_processing_scope(db.conn, paper_id) != scope:
+        invalid("The source paper belongs to another processing round")
+    section_ids = source.get("selected_section_ids")
+    ids = source.get("extracted_evidence_ids", source.get("evidence_ids"))
+    for values in (section_ids, ids):
+        if (not isinstance(values, list) or any(not isinstance(x, str) or not x for x in values)
+                or len(values) != len(set(values))):
+            invalid("The source must bind distinct extraction IDs and selected sections")
+    sections = {}
+    for identity in section_ids:
+        section = db.fetchone("SELECT text,text_sha256 FROM sections WHERE paper_id=? AND section_id=?", (paper_id, identity))
+        if not section or _sha(section["text"].encode("utf-8")) != section["text_sha256"]:
+            invalid("An original selected source section disappeared or changed")
+        sections[identity] = section
+    admitted, excluded = [], []
+    for identity in ids:
+        item = db.fetchone("SELECT * FROM evidence WHERE evidence_id=?", (identity,))
+        if not item or item["paper_id"] != paper_id or item["section_id"] not in sections:
+            invalid("An extraction endpoint is missing or outside its selected source")
+        review = db.fetchone("SELECT review_id,target_sha256,verdict,findings FROM reviews "
+            "WHERE target_kind='evidence' AND target_id=? AND paper_id=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
+            (identity, paper_id, RuleReviewer.reviewer))
+        if not review or review["target_sha256"] != _target_hash(db, "evidence", identity):
+            invalid("An extraction endpoint has no current source-fidelity review")
+        if item["status"] == "rejected" and item["review_status"] == review["verdict"] == "rejected":
+            excluded.append({"evidence_id": identity, "review_id": review["review_id"],
+                "target_sha256": review["target_sha256"], "findings": json.loads(review["findings"])})
+        elif (item["status"] == "admitted" and item["review_status"] == review["verdict"]
+                and review["verdict"] in {"accepted", "accepted_with_limits"}):
+            text = sections[item["section_id"]]["text"]
+            start, end = item["quote_start"], item["quote_end"]
+            if start is None or end is None or not 0 <= start < end <= len(text) or text[start:end] != item["quote"]:
+                invalid("An admitted endpoint lost its exact source span")
+            admitted.append(identity)
+        else:
+            invalid("An extraction endpoint is unreviewed or has inconsistent source qualification")
+    projection = {"protocol": "source-endpoint-projection/v1", "paper_id": paper_id,
+        "document_sha256": paper["raw_sha256"], "evidence_target_sha256": digest(target),
+        "selected_section_ids": list(section_ids), "extracted_evidence_ids": list(ids),
+        "evidence_ids": admitted, "excluded": excluded}
+    return {**source, "extracted_evidence_ids": list(ids), "evidence_ids": admitted,
+            "evidence_projection": projection,
+            "status": "admitted" if admitted else "no_source_bound_evidence" if section_ids else "no_relevant_sections"}
+
+
 def preflight_admission(conn, *, mode, model_config=None, parser_config=None, budget_microusd=0,
                         document=None, paper_id=None, section_ids=None, source_ref=None, document_sha256=None) -> dict:
     """Check resources before scientific admission; no schema, subprocess or network writes."""
@@ -617,19 +681,16 @@ class AdmissionRunner:
                 raise FrameworkError("source_missing", "Section extraction requires an already parsed source")
             result = self.run_sections(state["paper_id"], section_ids, mode=mode, model_config=model_config,
                                        budget_microusd=budget_microusd, evidence_target=evidence_target)
-            return {**result, "hit_id": hit_id, "metadata_step_id": metadata_step_id}
+            return self._publish_source(hit_id, {**result, "metadata_step_id": metadata_step_id},
+                                        mode=mode, event_kind="source_admission_reused")
         if state["processed"]:
             from ..execution.context import current_context, require_job
             require_job(self.db.conn, current_context(self.db.conn)["parent_job_id"], publish=True)
             status = "admitted" if state["evidence_count"] else "admission_failed"
-            self.db.execute("UPDATE scout_hits SET status=?,admitted_paper_id=?,admission_status=? WHERE hit_id=?",
-                            (status, state["paper_id"], status, hit_id))
-            self.db.conn.commit()
-            self.db.event("scout", "source_admission_reused", hit_id,
-                          {**state, "job_id": current_context(self.db.conn)["parent_job_id"]})
-            return {"hit_id": hit_id, "status": "admitted" if state["evidence_count"] else "admission_failed",
+            return self._publish_source(hit_id, {"status": status,
                     "paper_id": state["paper_id"], "evidence": state["evidence_count"], "reused": True,
-                    "source_state": state, "scientific_acceptance": False}
+                    "source_state": state, "scientific_acceptance": False},
+                    mode=mode, event_kind="source_admission_reused")
         preflight_admission(self.db.conn, mode=mode, model_config=model_config, parser_config=parser_config,
                             budget_microusd=budget_microusd, document=document,
                             paper_id=state["paper_id"] if state["parsed"] else None, source_ref=hit_id,
@@ -688,20 +749,45 @@ class AdmissionRunner:
         target_result = result.get("target_extraction", {}) if evidence_target is not None else {}
         if evidence_target is not None:
             status = target_result.get("status", "admission_failed")
-        from ..execution.context import current_context, require_job
-        require_job(self.db.conn, current_context(self.db.conn)["parent_job_id"], publish=True)
-        self.db.execute("UPDATE scout_hits SET status=?, admitted_paper_id=?, admission_status=?, pdf_path=? WHERE hit_id=?",
-                        (status, result.get("paper_id"), status, str(target), hit_id))
-        self.db.conn.commit()
-        self.db.event("scout", "reference_admission", hit_id,
-                      {"status": status, "paper_id": result.get("paper_id"), "evidence": admitted["n"],
-                       "metadata_step_id": metadata_step_id, "metadata_authorization": metadata_authorization})
-        return {"hit_id": hit_id, "status": status, "paper_id": result.get("paper_id"),
+        return self._publish_source(hit_id, {"status": status, "paper_id": result.get("paper_id"),
                 "evidence": admitted["n"], "pdf": str(target), "slice": result,
-                "metadata_step_id": metadata_step_id, "scientific_acceptance": False,
+                "metadata_step_id": metadata_step_id, "metadata_authorization": metadata_authorization,
+                "scientific_acceptance": False,
                 **({"evidence_target": evidence_target, "evidence_ids": target_result.get("evidence_ids", []),
+                    "extracted_evidence_ids": target_result.get("extracted_evidence_ids", target_result.get("evidence_ids", [])),
+                    "evidence_projection": target_result.get("evidence_projection"),
                     "selected_section_ids": target_result.get("selected_section_ids", [])} if evidence_target is not None else {}),
-                "source_state": source_state(self.db.conn, paper_id=result.get("paper_id"), mode=mode)}
+                "source_state": source_state(self.db.conn, paper_id=result.get("paper_id"), mode=mode)},
+                mode=mode, event_kind="reference_admission")
+
+    def _publish_source(self, hit_id, result, *, mode, event_kind):
+        """All admission paths publish the same exact source-reference binding."""
+        from ..execution.context import current_context, require_job
+        from ..execution.store import canonical, now
+        job_id = current_context(self.db.conn)["parent_job_id"]
+        require_job(self.db.conn, job_id, publish=True)
+        _require_settled_source_calls(self.db.conn, job_id)
+        hit = self._hit(hit_id)
+        paper_id = result.get("paper_id")
+        state = source_state(self.db.conn, paper_id=paper_id, mode=mode) if paper_id else {}
+        if paper_id and (state.get("paper_id") != paper_id or
+                state.get("document_sha256") != (result.get("source_state") or {}).get("document_sha256")):
+            raise FrameworkError("source_binding_mismatch", "The published source must retain its exact round and original bytes")
+        if hit["admitted_paper_id"] not in (None, paper_id):
+            raise FrameworkError("source_binding_mismatch", "A Scout reference cannot replace its published source")
+        value = {**result, "hit_id": hit_id, "job_id": job_id}
+        with self.db.transaction() as conn:
+            require_job(conn, job_id, publish=True)
+            conn.execute("UPDATE scout_hits SET status=?,admitted_paper_id=?,admission_status=?,pdf_path=COALESCE(?,pdf_path) WHERE hit_id=?",
+                         (result["status"], paper_id, result["status"], result.get("pdf"), hit_id))
+            if paper_id:
+                value["source_state"] = source_state(conn, paper_id=paper_id, source_ref=hit_id, mode=mode)
+            payload = canonical(value)
+            if not conn.execute("SELECT 1 FROM events WHERE kind=? AND reference=? AND payload=?",
+                                (event_kind, hit_id, payload)).fetchone():
+                conn.execute("INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                             ("scout", event_kind, hit_id, payload, now()))
+        return value
 
     def _original_input(self, hit, scope):
         """Only explicitly retained raw bytes, located by exact source identity."""
@@ -808,6 +894,7 @@ class AdmissionRunner:
             result.update(evidence_target=evidence_target, selected_section_ids=section_ids,
                           evidence_ids=list(dict.fromkeys(target_evidence)),
                           status="admitted" if target_evidence else "no_source_bound_evidence" if section_ids else "no_relevant_sections")
+            result = project_source_evidence(self.db, result, evidence_target=evidence_target)
         self.db.event(paper_id, "source_sections_extracted", paper_id,
                       {**result, "job_id": current_context(self.db.conn)["parent_job_id"]})
         return result

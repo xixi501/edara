@@ -9934,5 +9934,42 @@
     "scientific_target_achieved": false,
     "external_materials": "Research databases, raw PDFs, model responses, credentials, logs and output exports remain local and excluded from Git.",
     "historical_records": "Previous feature states, acceptance results, failures and cost records remain unchanged."
+  },
+  "source_endpoint_projection": {
+    "feature_id": "P333-X114",
+    "status": "offline_verified",
+    "scope": "Generic reviewed endpoints and source publication, followed by offline and fresh real-round acceptance",
+    "evidence_root": "data_root/mainchain-fresh-20261029",
+    "reproduction": {
+      "failed": 2,
+      "evidence": "reproduction.xml"
+    },
+    "live_round_started": false,
+    "scientific_target_achieved": false,
+    "history_preserved": true,
+    "source_version": "7d0a0300d4ac0e305ca935741b81d9aeca7b967af3b410bf18667d6eab2fc404",
+    "implementation_files": {
+      "src/edara/framework/scout/admission.py": "2563fffeeedb4d994b9d100510d701ed55950420b675428df74cbc717743ea20",
+      "src/edara/framework/policy/atom_evidence.py": "35cbe24c4dd8559e72b939af824643a74e7724dc149523be54cfd8f3ef2329f8",
+      "tests/framework/test_source_endpoint_projection.py": "cbf9b89a571c51dff4a9857925fe889baf060b84e31b9169866e0bf341b08fa6",
+      "tests/framework/test_atom_evidence_sources.py": "6edfb6f00dd2364ea8153a65d0c6771317121855d6ef2b2821ec02f2936a95e8",
+      "tests/framework/test_atom_evidence_loop.py": "1c580e9ef5ecac56f367e9284f72d58b5541241cbfedff6d5b993461be02a32a",
+      "tests/framework/test_topic_core_materials.py": "c2cecbc756e0cf278edf38d2ecf1cfa3fc95527568949c6050e20f75375a2980",
+      "tests/framework/test_fresh_topic_workflow.py": "9484e555c693c9ed4097ccdf91a3ee61c20ad6d6326e4cd937d37a2c2210849d"
+    },
+    "verification": "data_root/mainchain-fresh-20261029/engineering-verification.json",
+    "regression": {
+      "initial_passed": 198,
+      "initial_failed": 1,
+      "corrected_rerun_passed": 1
+    },
+    "offline_fresh": {
+      "status": "plan_reviewed",
+      "all_core_before_author": true,
+      "rejected_endpoint_excluded": true,
+      "replay_new_calls": 0,
+      "real_model_calls": 0
+    },
+    "registry_valid_features": 229
   }
 }

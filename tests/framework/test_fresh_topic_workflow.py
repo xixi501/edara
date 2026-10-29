@@ -42,7 +42,8 @@ EXTRA_RAW=b'%PDF-1.4 newly retrieved cross-paper source fixture %%EOF'
 QUOTES=[f'Source mechanism {i} has its own measured conditional effect.' for i in (1,2,3)]
 SEED_TEXT='\n\n'.join('# Section '+str(i+1)+'\n\n'+q for i,q in enumerate(QUOTES))
 QUOTE='The bounded effect reverses when the observation threshold changes.'
-EXTRA_TEXT='# Threshold measurement\n\n'+QUOTE
+CAPTION='Figure 1. A comparison of the bounded response across conditions.'
+EXTRA_TEXT='# Threshold measurement\n\n'+QUOTE+'\n\n'+CAPTION
 
 
 def fixed_boundaries(monkeypatch,tmp_path,trace):
@@ -114,7 +115,8 @@ def fixed_boundaries(monkeypatch,tmp_path,trace):
             if packet.get('evidence_target'):
                 value={'atoms':[{'claim':'Evidence unit '+str(i),'mechanism':'Conditional variant '+str(i),
                     'conditions':['Changed threshold'],'effect':'A bounded reversal','limitations':['Fixed source unit'],'quote':QUOTE}
-                    for i in range(16)],'statements':[{'claim':QUOTE,'quote':QUOTE,'metric':'bounded response','conditions':['changed threshold']}]}
+                    for i in range(16)],'statements':[{'claim':text,'quote':text,'metric':'bounded response',
+                        'conditions':['changed threshold']} for text in (QUOTE,CAPTION)]}
             else:
                 value={'atoms':[{'claim':text,'mechanism':'Mechanism '+str(QUOTES.index(text)+1),
                     'conditions':['Condition '+str(QUOTES.index(text)+1)],'effect':'A measured conditional effect','limitations':['Fixed source'],'quote':text}],
@@ -271,6 +273,10 @@ def verify_fresh(workspace,receipt,baseline,instances,trace):
         core=topic_core.projection(db.conn);members={m['atom_id'] for m in core['members']}
         assert core['usable_for_idea'] and core['counts']['required']==core['counts']['reviewed']==3
         assert core['counts']['evidence_units']==16
+        projections=[json.loads(row['payload']) for row in db.fetchall("SELECT payload FROM events WHERE kind='source_endpoints_projected'")]
+        assert len(projections)==3 and all(len(p['excluded'])==1 for p in projections)
+        rejected={p['excluded'][0]['evidence_id'] for p in projections}
+        assert all(not rejected.intersection(p['evidence_ids']) for p in projections)
         assert not members&{e['evidence_id'] for e in baseline['protected']['evidence']}
         for name,original in baseline['protected'].items():
             current=[dict(x) for x in db.conn.execute('SELECT * FROM '+name+' ORDER BY rowid')]

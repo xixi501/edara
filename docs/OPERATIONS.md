@@ -1,8 +1,14 @@
 # 操作、恢复与安全边界
 
-> 当前授权更新（2026-10-29）：用户要求整理完整项目、做好 Git 管理并推送至 [xixi501/edara](https://github.com/xixi501/edara)。这取代下文历史阶段的“不提交/push”约束；研究保持暂停，端点缺陷尚未修复，新研究轮次仍待讨论。历史运行、审核、失败和费用不改写。
+## 当前执行：X114 主链修复后的 fresh 验收
 
-> 最新交接（2026-10-29）：完整项目已提交并推送至 xixi501/edara；发布检查点为 e41c9f8。研究仍 paused/pause/revision7、在途0，预算可用 $15.916280，端点缺陷尚未修复。用户正在讨论减少旧产物恢复成本、改用新 fresh round 的取舍，尚未授权启动。新对话先读[交接第 0 节](handoffs/server-codex-continuation-2026-10-29.md)，保留 AGENTS.md 的既有修改。后续 Git 按当前仓库规则执行；下文旧续跑授权与状态只作历史。
+2026-10-29 用户已授权：先修复审核后端点消费与已解析来源绑定，通过离线验收后，在同 Topic 创建新的 fresh-derived/v1 轮次并运行至首个合格 plan_reviewed。后文旧“不得 round-start”属于当时同轮续跑约束，不适用于本次已批准的新轮。
+
+使用现有 round-preview → round-start → run。新 launch/config 在机器侧独立保存，保留原题及五份原始 PDF 哈希、模型角色、CPU parser、每 need 有界额度和 max_sources=12；不携带旧 execution 的工程前驱/运行身份，不复制旧 parser-cache、原子或科学结果。新轮启动与普通恢复仍共享原 Topic 账本及明确保留的历史占用；源码、配置或 CAS 状态变化后重新 preview。
+
+启动前核对暂停状态、控制 revision、租约、在途和可用预算。通过唯一具名 tmux 研究会话启动，保存工作目录、新日志、execution/round 与恢复命令。首个核心完成独立探索评估后核对调用与费用，再继续科研链。未知送达不重发；预算不足、新费用未知或科学路径不能继续时停稳。普通工程失败先保留原记录、定向复现与修复，再走已有恢复入口。plan_reviewed 后停止，不进入实验。
+
+来源返回值中的 extracted_evidence_ids 与 source job/result 是原始提取历史；evidence_projection 为当前源审核资格及拒绝依据。消费者追加 source_endpoints_projected，不编辑旧结果或手工补状态。零合法端点不等于科学充分或已审核 gap。
 
 ## 当前入口：同Topic同轮接续与已完成处理复用（P333-X103–X111）
 

@@ -143,7 +143,11 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                     'reason':'New-round source reads and independent relation assessments delimit this exact mechanism.',
                     'developments':['The measured response changes with the observation threshold.'],
                     'applicability':['Only the explicit fixture conditions.'],'limitations':['No experiment or population effect established.'],
-                    'gap':None,'next_searches':[]}
+                    'gap':{'explored_scope':'The explicit fixture conditions',
+                        'exploration_basis':'The cited search, reading and relation receipts',
+                        'unresolved_question':'Whether the effect transfers beyond these conditions',
+                        'not_established':['No population effect or transfer outcome is established']},
+                    'next_searches':[]}
         elif 'section_text' in packet:
             text=packet['section_text'].strip()
             if packet.get('evidence_target'):

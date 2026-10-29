@@ -1,5 +1,7 @@
 # E-DARA 上下文与决策记录
 
+第二枚核心已正常消费原call-f7ea响应，正式sufficient；原响应/operation/attempt完全保持，恢复调用0。目前2/15达到独立探索资格（1 sufficient、1 gap）。第三枚DORA核心原评估call-741b明确needs_more并提出4条搜索方向，但因附带结构化未解决问题被字段互斥限制阻塞。X105维护移除此冗余限制，原负面判词、问题说明、4946 microUSD费用和失败保留；先离线证明不会形成合格gap或绕过全核心Gate，再正常恢复补证。
+
 ## 当前菜单修复（X105维护）
 
 真实Policy第24、25步存在已启用的独立core_exploration选项，但public target_ref均为空、说明一致。系统已有通用identity→证据别名机制，核心任务未接入；本次补齐任务投影与Offer绑定，不增加协议版本或规定模型的科学选择顺序。新字段仅进入新观察，原冻结观察和付费Policy包仍精确重放。

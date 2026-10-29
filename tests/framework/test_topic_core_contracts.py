@@ -308,6 +308,29 @@ def test_pending_receipts_remain_technical_wait_and_do_not_establish_a_gap():
     assert validate_exploration(raw, exploration_packet(target, trace)).verdict == "technical_wait"
 
 
+@pytest.mark.parametrize('verdict', ['sufficient', 'needs_more', 'technical_wait'])
+def test_structured_uncertainty_does_not_replace_the_explicit_verdict(verdict):
+    target, trace, raw = exploration_fixture()
+    raw.update(verdict=verdict,
+        gap={'explored_scope': 'Recorded source conditions',
+             'exploration_basis': 'The receipts delimit the available evidence',
+             'unresolved_question': 'Whether the effect transfers',
+             'not_established': ['No transfer outcome has been established']},
+        next_searches=['Find independent transfer measurements'] if verdict == 'needs_more' else [])
+    if verdict == 'technical_wait':
+        trace['unknown'] = True
+    packet = exploration_packet(target, trace)
+    assert validate_exploration(raw, packet).model_dump(mode='json') == raw
+    if verdict == 'needs_more':
+        raw['next_searches'] = []
+        with pytest.raises(FrameworkError, match='explicit unresolved search direction'):
+            validate_exploration(raw, packet)
+    if verdict == 'technical_wait':
+        raw['verdict'] = 'gap'
+        with pytest.raises(FrameworkError, match='Technical or unknown work'):
+            validate_exploration(raw, packet)
+
+
 def test_semantic_review_cannot_cite_an_unrelated_in_scope_paper():
     other = {"paper_id": "p2", "source_ref": "source-2", "title": "Another source", "sections": []}
     p = build_packet(kind="core_review", topic=topic(), round_id="round-1", atoms=[atom()],

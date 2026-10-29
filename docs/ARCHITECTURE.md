@@ -1,5 +1,7 @@
 # 架构与制品契约
 
+核心探索的可选gap字段保存结构化未解决问题，资格只由显式verdict及其现有完整校验决定。needs_more/technical_wait可以携带问题说明，仍不计入reviewed或合格gap；needs_more必须提出next_searches，未变材料不能再购买同一评估。gap判词仍要求已完成探索、准确候选处置与阅读、完整问题依据和限制；sufficient仍要求独立关系证据。删除字段互斥限制，不改写任何科学意见或增加恢复路径。
+
 ## X105 核心评估选项的公开目标
 
 新的core_exploration操作通过现有identity字段绑定目标，PolicyOffer.public使用同一证据目录投影target_ref，使多个待审核核心可区分。core_target继续供原消费者核对；旧冻结观察未带identity时仍重建原选项和原调用包，不改旧ID、付费决策或菜单协议。此展示修复不强制选择顺序，也不改变独立评估及全核心Gate。

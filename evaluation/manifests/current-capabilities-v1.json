@@ -10966,6 +10966,60 @@
       "sha256": "8a5a739e45086a727657f5856c3e1f193df0e90db8020c6b4fff64772a23cf9a"
     },
     "note": "Before: one failed scientific-change case and one passing history-only case. After: 37 affected checks and the complete fresh workflow pass. The real stale choice cost 48490 microUSD and remains recorded; the correction prevents future unstarted stale purchases, without rewriting or refunding the historical call. A second independent assessment is received and awaits ordinary publication.",
-    "registry_validation_note": "Initial registry validation rejected the capability-level status label; the registry maintenance uses its supported accepted label. No source change."
+    "registry_validation_note": "Initial registry validation rejected the capability-level status label; the registry maintenance uses its supported accepted label. No source change.",
+    "implementation_commit": "1946c76e0f14b343307949cc1bb0e9bd1377aeb6",
+    "live_continuation": {
+      "path": "data_root/mainchain-fresh-20261029/second-core-publication-proof.json",
+      "sha256": "6b158e47f1f904a2de97e51c3d9daf69d3c27f0f16b65349b6ab850dca3f3443"
+    }
+  },
+  "exploration_context_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "1946c76e0f14b343307949cc1bb0e9bd1377aeb6",
+    "source_version": "75f1bf9a3016603e09fe08a2f664dab1dc9cf24503db70db0588e832f0b74ded",
+    "verified_at": "2026-10-29T19:21:20.458106+00:00",
+    "runs": [
+      {
+        "name": "exploration-context-before",
+        "tests": 7,
+        "failed": 5,
+        "errors": 0,
+        "seconds": 3.395,
+        "sha256": "1da51bf869bb21292798d4222df1b0ba38bc4dbeffbea3f7453066d325a919f1"
+      },
+      {
+        "name": "exploration-context-01",
+        "tests": 126,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 419.917,
+        "sha256": "14e04dd1574bff044ddb30b74792eb4be045886599b13b2ba4fdc604ff42cbaa"
+      },
+      {
+        "name": "fresh-workflow-14",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 168.701,
+        "sha256": "b0160e9697c6c93b4d91a6ec2a2e843059c0d67d24d8156b816226dc6bb4ae4b"
+      }
+    ],
+    "checks": {
+      "all_original_fields_and_verdict_preserved": true,
+      "needs_more_and_technical_wait_never_qualify_gap": true,
+      "unchanged_incomplete_assessment_not_rebought": true,
+      "next_searches_required_for_needs_more": true,
+      "unknown_never_qualifies_gap": true,
+      "normal_unpublished_consumer_zero_rebuy": true,
+      "complete_fresh_plan_reviewed": true,
+      "terminal_replay_new_calls": 0,
+      "experiment_dispatches": 0
+    },
+    "live_preview": {
+      "path": "data_root/mainchain-fresh-20261029/needs-more-context-live-preview.json",
+      "sha256": "c3e8e4f7cc7016166817a19e628377f13b412f22afb812a9b5f09102d3eb493c"
+    },
+    "note": "5 new cases fail before removing the optional-field exclusivity; 126 affected checks, including single/parallel round workflow isolation, and the complete fresh workflow pass. Optional gap details do not grant the gap verdict. The original live needs_more is valid on the unchanged current packet and remains scientifically incomplete; real publication is pending."
   }
 }

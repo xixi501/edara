@@ -181,8 +181,8 @@ def assert_blocked(harness):
     assert error.value.code == "topic_core_not_ready"
 
 
-@pytest.mark.parametrize('verdict', ['sufficient', 'gap'])
-def test_original_exploration_opinion_recovers_via_fact_review_binding_without_rebuy(harness, monkeypatch, verdict):
+@pytest.mark.parametrize('verdict', ['sufficient', 'gap', 'needs_more', 'technical_wait'])
+def test_original_exploration_opinion_recovers_without_rebuy(harness, monkeypatch, verdict):
     from edara.framework.execution.output import record_semantic_failure
     harness.portfolio()
     original_response = harness.response
@@ -191,12 +191,16 @@ def test_original_exploration_opinion_recovers_via_fact_review_binding_without_r
         if operation == 'core_exploration':
             value.update(fact_refs=[f['fact_ref'] for f in packet['review_packet']['artifact']['exploration']['facts']],
                          review_refs=[])
+            if verdict in {'needs_more', 'technical_wait'}:
+                value['gap'] = original_response(operation, packet, verdict='gap')['gap']
         return value
     monkeypatch.setattr(harness, 'response', response)
     packet, value, job, call = harness.capture('core_exploration', 'e1', verdict=verdict)
     current = contracts.validate_exploration
     def legacy(raw, packet):
         result = current(raw, packet)
+        if result.gap and result.verdict != 'gap':
+            raise FrameworkError('topic_core_contract_invalid', 'Only a gap conclusion may publish a scoped gap')
         if result.fact_refs and not result.review_refs:
             raise FrameworkError('topic_core_contract_invalid', 'Scientific facts require their independent relation Review')
         return result
@@ -222,7 +226,14 @@ def test_original_exploration_opinion_recovers_via_fact_review_binding_without_r
     for name, rows in before.items():
         after = [dict(r) for r in harness.db.fetchall('SELECT * FROM ' + name)]
         assert all(row in after for row in rows)
-    assert core.projection(harness.db.conn)['counts']['reviewed'] == 1
+    projection = core.projection(harness.db.conn)
+    assert projection['counts']['reviewed'] == (1 if verdict in {'sufficient', 'gap'} else 0)
+    member = next(m for m in projection['members'] if m['atom_id'] == 'e1')
+    assert member['state'] == verdict
+    assert member['assessment']['gap'] == value['gap']
+    if verdict in {'needs_more', 'technical_wait'}:
+        assert projection['counts']['gap'] == 0 and not projection['usable_for_idea']
+        assert all(o.get('target_id') != 'e1' for o in projection['operations'])
     assert_blocked(harness)  # Two other cores remain unreviewed.
 
 

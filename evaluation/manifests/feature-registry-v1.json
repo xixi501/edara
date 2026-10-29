@@ -34758,6 +34758,15 @@
           "problem": "A complete independent exploration opinion cites admitted facts but omits some duplicate relation Review IDs. Every cited fact already binds its exact independent Review in the system-built frozen packet; requiring the model to repeat the IDs blocks a valid opinion.",
           "expected_behavior": "Resolve cited facts through their exact existing packet Review binding, preserving accepted/accepted_with_limits, independent Critic and cross-relation requirements. Explicit review_refs remain validated and unchanged; missing, stale, wrong-kind, negative or ambiguous actual Reviews still fail. Reuse original raw opinion and scientific verdict through the existing pending/unpublished consumer without extra review or manual editing. This replaces only redundant model transcription, not the independent review Gate.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#exploration_review_binding_20261030"
+        },
+        "exploration_context_20261030": {
+          "status": "accepted",
+          "baseline_commit": "1946c76e0f14b343307949cc1bb0e9bd1377aeb6",
+          "registered_before_code": true,
+          "input_sha256": "9c05a68cc59d7fdd9fc5ed2acd6f657db63eefaa43a45573faf0064a8e7165f2",
+          "problem": "An independent needs_more opinion with exact valid references and explicit next searches is rejected solely because it also includes structured uncertainty in the optional gap field. All consumers already determine readiness from the verdict/status.",
+          "expected_behavior": "Remove exclusive ownership of optional gap details by the gap verdict. Preserve all original scientific fields and verdicts. Only a validated gap verdict qualifies a gap; needs_more/technical_wait details are feedback and cannot qualify the core or reach authoring. Keep gap completion/limits, exact references, independent relation reviews, technical waits and further-search requirements. Recover old outputs through existing unpublished consumers without new calls.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#exploration_context_20261030"
         }
       }
     },

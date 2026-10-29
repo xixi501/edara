@@ -700,8 +700,8 @@ def validate_exploration(raw, packet):
     if result.verdict == "gap":
         if result.gap is None or not result.limitations:
             _fail("A gap needs explored scope, rationale and explicit non-factual limitations")
-    elif result.gap is not None:
-        _fail("Only a gap conclusion may publish a scoped gap")
+    # Optional uncertainty detail does not override the explicit verdict.
+    # Incomplete/technical assessments remain blocked by the portfolio Gate.
     if result.verdict == "needs_more" and not result.next_searches:
         _fail("Further exploration needs an explicit unresolved search direction")
     return result

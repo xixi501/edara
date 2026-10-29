@@ -26059,6 +26059,19 @@
           "evidence": "evaluation/manifests/current-capabilities-v1.json#atomize_field_recovery",
           "verification_status": "targeted_verified_actual_zero_send_apply_and_resume",
           "note": "Current atomize-only loss-preserving field interpretation in existing output_projection, with new source/test references in the current evidence index. Original frozen baseline, result, implementation list, fixed_tests and registry_baseline_binding are preserved; no new Feature or scientific authority."
+        },
+        "review_packet_echo_recovery": {
+          "status": "in_progress",
+          "problem": "A core reviewer echoed the inner system-built ReviewPacket ID delivered in the same immutable request; OutputContract only names the outer topic-core envelope ID. Scientific findings are complete but fail metadata interpretation.",
+          "expected_behavior": "Reuse output_projection and append-only R2 local recovery. Only for a validated topic-core packet, matching role and immutable contract, undeclared scientific packet_id, exact outer metadata binding and exact inner ReviewPacket ID; retain the inner echo as provenance outside the scientific body. Reject unrelated IDs, schema-declared scientific fields, changed packet/hash/contract and wrong roles. No field, vote or reason change and no model call.",
+          "boundary": "Existing X54 non-scientific metadata interpretation maintenance; no new controller or retry authority. Archived format_repair principle already reviewed; current local projection is the applicable implementation.",
+          "baseline_commit": "09cc9f98e6e29b611bd35f34c4c184704fb88765",
+          "baseline_source_sha256": "9833b70d7740d4e25e7781995ff6a0f09d574a76c996e97475293e163de87757",
+          "registered_at": "2026-10-29T13:38:40.690831+00:00",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#review_packet_echo_recovery_20261029",
+          "tests": [
+            "tests/framework/test_review_packet_echo_recovery.py"
+          ]
         }
       }
     },
@@ -35927,7 +35940,9 @@
       },
       "implementation": {
         "boundary": "Reuse the existing registry, immutable saved schema validation and bounded correction; no new recovery command.",
-        "commits": [],
+        "commits": [
+          "09cc9f98e6e29b611bd35f34c4c184704fb88765"
+        ],
         "paths": [
           "src/edara/framework/policy/action_contract.py",
           "src/edara/framework/policy/selection_packet.py",

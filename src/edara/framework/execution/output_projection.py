@@ -12,6 +12,7 @@ from .store import digest
 PROJECTION_VERSION = "output-local-projection/v1"
 EVIDENCE_ALIAS_VERSION = "output-review-evidence-alias/v1"
 ATOMIZER_LIMITATION_VERSION = "output-atomizer-limitations/v1"
+REVIEW_PACKET_ECHO_VERSION = "output-review-packet-echo/v1"
 
 
 def _exact_members(value, expected):
@@ -89,6 +90,33 @@ def _atomizer_limitation_aliases(candidate, contract, frozen):
     return changes
 
 
+def _review_packet_echo(candidate, contract, request):
+    """Keep an exact nested system packet echo outside the scientific body."""
+    if scientific_field_declared(contract, 'packet_id') or 'packet_id' not in candidate:
+        return None
+    try:
+        if OutputContract.model_validate(request.get('output_contract')) != contract:
+            return None
+        packet = json.loads(request['user'])
+        if not isinstance(packet, dict):
+            return None
+        from ..policy.topic_core_contracts import binding
+        from ..domain.review_packet import ReviewPacket
+        identity = binding(packet)
+        review = ReviewPacket.model_validate(packet['review_packet'])
+    except (FrameworkError, ValueError, TypeError, KeyError):
+        return None
+    if (contract.role != 'topic_' + review.target_kind
+            or packet['kind'] != review.target_kind
+            or contract.metadata_echoes.get('packet_id') != identity['packet_id']
+            or candidate['packet_id'] != review.packet_id
+            or review.packet_id == identity['packet_id']):
+        return None
+    return {'rule': 'verified_nested_review_packet_echo', 'path': ['packet_id'],
+            'source_path': ['review_packet', 'packet_id'], 'value': candidate.pop('packet_id'),
+            'outer_packet_id': identity['packet_id'], 'packet_sha256': identity['packet_sha256']}
+
+
 def recover_projection(raw, contract, request):
     """Return a complete schema-valid interpretation, or retain the original error."""
     from .output_wire import wire_schema
@@ -97,6 +125,10 @@ def recover_projection(raw, contract, request):
     if not isinstance(candidate, dict) or not isinstance(request, dict):
         return None
     frozen = request.get("output_contract")
+    packet_echo = _review_packet_echo(candidate, contract, request)
+    if packet_echo:
+        changes.append(packet_echo)
+        metadata['packet_id'] = packet_echo['value']
     limitation_changes = _atomizer_limitation_aliases(candidate, contract, frozen)
     changes.extend(limitation_changes)
     if frozen and not frozen.get("wire_version"):
@@ -166,6 +198,7 @@ def recover_projection(raw, contract, request):
         return None
     return {**value, "metadata": {**metadata, **value["metadata"]},
             "changes": [*changes, *value["changes"]],
-            "recovery_protocol": (ATOMIZER_LIMITATION_VERSION if limitation_changes else
+            "recovery_protocol": (REVIEW_PACKET_ECHO_VERSION if packet_echo else
+                                  ATOMIZER_LIMITATION_VERSION if limitation_changes else
                                   EVIDENCE_ALIAS_VERSION if short_alias_changes else
                                   "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}

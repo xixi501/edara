@@ -404,6 +404,8 @@ Scout 负责来源结构、去重与排序，词项分数不再充当科学相�
 
 X54当前atomize格式维护使用既有output_projection的output-atomizer-limitations/v1：仅在role=atomize、冻结StatementDraft明确声明limitations:list[str]而未声明singular、原plural缺省且limitation为非空string时，完整保留该字符串为单元素limitations列表；不切分、不截断、不改其他科研字段。双字段、错类型、错schema或错role继续拒绝，原raw/失败/费用保持；正常consumer和科学Gate不变。新证据只放current-capabilities的atomize_field_recovery及X54 maintenance，不改旧baseline/result/历史固定验收列表。
 
+X54的output-review-packet-echo/v1复用同一本地解释器：Topic core外层任务包与内层ReviewPacket均由系统生成，模型若回显内层packet_id，先验证冻结OutputContract完全一致、外层内容hash/身份、同一role与target_kind、原外层metadata绑定及精确内层ID，再把回显保存为元数据。科学schema若声明packet_id则不适用；外来ID、改变的原包或合同、额外科研字段仍拒绝。投票、findings、理由和所有科研字段逐值保持，原响应/失败/费用不变，正常消费者与独立Gate继续验证，不重买Review。
+
 原始 JSON 回执与科研 payload 分开。已声明的程序回显只接受冻结值；如果同名字段属于科研 schema，仍按科研内容处理。未知顶层 null 可以留痕移除，非空未知字段、缺失科学字段及错误引用不能被格式恢复改写。`execution_processing` 追加处理结果与原始诊断，不覆盖 raw、费用或历史失败。JSON/schema 合格只说明表示可消费；原消费者、R1 Gate 和独立审核继续判定科学资格。
 
 输出合同问题按冻结权限处理。v1 原请求以及独立评审/审计保留同一步恢复，不另买意见；v2 未提交 Policy 任务和作者草稿允许下述有界纠正。换 job 或 execution 不能重置次数或替换 unknown。无法合法纠正的动作进入局部等待；独立工作仍可按 R1/R2 推进。历史失败 execution 保持终态。

@@ -100,6 +100,7 @@ def test_organize_reference_registry_fix_recovers_original_paid_selection(resear
         assert len(sent) == 1
         origin = client.last_call_id
         original = deepcopy(OperationService(db.conn).get(origin))
+        processing = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
         request = deepcopy(saved_selection_request(client, 'organize-original'))
         policy = PolicyModel(client)
         selected = policy.select([o.model_dump(mode='json') for o in current], observation,
@@ -111,7 +112,8 @@ def test_organize_reference_registry_fix_recovers_original_paid_selection(resear
         assert saved_selection_request(client, 'organize-original') == request
         after = OperationService(db.conn).get(origin)
         assert after['raw'] == original['raw'] and after['attempts'] == original['attempts']
-        assert all(item in after['processing'] for item in original['processing'])
+        saved_processing = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+        assert all(item in saved_processing for item in processing)
     assert [item['correction'] for item in sent] == [False, True]
     assert sent[1]['packet']['locked_fields'] == {'offer_id': chosen.offer_id}
     assert sent[1]['packet']['original_output'] == malformed

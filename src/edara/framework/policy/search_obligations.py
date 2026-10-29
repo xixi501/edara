@@ -360,6 +360,8 @@ def observation_projection(conn, view):
                          blocking_reasons=list(core.get('blocking_reasons') or ['topic_core_not_ready']),
                          author_basis=_deferred_author_basis(view,core),
                          stage_guidance=('Explore each frozen core through its atom-targeted evidence Offers; source units do not expand the core set. '
+                             'A current independently validated sufficient or scoped gap assessment satisfies that core\'s stage requirement; retain gaps as unresolved questions with their explicit limitations. '
+                             'Prioritize cores still unreviewed, needs_more, or technical_wait before optional refinement of qualified cores. '
                              'When an independent core_exploration Offer is enabled for a core, obtain that assessment before spending on further searches for that core. '
                              'Use its needs_more feedback to choose additional evidence work; do not exhaust every relation type or search allowance first. '
                              'A searched receipt means the search duty is complete, not that exploration is scientifically sufficient. '

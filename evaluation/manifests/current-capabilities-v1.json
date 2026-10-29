@@ -11020,6 +11020,44 @@
       "path": "data_root/mainchain-fresh-20261029/needs-more-context-live-preview.json",
       "sha256": "c3e8e4f7cc7016166817a19e628377f13b412f22afb812a9b5f09102d3eb493c"
     },
-    "note": "5 new cases fail before removing the optional-field exclusivity; 126 affected checks, including single/parallel round workflow isolation, and the complete fresh workflow pass. Optional gap details do not grant the gap verdict. The original live needs_more is valid on the unchanged current packet and remains scientifically incomplete; real publication is pending."
+    "note": "5 new cases fail before removing the optional-field exclusivity; 126 affected checks, including single/parallel round workflow isolation, and the complete fresh workflow pass. Optional gap details do not grant the gap verdict. The original live needs_more is valid on the unchanged current packet and remains scientifically incomplete; real publication is pending.",
+    "implementation_commit": "fc4fa086e12ebfe5ab3ffc4d2f528b9cc720d0ad",
+    "live_publication": {
+      "path": "data_root/mainchain-fresh-20261029/needs-more-context-publication-proof.json",
+      "sha256": "431d71935d8fe8672753220a5814323ebf75ab2ea9c1b89f1c7f239f89e10d71"
+    }
+  },
+  "core_coverage_guidance_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "fc4fa086e12ebfe5ab3ffc4d2f528b9cc720d0ad",
+    "source_version": "7b53c134dfb357245c7262f7e83c96dee4ddec83024c2fe57234c0c27eba41f3",
+    "verified_at": "2026-10-29T19:42:11.224647+00:00",
+    "runs": [
+      {
+        "name": "core-coverage-guidance-01",
+        "tests": 61,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 32.023,
+        "sha256": "b5908bd76b65b1034e709904df6421042ff067c8e8430cf909e5f2340d67987f"
+      }
+    ],
+    "checks": {
+      "existing_all_core_gate_preserved": true,
+      "two_saved_paid_packets_replay": true,
+      "offers_and_controllers_unchanged": true,
+      "model_calls": 0,
+      "database_changes": 0
+    },
+    "proof": {
+      "path": "data_root/mainchain-fresh-20261029/core-coverage-guidance-proof.json",
+      "sha256": "f8de22e864080ee0239cbab4ba6a39f6d1d3ff6cab7b6457f37d472b64cdf0b7"
+    },
+    "performance_sample": {
+      "path": "data_root/mainchain-fresh-20261029/three-core-snapshot-timing.json",
+      "sha256": "69a0871e61c787851fd72421d1e5a68bbec473a628797ceab0dcbd2641848a72"
+    },
+    "note": "Two new stage-guidance sentences explain existing verdict semantics and prioritize incomplete core coverage. No new schema, Offer filter, execution controller or forced ordering. 61 affected checks pass; fresh-workflow-14 remains a separately source-bound full workflow proof before this wording-only change. Actual model behavior is pending normal continuation."
   }
 }

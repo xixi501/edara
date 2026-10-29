@@ -34767,6 +34767,15 @@
           "problem": "An independent needs_more opinion with exact valid references and explicit next searches is rejected solely because it also includes structured uncertainty in the optional gap field. All consumers already determine readiness from the verdict/status.",
           "expected_behavior": "Remove exclusive ownership of optional gap details by the gap verdict. Preserve all original scientific fields and verdicts. Only a validated gap verdict qualifies a gap; needs_more/technical_wait details are feedback and cannot qualify the core or reach authoring. Keep gap completion/limits, exact references, independent relation reviews, technical waits and further-search requirements. Recover old outputs through existing unpublished consumers without new calls.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#exploration_context_20261030"
+        },
+        "core_coverage_guidance_20261030": {
+          "status": "accepted",
+          "baseline_commit": "fc4fa086e12ebfe5ab3ffc4d2f528b9cc720d0ad",
+          "registered_before_code": true,
+          "input_sha256": "a01892331d7cad845ac8367511b0b5d4589a0801d68abc51a8c3e0fc1985dd21",
+          "problem": "The all-core phase guidance does not explicitly explain that an independently validated gap qualifies its core. The live Policy revisited a qualified gap while 13 cores remained incomplete, spending 55325 microUSD on the selection. This can reopen a qualified core before covering the rest.",
+          "expected_behavior": "Clarify existing status semantics in new observations: both current sufficient and scoped gap satisfy that core; prioritize remaining unreviewed, needs_more or technical_wait cores. Keep all existing Offers, independent judgment, bounds and direct gates, without forced ordering, new controller or rewriting frozen paid observations.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_coverage_guidance_20261030"
         }
       }
     },

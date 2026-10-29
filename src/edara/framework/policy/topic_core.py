@@ -32,6 +32,25 @@ def records(conn, *, round_id=None, kind=None, target_id=None):
             for r in rows(conn, 'SELECT * FROM '+TABLE+' WHERE '+' AND '.join(where)+' ORDER BY rowid', tuple(args))]
 
 
+def _assessment_context(conn, assessment):
+    """Expose preserved reviewer prose beside, never inside, its scientific vote."""
+    result = dict(assessment['result'])
+    # Most outputs have no annotations. Avoid replaying their potentially large
+    # captured responses just to establish that an optional note is absent.
+    annotated = row(conn, "SELECT 1 FROM execution_processing WHERE operation_id=? AND status='valid' "
+                    "AND (json_type(result_json,'$.metadata.explanatory_annotations')='array' "
+                    "OR json_type(result_json,'$.explanatory_annotations')='array') LIMIT 1",
+                    (assessment['call_id'],)) if has_table(conn, 'execution_processing') else None
+    if annotated:
+        from ..execution.correction import consumed_output_receipt
+        receipt = consumed_output_receipt(conn, assessment['call_id'])
+        notes = receipt.get('metadata', {}).get('explanatory_annotations', [])
+        if notes:
+            result.update(explanatory_annotations=notes, explanation_operation_id=assessment['call_id'],
+                          explanation_processing_id=receipt['processing_id'])
+    return result
+
+
 def saved_output(conn, operation, packet):
     """Identical scientific input consumes the original result, including rejection."""
     return next((r for r in reversed(records(conn,round_id=packet['round_id'],kind=operation))
@@ -492,7 +511,9 @@ def _projection(conn, identity, *, detail=False):
             'state':state,'limitations':list({canonical(v):v for v in [*item.get('limitations',[]),*limits]}.values()),
             'assessment_id':assessment['record_id'] if assessment else None,'blocking_reasons':blocking}
         if valid:
-            member['assessment']={k:assessment['result'].get(k) for k in ('verdict','reason','developments','applicability','limitations','gap','next_searches')}
+            context = _assessment_context(conn, assessment)
+            member['assessment']={k:context[k] for k in ('verdict','reason','developments','applicability','limitations','gap','next_searches',
+                'explanatory_annotations','explanation_operation_id','explanation_processing_id') if k in context}
         base['members'].append(member)
         if (state not in {'sufficient','gap','technical_wait'} and trace.get('queries')
                 and not (valid and assessment)):
@@ -550,7 +571,8 @@ def author_context(conn, version=None):
         matches=[r for r in records(conn,round_id=rid,kind='core_exploration',target_id=item['atom_id']) if r['record_id']==bindings[item['atom_id']]]
         if len(matches)!=1 or matches[0]['status'] not in {'sufficient','gap'} or matches[0]['packet'].get('core_set_id')!=core_id:
             raise FrameworkError('topic_core_binding_invalid','The version cannot substitute a later or unrelated exploration assessment')
-        result.append({**item,'assessment_id':matches[0]['record_id'],'state':matches[0]['status'],'assessment':matches[0]['result']})
+        result.append({**item,'assessment_id':matches[0]['record_id'],'state':matches[0]['status'],
+                       'assessment':_assessment_context(conn, matches[0])})
     return {'protocol':PROTOCOL,'round_id':rid,'core_set_id':core_id,'members':result,
             'counts':{'required':len(result),'reviewed':len(result)}}
 

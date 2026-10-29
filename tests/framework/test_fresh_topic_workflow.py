@@ -141,6 +141,7 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                     # independent model need not transcribe those IDs twice.
                     'review_refs':[],
                     'reason':'New-round source reads and independent relation assessments delimit this exact mechanism.',
+                    'verdict_reason':'This supports only the measured mechanism; broader transfer remains unestablished.',
                     'developments':['The measured response changes with the observation threshold.'],
                     'applicability':['Only the explicit fixture conditions.'],'limitations':['No experiment or population effect established.'],
                     'gap':{'explored_scope':'The explicit fixture conditions',
@@ -322,6 +323,8 @@ def verify_fresh(workspace,receipt,baseline,instances,trace):
         core=topic_core.projection(db.conn);members={m['atom_id'] for m in core['members']}
         assert core['usable_for_idea'] and core['counts']['required']==core['counts']['reviewed']==3
         assert core['counts']['evidence_units']==16
+        assert all(m['assessment']['explanatory_annotations'][0]['value'] ==
+            'This supports only the measured mechanism; broader transfer remains unestablished.' for m in core['members'])
         projections=[json.loads(row['payload']) for row in db.fetchall("SELECT payload FROM events WHERE kind='source_endpoints_projected'")]
         assert len(projections)==3 and all(len(p['excluded'])==1 for p in projections)
         rejected={p['excluded'][0]['evidence_id'] for p in projections}

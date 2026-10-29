@@ -1,5 +1,7 @@
 # 架构与制品契约
 
+核心探索审核的额外叙述沿用R2的explanatory_annotations：仅顶层rationale、explanation、reason_detail和verdict_reason/rationale/explanation位置的文本或文本列表可作为补充解释。原verdict、reason、引用及其他科学字段必须仍完整有效，不识别额外判词、要求、引用或结构对象。回执保留全文、路径和作用域；当前核心上下文和版本绑定的作者上下文从原验证回执读取解释，避免限制只藏在原始响应中。科学结果表及其身份不变，不新增恢复控制器或数据库表。
+
 核心探索的可选gap字段保存结构化未解决问题，资格只由显式verdict及其现有完整校验决定。needs_more/technical_wait可以携带问题说明，仍不计入reviewed或合格gap；needs_more必须提出next_searches，未变材料不能再购买同一评估。gap判词仍要求已完成探索、准确候选处置与阅读、完整问题依据和限制；sufficient仍要求独立关系证据。删除字段互斥限制，不改写任何科学意见或增加恢复路径。
 
 ## X105 核心评估选项的公开目标

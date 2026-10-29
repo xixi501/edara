@@ -11124,5 +11124,63 @@
       "sha256": "fc7b77228b37c7d2e699fba538d112da32cc75837bf63e598df7bb3b65ef9198"
     },
     "note": "Three generic cases fail before the six-line projection change. First affected test invocation used a missing path and ran no tests; corrected invocation passes 75. Complete fresh workflow passes. The real new menu offers all 13 incomplete cores and excludes the two current qualified cores; the original paid step 35 still replays and validates. Actual continuation remains pending."
+  },
+  "core_review_annotations_20261030": {
+    "status": "accepted_offline_and_read_only",
+    "feature_ids": [
+      "P333-X54",
+      "P333-X105"
+    ],
+    "boundary": "Existing R2 scoped explanatory metadata and exact Core consumer only. Preserve canonical scientific body, original raw/failed processing/attempt/cost. Unknown operative fields stay blocked; no model retry or new table/controller. Current and version-bound author context display verified annotations.",
+    "targeted_validation": {
+      "distinct_passed": 133,
+      "first_run": "4 failing expected real-defect integration cases plus 11 fixture construction failures; original pre-change report preserved",
+      "intermediate_run": "129 passed, 4 failed due test assuming a correction-policy diagnostic field on a role with no paid correction policy",
+      "corrected_run": "15 passed in 3.59s, including all four previously failed cases; no subsequent production-source change",
+      "reports": [
+        "mainchain-fresh-20261029/review-annotations-before-tests.log",
+        "mainchain-fresh-20261029/review-annotations-tests-01.log",
+        "mainchain-fresh-20261029/review-annotations-tests-02.log"
+      ]
+    },
+    "live_preview": {
+      "ready": true,
+      "exact_current_packet": true,
+      "verdict": "sufficient",
+      "model_calls": 0,
+      "database_writes": 0,
+      "publication": false,
+      "evidence": "mainchain-fresh-20261029/review-annotations-consumer-preview.json"
+    },
+    "scientific_validity": "Original independent verdict pending normal publication; offline validation does not qualify a real plan.",
+    "baseline_commit": "0d55ff59cd5ed8e5743ef67ac4fc0e31a7bfe34a",
+    "source_version": "1f3a5026b631a78c8aea921ce12589ebfef0cece4b8b0aa5a4230db4ca91c38c",
+    "verified_at": "2026-10-29T20:42:47.992173+00:00",
+    "full_workflow": {
+      "passed": 3,
+      "seconds": 768.66,
+      "scenarios": [
+        "single fresh round with rejection and pause/resume",
+        "two parallel fresh Topics",
+        "bounded initial core sources"
+      ],
+      "plan_reviewed": true,
+      "experiments": 0,
+      "terminal_replay_new_calls": 0,
+      "report": "mainchain-fresh-20261029/fresh-16.log",
+      "sha256": "9744276d4c37811513fd81a95f368afc76a74314480fcb65f802c6da64917bcd",
+      "proof_directory": "mainchain-fresh-20261029/offline-proofs-review-annotations",
+      "all_four_workspaces_annotation_visibility": "mainchain-fresh-20261029/fresh-16-all-annotation-visibility.json",
+      "note": "The extra final visibility assertion was added after pytest imported the module; it was separately executed read-only against all four completed fixture databases. Production source and model fixtures were frozen before tests."
+    },
+    "registry_validation": {
+      "valid": true,
+      "feature_count": 234,
+      "preceding_failures": [
+        "Missing capability index before it was written",
+        "Capability baseline key corrected to required baseline_commit"
+      ],
+      "report": "mainchain-fresh-20261029/registry-39.json"
+    }
   }
 }

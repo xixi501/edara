@@ -26086,6 +26086,16 @@
           "status": "in_progress",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#identical_json_duplicates_20261029",
           "note": "Registered before implementation: extend existing versioned local JSON recovery for complete objects containing only strictly identical repeated members, with paths/counts/raw hashes and original failure retained. Conflicting values, bool/numeric type differences, malformed syntax, nonfinite values and truncation remain rejected. Normal source consumer performs zero-model-call recovery, no manual response rewriting."
+        },
+        "core_review_annotations_20261030": {
+          "status": "accepted",
+          "baseline_commit": "0d55ff59cd5ed8e5743ef67ac4fc0e31a7bfe34a",
+          "registered_before_code": true,
+          "registered_at": "2026-10-29T20:27:51.451639+00:00",
+          "input_sha256": "6aaa276ec2ccb528f057e61ea5227ec5d929f83ff6570b7bb100a944c7ac607d",
+          "problem": "A captured core exploration reviewer supplies a supplemental textual verdict reason alongside the canonical reason and verdict. Strict schema interpretation blocks the original paid opinion; discarding the text would hide a potentially important qualification.",
+          "expected_behavior": "Reuse existing scoped explanatory annotations and append-only R2 local recovery for explicitly named top-level narrative explanations in topic core exploration opinions. Preserve the canonical verdict, reason, references and all scientific fields exactly. Retain complete original supplemental text in the verified receipt and expose it in current and version-bound core assessment context. Unknown operative fields, untyped annotations, absent canonical judgment or reason, wrong references and scientific gates remain strict. No new model call, schema table, controller or changed scientific verdict.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_review_annotations_20261030"
         }
       }
     },
@@ -34785,6 +34795,16 @@
           "problem": "Despite explicit guidance, the live Policy again bought a 55419 microUSD selection to refine an already qualified scoped gap while 13 other cores remained incomplete. The actionable atom directory mixes current mandatory work with completed stage work.",
           "expected_behavior": "In newly constructed all-core exploration observations, remove currently qualified sufficient/gap cores from atom_evidence_targets. Keep their records, evidence, needs and inspect access; use the existing validated core projection and offer builder. Incomplete/stale cores remain actionable; after the all-core gate opens, optional refinement is available again. Existing frozen observations/paid tasks retain their original target directory and replay exactly. No new controller, protocol marker, scientific gate relaxation or forced core order.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_stage_targets_20261030"
+        },
+        "core_review_annotations_20261030": {
+          "status": "accepted",
+          "baseline_commit": "0d55ff59cd5ed8e5743ef67ac4fc0e31a7bfe34a",
+          "registered_before_code": true,
+          "registered_at": "2026-10-29T20:27:51.451639+00:00",
+          "input_sha256": "6aaa276ec2ccb528f057e61ea5227ec5d929f83ff6570b7bb100a944c7ac607d",
+          "problem": "A captured core exploration reviewer supplies a supplemental textual verdict reason alongside the canonical reason and verdict. Strict schema interpretation blocks the original paid opinion; discarding the text would hide a potentially important qualification.",
+          "expected_behavior": "Reuse existing scoped explanatory annotations and append-only R2 local recovery for explicitly named top-level narrative explanations in topic core exploration opinions. Preserve the canonical verdict, reason, references and all scientific fields exactly. Retain complete original supplemental text in the verified receipt and expose it in current and version-bound core assessment context. Unknown operative fields, untyped annotations, absent canonical judgment or reason, wrong references and scientific gates remain strict. No new model call, schema table, controller or changed scientific verdict.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_review_annotations_20261030"
         }
       }
     },

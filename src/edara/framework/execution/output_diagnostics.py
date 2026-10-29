@@ -98,20 +98,29 @@ def project_explanations(value, contract):
     """Keep scoped text as explicit metadata; it cannot change execution."""
     from ..policy.action_contract import is_explanatory_selection_path, is_explanatory_selection_value
     payload, annotations, changes = deepcopy(value), [], []
-    if contract.role not in {"policy_selection", "output_correction"} or not isinstance(value, dict):
+    if not isinstance(value, dict):
         return payload, annotations, changes
     branch = selected_schema(value, contract.output_schema)
+    core_review = contract.role == "topic_core_exploration"
+    selection = contract.role in {"policy_selection", "output_correction"}
     # A missing/invalid Offer is never repaired by dropping fields.
-    if "offer_id" not in branch.get("properties", {}) or "research_task" not in branch.get("properties", {}):
+    if not core_review and (not selection or "offer_id" not in branch.get("properties", {})
+                            or "research_task" not in branch.get("properties", {})):
         return payload, annotations, changes
     for path, item in unknown_fields(value, contract.output_schema):
-        if not is_explanatory_selection_path(path) or not is_explanatory_selection_value(item):
+        # These are narrative positions, never alternative verdicts, references
+        # or requirements. The original canonical fields must still validate.
+        narrative = (len(path) == 1 and path[0] in {
+            "rationale", "explanation", "reason_detail", "verdict_reason", "verdict_rationale", "verdict_explanation"
+        }) if core_review else is_explanatory_selection_path(path)
+        if not narrative or not is_explanatory_selection_value(item):
             continue
         parent = payload
         for part in path[:-1]:
             parent = parent[part]
-        scope = {"offer_id": value["offer_id"]}
-        if len(path) >= 4 and path[:2] == ["research_task", "comparison"]:
+        scope = ({"role": contract.role, "atom_id": value.get("atom_id")} if core_review
+                 else {"offer_id": value["offer_id"]})
+        if not core_review and len(path) >= 4 and path[:2] == ["research_task", "comparison"]:
             candidate = value["research_task"]["comparison"][path[2]]
             scope["candidate_ref"] = candidate.get("candidate_ref")
         annotation = {"path": path, "name": path[-1], "value": deepcopy(item), "scope": scope,

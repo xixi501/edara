@@ -12,6 +12,8 @@
 
 若Core审核回显内层系统ReviewPacket的packet_id，而原合同绑定外层任务ID，先用原output-recovery-preview检查output-review-packet-echo/v1证明；ready时通过既有output-recover绑定原raw_id/request_hash追加解释，然后恢复原执行。该解释只把精确、同包的系统ID移入元数据，不修改审核正文或判词，模型调用数为零。外来ID、改变的包/合同、科学字段同名或正文不合格仍阻塞；不得自行删除回显或重买独立意见。
 
+若关联草案的有界纠正因execution_parent_conflict在发送前停下，核对原纠正槽和父任务。X60维护通过引用已绑定任务作用域修复集成错误；正常resume复用该槽和原提取/关联响应，既有槽若已有unknown请求仍不得另发。无需改数据库父节点或新增执行身份。
+
 ## 当前入口：同Topic同轮接续与已完成处理复用（P333-X103–X111）
 
 本轮重建核心集合并重跑Idea→Method→Proposal→ExperimentPlan，旧线保留且不再追加科研调用。旧科学轮的resume或engineering continue不能代替研究轮次切换；当前fresh轮次已经创建；X111复用该轮已完成且身份/范围一致的解析、抽取、核验与原输出，只为尚未完成的必要工作派发，不再round-start或新开预算。processing_policy=fresh-derived/v1、material_carryover为空，input_document_sha256s列原始PDF；不得复制旧parser-cache或采用旧原子/证据链/模型响应。旧Idea/Method/Review只作历史。新TopicPlanner和启动Audit已在本轮完成，新策略为topic-core-first-atom/v2，终点research_plan/plan_reviewed。

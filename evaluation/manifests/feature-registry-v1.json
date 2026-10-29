@@ -27077,6 +27077,16 @@
           "mode": "recovered_historical_inputs",
           "note": "Snapshot input bytes are verified separately from the parent Git commit. Previous baseline metadata is retained verbatim. Historical full patch reconstruction is not claimed; fresh baselines are newly captured registration references, not historical acceptance.",
           "previous_baseline_reference": "evaluation/manifests/registry-baseline-snapshots-20261027.json#entries.P333-X60.previous_baseline"
+        },
+        "correction_parent_binding": {
+          "status": "in_progress",
+          "problem": "Correction slots are already explicitly bound to the original task, but entering their job_scope rebinds them to an ambient ancestor. Nested admission/link correction fails before sending its correction; root scopes can also overwrite the stored parent.",
+          "expected_behavior": "Enter the existing correction slot using job_scope(reference_existing=True), preserving the exact parent, action scope, original execution and budget. The existing same-execution and immutable-parent checks remain unchanged. Reuse a preallocated unsent slot and original response on resume; retain failures and all fees.",
+          "boundary": "Ordinary repair of the existing X60 child-slot integration, including X99 source_draft consumers; no new recovery authorization or independent review resampling.",
+          "baseline_commit": "72007abe99506b46692568ce0bddfe63065cea8d",
+          "baseline_source_sha256": "5cfab666065e259a2c898d5120262954d4b1b5284c19f42c400671aa03cd8aee",
+          "registered_at": "2026-10-29T14:07:04.360127+00:00",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#correction_parent_binding_20261029"
         }
       }
     },

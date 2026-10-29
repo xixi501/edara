@@ -10042,9 +10042,49 @@
       "accepted_and_needs_revision_preserved": true,
       "one_review_request_only": true,
       "live_readonly_preview_ready": true,
-      "live_apply_completed": false
+      "live_apply_completed": true
     },
     "note": "Initial 36 passed / 1 fixture attribute assertion failed. Corrected the assertion to ledger attempt count; 130 affected tests passed, then accepted/rejected verdict parametrization 2 passed. No scientific validator changed.",
-    "baseline_commit": "09cc9f98e6e29b611bd35f34c4c184704fb88765"
+    "baseline_commit": "09cc9f98e6e29b611bd35f34c4c184704fb88765",
+    "implementation_commit": "72007abe99506b46692568ce0bddfe63065cea8d"
+  },
+  "correction_parent_binding_20261029": {
+    "feature_id": "P333-X60",
+    "baseline_commit": "72007abe99506b46692568ce0bddfe63065cea8d",
+    "verified_at": "2026-10-29T14:09:28.387668+00:00",
+    "source_version": "81bb48bf80442eb077229b97aec0a6cb1bf90f0b4bababe10828ac47317373e7",
+    "runs": [
+      {
+        "name": "correction-parent-reproduction",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 0.44,
+        "sha256": "2db6c3406f63e18ac5a6996439e9d8a2765eb532d383ef6e02e4adcf9f8ba09c"
+      },
+      {
+        "name": "correction-parent-01",
+        "tests": 88,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 11.978,
+        "sha256": "723fb38c9acf9894a328ad650129027d29eb2b7b4df10f41c780d949125e74b5"
+      },
+      {
+        "name": "correction-parent-source",
+        "tests": 23,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 1.273,
+        "sha256": "901fc1449fa47bc69b01cf43b197bacb25b09e46eb0fdefc71281bd0255b793f"
+      }
+    ],
+    "checks": {
+      "original_parent_and_action_scope_preserved": true,
+      "preallocated_unsent_slot_reused": true,
+      "original_response_not_resent": true,
+      "live_recovery_completed": false
+    },
+    "note": "Regression reproduced before the one-line scope-entry repair. 88 affected tests and 23 typed-source relation tests passed; no RuntimeService guard changed."
   }
 }

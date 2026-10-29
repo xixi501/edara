@@ -842,7 +842,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
             child, saved = _child(conn, origin, number, material, job_id)
             child_op = None
             try:
-                with job_scope(client.db, child):
+                with job_scope(client.db, child, reference_existing=True):
                     value = client.complete_json(_system(contract,protocol), canonical(material), job_id=child, kind="output_correction",
                                                  operation_id=saved, output_contract=child_contract)
                 child_op = client.last_call_id

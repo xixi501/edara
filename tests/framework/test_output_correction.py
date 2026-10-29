@@ -71,6 +71,38 @@ def test_author_missing_scientific_field_is_new_draft_with_replay(env):
     assert correction_preview(db.conn, origin)["status"] == "corrected_pending_consumer"
 
 
+def test_nested_consumer_recovers_preallocated_slot_without_reparenting_or_rebuy(env, monkeypatch):
+    from edara.framework.execution.context import job_scope
+    db, client, responses, sent, _ = env
+    responses.extend([{'evidence_refs': ['e1']}, GOOD])
+    _job(db, 'admission-parent')
+    with job_scope(db, 'admission-parent'):
+        with monkeypatch.context() as old:
+            old.setattr('edara.framework.execution.correction.job_scope',
+                        lambda database, job_id, **kwargs: job_scope(database, job_id))
+            with pytest.raises(FrameworkError) as failed:
+                run(client)
+        assert failed.value.code == 'execution_parent_conflict' and len(sent) == 1
+        origin = client.last_call_id
+        original = OperationService(db.conn).get(origin)
+        child = dict(db.fetchone("SELECT * FROM jobs WHERE kind='output_correction'"))
+        parent = dict(db.fetchone("SELECT * FROM jobs WHERE job_id='origin'"))
+        assert child['parent_job_id'] == 'origin'
+        assert child['action_scope_id'] == parent['action_scope_id']
+        assert not db.fetchone('SELECT 1 FROM execution_operations WHERE job_id=?', (child['job_id'],))
+        failures = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+        assert run(client) == GOOD
+        assert run(client) == GOOD and len(sent) == 2
+    after = OperationService(db.conn).get(origin)
+    for key in ['request_json', 'raw', 'attempts', 'original_processing']:
+        assert original[key] == after[key]
+    saved = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+    assert all(item in saved for item in failures)
+    current = dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?', (child['job_id'],)))
+    assert all(current[k] == child[k] for k in ['parent_job_id', 'execution_id', 'action_scope_id'])
+    assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='output_correction'")['n'] == 1
+
+
 def test_two_extra_attempts_are_durable_not_recursive(env):
     db, client, responses, sent, _ = env
     responses.extend([{"evidence_refs": ["e1"]}] * 3)

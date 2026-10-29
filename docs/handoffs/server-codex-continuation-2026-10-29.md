@@ -1,12 +1,54 @@
 # E-DARA：服务器 Codex 接续交接（2026-10-29）
 
-> 当前授权更新（2026-10-29）：用户要求整理完整项目、做好 Git 管理并推送至 [xixi501/edara](https://github.com/xixi501/edara)。这取代下文历史阶段的“不提交/push”约束；研究保持暂停，端点缺陷尚未修复，新研究轮次仍待讨论。历史运行、审核、失败和费用不改写。
-
-> 路径约定：下文 `$EDARA_ROOT` 是部署根目录，由机器侧配置提供；`$EDARA_LEGACY_REPO` 是保留的旧本地副本。命令执行前须设置对应变量。原机器路径已参数化，原始交接副本保存在本次仓库外备份中。
-
-> **当前优先级最高的是用户的新指令：停稳交接。** 本地对话不再推进科研，不再自动 SSH 续跑。新服务器 Codex 对话收到用户明确的继续指令后，才按本文继续。不要把旧交接中的 `running`、旧 heartbeat 或早期授权说明当作当前自动启动信号。
+> **当前任务：交接，不启动研究。** 用户先要求核对并讨论，随后要求整理完整项目并推送 GitHub；该 Git 工作已经完成。现在要把上下文交给新对话。不要把历史授权、旧 resume 命令或旧自动化当作本次启动指令。
 >
-> 交接核验时间：2026-10-29T10:17:13.135356+00:00。当前目标**未完成**；不是“系统全部修好后暂停”。当前代码仍有一个已定位、尚未实施的关系端点筛选修复。
+> 最新只读核验：**2026-10-29 20:07（Asia/Shanghai）**。研究仍 `paused / pause / revision 7`，在途 0、无有效租约或研究 worker；预算与第 4 节一致。端点缺陷尚未修复，科学目标未完成。
+>
+> 路径约定：`$EDARA_ROOT` 是部署根目录，由机器侧环境提供；源码为其下 `repos/framework`，研究数据在 `data`，环境在 `runtime`。`$EDARA_LEGACY_REPO` 指保留的旧本地副本。命令执行前须设置变量，不把真实路径或凭据写进 Git。
+
+## 0. 本对话新增结论与下一步决定（先读）
+
+### 0.1 用户真正关心的取舍
+
+用户提出：为了复用旧产物不断修恢复逻辑，收益可能很低，是否应该重新开 run。**这是待讨论的方向，不是已经发出的新轮次启动授权。** 随后用户先要求 Git 整理、提交和推送，再要求本交接。
+
+本对话的建议是：优先修正常主链已知缺陷，做必要离线完整流程验证，再考虑新的 `fresh-derived` 研究轮次，减少针对单份历史响应的专门抢救。没有实施该建议，没有恢复旧执行，也没有新建 round。
+
+需要区分三种操作：
+
+| 操作 | 会不会继续使用当前科学中间结果 |
+|---|---|
+| resume 当前 execution | 会；当前 source done 的 12-ID 结果仍需消费侧处理 |
+| 新 execution、同一 round | 仍可能复用本轮结果，不能靠换执行 ID 去掉包袱 |
+| 新 research round + 新 execution，`fresh-derived/v1` | 可以只继承原始输入，重新 TopicPlanner/Audit、检索、选源、提取、CoreSet 和后续科学链 |
+
+现有 `policy/research_rounds.py` 已支持 `raw_inputs_only`、新启动审核和轮次隔离；新轮次仍使用同 Topic 费用责任，不产生新的 20 美元。历史 need 计数保留，新工作上限显式冻结；不要把保留审计责任误解为旧科学结果必须进入新输入，也不要重造另一套控制器。
+
+**当前端点 bug 不是仅由旧数据造成。** 正常 producer 在 RuleReviewer 后仍返回审核前列表；不修它，重开也可能复现。旧 done 复用只是增加了恢复成本。若最终选择新轮次，可暂缓专门救旧结果的消费适配；通用来源资格校验和严格关系 Gate 仍须保留。
+
+建议新对话先把后续范围讨论清楚：是否采用“正常主链通用修复 → 离线冷启动验收 → 新 fresh round”。用户明确选择并授权实施/启动后再执行；不要默认恢复旧轮，也不要把旧交接的“不许新建 round”当永久约束。
+
+### 0.2 Git 整理与推送已经完成
+
+- 私有仓库：<https://github.com/xixi501/edara>；`origin` 为其 HTTPS Git URL，GitHub CLI/Git HTTPS 认证已经配置。不得读取或输出 token。
+- 开发分支：`codex/framework-migration`，已跟踪 `origin/codex/framework-migration`。
+- 发布检查点时，远端 `main` 与开发分支都指向 `e41c9f8abd630a3610f3361fe11d49a54ec32ef0`，内容相同。`main` 展示完整检查点，开发分支用于继续工作；后续阶段性 push 默认只同步开发分支，不能假定两个分支永远同步。
+- 三个本对话提交：`d35b4a7` 纳入完整实现/测试/文档；`5dbbf22` 修复 Git 索引的原字节保存；`e41c9f8` 登记实际检查结果。
+- 17 个登记引用提交不在开发分支祖先链中，已用最少 13 个 `archive/registry-*` 标签保存并推送。不要删除这些标签、使用缺历史的浅克隆，或把源码验证 ZIP 当无用产物清理。
+- `.gitattributes` 对 Python 与 `evaluation/` 保留原字节。最初独立克隆发现 70 个文件沿用旧索引换行，随后只刷新索引，工作树源码没有变化。最终克隆仍得到 `f23f25f…` 源码身份；不要再次批量转换换行。
+- 研究数据库、原始 PDF、模型响应、凭据、日志及 `output/` 导出没有上传，原文件留在本机。完整源码仓库不能替代机器侧研究数据备份。
+- 整理备份、bundle、构建包及核验报告在 `$EDARA_ROOT/data/git-publication-20261029/193420/`；其中 `publication-result.json` 记录已核对的远端 refs。
+
+交接开始时 HEAD 为 `e41c9f8`，唯一既有未提交文件为 **`AGENTS.md`**，内容是用户/其他工作新增的阶段性 push、禁止改写历史、删除授权及全权限容器规则。本次交接只修改并提交交接/入口文档，保留该修改，不把它误当脏数据清掉。交接文档自己的最新提交与实际工作树以 `git log -1`、`git status` 为准，不能继续沿用早期“495 条未提交”的快照。
+
+### 0.3 已做检查及明确没做的事
+
+- 现有六组定向离线检查 **166 passed / 22.52s**：Feature Registry、baseline snapshots、atom evidence sources、source selection transition、topic core gate、core source selection。
+- 最终独立克隆：**228 条 Registry 通过，706 个源码/测试/验证文件逐字节一致**。只带发布分支及必要标签也能恢复历史依赖。
+- wheel 离线构建完成，277 个源码/静态文件完整，11 个命令入口从解包目录导入成功。core 环境没有 pip，第一次 pip 命令未能执行，后改用已安装 setuptools backend；没有下载或升级依赖。
+- 主历史、附加归档历史、当前文件与必要 ZIP 做了高置信密钥模式扫描，未发现真实密钥；测试 URL 是 fixture。此检查不是全能安全审计。
+- 没有重跑完整 framework suite，没有为端点修复新增测试或声称修复通过；没有科研模型调用、真实数据写入、恢复、新 round、实验或部署。
+- 实际结果索引：`evaluation/manifests/current-capabilities-v1.json#repository_checkpoint_20261029`。旧 Feature 的状态/验收与本次 Git 检查是不同事实。
 
 ## 1. 接手先读什么
 
@@ -18,7 +60,7 @@ $EDARA_ROOT/repos/framework
 
 先读：
 
-1. `AGENTS.md`（仓库规则；用户最新要求优先于历史规则）。
+1. 部署根目录的 `AGENTS.md`，再读源码仓库的 `AGENTS.md`（用户最新要求优先）。
 2. 本文。
 3. `docs/CONTEXT.md`、`docs/OPERATIONS.md`、`docs/TASKS.md` 的当前入口；`docs/docset.json` 说明文档职责。
 4. 本次停机事实与最后故障：
@@ -32,7 +74,7 @@ $EDARA_ROOT/repos/framework
 
 ### 2.1 目标
 
-在同一 Topic、同一当前 research round 中，继续完整研究链，直到**第一条独立审核合格的 ExperimentPlan 达到 `plan_reviewed`**，然后停止：
+长期科研目标仍是在同一 Topic 预算内完成研究链，直到**第一条独立审核合格的 ExperimentPlan 达到 `plan_reviewed`**，然后停止：
 
 ```text
 Topic 检索/相关性筛选
@@ -45,7 +87,7 @@ Topic 检索/相关性筛选
 → ExperimentPlan（独立 Review）→ plan_reviewed 停止
 ```
 
-当前已经走到“CoreSet 冻结后逐核心补证”，尚未进入 Idea。不要重新 bootstrap、新建 Topic、新建 research round，或从头购买已有处理。
+当前旧轮已经走到“CoreSet 冻结后逐核心补证”，尚未进入 Idea。继续该轮还是建立新的 fresh round，按第 0.1 节与用户讨论；尚未授权启动。若继续旧轮，精确复用兼容成果；若选择新轮，明确仅原始输入继承，不把旧 13 核心或旧判断自动移入新轮。
 
 ### 2.2 科研要求
 
@@ -53,7 +95,7 @@ Topic 检索/相关性筛选
 - 相关候选 `accepted` 不等于全部必读。按相关性、技术覆盖、信息重复，由模型选择、独立审核；不能取前 12 或偏爱已处理论文。
 - 12 是论文上限，**不是核心原子数，也不是之后逐核心补证的来源上限**。
 - 辅助、候补、未选材料保留，但不阻塞初始核心形成。新增补证原子是证据单元，不自动成为核心。
-- 已冻结的核心集合不能被后续 Idea 引用子集反向缩小。当前是 **13 个核心**，都必须完成必要探索与独立处置。
+- 已冻结的核心集合不能被后续 Idea 引用子集反向缩小。当前轮是 **13 个核心**，若继续本轮，都必须完成必要探索与独立处置。新轮次应重新形成自己的独立审核核心集合。
 - 四类关系保持：支持、反驳、边界限定、扩展。“前世今生”是探索来源、发展和边界的深度要求，不增加第五种分类。
 - 不要求每核心四类齐全、不固定跑满三轮。来源审核、检索执行完成或达到轮次上限都不等于证据充分。
 - 科学缺口可在充分探索后，经独立审核作为带限制的 gap 保留；技术失败、未读相关来源、未知请求不能伪装成 gap。
@@ -67,10 +109,10 @@ Topic 检索/相关性筛选
 - 不追加预算，不重开一个 20 美元额度。
 - 不手改成功状态、Review verdict、来源指纹、费用或账本来通过检查。
 - 不恢复旧 `paused/revision8` 案例，不把它加入批次。
-- 不 commit、push、merge、reset、清理用户未跟踪文件或切换/删除工作树。
+- Git 按当前仓库 `AGENTS.md` 执行：允许已验证阶段提交并普通 push 开发分支；不因本交接擅自 merge、改写历史、删除标签/分支/用户文件或切换工作树。
 - 新的未知付费请求不得盲重发，也不能套用原历史未知费用的例外。
 
-本次停机是为了交给服务器 Codex。新对话收到“按交接继续”后，普通通用工程修复、必要离线测试与原预算内科研调用已有授权，无需逐步再问；研究方向歧义、预算越界或范围扩大才询问用户。
+当前新对话应先处理第 0.1 节的范围决定。“继续工作”应结合用户具体新指令理解，不能单凭历史授权自动启动旧轮或新轮。范围确定并获授权后，普通通用修复和必要验证无需逐步再问；预算越界、研究方向变化或权限扩大才另行确认。
 
 ## 3. 当前准确状态
 
@@ -78,7 +120,7 @@ Topic 检索/相关性筛选
 |---|---|
 | 容器 | `root@c6a4f893ee03` |
 | 分支 | `codex/framework-migration` |
-| Git HEAD | `d63d41cef37fcfdaf23bcf136b0531dc07d54536` |
+| Git 发布检查点 | `e41c9f8abd630a3610f3361fe11d49a54ec32ef0`；交接文档之后的 HEAD 实时读取 |
 | 当前 Python 源码身份 | `f23f25f556981f4b3da03af72643bb370bea1cb6f03018f678e8225ba92a9d24` |
 | 当前 execution | `exec-9b3def74719b4821805783ade0a8bce6` |
 | Policy run | `policy-a4802235e8c60022` |
@@ -94,7 +136,7 @@ Topic 检索/相关性筛选
 | 当前阶段 | `core_exploration` |
 | Idea 入口 | 仍关闭，`usable_for_idea=false` |
 
-代码大量未提交：停机快照记录 **495 条展开 Git 状态、396 条未跟踪、0 条 staged**（添加本文后数量会增加）。HEAD 不代表当前完整源码；不能只 clone 这个 commit 就认为得到当前系统。保留全部现有改动。
+早期“495 条未提交/396 条未跟踪”属于 Git 整理前的历史快照，已被第 0.2 节取代。完整源码与依赖已提交并推送；本次交接开始时仅 `AGENTS.md` 有新的既有修改，须保留。
 
 ### 3.1 已完成与未完成
 
@@ -106,13 +148,13 @@ Topic 检索/相关性筛选
   - `core-set-a17e01bc2a2ed57ce8e5ecc8a6401ab9`
   - Review record：`core-record-cfc640aeab51172f7ddd42225780c307`
 - 该 Review 由原 5 项 findings + 一次补齐的 21 项组成；原判断/理由不改。不能把原不完整单份响应说成完整审核。
-- **逐核心探索评估目前 0/13 完成**。快照为 pending 11、technical_wait 2、额外 evidence_units 17；这些计数不是科学通过。
+- 最新只读查询没有本轮 `core_exploration` 记录，独立探索评估仍为 **0/13**。早期完整快照的 pending 11、technical_wait 2、evidence_units 17 未在本次重新逐项投影；尤其两个 technical_wait 的各自成因尚未独立查清。
 - 当前 round 尚无 Idea、Method、Proposal、ExperimentPlan。库中旧轮的科学版本只作历史，不能混算。
 - `plan_reviewed` 尚未达成。不要仅凭进程退出码、字符串状态或页面绿色宣称科学合格。
 
 ## 4. 预算与原责任
 
-单位是 micro-USD；以下来自停机实时 R2，而不是估算的旧交接：
+单位是 micro-USD；以下已于 2026-10-29 20:07（Asia/Shanghai）通过只读 R2 查询复核：
 
 | 项目 | USD | micro-USD |
 |---|---:|---:|
@@ -121,6 +163,8 @@ Topic 检索/相关性筛选
 | 保留的历史占用 | 0.771860 | 771860 |
 | 新在途占用 | 0 | 0 |
 | 可用 | **15.916280** | **15916280** |
+
+本对话按 execution 冻结 round 归属统计：当前研究轮已结算 **$2.490208**，其中 Policy 为 **$1.633015**；其余历史结算为 $0.821652。历史投入不等于重跑报价。可用余额不是保证完成全部核心与 Plan 的费用证明；探索上限按单个 need 计算，不应机械跑满。
 
 历史占用对应原 DeepSeek HTTP 400、没有 usage 的请求；用户明确允许**保留占用、在原总额内继续**，不是免单，也不是允许新 unknown：
 
@@ -132,7 +176,7 @@ Topic 检索/相关性筛选
 
 不得重发这笔原超限请求。所有启动、Policy、作者、Reviewer、失败、补缺和工程恢复都共享本 Topic 账本。新 unknown、预算不足或必要权限缺失时停稳保留证据，不能沿用旧例外。
 
-## 5. 最后一个尚未修复的问题——接手先做这里
+## 5. 已核实的关系端点缺陷——尚未修复
 
 ### 5.1 现象与已确认原因
 
@@ -182,7 +226,9 @@ code = evidence_target_invalid
 - target atom 当前 admitted/accepted_with_limits，source/target 来自不同论文。缺陷是输入筛选，没有证据支持放宽端点资格。
 - 详情、每个 ID 状态和拒绝原文在本次 `relation-endpoint-diagnosis.json`。
 
-### 5.3 建议最小通用修复（尚未编码）
+### 5.3 修复设计与范围取舍（尚未编码）
+
+生产路径修复是新旧轮共同需要的；下列旧 done 消费适配及真实 12→11 复用验收，只有决定继续旧轮时才是立即必要工作。若采用新轮，不要为了抢救单份旧结果先无限扩展兼容。
 
 1. **新 producer 结果**：RuleReviewer 后，从本次提取 IDs 派生“当前仍合法的 admitted 子集”。必须保持同 paper、所选 sections、原来源/目标绑定。
 2. **旧 done 结果复用**：进入 relation 前同样按当前原始审核回执派生合法输入；不能只改 producer，否则当前保存的 12-ID 结果仍会卡住。
@@ -191,9 +237,9 @@ code = evidence_target_invalid
 5. 全部候选被拒绝时不调用 relation 模型；保存零合法端点与拒绝原因，继续既有有界流程。**不得自动关闭 need、写 sufficient/gap，或把提取失败当科学无结果**。
 6. 保留 source≠target paper、所有端点 admitted、独立关系 Critic、四类关系及全核心入口的检查。
 
-必要定向验收：混合合法/拒绝时只有合法者进入关系模型；全拒绝不发送；旧 done source 可复用且不重做提取/重买原响应；缺失/外来/未审端点仍拒；原 raw/拒绝/费用保持。通过后先只读核对实际 12→11 投影，再按正常入口恢复原 run。
+必要定向验收：混合合法/拒绝时只有合法者进入关系模型；全拒绝不发送；旧 done source 可复用且不重做提取/重买原响应；缺失/外来/未审端点仍拒；原 raw/拒绝/费用保持。若继续旧轮，通过后先只读核对实际 12→11 投影，用户明确选择并授权恢复后再走正常入口。若新建轮次，重点验收正常主链和 fresh 隔离。
 
-**此修复尚未实施，也未为它运行测试。** 本对话最后只做了只读定位和安全暂停，避免新对话误以为已经修好。
+**此修复尚未实施，也未为它运行测试。** 先前交接只做了定位与暂停；本对话实时核验了端点状态、原结果哈希和拒绝 Review，并完成 Git 整理，未编码修复。
 
 ## 6. 运行文件分布
 
@@ -262,20 +308,20 @@ code = evidence_target_invalid
 - 补缺：`call-c6f2145cdfcb970c17c28842`，execution `exec-86177a57a14a44d2b561527a869aecd2`，新增21，已结算46824μUSD。组合正常发布后CoreSet已冻结，不要再补一次。
 - 字段恢复：`call-d8a5d21171fc4f10111a3431`，`raw-ee57aa91c75ee87d93914b3ee050bb25`，原406μUSD，已0发送解释；原3 atoms/1 statement完整。
 
-Registry当前228条；X111/X112/X113仍 `in_progress`、`commits=[]`、`result=null`，不能因代码/试跑已有进展就编造提交或历史验收。X54维护与旧baseline/result分开。
+Registry当前228条；X111/X112/X113历史条目仍 `in_progress`、`commits=[]`、`result=null`。代码现已整体提交，新的 Git 检查点另记于 `repository_checkpoint_20261029`；未回填历史 Feature 状态或把当前 commit 冒充当时独立验收。X54维护与旧baseline/result分开。
 
 旧完整framework回归是某一冻结源码的 **2419 passed / 7 failed / 1 skipped**，后续分次补验保留；不能称“一次全绿”。本轮之后只做与变更相称的定向测试，不重跑整套来消耗时间。最终真正达到目标时再合并一次必要终态审计/保存证据重放。
 
-## 9. 接手后的最短操作顺序
+## 9. 新对话建议顺序
 
-1. 读取AGENTS/本文；核对host、目录、branch/HEAD、源码身份、未提交/未跟踪改动。
-2. 只读核对主execution仍pause、没有worker/有效lease/在途；读实时预算。不要把日志中旧 `result_summary.needs_resources` 当作后续运行时的当前状态，优先看R2 `status/desired_control/inflight/lease` 和当前step。
-3. 按第5节修复“审核后端点清单”producer和旧done consumer，保留严格CrossLinker Gate及原拒绝。
-4. 运行必要定向测试；再用真实库 mode=ro 做12-ID原结果→11合法端点的派生核对，确认原拒绝/费用没变。不要重买P1提取。
-5. 保存前后source identity/补丁/测试证据，更新现有责任文档与相关Registry维护引用。普通bug无需另造Feature；确有新跨阶段契约才先登记。
-6. 用户在新对话明确让继续后，用原run的正常resume入口，动态核对control revision。不要造失败、不要新开Topic/round/budget。
-7. 监控首个target关系提议和独立Critic是否正常完成。然后继续各核心搜索/读取/审核/处置；全部核心合格或独立认可gap后才进入Idea。
-8. 第一条合格PlanReview即停。保留未探索研究候选；不做实现/实验。终态核对预算、原占用、旧暂停案例、所有核心义务、原评审与失败历史，并生成交付材料入口。
+1. 读取两级 AGENTS 与本文第 0 节，核对当前 branch/HEAD、工作树、远端及源码身份；保留 `AGENTS.md` 既有修改。
+2. 只读核对主 execution 的 pause、租约/在途和 Topic 预算，确认没有第二个 worker。运行结果摘要可能陈旧，优先实际控制状态和账本。
+3. 与用户确定是继续当前轮，还是“先修正常主链，再新 fresh round”。原始用户质疑针对恢复成本，不表示已经授权新模型调用。
+4. 确定范围后，复用已有 Admission/Review/CrossLinker、round/Policy/R2 机制实施最小通用修复，测试混合合法/拒绝、全拒绝、缺失/外来/未审、原 Gate 和科学无结果区分。
+5. 续旧轮才优先验证 saved done 投影及不重复购买；新轮则优先离线从原始输入到独立 Review 的完整链，旧响应只作诊断/回归材料。不要无必要重复全部历史审计或安装验证。
+6. 实际启动前按已选择方案检查冻结配置、原 Topic 预算/retained liability、原 PDF 边界及唯一 worker；未知付费请求不得盲重发，不能用新轮开新资金上限。
+7. 先以一个核心完成“补证→关系 Critic→独立探索评估”为实际检查点，观察费用、重复工作和失败，再在已授权范围内继续；首个合格 `plan_reviewed` 后停止，不做实验。
+8. 每个独立工程阶段完成必要验证后可提交并普通 push 当前开发分支；不把阶段性授权扩大为 merge/main 同步、发布新标签或删除历史。科研终态才合并必要终态审计与保存证据重放。
 
 ### 9.1 只读检查示例（服务器本地执行）
 
@@ -308,9 +354,9 @@ $EDARA_ROOT/runtime/core/bin/python -B tools/test_runner.py run -- \
 
 新增测试用fake provider/固定HTTP与仓库外临时SQLite。不要自己给pytest加`--basetemp`，runner会管理。只有新增失败/疑点才扩大或重复测试。无必要不装依赖、不造worktree、不重跑wheel/全量回归。
 
-### 9.3 修复验收后才使用的真实恢复命令
+### 9.3 仅在明确选择继续旧轮并授权后使用的恢复示例
 
-**以下不是只读命令，会继续真实科研调用。** 它不应在仅阅读交接时执行。先确认用户新对话要求继续、修复已完成、无另一worker，且实时revision仍为7；如变了，重新核对而不是盲用。
+**以下不是只读命令，会继续真实科研调用。** 它不应在仅阅读交接时执行。先确认用户明确选择恢复旧轮、修复已完成、无另一worker，且实时revision仍为7；如变了，重新核对而不是盲用。
 
 ```bash
 cd $EDARA_ROOT/repos/framework
@@ -355,6 +401,8 @@ $EDARA_ROOT/runtime/core/bin/python -B \
 
 ## 12. 本次交接保存的证据与验证边界
 
+以下是前一次暂停时保存的历史证据；本对话只读取，未覆盖。新增 Git 整理证据见第 0.2 节。
+
 `server-codex-handoff-20261029/` 包含：
 
 - `facts.json`：当前执行、预算、13核心、旧case、自动化删除状态。
@@ -366,7 +414,7 @@ $EDARA_ROOT/runtime/core/bin/python -B \
 
 最近完整Python源码冻结在 `new-round/atomize-field-recovery/freeze/source.zip` 及manifest；其源码身份仍匹配本次f23f25f。文档/当前维护索引可能在随后更新，本次交接另留摘要。研究DB、blobs、原PDF、parser-cache、模型响应与费用仍留在原持久化目录，不移除。
 
-本次收尾没有真实模型调用，没有重跑完整科学终态审计，因为目标尚未完成；没有为最后端点bug编造测试通过。Git diff出现原文件CRLF提示是读取差异提示，本次未做全库换行转换。
+两次交接均没有新增真实模型调用，没有重跑科学终态审计，因为目标尚未完成；端点 bug 没有修复验收。本对话有 Git 整理的 166 项现有定向检查、克隆验证和 wheel 验证，详见第 0.3 节；源码工作字节未做全库换行转换。
 
 后续最终验收需要分别说明：代码实现、定向测试、真实流程完成、科学资格；不要把补验改写成一次全绿。到目标后再合并终态审计与保存证据重放一次，保留原所有失败和费用。
 
@@ -390,10 +438,11 @@ $EDARA_ROOT/runtime/core/bin/python -B \
 
 这些是待逐一探索的技术命题；“被选作核心”不等于命题已由跨论文证据充分确证。请从原DB读取条件、来源、need与完整指纹，不能依据此导航表修改科学输入。
 
-## 给服务器新Codex对话的开场指令
+## 给新对话的开场指令
 
 ```text
-请在 $EDARA_ROOT/repos/framework 工作，先读取 AGENTS.md 和 docs/handoffs/server-codex-continuation-2026-10-29.md，核对实际branch/HEAD/未提交改动、源码、R2状态、租约、在途和预算。
-按交接继续同一Topic/round：先修复最后定位的关系端点清单问题，保留被拒证据及原响应/费用，不放宽CrossLinker Gate、不重买已完成提取；必要定向测试和真实只读复用核验后，恢复原execution，持续推进到首条独立审核合格的plan_reviewed。
-沿用原累计20美元和0.771860美元历史占用，不另开预算；不恢复旧paused/revision8，不做实验/资源准备/真实多Topic，不commit或push。普通通用修复和预算内调用自主推进，不需要逐步问我。旧本地自动化已删除，不要重复启动第二个同Topic worker。
+请在部署根下的 repos/framework 工作，先读部署根 AGENTS.md、仓库 AGENTS.md 和 docs/handoffs/server-codex-continuation-2026-10-29.md，尤其第 0 节，再核对实际 Git、暂停状态和预算。
+完整项目已经推送到 xixi501/edara，开发分支是 codex/framework-migration；保留当前 AGENTS.md 的既有未提交修改。后续按当前仓库规则做阶段性提交与普通 push，不改写历史或删除归档标签。
+我之前提出：持续抢救旧产物的收益可能很低，是否应在修好正常流程后新开研究轮次。请先基于实际代码与证据讨论这一取舍并给出具体方案，不要照旧交接自动恢复原 run，也不要未经明确指令新建 round 或调用科研模型。
+端点 bug 尚未修复，原样重跑仍可能复现。现有剩余预算为 15.916280 美元，Topic 总额仍 20 美元，保留 0.771860 美元历史占用。旧 paused/revision8 不动，不做实验或真实多 Topic。
 ```

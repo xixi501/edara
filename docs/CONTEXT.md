@@ -2,7 +2,7 @@
 
 > 当前授权更新（2026-10-29）：用户要求整理完整项目、做好 Git 管理并推送至 [xixi501/edara](https://github.com/xixi501/edara)。这取代下文历史阶段的“不提交/push”约束；研究保持暂停，端点缺陷尚未修复，新研究轮次仍待讨论。历史运行、审核、失败和费用不改写。
 
-> 用户要求停稳交接（2026-10-29）：当前exec-9b3def为paused/pause/revision7，无在途、有效租约或科研worker；本地自动接续e-dara-plan-review已删除。新服务器Codex对话请先读[详细交接](handoffs/server-codex-continuation-2026-10-29.md)和实时R2状态，再按用户的新继续指令处理。13核心已冻结，探索评估0/13；最后关系端点筛选bug已定位但尚未修复。账本已结算$3.311860、历史占用$0.771860、可用$15.916280；总额$20、旧paused/revision8和不实验/不提交push边界不变。最新证据new-round/resume-progress-24.json。
+> 最新交接（2026-10-29）：完整项目已提交并推送至 xixi501/edara；发布检查点为 e41c9f8。研究仍 paused/pause/revision7、在途0，预算可用 $15.916280，端点缺陷尚未修复。用户正在讨论减少旧产物恢复成本、改用新 fresh round 的取舍，尚未授权启动。新对话先读[交接第 0 节](handoffs/server-codex-continuation-2026-10-29.md)，保留 AGENTS.md 的既有修改。后续 Git 按当前仓库规则执行；下文旧续跑授权与状态只作历史。
 
 atomize的singular/plural兼容归属X54既有结构化输出投影，是原冻结schema下的无损格式维护；不归入X113科学补缺，也不按字段新建Feature。当前独立维护索引记录新源码/测试，原X54 frozen baseline/result/implementation/fixed_tests保持。
 

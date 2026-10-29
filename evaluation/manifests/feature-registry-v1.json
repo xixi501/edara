@@ -36055,7 +36055,9 @@
       },
       "implementation": {
         "boundary": "Distinguish partially source-backed grouped Review findings from single-atom wrong-source or wholly unbacked findings. Count only exact supported atom/criterion pairs. A partial group must contain at least one exact-backed pair and cite only source material from papers of its listed atoms; every missing claimed pair, including noncore, remains an obligation. Original report alone still fails; existing bounded independent completion appends exact missing checks without sending old Reviewer judgments. Preserve original report, response, failure and fees. All candidate/rubric, per-core semantics/units/quote and independent all-core Gates remain; any negative finding makes the combined verdict needs_revision. Supersede X113 frozen-validator implementation constraint while retaining its scientific obligations and one-child authority.",
-        "commits": [],
+        "commits": [
+          "d5d86679bc85820e7332449b63708eda072d45c0"
+        ],
         "paths": [
           "src/edara/framework/policy/topic_core_contracts.py",
           "src/edara/framework/policy/core_review_completion.py",
@@ -36094,7 +36096,7 @@
         "offline_validation": {
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_grouped_review_20261029",
           "status": "in_progress",
-          "note": "117 distinct affected cases pass across preserved initial and focused correction runs; independent live supplement pending."
+          "note": "117 distinct affected cases passed across preserved runs; current-source full offline fresh workflow passed to plan_reviewed in 178.53 seconds. Live independent completion appended 14 checks for 26205 microUSD; original five findings/raw/fees preserved; normal publication pending."
         }
       }
     }

@@ -10227,6 +10227,27 @@
       "quote_bound_microusd": 173535,
       "capacity_status": "unverified"
     },
-    "note": "114 passed and 2 fixture expectations failed because foreign IDs were rejected earlier by the immutable wire schema. Corrected these assertions; 6 targeted tests passed, including the added different-paper context rejection. Combined 117 distinct affected cases now pass; live scientific completion pending."
+    "note": "114 passed and 2 fixture expectations failed because foreign IDs were rejected earlier by the immutable wire schema. Corrected these assertions; 6 targeted tests passed, including the added different-paper context rejection. Combined 117 distinct affected cases now pass; live scientific completion pending.",
+    "implementation_commit": "d5d86679bc85820e7332449b63708eda072d45c0",
+    "live_completion": {
+      "original_findings_preserved": 5,
+      "new_independent_findings": 14,
+      "combined_verdict": "accepted",
+      "child_attempts": 1,
+      "child_profile_unchanged": true,
+      "new_cost_microusd": 26205,
+      "scientific_publication_pending": true
+    },
+    "current_offline_workflow": {
+      "source_version": "0434d0dd881f8df5fa9991cb13f72ea8e348654196a46f9598e3483cacabb249",
+      "tests": 1,
+      "failures": 0,
+      "seconds": 178.531,
+      "xml_sha256": "09b3e581c19a7620a578263f2142d965bd840db57c1b682a2259f94f620fb528",
+      "plan_reviewed": true,
+      "replay_new_calls": 0,
+      "implementation_or_experiment_dispatches": 0,
+      "real_model_calls": 0
+    }
   }
 }

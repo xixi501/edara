@@ -753,7 +753,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
             if not met:
                 raise FrameworkError("audit_prerequisite_open", "Unverified dispatch prerequisite: " + str(item))
 
-    def _supersede_changed_scope(self, step, observation):
+    def _supersede_changed_scope(self, step, observation, *, current_observation=None):
         """Invalidate obsolete frozen work before buying any selection or audit."""
         from ..execution.store import transaction
         from ..research.service import ResearchService
@@ -770,6 +770,12 @@ reservation. These checks cannot authorize unknown retries or new spending.
                        if original is not None and original != current}
             from ..research.policy import active_policy, is_light
             prior_decision = json.loads(step.get("decision_json") or "{}")
+            if current_observation is not None and not prior_decision and not any(
+                    step.get(key) for key in ("decision_job_id", "audit_job_id", "action_job_id")):
+                original = observation.get("scientific_snapshot_token")
+                current = current_observation.get("scientific_snapshot_token")
+                if original is not None and current is not None and original != current:
+                    changed["scientific_snapshot_token"] = {"original": original, "current": current}
             if (prior_decision.get("action") == "conclude" and is_light(active_policy(self.db.conn))
                     and prior_decision.get("review_policy_version") != active_policy(self.db.conn)):
                 changed["review_policy_version"] = {"original": prior_decision.get("review_policy_version"),
@@ -869,7 +875,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
             from .author_review import supersede_unstarted
             if supersede_unstarted(self, step):
                 continue
-            if self._supersede_changed_scope(step, observation):
+            if self._supersede_changed_scope(step, observation,
+                    current_observation=fresh if existing and not existing["decision_job_id"] else None):
                 continue
             if step["status"] == "output_waiting":
                 from .offers import independent_output_work

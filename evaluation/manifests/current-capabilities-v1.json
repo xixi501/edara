@@ -10919,5 +10919,53 @@
     },
     "note": "One existing scoped_read decorator on the pure builder; no cross-call cache or new controller. Actual packet CPU profile falls from 29.77 to 7.29 seconds. 58 affected boundary/receipt/invalidation tests pass after this change; the complete fresh workflow immediately preceding it is separate source-bound evidence.",
     "implementation_commit": "ca8cff54c1fa2d416ca02ae64e73fc31fe90ec07"
+  },
+  "unstarted_observation_20261030": {
+    "feature_id": "P333-X46",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "dd0fdfdcd466cbaec9511a8667d0c399f3b3c375",
+    "source_version": "36abc5d1652eacb4700a733514ffe0a68ab2e166ff772fb6b02ee1c7a4075ae1",
+    "verified_at": "2026-10-29T19:02:27.839210+00:00",
+    "runs": [
+      {
+        "name": "unstarted-observation-before",
+        "tests": 2,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 0.84,
+        "sha256": "5bb52129c5a99bac8b1c8c6d0048cdb9f428eaced373701b367c61a90f1a3724"
+      },
+      {
+        "name": "unstarted-observation-01",
+        "tests": 37,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 29.79,
+        "sha256": "d17cc1b4131ed42a49ab6237daad0f805a496c319b5e4c6f2a7d557769edbfce"
+      },
+      {
+        "name": "fresh-workflow-13",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 168.268,
+        "sha256": "ff8bd51ac60a45593fd904216651f4b8f0a7b77469f4040b9f9a1402c6244383"
+      }
+    ],
+    "checks": {
+      "unstarted_stale_observation_superseded_before_model_call": true,
+      "unrelated_history_keeps_original_step": true,
+      "original_observation_preserved": true,
+      "paid_and_unknown_recovery_unchanged": true,
+      "full_fresh_plan_reviewed": true,
+      "terminal_replay_new_calls": 0,
+      "experiment_dispatches": 0
+    },
+    "live_diagnosis": {
+      "path": "data_root/mainchain-fresh-20261029/unstarted-observation-live-diagnosis.json",
+      "sha256": "8a5a739e45086a727657f5856c3e1f193df0e90db8020c6b4fff64772a23cf9a"
+    },
+    "note": "Before: one failed scientific-change case and one passing history-only case. After: 37 affected checks and the complete fresh workflow pass. The real stale choice cost 48490 microUSD and remains recorded; the correction prevents future unstarted stale purchases, without rewriting or refunding the historical call. A second independent assessment is received and awaits ordinary publication.",
+    "registry_validation_note": "Initial registry validation rejected the capability-level status label; the registry maintenance uses its supported accepted label. No source change."
   }
 }

@@ -19,6 +19,53 @@ from tests.framework.test_research_recovery import FixtureCrash
 from tests.framework.test_research_versions import research
 
 
+@pytest.mark.parametrize('change', ['scientific_state', 'history_only'])
+def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, change):
+    from edara.framework.execution.context import current_context
+    from tests.framework.test_research_versions import idea_request
+    db, service, contract = research
+    policy = ObservingPolicy(lambda view: decision_for(view, 'inspect', target='e1'))
+    class PauseBeforeSelection(PolicyLoop):
+        def _choose(self, step, observation):
+            context = current_context(self.db.conn)
+            state = self.runtime.get_execution(self.execution_id)
+            self.runtime.control(self.execution_id, 'pause', expected_control_revision=state['control_revision'],
+                idempotency_key='pause-unstarted-selection', reason='Pause after freezing observation, before buying a decision')
+            self.runtime.assert_dispatch(self.execution_id, context['owner_token'], context['control_revision'])
+    old = PauseBeforeSelection(db.path.parent, policy, TracingDispatcher(db.path.parent, mode='fake'),
+                               mode='fake', budget_microusd=100_000, max_steps=1)
+    assert old.run()['status'] == 'paused'
+    original = dict(db.fetchone('SELECT * FROM policy_steps WHERE policy_run_id=? AND step=0', (old.run_id,)))
+    assert original['decision_job_id'] is None and not policy.observations
+    if change == 'scientific_state':
+        version = service.create_version(idea_request(contract))
+    else:
+        db.event('policy', 'fixture_history_only', 'unrelated', {'note': 'No scientific input changed'})
+        version = None
+    def choose(view):
+        if version:
+            assert version['version_id'] in {v['version_id'] for v in view['research']['artifacts']}
+        return decision_for(view, 'inspect', target='e1')
+    policy = ObservingPolicy(choose)
+    runtime = RuntimeService(db.conn);state = runtime.get_execution(old.execution_id)
+    runtime.control(old.execution_id, 'resume', expected_control_revision=state['control_revision'],
+                    idempotency_key='resume-unstarted-selection')
+    dispatcher = TracingDispatcher(db.path.parent, mode='fake')
+    resumed = PolicyLoop(db.path.parent, policy, dispatcher, mode='fake', budget_microusd=100_000,
+        run_id=old.run_id, execution_id=old.execution_id, max_steps=2 if version else 1)
+    result = resumed.run()
+    assert result['status'] == 'paused', result
+    assert len(policy.observations) == 1
+    assert [d['action'] for d in dispatcher.dispatched] == ['inspect']
+    after = dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?', (original['step_id'],)))
+    assert after['observation_json'] == original['observation_json']
+    if version:
+        assert after['status'] == 'stale' and after['decision_job_id'] is None
+        assert 'scientific_snapshot_token' in json.loads(after['result_json'])['scope_change']
+    else:
+        assert after['status'] == 'done' and after['decision_job_id']
+
+
 def _origin(research, monkeypatch, *, delivery="received"):
     db, _, _ = research
     sent = []

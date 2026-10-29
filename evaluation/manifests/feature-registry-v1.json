@@ -24735,6 +24735,15 @@
           "mode": "recovered_historical_inputs",
           "note": "Snapshot input bytes are verified separately from the parent Git commit. Previous baseline metadata is retained verbatim. Historical full patch reconstruction is not claimed; fresh baselines are newly captured registration references, not historical acceptance.",
           "previous_baseline_reference": "evaluation/manifests/registry-baseline-snapshots-20261027.json#entries.P333-X46.previous_baseline"
+        },
+        "unstarted_observation_20261030": {
+          "status": "accepted",
+          "baseline_commit": "dd0fdfdcd466cbaec9511a8667d0c399f3b3c375",
+          "registered_before_code": true,
+          "input_sha256": "ca31c9f7f10e889865663188d1335bd95af85dcf4746a3647ba756709156ccfc",
+          "problem": "A resumed observation frozen before another core assessment was published had no model job, yet the loop bought a Policy choice before noticing its stale scientific snapshot. The live choice cost 48490 microUSD and was discarded before dispatch.",
+          "expected_behavior": "Pass the already computed current observation into existing scope supersession. Only for an unstarted step with no saved decision or decision/audit/action job, detect scientific snapshot change before buying a selection. Preserve the old observation and append the existing scope-change result, then observe again. Paid/unknown operations and unchanged history keep their existing recovery path; no extra snapshot, controller, retry or science permission.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#unstarted_observation_20261030"
         }
       }
     },

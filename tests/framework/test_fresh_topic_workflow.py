@@ -161,7 +161,12 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
             value={'verdict':'accepted_with_limits','scores':{'support':4,'specificity':4},
                 'findings':[{'code':'bounded','message':'Only the measured condition is supported'}],
                 'reason':'The exact new source quote supports this scoped relation'}
-        return _raw(prepared,content=json.dumps(value),model=configured.model)
+        content=json.dumps(value)
+        if (relation_recovery and 'candidates' in packet and packet['candidates'] and 'hit_id' in packet['candidates'][0]
+                and not any(x['event']=='identical_fields' for x in trace)):
+            content='```json\n'+content.replace('"relevant": true','"relevant": true, "relevant": true')+'\n```'
+            trace.append({'event':'identical_fields'})
+        return _raw(prepared,content=content,model=configured.model)
     monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
     return profile,parser_config
 
@@ -340,6 +345,26 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
         service=RuntimeService(runtime.memory.conn);state=service.get_execution(loop.execution_id)
         service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
                         idempotency_key='fixture-resume-correction')
+        # Reproduce the old global-snapshot rule through the normal loop. It
+        # writes its own stale result; no fixture SQL repairs the task status.
+        update=PolicyLoop._update_step
+        def stop_after_old_stale(self,step_id,**changes):
+            result=update(self,step_id,**changes)
+            if changes.get('status')=='stale':
+                state=service.get_execution(self.execution_id)
+                service.control(self.execution_id,'pause',expected_control_revision=state['control_revision'],
+                                idempotency_key='fixture-pause-old-global-stale')
+            return result
+        with monkeypatch.context() as old:
+            old.setattr(PolicyLoop,'_continuing_source',lambda *args:False)
+            old.setattr(PolicyLoop,'_update_step',stop_after_old_stale)
+            paused=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+                audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+            assert paused['status']=='paused',paused
+        assert runtime.memory.fetchone("SELECT COUNT(*) n FROM policy_steps WHERE status='stale' AND action='seek_evidence'")['n']==1
+        state=service.get_execution(loop.execution_id)
+        service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
+                        idempotency_key='fixture-resume-task-bound-source')
         result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
             audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
         assert result['status']=='plan_reviewed',result
@@ -347,6 +372,9 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
             current=[dict(r) for r in runtime.memory.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
             assert all(row in current for row in old),table
         assert runtime.memory.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n']==1
+        reconsidered=runtime.memory.fetchone("SELECT payload FROM events WHERE kind='source_task_reconsidered'")
+        assert json.loads(reconsidered['payload'])['original_error']=='Scientific inputs changed before action audit'
+        assert runtime.memory.fetchone("SELECT COUNT(*) n FROM execution_processing WHERE processor_version='model-json-identical-members/v1'")['n']==1
         proof=verify_fresh(workspace,receipt,baseline,instances,trace)
         count=runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']
         replay=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
@@ -354,7 +382,7 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
         assert replay['status']=='completed' and runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
         write_proof(tmp_path,'fresh-topic-single-proof.json',{**proof,'replay_new_calls':0,'real_model_calls':0,
             'captured_v1_draft_corrected_by_original_consumer':True,'pause_resume_preserved_paid_work':True,
-            'correction_calls':1})
+            'correction_calls':1,'original_stale_task_reconsidered':True,'identical_members_recovered_locally':True})
     finally:runtime.close()
 
 

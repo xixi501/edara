@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## P333-X119：原子补证按实际任务依赖恢复
+
+continuation核对原owned round及其完整target/queries、当前atom内容hash、冻结need/scope/limits、显式evidence_refs与研究/mandate/focus等绑定。正常嵌套准入可在另一来源job发布证据，其他need也可进展；它们不再因改变全局证据目录或need计数而使已准入任务过期。准确原文、章节、来源与轮次核验仍由原来源消费者执行，独立关系及全核心Gate保持。
+
+原step已标stale但其原owned round未完成时，现有step调度每次run只重新考虑一次；先追加source_task_reconsidered保存原status/error，再通过正常当前输入、R2预算/控制/unknown和消费者检查。真正的合同/目标/引用变化仍阻断，不生成替代操作或手写结果。
+
+X54本地JSON解释增加json-identical-members/v1：完整对象（可有单个完整代码围栏）保留pairs后逐层核对重复成员，只有类型和值严格相同才可解释，记录路径、次数、原文与结果hash。冲突值、bool/number混同、非有限值、残缺或多对象不能选择某一版本。model-json-identical-members/v1追加原解析失败之后；原raw、失败、合同、模型次数及费用保持，再经原输出schema和科学消费者。
+
 ## P333-X118：关系草稿共用输入约束与有界纠错
 
 来源内关联与跨来源补证均使用现有 source_draft/complete_validated/R2。目标关系的模型交付 schema、保存结果消费与纠错共用同一候选集合：ID enum、总数及逐 ID contains 共同要求恰好覆盖一次，顺序自由；不再把引用完整性仅留在最后的消费者检查。缺失、重复、外来 ID 属于未发布草稿结构问题。最多两个新纠错 child，不能递归授权；已发布关系或 done 消费者不能再取得新槽。

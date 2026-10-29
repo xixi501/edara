@@ -23,6 +23,9 @@ PROCESSOR_VERSION = "model-json/v1"
 JSON_RECOVERY_PROCESSOR = "model-json-single-closure/v1"
 JSON_CONTRACT_RECOVERY_PROCESSOR = "model-json-contract-closure/v1"
 JSON_REDUNDANT_RECOVERY_PROCESSOR = "model-json-redundant-closures/v1"
+JSON_IDENTICAL_RECOVERY_PROCESSOR = "model-json-identical-members/v1"
+JSON_RECOVERY_PROCESSORS = (JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR,
+                            JSON_REDUNDANT_RECOVERY_PROCESSOR, JSON_IDENTICAL_RECOVERY_PROCESSOR)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS execution_operations (
  operation_id TEXT PRIMARY KEY REFERENCES calls(call_id), job_id TEXT NOT NULL,
@@ -159,8 +162,8 @@ class OperationService:
                                   (operation_id, processor))
         if processor == PROCESSOR_VERSION:
             value["original_processing"] = value["processing"]
-            recovered = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version IN (?,?,?) ORDER BY rowid DESC LIMIT 1",
-                            (operation_id, JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR, JSON_REDUNDANT_RECOVERY_PROCESSOR))
+            recovered = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version IN (?,?,?,?) ORDER BY rowid DESC LIMIT 1",
+                            (operation_id, *JSON_RECOVERY_PROCESSORS))
             if recovered:
                 value["processing"] = recovered
         latest = value["attempts"][-1] if value["attempts"] else {}
@@ -561,7 +564,7 @@ class OperationService:
 
     def preview_json_recovery(self, operation_id, request=None):
         """Read-only proof using syntax first, then original field shape if needed."""
-        from .json_syntax import recover_container_syntax, recover_contract_closure, recover_redundant_closures
+        from .json_syntax import recover_container_syntax, recover_contract_closure, recover_redundant_closures, recover_identical_members
         operation = self._operation(operation_id)
         original = operation.get("original_processing")
         if not original or original["status"] != "invalid" or original["error_code"] != "model_json_shape":
@@ -572,7 +575,17 @@ class OperationService:
         saved_processor = (operation.get('processing') or {}).get('processor_version')
         processor_version = JSON_RECOVERY_PROCESSOR
         frozen = operation['request'].get('output_contract')
-        if saved_processor == JSON_REDUNDANT_RECOVERY_PROCESSOR:
+        identical = None
+        if saved_processor not in JSON_RECOVERY_PROCESSORS or saved_processor == JSON_IDENTICAL_RECOVERY_PROCESSOR:
+            try:
+                identical = recover_identical_members(captured['content'])
+            except FrameworkError as error:
+                if saved_processor == JSON_IDENTICAL_RECOVERY_PROCESSOR or error.code != 'json_recovery_ineligible':
+                    raise
+        if identical is not None:
+            repaired = identical
+            processor_version = JSON_IDENTICAL_RECOVERY_PROCESSOR
+        elif saved_processor == JSON_REDUNDANT_RECOVERY_PROCESSOR:
             repaired = recover_redundant_closures(captured['content'])
             processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
         elif saved_processor == JSON_CONTRACT_RECOVERY_PROCESSOR:
@@ -596,7 +609,8 @@ class OperationService:
                     processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
                 else:
                     raise
-        interpretation = ('redundant_closures_interpretation' if processor_version == JSON_REDUNDANT_RECOVERY_PROCESSOR
+        interpretation = ('identical_members_interpretation' if processor_version == JSON_IDENTICAL_RECOVERY_PROCESSOR else
+                          'redundant_closures_interpretation' if processor_version == JSON_REDUNDANT_RECOVERY_PROCESSOR
                           else 'single_closure_interpretation')
         payload = {"result": repaired["result"], "syntax": repaired["proof"], "request_hash": captured["request_hash"],
                    "raw_hash": captured["raw_hash"], "original_processing_id": original["processing_id"],
@@ -623,7 +637,8 @@ class OperationService:
             if not preview["existing_processing"]:
                 self.conn.execute("INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)", (
                     preview["processing_id"], operation_id, preview["raw_id"], preview["json_processor_version"], "valid",
-                    canonical(preview["json_recovery"]), ('redundant_closures_interpretation'
+                    canonical(preview["json_recovery"]), ('identical_members_interpretation'
+                        if preview['json_processor_version'] == JSON_IDENTICAL_RECOVERY_PROCESSOR else 'redundant_closures_interpretation'
                         if preview['json_processor_version'] == JSON_REDUNDANT_RECOVERY_PROCESSOR else 'single_closure_interpretation'),
                     canonical(preview["json_recovery"]["original_error"]), now()))
         return self.verify_receipt(operation_id, job_id)
@@ -635,7 +650,7 @@ class OperationService:
         processing = operation["processing"]
         if not operation["raw"] or not processing or processing["status"] != "valid" or processing["raw_id"] != operation["raw"]["raw_id"]:
             raise FrameworkError("operation_not_processed", "No valid complete response has been locally processed")
-        if processing["processor_version"] in {JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR, JSON_REDUNDANT_RECOVERY_PROCESSOR}:
+        if processing["processor_version"] in JSON_RECOVERY_PROCESSORS:
             preview = self.preview_json_recovery(operation_id, request=request)
             if not preview["existing_processing"]:
                 raise FrameworkError("operation_not_processed", "Syntax recovery has not been explicitly recorded")

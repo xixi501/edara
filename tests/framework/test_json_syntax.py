@@ -207,3 +207,24 @@ def test_redundant_closures_exhaust_resource_checks_before_accepting(monkeypatch
     with pytest.raises(FrameworkError) as error:
         json_syntax.recover_redundant_closures('{"items":[{"a":1}}, {"b":2}}]}')
     assert error.value.code=='json_recovery_resource_limit'
+
+
+@pytest.mark.parametrize('content,expected', [
+    ('{"x":{"v":[false,null]},"x":{"v":[false,null]}}', {'x': {'v': [False, None]}}),
+    ('{"x":1,"x":1,"x":1}', {'x': 1}),
+    ('{"x":{},"x":{}}', {'x': {}}),
+])
+def test_identical_member_interpretation_keeps_values_and_paths(content, expected):
+    from edara.framework.execution.json_syntax import recover_identical_members
+    recovered=recover_identical_members(content)
+    assert recovered['result']==expected
+    assert recovered['proof']['duplicate_members'][0]['path']==['x']
+    assert recovered['proof']['original_sha256']==hashlib.sha256(content.encode()).hexdigest()
+
+
+@pytest.mark.parametrize('content', ['{"x":true,"x":1}', '{"x":1,"x":1.0}',
+    '{"x":[1,2],"x":[2,1]}', '{"x":NaN,"x":NaN}', '{"x":1e999,"x":1e999}',
+    '{"x":1,"x":1', '[{"x":1,"x":1}]', '{"x":1}', 'prefix {"x":1,"x":1}'])
+def test_identical_member_interpretation_cannot_choose_conflicting_or_partial_objects(content):
+    from edara.framework.execution.json_syntax import recover_identical_members
+    with pytest.raises(FrameworkError):recover_identical_members(content)

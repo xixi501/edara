@@ -54,7 +54,8 @@ def _decode_proof(proof, contract, request=None):
         value["original_error"] = error.diagnostics["original_error"]
     recovery = proof.get("json_recovery")
     if recovery:
-        kind = "json_redundant_closures" if recovery["syntax"].get("rule_version") == "json-redundant-closures/v1" else "json_single_closure"
+        kind = {"json-redundant-closures/v1": "json_redundant_closures",
+                "json-identical-members/v1": "json_identical_members"}.get(recovery["syntax"].get("rule_version"), "json_single_closure")
         value = {**value, "changes": [{"kind": kind, **recovery["syntax"]}, *value["changes"]],
                  "original_error": value.get("original_error") or recovery["original_error"]}
     return value

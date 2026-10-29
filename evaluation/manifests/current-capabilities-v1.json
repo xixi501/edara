@@ -10391,5 +10391,88 @@
       "real_plan_reviewed": false
     },
     "note": "178 affected cases pass plus full fresh chain with v1 author failure, automatic bounded correction and pause/resume. Earlier schema keyword failure, fixture adapter failure and obsolete dispatch-count assertion are retained; no science or paid-call count was weakened. Read-only real preview is available_to_original_consumer; live resume pending."
+  },
+  "identical_json_duplicates_20261029": {
+    "baseline_commit": "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252",
+    "source_version": "c3b5b5854809fa781d907d9027e64976633b7619aa1957f38e8638096047e79e",
+    "verified_at": "2026-10-29T16:52:18.062426+00:00",
+    "runs": [
+      {
+        "name": "task-scope-01",
+        "tests": 155,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 6.6,
+        "sha256": "d2499dc820a4c0fe20ebcebf6afc965754147c1e48d25ac6b16f3f5ae1cfbcc5"
+      },
+      {
+        "name": "task-scope-02",
+        "tests": 117,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 7.969,
+        "sha256": "86c02d45760177560bdc3b383a0c19d20329820e330f2c33ad7f45be8558c520"
+      },
+      {
+        "name": "fresh-workflow-08",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 178.705,
+        "sha256": "de6bc34fe937b298e27ffb512485acc48f57b1789d6b0b2a80464232495fd0e7"
+      }
+    ],
+    "distinct_cases": 194,
+    "feature_id": "P333-X54",
+    "checks": {
+      "only_identical_members": true,
+      "contradictory_or_typed_different_values_blocked": true,
+      "original_raw_failure_and_fees_preserved": true,
+      "no_new_model_call": true,
+      "normal_consumer_recovers_saved_response": true
+    },
+    "note": "Original two failing generic reproductions retained. Normal LiveModelClient recovers new and historical complete objects with identical members; independent output schema still applies. Real preview is ready with four identical Boolean repetitions; real consumption pending."
+  },
+  "task_bound_source_recovery_20261029": {
+    "baseline_commit": "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252",
+    "source_version": "c3b5b5854809fa781d907d9027e64976633b7619aa1957f38e8638096047e79e",
+    "verified_at": "2026-10-29T16:52:18.062426+00:00",
+    "runs": [
+      {
+        "name": "task-scope-01",
+        "tests": 155,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 6.6,
+        "sha256": "d2499dc820a4c0fe20ebcebf6afc965754147c1e48d25ac6b16f3f5ae1cfbcc5"
+      },
+      {
+        "name": "task-scope-02",
+        "tests": 117,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 7.969,
+        "sha256": "86c02d45760177560bdc3b383a0c19d20329820e330f2c33ad7f45be8558c520"
+      },
+      {
+        "name": "fresh-workflow-08",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 178.705,
+        "sha256": "de6bc34fe937b298e27ffb512485acc48f57b1789d6b0b2a80464232495fd0e7"
+      }
+    ],
+    "distinct_cases": 194,
+    "feature_id": "P333-X119",
+    "checks": {
+      "original_task_recovers_without_rebuying": true,
+      "changed_target_reference_research_focus_blocked": true,
+      "own_nested_admission_outputs_do_not_invalidate_task": true,
+      "historical_stale_reason_preserved": true,
+      "full_offline_plan_reviewed": true,
+      "real_plan_reviewed": false
+    },
+    "note": "Generic original continuation reproduction failed while four changed-input controls already passed. Full actual Runtime/Policy/Dispatcher chain now includes local identical-member recovery, paid source draft correction, normal-loop stale marking, pause/resume and automatic original-task reconsideration to plan_reviewed. Real source task is eligible by read-only inspection, pending ordinary resume."
   }
 }

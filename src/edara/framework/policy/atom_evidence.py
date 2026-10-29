@@ -308,37 +308,48 @@ def observation(conn):
     return result
 
 
-def continuation(conn, action_job, decision, before, after):
-    """Allow only this exact round's own additions during original-job recovery."""
+def _owned_round(conn, action_job, target):
     if not has_table(conn, 'policy_evidence_rounds'):
+        return None
+    return row(conn, 'WITH RECURSIVE owned(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j '
+        'JOIN owned p ON j.parent_job_id=p.job_id) SELECT r.* FROM policy_evidence_rounds r '
+        'JOIN owned o ON o.job_id=r.job_id WHERE r.need_id=?', (action_job, target['need_id']))
+
+
+def pending_source_step(conn, step):
+    """Reconsider an unfinished original task; this grants no dispatch authority."""
+    if step['status'] != 'stale':
         return False
+    saved = row(conn, 'SELECT action_job_id,decision_json FROM policy_steps WHERE step_id=?', (step['step_id'],))
+    if not saved or not saved['action_job_id']:
+        return False
+    decision = json.loads(saved['decision_json'])
+    target = decision.get('parameters', {}).get('evidence_target')
+    if decision.get('action') != 'seek_evidence' or not target:
+        return False
+    original = _owned_round(conn, saved['action_job_id'], target)
+    return bool(original and original['status'] != 'done' and
+                json.loads(original['request_json']) == {'target': target, 'queries': decision['parameters']['queries']})
+
+
+def continuation(conn, action_job, decision, before, after):
+    """Bind an unfinished source task to its inputs, not the global inventory."""
     target = (decision.get('parameters') or {}).get('evidence_target')
     if not target:
         return False
     validate_target(conn, target)
-    jobs = rows(conn, 'WITH RECURSIVE owned(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j '
-        'JOIN owned p ON j.parent_job_id=p.job_id) SELECT j.* FROM jobs j JOIN owned o ON j.job_id=o.job_id', (action_job,))
-    owned = {j['job_id'] for j in jobs}
-    rounds = rows(conn, 'SELECT job_id FROM policy_evidence_rounds WHERE need_id=?', (target['need_id'],))
-    if not any(r['job_id'] in owned for r in rounds):
+    original = _owned_round(conn, action_job, target)
+    if not original or json.loads(original['request_json']) != {'target': target, 'queries': decision['parameters']['queries']}:
         return False
     origin, current = before.get('evidence_bindings', {}), after.get('evidence_bindings', {})
-    added = set(current) - set(origin)
-    owned_evidence = {r['evidence_id'] for r in rows(conn, 'SELECT evidence_id,job_id FROM evidence') if r['job_id'] in owned}
-    if not added <= owned_evidence or any(current.get(key) != value for key, value in origin.items()):
+    references = {target['atom_id'], *decision.get('evidence_refs', [])}
+    if any(key not in origin or current.get(key) != origin[key] for key in references):
         return False
     from .research_observation import scientific_binding
     old, new = scientific_binding(before), scientific_binding(after)
-    new['evidence_bindings'] = dict(origin)
-    if 'atom_evidence_needs' in old or 'atom_evidence_needs' in new:
-        previous = old.get('atom_evidence_needs', [])
-        others = [n for n in new.get('atom_evidence_needs', []) if n['need_id'] != target['need_id']]
-        if others != [n for n in previous if n['need_id'] != target['need_id']]:
-            return False
-        if 'atom_evidence_needs' in old:
-            new['atom_evidence_needs'] = previous
-        else:
-            new.pop('atom_evidence_needs', None)
+    for binding in (old, new):
+        binding['evidence_bindings'] = {key: origin[key] for key in references}
+        binding.pop('atom_evidence_needs', None)
     return old == new
 
 

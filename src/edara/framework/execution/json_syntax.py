@@ -11,6 +11,7 @@ from ..domain.contracts import FrameworkError
 RULE_VERSION = "json-single-closure/v1"
 SHAPE_RULE_VERSION = "json-contract-closure/v1"
 REDUNDANT_RULE_VERSION = "json-redundant-closures/v1"
+IDENTICAL_RULE_VERSION = "json-identical-members/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_CANDIDATES = 4096
 MAX_CONTENT_BYTES = 256 * 1024
@@ -106,6 +107,59 @@ def _strict_object(text):
     if not isinstance(result, dict):
         raise ValueError("The recovered JSON must be one object")
     return result
+
+
+def recover_identical_members(content):
+    """Interpret repeated members only when all their JSON values are identical.
+
+    Parse the entire object with pairs intact. No first/last-wins choice, schema
+    preference, substring salvage or change to the original response is allowed.
+    """
+    from .output_contract import strict_equal
+    if not isinstance(content, str):
+        raise _error("Duplicate-member interpretation requires text")
+    try:
+        original_bytes = content.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _error("Captured content is not valid UTF-8") from error
+    if len(original_bytes) > MAX_CONTENT_BYTES:
+        raise _error("Duplicate-member interpretation exceeds its text bound", "json_recovery_resource_limit")
+    start, end, wrapper = _body_span(content)
+    try:
+        tree = json.loads(content[start:end], object_pairs_hook=_Pairs, parse_constant=_reject_constant)
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _error("Duplicate-member interpretation requires a complete JSON object") from error
+    repeated = []
+
+    def visit(node, path):
+        if isinstance(node, _Pairs):
+            result, counts = {}, {}
+            for key, child in node:
+                value = visit(child, [*path, key])
+                if key in result and not strict_equal(result[key], value):
+                    raise _error("Conflicting duplicate JSON members have no unique value", "json_recovery_ambiguous")
+                result[key] = value
+                counts[key] = counts.get(key, 0) + 1
+            repeated.extend({"path": [*path, key], "occurrences": count}
+                            for key, count in counts.items() if count > 1)
+            return result
+        if isinstance(node, list):
+            return [visit(child, [*path, index]) for index, child in enumerate(node)]
+        if isinstance(node, float) and not math.isfinite(node):
+            raise _error("Nonfinite JSON values cannot be interpreted")
+        return node
+
+    try:
+        result = visit(tree, [])
+    except RecursionError as error:
+        raise _error("JSON nesting exceeds the local interpretation bound", "json_recovery_resource_limit") from error
+    if not isinstance(tree, _Pairs) or not repeated:
+        raise _error("No identical duplicate members in a complete object")
+    encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {"result": result, "proof": {"rule_version": IDENTICAL_RULE_VERSION, "wrapper": wrapper,
+        "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
+        "result_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+        "duplicate_members": repeated, "scientific_content_equal": True}}
 
 
 def _source(content):

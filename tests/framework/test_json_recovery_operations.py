@@ -307,3 +307,32 @@ def test_output_recovery_binds_original_round_and_rejects_historical_round(round
     assert inactive.value.code=='research_round_inactive'
     assert db.conn.execute('SELECT COUNT(*) FROM execution_state').fetchone()[0]==before
     assert len(sent)==1 and research_rounds.execution_round(db.conn,original['execution_id'])==first['round_id']
+
+
+@pytest.mark.parametrize('historical', [False, True])
+def test_identical_members_recover_locally_and_preserve_original_failure(db, monkeypatch, historical):
+    content='```json\n{"answer":"retain uncertainty","answer":"retain uncertainty","requirements":[{"text":"Keep limits","confidence":0.85,"confidence":0.85}]}\n```'
+    op,sent,result,error=capture(db,monkeypatch,content=content,historical=historical)
+    service=OperationService(db.conn);before=service.get(op);cost=RuntimeService(db.conn).budget()
+    if historical:
+        assert isinstance(error,OutputIssue)
+        with execution_scope(db,kind='consume',budget_microusd=0):
+            _job(db,'original-response-consumer')
+            result=LiveModelClient(db,_profile(),budget_microusd=0).resume_operation(op,job_id='original-response-consumer')
+    else:assert error is None
+    assert result=={'answer':'retain uncertainty','requirements':[{'text':'Keep limits','confidence':0.85}]}
+    after=service.get(op)
+    assert after['processing']['processor_version']=='model-json-identical-members/v1'
+    assert after['original_processing']['status']=='invalid'
+    for key in ('request','prepared','raw','attempts','original_processing'):assert before[key]==after[key]
+    assert RuntimeService(db.conn).budget()==cost and len(sent)==1
+    assert processed_receipt(db.conn,op)['changes'][0]['kind']=='json_identical_members'
+    assert preview_recovery(db.conn,op)['status']=='ready'
+
+
+@pytest.mark.parametrize('tail', ['false', '1', 'null', '"true"'])
+def test_conflicting_duplicate_member_is_never_selected(db,monkeypatch,tail):
+    contract=OutputContract(role='fixture',schema={'type':'object','properties':{'value':{'type':'boolean'}},'required':['value']},semantic_validator='fixture/v1')
+    op,sent,result,error=capture(db,monkeypatch,content='{"value":true,"value":'+tail+'}',contract=contract)
+    assert isinstance(error,OutputIssue) and result is None
+    assert preview_recovery(db.conn,op)['status']=='blocked' and len(sent)==1

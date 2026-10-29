@@ -140,6 +140,14 @@ class PolicyLoop:
             if not row["observation_json"]:
                 raise RuntimeControlError("legacy_execution_unbound", "This step has no frozen observation")
             step = dict(row)
+            from .atom_evidence import pending_source_step
+            if pending_source_step(self.db.conn, step):
+                self.db.event('policy', 'source_task_reconsidered', step['step_id'],
+                    {'protocol': 'source-task-continuation/v1', 'original_status': step['status'],
+                     'original_error': step.get('error'), 'action_job_id': step['action_job_id'],
+                     'requires': ['current_task_bindings', 'original_r2_scope', 'independent_scientific_review']})
+                self._update_step(step['step_id'], status='output_waiting')
+                step['status'] = 'output_waiting'
             from .review_output_recovery import pending_review_recovery
             if pending_review_recovery(self.db.conn, step):
                 step["status"] = "audited"
@@ -394,6 +402,7 @@ Every send still requires OperationService.claim's atomic topic/run/action
 reservation. These checks cannot authorize unknown retries or new spending.
 """
         seen_waiting = set()
+        reconsidered = set()
         closed = {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run"}
         while True:
             context = current_context(self.db.conn)
@@ -402,7 +411,9 @@ reservation. These checks cannot authorize unknown retries or new spending.
             resume_resolved_design(self.db.conn,self.execution_id)
             saved = self.db.fetchall("SELECT step_id,step,status,result_json FROM policy_steps WHERE policy_run_id=? ORDER BY step", (self.run_id,))
             from .review_output_recovery import pending_review_recovery
-            pending = [item for item in saved if item["status"] not in closed or pending_review_recovery(self.db.conn, dict(item))]
+            from .atom_evidence import pending_source_step
+            pending = [item for item in saved if item["status"] not in closed or pending_review_recovery(self.db.conn, dict(item))
+                       or item['step_id'] not in reconsidered and pending_source_step(self.db.conn, item)]
             ready = set()
             if any(item["status"] == "output_waiting" and item["step_id"] in seen_waiting for item in pending):
                 from ..execution.output import pending_outputs
@@ -410,6 +421,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
             chosen = next((item for item in pending if item["status"] != "output_waiting"
                            or item["step_id"] not in seen_waiting or item["step_id"] in ready), None)
             if chosen:
+                if chosen['status'] == 'stale':
+                    reconsidered.add(chosen['step_id'])
                 if chosen["status"] == "output_waiting":
                     seen_waiting.add(chosen["step_id"])
                 yield chosen["step"]

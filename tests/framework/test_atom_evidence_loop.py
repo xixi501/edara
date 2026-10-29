@@ -193,3 +193,29 @@ def test_atom_offers_continue_original_scope_and_disable_exhausted_need(research
         assert prior.task_schema['properties']['search_scope']['const'] == target['search_scope']
         new = next(o for o in offered if o.parameters.get('available_needs'))
         assert 'support' not in new.task_schema['properties']['requested_need']['enum']
+
+
+@pytest.mark.parametrize('changed', [None, 'target', 'reference', 'focus', 'research'])
+def test_atomic_continuation_uses_task_bindings(research, changed):
+    from copy import deepcopy
+    from edara.framework.policy.atom_evidence import begin_round, continuation
+    db, _, _ = research
+    target = _target(db)
+    before = {'evidence_bindings': {'e1': target['atom_sha256'], 'explicit': 'same'},
+              'focus': 'same-focus', 'research': {'snapshot_token': 'same-research'}, 'atom_evidence_needs': []}
+    after = deepcopy(before)
+    after['evidence_bindings']['nested-admission-output'] = 'new-source'
+    after['atom_evidence_needs'] = [dict(need_id='another-need', target={}, rounds=1, queries=1, reads=1,
+                                       stop_reason=None, pending_job_id='another-source-job')]
+    if changed == 'target':after['evidence_bindings']['e1'] = 'changed'
+    if changed == 'reference':after['evidence_bindings']['explicit'] = 'changed'
+    if changed == 'focus':after['focus'] = 'changed'
+    if changed == 'research':after['research']['snapshot_token'] = 'changed'
+    with execution_scope(db, kind='atomic-continuation', budget_microusd=0):
+        parent = start_job(db, kind='policy_seek_evidence', phase='policy_dispatch', payload={})
+        with job_scope(db, parent):
+            child = start_job(db, kind='policy_seek_evidence', phase='policy_actions', payload={})
+            begin_round(db.conn, target, child, ['frozen query'])
+            decision = {'action': 'seek_evidence', 'evidence_refs': ['explicit'],
+                        'parameters': {'evidence_target': target, 'queries': ['frozen query']}}
+            assert continuation(db.conn, parent, decision, before, after) is (changed is None)

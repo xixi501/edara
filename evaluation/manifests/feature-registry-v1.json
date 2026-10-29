@@ -26072,6 +26072,11 @@
           "tests": [
             "tests/framework/test_review_packet_echo_recovery.py"
           ]
+        },
+        "identical_json_duplicates_20261029": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#identical_json_duplicates_20261029",
+          "note": "Registered before implementation: extend existing versioned local JSON recovery for complete objects containing only strictly identical repeated members, with paths/counts/raw hashes and original failure retained. Conflicting values, bool/numeric type differences, malformed syntax, nonfinite values and truncation remain rejected. Normal source consumer performs zero-model-call recovery, no manual response rewriting."
         }
       }
     },
@@ -36334,6 +36339,108 @@
           "evidence": "evaluation/manifests/current-capabilities-v1.json#source_draft_contract_20261029",
           "status": "in_progress",
           "note": "178 affected cases plus full offline fresh chain to plan_reviewed passed; v1 output recovered by original consumer across pause/resume; original paid work unchanged. Real scientific run pending."
+        }
+      }
+    },
+    {
+      "feature_id": "P333-X119",
+      "title": "Task-bound recovery of unfinished atomic source work",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A whole-observation comparison marks a saved source task stale after normal nested source publications or another need advances, abandoning its captured output.",
+      "expected_behavior": "An admitted, unfinished atomic source task resumes against its exact target hash, frozen need/scope/limits, original owned round, explicit evidence references and unchanged research/mandate/focus bindings. Additional evidence and other atomic needs do not invalidate that task. Remove the whole-evidence-set ownership comparison that rejects normal nested admission outputs. Existing stale labels with an unfinished original task are reconsidered once per run through the same full validation and R2 consumer, preserving the old stale reason in an appended event; actual scope changes stay stale. Unknown, spent budgets, source hash/round bindings, independent Critic and all-core Gate remain strict. No manual status update or replacement operation.",
+      "non_goals": [
+        "No automatic scientific acceptance, new research scope, manual result edits or unknown resend."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md"
+      ],
+      "consumers": [
+        "Policy saved-step selection",
+        "Atomic evidence continuation",
+        "Existing R2 and independent scientific gates"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X114",
+          "P333-X118"
+        ],
+        "components": [
+          "Simplify existing atom_evidence.continuation and native saved-step reconsideration; no parallel workflow."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252",
+        "dirty": true,
+        "dirty_patch_sha256": "c38d84f2ec07d4027f87a58d27c07cfe64f26ed69438334e79975d1a2ecae9bd",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/atom_evidence.py",
+            "sha256": "35cbe24c4dd8559e72b939af824643a74e7724dc149523be54cfd8f3ef2329f8"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "2bad263eafcd6d86169a669faf2df0881242385abd279f5f67d024f0deba42f7"
+          },
+          {
+            "path": "tests/framework/test_atom_evidence_loop.py",
+            "sha256": "1c580e9ef5ecac56f367e9284f72d58b5541241cbfedff6d5b993461be02a32a"
+          },
+          {
+            "path": "tests/framework/test_fresh_topic_workflow.py",
+            "sha256": "d106e20737affe6a808e121aa85aca448272fb36eafa311492b274cbbd6f5333"
+          }
+        ],
+        "input_bundle_sha256": "34d518cfba8c17499b99dc1d62585b4fa0ebe6d7f5a018ce8fa7ec5acbcd54cf",
+        "observation": "Registered before changes. Current fresh execution paused revision 11, worker stopped. Saved source task became stale after its own nested source publications; only evidence inventory and atomic need counters differ between original observations. Original captured relation draft remains untouched."
+      },
+      "implementation": {
+        "boundary": "An admitted, unfinished atomic source task resumes against its exact target hash, frozen need/scope/limits, original owned round, explicit evidence references and unchanged research/mandate/focus bindings. Additional evidence and other atomic needs do not invalidate that task. Remove the whole-evidence-set ownership comparison that rejects normal nested admission outputs. Existing stale labels with an unfinished original task are reconsidered once per run through the same full validation and R2 consumer, preserving the old stale reason in an appended event; actual scope changes stay stale. Unknown, spent budgets, source hash/round bindings, independent Critic and all-core Gate remain strict. No manual status update or replacement operation.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/atom_evidence.py",
+          "src/edara/framework/policy/loop.py",
+          "tests/framework/test_atom_evidence_loop.py",
+          "tests/framework/test_fresh_topic_workflow.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_atom_evidence_loop.py::test_atomic_continuation_uses_task_bindings",
+          "tests/framework/test_fresh_topic_workflow.py::test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan"
+        ],
+        "metrics": [
+          {
+            "metric_id": "original_task_recovers_without_rebuying",
+            "evidence_field": "checks.original_task_recovers_without_rebuying",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "reason": "Generic fixed provider and normal consumer regression; real recovery recorded separately.",
+          "cases": [],
+          "manifest": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#task_bound_source_recovery_20261029",
+          "note": "194 distinct checks pass, including full fresh workflow to plan_reviewed. Real resume pending."
         }
       }
     }

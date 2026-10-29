@@ -6,6 +6,8 @@
 
 若决策称仍需检索，应对照原付费packet中的search_obligations及评估Offer，不凭模型理由判断状态错误。新阶段提示建议先收集已可用的独立反馈，再决定同一核心的追加补证；提示本身不证明科学资格，也不保证模型选择。正常恢复继续已付任务，下一次观察采用新提示。
 
+若原Policy已选core_exploration但旧最终验证器报action_reference_invalid at target，核对原冻结Offer、core_target与已付selection；类型登记修复后普通resume即可重放原有效选择。不得编辑target、删除原失败或重买Policy判断。只读完整validator通过只证明可以继续派发，独立评估结果仍待原消费者产生。
+
 ## X119 与本地重复字段恢复
 
 恢复原执行时，系统自动重新检查未完成的原子补证任务；旧stale原因保留在source_task_reconsidered事件中。无须修改状态表或发起替代补证。目标、引用、研究范围、来源及原R2权限依旧必须有效。完整JSON中的重复字段若严格同值，原消费者自动追加本地解释，无需output-recover人工调用，也不调用模型；冲突重复字段继续阻塞。

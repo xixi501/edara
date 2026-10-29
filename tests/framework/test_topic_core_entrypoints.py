@@ -34,6 +34,8 @@ def test_independent_exploration_offers_identify_each_exact_core_to_policy(harne
     from copy import deepcopy
     from edara.framework.policy.offers import compile_selection, OfferSelection
     from edara.framework.policy.selection_packet import selection_packet, verify_saved_selection
+    from edara.framework.policy.validator import require_valid
+    from edara.framework.policy.action_contract import decision_diagnostics
     harness.portfolio()
     view = snapshot(harness.db.conn, budget_microusd=1_000_000)
     ready = [o for o in offers_from_view(view) if o.enabled and o.operation == 'core_exploration']
@@ -48,6 +50,15 @@ def test_independent_exploration_offers_identify_each_exact_core_to_policy(harne
             reason='Assess this exact explored core independently.',
             research_task={'purpose': 'Evaluate the target-bound search, source and Critic receipts.'}))
         assert decision.parameters['core_target'] == target
+        require_valid(decision, view, allow_new_version=False, remaining_microusd=1_000_000)
+        # A display reference grants no other target or organizer operation.
+        for changed in (
+            decision.model_copy(update={'target': next(a for a in ATOMS if a != target)}),
+            decision.model_copy(update={'target': 'p'}),
+            decision.model_copy(update={'parameters': {**decision.parameters, 'core_operation': 'core_draft'}}),
+        ):
+            assert any(d['code'] == 'action_reference_invalid' and d['field_path'] == 'target'
+                       for d in decision_diagnostics(changed, view))
         shown.add(target)
         # Historical offers did not contain generic identity. Their serialized
         # public packet remains unchanged; new display binding is not retroactive.

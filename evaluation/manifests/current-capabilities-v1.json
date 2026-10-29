@@ -10711,6 +10711,65 @@
       "sha256": "e13e094b6e18041c5ffe931cc8397468e095b84bd257644675d463fca9220189"
     },
     "note": "Only new-observation stage guidance changes. Existing menu, execution, search limits and independent assessments remain authoritative. Live model behavior and scientific outcome remain pending; no claim that wording forces a decision.",
-    "registry_validation_note": "First registry check rejected abbreviated baseline hash; normalized to the exact registered commit, no source change."
+    "registry_validation_note": "First registry check rejected abbreviated baseline hash; normalized to the exact registered commit, no source change.",
+    "implementation_commit": "96559be2fc88e98cfb931d3af65edd9bfda436e4",
+    "live_selection": {
+      "step": 28,
+      "operation": "core_exploration",
+      "call_id": "call-669b55169a7c08cb5e6d7f56",
+      "evidence": "data_root/mainchain-fresh-20261029/core-target-live-preview.json",
+      "scientific_assessment_completed": false
+    }
+  },
+  "core_target_binding_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "96559be2fc88e98cfb931d3af65edd9bfda436e4",
+    "source_version": "775eeae7fda772014086d6cfffbb36900ba0c9e4991e9959d2b1474be93fbe3b",
+    "verified_at": "2026-10-29T18:22:39.669779+00:00",
+    "runs": [
+      {
+        "name": "core-target-before",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 1.106,
+        "sha256": "81330d72f120c9109849016dbb1f4a2fd25b67e47326c231ccf1dcaaba2466a4"
+      },
+      {
+        "name": "core-target-01",
+        "tests": 59,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 23.454,
+        "sha256": "1ebdf5d20a50e85bb3643a3ae185a35c07f06ebf35248c86923d041899b76e29"
+      },
+      {
+        "name": "fresh-workflow-11",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 169.794,
+        "sha256": "c91812527033e34d781c777444ec5b7c8d0ed1bff295654599b02e719d93164f"
+      }
+    ],
+    "checks": {
+      "complete_decision_validator_passes": true,
+      "different_core_and_wrong_kind_rejected": true,
+      "other_organizer_operation_target_rejected": true,
+      "saved_valid_selection_replays": true,
+      "model_calls": 0,
+      "database_changes": 0,
+      "full_fresh_plan_reviewed": true,
+      "pause_resume_preserved_paid_work": true,
+      "source_rejections_preserved": true,
+      "terminal_replay_new_calls": 0,
+      "experiment_dispatches": 0
+    },
+    "live_preview": {
+      "path": "data_root/mainchain-fresh-20261029/core-target-live-preview.json",
+      "sha256": "21c992e73725653b2f66dc4fa0b6233af498a1207ee314878c26044ca3da5403"
+    },
+    "note": "The before test reproduces the target visibility regression; the corrected test exercises compilation and final validation. 59 affected tests and the complete fresh workflow pass. The real paid selection replays and validates read-only without correction; actual independent assessment remains pending normal resume."
   }
 }

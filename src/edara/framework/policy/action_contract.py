@@ -671,6 +671,10 @@ def decision_diagnostics(value, view):
         kinds = spec.target_kinds
         if value['action'] == 'seek_evidence' and value.get('parameters', {}).get('evidence_target'):
             kinds = ('evidence',)
+        if (value['action'] == 'organize_evidence'
+                and value.get('parameters', {}).get('core_operation') == 'core_exploration'
+                and value['target'] == value['parameters'].get('core_target')):
+            kinds = ('evidence',)
         if value["action"] == "admit_evidence":
             kinds = {"uploads": ("upload",), "sections": ("paper",)}.get(value.get("parameters", {}).get("source"), ("source",))
         check(value["target"], kinds, "target")

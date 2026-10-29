@@ -34722,6 +34722,15 @@
           "problem": "Live Policy sees enabled exact-core independent assessment offers and searched receipts, but repeatedly searches before collecting independent feedback. Existing core-stage guidance describes only search and omits the assessment/feedback cycle. The actual receipt state is correct.",
           "expected_behavior": "Clarify guidance inside the existing observation: obtain an available independent assessment before further searching that core, then use needs_more feedback to guide additional work. No forced menu ordering, new controller, all-relation quota, scientific acceptance, or change to old frozen requests.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_feedback_guidance_20261030"
+        },
+        "core_target_binding_20261030": {
+          "status": "accepted",
+          "baseline_commit": "96559be2fc88e98cfb931d3af65edd9bfda436e4",
+          "registered_before_code": true,
+          "input_sha256": "f10446976e9bfda1b21b8f8977c7420610c13a035343a15310afca6cd88b9490",
+          "problem": "The public core target binding also populates compiled PolicyDecision.target, but organize_evidence still permits no target kind. A valid paid core_exploration selection is rejected by the final validator; the previous test compiled without running this validator.",
+          "expected_behavior": "The existing action reference validator recognizes an evidence target only for core_exploration and only when it exactly matches the server-bound core_target. Foreign kinds, different core targets and other organizer operations remain rejected. Original selection/request/raw/cost are replayed with no model correction; independent assessment and all-core Gate remain required.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_target_binding_20261030"
         }
       }
     },

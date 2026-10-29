@@ -136,6 +136,7 @@ def public_source_waits(conn, *, at=None):
     """Source-local GET waits from original receipts; no retries or state writes."""
     from . import research_rounds
     from ..scout.admission import _pdf_url
+    from ..scout.landing import PROTOCOL as discovery_protocol, legacy_doi_html_retry
     if not has_table(conn,'jobs') or not has_table(conn,'execution_state'): return []
     stamp = time.time() if at is None else at
     scope = research_rounds.scope_id(conn)
@@ -191,14 +192,16 @@ def public_source_waits(conn, *, at=None):
         material=source_state(conn,source_ref=identity)
         available=material['processed'] or receipt.get('classification')=='downloaded'
         retry_at=receipt.get('retry_at')
-        retry=bool(receipt.get('retry_eligible') and not receipt.get('challenge') and type(retry_at) in {int,float})
-        ready=retry and stamp>=retry_at and used<PUBLIC_SOURCE_MAX_ATTEMPTS
+        discovery=legacy_doi_html_retry(receipt)
+        retry=discovery or bool(receipt.get('retry_eligible') and not receipt.get('challenge') and type(retry_at) in {int,float})
+        ready=retry and (discovery or stamp>=retry_at) and used<PUBLIC_SOURCE_MAX_ATTEMPTS
         status=('material_available' if available else 'retry_exhausted' if retry and used>=PUBLIC_SOURCE_MAX_ATTEMPTS
                 else 'retry_ready' if ready else 'waiting' if retry else 'access_blocked')
         result.append({**value,'protocol':PUBLIC_SOURCE_WAIT,'round_id':scope,'requested_url':url,
             'final_url':receipt.get('final_url'),'status':status,'blocking':not available and not ready,
             'retry_at':retry_at if retry else None,'retry_eligible':retry and used<PUBLIC_SOURCE_MAX_ATTEMPTS,
             'attempt_count':used,'max_attempts':PUBLIC_SOURCE_MAX_ATTEMPTS,'request_ids':requests.get(identity,[]),
+            **({'recovery_protocol':discovery_protocol} if discovery else {}),
             'scientific_acceptance':False})
     return result
 
@@ -210,7 +213,8 @@ def source_retry_basis(conn, source_ref):
                 and value['status']=='retry_ready' and value['retry_eligible']
                 and value['attempt_count']<value['max_attempts']),None)
     return ({'protocol':PUBLIC_SOURCE_WAIT,'receipt_sha256':digest(retry['receipt']),
-             'attempt_count':retry['attempt_count'],'max_attempts':retry['max_attempts']}
+             'attempt_count':retry['attempt_count'],'max_attempts':retry['max_attempts'],
+             **({'recovery_protocol':retry['recovery_protocol']} if retry.get('recovery_protocol') else {})}
             if retry else None)
 
 

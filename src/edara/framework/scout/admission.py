@@ -19,6 +19,7 @@ from ..p1a.db import Database
 from ..p1a.runner import SliceRunner
 from ..p1a.ingest import processing_scope
 from .db import ensure_schema
+from .landing import MAX_HTML_BYTES, PROTOCOL as PDF_DISCOVERY_PROTOCOL, resolve_doi_pdf
 
 
 def _sha(raw: bytes) -> str:
@@ -96,6 +97,8 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
     deadline = time.monotonic() + 60
     receipt = None
     redirects = []
+    landing_pages = []
+    transferred = 0
 
     def failed(error):
         value = dict(receipt or public_http_receipt(url,current,None,{}))
@@ -103,6 +106,10 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
             value['classification'] = ('invalid_pdf' if error.code in {'pdf_invalid','pdf_too_large','resource_encoding_unsupported'}
                                        else 'transport_failed' if value['status_code'] in {None,200} else 'http_error')
         value.update(error_code=error.code,redirects=list(redirects),pdf_validated=False,scientific_acceptance=False)
+        if PDF_DISCOVERY_PROTOCOL:
+            value['pdf_discovery_protocol'] = PDF_DISCOVERY_PROTOCOL
+        if landing_pages:
+            value['landing_pages'] = list(landing_pages)
         error.public_source_receipt = value
         if receipt_sink is not None:
             receipt_sink(value)
@@ -122,6 +129,8 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                 client.cookies.clear()
                 with client.stream("GET", current, timeout=remaining) as response:
                     receipt = public_http_receipt(url,current,response.status_code,response.headers)
+                    if PDF_DISCOVERY_PROTOCOL:
+                        receipt['pdf_discovery_protocol'] = PDF_DISCOVERY_PROTOCOL
                     if receipt['classification'] == 'access_blocked':
                         raise FrameworkError('public_source_blocked','Public source requires an access challenge or permission; no automatic retry')
                     if receipt['classification'] == 'waiting':
@@ -140,15 +149,25 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                     if response.headers.get("content-encoding", "identity").strip().lower() not in {"", "identity"}:
                         raise FrameworkError("resource_encoding_unsupported", "Public PDF source ignored identity encoding")
                     chunks, size = [], 0
+                    is_html = response.headers.get('content-type','').split(';',1)[0].strip().lower() in {'text/html','application/xhtml+xml'}
                     stream = (response.content,) if response.is_stream_consumed else response.iter_raw()
                     for chunk in stream:
                         size += len(chunk)
-                        if size > max_bytes:
+                        transferred += len(chunk)
+                        if transferred > max_bytes or is_html and size > MAX_HTML_BYTES:
                             raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
                         if time.monotonic() > deadline:
                             raise FrameworkError("resource_unavailable", "Public PDF download exceeded its 60-second limit")
                         chunks.append(chunk)
                     raw = b"".join(chunks)
+                    if is_html and not landing_pages:
+                        declaration = resolve_doi_pdf(url, current, raw)
+                        if declaration:
+                            landing_pages.append(declaration)
+                            if redirect == 5:
+                                raise FrameworkError('resource_unavailable','PDF discovery exceeds five redirects or declaration hops')
+                            current = declaration['pdf_url']
+                            continue
                     break
             else:
                 raise FrameworkError("resource_unavailable", "Public PDF redirect chain did not terminate")
@@ -164,6 +183,8 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
     atomic_write_bytes(target, raw)
     receipt.update(classification='downloaded',redirects=redirects,pdf_validated=True,
                    byte_count=len(raw),content_sha256=_sha(raw))
+    if landing_pages:
+        receipt['landing_pages'] = landing_pages
     if receipt_sink is not None:
         receipt_sink(receipt)
     return target

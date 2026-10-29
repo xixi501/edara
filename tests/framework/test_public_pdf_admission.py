@@ -145,7 +145,8 @@ def test_download_connects_only_to_validated_address_preserving_tls_sni(tmp_path
     assert connected == [("93.184.216.34", 443)] and tls == ["rebind.example.org"]
 
 
-def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(research, tmp_path, monkeypatch):
+@pytest.mark.parametrize('source_kind',['direct','doi_landing','doi_invalid'])
+def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(research, tmp_path, monkeypatch, source_kind):
     from edara.framework.execution.service import RuntimeService
     from edara.framework.p1a.client import LiveModelClient
     from edara.framework.p1a.parser import FixtureParser
@@ -179,7 +180,19 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
             return FixtureParser({PDF: "# Threshold measurement\n\n" + quote}).parse(raw)
     monkeypatch.setattr("edara.framework.p1a.parser.DoclingParser", FixedParser)
     downloads = []
-    fixed_http(monkeypatch, lambda request: (downloads.append(str(request.url)) or httpx.Response(200, content=PDF)))
+    source_url = ('https://doi.org/10.1234/fixture' if source_kind.startswith('doi_')
+                  else 'https://papers.example.org/conference-paper.pdf')
+    def download(request):
+        downloads.append(str(request.url))
+        if request.url.host=='doi.org':
+            return httpx.Response(302,headers={'location':'https://papers.example.org/article'})
+        if request.url.path=='/article':
+            return httpx.Response(200,headers={'content-type':'text/html'},content=(
+                (b'<meta name="citation_doi" content="10.1234/wrong">' if source_kind=='doi_invalid'
+                 else b'<meta name="citation_doi" content="10.1234/fixture">')+
+                b'<meta name="citation_pdf_url" content="https://papers.example.org/conference-paper.pdf">'))
+        return httpx.Response(200,content=PDF)
+    fixed_http(monkeypatch, download)
     sends = []
     async def send(prepared, configured):
         packet = json.loads(prepared.body["messages"][-1]["content"])
@@ -204,7 +217,7 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
     search = FakeSearchClient({"mechanism query": [WorkItem(source="openalex", external_id="direct-public-source",
         title="An independent threshold measurement", authors="Fixture", year="2026",
-        url="https://papers.example.org/conference-paper.pdf", abstract=quote)]})
+        url=source_url, abstract=quote)]})
     client = LiveModelClient(db, profile, budget_microusd=1_000_000)
     dispatcher = Dispatcher(tmp_path, mode="fake", scout_search=search, evidence_assessor=client,
         p2_clients={"cross": client, "critic": client}, admission_mode="live",
@@ -234,13 +247,20 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
     def legacy_url(url):
         raise FrameworkError("pdf_url_missing", "Fixed original direct-PDF limitation")
     with monkeypatch.context() as old_code:
-        old_code.setattr(admission, "_pdf_url", legacy_url)
+        if source_kind=='direct':old_code.setattr(admission, "_pdf_url", legacy_url)
+        else:
+            old_code.setattr(admission, 'resolve_doi_pdf', lambda *args:None)
+            old_code.setattr(admission, 'PDF_DISCOVERY_PROTOCOL', None)
         first = loop.run()
     runtime = RuntimeService(db.conn)
     original = runtime.get_execution(loop.execution_id)
     assert first["status"] == "needs_resources" and original["status"] == "waiting"
     assert original["desired_control"] == "run" and original["control_revision"] == 0
-    assert sends == ["screen"] and len(search.queries) == 1 and downloads == []
+    assert sends == ["screen"] and len(search.queries) == 1
+    assert len(downloads)==(2 if source_kind.startswith('doi_') else 0)
+    failures_before=[dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")]
+    if source_kind.startswith('doi_'):
+        assert len(failures_before)==1 and json.loads(failures_before[0]['payload'])['classification']=='invalid_pdf'
     round_before = dict(db.fetchone("SELECT * FROM policy_evidence_rounds"))
     read_before = dict(db.fetchone("SELECT * FROM policy_evidence_reads"))
     jobs_before = {row["kind"]: row["job_id"] for row in db.fetchall("SELECT kind,job_id FROM jobs WHERE kind IN ('scout_query','atom_evidence_screen','atom_evidence_source','admission_download')")}
@@ -253,7 +273,22 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
         audit_model=policy, config=original["config"], run_id=loop.run_id, resume=True, execution_id=loop.execution_id).run()
     after = runtime.get_execution(loop.execution_id)
     assert after["config_sha256"] == original["config_sha256"] and after["control_revision"] == 1
-    assert len(search.queries) == 1 and sends.count("screen") == 1 and len(downloads) == 1
+    if source_kind=='doi_invalid':
+        assert resumed['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
+        from edara.framework.policy.source_reading import public_source_waits
+        wait=public_source_waits(db.conn)[0]
+        assert wait['status']=='access_blocked' and not wait['retry_eligible'] and wait['attempt_count']==2
+        assert wait['receipt']['pdf_discovery_protocol']=='doi-pdf-declaration/v1'
+        runtime.control(loop.execution_id,'resume',expected_control_revision=1,idempotency_key='verify-discovery-exhausted')
+        again=PolicyLoop(tmp_path,policy,dispatcher,mode='fake',execute=True,budget_microusd=1_000_000,
+            audit_model=policy,config=original['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+        assert again['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
+        for identity,amount in calls_before.items():
+            assert db.fetchone('SELECT cost_microusd FROM calls WHERE call_id=?',(identity,))['cost_microusd']==amount
+        assert all(r in [dict(x) for x in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")] for r in failures_before)
+        return
+    assert len(search.queries) == 1 and sends.count("screen") == 1 and len(downloads)==(5 if source_kind=='doi_landing' else 1)
+    assert all(r in [dict(x) for x in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")] for r in failures_before)
     assert sends == ["screen", "sections", "extract", "relate", "critic"]
     for identity, amount in calls_before.items():
         assert db.fetchone("SELECT cost_microusd FROM calls WHERE call_id=?", (identity,))["cost_microusd"] == amount
@@ -273,7 +308,8 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
     downloaded = db.fetchone("SELECT result FROM jobs WHERE job_id=?", (jobs_after['admission_download'],))
     receipt = json.loads(downloaded['result'])['public_source_receipt']
     assert receipt['pdf_validated'] and receipt['status_code'] == 200
-    assert receipt['final_url'] == downloads[0]
+    assert receipt['final_url'] == downloads[-1]
+    if source_kind=='doi_landing':assert receipt['landing_pages'][0]['doi']=='10.1234/fixture'
     assert db.fetchone("SELECT COUNT(*) n FROM policy_evidence_rounds")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM policy_evidence_reads")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 5

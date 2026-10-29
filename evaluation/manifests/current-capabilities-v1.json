@@ -10216,7 +10216,7 @@
       "negative_supplement_prevents_acceptance": true,
       "original_response_failure_cost_preserved": true,
       "unknown_does_not_reopen_slot": true,
-      "live_recovery_completed": false
+      "live_recovery_completed": true
     },
     "readonly_preview": {
       "missing_checks": 14,
@@ -10236,7 +10236,7 @@
       "child_attempts": 1,
       "child_profile_unchanged": true,
       "new_cost_microusd": 26205,
-      "scientific_publication_pending": true
+      "scientific_publication_pending": false
     },
     "current_offline_workflow": {
       "source_version": "0434d0dd881f8df5fa9991cb13f72ea8e348654196a46f9598e3483cacabb249",
@@ -10248,6 +10248,61 @@
       "replay_new_calls": 0,
       "implementation_or_experiment_dispatches": 0,
       "real_model_calls": 0
+    },
+    "live_publication": {
+      "status": "accepted",
+      "core_atoms": 15,
+      "finding_count": 19,
+      "original_review_operation_reused": true
     }
+  },
+  "doi_pdf_landing_20261029": {
+    "feature_id": "P333-X117",
+    "baseline_commit": "ebb7f36bef58670e5360d7a7a30fcccd5e609d7a",
+    "verified_at": "2026-10-29T15:54:45.016477+00:00",
+    "source_version": "ef98884815ff2a375998376663d69196cc3f0fa2ff31e17e2c0f51f4977fcb55",
+    "runs": [
+      {
+        "name": "public-landing-reproduction",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 0.322,
+        "sha256": "186ffd03890f16efb2b557cf6176b1c2d8ffff0d5f5a3901e15761c94c60f1f1"
+      },
+      {
+        "name": "public-landing-01",
+        "tests": 52,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 10.472,
+        "sha256": "f70de47cab452225152e7506d63e851baf37e6834feb3799c73cc486adb2b8de"
+      },
+      {
+        "name": "public-landing-02",
+        "tests": 88,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 12.625,
+        "sha256": "8e3f1544437d891d347ddb7087bc8bfc93320914713275aab951c33e6e96ec71"
+      }
+    ],
+    "checks": {
+      "exact_doi_and_pdf_binding": true,
+      "one_landing_and_existing_transport_bounds": true,
+      "original_http_failure_events_preserved": true,
+      "search_screen_not_repurchased": true,
+      "failed_capability_retry_stops": true,
+      "scientific_gate_unchanged": true,
+      "live_recovery_completed": false
+    },
+    "readonly_preview": {
+      "status": "retry_ready",
+      "previous_attempt_count": 1,
+      "protected_model_operations": 88,
+      "real_model_calls": 0,
+      "database_changes": 0
+    },
+    "note": "Initial 51 passed / 1 integration failure exposed the old source-access guard. Registered the recovery extension before editing it; 88 affected tests then passed. Live source remains paused pending ordinary resume."
   }
 }

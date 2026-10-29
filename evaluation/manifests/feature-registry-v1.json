@@ -36099,6 +36099,118 @@
           "note": "117 distinct affected cases passed across preserved runs; current-source full offline fresh workflow passed to plan_reviewed in 178.53 seconds. Live independent completion appended 14 checks for 26205 microUSD; original five findings/raw/fees preserved; normal publication pending."
         }
       }
+    },
+    {
+      "feature_id": "P333-X117",
+      "title": "DOI-bound public landing-page PDF discovery",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A selected DOI can resolve to a public repository HTML page with an exact DOI and a declared PDF; the existing downloader rejects the HTML without following its explicit PDF declaration.",
+      "expected_behavior": "Within the existing public PDF download, resolve one HTML landing page reached from an explicit DOI URL only when metadata repeats that exact DOI and declares one distinct citation_pdf_url. Keep the original URL, DOI, page hash and declaration in the HTTP receipt, validate each destination with the existing pinned public HTTPS transport, clear cookies, enforce the same 60-second and six-request boundary plus a 2 MiB HTML and aggregate byte limit, and require a complete final PDF. Wrong/missing/conflicting DOI, ambiguous links, unsafe destinations, a second HTML page, access challenges and non-PDF output remain blocked. Resume the original atom evidence operation without rebuying captured search, screening, source extraction or reviews; preserve original HTTP failure events and model fees. No new controller, model role, budget, source ID replacement or scientific acceptance. Existing access guards block old invalid-HTML failures before the repaired downloader runs. Add one capability-bound technical retry only for an original HTTP 200 HTML/pdf_invalid receipt from an exact DOI URL, without challenge and without a previous doi-pdf-declaration/v1 attempt. The new downloader marks every outcome with its discovery capability; a new failed attempt closes this retry, ordinary Retry-After remains bounded at three. No challenge/permission/unknown or arbitrary invalid PDF qualifies.",
+      "non_goals": [
+        "No crawling, title-based substitution, authenticated access, challenge bypass or guessed download URL.",
+        "No source or reviewer acceptance from download success; no old run mutation, unknown resend or additional budget."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md"
+      ],
+      "consumers": [
+        "Existing Scout AdmissionRunner download path",
+        "Original paused atom evidence consumer",
+        "Public source HTTP provenance receipts"
+      ],
+      "dependencies": {
+        "components": [
+          "Reuse X100 pinned HTTPS downloader, X110 HTTP receipts and existing atom evidence recovery; no archived replacement resolver found."
+        ],
+        "feature_ids": [
+          "P333-X100",
+          "P333-X110",
+          "P333-X114"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "ebb7f36bef58670e5360d7a7a30fcccd5e609d7a",
+        "dirty": true,
+        "dirty_patch_sha256": "c38d84f2ec07d4027f87a58d27c07cfe64f26ed69438334e79975d1a2ecae9bd",
+        "inputs": [
+          {
+            "path": "src/edara/framework/scout/admission.py",
+            "sha256": "2563fffeeedb4d994b9d100510d701ed55950420b675428df74cbc717743ea20"
+          },
+          {
+            "path": "tests/framework/test_public_pdf_admission.py",
+            "sha256": "d5e8e03f61eef397f29dc1aae7d4488ce8cfb3831a4c278a94339a04a6a03146"
+          },
+          {
+            "path": "tests/framework/test_public_source_wait.py",
+            "sha256": "ec397774d0434d1cb28b75d856202c9500ca89c7c6729cb09b75f768efb46d91"
+          },
+          {
+            "path": "src/edara/framework/policy/source_reading.py",
+            "sha256": "02220e3fe1382f16f9d6078605adceeb9c273084c9130b5879ac0e27a6d32a5b"
+          }
+        ],
+        "input_bundle_sha256": "13dec0a30c718afd3a211f8f3e5c09c237e74d527331bd378cb5b492623e3528",
+        "observation": "Registered before source changes. Fresh main execution paused/revision7 with no worker or inflight call. Original DOI HTML failure is retained; read-only public page capture confirms one PDF declaration and exact DOI. No provider credentials or scientific results changed."
+      },
+      "implementation": {
+        "boundary": "Within the existing public PDF download, resolve one HTML landing page reached from an explicit DOI URL only when metadata repeats that exact DOI and declares one distinct citation_pdf_url. Keep the original URL, DOI, page hash and declaration in the HTTP receipt, validate each destination with the existing pinned public HTTPS transport, clear cookies, enforce the same 60-second and six-request boundary plus a 2 MiB HTML and aggregate byte limit, and require a complete final PDF. Wrong/missing/conflicting DOI, ambiguous links, unsafe destinations, a second HTML page, access challenges and non-PDF output remain blocked. Resume the original atom evidence operation without rebuying captured search, screening, source extraction or reviews; preserve original HTTP failure events and model fees. No new controller, model role, budget, source ID replacement or scientific acceptance. Existing access guards block old invalid-HTML failures before the repaired downloader runs. Add one capability-bound technical retry only for an original HTTP 200 HTML/pdf_invalid receipt from an exact DOI URL, without challenge and without a previous doi-pdf-declaration/v1 attempt. The new downloader marks every outcome with its discovery capability; a new failed attempt closes this retry, ordinary Retry-After remains bounded at three. No challenge/permission/unknown or arbitrary invalid PDF qualifies.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/scout/landing.py",
+          "src/edara/framework/scout/admission.py",
+          "tests/framework/test_public_pdf_landing.py",
+          "tests/framework/test_public_pdf_admission.py",
+          "src/edara/framework/policy/source_reading.py",
+          "tests/framework/test_public_source_wait.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_public_pdf_landing.py::test_exact_doi_landing_download_has_bounded_provenance",
+          "tests/framework/test_public_pdf_landing.py::test_ambiguous_or_wrong_identity_never_fetches_pdf",
+          "tests/framework/test_public_pdf_admission.py::test_original_policy_atom_round_resumes_without_rebuying_search_or_screen"
+        ],
+        "metrics": [
+          {
+            "metric_id": "exact_doi_and_pdf_binding",
+            "evidence_field": "checks.exact_doi_and_pdf_binding",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "reason": "Fixed network responses and normal R2 consumer replay; fresh real operation recorded separately.",
+          "cases": [],
+          "manifest": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "registration_extension": {
+          "status": "in_progress",
+          "note": "Existing access guards block old invalid-HTML failures before the repaired downloader runs. Add one capability-bound technical retry only for an original HTTP 200 HTML/pdf_invalid receipt from an exact DOI URL, without challenge and without a previous doi-pdf-declaration/v1 attempt. The new downloader marks every outcome with its discovery capability; a new failed attempt closes this retry, ordinary Retry-After remains bounded at three. No challenge/permission/unknown or arbitrary invalid PDF qualifies.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#doi_pdf_landing_20261029"
+        },
+        "offline_validation": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#doi_pdf_landing_20261029",
+          "note": "88 affected tests pass after the preserved source-guard integration failure; real resume pending."
+        }
+      }
     }
   ],
   "registry_id": "edara-public-features",

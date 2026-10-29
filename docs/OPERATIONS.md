@@ -141,6 +141,8 @@ Core原输出由execution/output.py纳入output_pending；当前轮的合同用�
 
 多平台检索可能返回非arXiv公开PDF。获取失败属于资源/工程等待，不是科学否定。修复下载器后优先使用原execution的正常resume，保留原配置、query、screen、round和read；不得为绕过等待而换Topic、改状态或重开额度。
 
+X117补充DOI落地页路径：仅准确DOI元数据与唯一citation_pdf_url可继续一次有界公开下载，不推测文件URL、不爬取网页、不转交Cookie或凭据。回执保留页面hash和声明。旧200 HTML/pdf_invalid且没有新解析能力标记的DOI失败可在正常来源访问检查中获得一次技术重试；新回执无论成功失败均标记能力，失败后继续等待。该资格不适用于挑战/权限响应，也不授予模型unknown重发。只有最终PDF完成原解析、来源审核、关系Critic及探索Review后才可能有科学资格。
+
 本次源码核对确认：R2/Policy冻结配置与操作请求，runner另记录源码身份；没有以source_version()作为全局执行门禁。兼容消费者修复可以在记录源码前后身份并通过恢复测试后使用原等待execution，不能把allow_new_version当源码开关。终态工程失败仍使用已有前驱续跑协议。
 
 ## 来源关联工程恢复（P333-X99）

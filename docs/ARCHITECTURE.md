@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## P333-X117：DOI落地页的明确PDF声明
+
+scout/landing只解释原始DOI URL指向的一个HTML页：页面必须回显准确DOI，且只有一个不同的citation_pdf_url。没有元数据、DOI缺失/冲突、多个PDF、普通网页链接或第二个HTML页均不构成可下载来源。下载器继续使用原有PublicHTTPTransport逐目的地校验、地址绑定和无凭据GET；整个下载仍限60秒、6次请求及原总字节额度，HTML另限2 MiB。原URL、页面hash、DOI与PDF声明进入public-source-http/v1回执；最终仍须完整PDF，不据此授予证据或科学资格。
+
+source_reading复用既有来源等待投影。仅旧HTTP 200 HTML/pdf_invalid、原URL为DOI、没有挑战且从未尝试doi-pdf-declaration/v1的失败可获得一次新能力重试，并仍受原3次GET上限约束。新下载器在所有成功/失败回执标记pdf_discovery_protocol，新尝试失败后不能再次借同一能力重试。权限/挑战、未知交付、其他无提示HTTP失败不获得新资格；正常Retry-After规则保持。原HTTP失败事件和模型响应/费用保留，原atom evidence消费者恢复，不增加控制器。
+
 ## P333-X115：Policy引用约束与原交付schema恢复
 
 organize_evidence的ReadTask.problem_refs加入现有action_contract引用登记，schema与消费者使用同一可用问题别名及结构化诊断。错误引用仍被拒绝，原合同已有policy_task授权时才能使用既有有界纠正，锁定原offer_id，保留原响应、失败、attempt和费用，后续行动审计与科学Gate继续生效。

@@ -608,6 +608,12 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                         targets[member['atom_id']] = atom_binding(conn,member['atom_id'])
                     except FrameworkError:
                         pass  # The core projection retains its explicit source blocker.
+            core = view.get('topic_core') or {}
+            if core.get('protocol') == 'topic-core-first-atom/v2' and core.get('stage') == 'core_exploration':
+                # Keep completed stage work in history and inspection, outside
+                # the actionable directory until the whole portfolio is ready.
+                qualified = {m['atom_id'] for m in core['members'] if m['state'] in {'sufficient', 'gap'}}
+                targets = {identity: target for identity, target in targets.items() if identity not in qualified}
             view['atom_evidence_targets'] = list(targets.values())
             view['atom_evidence_needs'] = evidence_needs(conn)
             if research_rounds.active_id(conn) is not None:

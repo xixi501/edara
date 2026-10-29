@@ -113,6 +113,48 @@ def test_frozen_core_exploration_only_activates_its_members(harness):
     assert 'supplementary-unit' not in members and search['author_basis']['status']=='deferred_until_core_exploration'
 
 
+@pytest.mark.parametrize('remaining', ['unreviewed', 'needs_more', 'technical_wait'])
+def test_core_stage_targets_defer_qualified_cores_until_portfolio_ready(harness, remaining):
+    from edara.framework.policy import topic_core
+    from edara.framework.policy.atom_evidence import atom_binding
+    from edara.framework.policy.selection_packet import selection_packet, verify_saved_selection
+    from copy import deepcopy
+    import json
+    harness.portfolio()
+    harness.publish('core_exploration', 'e1', verdict='sufficient')
+    harness.publish('core_exploration', 'e2', verdict='gap')
+    if remaining != 'unreviewed':
+        harness.publish('core_exploration', 'e3', verdict=remaining)
+    view = snapshot(harness.db.conn, budget_microusd=1_000_000)
+    assert {t['atom_id'] for t in view['atom_evidence_targets']} == {'e3'}
+    offers = offers_from_view(view)
+    assert {o.parameters['identity'] for o in offers if o.operation == 'atom_evidence'} == {'e3'}
+    assert view['topic_core']['counts']['reviewed'] == 2
+    assert {m['atom_id'] for m in view['topic_core']['members']} == {'e1', 'e2', 'e3'}
+    assert any(o.action == 'inspect' and o.parameters.get('identity') == 'e2' for o in offers)
+    assert not view['topic_core']['usable_for_idea']
+    # Only new snapshots scope the directory. Old paid selections retain their
+    # frozen targets; the pure Offer builder has no new retroactive phase rule.
+    historical = deepcopy(view)
+    historical['atom_evidence_targets'].extend(atom_binding(harness.db.conn, a) for a in ['e1', 'e2'])
+    old_offers = offers_from_view(historical)
+    assert any(o.operation == 'atom_evidence' and o.parameters['identity'] == 'e2' for o in old_offers)
+    saved = {'user': json.dumps(selection_packet(old_offers, historical))}
+    assert verify_saved_selection(saved, offers_from_view(historical), historical) == old_offers
+    # New evidence makes the qualified assessment stale and reopens its work.
+    original = deepcopy(harness.traces['e2'])
+    harness.traces['e2']['queries'].append({**original['queries'][0], 'query_ref':'new-query', 'job_id':'new-query'})
+    changed = snapshot(harness.db.conn, budget_microusd=1_000_000)
+    assert {t['atom_id'] for t in changed['atom_evidence_targets']} == {'e2', 'e3'}
+    harness.traces['e2'] = original
+    # A fresh receipt permits another independent assessment of e3.
+    harness.traces['e3']['queries'].append({**harness.traces['e3']['queries'][0], 'query_ref':'new-e3', 'job_id':'new-e3'})
+    harness.publish('core_exploration', 'e3', verdict='sufficient')
+    ready = snapshot(harness.db.conn, budget_microusd=1_000_000)
+    assert topic_core.require_ready(harness.db.conn)['usable_for_idea']
+    assert {t['atom_id'] for t in ready['atom_evidence_targets']} == {'e1', 'e2', 'e3'}
+
+
 def test_legacy_search_policy_does_not_acquire_core_stage_rules(research):
     view=reading_view(research);view['topic_core']['protocol']=obligations.PROTOCOL
     assert next(o for o in offers_from_view(view) if o.action=='seek_evidence' and o.operation=='search').enabled

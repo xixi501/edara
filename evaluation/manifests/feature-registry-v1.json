@@ -34776,6 +34776,15 @@
           "problem": "The all-core phase guidance does not explicitly explain that an independently validated gap qualifies its core. The live Policy revisited a qualified gap while 13 cores remained incomplete, spending 55325 microUSD on the selection. This can reopen a qualified core before covering the rest.",
           "expected_behavior": "Clarify existing status semantics in new observations: both current sufficient and scoped gap satisfy that core; prioritize remaining unreviewed, needs_more or technical_wait cores. Keep all existing Offers, independent judgment, bounds and direct gates, without forced ordering, new controller or rewriting frozen paid observations.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_coverage_guidance_20261030"
+        },
+        "core_stage_targets_20261030": {
+          "status": "accepted",
+          "baseline_commit": "5a9683fe51b6d13600f98e6198eb75648b28d611",
+          "registered_before_code": true,
+          "input_sha256": "da5d780d0c99e8bf943ca60608eaeca2dd6458936f7b5559b5a8ee758910754a",
+          "problem": "Despite explicit guidance, the live Policy again bought a 55419 microUSD selection to refine an already qualified scoped gap while 13 other cores remained incomplete. The actionable atom directory mixes current mandatory work with completed stage work.",
+          "expected_behavior": "In newly constructed all-core exploration observations, remove currently qualified sufficient/gap cores from atom_evidence_targets. Keep their records, evidence, needs and inspect access; use the existing validated core projection and offer builder. Incomplete/stale cores remain actionable; after the all-core gate opens, optional refinement is available again. Existing frozen observations/paid tasks retain their original target directory and replay exactly. No new controller, protocol marker, scientific gate relaxation or forced core order.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_stage_targets_20261030"
         }
       }
     },

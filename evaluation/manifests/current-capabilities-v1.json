@@ -11058,6 +11058,71 @@
       "path": "data_root/mainchain-fresh-20261029/three-core-snapshot-timing.json",
       "sha256": "69a0871e61c787851fd72421d1e5a68bbec473a628797ceab0dcbd2641848a72"
     },
-    "note": "Two new stage-guidance sentences explain existing verdict semantics and prioritize incomplete core coverage. No new schema, Offer filter, execution controller or forced ordering. 61 affected checks pass; fresh-workflow-14 remains a separately source-bound full workflow proof before this wording-only change. Actual model behavior is pending normal continuation."
+    "note": "Two new stage-guidance sentences explain existing verdict semantics and prioritize incomplete core coverage. No new schema, Offer filter, execution controller or forced ordering. 61 affected checks pass; fresh-workflow-14 remains a separately source-bound full workflow proof before this wording-only change. Actual model behavior is pending normal continuation.",
+    "implementation_commit": "5a9683fe51b6d13600f98e6198eb75648b28d611",
+    "live_outcome": {
+      "step": 35,
+      "selected_qualified_gap_again": true,
+      "selection_cost_microusd": 55419,
+      "guidance_alone_sufficient": false,
+      "followup": "core_stage_targets_20261030"
+    }
+  },
+  "core_stage_targets_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "5a9683fe51b6d13600f98e6198eb75648b28d611",
+    "source_version": "0ea119f661ba5dff4f7223065c6b64e775941971b5f39480178080af26a83df7",
+    "verified_at": "2026-10-29T20:06:05.005562+00:00",
+    "runs": [
+      {
+        "name": "core-stage-targets-before",
+        "tests": 3,
+        "failed": 3,
+        "errors": 0,
+        "seconds": 2.93,
+        "sha256": "48f8f6c459b59fec387922f09fbb844fe1d57d352500b5eacf88f51567b59dfd"
+      },
+      {
+        "name": "core-stage-targets-01",
+        "tests": 0,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 0.005,
+        "sha256": "72b43cfe131981d99b563afcb801544b3632ce44ce7597ec48425935f6f4d31b"
+      },
+      {
+        "name": "core-stage-targets-02",
+        "tests": 75,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 36.818,
+        "sha256": "6f7b5466c413fb533983ece935b06a1c53efbfa65ae49fdeeda69bb50ed3f9e3"
+      },
+      {
+        "name": "fresh-workflow-15",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 168.794,
+        "sha256": "c1f843a1760c1856a6205dbc3b43b5506a3a9570764f5c6c4fcfe0d41d73edb3"
+      }
+    ],
+    "checks": {
+      "new_menu_defers_qualified_cores": true,
+      "unreviewed_needs_more_and_technical_wait_remain_actionable": true,
+      "inspection_history_and_qualification_unchanged": true,
+      "changed_material_reopens_target": true,
+      "ready_portfolio_restores_optional_refinement": true,
+      "old_paid_selection_replays": true,
+      "full_fresh_plan_reviewed": true,
+      "terminal_replay_new_calls": 0,
+      "experiment_dispatches": 0
+    },
+    "live_preview": {
+      "path": "data_root/mainchain-fresh-20261029/core-stage-targets-live-preview.json",
+      "sha256": "fc7b77228b37c7d2e699fba538d112da32cc75837bf63e598df7bb3b65ef9198"
+    },
+    "note": "Three generic cases fail before the six-line projection change. First affected test invocation used a missing path and ran no tests; corrected invocation passes 75. Complete fresh workflow passes. The real new menu offers all 13 incomplete cores and excludes the two current qualified cores; the original paid step 35 still replays and validates. Actual continuation remains pending."
   }
 }

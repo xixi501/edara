@@ -9974,7 +9974,95 @@
     "implementation_commit": "cbe0cca774d3772073484e35d1f352946be73e50",
     "live_round_id": "round-5215502107992897136155b3d3bc980e",
     "live_execution_id": "exec-d6b9d32c4d7242e28d033f38d7162fd3",
-    "live_launch_record": "data_root/mainchain-fresh-20261029/live-launch-record.json"
+    "live_launch_record": "data_root/mainchain-fresh-20261029/live-launch-record.json",
+    "current_offline_workflow": {
+      "verified_at": "2026-10-29T14:41:28.390312+00:00",
+      "source_commit": "70b681d733b80292a869880dc4d208ad18f620f3",
+      "source_version": "81bb48bf80442eb077229b97aec0a6cb1bf90f0b4bababe10828ac47317373e7",
+      "run": {
+        "tests": 1,
+        "failed": 0,
+        "seconds": 177.73
+      },
+      "proofs": [
+        {
+          "name": "bounded-core-sources-plan-proof.json",
+          "sha256": "1d5db8c0ff4cf0ad266cb20021f17e427f6c1e8e8a515c68a28e4343f349ebb0",
+          "checks": null,
+          "status": "plan_reviewed",
+          "result": null,
+          "source_version": null
+        },
+        {
+          "name": "fresh-topic-single-proof.json",
+          "sha256": "af0570793e3dcf3168fe5ac2347be0dde9e9bf7670ad87009093d9531a736f51",
+          "checks": null,
+          "status": "plan_reviewed",
+          "result": null,
+          "source_version": null
+        }
+      ]
+    },
+    "live_source_checkpoint": {
+      "observed_at": "2026-10-29T14:48:33.531775+00:00",
+      "processed_papers": 12,
+      "evidence": 55,
+      "admitted": 53,
+      "rejected": 2,
+      "roles": [
+        {
+          "role": "atomize",
+          "attempts": 36,
+          "cost_microusd": 8820
+        },
+        {
+          "role": "link",
+          "attempts": 12,
+          "cost_microusd": 2888
+        },
+        {
+          "role": "output_correction",
+          "attempts": 3,
+          "cost_microusd": 13291
+        },
+        {
+          "role": "policy_selection",
+          "attempts": 17,
+          "cost_microusd": 192417
+        },
+        {
+          "role": "topic_core_sources_draft",
+          "attempts": 1,
+          "cost_microusd": 43074
+        },
+        {
+          "role": "topic_core_sources_review",
+          "attempts": 1,
+          "cost_microusd": 15044
+        },
+        {
+          "role": "topic_paper_selection",
+          "attempts": 1,
+          "cost_microusd": 54315
+        }
+      ],
+      "policy_stale_steps": [
+        {
+          "step": 4,
+          "error": "Scientific inputs changed before action audit"
+        }
+      ],
+      "exact_hit_paper_bindings": 12,
+      "source_review": "accepted",
+      "core_set_frozen": false,
+      "scientific_target_achieved": false,
+      "incremental_settled_microusd": 331521,
+      "topic_settled_microusd": 3643381,
+      "retained_hold_microusd": 771860,
+      "available_microusd": 15584759,
+      "source_commit": "70b681d733b80292a869880dc4d208ad18f620f3",
+      "source_version": "81bb48bf80442eb077229b97aec0a6cb1bf90f0b4bababe10828ac47317373e7"
+    }
   },
   "policy_reference_recovery_20261029": {
     "feature_id": "P333-X115",
@@ -10083,8 +10171,12 @@
       "original_parent_and_action_scope_preserved": true,
       "preallocated_unsent_slot_reused": true,
       "original_response_not_resent": true,
-      "live_recovery_completed": false
+      "live_recovery_completed": true
     },
-    "note": "Regression reproduced before the one-line scope-entry repair. 88 affected tests and 23 typed-source relation tests passed; no RuntimeService guard changed."
+    "note": "Regression reproduced before the one-line scope-entry repair. 88 affected tests and 23 typed-source relation tests passed; no RuntimeService guard changed.",
+    "implementation_commit": "70b681d733b80292a869880dc4d208ad18f620f3",
+    "live_original_operations_unchanged": 4,
+    "live_correction_attempts": 1,
+    "live_correction_cost_microusd": 691
   }
 }

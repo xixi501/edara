@@ -9866,5 +9866,73 @@
         "available": 15922258
       }
     }
+  },
+  "repository_checkpoint_20261029": {
+    "scope": "Git checkpoint and portable project packaging; no scientific execution",
+    "repository": "https://github.com/xixi501/edara",
+    "checkpoint_commit": "d35b4a7ace73d16d6df8972a7a906776c4d75143",
+    "byte_preservation_commit": "5dbbf228806d25d03652fd458dddee482120d85a",
+    "working_branch": "codex/framework-migration",
+    "publication_branches": [
+      "main",
+      "codex/framework-migration"
+    ],
+    "archive_tags": [
+      "archive/registry-1d1164ba6ebf",
+      "archive/registry-266e10dd0876",
+      "archive/registry-2dfa89343c8f",
+      "archive/registry-3461b9b38ea4",
+      "archive/registry-39d66e512938",
+      "archive/registry-6df6841ee2a7",
+      "archive/registry-7249bc8a1f6d",
+      "archive/registry-7ed38ade4b73",
+      "archive/registry-9d0f67e3648f",
+      "archive/registry-a260ad6f458a",
+      "archive/registry-b68fbbfb1382",
+      "archive/registry-ce52e9807513",
+      "archive/registry-dd2c4b48eb35"
+    ],
+    "source_version": "f23f25f556981f4b3da03af72643bb370bea1cb6f03018f678e8225ba92a9d24",
+    "clone_verification": {
+      "compared_files": 706,
+      "mismatches": 0,
+      "registry_valid": true,
+      "registry_features": 228,
+      "history_source": "published branch plus required archive tags only"
+    },
+    "targeted_tests": {
+      "passed": 166,
+      "failed": 0,
+      "duration_seconds": 22.52,
+      "files": [
+        "tests/framework/test_feature_registry.py",
+        "tests/framework/test_registry_baseline_snapshots.py",
+        "tests/framework/test_atom_evidence_sources.py",
+        "tests/framework/test_source_selection_transition.py",
+        "tests/framework/test_topic_core_gate.py",
+        "tests/framework/test_core_source_selection.py"
+      ],
+      "provider": "offline fixtures",
+      "full_suite_rerun": false
+    },
+    "wheel": {
+      "wheel": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+      "sha256": "c33047f3ec760c238398ee96ff58f53d282340cdf67e220e218f527b0f9eab40",
+      "source_and_static_files_verified": 277,
+      "console_entries_imported": 11,
+      "missing_files": [],
+      "dependency_mode": "existing core environment; no dependency download"
+    },
+    "preceding_checks": {
+      "first_clone_byte_comparison": "failed: 70 files retained normalized Git index bytes; fixed without changing working source",
+      "first_wheel_command": "not run: pip is absent from core environment; built successfully with installed setuptools backend",
+      "existing_whitespace_notes": "four original Python files retain a blank line at EOF to preserve bound source/test bytes"
+    },
+    "live_model_calls": 0,
+    "research_resumed": false,
+    "relation_endpoint_fix_implemented": false,
+    "scientific_target_achieved": false,
+    "external_materials": "Research databases, raw PDFs, model responses, credentials, logs and output exports remain local and excluded from Git.",
+    "historical_records": "Previous feature states, acceptance results, failures and cost records remain unchanged."
   }
 }

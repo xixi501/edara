@@ -4,6 +4,13 @@
 
 > 用户要求停稳交接（2026-10-29）：当前exec-9b3def为paused/pause/revision7，无在途、有效租约或科研worker；本地自动接续e-dara-plan-review已删除。新服务器Codex对话请先读[详细交接](handoffs/server-codex-continuation-2026-10-29.md)和实时R2状态，再按用户的新继续指令处理。13核心已冻结，探索评估0/13；最后关系端点筛选bug已定位但尚未修复。账本已结算$3.311860、历史占用$0.771860、可用$15.916280；总额$20、旧paused/revision8和不实验/不提交push边界不变。最新证据new-round/resume-progress-24.json。
 
+## 2026-10-29：Git 项目检查点
+
+- [x] 纳入现有实现、测试、文档及必要登记快照，研究导出/数据库/凭据留在本地。
+- [x] 166 项定向离线检查、独立克隆的 228 条登记校验、706 文件字节一致性和 wheel 11 个命令入口验证。
+- [x] 用最少 13 个归档标签保留主分支之外 17 个登记引用提交；不改写旧 Feature 验收。
+- 远端状态以 Git refs 为准；当前研究继续暂停，端点修复和重启方案尚未执行。
+
 ## 2026-10-29：atomize字段兼容（X54当前维护）
 
 - [x] 确认X54归属，保留原baseline/result/implementation/历史tests，仅追加maintenance与current-capabilities独立索引。

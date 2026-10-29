@@ -11,11 +11,13 @@ import json
 import uuid
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control, client_configs, input_file
+
 from ..domain.contracts import FrameworkError
 from .agents import Atomizer, Linker, RuleReviewer, write_evidence_map
 from .client import BudgetExceeded
 from .db import Database, now
-from .ingest import ingest_paper
+from .ingest import ingest_paper, processing_scope, processing_workspace
 from .policy import RulePolicy, load_state
 
 
@@ -27,7 +29,7 @@ class SliceRunner:
     def __init__(self, workspace: str | Path, *, paper_path: str | Path, title: str | None,
                  client=None, parser_config: dict | None = None, parser_workspace: str | Path | None = None,
                  max_sections: int = 3, max_steps: int = 30, mode: str = "fake",
-                 budget_microusd: int = 400_000):
+                 budget_microusd: int = 400_000, evidence_target: dict | None = None):
         self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.paper_path = Path(paper_path)
@@ -39,6 +41,7 @@ class SliceRunner:
         self.max_steps = max_steps
         self.mode = mode
         self.budget_microusd = int(budget_microusd)
+        self.evidence_target = evidence_target
         self.db = Database(self.workspace / "research.db")
         recorded_mode = self.db.meta_get("run_mode")
         if recorded_mode is not None and recorded_mode != self.mode:
@@ -49,30 +52,9 @@ class SliceRunner:
         self.db.meta_set("schema_version", "edara.p1a-slice/v1")
         if self.db.meta_get("run_budget_microusd") is None:
             self.db.meta_set("run_budget_microusd", str(self.budget_microusd))
-        else:
-            self.budget_microusd = int(self.db.meta_get("run_budget_microusd"))
         self.db.meta_set("run_id", self.db.meta_get("run_id") or uuid.uuid4().hex)
         self.policy = RulePolicy()
         self.paper_id: str | None = None
-        self._reconcile()
-
-    def _reconcile(self):
-        """Conservatively close work that a previous process left running."""
-        stale_calls = self.db.fetchall("SELECT call_id, held_microusd FROM calls "
-                                       "WHERE phase IN ('prepared','dispatching','received_raw')")
-        for row in stale_calls:
-            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
-                            (row["held_microusd"] or 0, "process_restart_before_settlement", now(), row["call_id"]))
-        if stale_calls:
-            self.db.conn.commit()
-            self.db.event("reconcile", "stale_calls_closed", None, {"calls": len(stale_calls)})
-        running = self.db.fetchall("SELECT job_id FROM jobs WHERE status='running'")
-        for row in running:
-            self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
-                            ("process_restart", now(), row["job_id"]))
-        if running:
-            self.db.conn.commit()
-            self.db.event("reconcile", "stale_jobs_blocked", None, {"jobs": len(running)})
 
     def _record_decision(self, state, decision):
         decision_id = "dec-" + uuid.uuid4().hex[:16]
@@ -85,34 +67,54 @@ class SliceRunner:
                       {"action": decision.action, "target": decision.target})
 
     def _start_job(self, paper_id: str, kind: str, payload: dict) -> str:
-        job_id = "job-" + uuid.uuid4().hex[:16]
-        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (job_id, paper_id, kind, "p1a", "running", payload_json, _sha(payload_json), 1, now(), now()))
-        self.db.conn.commit()
-        return job_id
+        return start_job(self.db, kind=kind, phase="p1a", payload=payload, paper_id=paper_id)
 
     def _finish_job(self, job_id: str, result: dict):
         status = "partial" if result.get("rejected", 0) or result.get("links") == 0 and "links" in result else "done"
-        self.db.execute("UPDATE jobs SET status=?, result=?, finished_at=? WHERE job_id=?",
-                        (status, json.dumps(result, ensure_ascii=False, sort_keys=True), now(), job_id))
-        self.db.conn.commit()
+        finish_job(self.db, job_id, status=status, result=result)
 
     def _fail_job(self, job_id: str, error: Exception):
-        self.db.execute("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
-                        (str(error), now(), job_id))
-        self.db.conn.commit()
+        raise_if_control(error)
+        if getattr(error, "code", None) == "output_contract_blocked":
+            finish_job(self.db, job_id, status="blocked", error=error,
+                       result={"diagnostics": error.diagnostics})
+            raise error
+        finish_job(self.db, job_id, status="failed", error=error)
 
     def run(self) -> dict:
+        origin = getattr(self.db, "research_execution_context", {})
+        return execute_stage(self.db, kind="p1a", budget_microusd=self.budget_microusd,
+                             config={"mode": self.mode, "profiles": client_configs(author=self.client),
+                                     "paper": input_file(self.paper_path), "title": self.title,
+                                     "parser_config": self.parser_config, "parser_workspace": str(self.parser_workspace.resolve()),
+                                     "max_sections": self.max_sections, "max_steps": self.max_steps,
+                                     **({"evidence_target": self.evidence_target} if self.evidence_target is not None else {})},
+                             source=origin.get("source", "system"), actor=origin.get("actor", "p1a"),
+                             execution_id=origin.get("execution_id"),
+                             run=lambda: self._run())
+
+    def _run(self) -> dict:
         ingested = ingest_paper(self.db, self.workspace, self.paper_path, title=self.title,
                                 parser_config=self.parser_config, parser_workspace=self.parser_workspace,
                                 max_sections=self.max_sections, mode=self.mode)
         self.paper_id = ingested.info.paper_id
+        self.output_workspace = processing_workspace(self.workspace, processing_scope(self.db.conn))
+        if self.output_workspace != self.workspace:
+            self.output_workspace = self.output_workspace / self.paper_id
+        self.output_workspace.mkdir(parents=True, exist_ok=True)
         self.db.event(self.paper_id, "slice_started", self.paper_id,
                       {"sections": len(ingested.sections), "max_sections": self.max_sections, "mode": self.mode})
         if self.client is None:
             return self._summary("error", "No model client configured")
+        if self.evidence_target is not None:
+            from ..scout.admission import AdmissionRunner
+            admission = AdmissionRunner(self.workspace)
+            try:
+                result = admission._run_sections(self.paper_id, None, mode=self.mode, model_config=None,
+                    budget_microusd=self.budget_microusd, evidence_target=self.evidence_target, client=self.client)
+            finally:
+                admission.close()
+            return {**self._summary("done"), "target_extraction": result}
         for _ in range(self.max_steps):
             state = load_state(self.db, self.paper_id)
             decision = self.policy.choose(state)
@@ -168,7 +170,7 @@ class SliceRunner:
             if decision.action == "write":
                 job_id = self._start_job(self.paper_id, "write", {})
                 try:
-                    result = write_evidence_map(self.db, self.workspace, self.paper_id)
+                    result = write_evidence_map(self.db, self.output_workspace, self.paper_id)
                 except Exception as error:
                     self._fail_job(job_id, error)
                     return self._summary("error", str(error))
@@ -199,7 +201,7 @@ class SliceRunner:
                 "reviews": self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE paper_id=?", (self.paper_id,))["n"],
             }
             result["cost_microusd"] = self.cost()
-            result["map"] = str(self.workspace / "evidence_map.md") if (self.workspace / "evidence_map.md").exists() else None
+            result["map"] = str(getattr(self,"output_workspace",self.workspace) / "evidence_map.md") if (getattr(self,"output_workspace",self.workspace) / "evidence_map.md").exists() else None
         if error:
             result["error"] = error
         return result

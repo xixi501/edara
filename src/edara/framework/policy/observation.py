@@ -42,9 +42,9 @@ def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: in
                       "reason": ("corpus meets the paper floor; coverage gap can be accepted with audit"
                                  if not sufficient else "corpus meets the coverage floor")
                       if brief is not None else "legacy P2 corpus"})
-    if state.p2_brief and (not state.p3_proposal or not state.p3_review or
+    if state.p2_brief and (not state.stale_p3 or allow_new_version) and (not state.p3_proposal or not state.p3_review or
                            (state.stale_p3 and allow_new_version)):
-        roles.append({"role": "p3", "new_version": bool(state.p3_proposal and (state.stale_p3 or state.p3_review)),
+        roles.append({"role": "p3", "new_version": bool(state.stale_p3 or (state.p3_proposal and state.p3_review)),
                       "reason": "P3 is missing, unreviewed, or explicitly allowed to refresh"})
     if not skip_optional and state.p3_review and state.p4b_reports == 0:
         roles.append({"role": "p4b", "new_version": False, "reason": "reviewed P3 has no baseline"})
@@ -57,37 +57,20 @@ def target_detail(workspace: str | Path, target: str, *, limit: int = 8) -> dict
     conn = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
-        if target.startswith("gap") and _has(conn, "p2_gaps"):
-            row = conn.execute("SELECT gap_id,motif,claim,evidence_ids,status FROM p2_gaps WHERE gap_id=?", (target,)).fetchone()
-            return {"kind": "gap", "item": dict(row) if row else None}
-        if target.startswith("idea") and _has(conn, "p2_ideas"):
-            row = conn.execute("SELECT idea_id,title,mechanism,prediction,falsifier,status FROM p2_ideas WHERE idea_id=?",
-                               (target,)).fetchone()
-            return {"kind": "idea", "item": dict(row) if row else None}
-        if target.startswith("p3prop") and _has(conn, "p3_proposals"):
-            row = conn.execute("SELECT proposal_id,title,status,content_sha256 FROM p3_proposals WHERE proposal_id=?",
-                               (target,)).fetchone()
-            return {"kind": "proposal", "item": dict(row) if row else None}
-        if target.startswith("pmethod") and _has(conn, "p2_methods"):
-            row = conn.execute("SELECT method_id,title,steps,validation,status FROM p2_methods WHERE method_id=?",
-                               (target,)).fetchone()
-            return {"kind": "method", "item": dict(row) if row else None}
-        if target.startswith("sh-") and _has(conn, "scout_hits"):
-            row = conn.execute("SELECT hit_id,title,authors,year,source,relevance,status,abstract FROM scout_hits "
-                               "WHERE hit_id=?", (target,)).fetchone()
-            return {"kind": "scout_hit", "item": dict(row) if row else None}
-        if target.startswith("ev-"):
-            rows = [dict(row) for row in conn.execute(
-                "SELECT evidence_id,paper_id,kind,claim,status FROM evidence WHERE evidence_id=? LIMIT ?", (target, limit))]
-            return {"kind": "evidence", "items": rows}
-        return {"kind": "unknown", "item": None}
+        from .research_observation import detail
+        return detail(conn, target)
     finally:
         conn.close()
 
 
-def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: bool,
+def build_legacy(workspace: str | Path, *, budget_microusd: int, allow_new_version: bool,
           recent_steps: list[dict] | None = None, spent_microusd: int | None = None,
           skip_optional: bool = False) -> dict:
+    with sqlite3.connect((Path(workspace) / "research.db").resolve().as_uri()+"?mode=ro",uri=True) as scoped:
+        from .research_rounds import processing_scope
+        if processing_scope(scoped):
+            from ..domain.contracts import FrameworkError
+            raise FrameworkError("research_round_protocol_required", "Fresh research rounds use the scoped research observation, not the retired stage view")
     state = inspect(workspace)
     topic = read_topic(workspace)
     uploads = len(topic.get("documents") or [])
@@ -152,7 +135,9 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
     if spent_microusd is None:
         conn = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
         try:
-            spent = int(conn.execute("SELECT COALESCE(SUM(cost_microusd),0) FROM calls").fetchone()[0] or 0)
+            from ..execution.service import RuntimeService
+            budget = RuntimeService(conn).budget("topic")
+            spent = int(budget["settled_cost_microusd"]) + int(budget["outstanding_hold_microusd"])
         finally:
             conn.close()
     else:
@@ -169,6 +154,7 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
         "rejected_candidates": rejected_candidates,
         "off_scope_papers": off_scope,
         "last_audit": last_audit,
+        "research_blockers": list(state.research_blockers),
         "allowed": allowed,
         "constraints": {"allow_new_version": allow_new_version, "max_steps": None,
                         "skip_optional": skip_optional,
@@ -178,3 +164,14 @@ def build(workspace: str | Path, *, budget_microusd: int, allow_new_version: boo
     }
     value["observation_sha256"] = _sha(value)
     return value
+
+
+def build(workspace, *, budget_microusd=0, allow_new_version=False, recent_steps=None,
+          spent_microusd=None, skip_optional=False, research_protocol=True, protocol="research/offers-v2", search_limits=None, search_sources=None):
+    if not research_protocol:
+        return build_legacy(workspace, budget_microusd=budget_microusd,
+                            allow_new_version=allow_new_version, recent_steps=recent_steps,
+                            spent_microusd=spent_microusd, skip_optional=skip_optional)
+    from .research_observation import build as research_build
+    return research_build(workspace, budget_microusd=budget_microusd, recent_steps=recent_steps,
+                          spent_microusd=spent_microusd, protocol=protocol, search_limits=search_limits, search_sources=search_sources)

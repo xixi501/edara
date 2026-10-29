@@ -5,6 +5,10 @@ from ..p1a.db import Database
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS policy_checkpoints (
+    checkpoint_id TEXT PRIMARY KEY, policy_run_id TEXT NOT NULL,
+    receipt_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS policy_runs (
     policy_run_id TEXT PRIMARY KEY,
     workspace TEXT NOT NULL,
@@ -58,7 +62,7 @@ CREATE TABLE IF NOT EXISTS budget_grants (
 def ensure_schema(db: Database):
     db.conn.executescript(SCHEMA)
     run_columns = {row[1] for row in db.conn.execute("PRAGMA table_info(policy_runs)")}
-    for name, ddl in (("config_json", "TEXT"), ("owner_id", "TEXT"), ("lease_expires_at", "TEXT"),
+    for name, ddl in (("config_json", "TEXT"), ("execution_id", "TEXT"), ("owner_id", "TEXT"), ("lease_expires_at", "TEXT"),
                       ("heartbeat_at", "TEXT"), ("reserved_microusd", "INTEGER NOT NULL DEFAULT 0")):
         if name not in run_columns:
             db.conn.execute(f"ALTER TABLE policy_runs ADD COLUMN {name} {ddl}")
@@ -69,6 +73,9 @@ def ensure_schema(db: Database):
         db.conn.execute("ALTER TABLE policy_steps ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
     if "baseline_json" not in step_columns:
         db.conn.execute("ALTER TABLE policy_steps ADD COLUMN baseline_json TEXT")
+    for name in ("observation_json", "decision_job_id", "audit_job_id", "action_job_id", "interrupted_status", "intent_json", "offer_json", "selection_json", "audit_raw_json"):
+        if name not in step_columns:
+            db.conn.execute(f"ALTER TABLE policy_steps ADD COLUMN {name} TEXT")
     db.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS policy_steps_key ON policy_steps(policy_run_id, idempotency_key) "
                     "WHERE idempotency_key <> ''")
     db.conn.commit()

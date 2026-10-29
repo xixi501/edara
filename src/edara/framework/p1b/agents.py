@@ -6,6 +6,8 @@ works, ideas, branches and reviews; failed/pruned branches are never deleted.
 """
 from __future__ import annotations
 
+from ..execution.output_catalog import semantic_failure, require_live_contract
+
 import hashlib
 import json
 import re
@@ -172,8 +174,10 @@ class GapFinder:
         try:
             output = GapOutput.model_validate(raw)
         except Exception as error:
-            raise ModelOutputError("GapFinder JSON violates its contract: " + str(error)) from error
+            raise semantic_failure(self.db, self.client, ModelOutputError("GapFinder JSON violates its contract: " + str(error)), "p1b-consumer/v1") from error
         ids = {row["evidence_id"] for row in evidence}
+        require_live_contract(self.db, self.client, all(set(gap.evidence_ids) <= ids for gap in output.gaps),
+                              "GapFinder references evidence outside its frozen input", "find-gaps/v1")
         stored, rejected = 0, 0
         for gap in output.gaps[:2]:
             if any(evidence_id not in ids for evidence_id in gap.evidence_ids):
@@ -305,12 +309,15 @@ class Ideator:
         try:
             output = IdeatorOutput.model_validate(raw)
         except Exception as error:
-            raise ModelOutputError("Ideator JSON violates its contract: " + str(error)) from error
+            raise semantic_failure(self.db, self.client, ModelOutputError("Ideator JSON violates its contract: " + str(error)), "p1b-consumer/v1") from error
         ideas = list(output.ideas[:2])
         if len(ideas) < 2:
             raise FrameworkError("insufficient_ideas", "Ideator returned fewer than two ideas")
         valid_evidence = {row["evidence_id"] for row in evidence}
         valid_works = {row["work_id"] for row in works}
+        require_live_contract(self.db, self.client,
+            all(set(idea.evidence_ids) <= valid_evidence and set(idea.nearest_work_ids) <= valid_works for idea in ideas),
+            "Ideator references evidence or nearest work outside its frozen input", "ideate/v1")
         stored = 0
         for idea in ideas:
             evidence_links = [value for value in idea.evidence_ids if value in valid_evidence] or evidence_ids
@@ -344,6 +351,17 @@ class Critic:
         self.client = client
         self.reviewer = "independent-critic/v1"
 
+    def _call(self, system, prompt, parent_job_id, kind, target_id):
+        from contextlib import nullcontext
+        from ..execution.context import current_context, job_scope
+        from ..policy.entrypoints import start_job
+        active = current_context(self.db.conn) or {}
+        with nullcontext() if active.get("parent_job_id") == parent_job_id else job_scope(self.db, parent_job_id):
+            child = start_job(self.db, kind=kind, phase="p1b", paper_id="p1b",
+                              payload={"target_id": target_id, "system": system, "user": prompt},
+                              reuse_terminal=True)
+            return child, self.client.complete_json(system, prompt, job_id=child, kind=kind)
+
     def run(self, paper_id: str, job_id: str) -> dict:
         ideas = self.db.fetchall(
             "SELECT i.* FROM p1b_ideas i JOIN p1b_gaps g ON g.gap_id=i.gap_id WHERE g.paper_id=? "
@@ -361,12 +379,16 @@ class Critic:
                 "WHERE gap_id=? OR idea_id=? ORDER BY rowid", (gap["gap_id"], idea["idea_id"]))]
             prompt = _canonical({"paper_id": paper_id, "gap": dict(gap), "idea": dict(idea),
                                  "evidence": evidence, "nearest_work": works})
-            raw = self.client.complete_json(CRITIC_SYSTEM, prompt, job_id=job_id, kind="critic")
+            child, raw = self._call(CRITIC_SYSTEM, prompt, job_id, "critic", idea["idea_id"])
             try:
                 output = CriticOutput.model_validate(raw)
             except Exception as error:
-                raise ModelOutputError("Critic JSON violates its contract: " + str(error)) from error
+                raise semantic_failure(self.db, self.client, ModelOutputError("Critic JSON violates its contract: " + str(error)), "p1b-consumer/v1") from error
+            from ..execution.context import require_job
+            from ..policy.entrypoints import finish_job
+            require_job(self.db.conn, child, publish=True)
             _insert_review(self.db, paper_id, idea["idea_id"], output, self.reviewer)
+            finish_job(self.db, child, result={"target_id": idea["idea_id"], "verdict": output.verdict})
             call_id = getattr(self.client, "last_call_id", None)
             if call_id:
                 call = self.db.fetchone("SELECT cost_microusd FROM calls WHERE call_id=?", (call_id,))
@@ -389,14 +411,92 @@ class Critic:
         count = 0
         for relation in relations:
             prompt = _canonical({"paper_id": paper_id, "relation": dict(relation)})
-            raw = self.client.complete_json(EDGE_CRITIC_SYSTEM, prompt, job_id=job_id, kind="edge_critic")
+            child, raw = self._call(EDGE_CRITIC_SYSTEM, prompt, job_id, "edge_critic", relation["relation_id"])
             try:
                 output = EdgeCriticOutput.model_validate(raw)
             except Exception as error:
-                raise ModelOutputError("Edge Critic JSON violates its contract: " + str(error)) from error
+                raise semantic_failure(self.db, self.client, ModelOutputError("Edge Critic JSON violates its contract: " + str(error)), "p1b-consumer/v1") from error
+            from ..execution.context import require_job
+            from ..policy.entrypoints import finish_job
+            require_job(self.db.conn, child, publish=True)
             _insert_edge_review(self.db, paper_id, relation["relation_id"], output)
+            finish_job(self.db, child, result={"target_id": relation["relation_id"], "verdict": output.verdict})
             count += 1
         return {"edge_reviews": count}
+
+    def run_cross_edges(self, evidence_target: dict, edge_ids: list[str], job_id: str) -> dict:
+        """Review only the system-built target/edge/source scope using the existing Critic."""
+        from ..domain.review_packet import ReviewPacket, ReviewQuestion
+        from ..policy.atom_evidence import validate_target
+        from ..execution.context import require_job
+        from ..policy.entrypoints import finish_job
+        from .db import ensure_schema
+        ensure_schema(self.db)
+        target = validate_target(self.db.conn, evidence_target)
+        results = []
+        for identity in dict.fromkeys(edge_ids):
+            edge = self.db.fetchone("SELECT edge_id,src_evidence,dst_evidence,relation,reason,conditions "
+                                   "FROM p2_cross_edges WHERE edge_id=?", (identity,))
+            if edge is None or edge["dst_evidence"] != target["atom_id"]:
+                raise FrameworkError("evidence_target_invalid", "The Critic can only review edges bound to the target atom")
+            binding = (self.db.fetchone("SELECT target_json,assessment_json FROM p2_target_edge_bindings WHERE edge_id=?", (identity,))
+                       if self.db.fetchone("SELECT 1 FROM sqlite_master WHERE name='p2_target_edge_bindings'") else None)
+            if binding is None or json.loads(binding["target_json"]) != target:
+                raise FrameworkError("evidence_target_invalid", "A cross-edge review requires its original immutable target binding")
+            endpoints = []
+            for evidence_id in (edge["src_evidence"], edge["dst_evidence"]):
+                row = self.db.fetchone("SELECT e.evidence_id,e.paper_id,e.section_id,e.kind,e.claim,e.payload,e.quote,"
+                    "e.quote_start,e.quote_end,p.raw_sha256,s.text_sha256,s.title section_title "
+                    "FROM evidence e JOIN papers p ON p.paper_id=e.paper_id JOIN sections s ON s.section_id=e.section_id "
+                    "WHERE e.evidence_id=? AND e.status='admitted'", (evidence_id,))
+                if row is None:
+                    raise FrameworkError("evidence_target_invalid", "Review requires both source-bound endpoints")
+                endpoint = dict(row)
+                endpoint["payload"] = json.loads(endpoint["payload"])
+                endpoints.append(endpoint)
+            projected_target = {key: target[key] for key in ("need_id", "atom_id", "atom_sha256", "proposition",
+                "mechanism", "conditions", "measurement", "requested_need", "search_scope", "limits")}
+            artifact = {"evidence_target": projected_target,
+                        "relation": {**dict(edge), "conditions": json.loads(edge["conditions"])},
+                        "assessment": json.loads(binding["assessment_json"]), "endpoints": endpoints}
+            target_sha = _sha(_canonical(artifact))
+            scope_id = "atom:" + target["atom_id"]
+            packet = ReviewPacket(packet_id="packet-" + target_sha[:20], target_kind="cross_relation", topic="",
+                scope_statement="Review only this atomic proposition, the proposed relation and these source endpoints. Do not infer Topic requirements.",
+                primary_questions=(ReviewQuestion(rq_id=scope_id, question=target["proposition"]),),
+                supporting_questions=(), artifact=artifact, allowed_rq_ids=(scope_id,),
+                rubric=({"rule": "Only proposition/conditions/measurement relevance counts; Topic overlap is insufficient. "
+                          "requested_need does not constrain actual_relation. Shared experiments or data do not prove independent replication."},))
+            prior = self.db.fetchone("SELECT review_id,verdict FROM reviews WHERE target_kind='cross_relation' "
+                "AND target_id=? AND target_sha256=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
+                (identity, target_sha, self.reviewer))
+            if prior:
+                results.append({"edge_id": identity, **dict(prior), "packet_id": packet.packet_id, "reused": True})
+                continue
+            prompt = _canonical(packet.model_dump(mode="json"))
+            child, raw = self._call(EDGE_CRITIC_SYSTEM, prompt, job_id, "edge_critic", identity)
+            try:
+                output = EdgeCriticOutput.model_validate(raw)
+            except Exception as error:
+                raise semantic_failure(self.db, self.client, ModelOutputError("Cross-edge Critic output violates its contract: " + str(error)), "p1b-consumer/v1") from error
+            require_job(self.db.conn, child, publish=True)
+            findings = [finding.model_dump(mode="json") for finding in output.findings]
+            findings.append({"code": "review_packet", "message": packet.packet_id})
+            review_id = "rev-" + _sha(_canonical({"kind": "cross_relation", "target": identity, "sha": target_sha,
+                "verdict": output.verdict, "findings": findings, "scores": output.scores, "reviewer": self.reviewer}))[:24]
+            self.db.execute("INSERT OR IGNORE INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,"
+                "verdict,findings,reviewer,scores,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (review_id, endpoints[1]["paper_id"], "cross_relation", identity, target_sha, output.verdict,
+                 _canonical(findings), self.reviewer, _canonical(output.scores), now()))
+            self.db.execute("UPDATE p2_cross_edges SET status=? WHERE edge_id=?",
+                ("admitted" if output.verdict in {"accepted", "accepted_with_limits"} else "rejected", identity))
+            self.db.conn.commit()
+            receipt = {"edge_id": identity, "review_id": review_id, "verdict": output.verdict,
+                       "packet_id": packet.packet_id, "job_id": child, "call_id": getattr(self.client, "last_call_id", None)}
+            finish_job(self.db, child, result=receipt)
+            self.db.event("p1b", "cross_relation_reviewed", identity, receipt)
+            results.append(receipt)
+        return {"edge_reviews": len(results), "reviews": results, "evidence_target": target}
 
 
 def _branch_rows(db: Database) -> list[dict]:

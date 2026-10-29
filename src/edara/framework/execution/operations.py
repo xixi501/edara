@@ -1,0 +1,669 @@
+"""Durable model operations over calls, with separate transport, billing and parsing facts.
+
+Adapted from archived storage/resources.py and storage/live_calls.py. This module
+does not retry uncertain sends and is not a second budget authority.
+"""
+from __future__ import annotations
+
+from .read_scope import memoized_read
+
+import base64
+import hashlib
+import json
+import time
+
+from ..domain.contracts import FrameworkError
+from ..domain.live import ModelProfile, PreparedModelCall, RawModelResponse
+from .context import current_context, require_job
+from .service import RuntimeService
+from .store import canonical, digest, has_table, now, row, rows, transaction
+
+
+PROCESSOR_VERSION = "model-json/v1"
+JSON_RECOVERY_PROCESSOR = "model-json-single-closure/v1"
+JSON_CONTRACT_RECOVERY_PROCESSOR = "model-json-contract-closure/v1"
+JSON_REDUNDANT_RECOVERY_PROCESSOR = "model-json-redundant-closures/v1"
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS execution_operations (
+ operation_id TEXT PRIMARY KEY REFERENCES calls(call_id), job_id TEXT NOT NULL,
+ execution_id TEXT NOT NULL, action_scope_id TEXT NOT NULL, work_key TEXT NOT NULL, request_hash TEXT NOT NULL,
+ request_json TEXT NOT NULL, prepared_json TEXT NOT NULL, profile_json TEXT NOT NULL,
+ recovery_policy_json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS execution_attempts (
+ operation_id TEXT NOT NULL REFERENCES execution_operations(operation_id), number INTEGER NOT NULL,
+ execution_id TEXT NOT NULL, action_scope_id TEXT NOT NULL, job_id TEXT NOT NULL,
+ owner_json TEXT NOT NULL, quote_microusd INTEGER NOT NULL,
+ cost_microusd INTEGER NOT NULL DEFAULT 0, held_microusd INTEGER NOT NULL,
+ transport_status TEXT NOT NULL, billing_status TEXT NOT NULL,
+ retry_at REAL, created_at TEXT NOT NULL, PRIMARY KEY(operation_id,number));
+CREATE TABLE IF NOT EXISTS execution_transport_receipts (
+ receipt_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
+ status TEXT NOT NULL, evidence_json TEXT NOT NULL, created_at TEXT NOT NULL,
+ UNIQUE(operation_id,attempt_number,status));
+CREATE TABLE IF NOT EXISTS execution_raw_responses (
+ raw_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, attempt_number INTEGER NOT NULL,
+ raw_hash TEXT NOT NULL, raw_json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS execution_settlements (
+ settlement_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
+ raw_id TEXT NOT NULL, status TEXT NOT NULL, metering_json TEXT NOT NULL,
+ created_at TEXT NOT NULL, UNIQUE(operation_id,attempt_number,status));
+CREATE TABLE IF NOT EXISTS execution_processing (
+ processing_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, raw_id TEXT NOT NULL,
+ processor_version TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT,
+ error_code TEXT, error TEXT, created_at TEXT NOT NULL,
+ UNIQUE(operation_id,raw_id,processor_version));
+CREATE TABLE IF NOT EXISTS execution_continuations (
+ continuation_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL,
+ origin_job_id TEXT NOT NULL, origin_execution_id TEXT NOT NULL,
+ job_id TEXT NOT NULL, execution_id TEXT NOT NULL, action_scope_id TEXT NOT NULL,
+ owner_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(operation_id,job_id,execution_id));
+"""
+
+
+def ensure_schema(conn):
+    for statement in SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    for table in ("execution_operations", "execution_transport_receipts", "execution_raw_responses",
+                  "execution_settlements", "execution_processing", "execution_continuations"):
+        for operation in ("UPDATE", "DELETE"):
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{operation.lower()} "
+                         f"BEFORE {operation} ON {table} BEGIN "
+                         "SELECT RAISE(ABORT,'immutable execution fact'); END")
+
+
+def confirmed_not_sent(error) -> dict | None:
+    """Only the stock transport's exact pre-HTTP connection proof authorizes retry."""
+    if not isinstance(error, FrameworkError) or error.code != "not_sent":
+        return None
+    try:
+        from ..providers.live import _json
+        value = _json(str(error))
+    except (TypeError, ValueError):
+        return None
+    if (isinstance(value, dict) and set(value) == {"rule_version", "phase", "exception_class"}
+            and value["rule_version"] == "edara.connect-before-http/v1" and value["phase"] == "connect"
+            and isinstance(value["exception_class"], str)
+            and value["exception_class"] in {"ConnectError", "ConnectTimeout"}):
+        return value
+    return None
+
+
+def parse_json_object(content: str) -> dict:
+    """A complete object or one complete JSON fence; never salvage an arbitrary substring."""
+    from ..providers.live import _json
+    value = content.strip()
+    if value.startswith("```"):
+        lines = value.splitlines()
+        if len(lines) < 3 or lines[0].strip().casefold() not in {"```", "```json"} or lines[-1].strip() != "```":
+            raise ValueError("Incomplete or ambiguous JSON fence")
+        value = "\n".join(lines[1:-1])
+    parsed = _json(value)
+    if not isinstance(parsed, dict):
+        raise ValueError("Model response must be one complete JSON object")
+    return parsed
+
+
+def _legacy_complete(call, request) -> bool:
+    """Distinguish a captured legacy response from an uncertain send without rewriting it."""
+    try:
+        from ..providers.live import parse_response
+        prepared = PreparedModelCall.model_validate(request["prepared"])
+        response = RawModelResponse.model_validate_json(call["response_json"])
+        if not call["request_sha256"] or call["request_sha256"] != prepared.request_fingerprint:
+            return False
+        parsed = parse_response(response, prepared=prepared, tools=[], operation_id=call["call_id"])
+        return str(parsed.response_metadata.get("model", "")).casefold() == prepared.body["model"].casefold()
+    except (FrameworkError, ValueError, TypeError, KeyError):
+        return False
+
+
+def _configured_profiles(value) -> list[dict]:
+    profiles = []
+    if isinstance(value, dict):
+        if {"profile_id", "model", "base_url", "pricing"} <= set(value):
+            profiles.append(ModelProfile.model_validate(value).model_dump(mode="json"))
+        else:
+            for item in value.values():
+                profiles.extend(_configured_profiles(item))
+    elif isinstance(value, list):
+        for item in value:
+            profiles.extend(_configured_profiles(item))
+    return profiles
+
+
+class OperationService:
+    def __init__(self, conn, clock=time.time):
+        self.conn = conn
+        self.clock = clock
+        self.runtime = RuntimeService(conn, clock=clock)
+
+    def initialize(self):
+        self.runtime.initialize()
+        with transaction(self.conn):
+            ensure_schema(self.conn)
+
+    def get(self, operation_id):
+        if not has_table(self.conn, "execution_operations"):
+            return None
+        operation = row(self.conn, "SELECT * FROM execution_operations WHERE operation_id=?", (operation_id,))
+        if operation is None:
+            return None
+        value = {**operation, "request": json.loads(operation["request_json"]),
+                 "prepared": json.loads(operation["prepared_json"]), "profile": json.loads(operation["profile_json"]),
+                 "recovery_policy": json.loads(operation["recovery_policy_json"])}
+        value["attempts"] = rows(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
+        value["raw"] = row(self.conn, "SELECT * FROM execution_raw_responses WHERE operation_id=?", (operation_id,))
+        processor = "effect/v1" if value["profile"].get("effect_type") else PROCESSOR_VERSION
+        value["processing"] = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?",
+                                  (operation_id, processor))
+        if processor == PROCESSOR_VERSION:
+            value["original_processing"] = value["processing"]
+            recovered = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version IN (?,?,?) ORDER BY rowid DESC LIMIT 1",
+                            (operation_id, JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR, JSON_REDUNDANT_RECOVERY_PROCESSOR))
+            if recovered:
+                value["processing"] = recovered
+        latest = value["attempts"][-1] if value["attempts"] else {}
+        value.update(transport_status=latest.get("transport_status", "prepared"),
+                     billing_status=latest.get("billing_status", "not_reserved"),
+                     processing_status=(value["processing"] or {}).get("status", "pending"))
+        return value
+
+    def _operation(self, operation_id):
+        operation = self.get(operation_id)
+        if operation is None:
+            raise FrameworkError("operation_missing", "No bound R2 operation exists")
+        return operation
+
+    def _binding(self, operation, job_id, *, publish=False):
+        job_id = job_id or operation["job_id"]
+        if not row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (job_id,)):
+            raise FrameworkError("operation_job_missing", "Operation consumer job is missing")
+        if not publish:
+            continuation = None if job_id == operation["job_id"] else row(self.conn,
+                "SELECT * FROM execution_continuations WHERE operation_id=? AND job_id=? ORDER BY rowid DESC LIMIT 1",
+                (operation["operation_id"], job_id))
+            if job_id != operation["job_id"] and continuation is None:
+                raise FrameworkError("operation_owner_mismatch", "Consumer has no continuation receipt")
+            return continuation
+        context = require_job(self.conn, job_id, publish=True)
+        self.runtime.assert_dispatch(context["execution_id"], context["owner_token"],
+                                     expected_control_revision=context["control_revision"])
+        if job_id != operation["job_id"]:
+            identity = "cont-" + digest([operation["operation_id"], job_id, context["execution_id"]])[:32]
+            self.conn.execute("INSERT OR IGNORE INTO execution_continuations VALUES(?,?,?,?,?,?,?,?,?)",
+                              (identity, operation["operation_id"], operation["job_id"], operation["execution_id"],
+                               job_id, context["execution_id"], context["action_scope_id"], canonical(context["owner_token"]), now()))
+        elif context["execution_id"] != operation["execution_id"]:
+            raise FrameworkError("operation_owner_mismatch", "Origin job cannot be rebound to a different execution")
+        return context
+
+    def prepare(self, operation_id, *, job_id, kind, profile, prepared, request):
+        profile = ModelProfile.model_validate(profile)
+        prepared = PreparedModelCall.model_validate(prepared)
+        from ..providers.live import verify_prepared_call
+        from .output_wire import wire_messages, verify_output_wire
+        if (not isinstance(request, dict) or not isinstance(request.get("system"), str) or
+                not isinstance(request.get("user"), str) or request.get("prepared") != prepared.model_dump(mode="json")):
+            raise FrameworkError("operation_input_invalid", "The complete logical messages and prepared wire must be recorded together")
+        verify_output_wire(profile, prepared, request)
+        verify_prepared_call(profile, prepared, messages=wire_messages(request), tools=[])
+        with transaction(self.conn):
+            bound = rows(self.conn, "SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
+                         "WHERE c.kind=? AND (o.job_id=? OR EXISTS (SELECT 1 FROM execution_continuations x "
+                         "WHERE x.operation_id=o.operation_id AND x.job_id=?))", (kind, job_id, job_id))
+            if any(item["operation_id"] != operation_id for item in bound):
+                raise FrameworkError("operation_identity_conflict", "This job/kind already owns a different logical operation")
+            existing = self.get(operation_id)
+            if existing:
+                from .retained_liabilities import active_config, reject_original_request
+                reject_original_request(self.conn, active_config(self.conn), work_key=existing['work_key'],
+                                        request_fingerprint=prepared.request_fingerprint, operation_id=operation_id)
+                if (existing["request"] != request or existing["profile"] != profile.model_dump(mode="json") or
+                        existing["prepared"] != prepared.model_dump(mode="json")):
+                    raise FrameworkError("operation_identity_conflict", "Operation input/profile differs from its frozen request")
+                self._binding(existing, job_id, publish=True)
+                return existing
+            if row(self.conn, "SELECT 1 FROM calls WHERE call_id=?", (operation_id,)):
+                raise FrameworkError("legacy_operation_unbound", "Historical calls cannot acquire a new execution identity")
+            context = require_job(self.conn, job_id, publish=True)
+            self.runtime.assert_dispatch(context["execution_id"], context["owner_token"],
+                                         expected_control_revision=context["control_revision"])
+            job = row(self.conn, "SELECT payload FROM jobs WHERE job_id=?", (job_id,))
+            payload = json.loads(job["payload"])
+            if kind == "output_correction":
+                from .correction import validate_correction_request
+                validate_correction_request(self.conn, job_id, request)
+            slot = "author"
+            if kind in {"research_reviewer", "research_arbiter"}:
+                identity = (payload.get("reviewer") or {}).get("reviewer_id") or payload.get("reviewer_id")
+                if not isinstance(identity, str) or not identity:
+                    raise FrameworkError("review_slot_missing", "A review operation must identify its persisted reviewer slot")
+                slot = "reviewer:" + identity
+            work_key = digest([slot, kind, request["system"], request["user"]])
+            from .retained_liabilities import active_config, reject_original_request
+            reject_original_request(self.conn, active_config(self.conn), work_key=work_key,
+                                    request_fingerprint=prepared.request_fingerprint, operation_id=operation_id)
+            unresolved = row(self.conn, "SELECT o.operation_id FROM execution_operations o "
+                             "WHERE o.work_key=? AND NOT EXISTS (SELECT 1 FROM execution_raw_responses r WHERE r.operation_id=o.operation_id) "
+                             "AND (NOT EXISTS (SELECT 1 FROM execution_attempts a WHERE a.operation_id=o.operation_id) "
+                             "OR EXISTS (SELECT 1 FROM execution_attempts a WHERE a.operation_id=o.operation_id "
+                             "AND a.transport_status IN ('dispatching','outcome_unknown','not_sent'))) LIMIT 1", (work_key,))
+            if unresolved:
+                raise FrameworkError("operation_continuation_required", "Continue the original unresolved operation " + unresolved["operation_id"])
+            blocked = row(self.conn, "SELECT o.operation_id,p.error FROM execution_operations o "
+                "JOIN execution_processing p ON p.operation_id=o.operation_id "
+                "WHERE o.work_key=? AND p.status='invalid' "
+                "AND (p.processor_version LIKE 'output-semantic/%' OR ((p.processor_version='model-json/v1' "
+                "OR p.processor_version LIKE 'structured-output-processing/v1:%') "
+                "AND NOT EXISTS (SELECT 1 FROM execution_processing q WHERE q.operation_id=o.operation_id "
+                "AND q.status='valid' AND q.processor_version LIKE 'structured-output-processing/v1:%'))) LIMIT 1", (work_key,))
+            if blocked:
+                from .output_contract import OutputIssue
+                error = OutputIssue("Continue the original blocked output " + blocked["operation_id"],
+                                    original_error=blocked["error"], classification="original_output_pending")
+                error.operation_id = blocked["operation_id"]
+                raise error
+            legacy = rows(self.conn, "SELECT c.* FROM calls c WHERE c.kind=? AND c.provider='live' "
+                          "AND c.phase IN ('unknown','dispatching','received_raw') "
+                          "AND NOT EXISTS (SELECT 1 FROM execution_operations o WHERE o.operation_id=c.call_id)", (kind,))
+            for old in legacy:
+                try:
+                    old_request = json.loads(old["request_json"])
+                except (ValueError, TypeError):
+                    continue
+                if (isinstance(old_request, dict) and old_request.get("system") == request["system"] and
+                        old_request.get("user") == request["user"] and not _legacy_complete(old, old_request)):
+                    raise FrameworkError("legacy_unknown_dependency", "An identical historical request has an unresolved outcome: " + old["call_id"])
+            execution = self.runtime.get_execution(context["execution_id"])
+            config = execution.get("config", {})
+            profiles = _configured_profiles(config)
+            if ((profiles or config.get("runtime_config_schema") == "execution-config/v1") and
+                    profile.model_dump(mode="json") not in profiles):
+                raise FrameworkError("operation_profile_not_authorized", "Actual model profile is absent from this execution's frozen configuration")
+            policy = (execution.get("config", {}).get("recovery_policy") or {}).get("confirmed_not_sent", {})
+            if not isinstance(policy, dict) or type(policy.get("enabled", False)) is not bool:
+                raise FrameworkError("invalid_recovery_policy", "Confirmed-unsent recovery requires an explicit boolean enabled flag")
+            if policy.get("enabled"):
+                attempts, delays = policy.get("max_attempts"), policy.get("backoff_seconds")
+                if (type(attempts) is not int or not 1 <= attempts <= 3 or not isinstance(delays, list) or
+                        len(delays) != attempts - 1 or any(type(delay) not in {int, float} or not 0 <= delay <= 300 for delay in delays)):
+                    raise FrameworkError("invalid_recovery_policy", "Confirmed-unsent recovery must have finite frozen limits")
+            stamp = now()
+            self.conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,"
+                              "cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              (operation_id, job_id, kind, "live", profile.model, prepared.request_fingerprint,
+                               "prepared", 0, 0, 0, canonical(request), stamp, stamp))
+            self.conn.execute("INSERT INTO execution_operations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                              (operation_id, job_id, context["execution_id"], context["action_scope_id"], work_key, digest(request),
+                               canonical(request), canonical(prepared.model_dump(mode="json")),
+                               canonical(profile.model_dump(mode="json")), canonical(policy), stamp))
+        return self._operation(operation_id)
+
+    def claim(self, operation_id, *, job_id=None):
+        if self.conn.in_transaction:
+            raise FrameworkError("operation_transaction_open", "A send claim requires its own durable transaction; commit or roll back caller work first")
+        with transaction(self.conn):
+            operation = self._operation(operation_id)
+            context = self._binding(operation, job_id, publish=True)
+            if operation["raw"]:
+                return {"status": "received", "operation_id": operation_id,
+                        "attempt_number": operation["raw"]["attempt_number"]}
+            previous = operation["attempts"][-1] if operation["attempts"] else None
+            if previous and previous["transport_status"] != "not_sent":
+                raise FrameworkError("outcome_unknown", "A prior claim may have reached the provider; no resend")
+            number = previous["number"] + 1 if previous else 1
+            if previous:
+                policy = operation["recovery_policy"]
+                proof = row(self.conn, "SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? "
+                            "AND attempt_number=? AND status='not_sent'", (operation_id, previous["number"]))
+                if not policy.get("enabled") or not proof or number > policy["max_attempts"]:
+                    raise FrameworkError("not_sent_exhausted", "Confirmed-unsent recovery is disabled or exhausted")
+                if previous["retry_at"] is None or self.clock() < previous["retry_at"]:
+                    raise FrameworkError("retry_waiting", "The persisted confirmed-unsent backoff has not elapsed")
+            quote = int(operation["prepared"]["quote"]["cost_bound_microusd"])
+            self.runtime.check_job_dependencies(context["job_id"])
+            if row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"] == "output_correction":
+                from .correction import check_original_action_budget
+                check_original_action_budget(self.conn, operation, quote)
+            self.runtime.check_budget(context["execution_id"], context["action_scope_id"], quote)
+            self.conn.execute("INSERT INTO execution_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              (operation_id, number, context["execution_id"], context["action_scope_id"],
+                               job_id or operation["job_id"], canonical(context["owner_token"]), quote, 0, quote,
+                               "dispatching", "reserved", None, now()))
+            self._project(operation_id)
+            return {"status": "granted", "operation_id": operation_id, "attempt_number": number}
+
+    def _project(self, operation_id):
+        attempts = rows(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
+        latest = attempts[-1]
+        phase = {"dispatching": "dispatching", "not_sent": "not_sent", "outcome_unknown": "unknown",
+                 "response_captured": "received" if latest["billing_status"] == "settled" else "received_raw"}[latest["transport_status"]]
+        self.conn.execute("UPDATE calls SET phase=?,attempt=?,cost_microusd=?,held_microusd=?,updated_at=? WHERE call_id=?",
+                          (phase, latest["number"], sum(item["cost_microusd"] for item in attempts),
+                           sum(item["held_microusd"] for item in attempts), now(), operation_id))
+
+    def record_failure(self, operation_id, attempt_number, error):
+        complete = getattr(error, "complete_raw_response", None)
+        if complete is not None:
+            return self.capture_raw(operation_id, attempt_number, complete)
+        proof = confirmed_not_sent(error)
+        status = "not_sent" if proof else "outcome_unknown"
+        evidence = {"code": getattr(error, "code", type(error).__name__), "message": str(error),
+                    "proof": proof, "transfer": getattr(error, "transfer_evidence", None)}
+        with transaction(self.conn):
+            operation = self._operation(operation_id)
+            if operation["raw"]:
+                return operation["raw"]
+            attempt = row(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? AND number=?", (operation_id, attempt_number))
+            if attempt is None:
+                raise FrameworkError("attempt_missing", "Failure has no durable send claim")
+            prior = row(self.conn, "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=?",
+                        (operation_id, attempt_number))
+            if prior:
+                if prior["status"] != status or json.loads(prior["evidence_json"]) != evidence:
+                    raise FrameworkError("attempt_identity_conflict", "A saved transport failure cannot be rewritten")
+                return prior
+            retry_at = None
+            policy = operation["recovery_policy"]
+            if proof and policy.get("enabled") and attempt_number < policy["max_attempts"]:
+                retry_at = self.clock() + policy["backoff_seconds"][attempt_number - 1]
+            self.conn.execute("INSERT INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
+                              ("tr-" + digest([operation_id, attempt_number, status])[:32], operation_id,
+                               attempt_number, status, canonical(evidence), now()))
+            self.conn.execute("UPDATE execution_attempts SET transport_status=?,billing_status=?,held_microusd=?,retry_at=? "
+                              "WHERE operation_id=? AND number=?",
+                              (status, "not_due" if proof else "billing_unknown", 0 if proof else attempt["held_microusd"],
+                               retry_at, operation_id, attempt_number))
+            self.conn.execute("UPDATE calls SET error=? WHERE call_id=?", (str(error), operation_id))
+            self._project(operation_id)
+
+    def capture_raw(self, operation_id, attempt_number, raw_response):
+        response = RawModelResponse.model_validate(raw_response)
+        value = response.model_dump(mode="json")
+        with transaction(self.conn):
+            operation = self._operation(operation_id)
+            if response.request_fingerprint != operation["prepared"]["request_fingerprint"]:
+                raise FrameworkError("identity_conflict", "Raw response belongs to a different frozen request")
+            attempt = row(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? AND number=?", (operation_id, attempt_number))
+            if attempt is None or attempt["transport_status"] == "not_sent":
+                raise FrameworkError("attempt_missing", "Raw response requires a possibly-sent attempt")
+            if operation["raw"]:
+                if json.loads(operation["raw"]["raw_json"]) != value or operation["raw"]["attempt_number"] != attempt_number:
+                    raise FrameworkError("raw_identity_conflict", "A captured response cannot be replaced")
+                return operation["raw"]
+            raw_id = "raw-" + digest([operation_id, value])[:32]
+            self.conn.execute("INSERT INTO execution_raw_responses VALUES(?,?,?,?,?,?)",
+                              (raw_id, operation_id, attempt_number, digest(value), canonical(value), now()))
+            self.conn.execute("UPDATE execution_attempts SET transport_status='response_captured',billing_status='billing_unknown' "
+                              "WHERE operation_id=? AND number=?", (operation_id, attempt_number))
+            self.conn.execute("UPDATE calls SET response_sha256=?,response_json=? WHERE call_id=?",
+                              (hashlib.sha256(base64.b64decode(response.body_base64, validate=True)).hexdigest(), canonical(value), operation_id))
+            self._project(operation_id)
+        return self._operation(operation_id)["raw"]
+
+    def _settle(self, operation, raw_record):
+        from ..providers.live import meter_response
+        profile = ModelProfile.model_validate(operation["profile"])
+        raw_response = RawModelResponse.model_validate_json(raw_record["raw_json"])
+        metering = meter_response(raw_response, profile)
+        payload = metering.model_dump(mode="json")
+        status = "settled" if metering.status == "metered" else "billing_unknown"
+        identity = "settle-" + digest([operation["operation_id"], raw_record["raw_id"], payload])[:32]
+        with transaction(self.conn):
+            prior = row(self.conn, "SELECT * FROM execution_settlements WHERE operation_id=? AND attempt_number=? AND status=?",
+                        (operation["operation_id"], raw_record["attempt_number"], status))
+            if prior:
+                if json.loads(prior["metering_json"]) != payload:
+                    raise FrameworkError("settlement_conflict", "Frozen pricing settlement cannot be rewritten")
+                return prior
+            self.conn.execute("INSERT INTO execution_settlements VALUES(?,?,?,?,?,?,?)",
+                              (identity, operation["operation_id"], raw_record["attempt_number"], raw_record["raw_id"],
+                               status, canonical(payload), now()))
+            if metering.status == "metered":
+                self.conn.execute("UPDATE execution_attempts SET cost_microusd=?,held_microusd=0,billing_status='settled' "
+                                  "WHERE operation_id=? AND number=?",
+                                  (metering.cost_microusd, operation["operation_id"], raw_record["attempt_number"]))
+                attempt = row(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? AND number=?",
+                              (operation["operation_id"], raw_record["attempt_number"]))
+                if metering.cost_microusd > attempt["quote_microusd"]:
+                    for scope in ("topic", "run:" + attempt["execution_id"], attempt["action_scope_id"]):
+                        self.conn.execute("UPDATE execution_scopes SET blocked=1 WHERE scope_id=?", (scope,))
+            self._project(operation["operation_id"])
+        return row(self.conn, "SELECT * FROM execution_settlements WHERE settlement_id=?", (identity,))
+
+    def process_saved(self, operation_id, *, job_id=None):
+        operation = self._operation(operation_id)
+        with transaction(self.conn):
+            needs_continuation = bool(job_id and job_id != operation["job_id"] and not row(
+                self.conn, "SELECT 1 FROM execution_continuations WHERE operation_id=? AND job_id=?", (operation_id, job_id)))
+            self._binding(operation, job_id, publish=needs_continuation)
+        if operation["profile"].get("effect_type"):
+            from ..experiments.effects import EffectService
+            return EffectService(self.conn).receipt(operation_id, job_id=job_id)
+        raw_record = operation["raw"]
+        if raw_record is None:
+            raise FrameworkError("outcome_unknown", "No complete raw response is saved; processing never resends")
+        self._settle(operation, raw_record)
+        existing = operation["processing"]
+        if existing is None:
+            result, code, error = None, None, None
+            try:
+                from ..providers.live import parse_response
+                raw_response = RawModelResponse.model_validate_json(raw_record["raw_json"])
+                prepared = PreparedModelCall.model_validate(operation["prepared"])
+                response = parse_response(raw_response, prepared=prepared, tools=[], operation_id=operation_id)
+                if str(response.response_metadata.get("model", "")).casefold() != operation["profile"]["model"].casefold():
+                    raise FrameworkError("response_model_mismatch", "Response model differs from the frozen reviewer identity")
+                if not isinstance(response.content, str) or not response.content.strip():
+                    raise FrameworkError("invalid_model_output", "No completed assistant JSON content")
+                try:
+                    result = parse_json_object(response.content)
+                except (ValueError, TypeError) as exc:
+                    raise FrameworkError("model_json_shape", "Completed model content is not one unambiguous JSON object") from exc
+            except Exception as exc:
+                code, error = getattr(exc, "code", "invalid_model_output"), str(exc)
+            identity = "process-" + digest([operation_id, raw_record["raw_id"], PROCESSOR_VERSION])[:32]
+            with transaction(self.conn):
+                self.conn.execute("INSERT OR IGNORE INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)",
+                                  (identity, operation_id, raw_record["raw_id"], PROCESSOR_VERSION,
+                                   "valid" if result is not None else "invalid", canonical(result) if result is not None else None,
+                                   code, error, now()))
+        processed = self._operation(operation_id)["processing"]
+        if processed["status"] != "valid":
+            raise FrameworkError(processed["error_code"] or "invalid_model_output", processed["error"] or "Saved response is invalid")
+        return self.verify_receipt(operation_id, job_id or operation["job_id"])
+
+    def bound_result(self, operation_id, *, job_id=None):
+        operation = self.get(operation_id)
+        if operation is None or not operation["processing"] or operation["processing"]["status"] != "valid":
+            return None
+        return self.verify_receipt(operation_id, job_id or operation["job_id"])
+
+    def reconcile_evidence(self, operation_id, evidence, *, job_id=None):
+        """Only replay already durable raw evidence; no external billing verifier is installed."""
+        operation = self._operation(operation_id)
+        if (not isinstance(evidence, dict) or set(evidence) != {"kind", "raw_id"} or
+                evidence["kind"] != "saved_raw" or not operation["raw"] or
+                evidence["raw_id"] != operation["raw"]["raw_id"]):
+            raise FrameworkError("unsupported_evidence", "Only this operation's persisted raw receipt is verifiable; external cost assertions are unsupported")
+        return self.process_saved(operation_id, job_id=job_id)
+
+    def verify_receipt(self, operation_id, job_id, request=None):
+        operation = self._operation(operation_id)
+        if operation["profile"].get("effect_type"):
+            from ..experiments.effects import EffectService
+            return EffectService(self.conn).receipt(operation_id, job_id=job_id, request=request)
+        continuation = self._binding(operation, job_id, publish=False)
+        receipt = self.saved_result(operation_id, request=request)
+        return {**receipt, "job_id": job_id, "continuation_id": continuation["continuation_id"] if continuation else None}
+
+    @memoized_read
+    def captured_response(self, operation_id, request=None):
+        """Read and verify original complete provider text, before JSON interpretation."""
+        operation = self._operation(operation_id)
+        if operation["profile"].get("effect_type"):
+            raise FrameworkError("operation_receipt_invalid", "A non-model effect is not a saved model result")
+        call = row(self.conn, "SELECT * FROM calls WHERE call_id=?", (operation_id,))
+        origin = row(self.conn, "SELECT execution_id FROM jobs WHERE job_id=?", (operation["job_id"],))
+        execution = row(self.conn, "SELECT config_json,config_sha256 FROM execution_state WHERE execution_id=?", (operation["execution_id"],))
+        if (call is None or call["job_id"] != operation["job_id"] or call["provider"] != "live"
+                or not origin or origin["execution_id"] != operation["execution_id"] or not execution):
+            raise FrameworkError("operation_receipt_invalid", "Call origin or provider receipt is missing")
+        if digest(operation["request"]) != operation["request_hash"] or digest(json.loads(call["request_json"])) != operation["request_hash"]:
+            raise FrameworkError("operation_receipt_invalid", "Call request differs from immutable operation")
+        if request is not None and any(operation["request"].get(key) != value for key, value in request.items()):
+            raise FrameworkError("operation_receipt_invalid", "Actual request differs from expected review input")
+        raw_record = operation["raw"]
+        if raw_record is None:
+            raise FrameworkError("operation_not_received", "No complete raw response is saved")
+        if digest(json.loads(raw_record["raw_json"])) != raw_record["raw_hash"]:
+            raise FrameworkError("operation_receipt_invalid", "Captured raw identity does not match")
+        attempt = next((item for item in operation["attempts"] if item["number"] == raw_record["attempt_number"]), None)
+        if attempt is None or attempt["transport_status"] != "response_captured":
+            raise FrameworkError("operation_not_received", "Transport has no complete response")
+        try:
+            from ..providers.live import parse_response, verify_prepared_call
+            from .output_wire import wire_messages, verify_output_wire
+            profile = ModelProfile.model_validate(operation["profile"])
+            prepared = PreparedModelCall.model_validate(operation["prepared"])
+            raw_response = RawModelResponse.model_validate_json(raw_record["raw_json"])
+            config = json.loads(execution["config_json"])
+            if digest(config) != execution["config_sha256"]:
+                raise ValueError("Frozen execution configuration hash differs")
+            profiles = _configured_profiles(config)
+            if (profiles or config.get("runtime_config_schema") == "execution-config/v1") and profile.model_dump(mode="json") not in profiles:
+                raise ValueError("Operation profile is absent from the original frozen configuration")
+            if (call["model"] != profile.model or call["request_sha256"] != prepared.request_fingerprint
+                    or operation["request"].get("prepared") != operation["prepared"]
+                    or raw_response.request_fingerprint != prepared.request_fingerprint
+                    or call["response_sha256"] != hashlib.sha256(base64.b64decode(raw_response.body_base64, validate=True)).hexdigest()
+                    or json.loads(call["response_json"]) != json.loads(raw_record["raw_json"])):
+                raise ValueError("Model, wire or captured response projection differs")
+            verify_output_wire(profile, prepared, operation["request"])
+            verify_prepared_call(profile, prepared, messages=wire_messages(operation["request"]), tools=[])
+            parsed = parse_response(raw_response, prepared=prepared, tools=[], operation_id=operation_id)
+            if str(parsed.response_metadata.get("model", "")).casefold() != profile.model.casefold():
+                raise ValueError("Captured provider model differs from the frozen identity")
+            if not isinstance(parsed.content, str):
+                raise ValueError("Captured content is not a completed JSON string")
+        except (ValueError, TypeError, KeyError, FrameworkError) as error:
+            raise FrameworkError("operation_receipt_invalid", "Saved result proof failed: " + str(error)) from error
+        return {"operation_id": operation_id, "call_id": operation_id, "raw_id": raw_record["raw_id"],
+                "raw_hash": raw_record["raw_hash"], "content": parsed.content,
+                "finish_reason": parsed.response_metadata.get("finish_reason"), "transport_status": "response_captured",
+                "billing_status": attempt["billing_status"],
+                "job_id": operation["job_id"], "origin_job_id": operation["job_id"],
+                "origin_execution_id": operation["execution_id"], "request_hash": operation["request_hash"],
+                "profile_hash": digest(operation["profile"]), "config_hash": execution["config_sha256"],
+                "model": profile.model, "model_family": profile.model_family,
+                "continuation_id": None}
+
+    def preview_json_recovery(self, operation_id, request=None):
+        """Read-only proof using syntax first, then original field shape if needed."""
+        from .json_syntax import recover_container_syntax, recover_contract_closure, recover_redundant_closures
+        operation = self._operation(operation_id)
+        original = operation.get("original_processing")
+        if not original or original["status"] != "invalid" or original["error_code"] != "model_json_shape":
+            raise FrameworkError("json_recovery_ineligible", "Only an original JSON-shape failure can receive a syntax interpretation")
+        captured = self.captured_response(operation_id, request=request)
+        if captured["finish_reason"] != "stop" or original["raw_id"] != captured["raw_id"]:
+            raise FrameworkError("json_recovery_ineligible", "Recovery needs the exact complete, nontruncated original response")
+        saved_processor = (operation.get('processing') or {}).get('processor_version')
+        processor_version = JSON_RECOVERY_PROCESSOR
+        frozen = operation['request'].get('output_contract')
+        if saved_processor == JSON_REDUNDANT_RECOVERY_PROCESSOR:
+            repaired = recover_redundant_closures(captured['content'])
+            processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
+        elif saved_processor == JSON_CONTRACT_RECOVERY_PROCESSOR:
+            from .output_contract import OutputContract
+            contract = OutputContract.model_validate(frozen)
+            repaired = recover_contract_closure(captured['content'],contract.model_dump(mode='json',by_alias=True)['schema'])
+            processor_version = JSON_CONTRACT_RECOVERY_PROCESSOR
+        else:
+            try:
+                repaired = recover_container_syntax(captured['content'])
+            except FrameworkError as error:
+                if saved_processor == JSON_RECOVERY_PROCESSOR:
+                    raise  # A persisted v1 proof never acquires a newer algorithm.
+                if error.code == 'json_recovery_ambiguous' and frozen:
+                    from .output_contract import OutputContract
+                    contract = OutputContract.model_validate(frozen)
+                    repaired = recover_contract_closure(captured['content'],contract.model_dump(mode='json',by_alias=True)['schema'])
+                    processor_version = JSON_CONTRACT_RECOVERY_PROCESSOR
+                elif error.code == 'json_recovery_ineligible':
+                    repaired = recover_redundant_closures(captured['content'])
+                    processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
+                else:
+                    raise
+        interpretation = ('redundant_closures_interpretation' if processor_version == JSON_REDUNDANT_RECOVERY_PROCESSOR
+                          else 'single_closure_interpretation')
+        payload = {"result": repaired["result"], "syntax": repaired["proof"], "request_hash": captured["request_hash"],
+                   "raw_hash": captured["raw_hash"], "original_processing_id": original["processing_id"],
+                   "original_error": {"code": original["error_code"], "message": original["error"]}}
+        identity = "process-" + digest([operation_id, captured["raw_id"], processor_version])[:32]
+        saved = row(self.conn, "SELECT * FROM execution_processing WHERE processing_id=?", (identity,))
+        if saved and (saved["status"] != "valid" or saved["raw_id"] != captured["raw_id"] or
+                      saved["operation_id"] != operation_id or saved["processor_version"] != processor_version or
+                      saved["result_json"] != canonical(payload) or saved["error_code"] != interpretation):
+            raise FrameworkError("operation_receipt_invalid", "Syntax interpretation differs from the original captured characters")
+        return {**{key: value for key, value in captured.items() if key not in {"content", "finish_reason"}},
+                "processing_id": identity, "processing_status": "valid" if saved else "preview",
+                "json_processor_version": processor_version,
+                "result": repaired["result"], "json_recovery": payload, "existing_processing": bool(saved)}
+
+    def recover_json(self, operation_id, *, job_id):
+        """Append local syntax proof; retain the original failed processor and every raw byte."""
+        with transaction(self.conn):
+            require_job(self.conn, job_id, publish=True)
+            preview = self.preview_json_recovery(operation_id)
+            operation = self._operation(operation_id)
+            self._binding(operation, job_id, publish=True)
+            self._settle(operation, operation["raw"])
+            if not preview["existing_processing"]:
+                self.conn.execute("INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)", (
+                    preview["processing_id"], operation_id, preview["raw_id"], preview["json_processor_version"], "valid",
+                    canonical(preview["json_recovery"]), ('redundant_closures_interpretation'
+                        if preview['json_processor_version'] == JSON_REDUNDANT_RECOVERY_PROCESSOR else 'single_closure_interpretation'),
+                    canonical(preview["json_recovery"]["original_error"]), now()))
+        return self.verify_receipt(operation_id, job_id)
+
+    @memoized_read
+    def saved_result(self, operation_id, request=None):
+        """Read a verified original or explicitly persisted syntax result, never perform recovery."""
+        operation = self._operation(operation_id)
+        processing = operation["processing"]
+        if not operation["raw"] or not processing or processing["status"] != "valid" or processing["raw_id"] != operation["raw"]["raw_id"]:
+            raise FrameworkError("operation_not_processed", "No valid complete response has been locally processed")
+        if processing["processor_version"] in {JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR, JSON_REDUNDANT_RECOVERY_PROCESSOR}:
+            preview = self.preview_json_recovery(operation_id, request=request)
+            if not preview["existing_processing"]:
+                raise FrameworkError("operation_not_processed", "Syntax recovery has not been explicitly recorded")
+            return {key: value for key, value in preview.items() if key != "existing_processing"}
+        captured = self.captured_response(operation_id, request=request)
+        try:
+            result = parse_json_object(captured["content"])
+            if result != json.loads(processing["result_json"]):
+                raise ValueError("Saved parsed result differs from original raw content")
+        except (ValueError, TypeError) as error:
+            raise FrameworkError("operation_receipt_invalid", "Saved result proof failed: " + str(error)) from error
+        return {**{key: value for key, value in captured.items() if key not in {"content", "finish_reason"}},
+                "processing_id": processing["processing_id"], "processing_status": "valid", "result": result}
+
+    def reconcile(self, operation_id):
+        """A new fenced owner may classify an abandoned send, but never resend it."""
+        with transaction(self.conn):
+            context = current_context(self.conn)
+            owner = row(self.conn, "SELECT * FROM execution_owner WHERE singleton=1")
+            token = context.get("owner_token") if context else None
+            if (not token or not owner or owner["owner_id"] != token["owner_id"] or
+                    owner["epoch"] != token["epoch"] or (owner["expires_at"] or 0) <= self.clock()):
+                raise FrameworkError("runtime_lease_lost", "Reconciliation requires the current topic owner")
+            operation = self._operation(operation_id)
+            if operation["raw"]:
+                return operation
+            for attempt in operation["attempts"]:
+                if attempt["transport_status"] == "dispatching" and json.loads(attempt["owner_json"]) != token:
+                    self.record_failure(operation_id, attempt["number"], FrameworkError(
+                        "outcome_unknown", "Previous owner lost before a complete response was captured"))
+            return self._operation(operation_id)

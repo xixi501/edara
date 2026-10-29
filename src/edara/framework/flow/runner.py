@@ -4,6 +4,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..policy.entrypoints import execute_function
+from ..policy.runtime import load_profile
+
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile
 from ..p3.fake import heuristic_editor, heuristic_final_review
@@ -12,21 +15,29 @@ from ..p4b.experiment import P4bExperiment
 from ..p4b.fake import heuristic_generate, heuristic_judge
 from ..p1a.client import LiveModelClient
 from ..p1b.fake import FixtureJsonClient
+from ..policy.runtime import build_reviewers
 
 
-def _profile(path: str | Path) -> ModelProfile:
-    value = json.loads(Path(path).read_text(encoding="utf-8"))
-    if isinstance(value.get("models"), dict):
-        value = value["models"].get("evidence") or next(iter(value["models"].values()))
-    elif isinstance(value.get("profile"), dict):
-        value = value["profile"]
-    return ModelProfile.model_validate(value)
+def _profile(value) -> ModelProfile:
+    return load_profile(value)
+
 
 
 def run_existing(workspace: str | Path, *, mode: str = "fake", model_config: str | Path | None = None,
                  critic_config: str | Path | None = None, p3_budget_microusd: int = 1_000_000,
                  p4b_budget_microusd: int = 1_000_000, new_p3: bool = False,
-                 repeats: int = 3) -> dict:
+                 repeats: int = 3, review_model_configs=(), review_arbiter_model_config=None,
+                 execution_context=None) -> dict:
+    arguments = dict(locals())
+    return execute_function(workspace, kind="flow", budget_microusd=p3_budget_microusd + p4b_budget_microusd,
+                            arguments=arguments, run=lambda values: _run_existing(**values))
+
+
+def _run_existing(workspace: str | Path, *, mode: str = "fake", model_config: str | Path | None = None,
+                 critic_config: str | Path | None = None, p3_budget_microusd: int = 1_000_000,
+                 p4b_budget_microusd: int = 1_000_000, new_p3: bool = False,
+                 repeats: int = 3, review_model_configs=(), review_arbiter_model_config=None,
+                 execution_context=None) -> dict:
     out = Path(workspace)
     if not (out / "research.db").exists():
         raise FrameworkError("workspace_missing", "Flow needs an existing P2 workspace")
@@ -35,8 +46,13 @@ def run_existing(workspace: str | Path, *, mode: str = "fake", model_config: str
     profile = _profile(model_config) if model_config else None
     critic = _profile(critic_config) if critic_config else None
 
-    p3 = P3Runner(out, mode=mode, budget_microusd=p3_budget_microusd)
+    p3 = P3Runner(out, mode=mode, budget_microusd=p3_budget_microusd,
+                  execution_context=execution_context)
     try:
+        p3.reviewers, p3.arbiter = build_reviewers(p3.db,
+            {"review_model_configs": list(review_model_configs),
+             "review_arbiter_model_config": review_arbiter_model_config},
+            mode=mode, budget_microusd=p3_budget_microusd)
         if mode == "fake":
             fixture = FixtureJsonClient(p3_editor=heuristic_editor, p3_final_review=heuristic_final_review)
             p3.editor_client = fixture

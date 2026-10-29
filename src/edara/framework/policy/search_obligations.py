@@ -1,0 +1,473 @@
+"""Versioned Topic-first and source-atom search obligations over existing receipts.
+
+This module only reads existing contracts, scientific bindings and R2 facts. It
+never creates a search, a need, a Review or a second scientific ledger.
+"""
+from __future__ import annotations
+
+import json
+
+from ..domain.contracts import FrameworkError
+from ..execution.store import digest, has_table, row, rows
+
+PROTOCOL = 'topic-first-atom/v1'
+CORE_PROTOCOL = 'topic-core-first-atom/v2'
+GATE_CODES = {'topic_search_required', 'atom_search_required', 'technical_basis_unbound',
+              'atom_search_technical_pending', 'atom_search_unknown'}
+
+
+def mandate(conn):
+    from .science import PolicyScienceService
+    return PolicyScienceService(conn).mandate() or {}
+
+
+def current_policy(conn, version=None):
+    if version is not None:
+        return version.get('provenance', {}).get('evidence_search_policy')
+    return mandate(conn).get('evidence_search_policy')
+
+
+def enabled(conn, version=None):
+    return current_policy(conn, version) in {PROTOCOL, CORE_PROTOCOL}
+
+
+def validate_policy(value):
+    if value not in (None, PROTOCOL, CORE_PROTOCOL):
+        raise FrameworkError('evidence_search_policy_invalid', 'Unknown frozen evidence search policy')
+    return value
+
+
+def topic_state(conn):
+    from .run_requirements import completion
+    value = completion(conn, mandate(conn))
+    searches = value.get('searches', [])
+    complete = bool(searches) and value.get('search_completed') is True
+    return {'completed': complete, 'count': len(searches),
+            'status': ('searched_with_results' if any(s.get('hit_ids') for s in searches) else 'searched_no_hits') if complete else 'topic_search_required',
+            'searches': [{k: s[k] for k in ('job_id', 'original_search_job_id', 'query_key', 'response_hash')} for s in searches]}
+
+
+def require_topic(conn):
+    if enabled(conn) and not topic_state(conn)['completed']:
+        raise FrameworkError('topic_search_required', 'Complete an ordinary Topic search before authoring an Idea; seeds and atom searches cannot replace it')
+
+
+def required_atoms(conn, basis):
+    """Conservative closure of all actual technical source dependencies.
+
+    No caller-controlled critical flag can remove a parent, gap or mechanism
+    dependency. Prospective hypotheses are never inserted as source evidence.
+    """
+    from ..research.service import ResearchService
+    from .atom_evidence import atom_binding
+    service = ResearchService(conn)
+    pending, visited, evidence_ids, mechanisms, unresolved = [basis], set(), set(), set(), []
+    while pending:
+        item = pending.pop()
+        identity = item.get('version_id')
+        if identity:
+            if identity in visited:
+                continue
+            visited.add(identity)
+        payload = item.get('payload', item.get('target') or {})
+        evidence_ids.update(e['evidence_id'] for e in item.get('evidence', []) if e.get('evidence_id'))
+        evidence_ids.update(payload.get('evidence_ids', []))
+        evidence_ids.update(payload.get('required_evidence', []))
+        for claim in payload.get('claims', []):
+            evidence_ids.update(claim.get('evidence_ids', []))
+        mechanisms.update(payload.get('mechanism_ids', []))
+        materials = list(item.get('materials', []))
+        if payload.get('gap_id'):
+            try:
+                materials.append(service._material('gap', payload['gap_id']))
+            except FrameworkError:
+                unresolved.append('gap:' + str(payload['gap_id']))
+        for material in materials:
+            data = material.get('payload', {})
+            evidence_ids.update(data.get('evidence_ids', []))
+            mechanisms.update(data.get('mechanism_ids', []))
+            if material.get('kind') == 'mechanism':
+                mechanisms.add(material['id'])
+        for parent in [*item.get('dependencies', []), *item.get('upstream', [])]:
+            identity = parent.get('version_id')
+            value = service.get_version(identity) if identity else None
+            if value:
+                pending.append(value)
+            elif identity:
+                unresolved.append('version:' + identity)
+    for identity in mechanisms:
+        links = rows(conn, 'SELECT evidence_id FROM p2_mechanism_links WHERE mechanism_id=?', (identity,)) if has_table(conn, 'p2_mechanism_links') else []
+        if not links:
+            unresolved.append('mechanism:' + identity)
+        evidence_ids.update(x['evidence_id'] for x in links)
+    targets = {}
+    for identity in sorted(evidence_ids):
+        try:
+            evidence = service._evidence(identity)
+            if evidence['kind'] == 'atom':
+                targets[identity] = atom_binding(conn, identity)
+                continue
+            links = rows(conn, "SELECT atom_id FROM relations WHERE statement_id=? AND status='admitted' AND review_status IN ('accepted','accepted_with_limits')", (identity,)) if has_table(conn, 'relations') else []
+            links.extend({'atom_id': atom_id} for atom_id in reviewed_cross_atoms(conn, identity))
+            if not links:
+                unresolved.append('statement:' + identity)
+            for link in links:
+                targets[link['atom_id']] = atom_binding(conn, link['atom_id'])
+        except FrameworkError:
+            unresolved.append('evidence:' + identity)
+    return list(targets.values()), sorted(set(unresolved))
+
+
+def _atom_status(conn, binding):
+    from .atom_evidence import costs
+    from .run_requirements import _query, _under
+    found = []
+    if has_table(conn, 'policy_evidence_needs'):
+        for need in rows(conn, 'SELECT need_id,target_json FROM policy_evidence_needs ORDER BY created_at,need_id'):
+            target = json.loads(need['target_json'])
+            if all(target.get(k) == v for k, v in binding.items()):
+                found.append((need['need_id'], target))
+    result = {**binding, 'status': 'atom_search_required', 'need_ids': [n for n, _ in found],
+              'last_outcome': None, 'blocking_reasons': ['atom_search_required'], 'receipts': []}
+    jobs = {}
+    technical, unknown, pending = False, False, False
+    for need_id, target in found:
+        rounds = rows(conn, 'SELECT * FROM policy_evidence_rounds WHERE need_id=? ORDER BY ordinal', (need_id,))
+        roots = [r['job_id'] for r in rounds]
+        if roots:
+            marks = ','.join('?' for _ in roots)
+            for saved in rows(conn, 'WITH RECURSIVE needed(job_id) AS (SELECT job_id FROM jobs WHERE job_id IN (' + marks + ') UNION SELECT j.job_id FROM jobs j JOIN needed n ON j.parent_job_id=n.job_id) SELECT j.* FROM jobs j JOIN needed n ON n.job_id=j.job_id', tuple(roots)):
+                jobs[saved['job_id']] = saved
+            missing = [json.loads(j.get('result') or '{}').get('reused_from') for j in list(jobs.values())]
+            while missing:
+                identity = missing.pop()
+                if identity and identity not in jobs:
+                    original = row(conn, 'SELECT * FROM jobs WHERE job_id=?', (identity,))
+                    if original:
+                        jobs[identity] = original
+                        missing.append(json.loads(original.get('result') or '{}').get('reused_from'))
+        expense = costs(conn, roots)
+        unknown |= expense['unknown_microusd'] > 0
+        if jobs and has_table(conn, 'execution_attempts'):
+            identities = tuple(jobs)
+            marks = ','.join('?' for _ in identities)
+            consumers = 'o.job_id IN (' + marks + ')'
+            values = identities
+            if has_table(conn, 'execution_continuations'):
+                consumers += ' OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id IN (' + marks + '))'
+                values += identities
+            unknown |= bool(row(conn, "SELECT 1 AS found FROM execution_attempts a JOIN execution_operations o ON o.operation_id=a.operation_id WHERE (" + consumers + ") AND (a.transport_status='outcome_unknown' OR a.billing_status='billing_unknown') LIMIT 1", values))
+        for turn in rounds:
+            request = json.loads(turn['request_json'])
+            value = json.loads(turn['result_json'] or '{}')
+            parent = jobs.get(turn['job_id'])
+            if turn['status'] != 'done':
+                pending = True
+                technical = True
+                continue
+            if (not parent or parent.get('status') != 'done' or request.get('target') != target
+                    or value.get('protocol') != 'atom-evidence/v1' or value.get('evidence_target') != target):
+                technical = True
+                continue
+            receipts = []
+            for query in jobs.values():
+                if query.get('kind') != 'scout_query' or not _under(query, parent, jobs):
+                    continue
+                inputs = json.loads(query.get('payload') or '{}').get('search_input', {})
+                if inputs.get('evidence_target') != target or inputs.get('query') not in request.get('queries', []):
+                    continue
+                try:
+                    receipts.append(_query(query, jobs, research_mode(conn)))
+                except (FrameworkError, ValueError, TypeError, KeyError):
+                    continue
+            if not receipts:
+                technical = True
+                continue
+            if value.get('acquisition_failures') and not any(r.get('status') == 'admitted' for r in value.get('reads', [])):
+                technical = True
+                continue
+            result['last_outcome'] = value.get('search_outcome')
+            result['receipts'].append({'need_id': need_id, 'job_id': turn['job_id'],
+                'result_sha256': digest(value), 'query_jobs': [q['job_id'] for q in receipts],
+                'search_outcome': value.get('search_outcome'), 'limitations': value.get('unread_source_refs', [])})
+    if unknown:
+        result.update(status='atom_search_unknown', blocking_reasons=['atom_search_unknown'])
+    elif pending:
+        result.update(status='atom_search_technical_pending', blocking_reasons=['atom_search_technical_pending'])
+    elif result['receipts']:
+        result.update(status='searched', blocking_reasons=[])
+    elif technical:
+        result.update(status='atom_search_technical_pending', blocking_reasons=['atom_search_technical_pending'])
+    result['completed'] = result['status'] == 'searched'
+    return result
+
+
+def basis_projection(conn, basis, *, required=True):
+    if not enabled(conn):
+        return {'protocol': None, 'status': 'not_required', 'topic_search': {'completed': False, 'count': 0, 'status': 'not_required'},
+                'atoms': {'required': 0, 'completed': 0, 'pending': 0, 'targets': []}, 'blocking_reasons': []}
+    topic = topic_state(conn)
+    targets, unresolved = required_atoms(conn, basis) if basis is not None else ([], [])
+    states = [_atom_status(conn, target) for target in targets]
+    reasons = [] if topic['completed'] else ['topic_search_required']
+    if required and basis is not None and (unresolved or not targets):
+        reasons.append('technical_basis_unbound')
+    reasons.extend(code for state in states for code in state['blocking_reasons'])
+    reasons = list(dict.fromkeys(reasons))
+    completed = sum(s['status'] == 'searched' for s in states)
+    return {'protocol': current_policy(conn), 'status': reasons[0] if reasons else 'ready', 'topic_search': topic,
+            'atoms': {'required': len(states), 'completed': completed, 'pending': len(states) - completed,
+                      'targets': states, 'unbound': unresolved}, 'blocking_reasons': reasons,
+            'scientific_sufficiency': 'not_determined', 'support_gap_closed': False}
+
+
+def projection(conn, *, version_id=None):
+    if not enabled(conn):
+        return basis_projection(conn, None)
+    from ..research.service import ResearchService
+    version = ResearchService(conn).get_version(version_id) if version_id else None
+    if version is not None and not enabled(conn, version):
+        return {'protocol': None, 'status': 'not_required', 'topic_search': {'completed': False, 'count': 0, 'status': 'not_required'},
+                'atoms': {'required': 0, 'completed': 0, 'pending': 0, 'targets': []}, 'blocking_reasons': []}
+    return basis_projection(conn, version)
+
+
+def require_basis(conn, basis):
+    if current_policy(conn) == CORE_PROTOCOL:
+        from .topic_core import require_ready
+        require_ready(conn)
+    value = basis_projection(conn, basis)
+    if value['blocking_reasons']:
+        raise FrameworkError(value['blocking_reasons'][0], 'Complete the frozen Topic and source-atom search obligations before using this scientific basis')
+    return value
+
+
+def require_version(conn, version_id):
+    value = projection(conn, version_id=version_id)
+    if value['blocking_reasons']:
+        raise FrameworkError(value['blocking_reasons'][0], 'This version still has mandatory evidence-search work before Review or delivery')
+    return value
+
+
+def validate_preferences(value):
+    if value is None or value == {}:
+        return {}
+    from datetime import date
+    keys = {'preferred_year_start', 'allow_older_foundations', 'as_of'}
+    if not isinstance(value, dict) or set(value) != keys:
+        raise FrameworkError('literature_preferences_invalid', 'Use preferred_year_start, allow_older_foundations and as_of')
+    year = value['preferred_year_start']
+    try:
+        cutoff = date.fromisoformat(value['as_of'])
+    except (TypeError, ValueError):
+        raise FrameworkError('literature_preferences_invalid', 'as_of must be an ISO date')
+    if type(year) is not int or not 1 <= year <= cutoff.year or type(value['allow_older_foundations']) is not bool:
+        raise FrameworkError('literature_preferences_invalid', 'Literature preferences need a valid year and explicit foundation flag')
+    return dict(value)
+
+
+def research_mode(conn):
+    recorded = row(conn, "SELECT value FROM meta WHERE key='research_mode'") if has_table(conn, 'meta') else None
+    if recorded:
+        return recorded['value']
+    run = row(conn, 'SELECT mode FROM policy_runs ORDER BY rowid DESC LIMIT 1') if has_table(conn, 'policy_runs') else None
+    return run['mode'] if run else 'live'
+
+
+def metadata_disposition(conn, job_id):
+    """Program receipt: queried metadata is retained, never represented as read."""
+    descendants = rows(conn, "WITH RECURSIVE needed(job_id) AS (SELECT job_id FROM jobs WHERE job_id=? UNION SELECT j.job_id FROM jobs j JOIN needed n ON j.parent_job_id=n.job_id) SELECT j.* FROM jobs j JOIN needed n ON n.job_id=j.job_id WHERE j.kind='scout_query' ORDER BY j.job_id", (job_id,))
+    summaries = []
+    for query in descendants:
+        payload = json.loads(query['payload'] or '{}')
+        if payload.get('search_input', {}).get('evidence_target'):
+            continue
+        result = json.loads(query.get('result') or '{}')
+        good = query['status'] in {'done', 'partial'} and not query.get('error')
+        summaries.append({'job_id': query['job_id'], 'query_key': payload.get('query_key'),
+                          'result_sha256': digest(result), 'status': query['status'],
+                          'outcome': ('metadata_only' if result.get('hit_ids') else 'no_hits') if good else 'transport_failed',
+                          'returned_count': len(result.get('hit_ids', [])), 'fulltext_read': False})
+    return {'protocol': 'topic-search-disposition/v1', 'queries': summaries, 'scientific_acceptance': False}
+
+
+def core_phase_errors(view, action, operation):
+    """Shared phase preconditions; no menu recursion or new task authority."""
+    core = view.get('topic_core') or {}
+    if (core.get('protocol') != CORE_PROTOCOL or core.get('core_set_id') or core.get('usable_for_idea')
+            or action not in {'seek_evidence','assess_evidence'}
+            or action == 'seek_evidence' and operation == 'atom_evidence'):
+        return []
+    stage = core.get('stage')
+    searched = core.get('topic_search') or (view.get('search_obligations') or {}).get('topic_search') or {}
+    if stage in {'topic_search','startup_required','core_revision','core_sources_revision'}:
+        return []
+    if action == 'seek_evidence' and searched.get('status') == 'searched_no_hits':
+        return []
+    pending = core.get('pending_sources') or []
+    if pending:
+        identities = {item.get('candidate_id') for item in pending}
+        paper_ids = {item.get('paper_id') for item in pending if item.get('paper_id')}
+        document_ids = {identity.split(':',1)[1] for identity in identities if isinstance(identity,str)
+                        and identity.startswith(('input-document:','carried-document:'))}
+        available = waiting = False
+        for hit in view.get('literature_hits',[]):
+            if hit.get('hit_id') in identities and not hit.get('admission_status'):
+                waiting |= bool(hit.get('recovery_pending'))
+                available |= not hit.get('recovery_pending')
+        for document in view.get('staged_documents',[]):
+            if document.get('document_sha256') in document_ids and not document.get('processed'):
+                blocked = document.get('recovery_pending') or not document.get('exists',True)
+                waiting |= bool(blocked)
+                available |= not blocked
+        for paper in view.get('source_states',[]):
+            if paper.get('paper_id') in paper_ids and any(not section.get('atomized') for section in paper.get('sections',[])):
+                waiting |= bool(paper.get('recovery_pending'))
+                available |= not paper.get('recovery_pending')
+        if available:
+            return ['topic_source_reading_required']
+        if waiting:
+            return ['topic_source_recovery_required']
+        # Required material can be on another existing directory page. Its
+        # omission is not evidence that another broad query is needed.
+        return ['topic_source_directory_required']
+    if core.get('operations') and stage in {'paper_selection','core_sources_selection','core_sources_review','core_selection','core_review'}:
+        return list(core.get('blocking_reasons') or ['topic_core_stage_required'])
+    return []  # No readable selected material or current core task: a source gap remains.
+
+
+def _deferred_author_basis(view, core):
+    available = sum(not str(view.get('evidence_bindings',{}).get(item['evidence_id'],'unavailable:missing')).startswith('unavailable:')
+                    for item in view.get('evidence',[]))
+    return {'protocol':'author-basis/v1','evidence':{},'versions':{},
+            'available_evidence_count':available,'ready_evidence_ids':[],
+            'status':'deferred_until_core_exploration','stage':core.get('stage')}
+
+
+def observation_projection(conn, view):
+    """Current obligations and legal author subsets share the same source closure."""
+    if not enabled(conn):
+        return basis_projection(conn, None)
+    if current_policy(conn) == CORE_PROTOCOL:
+        from .topic_core import projection as core_projection
+        view['topic_core'] = core_projection(conn)
+        core = view['topic_core']
+        if not core.get('usable_for_idea'):
+            basis = ({'evidence':[{'evidence_id':item['atom_id']} for item in core.get('members',[])]}
+                     if core.get('core_set_id') else None)
+            value = basis_projection(conn,basis,required=bool(basis))
+            value.update(stage=core.get('stage'),status=(core.get('blocking_reasons') or ['topic_core_not_ready'])[0],
+                         blocking_reasons=list(core.get('blocking_reasons') or ['topic_core_not_ready']),
+                         author_basis=_deferred_author_basis(view,core),
+                         stage_guidance=('Explore each frozen core through its atom-targeted evidence Offers; source units do not expand the core set.'
+                             if core.get('core_set_id') else
+                             'Complete this stage: select Topic sources, read selected sources, then form and independently review the core set. '
+                             'Citation-atom search duties are not active before core membership is established. '
+                             'Broad Topic search or generic assessment cannot replace available required source reading; inspect its directory if omitted. '
+                             'Further retrieval remains available for no-result searches, genuine source gaps or independent Core revision feedback.'))
+            if not core.get('core_set_id'):
+                value['atoms']['status']='not_active_before_core_review'
+            return value
+    current = (view.get('research_tree') or {}).get('active_version_ids', [])
+    if current:
+        value = projection(conn, version_id=current[-1])
+    else:
+        assessed = {e for a in view.get('evidence_assessments', []) if a.get('applicable')
+                    for item in a.get('assessments', []) for e in item.get('evidence_refs', [])}
+        evidence = [e for e in view.get('evidence', []) if e['evidence_id'] in assessed]
+        value = basis_projection(conn, {'evidence': evidence}, required=bool(evidence))
+    value['author_basis'] = author_basis_projection(conn, view)
+    if not current and value['status'] == 'ready' and value['author_basis']['available_evidence_count'] and not value['author_basis']['ready_evidence_ids']:
+        value['status'] = 'atom_search_required'
+        value['blocking_reasons'] = ['atom_search_required']
+    return value
+
+
+def author_basis_projection(conn, view):
+    """Readiness of each selectable reference, not an all-corpus prerequisite."""
+    from ..research.service import ResearchService
+    core = view.get('topic_core') or {}
+    if core.get('protocol') == CORE_PROTOCOL and not core.get('usable_for_idea'):
+        return _deferred_author_basis(view,core)
+    def summarize(value):
+        return {'ready': not value['blocking_reasons'],
+                'atom_ids': [a['atom_id'] for a in value['atoms']['targets']],
+                'blocking_reasons': value['blocking_reasons'],
+                'binding_fingerprint': digest(value)}
+    evidence = {}
+    for item in view.get('evidence', []):
+        identity = item['evidence_id']
+        if str(view.get('evidence_bindings', {}).get(identity, 'unavailable:missing')).startswith('unavailable:'):
+            continue
+        evidence[identity] = summarize(basis_projection(conn, {'evidence': [{'evidence_id': identity}]}))
+    versions = {}
+    service = ResearchService(conn)
+    for item in view.get('research', {}).get('artifacts', []):
+        version = service.get_version(item['version_id'])
+        if version:
+            versions[version['version_id']] = summarize(basis_projection(conn, version))
+    return {'protocol': 'author-basis/v1', 'evidence': evidence, 'versions': versions,
+            'available_evidence_count': len(evidence),
+            'ready_evidence_ids': sorted(k for k, v in evidence.items() if v['ready'])}
+
+
+def author_offer_basis(view, *, target=None, parents=()):
+    """Pure frozen-observation check used by both menu and selection contracts."""
+    saved = (view.get('search_obligations') or {}).get('author_basis')
+    if not saved or saved.get('protocol') != 'author-basis/v1':
+        return None  # Previously frozen observations retain their exact old menu.
+    fixed = sorted({v for v in (target, *parents) if v})
+    core = view.get('topic_core') or {}
+    if core.get('protocol') == CORE_PROTOCOL and not core.get('usable_for_idea'):
+        return {'protocol':'author-basis/v1','ready_evidence_ids':[],'fixed_version_bindings':{},
+                'blocking_reasons':list(core.get('blocking_reasons') or ['topic_core_not_ready'])}
+    reasons, bindings = [], {}
+    for identity in fixed:
+        binding = saved['versions'].get(identity)
+        if not binding:
+            reasons.append('technical_basis_unbound')
+        else:
+            bindings[identity] = binding['binding_fingerprint']
+            reasons.extend(binding['blocking_reasons'])
+    core = view.get('topic_core')
+    if core and core.get('protocol') == CORE_PROTOCOL and not core.get('usable_for_idea'):
+        reasons.extend(core.get('blocking_reasons') or ['topic_core_not_ready'])
+    ready = saved['ready_evidence_ids']
+    if not fixed and not ready:
+        reasons.append('atom_search_required' if saved['available_evidence_count'] else 'body_evidence_required')
+    return {'protocol': 'author-basis/v1', 'ready_evidence_ids': ready, 'fixed_version_bindings': bindings,
+            'blocking_reasons': list(dict.fromkeys(reasons))}
+
+
+def reviewed_cross_atoms(conn, statement_id):
+    """Resolve a supplemented Statement only through its exact independent Review."""
+    from ..p1b.agents import _sha, _canonical
+    from .atom_evidence import validate_target
+    if not all(has_table(conn, t) for t in ('p2_target_edge_bindings', 'p2_cross_edges', 'reviews')):
+        return []
+    found = []
+    for edge in rows(conn, "SELECT edge_id,src_evidence,dst_evidence,relation,reason,conditions FROM p2_cross_edges WHERE src_evidence=? AND status='admitted'", (statement_id,)):
+        saved = row(conn, 'SELECT target_json,assessment_json FROM p2_target_edge_bindings WHERE edge_id=?', (edge['edge_id'],))
+        if not saved:
+            continue
+        try:
+            target = validate_target(conn, json.loads(saved['target_json']))
+            if edge['dst_evidence'] != target['atom_id']:
+                continue
+            endpoints = []
+            for identity in (edge['src_evidence'], edge['dst_evidence']):
+                endpoint = row(conn, "SELECT e.evidence_id,e.paper_id,e.section_id,e.kind,e.claim,e.payload,e.quote,e.quote_start,e.quote_end,p.raw_sha256,s.text_sha256,s.title section_title FROM evidence e JOIN papers p ON p.paper_id=e.paper_id JOIN sections s ON s.section_id=e.section_id WHERE e.evidence_id=? AND e.status='admitted'", (identity,))
+                if endpoint is None:
+                    break
+                endpoint['payload'] = json.loads(endpoint['payload'])
+                endpoints.append(endpoint)
+            if len(endpoints) != 2:
+                continue
+            artifact = {'evidence_target': target, 'relation': {**edge, 'conditions': json.loads(edge['conditions'])},
+                        'assessment': json.loads(saved['assessment_json']), 'endpoints': endpoints}
+            reviewed = row(conn, "SELECT review_id FROM reviews WHERE target_kind='cross_relation' AND target_id=? AND target_sha256=? AND reviewer='independent-critic/v1' AND verdict IN ('accepted','accepted_with_limits')", (edge['edge_id'], _sha(_canonical(artifact))))
+            if reviewed:
+                found.append(target['atom_id'])
+        except (FrameworkError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(set(found))

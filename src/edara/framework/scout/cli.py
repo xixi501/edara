@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..p1a.db import Database
 from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..scout.admission import AdmissionRunner
@@ -38,7 +39,7 @@ def _parser():
     admit.add_argument("--max-sections", type=int, default=3)
     for name in ("status", "references"):
         c.add_parser(name).add_argument("--workspace", type=Path, required=True)
-    return p
+    return execution_cli(p, ("run", "admit"))
 
 
 def _print(value):
@@ -46,12 +47,16 @@ def _print(value):
 
 
 def main(argv=None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
+        args = restore_cli(parser, args, argv)
         if args.command == "run":
             client = FakeSearchClient(heuristic_search) if args.mode == "fake" else ArxivSearchClient()
             runner = ScoutRunner(args.workspace, client, mode=args.mode,
                                  max_results=args.max_results, max_queries=args.max_queries)
+            runner.db.research_execution_context = cli_origin(args, "edara-scout")
+            runner.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
                 result = runner.run(args.topic, args.query)
             finally:
@@ -59,8 +64,10 @@ def main(argv=None) -> int:
             _print(result)
             return 0 if result["status"] in {"done", "partial"} else 1
         if args.command == "admit":
-            parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+            parser_config = (args.parser_config if isinstance(args.parser_config, dict) else json.loads(args.parser_config.read_text(encoding="utf-8"))) if args.parser_config else None
             runner = AdmissionRunner(args.workspace)
+            runner.db.research_execution_context = cli_origin(args, "edara-scout")
+            runner.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
                 result = runner.run(args.hit_id, document=args.document, mode=args.mode,
                                     model_config=args.model_config, parser_config=parser_config,
@@ -82,11 +89,11 @@ def main(argv=None) -> int:
         db.close()
         return 0
     except FrameworkError as error:
-        print(json.dumps({"error": {"code": error.code, "message": str(error)}}, ensure_ascii=False),
+        print(json.dumps({"error": {"code": error.code, "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, ensure_ascii=False),
               file=sys.stderr)
         return 2
     except Exception as error:
-        print(json.dumps({"error": {"code": "execution_error", "message": str(error)}}, ensure_ascii=False),
+        print(json.dumps({"error": {"code": "execution_error", "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, ensure_ascii=False),
               file=sys.stderr)
         return 1
 

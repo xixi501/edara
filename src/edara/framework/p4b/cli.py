@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..domain.live import ModelProfile
 from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
@@ -37,7 +38,7 @@ def _parser():
     mt.add_argument("--output-dir", type=Path)
     for name in ("status", "recompute", "report"):
         c.add_parser(name).add_argument("--workspace", type=Path, required=True)
-    return p
+    return execution_cli(p, ("run",))
 
 
 def _print(value, *, error=False):
@@ -49,7 +50,7 @@ def _print(value, *, error=False):
 
 
 def _profile(path: Path) -> ModelProfile:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = dict(path) if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value.get("models"), dict):
         value = value["models"].get("evidence") or next(iter(value["models"].values()))
     elif isinstance(value.get("profile"), dict):
@@ -58,11 +59,15 @@ def _profile(path: Path) -> ModelProfile:
 
 
 def main(argv=None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
+        args = restore_cli(parser, args, argv)
         if args.command == "run":
             experiment = P4bExperiment(args.workspace, generator_client=None, judge_client=None,
                                        budget_microusd=args.budget_microusd, repeats=args.repeats)
+            experiment.db.research_execution_context = cli_origin(args, "edara-p4b")
+            experiment.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
                 if args.mode == "fake":
                     experiment.generator_client = FixtureJsonClient(p4b_generate=heuristic_generate)
@@ -108,6 +113,8 @@ def main(argv=None) -> int:
         if args.command == "recompute":
             experiment = P4bExperiment(args.workspace, generator_client=None, judge_client=None,
                                        budget_microusd=1_000_000, repeats=3)
+            experiment.db.research_execution_context = cli_origin(args, "edara-p4b")
+            experiment.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
                 result = experiment.recompute()
             finally:
@@ -130,10 +137,10 @@ def main(argv=None) -> int:
             return 0
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
-        _print({"error": {"code": error.code, "message": str(error)}}, error=True)
+        _print({"error": {"code": error.code, "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 2
     except Exception as error:
-        _print({"error": {"code": "execution_error", "message": str(error)}}, error=True)
+        _print({"error": {"code": "execution_error", "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 1
 
 

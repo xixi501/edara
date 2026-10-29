@@ -1,0 +1,381 @@
+"""Current workbench reads over R1/R2; no historical Policy packet construction."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from urllib.parse import quote
+
+from ..domain.contracts import FrameworkError
+from ..execution.read_scope import scoped_read
+from ..execution.service import RuntimeService
+from ..execution.store import digest, has_table, row, rows
+from ..research.service import ResearchService
+
+
+HISTORY = {
+    'families': ('policy_science_families', 'family_id', None),
+    'admissions': ('policy_science_admissions', 'admission_id', 'data_json'),
+    'outcomes': ('policy_science_outcomes', 'step_id', 'data_json'),
+    'strategy_windows': ('policy_science_windows', 'window_id', 'data_json'),
+    'conclusions': ('policy_science_conclusions', 'conclusion_id', 'data_json'),
+    'executions': ('execution_state', 'execution_id', None),
+    'versions': ('research_versions', 'version_id', 'payload_json'),
+    'decisions': ('policy_steps', 'step_id', None),
+    'operations': ('execution_operations', 'operation_id', None),
+    'calls': ('calls', 'call_id', None),
+}
+
+
+def prefix(conn):
+    from .server import _run_id
+    database = next((item[2] for item in conn.execute('PRAGMA database_list') if item[1] == 'main'), '')
+    return '/api/runs/' + _run_id(Path(database).parent)
+
+
+def history_link(base, collection, identity):
+    encoded = quote(str(identity), safe='')
+    route = {'families': '/families/'+encoded+'/progress', 'executions': '/executions/'+encoded,
+             'versions': '/versions/'+encoded, 'decisions': '/policy/decisions/'+encoded,
+             'operations':'/operations/'+encoded}.get(collection)
+    return base + (route or '/workbench-history/'+collection+'/'+encoded)
+
+
+def _history_scope(conn, collection, alias=''):
+    # Scope metadata by its original R1/R2 identity, without loading saved bodies.
+    from ..policy import research_rounds
+    if research_rounds.active_id(conn) is None:
+        return '', ()
+    identity = research_rounds.scope_id(conn)
+    alias = alias or HISTORY[collection][0]+'.'
+    def execution(field):
+        return "(SELECT json_extract(e.config_json,'$.round_id') FROM execution_state e WHERE e.execution_id="+field+") IS ?"
+    def job(field):
+        return "(SELECT json_extract(e.config_json,'$.round_id') FROM jobs j LEFT JOIN execution_state e ON e.execution_id=j.execution_id WHERE j.job_id="+field+") IS ?"
+    if collection == 'versions':
+        condition = "json_extract("+alias+"provenance_json,'$.round_id') IS ?"
+    elif collection == 'executions':
+        condition = "json_extract("+alias+"config_json,'$.round_id') IS ?"
+    elif collection == 'operations':
+        condition = execution(alias+'execution_id')
+    elif collection in {'calls','admissions'}:
+        condition = job(alias+'job_id')
+    elif collection == 'decisions':
+        condition = "(SELECT json_extract(e.config_json,'$.round_id') FROM policy_runs p LEFT JOIN execution_state e ON e.execution_id=p.execution_id WHERE p.policy_run_id="+alias+"policy_run_id) IS ?"
+    elif collection == 'families':
+        condition = "(SELECT json_extract(v.provenance_json,'$.round_id') FROM research_versions v WHERE v.version_id="+alias+"origin_version_id) IS ?"
+    elif collection == 'outcomes':
+        condition = "(SELECT json_extract(e.config_json,'$.round_id') FROM policy_science_admissions a JOIN jobs j ON j.job_id=a.job_id LEFT JOIN execution_state e ON e.execution_id=j.execution_id WHERE a.admission_id="+alias+"admission_id) IS ?"
+    else:
+        condition = "json_extract("+alias+"data_json,'$.round_id') IS ?"
+    return ' WHERE '+condition, (identity,)
+
+
+def _history_total(conn, collection):
+    table = HISTORY[collection][0]
+    where, parameters = _history_scope(conn, collection)
+    return conn.execute('SELECT COUNT(*) FROM '+table+where, parameters).fetchone()[0] if has_table(conn, table) else 0
+
+
+def history_index(conn):
+    base = prefix(conn)
+    return {'projection': 'history-index/v1', 'collections': [
+        {'collection': name, 'total': _history_total(conn, name),
+         'url': base+'/workbench-history?collection='+name+'&cursor=0&limit=20'}
+        for name, (table, _, _) in HISTORY.items()],
+        'full_view_url': base+'/workbench-state?view=full', 'experiment_url': base+'/experiment-state',
+        'tree_url': base+'/research-tree', 'atom_evidence_url': base+'/atom-evidence',
+        'research_requests_url':base+'/research-requests', 'contract_versions_url':base+'/topic-contract/versions',
+        'ledger_url':base+'/ledger'}
+
+
+@scoped_read
+def history_page(conn, collection, cursor=0, limit=20):
+    if collection not in HISTORY or type(cursor) is not int or cursor < 0 or type(limit) is not int or not 1 <= limit <= 100:
+        raise FrameworkError('history_page_invalid', 'Use a known collection, nonnegative cursor and bounded page size')
+    table, key, body = HISTORY[collection]
+    total = _history_total(conn, collection)
+    where, parameters = _history_scope(conn, collection)
+    selected = []
+    if total:
+        # Only bounded metadata crosses this route. Full stored JSON is read by ID.
+        if body:
+            fields = ",json_extract("+body+",'$.title','$.status','$.reason','$.created_at','$.decision.action','$.result.status','$.objective','$.execution_result') AS summary"
+            if 'created_at' in {c[1] for c in conn.execute('PRAGMA table_info('+table+')')}:
+                fields += ',created_at'
+        elif collection == 'executions':
+            fields = ",desired_control AS status,created_at"
+        elif collection == 'decisions':
+            fields = ",action AS title,status,created_at"
+        elif collection == 'calls':
+            fields = ',kind AS title,phase AS status,created_at'
+        else:
+            fields = ',created_at'
+        query = 'SELECT '+key+' AS id'+fields+' FROM '+table+where+' ORDER BY rowid DESC LIMIT ? OFFSET ?'
+        if collection == 'executions':
+            where, parameters = _history_scope(conn, collection, 's.')
+            query = "SELECT s.execution_id AS id,j.status,json_extract(j.payload,'$.kind') AS title,s.created_at FROM execution_state s LEFT JOIN jobs j ON j.job_id=s.execution_id"+where+" ORDER BY s.rowid DESC LIMIT ? OFFSET ?"
+        elif collection == 'operations':
+            where, parameters = _history_scope(conn, collection, 'o.')
+            query = "SELECT o.operation_id AS id,c.kind AS title,o.created_at,(SELECT a.transport_status FROM execution_attempts a WHERE a.operation_id=o.operation_id ORDER BY a.number DESC LIMIT 1) AS status FROM execution_operations o LEFT JOIN calls c ON c.call_id=o.operation_id ORDER BY o.rowid DESC LIMIT ? OFFSET ?"
+            query = query.replace(" ORDER BY o.rowid", where+" ORDER BY o.rowid")
+        for item in rows(conn, query, (*parameters, limit, cursor)):
+            summary = json.loads(item.pop('summary') or '[null,null,null,null,null,null,null,null]') if body else [None]*8
+            title = item.get('title') or summary[0] or summary[6] or summary[4] or summary[2] or item['id']
+            selected.append({'id':item['id'], 'title':str(title)[:240], 'title_truncated':len(str(title))>240,
+                'status':item.get('status') or summary[1] or summary[5] or summary[7], 'created_at':item.get('created_at') or summary[3],
+                'detail_url':history_link(prefix(conn), collection, item['id'])})
+    return {'collection':collection,'total':total,'items':selected,'cursor':cursor,'limit':limit,'order':'newest_first',
+            'cursor_scope':'current_collection_order; refresh to include newly appended records',
+            'next_cursor':cursor+limit if cursor+limit<total else None}
+
+
+@scoped_read
+def history_detail(conn, collection, identity):
+    if collection not in HISTORY:
+        raise FrameworkError('history_page_invalid', 'Unknown historical collection')
+    table, key, body = HISTORY[collection]
+    value = row(conn, 'SELECT * FROM '+table+' WHERE '+key+'=?', (identity,)) if has_table(conn, table) else None
+    if value is None:
+        raise FrameworkError('history_item_missing', 'The exact historical record does not exist')
+    return {'collection':collection,'id':identity,'record':json.loads(value[body]) if body else value,
+            'stored_record':value}
+
+
+def _tree(conn):
+    from ..policy import research_tree
+    if not research_tree.enabled(conn):
+        return None
+    cursor = research_tree.current_cursor(conn)
+    settings = research_tree.configuration(conn) or {}
+    branches = {item['branch_id']:item['parent_id'] for item in research_tree.branch_metadata(conn)}
+    path, identity = [], cursor.get('active_branch_id')
+    while identity and identity not in path:
+        path.append(identity); identity = branches.get(identity)
+    versions = []
+    if path:
+        versions = [item[0] for item in conn.execute('SELECT t.version_id FROM policy_research_tree_versions t JOIN research_heads h ON h.version_id=t.version_id '
+            'WHERE t.branch_id IN ('+','.join('?' for _ in path)+') ORDER BY t.rowid', tuple(path))]
+    return {'enabled':True,'status':cursor['status'],'active_version_ids':versions,
+            'completion_target':settings.get('completion_target'), 'authorization_scope':settings.get('authorization_scope'),
+            'active_branch_id':cursor.get('active_branch_id'),'active_path_revision':cursor['revision'],
+            'final_version_id':cursor.get('final_version_id'),'detail_url':prefix(conn)+'/research-tree'}
+
+
+def _execution_failure(conn, execution):
+    result = execution.get('result') or {}
+    message = str(execution.get('error') or result.get('error') or '')
+    value = {'status':result.get('status') or 'failed', 'message':message[:1200],
+             'message_truncated':len(message)>1200}
+    if not has_table(conn, 'execution_attempts'):
+        return value
+    operation = row(conn, "SELECT operation_id,number,transport_status,billing_status,cost_microusd,held_microusd "
+        "FROM execution_attempts WHERE execution_id=? ORDER BY rowid DESC LIMIT 1", (execution['execution_id'],))
+    if operation:
+        if has_table(conn, 'execution_processing'):
+            processed = row(conn, "SELECT status AS processing_status,error_code FROM execution_processing "
+                "WHERE operation_id=? ORDER BY rowid DESC LIMIT 1", (operation['operation_id'],))
+            operation.update(processed or {})
+        if has_table(conn, 'execution_raw_responses'):
+            response = row(conn, "SELECT json_extract(raw_json,'$.status_code') AS http_status FROM execution_raw_responses "
+                "WHERE operation_id=?", (operation['operation_id'],))
+            operation.update(response or {})
+        operation['detail_url'] = prefix(conn)+'/operations/'+operation['operation_id']
+        value['latest_operation'] = operation
+    return value
+
+
+def _runtime(conn, research, science):
+    service = RuntimeService(conn)
+    if not has_table(conn, 'execution_state'):
+        return {'schema_version':'execution-state/v1','executions':[],'budget':service.budget()}, None
+    # Root identity/control are small and current; no old config/result/job bodies.
+    roots = rows(conn, "SELECT s.execution_id,j.status,s.desired_control,s.control_revision,"
+        "json_extract(j.payload,'$.kind') AS command_kind,json_extract(s.config_json,'$.round_id') AS round_id FROM execution_state s "
+        "JOIN jobs j ON j.job_id=s.execution_id ORDER BY s.rowid DESC")
+    from ..policy import research_rounds
+    if research_rounds.active_id(conn) is not None or research_rounds.scope_id(conn) is not None:
+        roots = [value for value in roots if value['round_id'] == research_rounds.scope_id(conn)]
+    unfinished = [v for v in roots if v['status'] in {'running','queued','draining','paused','waiting'}]
+    from ..policy.current_state import _plan
+    plan = _plan(conn, {'research':research,'mandate':science.get('mandate')})
+    proven = set()
+    if plan:
+        origin = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (plan.get('job_id'),))
+        if origin:
+            proven.add(origin['execution_id'])
+        proven.update(r[0] for r in conn.execute("SELECT execution_id FROM jobs WHERE kind='experiment_preparation' "
+            "AND json_extract(payload,'$.plan_version_id')=?", (plan['version_id'],)))
+    matches = [v for v in unfinished if v['execution_id'] in proven]
+    current = matches[0] if len(matches)==1 else unfinished[0] if len(unfinished)==1 else None
+    failed_fallback = False
+    if not unfinished:
+        relevant = [value for value in roots
+            if value['command_kind'] in {'policy','topic_bootstrap','research_review','research_review_recovery','experiment'}]
+        latest = relevant[0] if relevant else None
+        if latest and latest['status'] == 'failed':
+            current, failed_fallback = latest, True
+    full = service.get_execution(current['execution_id'], _job_rows=[]) if current else None
+    from .execution_api import http_execution_view
+    execution = http_execution_view(conn, full) if full else None
+    keep = ('execution_id','job_id','status','desired_control','control_revision','acknowledged_revision','worker_acknowledged_revision',
+            'pending_control','owner_epoch','worker','budget','inflight','blocking_reasons','available_actions','runtime_available_actions',
+            'resume_channel','http_resume_supported','resume_target','error','created_at','started_at','finished_at')
+    values = []
+    if execution:
+        values.append({k:execution[k] for k in keep if k in execution} | {'summary':True,
+            'command':{k:execution['command'][k] for k in ('kind','policy_run_id') if k in execution['command']},
+            'detail_url':prefix(conn)+'/executions/'+execution['execution_id']})
+        if failed_fallback:
+            values[-1].update(current_task_binding='latest_failed_root', failure=_execution_failure(conn, execution))
+    elif len(unfinished)>1:
+        values = [{**v,'summary':True,'current_task_binding':'ambiguous',
+                   'detail_url':prefix(conn)+'/executions/'+v['execution_id']} for v in unfinished]
+    return {'schema_version':'execution-state/v1','executions':values,'budget':service.budget(),
+            'current_execution_ambiguous':len(unfinished)>1 and current is None,
+            'execution_count':len(roots),'other_unfinished_count':sum(v['status'] in {'running','queued','draining','paused','waiting'} and v!=current for v in roots)}, None if failed_fallback else execution
+
+
+def _technical(conn, research):
+    result = []
+    from ..research.reviews import get_bundle, evaluate_bundle
+    service = ResearchService(conn)
+    versions, queue = {}, list(research['artifacts'])
+    while queue:
+        version = queue.pop()
+        if not version or version['version_id'] in versions:
+            continue
+        versions[version['version_id']] = version
+        queue.extend(service.get_version(d['version_id']) for d in version['dependencies'])
+    if has_table(conn, 'research_review_bundles'):
+        for identity in versions:
+            if service.eligibility(identity).get('review_completed'):
+                continue
+            for saved in rows(conn, "SELECT bundle_id FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=?", (identity,)):
+                bundle = get_bundle(conn, saved['bundle_id'])
+                assessed = evaluate_bundle(conn, bundle['bundle_id'])
+                if assessed['status'] in {'pending','unavailable'}:
+                    result.append({'version_id':identity,'bundle_id':bundle['bundle_id'],
+                        'attempt_id':None,'status':assessed['status'],'required_action':'recover_original_review_operation'})
+                result.extend({'version_id':identity,'bundle_id':bundle['bundle_id'], 'attempt_id':a['attempt_id'],
+                    'status':a['status'],'error_code':a['error_code'],'required_action':'recover_original_review_operation'}
+                    for a in bundle['attempts'] if a['status']!='complete')
+    table = 'experiment_result_manifests'
+    if has_table(conn, table):
+        confirmed = {v[0] for v in conn.execute("SELECT json_extract(payload_json,'$.commitment_id') FROM "+table+
+            " WHERE json_extract(payload_json,'$.execution_status') IN ('succeeded','failed','cancelled')")}
+        for item in rows(conn, "SELECT id,plan_version_id,payload_json FROM "+table+" WHERE json_extract(payload_json,'$.execution_status')='unknown'"):
+            value = {**item, **json.loads(item['payload_json'])}
+            if value.get('commitment_id') not in confirmed:
+                result.append({'version_id':value['plan_version_id'],'result_id':value.get('id'),'status':'unknown',
+                    'required_action':'recover_original_experiment_operation'})
+    return result
+
+
+def _search_summary(value):
+    # Only serialize current obligations here. Exact query/atom receipts remain
+    # in the authoritative Gate and lazy version/evidence detail endpoints.
+    return {key:value[key] for key in ('protocol','status','blocking_reasons','scientific_sufficiency','support_gap_closed') if key in value} | {
+        'topic_search':{key:value['topic_search'][key] for key in ('completed','count','status') if key in value.get('topic_search',{})},
+        'atoms':{key:value['atoms'][key] for key in ('required','completed','pending') if key in value.get('atoms',{})}}
+
+
+def _qualification_summary(value):
+    if 'search_obligations' not in value:
+        return value
+    return {**value, 'search_obligations':_search_summary(value['search_obligations'])}
+
+
+def _summary(version):
+    fields = ('artifact_id','version_id','kind','revision_number','parent_version_id','lineage_id','dependencies',
+              'topic_contract_version','content_hash','created_at')
+    return {k:version[k] for k in fields if k in version} | {'summary':True,
+        **({'eligibility':_qualification_summary(version['eligibility'])} if 'eligibility' in version else {}),
+        'payload':{k:version['payload'][k] for k in ('title','objective') if k in version['payload']},
+        'evidence':[{'evidence_id':e['evidence_id']} for e in version.get('evidence',[])]}
+
+
+def round_metadata(conn):
+    from ..policy import research_rounds
+    from .research_api import historical_read
+    identity = research_rounds.scope_id(conn)
+    record = research_rounds.get(conn, identity)
+    summary = ({key:record[key] for key in ('round_id','previous_round_id','created_at',
+        'evidence_search_policy','material_manifest_sha256','science_inheritance','start_execution_id') if key in record}
+        if record else {'round_id':None, 'evidence_search_policy':None})
+    return {'round_id':identity, 'active_round_id':research_rounds.active_id(conn),
+            'historical':historical_read(conn), 'research_round':summary}
+
+
+@scoped_read
+def snapshot(conn, *, review_configured=False):
+    from ..policy.science import PolicyScienceService
+    from ..policy.current_state import enrich
+    from ..execution.output import pending_outputs
+    from .workbench_api import _action
+    research_service = ResearchService(conn)
+    research = research_service.snapshot()
+    science = PolicyScienceService(conn).observation(include_history=False)
+    runtime, execution = _runtime(conn, research, science)
+    execution_id = execution['execution_id'] if execution else None
+    seed = {'research':research, **science,'runtime':runtime,'output_pending':pending_outputs(conn),
+            'technical_pending':_technical(conn,research), 'budget':runtime['budget']}
+    current = enrich(conn, seed, execution_id=execution_id, include_reopen_candidates=False)
+    contract = research['topic_contract']
+    actions = [_action('edit_topic_contract',True,{'expected_version':(contract or {}).get('version_id')})]
+    rollback = {'target_version_id':None,'expected_selection_revision':research['selection_revision'],
+                'expected_topic_contract_version':(contract or {}).get('version_id')}
+    actions.append(_action('rollback_preview',bool(contract and research['current_selection']),rollback,
+                           'preview_required' if research['current_selection'] else 'selection_missing'))
+    if execution:
+        for action in ('pause','resume','stop'):
+            actions.append(_action(action,action in execution['available_actions'],
+                {'execution_id':execution_id,'expected_control_revision':execution['control_revision']},
+                'cli_resume_required' if action=='resume' and not execution['http_resume_supported'] else 'control_not_available'))
+    artifacts = [_summary(v) for v in research['artifacts']]
+    active = set(science.get('active_candidate_artifact_ids',[]))
+    research_view = {k:research[k] for k in ('schema_version','topic_contract','current_selection','selection_revision','review_policy_version','legacy_unbound','snapshot_token')}
+    research_view.update(artifacts=artifacts,candidates=[{**v,'active':v['artifact_id'] in active} for v in artifacts if v['kind']=='idea'])
+    current_plan = (current.get('current_task') or {}).get('plan_version_id')
+    reports = [r for r in science['conclusions'] if r.get('current_applicable') is True
+               and (not current_plan or r.get('version_id') == current_plan)]
+    conclusions = [{k:r[k] for k in ('conclusion_id','status','version_id','reason','scope','current_applicable','empirically_validated','design_qualification') if k in r} |
+        {'detail_url':history_link(prefix(conn),'conclusions',r['conclusion_id']),'summary':True} for r in reports[-1:]]
+    policy = {k:current.get(k) for k in ('mandate','focus','current_task','research_goals','author_review_routing')}
+    if policy['current_task']:
+        policy['current_task'] = {**policy['current_task'],
+            'qualification':_qualification_summary(policy['current_task'].get('qualification',{}))}
+    tree = _tree(conn)
+    task = current.get('current_task') or {}
+    pending_authors = current.get('pending_author_reviews') or []
+    version_id = (task.get('target_version') or task.get('version_id') or task.get('plan_version_id')
+                  or ((tree or {}).get('active_version_ids') or [None])[-1]
+                  or (pending_authors[-1].get('version_id') if pending_authors else None)
+                  or (current.get('focus') or {}).get('version_id')
+                  or (research.get('current_selection') or {}).get('version_id'))
+    from ..policy.search_obligations import projection
+    obligations = projection(conn, version_id=version_id)
+    obligations = {**_search_summary(obligations), 'version_id':version_id, 'detail_url':prefix(conn)+'/atom-evidence'}
+    from ..policy import topic_core
+    metadata = round_metadata(conn)
+    projected_core = topic_core.projection(conn, round_id=metadata['round_id'])
+    # Keep full members, packets, assessments and source bodies behind the detail route.
+    core = {key:projected_core[key] for key in ('protocol','round_id','core_set_id','status','stage',
+        'counts','paper_counts','paper_selection_id','blocking_reasons','usable_for_idea','note') if key in projected_core}
+    if projected_core.get('source_selection') is not None:
+        sources = projected_core['source_selection']
+        core['source_selection'] = {key:sources[key] for key in ('policy','status','limit',
+            'candidate_count','relevant_count','selected_count','auxiliary_count','reserve_count','unselected_count','noncore_count',
+            'draft_id','review_id','review_status','counts','processing') if key in sources}
+    selector = metadata['round_id'] or 'legacy'
+    core = {**core, 'detail_url':prefix(conn)+'/topic-core?round_id='+quote(selector, safe='')}
+    if metadata['historical']:
+        actions = []
+        runtime = {**runtime, 'executions':[{**item, 'available_actions':[], 'runtime_available_actions':[]} for item in runtime['executions']]}
+    policy.update(problems=(current.get('current_task') or {}).get('current_findings',current.get('problems',[])),
+        requests=[r for r in science['requests'] if not r.get('answered')],conclusions=conclusions,
+        outcomes=science['outcomes'],research_tree=tree,search_obligations=obligations,topic_core=core)
+    token = digest({'research':research['snapshot_token'],'mandate':(science.get('mandate') or {}).get('version_id'),
+                    'focus':science.get('focus'),'tree':policy['research_tree'],'search_obligations':obligations,'round':metadata,'topic_core':core})
+    return {'schema_version':'workbench/v2',**metadata,'research':research_view,'policy':policy,'runtime':runtime,
+            'budget':runtime['budget'],'requires_live_mode':research_service._workspace_live(),
+            'snapshot_token':token,'ui_actions':actions,'history':history_index(conn)}

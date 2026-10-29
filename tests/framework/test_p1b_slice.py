@@ -52,6 +52,16 @@ def test_p1b_end_to_end_preserves_pruned_branch(tmp_path):
         assert result["counts"]["branches"] == 2
         assert result["counts"]["idea_reviews"] == 2
         assert result["counts"]["edge_reviews"] >= 1
+        jobs = runner.db.fetchall("SELECT job_id,parent_job_id,execution_id,payload,action_scope_id FROM jobs "
+                                  "WHERE phase='p1b' AND kind IN ('critic','edge_critic')")
+        children = [row for row in jobs if json.loads(row["payload"]).get("target_id")]
+        assert len(children) == result["counts"]["idea_reviews"] + result["counts"]["edge_reviews"]
+        assert len({row["job_id"] for row in children}) == len(children)
+        for child in children:
+            parent = runner.db.fetchone("SELECT execution_id,action_scope_id FROM jobs WHERE job_id=?",
+                                        (child["parent_job_id"],))
+            assert parent and parent["execution_id"] == child["execution_id"] == result["execution_id"]
+            assert parent["action_scope_id"] == child["action_scope_id"]
         assert all(row["budget_microusd"] == 300000 for row in runner.db.fetchall("SELECT budget_microusd FROM p1b_branches"))
         assert result["counts"]["comparisons"] == 1
         assert result["counts"]["promoted"] == 1
@@ -152,7 +162,7 @@ def test_idea_work_is_inherited_from_gap_and_edge_reviews_exist(tmp_path):
         runner.close()
 
 
-def test_reconcile_closes_stale_p1b_job_and_call(tmp_path):
+def test_constructor_preserves_unbound_historical_p1b_job_and_call(tmp_path):
     workspace = _p1a_workspace(tmp_path)
     db = Database(workspace / "research.db")
     db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at,started_at) "
@@ -167,8 +177,8 @@ def test_reconcile_closes_stale_p1b_job_and_call(tmp_path):
     try:
         job = runner.db.fetchone("SELECT status FROM jobs WHERE job_id='job-stale'")
         call = runner.db.fetchone("SELECT phase,held_microusd FROM calls WHERE call_id='call-stale'")
-        assert job["status"] == "blocked"
-        assert call["phase"] == "unknown"
+        assert job["status"] == "running"
+        assert call["phase"] == "dispatching"
         assert call["held_microusd"] == 99
     finally:
         runner.close()

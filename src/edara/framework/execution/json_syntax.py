@@ -1,0 +1,360 @@
+"""Bounded, versioned container syntax proofs without model or scientific choices."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+
+from ..domain.contracts import FrameworkError
+
+RULE_VERSION = "json-single-closure/v1"
+SHAPE_RULE_VERSION = "json-contract-closure/v1"
+REDUNDANT_RULE_VERSION = "json-redundant-closures/v1"
+MAX_CLOSER_REMOVALS = 2
+MAX_CLOSER_CANDIDATES = 4096
+MAX_CONTENT_BYTES = 256 * 1024
+MAX_BOUNDARIES = 2048
+_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+
+
+class _Pairs(tuple):
+    """Keep duplicate keys until every possible structure has been compared."""
+
+
+def _error(message, code="json_recovery_ineligible"):
+    return FrameworkError(code, message)
+
+
+def _reject_constant(value):
+    raise ValueError("Nonfinite JSON constant: " + value)
+
+
+def _structure(text):
+    value = json.loads(text, object_pairs_hook=_Pairs, parse_constant=_reject_constant,
+                       parse_int=lambda token: ("integer", token), parse_float=lambda token: ("number", token))
+
+    def freeze(item):
+        if isinstance(item, _Pairs):
+            return ("object", tuple((key, freeze(child)) for key, child in item))
+        if isinstance(item, list):
+            return ("array", tuple(freeze(child) for child in item))
+        return item
+
+    return freeze(value)
+
+
+def _body_span(content):
+    stripped = content.strip()
+    start = len(content) - len(content.lstrip())
+    if not stripped.startswith("```"):
+        return start, start + len(stripped), "plain"
+    lines = stripped.splitlines(keepends=True)
+    if (len(lines) < 3 or lines[0].strip().casefold() not in {"```", "```json"}
+            or lines[-1].strip() != "```"):
+        raise _error("Only one complete JSON code fence can be recovered")
+    return start + len(lines[0]), start + sum(map(len, lines[:-1])), "json_fence"
+
+
+def _boundaries(text):
+    """Choose one position per token gap; whitespace placements are equivalent."""
+    positions, index = [0], 0
+    while index < len(text):
+        char = text[index]
+        if char in " \t\r\n":
+            index += 1
+            continue
+        if char == '"':
+            try:
+                _, index = json.decoder.scanstring(text, index + 1, True)
+            except ValueError as error:
+                raise _error("A missing or invalid string cannot be repaired by closing a container") from error
+        elif char in "{}[]:,":
+            index += 1
+        elif char in "-0123456789":
+            match = _NUMBER.match(text, index)
+            if not match:
+                raise _error("An incomplete numeric value cannot be recovered")
+            index = match.end()
+        else:
+            literal = next((word for word in ("true", "false", "null") if text.startswith(word, index)), None)
+            if literal is None:
+                raise _error("Recovery cannot add or replace a JSON value or token")
+            index += len(literal)
+        positions.append(index)
+        if len(positions) > MAX_BOUNDARIES:
+            raise _error("The token boundary limit prevents an exhaustive recovery proof", "json_recovery_resource_limit")
+    return positions
+
+
+def _strict_object(text):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON object field")
+            result[key] = value
+        return result
+
+    def finite(token):
+        value = float(token)
+        if not math.isfinite(value):
+            raise ValueError("Nonfinite JSON number")
+        return value
+
+    result = json.loads(text, object_pairs_hook=unique, parse_constant=_reject_constant, parse_float=finite)
+    if not isinstance(result, dict):
+        raise ValueError("The recovered JSON must be one object")
+    return result
+
+
+def _source(content):
+    if not isinstance(content, str):
+        raise _error("Recovery requires captured text")
+    try:
+        original_bytes = content.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _error("Captured content is not valid UTF-8 text") from error
+    if len(original_bytes) > MAX_CONTENT_BYTES:
+        raise _error("The content size limit prevents an exhaustive recovery proof", "json_recovery_resource_limit")
+    start, end, wrapper = _body_span(content)
+    body = content[start:end]
+    try:
+        _structure(body)
+    except RecursionError as error:
+        raise _error("JSON nesting exceeds the local parser limit", "json_recovery_resource_limit") from error
+    except (ValueError, TypeError):
+        pass
+    else:
+        raise _error("Complete JSON needs no missing-closure recovery")
+    positions = _boundaries(body)  # Exhaust resource checks before accepting any candidate.
+    return original_bytes, start, wrapper, body, positions
+
+
+def recover_single_closure(content: str) -> dict:
+    """Keep the historical syntax-only proof unchanged; never choose by schema."""
+    original_bytes, start, wrapper, body, positions = _source(content)
+    selected = structure = None
+    syntactic_candidates = 0
+    for offset in positions:
+        for char in ("}", "]"):
+            candidate = body[:offset] + char + body[offset:]
+            try:
+                tree = _structure(candidate)
+            except RecursionError as error:
+                raise _error("JSON nesting prevents an exhaustive recovery proof", "json_recovery_resource_limit") from error
+            except (ValueError, TypeError):
+                continue
+            syntactic_candidates += 1
+            if selected is not None and tree != structure:
+                raise _error("One closure permits different JSON structures", "json_recovery_ambiguous")
+            if selected is None:
+                selected, structure = (offset, char, candidate), tree
+    if selected is None:
+        raise _error("No complete JSON object can be recovered by one container closure")
+    offset, char, candidate = selected
+    try:
+        result = _strict_object(candidate)
+    except (ValueError, TypeError) as error:
+        raise _error("The unique recovered structure violates strict JSON: " + str(error)) from error
+    offset += start
+    repaired = content[:offset] + char + content[offset:]
+    return {"result": result, "repaired_content": repaired, "proof": {
+        "rule_version": RULE_VERSION,
+        "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
+        "repaired_sha256": hashlib.sha256(repaired.encode("utf-8")).hexdigest(),
+        "offset": offset, "offset_unit": "unicode_codepoint", "char": char,
+        "structural_candidates": 1, "syntactic_candidates": syntactic_candidates,
+        "exhaustive": True, "token_boundaries": len(positions), "wrapper": wrapper}}
+
+
+def recover_container_syntax(content: str) -> dict:
+    """One redundant terminal closer, or the unchanged historical insertion proof."""
+    try:
+        bounded=isinstance(content,str) and len(content.encode('utf8')) <= MAX_CONTENT_BYTES
+    except UnicodeEncodeError:
+        bounded=False
+    if bounded:
+        start,end,wrapper=_body_span(content)
+        body=content[start:end]
+        if body and body[-1] in '}]':
+            try:
+                value=_strict_object(body[:-1])
+            except (ValueError,TypeError,RecursionError):
+                pass
+            else:
+                offset=end-1;repaired=content[:offset]+content[offset+1:]
+                return {'result':value,'repaired_content':repaired,'proof':{
+                    'rule_version':'json-single-extra-closure/v1','operation':'remove',
+                    'original_sha256':hashlib.sha256(content.encode()).hexdigest(),
+                    'repaired_sha256':hashlib.sha256(repaired.encode()).hexdigest(),
+                    'offset':offset,'offset_unit':'unicode_codepoint','char':body[-1],
+                    'structural_candidates':1,'syntactic_candidates':1,'exhaustive':True,'wrapper':wrapper}}
+    return recover_single_closure(content)
+
+
+def recover_redundant_closures(content: str) -> dict:
+    """Prove the unique minimal deletion of bounded redundant closing tokens.
+
+    Every nondeleted character, including numeric lexemes and object order, is
+    preserved. No schema or scientific value chooses between possible trees.
+    """
+    from itertools import combinations, product
+    original_bytes, start, wrapper, body, positions = _source(content)
+    tokens = [(end-1,body[end-1]) for end in positions[1:] if body[end-1] in '{}[]']
+    counts = {char:sum(token == char for _,token in tokens) for char in '{}[]'}
+    excess = {'}':counts['}']-counts['{'], ']':counts[']']-counts['[']}
+    edits = sum(excess.values())
+    if any(value < 0 for value in excess.values()) or not 1 <= edits <= MAX_CLOSER_REMOVALS:
+        raise _error('Only bounded excess closing containers can be removed')
+    closers = {char:[offset for offset,token in tokens if token == char] for char in '}]'}
+    candidate_count = math.prod(math.comb(len(closers[char]),excess[char]) for char in '}]')
+    if candidate_count > MAX_CLOSER_CANDIDATES:
+        raise _error('The deletion candidate limit prevents an exhaustive proof','json_recovery_resource_limit')
+    selected = structure = result = None
+    matches = []
+    for groups in product(*(combinations(closers[char],excess[char]) for char in '}]')):
+        offsets = tuple(sorted(offset for group in groups for offset in group))
+        removed = set(offsets)
+        candidate = ''.join(char for i,char in enumerate(body) if i not in removed)
+        try:
+            tree = _structure(candidate)
+        except RecursionError as error:
+            raise _error('JSON nesting prevents an exhaustive deletion proof','json_recovery_resource_limit') from error
+        except (ValueError,TypeError):
+            continue
+        if selected is not None and tree != structure:
+            raise _error('Minimal closer deletions permit different JSON structures','json_recovery_ambiguous')
+        try:
+            value = _strict_object(candidate)
+        except (ValueError,TypeError) as error:
+            raise _error('A possible deletion has duplicate fields, nonfinite values or a nonobject root',
+                         'json_recovery_ambiguous') from error
+        matches.append([start+offset for offset in offsets])
+        if selected is None:
+            selected,structure,result = offsets,tree,value
+    if selected is None:
+        raise _error('No complete JSON object can be recovered by bounded closer deletion')
+    absolute = {start+offset for offset in selected}
+    repaired = ''.join(char for i,char in enumerate(content) if i not in absolute)
+    return {'result':result,'repaired_content':repaired,'proof':{
+        'rule_version':REDUNDANT_RULE_VERSION,'operation':'remove',
+        'original_sha256':hashlib.sha256(original_bytes).hexdigest(),
+        'repaired_sha256':hashlib.sha256(repaired.encode()).hexdigest(),
+        'edits':[{'offset':offset,'char':content[offset]} for offset in sorted(absolute)],
+        'offset_unit':'unicode_codepoint','minimal_edit_count':edits,
+        'max_closer_removals':MAX_CLOSER_REMOVALS,'candidate_limit':MAX_CLOSER_CANDIDATES,
+        'examined_candidates':candidate_count,'structural_candidates':1,
+        'syntactic_candidates':len(matches),'equivalent_deletions':matches,
+        'exhaustive':True,'token_boundaries':len(positions),'wrapper':wrapper,
+        'value_constraints_used':False}}
+
+
+def _shape_schema(schema):
+    """Relax scalar constraints; retain only declared fields and container shape.
+
+    Conditional/not/pattern schemas are deliberately unsupported: deleting them
+    can strengthen a closed object by losing the fields they allowed. The shape
+    validator relaxes oneOf to anyOf without moving local reference paths.
+    """
+    annotations = {"title", "description", "default", "examples", "$comment", "$schema",
+                   "deprecated", "readOnly", "writeOnly"}
+    values = {"enum", "const", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+              "multipleOf", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems",
+              "uniqueItems", "minProperties", "maxProperties"}
+    maps = {"properties", "$defs", "definitions"}
+    lists = {"allOf", "anyOf", "oneOf", "prefixItems"}
+    children = {"items", "additionalProperties"}
+    count = 0
+
+    def project(node, depth=0):
+        nonlocal count
+        count += 1
+        if count > 4096 or depth > 64:
+            raise _error("Frozen schema exceeds the structural proof limit", "json_recovery_resource_limit")
+        if isinstance(node, bool):
+            return node
+        if not isinstance(node, dict) or set(node) - annotations - values - maps - lists - children - {"type", "required", "$ref"}:
+            raise _error("Frozen schema contains unsupported structural rules")
+        if "$ref" in node and not (node["$ref"] == "#" or node["$ref"].startswith("#/")):
+            raise _error("Structural proof requires frozen local schema references")
+        result = {k: node[k] for k in ("type", "required", "$ref") if k in node}
+        for key in maps & node.keys():
+            result[key] = {name: project(child, depth + 1) for name, child in node[key].items()}
+        for key in children & node.keys():
+            result[key] = project(node[key], depth + 1)
+        for key in lists & node.keys():
+            result[key] = [project(child, depth + 1) for child in node[key]]
+        return result
+
+    return project(schema)
+
+
+def recover_contract_closure(content: str, schema: dict) -> dict:
+    """Prove one field binding under the ORIGINAL contract, adding one token only.
+
+    This never validates scientific values or fills required content. The caller
+    must subsequently validate the full frozen schema, references and consumer.
+    """
+    from jsonschema import Draft202012Validator, validators
+    from referencing import Registry
+    from referencing.exceptions import NoSuchResource
+
+    original_bytes, start, wrapper, body, positions = _source(content)
+    shape = _shape_schema(schema)
+    Draft202012Validator.check_schema(shape)
+
+    def no_remote(uri):
+        raise NoSuchResource(ref=uri)
+
+    shape_validator = validators.extend(Draft202012Validator, {"oneOf": Draft202012Validator.VALIDATORS["anyOf"]})
+    validator = shape_validator(shape, registry=Registry(retrieve=no_remote))
+    selected = structure = None
+    syntax_trees, rejected, matches = set(), [], []
+    syntactic_candidates = 0
+    for offset in positions:
+        for char in ("}", "]"):
+            candidate = body[:offset] + char + body[offset:]
+            try:
+                tree = _structure(candidate)
+            except RecursionError as error:
+                raise _error("Nesting prevents a complete structural proof", "json_recovery_resource_limit") from error
+            except (ValueError, TypeError):
+                continue
+            syntactic_candidates += 1
+            syntax_trees.add(tree)
+            try:
+                value = _strict_object(candidate)
+            except (ValueError, TypeError) as error:
+                # Never select an alternative by discarding a duplicate-key tree.
+                raise _error("A candidate has duplicate fields or nonfinite values; field ownership is unsafe",
+                             "json_recovery_ambiguous") from error
+            try:
+                failures = list(validator.iter_errors(value))
+            except RecursionError as error:
+                raise _error("Schema nesting prevents a complete structural proof", "json_recovery_resource_limit") from error
+            if failures:
+                rejected.append({"offset": start + offset, "char": char,
+                    "structural_errors": [{"path": list(e.absolute_path), "keyword": e.validator} for e in failures]})
+                continue
+            if selected is not None and tree != structure:
+                raise _error("Frozen field structure still permits different JSON meanings", "json_recovery_ambiguous")
+            matches.append({"offset": start + offset, "char": char})
+            # Equivalent adjacent closing tokens have one tree; prefer the last position.
+            selected, structure = (offset, char, candidate, value), tree
+    if selected is None:
+        raise _error("No single closure satisfies the original field structure")
+    offset, char, candidate, result = selected
+    offset += start
+    repaired = content[:offset] + char + content[offset:]
+    encode = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return {"result": result, "repaired_content": repaired, "proof": {
+        "rule_version": SHAPE_RULE_VERSION, "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
+        "repaired_sha256": hashlib.sha256(repaired.encode()).hexdigest(),
+        "schema_sha256": hashlib.sha256(encode(schema)).hexdigest(),
+        "shape_schema_sha256": hashlib.sha256(encode(shape)).hexdigest(),
+        "offset": offset, "offset_unit": "unicode_codepoint", "char": char,
+        "syntax_structures": len(syntax_trees), "syntactic_candidates": syntactic_candidates,
+        "structural_candidates": 1, "equivalent_insertions": matches, "rejected_insertions": rejected,
+        "exhaustive": True, "token_boundaries": len(positions), "wrapper": wrapper,
+        "value_constraints_used": False}}

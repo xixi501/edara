@@ -28,6 +28,32 @@ def _sha(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def processing_scope(conn, *, writing=False):
+    from ..policy import research_rounds
+    scope = research_rounds.processing_scope(conn)
+    if scope and writing:
+        from ..execution.context import current_context, require_job
+        context = current_context(conn) or {}
+        if (scope != research_rounds.active_id(conn) or
+                research_rounds.execution_round(conn, context.get("execution_id")) != scope):
+            raise FrameworkError("source_processing_scope_invalid", "Fresh processing requires the actual active round execution")
+        require_job(conn, context.get("parent_job_id") or context.get("execution_id"))
+    return scope
+
+
+def scoped_source_key(value, scope):
+    return json.dumps({"source_key": value, "processing_scope": scope}, sort_keys=True) if scope else value
+
+
+def paper_identity(raw_sha, mode, scope=None):
+    suffix = "-" + _sha(scope.encode())[:16] if scope else ""
+    return "paper-" + mode + "-" + raw_sha[:12] + suffix
+
+
+def processing_workspace(workspace, scope):
+    return Path(workspace) / "research-rounds" / scope / "sources" if scope else Path(workspace)
+
+
 def _normalise(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
@@ -70,7 +96,7 @@ def _split_paragraphs(text: str, *, target_chars: int = 2400, max_sections: int 
     return result
 
 
-def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path) -> str:
+def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path, *, workspace_lock=None) -> str:
     if not isinstance(parser_config, dict):
         raise FrameworkError("parser_required", "PDF ingestion requires an explicit parser config")
     missing = {"python", "resources", "resources_sha256"} - set(parser_config)
@@ -84,6 +110,7 @@ def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path) ->
         workspace=parser_workspace,
         resources_sha256=parser_config["resources_sha256"],
         timeout=int(parser_config.get("timeout", 600)),
+        workspace_lock=workspace_lock,
     )
     parsed = parser.parse(raw)
     markdown = (parsed.structure or {}).get("markdown") if isinstance(parsed.structure, dict) else None
@@ -172,7 +199,10 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
         raise FrameworkError("paper_missing", "Paper path is not a file")
     raw = path.read_bytes()
     raw_sha = _sha(raw)
-    existing = db.fetchone("SELECT * FROM papers WHERE raw_sha256=? AND mode=?", (raw_sha, mode))
+    scope = processing_scope(db.conn, writing=True)
+    paper_id = paper_identity(raw_sha, mode, scope)
+    existing = (db.fetchone("SELECT * FROM papers WHERE paper_id=?", (paper_id,)) if scope else
+                db.fetchone("SELECT * FROM papers WHERE raw_sha256=? AND mode=?", (raw_sha, mode)))
     if existing:
         info = PaperInfo(paper_id=existing["paper_id"], title=existing["title"],
                          raw_sha256=existing["raw_sha256"], source_path=existing["source_path"])
@@ -183,7 +213,9 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
 
     suffix = path.suffix.casefold()
     if suffix == ".pdf":
-        text = _pdf_text(raw, parser_config, Path(parser_workspace or workspace))
+        parse_root = processing_workspace(workspace, scope) if scope else Path(parser_workspace or workspace)
+        text = (_pdf_text(raw, parser_config, parse_root, workspace_lock=workspace) if scope else
+                _pdf_text(raw, parser_config, parse_root))
     else:
         text = raw.decode("utf-8-sig")
     if not text.strip():
@@ -196,13 +228,20 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
     blobs = Path(workspace) / "blobs"
     blobs.mkdir(parents=True, exist_ok=True)
     raw_path = blobs / (raw_sha + (path.suffix or ".bin"))
+    if raw_path.exists() and scope and _sha(raw_path.read_bytes()) != raw_sha:
+        raise FrameworkError("source_blob_conflict", "An existing raw blob differs from its immutable content identity")
     if not raw_path.exists():
         raw_path.write_bytes(raw)
 
-    paper_id = "paper-" + mode + "-" + raw_sha[:12]
     info = PaperInfo(paper_id=paper_id, title=title or path.stem, raw_sha256=raw_sha,
                      source_path=str(path))
     created = now()
+    from ..execution.context import current_context
+    context = current_context(db.conn) or {}
+    receipt = {"raw_sha256": raw_sha, "sections": len(sections_raw), "selected": len(selected),
+        **({"processing_scope": scope, "execution_id": context["execution_id"],
+            "job_id": context.get("parent_job_id") or context["execution_id"],
+            "parser_workspace": str(processing_workspace(workspace, scope))} if scope else {})}
     sections: list[SectionInfo] = []
     with db.transaction() as conn:
         conn.execute("INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
@@ -217,6 +256,7 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
                          "VALUES(?,?,?,?,?,?,?,?)",
                          (section_id, paper_id, ordinal, section.title, section.text,
                           section.text_sha256, 1 if ordinal - 1 in selected else 0, created))
-    db.event(paper_id, "paper_ingested", paper_id,
-             {"raw_sha256": raw_sha, "sections": len(sections), "selected": len(selected)})
+        # A parsed source and its processing ownership are one publication.
+        conn.execute("INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                     (paper_id, "paper_ingested", paper_id, json.dumps(receipt, ensure_ascii=False, sort_keys=True), created))
     return IngestedPaper(info=info, sections=tuple(sections))

@@ -48,6 +48,18 @@ class CrossOutput(Contract):
     edges: tuple[CrossEdgeDraft, ...] = ()
 
 
+class AtomEvidenceRelation(Contract):
+    evidence_id: str = Field(min_length=1)
+    actual_relation: Literal["supports", "contradicts", "bounds", "extends", "insufficient"]
+    reason: str = Field(min_length=4)
+    conditions: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+
+
+class AtomEvidenceRelationOutput(Contract):
+    assessments: tuple[AtomEvidenceRelation, ...] = ()
+
+
 class P2GapDraft(Contract):
     motif: Literal["conflict", "unexplored_condition", "missing_bridge", "isolated_mechanism",
                    "baseline_gap", "measurement_gap", "boundary_gap", "transfer_gap", "assumption_gap"]
@@ -70,7 +82,8 @@ class ExperimentFactor(Contract):
 
 class ExperimentCondition(Contract):
     label: str = Field(min_length=2)
-    factor_levels: dict[str, str] = Field(default_factory=dict)
+    factor_levels: dict[str, str] = Field(default_factory=dict,
+        description="Keys reference factors[].name; each value must be one of that factor's declared levels.")
 
 
 class ExperimentCard(Contract):
@@ -79,7 +92,8 @@ class ExperimentCard(Contract):
     primary_rq_id: str = ""
     factors: tuple[ExperimentFactor, ...] = Field(min_length=1)
     conditions: tuple[ExperimentCondition, ...] = Field(min_length=2)
-    baseline: tuple[str, ...] = Field(min_length=1)
+    baseline: tuple[str, ...] = Field(min_length=1,
+        description="Exact labels from conditions[].label identifying baseline conditions; not free-text descriptions. Describe additional design constraints in the appropriate design fields.")
     primary_outcome: str = Field(min_length=3)
     data: tuple[str, ...] = Field(min_length=1)
     repetitions: int = Field(ge=2, le=100)
@@ -92,12 +106,19 @@ class ExperimentCard(Contract):
         if not any(len(levels) >= 2 for levels in allowed.values()):
             raise ValueError("at least one factor needs two levels")
         labels = {condition.label for condition in self.conditions}
-        for condition in self.conditions:
+        from ..domain.validation import reference_error
+        for index, condition in enumerate(self.conditions):
             for name, level in condition.factor_levels.items():
-                if name not in allowed or level not in allowed[name]:
-                    raise ValueError(f"condition {condition.label} uses an undeclared factor level")
-        if not set(self.baseline) <= labels:
-            raise ValueError("baseline must be a declared condition label")
+                if name not in allowed:
+                    raise reference_error("experiment.condition_factor/v1", ["conditions", index, "factor_levels"],
+                        {name: level}, sorted(allowed), message="Condition factor keys must reference declared factor names")
+                if level not in allowed[name]:
+                    raise reference_error("experiment.condition_level/v1", ["conditions", index, "factor_levels", name],
+                        level, sorted(allowed[name]), message="Condition level must reference a declared level of its factor")
+        for index, baseline in enumerate(self.baseline):
+            if baseline not in labels:
+                raise reference_error("experiment.baseline_condition/v1", ["baseline", index], baseline, sorted(labels),
+                                      message="baseline must be a declared condition label")
         return self
 
 

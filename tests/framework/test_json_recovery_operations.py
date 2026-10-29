@@ -1,0 +1,309 @@
+"""Syntax restoration never purchases another response or grants scientific acceptance."""
+import base64
+import json
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope
+from edara.framework.execution.operations import OperationService, PROCESSOR_VERSION, JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR
+from edara.framework.execution.output import preview_recovery, processed_receipt
+from edara.framework.execution.output_contract import OutputContract, OutputIssue
+from edara.framework.execution.service import RuntimeService
+from edara.framework.p1a.client import LiveModelClient
+from edara.framework.policy.cli import _parser, _output_recovery
+from tests.framework.test_execution_operations import db, _job, _raw
+from tests.framework.test_p1a_live_ledger import _profile
+from tests.framework.test_research_versions import research
+
+
+CONTRACT = OutputContract(role="fixture", schema={"type": "object", "properties": {
+    "answer": {"type": "string"}, "requirements": {"type": "array", "items": {"type": "object", "properties": {
+        "text": {"type": "string"}, "confidence": {"type": "number"}}, "required": ["text", "confidence"]}}},
+    "required": ["answer", "requirements"]}, semantic_validator="fixture/v1")
+BROKEN = '{"answer":"retain uncertainty","requirements":[{"text":"Do not claim the hypothesis is established.","confidence":0.85]}'
+
+
+def capture(db, monkeypatch, *, historical=False, content=BROKEN, unknown=False, finish="stop", contract=CONTRACT, round_id=None):
+    sent = []
+    async def send(prepared, configured):
+        sent.append(prepared)
+        if unknown:
+            raise FrameworkError("outcome_unknown", "No captured provider response")
+        raw = _raw(prepared, content=content)
+        body = json.loads(base64.b64decode(raw.body_base64))
+        body["choices"][0]["finish_reason"] = finish
+        return raw.model_copy(update={"body_base64": base64.b64encode(json.dumps(body).encode()).decode()})
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-fixture")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    profile = _profile()
+    client = LiveModelClient(db, profile, budget_microusd=100_000)
+    result = error = None
+    with execution_scope(db, kind="fixture", budget_microusd=100_000,
+                         config={"profile": profile.model_dump(mode="json"), **({"round_id":round_id} if round_id else {})}):
+        _job(db, "original")
+        with monkeypatch.context() as old:
+            if historical:
+                def refuse(*args, **kwargs):
+                    raise FrameworkError("json_recovery_ineligible", "Historical parser had no syntax recovery")
+                old.setattr(OperationService, "recover_json", refuse)
+            try:
+                result = client.complete_json("system", "user", job_id="original", kind="fixture", output_contract=contract)
+            except FrameworkError as exc:
+                error = exc
+    return client.last_call_id, sent, result, error
+
+
+def test_new_response_keeps_original_failure_and_recovers_without_changing_scientific_fields(db, monkeypatch):
+    operation_id, sent, result, error = capture(db, monkeypatch)
+    assert error is None
+    assert result == {"answer": "retain uncertainty", "requirements": [
+        {"text": "Do not claim the hypothesis is established.", "confidence": 0.85}]}
+    op = OperationService(db.conn).get(operation_id)
+    assert op["original_processing"]["status"] == "invalid" and op["original_processing"]["processor_version"] == PROCESSOR_VERSION
+    assert op["processing"]["processor_version"] == JSON_RECOVERY_PROCESSOR
+    receipt = processed_receipt(db.conn, operation_id)
+    assert receipt["changes"][0]["kind"] == "json_single_closure"
+    original = json.loads(base64.b64decode(json.loads(op["raw"]["raw_json"])["body_base64"]))
+    assert original["choices"][0]["message"]["content"] == BROKEN
+    assert len(sent) == len(op["attempts"]) == 1
+
+
+def test_historical_preview_cli_apply_and_restart_preserve_raw_costs_and_error(db, monkeypatch):
+    operation_id, sent, _, error = capture(db, monkeypatch, historical=True)
+    assert isinstance(error, OutputIssue)
+    service = OperationService(db.conn)
+    original = service.get(operation_id)
+    money = RuntimeService(db.conn).budget("topic")
+    writes = db.conn.total_changes
+    db.conn.execute("PRAGMA query_only=ON")
+    preview = preview_recovery(db.conn, operation_id)
+    assert preview["status"] == "ready" and preview["changes"][0]["char"] == "}"
+    assert db.conn.total_changes == writes
+    db.conn.execute("PRAGMA query_only=OFF")
+    args = _parser().parse_args(["output-recover", "--workspace", str(db.path.parent), "--operation", operation_id,
+        "--expected-request-hash", original["request_hash"], "--raw-id", original["raw"]["raw_id"], "--idempotency-key", "recover-one-closure"])
+    applied = _output_recovery(args)
+    assert applied["status"] == "completed"
+    assert _output_recovery(args)["execution_id"] == applied["execution_id"]
+    after = service.get(operation_id)
+    for key in ("request", "prepared", "raw", "attempts", "original_processing"):
+        assert original[key] == after[key]
+    assert RuntimeService(db.conn).budget("topic") == money
+    with execution_scope(db, kind="consume", budget_microusd=0):
+        _job(db, "new-consumer")
+        client = LiveModelClient(db, _profile(), budget_microusd=0)
+        assert client.resume_operation(operation_id, job_id="new-consumer") == preview["result"]
+    assert len(sent) == 1 and db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 1
+
+
+def shape_contract(role="fixture"):
+    return OutputContract(role=role, schema={"type":"object", "properties":{
+        "payload":{"type":"object","properties":{
+            "verdict":{"type":"string","enum":["partial","pass"]},
+            "reason":{"type":"string"}, "requirements":{"type":"array","items":{"type":"string"}},
+            "evidence_refs":{"type":"array","items":{"type":"string","enum":["e1"]}}},
+            "required":["verdict","reason","requirements","evidence_refs"]}},"required":["payload"]},
+        semantic_validator="fixture/v1")
+
+
+@pytest.mark.parametrize("role", ["policy_selection", "policy_author_method", "research_reviewer", "research_arbiter", "policy_audit"])
+def test_frozen_shape_recovery_preserves_opinions_and_original_ledger_across_restart(db, monkeypatch, role):
+    broken='{"payload":{"verdict":"partial","reason":"Keep uncertainty","requirements":["Preserve comparison conditions"],"evidence_refs":["e1"]}'
+    operation_id,sent,_,error=capture(db,monkeypatch,historical=True,content=broken,contract=shape_contract(role))
+    assert isinstance(error,OutputIssue)
+    service=OperationService(db.conn);before=service.get(operation_id);money=RuntimeService(db.conn).budget()
+    writes=db.conn.total_changes
+    db.conn.execute('PRAGMA query_only=ON')
+    preview=preview_recovery(db.conn,operation_id)
+    assert preview['status']=='ready'
+    assert preview['json_processor_version']==JSON_CONTRACT_RECOVERY_PROCESSOR
+    assert preview['changes'][0]['rule_version']=='json-contract-closure/v1'
+    assert not preview['changes'][0]['value_constraints_used']
+    assert preview['result']==json.loads(broken+'}')
+    assert db.conn.total_changes==writes
+    db.conn.execute('PRAGMA query_only=OFF')
+    args=_parser().parse_args(['output-recover','--workspace',str(db.path.parent),'--operation',operation_id,
+        '--expected-request-hash',before['request_hash'],'--raw-id',before['raw']['raw_id'],'--idempotency-key','shape-recovery'])
+    applied=_output_recovery(args)
+    assert applied['status']=='completed'
+    assert _output_recovery(args)['execution_id']==applied['execution_id']
+    after=service.get(operation_id)
+    assert after['processing']['processor_version']==JSON_CONTRACT_RECOVERY_PROCESSOR
+    for key in ('request','prepared','raw','attempts','original_processing'):
+        assert after[key]==before[key]
+    assert RuntimeService(db.conn).budget()==money
+    assert processed_receipt(db.conn,operation_id)['result']==preview['result']
+    with execution_scope(db,kind='consumer',budget_microusd=0):
+        _job(db,'shape-consumer')
+        client=LiveModelClient(db,_profile(),budget_microusd=0)
+        assert client.resume_operation(operation_id,job_id='shape-consumer')==preview['result']
+    assert len(sent)==1
+
+
+def test_structural_recovery_does_not_fix_invalid_reference_values(db,monkeypatch):
+    broken='{"payload":{"verdict":"partial","reason":"Keep uncertainty","requirements":["Keep conditions"],"evidence_refs":["source1"]}'
+    op,sent,result,error=capture(db,monkeypatch,content=broken,contract=shape_contract())
+    assert isinstance(error,OutputIssue) and result is None
+    assert OperationService(db.conn).get(op)['processing']['processor_version']==JSON_CONTRACT_RECOVERY_PROCESSOR
+    assert OperationService(db.conn).saved_result(op)['result']['payload']['evidence_refs']==['source1']
+    assert preview_recovery(db.conn,op)['status']=='blocked'
+    assert len(sent)==1
+
+
+@pytest.mark.parametrize("content", [
+    '{"answer":{"text":"a","label":"b"}',
+    '{"answer":"missing value","requirements":[{"text":]}',
+])
+def test_ambiguous_or_incomplete_scientific_values_are_not_recovered(db, monkeypatch, content):
+    operation_id, sent, result, error = capture(db, monkeypatch, content=content)
+    assert isinstance(error, OutputIssue) and result is None
+    assert preview_recovery(db.conn, operation_id)["status"] == "blocked"
+    assert OperationService(db.conn).get(operation_id)["processing"]["status"] == "invalid"
+    assert len(sent) == 1
+
+
+def test_schema_still_rejects_wrong_fields_after_unique_syntax_restoration(db, monkeypatch):
+    broken = '{"answer":"retain uncertainty","requirements":[{"text":"keep condition","confidence":0.85,"unknown_scientific_claim":"not allowed"]}'
+    operation_id, sent, result, error = capture(db, monkeypatch, content=broken)
+    assert isinstance(error, OutputIssue) and error.diagnostics["classification"] == "schema" and result is None
+    assert OperationService(db.conn).get(operation_id)["processing"]["status"] == "valid"
+    assert preview_recovery(db.conn, operation_id)["status"] == "blocked"
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("unknown,finish", [(True, "stop"), (False, "length")])
+def test_unknown_or_truncated_output_never_uses_syntax_recovery(db, monkeypatch, unknown, finish):
+    operation_id, sent, result, error = capture(db, monkeypatch, unknown=unknown, finish=finish)
+    assert error.code == ("outcome_unknown" if unknown else "model_output_truncated") and result is None
+    assert preview_recovery(db.conn, operation_id)["status"] == "blocked"
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_processing WHERE processor_version=?", (JSON_RECOVERY_PROCESSOR,))["n"] == 0
+    assert len(sent) == 1
+    if unknown:
+        assert RuntimeService(db.conn).budget("topic")["outstanding_hold_microusd"] > 0
+
+
+def test_restored_policy_choice_still_requires_independent_audit(research, monkeypatch):
+    from edara.framework.policy.model import PolicyModel
+    from tests.framework.policy_test_control import ControlledPolicyLoop as PolicyLoop
+    from tests.framework.test_policy_research_loop import TracingDispatcher
+    db, _, _ = research
+    sent = []
+    async def send(prepared, configured):
+        packet = json.loads(prepared.body["messages"][-1]["content"])
+        if "offers" in packet:
+            sent.append("selection")
+            offer = next(o for o in packet["offers"] if o["action"] == "conclude" and o["operation"] == "inconclusive")
+            value = {"offer_id": offer["offer_id"], "reason": "Consider ending this bounded fixture study.",
+                     "research_task": {"scope": "Only the supplied observation", "unresolved": [{"issue": "A design route remains untested"}],
+                         "alternatives": ["Read the independent source"], "reopen_conditions": ["The design route is addressed"]}}
+            body = json.dumps(value, separators=(",", ":"))
+            body = body.replace('untested"}]', 'untested"]')
+        else:
+            sent.append("audit")
+            body = json.dumps({"verdict": "revise", "reason": "The restored output does not justify ending before evaluating the available design route."})
+        return _raw(prepared, content=body)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-fixture")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    profile = _profile()
+    policy = PolicyModel(LiveModelClient(db, profile, budget_microusd=100_000))
+    audit = PolicyModel(LiveModelClient(db, profile, budget_microusd=100_000, phase="policy_audit"))
+    dispatcher = TracingDispatcher(db.path.parent, mode="live")
+    loop = PolicyLoop(db.path.parent, policy, dispatcher, mode="live", execute=True, audit_model=audit,
+                      max_steps=1, budget_microusd=100_000, config={"model": profile.model_dump(mode="json")})
+    result = loop.run()
+    assert result["status"] == "paused" and sent == ["selection", "audit"]
+    assert not dispatcher.dispatched
+    assert db.fetchone("SELECT status FROM policy_steps")["status"] == "audit_revise"
+    assert db.fetchone("SELECT COUNT(*) n FROM policy_science_conclusions")["n"] == 0
+
+
+
+REDUNDANT = '{"answer":"retain uncertainty","requirements":[{"text":"first limitation","confidence":0.25}},' \
+            '{"text":"second limitation","confidence":0.75}}]}'
+
+
+def test_redundant_closer_recovery_keeps_original_response_cost_and_version(db, monkeypatch):
+    from edara.framework.execution.operations import JSON_REDUNDANT_RECOVERY_PROCESSOR
+    operation_id,sent,_,error=capture(db,monkeypatch,historical=True,content=REDUNDANT)
+    assert isinstance(error,OutputIssue)
+    operations=OperationService(db.conn);before=operations.get(operation_id);money=RuntimeService(db.conn).budget()
+    writes=db.conn.total_changes
+    db.conn.execute('PRAGMA query_only=ON')
+    preview=preview_recovery(db.conn,operation_id)
+    assert preview['status']=='ready' and db.conn.total_changes==writes
+    assert preview['json_processor_version']==JSON_REDUNDANT_RECOVERY_PROCESSOR
+    assert preview['changes'][0]['kind']=='json_redundant_closures'
+    assert preview['changes'][0]['minimal_edit_count']==2
+    db.conn.execute('PRAGMA query_only=OFF')
+    args=_parser().parse_args(['output-recover','--workspace',str(db.path.parent),'--operation',operation_id,
+        '--expected-request-hash',before['request_hash'],'--raw-id',before['raw']['raw_id'],
+        '--idempotency-key','redundant-closer-fixture'])
+    applied=_output_recovery(args)
+    assert applied['status']=='completed' and _output_recovery(args)['execution_id']==applied['execution_id']
+    after=operations.get(operation_id)
+    assert after['processing']['processor_version']==JSON_REDUNDANT_RECOVERY_PROCESSOR
+    assert after['processing']['error_code']=='redundant_closures_interpretation'
+    for key in ('request','prepared','raw','attempts','original_processing'):
+        assert before[key]==after[key]
+    assert RuntimeService(db.conn).budget()==money
+    with execution_scope(db,kind='consumer',budget_microusd=0):
+        _job(db,'redundant-consumer')
+        client=LiveModelClient(db,_profile(),budget_microusd=0)
+        assert client.resume_operation(operation_id,job_id='redundant-consumer')==preview['result']
+    assert len(sent)==1 and len(after['attempts'])==1
+
+
+@pytest.mark.parametrize('unknown,finish',[(True,'stop'),(False,'length')])
+def test_redundant_closer_rule_never_recovers_unknown_or_truncated_output(db,monkeypatch,unknown,finish):
+    from edara.framework.execution.operations import JSON_REDUNDANT_RECOVERY_PROCESSOR
+    operation_id,sent,result,error=capture(db,monkeypatch,content=REDUNDANT,unknown=unknown,finish=finish)
+    assert result is None and error.code==('outcome_unknown' if unknown else 'model_output_truncated')
+    assert preview_recovery(db.conn,operation_id)['status']=='blocked'
+    assert not db.fetchone('SELECT 1 FROM execution_processing WHERE processor_version=?',(JSON_REDUNDANT_RECOVERY_PROCESSOR,))
+    assert len(sent)==1
+
+
+def test_saved_single_closure_receipt_never_calls_new_deletion_algorithm(db,monkeypatch):
+    operation_id,sent,result,error=capture(db,monkeypatch)
+    assert error is None
+    from edara.framework.execution import json_syntax
+    def forbidden(*args,**kwargs):
+        raise AssertionError('A historical v1 receipt must not use the new deletion algorithm')
+    monkeypatch.setattr(json_syntax,'recover_redundant_closures',forbidden)
+    assert processed_receipt(db.conn,operation_id)['result']==result
+    assert len(sent)==1
+
+
+
+from tests.framework.test_research_rounds import research as round_research
+
+
+def test_output_recovery_binds_original_round_and_rejects_historical_round(round_research,monkeypatch):
+    from edara.framework.policy import research_rounds
+    from tests.framework.test_research_rounds import make_round_request,start_round
+    db,service,contract=round_research
+    first=start_round(db,research_rounds.preview(db.conn,make_round_request(db,service,contract)))
+    operation_id,sent,_,error=capture(db,monkeypatch,historical=True,content=REDUNDANT,round_id=first['round_id'])
+    assert error is not None
+    original=OperationService(db.conn).get(operation_id)
+    budget=RuntimeService(db.conn).budget()
+    args=_parser().parse_args(['output-recover','--workspace',str(db.path.parent),'--operation',operation_id,
+        '--expected-request-hash',original['request_hash'],'--raw-id',original['raw']['raw_id'],
+        '--idempotency-key','current-round-recovery'])
+    result=_output_recovery(args)
+    assert result['status']=='completed' and result['config']['round_id']==first['round_id']
+    assert _output_recovery(args)['execution_id']==result['execution_id']
+    assert len(sent)==1 and RuntimeService(db.conn).budget()==budget
+    after=OperationService(db.conn).get(operation_id)
+    for key in ['request','prepared','raw','attempts','original_processing']:
+        assert after[key]==original[key]
+    second=start_round(db,research_rounds.preview(db.conn,make_round_request(db,service,contract)),key='next-round')
+    assert second['round_id']!=first['round_id']
+    before=db.conn.execute('SELECT COUNT(*) FROM execution_state').fetchone()[0]
+    args.idempotency_key='must-not-rebind-history-to-current-round'
+    with pytest.raises(FrameworkError) as inactive:
+        _output_recovery(args)
+    assert inactive.value.code=='research_round_inactive'
+    assert db.conn.execute('SELECT COUNT(*) FROM execution_state').fetchone()[0]==before
+    assert len(sent)==1 and research_rounds.execution_round(db.conn,original['execution_id'])==first['round_id']

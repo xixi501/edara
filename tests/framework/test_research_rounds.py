@@ -1,0 +1,366 @@
+"""One Topic ledger, explicit source carryover, isolated scientific research rounds."""
+from copy import deepcopy
+import json
+import sqlite3
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope
+from edara.framework.execution.service import RuntimeService
+from edara.framework.execution.store import digest
+from edara.framework.policy import research_rounds as rounds, research_tree
+from edara.framework.policy.science import PolicyScienceService
+from edara.framework.research.models import ExecutionContext
+from tests.framework.test_research_versions import idea_request, approve, promotion
+from tests.framework.test_retained_liabilities import captured_rejection, authorized_config, liability_rows, pending_zero_cost_operation
+
+CAP = 1_000_000
+
+
+@pytest.fixture
+def research(tmp_path):
+    from pathlib import Path
+    from edara.framework.policy.bootstrap import bootstrap
+    from edara.framework.p1a.db import Database, now
+    from edara.framework.research.service import ResearchService
+    from tests.framework.test_policy_bootstrap import factories
+    manifest=bootstrap(tmp_path/'bootstrapped','A bounded research-round fixture',mode='fake',
+        budget_microusd=CAP,evidence_search_policy=None,**factories([]))
+    db=Database(Path(manifest['workspace'])/'research.db')
+    service=ResearchService(db.conn);contract=service.current_contract();stamp=now()
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO papers VALUES(?,?,?,?,?,?,?,?)",('p','Paper','fixture','raw-hash','fixture','fake','parsed',stamp))
+        conn.execute("INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+            ('s','p',1,'Result','Observed a bounded effect.','section-hash',stamp))
+        for identity in ('e1','e2'):
+            conn.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (identity,'p','s','atom','A bounded effect was observed.','{}','Observed a bounded effect.','admitted','accepted_with_limits',stamp))
+        conn.execute("INSERT INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            ('g','missing_bridge','The bridge has not been evaluated.','["e1","e2"]','[]','[]','A comparison is missing.','["rq-1"]',stamp))
+    yield db,service,contract
+    db.close()
+
+
+def initialize(db, service, contract):
+    runtime = RuntimeService(db.conn)
+    runtime.initialize()
+    if not runtime.budget()['initialized']:
+        runtime.open_budget(CAP, idempotency_key='round-fixture-budget')
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(contract['version_id'], evidence_search_policy=None)
+    return runtime, science
+
+
+def make_round_request(db, service, contract, *, predecessor=None, authorization=None, paper_ids=('p',)):
+    runtime, science = initialize(db, service, contract)
+    previous = runtime.get_execution(predecessor) if predecessor else None
+    return {'expected_round_id': rounds.active_id(db.conn),
+        'expected_topic_contract_version': contract['version_id'], 'expected_mandate_version': science.mandate()['mandate_version'],
+        'predecessor_execution_id': predecessor, 'expected_control_revision': previous['control_revision'] if previous else None,
+        'evidence_search_policy': rounds.POLICY, 'material_carryover':{'paper_ids':list(paper_ids),'document_sha256s':[]},
+        'retained_billing_liabilities':authorization, 'reason':'Rebuild the source-first research scope without inheriting scientific outputs.'}
+
+
+def start_round(db, proposed, *, key='round-start'):
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='research_round_start', source='cli', actor='fixture-user',
+            config={'mode':'local'}, budget_microusd=0, idempotency_key=key) as execution:
+        result = rounds.start(db.conn, proposed, idempotency_key=key,
+            execution_context={'source':'cli','actor':'fixture-user','execution_id':execution['execution_id']})
+        runtime.finish(execution['execution_id'], result=result)
+    return result
+
+
+def policy_config(receipt):
+    return {'mode':'fake','round_id':receipt['round_id'],'evidence_search_policy':rounds.POLICY,
+        'authorization_scope':'research_plan','research_tree':{'protocol':'priority-dfs/v1','completion_target':'plan_reviewed'},
+        'retained_billing_liabilities':receipt.get('retained_billing_liabilities')}
+
+
+def test_fresh_round_preview_is_readonly_and_start_has_no_scientific_or_budget_effect(research):
+    db, service, contract = research
+    request = make_round_request(db, service, contract)
+    before_budget = RuntimeService(db.conn).budget()
+    before_calls = db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+    before = deepcopy(request)
+    with sqlite3.connect(db.path.as_uri()+'?mode=ro', uri=True) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA query_only=ON')
+        proposed = rounds.preview(conn, request)
+        assert conn.total_changes == 0
+    assert proposed['applicable'] and request == before
+    assert proposed['materials']['papers'][0]['paper_id'] == 'p'
+    assert proposed['science_inheritance'] == 'sources_only'
+    receipt = start_round(db, proposed)
+    assert rounds.active_id(db.conn) == receipt['round_id']
+    assert RuntimeService(db.conn).budget() == before_budget
+    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == before_calls
+    assert db.fetchone('SELECT COUNT(*) n FROM research_versions')['n'] == 0
+    assert research_tree.current_cursor(db.conn)['status'] == 'selecting'
+    assert rounds.start(db.conn, proposed, idempotency_key='round-start', execution_context={}) == receipt
+    assert db.fetchone('SELECT COUNT(*) n FROM policy_research_rounds')['n'] == 1
+
+
+def test_round_keeps_waiting_predecessor_and_exact_original_liability(research):
+    db, service, contract = research
+    original = captured_rejection(db, budget=CAP)
+    authorization = authorized_config(db, original['execution_id'], original['operation_id'])
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='policy', source='cli', actor='fixture-user', config=authorization, budget_microusd=CAP) as predecessor:
+        runtime.finish(predecessor['execution_id'], 'waiting', result={'status':'needs_user_decision'})
+    before_rows = liability_rows(db.conn, original['operation_id'])
+    before_previous = dict(db.fetchone('SELECT * FROM execution_state WHERE execution_id=?',(predecessor['execution_id'],)))
+    before_budget = runtime.budget()
+    proposed = rounds.preview(db.conn, make_round_request(db, service, contract,
+        predecessor=predecessor['execution_id'], authorization=authorization['retained_billing_liabilities']))
+    assert proposed['applicable'], proposed
+    receipt = start_round(db, proposed)
+    assert runtime.get_execution(predecessor['execution_id'])['status'] == 'waiting'
+    assert dict(db.fetchone('SELECT * FROM execution_state WHERE execution_id=?',(predecessor['execution_id'],))) == before_previous
+    assert liability_rows(db.conn, original['operation_id']) == before_rows
+    assert runtime.budget() == before_budget
+    created = runtime.submit({'kind':'policy'},idempotency_key='new-round-policy',source='cli',actor='fixture-user',
+        budget_microusd=CAP,config=policy_config(receipt))
+    assert created['config']['round_id'] == receipt['round_id']
+    assert 'engineering_predecessor_execution_id' not in created['config']
+    assert runtime.budget()['unknown_hold_microusd'] == original['held_microusd']
+    assert liability_rows(db.conn, original['operation_id']) == before_rows
+    with pytest.raises(FrameworkError,match='Historical executions'):
+        runtime.control(predecessor['execution_id'],'resume',expected_control_revision=predecessor['control_revision'],idempotency_key='old-resume')
+    assert dict(db.fetchone('SELECT * FROM execution_state WHERE execution_id=?',(predecessor['execution_id'],))) == before_previous
+
+
+def test_round_preview_does_not_cover_another_zero_cost_unknown(research):
+    db, service, contract = research
+    original = captured_rejection(db,budget=CAP)
+    authorization = authorized_config(db,original['execution_id'],original['operation_id'])['retained_billing_liabilities']
+    other = pending_zero_cost_operation(db,kind='transport')
+    request = make_round_request(db,service,contract,predecessor=original['execution_id'],authorization=authorization)
+    result = rounds.preview(db.conn,request)
+    assert not result['applicable']
+    assert 'unresolved_operation' in result['blocking_reasons'] or 'unresolved_call' in result['blocking_reasons']
+    assert liability_rows(db.conn,original['operation_id']) == original['rows']
+
+
+@pytest.mark.parametrize('defect',['stale_budget','wrong_material','stale_preview'])
+def test_round_start_rejects_changed_input_without_new_round(research,defect):
+    db, service, contract = research
+    request=make_round_request(db,service,contract)
+    if defect == 'wrong_material':
+        request['material_carryover']['paper_ids']=['not-a-paper']
+        with pytest.raises(FrameworkError):rounds.preview(db.conn,request)
+        return
+    proposed=rounds.preview(db.conn,request)
+    if defect == 'stale_budget':
+        RuntimeService(db.conn).grant('topic',1,idempotency_key='fixture-budget-change')
+    else:
+        proposed['materials']['papers'][0]['raw_sha256']='changed'
+    with pytest.raises(FrameworkError):start_round(db,proposed)
+    assert rounds.active_id(db.conn) is None
+
+
+def test_new_round_isolates_old_versions_focus_selection_and_tree_without_rewriting_them(research):
+    db, service, contract = research
+    initialize(db,service,contract)
+    old = service.create_version(idea_request(contract))
+    old_qualification = approve(db,service,old)
+    service.promote(promotion(service,old))
+    science=PolicyScienceService(db.conn)
+    science.focus(old['version_id'],expected_focus_revision=0,idempotency_key='old-focus',reason='The prior scientific focus.')
+    runtime=RuntimeService(db.conn)
+    with execution_scope(db,kind='policy',source='cli',actor='fixture-user',config={'mode':'fake'},budget_microusd=CAP) as predecessor:
+        runtime.finish(predecessor['execution_id'],result={'status':'done'})
+    research_tree.configure(db.conn, {'authorization_scope':'research_plan',
+        'research_tree':{'protocol':'priority-dfs/v1','completion_target':'plan_reviewed'}})
+    research_tree.sync(db.conn)
+    research_tree.activate(db.conn,old['version_id'],reason='Retain the earlier scientific route.',idempotency_key='old-route')
+    old_tree = deepcopy(research_tree.view(db.conn))
+    protected={t:[dict(x) for x in db.conn.execute('SELECT * FROM '+t+' ORDER BY rowid')] for t in
+        ['research_versions','research_heads','research_selection','research_review_bundles','research_review_attempts','policy_science_focus',
+         'policy_research_tree_config','policy_research_tree_cursor','policy_research_branches','policy_research_tree_versions','policy_research_tree_events']}
+    proposed=rounds.preview(db.conn,make_round_request(db,service,contract,predecessor=predecessor['execution_id']))
+    assert proposed['applicable'],proposed
+    receipt=start_round(db,proposed)
+    assert service.snapshot()['artifacts'] == []
+    assert research_tree.view(db.conn)['branches'] == []
+    assert research_tree.view(db.conn)['status'] == 'selecting'
+    assert service.current_selection() is None
+    assert science.focus()['version_id'] is None
+    assert service.eligibility(old['version_id']) == old_qualification
+    with rounds.historical_scope(db.conn,None):
+        assert rounds.active_id(db.conn) == receipt['round_id'] and rounds.scope_id(db.conn) is None
+        assert service.snapshot()['candidates'][0]['version_id'] == old['version_id']
+        assert service.current_selection()['version_id'] == old['version_id']
+        assert science.focus()['version_id'] == old['version_id']
+        assert research_tree.view(db.conn) == old_tree
+        assert research_tree.branch_for(db.conn,old['version_id']) == old_tree['active_branch_id']
+        with pytest.raises(FrameworkError):research_tree.configure(db.conn,policy_config(receipt))
+    for table,before in protected.items():
+        assert [dict(x) for x in db.conn.execute('SELECT * FROM '+table+' ORDER BY rowid')] == before
+    with pytest.raises(FrameworkError,match='Historical heads|historical heads'):
+        service.create_version(idea_request(contract,head=old['version_id'],key='revise-old'))
+    with pytest.raises(FrameworkError,match='another research round'):
+        service._context(ExecutionContext(source='human',actor='user'))
+    with pytest.raises(FrameworkError):
+        runtime.submit({'kind':'policy'},idempotency_key='missing-round',source='cli',actor='user',budget_microusd=CAP,
+            config={k:v for k,v in policy_config(receipt).items() if k != 'round_id'})
+    assert ExecutionContext(source='human',actor='user').model_dump(mode='json').get('round_id') is None
+
+
+def test_carried_document_bytes_are_rechecked_before_round_adoption(research):
+    import hashlib
+    db, service, contract = research
+    source=db.path.parent/'seed.pdf';source.write_bytes(b'%PDF-1.4 fixture seed bytes')
+    identity=hashlib.sha256(source.read_bytes()).hexdigest()
+    (db.path.parent/'topic.json').write_text(json.dumps({'documents':[{'path':str(source),'sha256':identity,'title':'Seed'}]}))
+    request=make_round_request(db,service,contract,paper_ids=())
+    request['material_carryover']['document_sha256s']=[identity]
+    proposed=rounds.preview(db.conn,request)
+    assert proposed['applicable']
+    source.write_bytes(b'%PDF-1.4 changed after preview')
+    with pytest.raises(FrameworkError,match='differs from its authorized hash'):
+        start_round(db,proposed)
+    assert rounds.active_id(db.conn) is None
+
+
+def test_round_projection_and_pagination_exclude_old_science_but_keep_explicit_sources(research):
+    from edara.framework.policy.research_observation import snapshot, material_page
+    from tests.framework.test_policy_research_loop import ObservingPolicy, decision_for, run_policy
+    db, service, contract=research
+    initialize(db,service,contract)
+    marker='OLD_SCIENTIFIC_DRAFT_MUST_NOT_ENTER_NEW_ROUND'
+    request=idea_request(contract)
+    service.create_version(request.model_copy(update={'payload':{**request.payload,'prediction':marker}}))
+    def choose(view):
+        return decision_for(view,'request_user_input',parameters={'question':marker,'status':'needs_user_decision'})
+    result,_=run_policy(db,ObservingPolicy(choose),steps=1)
+    predecessor=db.fetchone('SELECT execution_id FROM policy_runs ORDER BY rowid DESC LIMIT 1')['execution_id']
+    proposed=rounds.preview(db.conn,make_round_request(db,service,contract,predecessor=predecessor))
+    assert proposed['applicable'],proposed
+    receipt=start_round(db,proposed)
+    view=snapshot(db.conn)
+    assert view['round_id'] == receipt['round_id']
+    assert view['research']['artifacts'] == [] and view['recent_steps'] == []
+    assert view['conclusions'] == [] and view['requests'] == []
+    assert marker not in json.dumps(view)
+    assert {e['evidence_id'] for e in view['evidence']} == {'e1','e2'}
+    for name in ['policy_steps','outcomes','executions']:
+        page=material_page(db.conn,name,limit=20)
+        assert page['items'] == []
+    with rounds.historical_scope(db.conn,None):
+        assert material_page(db.conn,'policy_steps',limit=20)['items']
+        assert marker in json.dumps(snapshot(db.conn))
+
+
+def test_policy_and_human_commands_cannot_steal_a_round_binding(research):
+    db,service,contract=research
+    receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract)))
+    runtime=RuntimeService(db.conn)
+    for config in ({'mode':'local'},{'mode':'local','round_id':'round-foreign'}):
+        with pytest.raises(FrameworkError,match='explicit round binding'):
+            runtime.submit({'kind':'research_version'},idempotency_key='bad-local-'+digest(config),source='human',actor='user',config=config)
+    with pytest.raises(FrameworkError,match='draft round binding'):
+        runtime.submit({'kind':'research_review'},idempotency_key='bad-review',source='human',actor='user',config={'mode':'fake'})
+    with pytest.raises(FrameworkError,match='actual owned execution'):
+        service._context(ExecutionContext(source='system',actor='forged',round_id=receipt['round_id']))
+    assert service._context(ExecutionContext(source='human',actor='user',round_id=receipt['round_id'])).round_id == receipt['round_id']
+
+
+def test_round_cli_preview_and_start_use_local_zero_send_path(research,capsys):
+    from edara.framework.policy.cli import main
+    db,service,contract=research
+    request=make_round_request(db,service,contract)
+    request_path=db.path.parent/'round-request.json';request_path.write_text(json.dumps(request))
+    calls=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+    budget=RuntimeService(db.conn).budget()
+    assert main(['research-round-preview','--workspace',str(db.path.parent),'--request-file',str(request_path)]) == 0
+    proposed=json.loads(capsys.readouterr().out)
+    assert proposed['applicable'] and rounds.active_id(db.conn) is None
+    preview_path=db.path.parent/'round-preview.json';preview_path.write_text(json.dumps(proposed))
+    args=['research-round-start','--workspace',str(db.path.parent),'--preview-file',str(preview_path),'--idempotency-key','cli-round-start']
+    assert main(args) == 0
+    first=json.loads(capsys.readouterr().out)
+    assert main(args) == 0
+    repeated=json.loads(capsys.readouterr().out)
+    assert first == repeated
+    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == calls
+    assert RuntimeService(db.conn).budget() == budget
+    assert RuntimeService(db.conn).get_execution(first['start_execution_id'])['config']['mode'] == 'local'
+
+
+def test_historical_read_context_cannot_publish_even_with_current_round_field(research):
+    db,service,contract=research
+    receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract)))
+    before=db.conn.total_changes
+    with rounds.historical_scope(db.conn,None):
+        with pytest.raises(FrameworkError,match='Historical R1 projections'):
+            service.create_version(idea_request(contract).model_copy(update={'execution_context':ExecutionContext(source='human',actor='user',round_id=receipt['round_id'])}))
+        with pytest.raises(FrameworkError,match='Historical scientific projections'):
+            PolicyScienceService(db.conn).focus(None,expected_focus_revision=0,idempotency_key='wrong-scope',reason='Must remain a read.')
+    assert db.conn.total_changes == before
+
+
+def test_manual_contract_without_bootstrap_cannot_start_first_round(tmp_path):
+    from edara.framework.p1a.db import Database
+    from edara.framework.research.service import ResearchService
+    db=Database(tmp_path/'manual-topic.db')
+    try:
+        service=ResearchService(db.conn);service.initialize()
+        contract=service.register_contract({'topic':'A manually saved topic','rq_ids':['rq-1'],
+            'research_questions':['What changes the outcome?'],'scope_rq_ids':['rq-1'],
+            'required_rq_ids_by_stage':{stage:['rq-1'] for stage in ['idea','method','proposal']}})
+        proposed=rounds.preview(db.conn,make_round_request(db,service,contract,paper_ids=()))
+        assert not proposed['applicable'] and 'bootstrap_required' in proposed['blocking_reasons']
+        assert proposed['bootstrap_receipt'] is None
+        with pytest.raises(FrameworkError):start_round(db,proposed)
+        assert rounds.active_id(db.conn) is None
+    finally:db.close()
+
+
+def test_nested_read_cache_distinguishes_current_and_legacy_round(research):
+    from edara.framework.execution.read_scope import read_scope
+    db,service,contract=research
+    initialize(db,service,contract)
+    old=service.create_version(idea_request(contract))
+    old_qualification=approve(db,service,old)
+    runtime=RuntimeService(db.conn)
+    with execution_scope(db,kind='policy',config={'mode':'fake'},budget_microusd=CAP) as previous:
+        runtime.finish(previous['execution_id'],result={'status':'done'})
+    receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract,predecessor=previous['execution_id'])))
+    with read_scope(db.conn):
+        assert service.snapshot()['candidates'] == []
+        with rounds.historical_scope(db.conn,None):
+            assert service.snapshot()['candidates'][0]['version_id'] == old['version_id']
+            assert service.eligibility(old['version_id']) == old_qualification
+        assert service.snapshot()['candidates'] == []
+        assert rounds.scope_id(db.conn) == receipt['round_id']
+
+
+def test_carried_evidence_cannot_import_old_scientific_gap(research):
+    db,service,contract=research
+    receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract)))
+    assert rounds.allows_evidence(db.conn,'e1')
+    assert not rounds.allows_gap(db.conn,'g')
+    with pytest.raises(FrameworkError) as error:
+        rounds.require_source_scope(db.conn,[service._evidence('e1')],[service._material('gap','g')])
+    assert error.value.code == 'research_round_gap_unbound'
+    assert rounds.allows_gap(db.conn,'g',round_id=None)
+    assert rounds.allows_paper(db.conn,'p',round_id=receipt['round_id'])
+    assert not rounds.allows_paper(db.conn,'p',round_id='round-unknown')
+
+
+def test_round_freezes_review_policy_without_changing_old_meta_or_qualification(research):
+    from edara.framework.research.policy import active_policy, PLAN_POLICY
+    from edara.framework.policy.author_review import active as routing_active
+    db,service,contract=research
+    initialize(db,service,contract)
+    old_policy=active_policy(db.conn);old_routing=routing_active(db.conn)
+    old_meta=[tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]
+    receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract)))
+    assert receipt['review_policy_version']==active_policy(db.conn)==PLAN_POLICY
+    assert routing_active(db.conn)
+    with rounds.historical_scope(db.conn,None):
+        assert active_policy(db.conn)==old_policy and routing_active(db.conn)==old_routing
+    assert [tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]==old_meta

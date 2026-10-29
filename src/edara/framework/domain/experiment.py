@@ -1,7 +1,7 @@
-"""Contracts for the experiment iteration loop.
+"""Canonical R5 Plan export and explicitly historical record decoders.
 
-These are intentionally separate from the Proposal: a Proposal can contain a
-pilot, while an ExperimentPlan is the executable design approved by Policy.
+Legacy records remain readable. Their old accepted/validity fields do not grant
+R1 scientific eligibility, R2 execution permission or empirical acceptance.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class GpuSpec(Contract):
     memory_gb: int = Field(default=0, ge=0)
 
 
-class ExperimentPlan(Contract):
+class LegacyExperimentPlan(Contract):
     plan_id: str = Field(min_length=1, max_length=120)
     proposal_id: str = Field(min_length=1, max_length=120)
     purpose: Literal["feasibility", "pilot", "confirmatory"]
@@ -104,3 +104,6 @@ class ProposalRevision(Contract):
     revision_reason: str = Field(min_length=3, max_length=3000)
     decision: Literal["corroborated", "inconclusive", "falsified", "blocked"]
     changes: tuple[str, ...] = ()
+
+
+from ..experiments.models import ExperimentPlan  # canonical versioned R5 design

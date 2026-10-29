@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..domain.live import ModelProfile
 from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
@@ -28,6 +29,8 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--budget-microusd", type=int, default=1_000_000)
     run.add_argument("--editor-model-config", type=Path)
     run.add_argument("--reviewer-model-config", type=Path)
+    run.add_argument("--review-model-config", dest="review_model_configs", type=Path, action="append", default=[])
+    run.add_argument("--review-arbiter-model-config", type=Path)
     run.add_argument("--rerun-review", action="store_true")
     run.add_argument("--new-proposal", action="store_true")
     run.add_argument("--allow-new-version", action="store_true")
@@ -37,7 +40,7 @@ def _parser() -> argparse.ArgumentParser:
                        ("claims", "List proposal claims"), ("sources", "List proposal evidence")):
         command = c.add_parser(name, help=text)
         command.add_argument("--workspace", type=Path, required=True)
-    return p
+    return execution_cli(p, ("run",))
 
 
 def _print(value, *, error: bool = False):
@@ -48,7 +51,7 @@ def _print(value, *, error: bool = False):
 
 
 def _load_profile(path: Path) -> ModelProfile:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = dict(path) if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value.get("models"), dict):
         value = value["models"].get("evidence") or next(iter(value["models"].values()))
     elif isinstance(value.get("profile"), dict):
@@ -63,24 +66,29 @@ def _db(path: Path) -> Database:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
+        args = restore_cli(parser, args, argv)
         if args.command == "run":
             if args.new_proposal:
                 require_allow_new_version(args.allow_new_version)
-            runner = P3Runner(args.workspace, mode=args.mode, budget_microusd=args.budget_microusd)
+            runner = P3Runner(args.workspace, mode=args.mode, budget_microusd=args.budget_microusd,
+                              execution_context=cli_origin(args, "edara-p3"))
+            runner.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
+                from ..policy.runtime import build_reviewers
+                runner.reviewers, runner.arbiter = build_reviewers(runner.db, vars(args), mode=args.mode,
+                                                                    budget_microusd=args.budget_microusd)
                 if args.mode == "fake":
                     fixture = FixtureJsonClient(p3_editor=heuristic_editor, p3_final_review=heuristic_final_review)
                     runner.editor_client = fixture
                     runner.reviewer_client = fixture
                 else:
-                    if args.editor_model_config is None or args.reviewer_model_config is None:
-                        raise FrameworkError("model_config_required", "live P3 needs editor and reviewer configs")
+                    if args.editor_model_config is None:
+                        raise FrameworkError("model_config_required", "Live P3 needs an editor config and the independent stage review suite")
                     runner.editor_client = LiveModelClient(runner.db, _load_profile(args.editor_model_config),
                                                            budget_microusd=runner.budget_microusd, phase="p3")
-                    runner.reviewer_client = LiveModelClient(runner.db, _load_profile(args.reviewer_model_config),
-                                                             budget_microusd=runner.budget_microusd, phase="p3")
                 result = runner.run(rerun_review=args.rerun_review, force_new=args.new_proposal)
             finally:
                 runner.close()
@@ -166,10 +174,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
-        _print({"error": {"code": error.code, "message": str(error)}}, error=True)
+        _print({"error": {"code": error.code, "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 2
     except Exception as error:
-        _print({"error": {"code": "execution_error", "message": str(error)}}, error=True)
+        _print({"error": {"code": "execution_error", "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 1
 
 

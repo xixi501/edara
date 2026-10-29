@@ -1,0 +1,130 @@
+"""Policy/author consumers use R2 corrections; independent review is unchanged."""
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope, job_scope
+from edara.framework.execution.operations import OperationService
+from edara.framework.execution.output_contract import OutputIssue
+from edara.framework.p1a.client import LiveModelClient
+from edara.framework.policy.authoring import author_payload, validate_author_payload
+from edara.framework.policy.entrypoints import start_job
+from edara.framework.policy.model import PolicyModel
+from edara.framework.policy.offers import offer_to_decision, offers_from_view
+from tests.framework.test_execution_operations import _job, _raw
+from tests.framework.test_p1a_live_ledger import _profile
+from tests.framework.test_policy_authoring import HistoricalV1Client, _method, _setup
+from tests.framework.test_policy_offers import author_selection, view
+from tests.framework.test_research_versions import research
+
+
+def _send(monkeypatch, initial, corrected):
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body["messages"][-1]["content"])
+        correction = packet.get("protocol") in {"output-correction/v1", "output-correction/v2"}
+        sent.append({"packet": packet, "correction": correction})
+        return _raw(prepared, content=json.dumps(corrected if correction else initial), model=profile.model)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-fixture")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    return sent
+
+
+def test_policy_corrects_the_frozen_offer_task_and_replays_without_rebuy(research, monkeypatch):
+    db, _, _ = research
+    observation = view(research)
+    offers = offers_from_view(observation)
+    good = author_selection(observation, offers).model_dump(mode="json")
+    malformed = deepcopy(good)
+    malformed["research_task"]["motivation"]["rq_refs"] = ["missing-rq"]
+    sent = _send(monkeypatch, malformed, good)
+    client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+    policy = PolicyModel(client)
+    with execution_scope(db, kind="policy-fixture", budget_microusd=200_000,
+                         config={"profile": _profile().model_dump(mode="json")}):
+        _job(db, "policy-original")
+        selected = policy.select([offer.model_dump(mode="json") for offer in offers], observation, job_id="policy-original")
+        origin = client.last_call_id
+        original = OperationService(db.conn).get(origin)
+        chosen = next(offer for offer in offers if offer.offer_id == selected.offer_id)
+        assert offer_to_decision(chosen, selected).artifact_kind == "idea"
+        assert selected.model_dump(mode="json") == good
+        assert client.last_output_receipt["origin_operation_id"] == origin
+        assert client.last_output_receipt["scientific_content_equal"] is False
+        assert policy.select([offer.model_dump(mode="json") for offer in offers], observation,
+                             job_id="policy-original") == selected
+        assert client.last_call_id == origin
+        assert OperationService(db.conn).get(origin)["raw"] == original["raw"]
+        changed = deepcopy(observation)
+        changed["problems"] = []
+        with pytest.raises(FrameworkError, match="Original Policy input differs"):
+            policy.select([offer.model_dump(mode="json") for offer in offers], changed, job_id="policy-original")
+    assert [item["correction"] for item in sent] == [False, True]
+    assert sent[1]["packet"]["locked_fields"] == {"offer_id": good["offer_id"]}
+    assert sent[1]["packet"]["original_output"] == malformed
+    assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='policy_audit'")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == 0
+
+
+@pytest.mark.parametrize("fault", ["missing_scientific_field", "outside_evidence"])
+def test_author_correction_is_a_new_unpublished_draft_with_packet_validation(research, monkeypatch, fault):
+    db, _, _, _, packet = _setup(research)
+    good = _method(packet)
+    malformed = deepcopy(good)
+    if fault == "missing_scientific_field":
+        malformed.pop("validation")
+    else:
+        malformed["required_evidence"] = ["outside-packet"]
+    sent = _send(monkeypatch, malformed, good)
+    client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+    with execution_scope(db, kind="author-fixture", budget_microusd=200_000,
+                         config={"profile": _profile().model_dump(mode="json")}):
+        job = start_job(db, kind="policy_author_method", phase="p2", payload={"packet": packet}, action_budget_microusd=100_000)
+        with job_scope(db, job):
+            actual = author_payload(db, client, packet, job_id=job, kind="method")
+            origin = client.last_call_id
+            assert actual == validate_author_payload("method", good, packet)
+            assert author_payload(db, client, packet, job_id=job, kind="method") == actual
+            assert client.last_call_id == origin
+    assert [item["correction"] for item in sent] == [False, True]
+    assert sent[1]["packet"]["mode"] == "author_draft"
+    assert sent[1]["packet"]["original_output"] == malformed
+    assert json.loads(sent[1]["packet"]["original_request"]["user"]) == packet
+    assert db.fetchone("SELECT COUNT(*) n FROM research_versions WHERE kind='method'")["n"] == 0
+    assert client.last_output_receipt["requires"] == ["independent_stage_review"]
+
+
+def test_old_author_contract_cannot_acquire_new_correction_permission(research, monkeypatch):
+    db, _, _, _, packet = _setup(research)
+    good = _method(packet)
+    malformed = {key: value for key, value in good.items() if key != "validation"}
+    sent = _send(monkeypatch, malformed, good)
+    client = HistoricalV1Client(db, _profile(), budget_microusd=200_000)
+    with execution_scope(db, kind="legacy-author-fixture", budget_microusd=200_000,
+                         config={"profile": _profile().model_dump(mode="json")}):
+        job = start_job(db, kind="policy_author_method", phase="p2", payload={"packet": packet}, action_budget_microusd=100_000)
+        for _ in range(2):
+            with job_scope(db, job), pytest.raises(OutputIssue):
+                author_payload(db, client, packet, job_id=job, kind="method")
+    assert len(sent) == 1 and not sent[0]["correction"]
+    assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")["n"] == 0
+
+
+def test_fake_selection_also_validates_frozen_task_without_inventing_correction(research):
+    observation = view(research)
+    offers = offers_from_view(observation)
+    selection = author_selection(observation, offers).model_dump(mode="json")
+    selection["research_task"]["motivation"]["rq_refs"] = ["wrong-rq"]
+    class FakeClient:
+        calls = 0
+        def complete_json(self, *args, **kwargs):
+            self.calls += 1
+            return selection
+    client = FakeClient()
+    with pytest.raises(FrameworkError):
+        PolicyModel(client).select([offer.model_dump(mode="json") for offer in offers], observation)
+    assert client.calls == 1

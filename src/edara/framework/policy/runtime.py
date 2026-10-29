@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
@@ -14,16 +15,17 @@ from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic
                        heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
 from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
-from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient
+from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
 from ..topic.planner import TopicPlanner
-from ..topic.review import AlignmentPanel, TopicReviewer
 from .dispatch import Dispatcher
 from .model import PolicyModel
 from .models import PolicyDecision
 
 
 def load_profile(path: str | Path) -> ModelProfile:
-    value = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(path, ModelProfile):
+        return path
+    value = dict(path) if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value.get("models"), dict):
         value = value["models"].get("evidence") or next(iter(value["models"].values()))
     elif isinstance(value.get("profile"), dict):
@@ -31,12 +33,116 @@ def load_profile(path: str | Path) -> ModelProfile:
     return ModelProfile.model_validate(value)
 
 
+def freeze_runtime_config(config: dict) -> dict:
+    """Resolve explicitly supplied configuration files once, without reading credentials."""
+    from .research_tree import validate_config
+    from .search_obligations import validate_policy, validate_preferences
+    from ..execution.retained_liabilities import validate_config as validate_retained_billing
+    validate_retained_billing(config)
+    from .research_rounds import validate_config as validate_round
+    validate_round(config)
+    validate_policy(config.get("evidence_search_policy"))
+    validate_preferences(config.get("literature_preferences"))
+    validate_config(config)
+    if config.get("runtime_config_schema") == "execution-config/v1":
+        return json.loads(json.dumps(config))
+    frozen = {}
+    for key, value in config.items():
+        if value is None:
+            frozen[key] = None
+        elif (key.endswith("model_config") and key != "alignment_model_config") or key in {"model_config", "critic_config"}:
+            frozen[key] = load_profile(value).model_dump(mode="json")
+        elif key.endswith("model_configs") or key == "alignment_model_config":
+            frozen[key] = [load_profile(item).model_dump(mode="json") for item in value]
+        elif key == "experiment_config":
+            frozen["experiment"] = dict(value) if isinstance(value, dict) else json.loads(Path(value).read_text(encoding="utf-8"))
+        elif key.endswith("parser_config") or key == "topic_contract":
+            frozen[key] = dict(value) if isinstance(value, dict) else json.loads(Path(value).read_text(encoding="utf-8"))
+        elif isinstance(value, Path):
+            frozen[key] = str(value)
+        elif isinstance(value, (tuple, list)):
+            frozen[key] = [str(item) if isinstance(item, Path) else item for item in value]
+        else:
+            frozen[key] = value
+    frozen["runtime_config_schema"] = "execution-config/v1"
+    if frozen.get('policy_protocol') == 'research/offers-v2' or frozen.get('entrypoint_kind') == 'policy':
+        from .atom_evidence import limits
+        frozen.setdefault('atom_evidence_limits', limits())
+    if frozen.get('research_tree') and frozen.get('authorization_scope') == 'research_preparation':
+        from ..experiments.responsibility import POLICY
+        frozen['preparation'] = {**frozen.get('preparation', {}), 'responsibility_policy': POLICY}
+    validate_config(frozen)
+    return frozen
+
+
+def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
+                    stage: str | None = None, policy_version: str | None = None):
+    """One configured R1 review suite shared by CLI, Policy and UI."""
+    from ..research.reviews import Reviewer
+    from ..research.fake import fake_reviewers, FakeStageClient
+    from ..research.policy import active_policy, is_light, reviewer_count
+
+    version = policy_version or active_policy(db.conn)
+    light = is_light(version) and stage in {None, "idea", "method", "proposal"}
+    required = reviewer_count(stage, version) if stage else None
+
+    if mode == "fake":
+        reviewers = fake_reviewers(db)
+        arbiter = Reviewer(reviewer_id="fixture-arbiter", model_family="fixture-arbiter",
+                           config_hash=hashlib.sha256(b"fixture-arbiter/v1").hexdigest(),
+                           client=FakeStageClient(db))
+        return reviewers[:required] if required else reviewers, None if light and stage else arbiter
+    if mode != "live":
+        raise FrameworkError("invalid_review_mode", "Review mode must be fake or live")
+    choices = [config[key] for key in ("review_model_configs", "alignment_model_config",
+                                      "alignment_model_configs") if config.get(key)]
+    if len(choices) > 1 and any(list(value) != list(choices[0]) for value in choices[1:]):
+        raise FrameworkError("review_config_conflict", "Review profile keys specify different suites")
+    paths = list(choices[0]) if choices else []
+    arbiter_path = config.get("review_arbiter_model_config") or config.get("alignment_arbiter_model_config")
+    if (light and (len(paths) not in {1, 3} or (required and len(paths) < required))) or (
+            not light and (len(paths) != 3 or not arbiter_path)):
+        raise FrameworkError("review_config_required", "Review profiles do not satisfy this frozen stage policy")
+    if required:
+        paths = paths[:required]
+
+    def configured(path, reviewer_id):
+        try:
+            profile = load_profile(path)
+        except (OSError, ValueError, TypeError) as error:
+            raise FrameworkError("review_configuration_invalid", "Invalid reviewer profile: " + str(error)) from error
+        config_hash = hashlib.sha256(json.dumps(profile.model_dump(mode="json"),
+                                               sort_keys=True).encode("utf-8")).hexdigest()
+        return Reviewer(reviewer_id=reviewer_id, model_family=profile.model_family,
+                        config_hash=config_hash,
+                        client=LiveModelClient(db, profile, budget_microusd=budget_microusd,
+                                               phase="research"))
+
+    return ([configured(path, f"research-reviewer-{index + 1}") for index, path in enumerate(paths)],
+            configured(arbiter_path, "research-arbiter") if arbiter_path and (not light or stage is None) else None)
+
+
 class StopPolicy:
+    def select(self, offers, observation, *, repair_error=None, job_id=None):
+        from .offers import OfferSelection
+        offer = next(item for item in offers if item["action"] == "request_user_input" and item["enabled"])
+        return OfferSelection(offer_id=offer["offer_id"], reason="No research model configured for this offline runtime",
+            research_task={"status": "needs_resources", "question":
+                "Configure a research Policy and independent action auditor before autonomous research."})
+
     def decide(self, observation, *, repair_error=None, job_id=None):
-        return PolicyDecision(action="stop", reason="fake policy stop")
+        if observation.get("schema_version") != "policy-research/v1":
+            return PolicyDecision(action="stop", reason="fake policy stop")
+        return PolicyDecision(action="request_user_input", reason="No research model configured for the offline runtime",
+            mandate_version=(observation.get("mandate") or {}).get("version_id"),
+            observation_id=observation["observation_id"],
+            contract_version=(observation["research"].get("topic_contract") or {}).get("version_id"),
+            expected_selection_revision=observation["research"]["selection_revision"],
+            parameters={"status": "needs_resources", "question": "Configure a research Policy and independent action auditor before autonomous research."})
 
     def audit(self, decision, observation, *, job_id=None):
-        raise RuntimeError("fake policy has no audit")
+        from .models import AuditDecision
+        return AuditDecision(verdict="approve", risk="low", reason="Offline configuration request creates no scientific acceptance")
 
 
 def _p2_clients(db, config, budget):
@@ -61,7 +167,7 @@ def _search(config):
     if config.get("mode") == "fake":
         return FakeSearchClient(heuristic_search)
     names = [name.strip() for name in str(config.get("supplement_source", "openalex")).split(",") if name.strip()]
-    factories = {"arxiv": ArxivSearchClient, "semantic_scholar": None,
+    factories = {"arxiv": ArxivSearchClient, "semantic_scholar": SemanticScholarClient,
                  "openalex": OpenAlexClient, "crossref": CrossrefClient}
     clients = [factories[name]() for name in names if name in factories and factories[name]]
     if not clients:
@@ -70,11 +176,12 @@ def _search(config):
 
 
 class Runtime:
-    def __init__(self, policy, audit, dispatcher, memory=None):
+    def __init__(self, policy, audit, dispatcher, memory=None, config=None):
         self.policy = policy
         self.audit = audit
         self.dispatcher = dispatcher
         self.memory = memory
+        self.config = config or {}
 
     def close(self):
         if self.memory is not None:
@@ -83,9 +190,11 @@ class Runtime:
 
 def build(workspace: str | Path, config: dict) -> Runtime:
     workspace = Path(workspace)
+    config = freeze_runtime_config(config)
     budget = int(config.get("budget_microusd", 50_000))
     if config.get("mode", "live") == "fake":
-        return Runtime(StopPolicy(), None, Dispatcher(workspace, mode="fake"))
+        policy = StopPolicy()
+        return Runtime(policy, policy, Dispatcher(workspace, mode="fake"), config=config)
     if not config.get("policy_model_config"):
         raise FrameworkError("model_config_required", "live policy needs policy_model_config")
     memory = Database(workspace / "research.db")
@@ -98,10 +207,8 @@ def build(workspace: str | Path, config: dict) -> Runtime:
     def client(key, phase):
         return (LiveModelClient(memory, load_profile(config[key]), budget_microusd=budget, phase=phase)
                 if config.get(key) else None)
-    p2_parser = (json.loads(Path(config["p2_parser_config"]).read_text(encoding="utf-8"))
-                 if config.get("p2_parser_config") else None)
-    parser = (json.loads(Path(config["parser_config"]).read_text(encoding="utf-8"))
-              if config.get("parser_config") else None)
+    p2_parser = config.get("p2_parser_config")
+    parser = config.get("parser_config")
     min_papers = int(config.get("min_papers", 3))
     max_papers = int(config.get("max_papers", 12))
     topic_client = (LiveModelClient(memory, load_profile(config["topic_model_config"]),
@@ -115,16 +222,9 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                        (LiveModelClient(memory, load_profile(config["audit_model_config"]),
                                         budget_microusd=budget, phase="coverage")
                         if config.get("audit_model_config") else None))
-    alignment_paths = config.get("alignment_model_configs") or []
-    alignment_panel = None
-    if alignment_paths:
-        reviewers = []
-        for index, path in enumerate(alignment_paths):
-            profile = load_profile(path)
-            reviewers.append(TopicReviewer(
-                LiveModelClient(memory, profile, budget_microusd=budget, phase="alignment"),
-                reviewer=f"alignment-{index + 1}", family=profile.model_family))
-        alignment_panel = AlignmentPanel(memory, reviewers)
+    review_keys = ("review_model_configs", "review_arbiter_model_config", "alignment_model_configs", "alignment_arbiter_model_config")
+    reviewers, arbiter = (build_reviewers(memory, config, mode="live", budget_microusd=budget)
+                         if any(config.get(key) for key in review_keys) else ([], None))
     dispatcher = Dispatcher(workspace, mode="live",
                             p3_editor=client("p3_editor_model_config", "p3"),
                             p3_reviewer=client("p3_reviewer_model_config", "p3"),
@@ -141,5 +241,9 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             topic_planner=TopicPlanner(topic_client, min_papers=min_papers, max_papers=max_papers),
                             coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
                             min_papers=min_papers, max_papers=max_papers,
-                            alignment_panel=alignment_panel)
-    return Runtime(policy, audit, dispatcher, memory)
+                            reviewers=reviewers, arbiter=arbiter, evidence_assessor=coverage_client,
+                            experiment_clients={kind: client(kind + "_model_config", "experiment") for kind in
+                                (("experiment_plan",) if config.get('authorization_scope') == 'research_plan' else
+                                 ("experiment_plan", "result_assessment", "study_synthesis", "implementation",
+                                  "implementation_verifier", "reference_analyst"))})
+    return Runtime(policy, audit, dispatcher, memory, config=config)

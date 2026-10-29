@@ -1,0 +1,297 @@
+"""The first UI response contains current facts; immutable histories load by reference."""
+import json
+
+from fastapi.testclient import TestClient
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope
+from edara.framework.execution.service import RuntimeService
+from edara.framework.p1a.db import Database
+from edara.framework.policy.db import ensure_schema
+from edara.framework.policy.science import PolicyScienceService
+from edara.framework.research.models import VersionRequest
+from edara.framework.research.service import ResearchService
+from edara.framework.ui.server import Workspace, create_app
+from tests.framework.test_execution_operations import _prepare
+from tests.framework.test_qualified_preparation_routes import setup
+from tests.framework.test_research_versions import research
+
+
+MARKER = 'RETAINED_HISTORICAL_BODY_NOT_FOR_INITIAL_PAGE'
+
+
+def test_call_history_keeps_original_failed_request_response_and_fees(research):
+    db, _, _ = research
+    from edara.framework.ui.server import create_app, Workspace
+    from fastapi.testclient import TestClient
+    with db.transaction() as conn:
+        conn.execute('INSERT INTO calls(call_id,job_id,kind,provider,model,phase,cost_microusd,held_microusd,request_json,response_json,error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ('retained-failure','missing-legacy-job','fixture','fake','fixture','unknown',17,23,
+             json.dumps({'original_request':MARKER}),json.dumps({'original_response':MARKER}),
+             'Original network failure','saved-date','saved-date'))
+    before = list(db.conn.iterdump())
+    base = '/api/runs/'+Workspace(db.path.parent).run_id
+    with TestClient(create_app([db.path.parent])) as client:
+        page = client.get(base+'/workbench-history?collection=calls&limit=1').json()
+        assert page['items'][0]['status'] == 'unknown'
+        detail = client.get(page['items'][0]['detail_url']).json()['stored_record']
+        assert detail['cost_microusd'] == 17 and detail['held_microusd'] == 23
+        assert detail['error'] == 'Original network failure'
+        assert json.loads(detail['request_json']) == {'original_request':MARKER}
+        assert json.loads(detail['response_json']) == {'original_response':MARKER}
+    assert list(db.conn.iterdump()) == before
+
+
+def current_fixture(research, *, unknown=False, history_count=24):
+    db, service, experiments, plan, mandate, config = setup(research)
+    science = PolicyScienceService(db.conn)
+    science.sync_families()
+    ensure_schema(db)
+    family = science.family_for(plan['version_id'])
+    payload = MARKER + ' saved original content' * 8000
+    records = []
+    with db.transaction() as conn:
+        for number in range(history_count):
+            identity = f'history-{number:03}'
+            admission = {'family_id':family, 'job_id':'job-'+identity, 'decision':{'action':'inspect'},
+                'input_snapshot':{'versions':[], 'original_body':payload}, 'created_at':f'2026-01-01T00:00:{number:02}+00:00'}
+            conn.execute('INSERT INTO policy_science_admissions VALUES(?,?,?,?,?,?,?,?)',
+                ('admit-'+identity,'job-'+identity,identity,family,None,'fingerprint-'+identity,json.dumps(admission),admission['created_at']))
+            outcome = {'step_id':identity,'admission_id':'admit-'+identity,'family_id':family,
+                'research_progress':'none','material_changes':{},'result':{'status':'failed','original_body':payload},
+                'candidate_activation':None,'created_at':admission['created_at']}
+            conn.execute('INSERT INTO policy_science_outcomes VALUES(?,?,?,?)',
+                         (identity,'admit-'+identity,json.dumps(outcome),admission['created_at']))
+            conn.execute('INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,result,created_at) VALUES(?,?,?,?,?,?,?,?)',
+                ('job-'+identity,'fixture','diagnostic','policy_actions','failed',json.dumps({'original_body':payload}),json.dumps(outcome['result']),admission['created_at']))
+            conn.execute('INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,decision_json,status,error,cost_microusd,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                (identity,'history-run',number,identity,'snapshot','inspect',json.dumps({'original_body':payload}),
+                 'failed','Original retained failure',17,json.dumps(outcome['result']),admission['created_at']))
+            records.append(outcome)
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='policy', config=config, budget_microusd=100000) as execution:
+        if unknown:
+            operation, _ = _prepare(db, 'uncertain-operation', 'uncertain-job')
+            operation.claim('uncertain-operation')
+            operation.record_failure('uncertain-operation', 1, FrameworkError('outcome_unknown','Original response still unknown'))
+        runtime.control(execution['execution_id'], 'pause', expected_control_revision=0,
+            idempotency_key='pause-fixture', reason='Keep fixture study paused')
+    return db, service, plan, execution['execution_id'], records
+
+
+def test_current_plan_keeps_upstream_delivery_in_history(research):
+    db, service, plan, _, _ = current_fixture(research, history_count=0)
+    proposal = service.get_version(plan['dependencies'][0]['version_id'])
+    conclusion = {'conclusion_id':'old-proposal-delivery','status':'proposal_reviewed',
+        'version_id':proposal['version_id'],'review_bundle_id':service.eligibility(proposal['version_id'])['review_bundle_id'],
+        'reason':'Original upstream delivery retained','scope':'Original Proposal only'}
+    with db.transaction() as conn:
+        conn.execute('INSERT INTO policy_science_conclusions VALUES(?,?,?)',
+                     (conclusion['conclusion_id'],json.dumps(conclusion),'original-date'))
+    from fastapi.testclient import TestClient
+    from edara.framework.ui.server import create_app, Workspace
+    base='/api/runs/'+Workspace(db.path.parent).run_id
+    with TestClient(create_app([db.path.parent])) as client:
+        current=client.get(base+'/workbench-state').json()
+        assert current['policy']['current_task']['plan_version_id']==plan['version_id']
+        assert not any(c['version_id']==proposal['version_id'] for c in current['policy']['conclusions'])
+        original=client.get(base+'/workbench-history/conclusions/old-proposal-delivery').json()
+        assert original['record']==conclusion
+
+
+def test_first_response_is_small_and_does_not_build_full_histories(research, monkeypatch):
+    from edara.framework.policy import research_observation
+    from edara.framework.experiments.service import ExperimentService
+    db, _, plan, execution_id, _ = current_fixture(research)
+    before = list(db.conn.iterdump())
+    original_budget = RuntimeService(db.conn).budget()
+    def forbidden(*args, **kwargs):
+        raise AssertionError('First response eagerly constructed a full historical read model')
+    monkeypatch.setattr(PolicyScienceService, 'progress', forbidden)
+    monkeypatch.setattr(research_observation, 'snapshot', forbidden)
+    monkeypatch.setattr(ExperimentService, 'snapshot', forbidden)
+    monkeypatch.setattr(RuntimeService, 'executions', forbidden)
+    with TestClient(create_app([db.path.parent])) as client:
+        response = client.get('/api/runs/'+Workspace(db.path.parent).run_id+'/workbench-state')
+        assert response.status_code == 200, response.text
+        value = response.json()
+    assert value['schema_version'] == 'workbench/v2'
+    assert len(response.content) < 300000 and MARKER not in response.text
+    assert value['policy']['current_task']['plan_version_id'] == plan['version_id']
+    current = next(e for e in value['runtime']['executions'] if e['execution_id']==execution_id)
+    assert current['status'] == 'paused' and current['desired_control'] == 'pause'
+    assert not set(current) & {'config','result','jobs'}
+    assert value['budget'] == original_budget
+    for version in [*value['research']['artifacts'], *value['research'].get('candidates',[])]:
+        assert version['summary'] is True
+        assert set(version['payload']) <= {'title','objective'}
+        assert all(set(item) <= {'evidence_id'} for item in version.get('evidence',[]))
+    assert list(db.conn.iterdump()) == before
+
+
+def test_current_review_requirements_unknown_and_controls_match_full_view(research):
+    db, _, _, execution_id, _ = current_fixture(research, unknown=True, history_count=3)
+    prefix = '/api/runs/'+Workspace(db.path.parent).run_id
+    before = list(db.conn.iterdump())
+    with TestClient(create_app([db.path.parent])) as client:
+        full = client.get(prefix+'/workbench-state?view=full').json()
+        current = client.get(prefix+'/workbench-state').json()
+    assert full['schema_version'] == 'workbench/v1' and current['schema_version'] == 'workbench/v2'
+    assert current['budget'] == {key: value for key, value in full['budget'].items() if key != 'remaining_microusd'}
+    assert current['budget']['unknown_hold_microusd'] > 0
+    task = current['policy']['current_task']; original = full['policy']['current_task']
+    for key in ('plan_version_id','artifact_id','dependency_version_ids','qualification','requirements','current_findings','research_goals','output_pending','technical_pending'):
+        assert task[key] == original[key], key
+    old_execution = next(e for e in full['runtime']['executions'] if e['execution_id']==execution_id)
+    new_execution = next(e for e in current['runtime']['executions'] if e['execution_id']==execution_id)
+    for key in ('status','desired_control','control_revision','pending_control','available_actions','blocking_reasons'):
+        assert new_execution[key] == old_execution[key], key
+    assert list(db.conn.iterdump()) == before
+
+
+def test_history_pages_and_details_retain_failures_and_original_content(research):
+    db, _, _, _, records = current_fixture(research, history_count=24)
+    prefix = '/api/runs/'+Workspace(db.path.parent).run_id
+    before = list(db.conn.iterdump())
+    with TestClient(create_app([db.path.parent])) as client:
+        first = client.get(prefix+'/workbench-history?collection=outcomes&cursor=0&limit=7')
+        assert first.status_code == 200, first.text
+        page = first.json()
+        assert page['collection'] == 'outcomes' and page['total'] == 24
+        found = []
+        while True:
+            found.extend(page['items'])
+            assert all(MARKER not in json.dumps(item) for item in page['items'])
+            if page['next_cursor'] is None: break
+            page = client.get(prefix+'/workbench-history',params={'collection':'outcomes','cursor':page['next_cursor'],'limit':7}).json()
+        assert len(found)==len({item['id'] for item in found})==24
+        chosen = next(item for item in found if item['id']==records[0]['step_id'])
+        raw = client.get(chosen['detail_url'])
+        assert raw.status_code == 200 and MARKER in raw.text
+        outcome = raw.json()['record']
+        assert outcome['result'] == records[0]['result']
+        decision = client.get(prefix+'/policy/decisions/'+records[0]['step_id']).json()
+        assert decision['error']=='Original retained failure' and decision['cost_microusd']==17
+        assert decision['result']==records[0]['result']
+        full = client.get(prefix+'/workbench-state?view=full').json()
+        assert MARKER in json.dumps(full)
+    assert list(db.conn.iterdump()) == before
+
+
+def test_next_current_read_observes_real_gate_and_control_change(research):
+    db, service, plan, execution_id, _ = current_fixture(research, history_count=0)
+    prefix = '/api/runs/'+Workspace(db.path.parent).run_id
+    with TestClient(create_app([db.path.parent])) as client:
+        first = client.get(prefix+'/workbench-state').json()
+        assert first['policy']['current_task']['qualification']['qualification']=='eligible'
+        other = Database(db.path)
+        try:
+            runtime = RuntimeService(other.conn)
+            changed = ResearchService(other.conn).create_version(VersionRequest(
+                artifact_id=plan['artifact_id'],kind=plan['kind'],expected_head=plan['version_id'],
+                topic_contract_version=plan['topic_contract_version'],dependency_version_ids=tuple(d['version_id'] for d in plan['dependencies']),
+                idempotency_key='fixture-new-plan',reason='New scientific design requires a new Review',
+                execution_context={'source':'test','actor':'fixture'},
+                payload={**plan['payload'],'mandate_version':PolicyScienceService(other.conn).mandate()['mandate_version'],
+                         'objective':'A changed prospective design needs independent Review'}))
+            runtime.control(execution_id,'resume',expected_control_revision=1,idempotency_key='fixture-resume')
+        finally:
+            other.close()
+        second = client.get(prefix+'/workbench-state').json()
+        assert second['policy']['current_task']['plan_version_id']==changed['version_id']
+        assert second['policy']['current_task']['qualification']['qualification']=='undetermined'
+        current = next(e for e in second['runtime']['executions'] if e['execution_id']==execution_id)
+        assert current['desired_control']=='run' and current['control_revision']==2
+
+
+def test_exact_non_head_dependency_retains_its_original_pending_review(research):
+    db, service, plan, _, _ = current_fixture(research, history_count=0)
+    proposal = service.get_version(plan['dependencies'][0]['version_id'])
+    method = service.get_version(proposal['dependencies'][0]['version_id'])
+    reviewers = [{'reviewer_id':'new-pending-slot','model_family':'new-pending-family','config_hash':'a'*64}]
+    bundle = service.prepare_review({'version_id':method['version_id'],'expected_head':method['version_id'],
+        'expected_topic_contract_version':method['topic_contract_version'],'idempotency_key':'pending-dependency-review',
+        'mode':'fake','execution_context':{'source':'test','actor':'fixture'}},
+        service.review_policy(method['version_id'],reviewers=reviewers))
+    service.create_version(VersionRequest(artifact_id=method['artifact_id'],kind='method',expected_head=method['version_id'],
+        topic_contract_version=method['topic_contract_version'],dependency_version_ids=tuple(d['version_id'] for d in method['dependencies']),
+        idempotency_key='method-head-changed',reason='Record an alternative exact method version',
+        execution_context={'source':'test','actor':'fixture'},payload={**method['payload'],'steps':[*method['payload']['steps'],'Recheck the prospective contrast']}))
+    prefix = '/api/runs/'+Workspace(db.path.parent).run_id
+    with TestClient(create_app([db.path.parent])) as client:
+        original = client.get(prefix+'/workbench-state?view=full').json()
+        current = client.get(prefix+'/workbench-state').json()
+    expected = original['policy']['current_task']['technical_pending']
+    assert any(item.get('bundle_id')==bundle['bundle_id'] for item in expected)
+    assert current['policy']['current_task']['technical_pending'] == expected
+
+
+def test_unrelated_newer_execution_does_not_take_ownership_of_current_plan(research):
+    db, _, _, current_execution, _ = current_fixture(research, history_count=0)
+    runtime = RuntimeService(db.conn)
+    unrelated = runtime.submit({'kind':'diagnostic','scope':'unrelated saved operation'},
+        idempotency_key='unrelated-newer-execution',budget_microusd=0,config={'mode':'fake'})
+    prefix = '/api/runs/'+Workspace(db.path.parent).run_id
+    with TestClient(create_app([db.path.parent])) as client:
+        current = client.get(prefix+'/workbench-state').json()
+    # A known current execution or honest ambiguity is safe; row order alone
+    # cannot make the unrelated diagnostic the owner of the scientific Plan.
+    assert current['policy']['current_task']['execution_id'] in {None,current_execution}
+    assert current['policy']['current_task']['execution_id'] != unrelated['execution_id']
+    assert current['runtime']['other_unfinished_count'] >= 1
+
+
+def test_closed_output_failure_is_not_reloaded_but_raw_detail_stays_available(research, monkeypatch):
+    from edara.framework.execution.operations import OperationService
+    from tests.framework.test_execution_operations import _raw
+    db, _, _, _, _ = current_fixture(research, history_count=0)
+    with execution_scope(db, kind='closed-history-fixture', config={'mode':'fake'}, budget_microusd=100000):
+        operations, prepared = _prepare(db, 'closed-failure', 'closed-consumer')
+        operations.claim('closed-failure')
+        operations.capture_raw('closed-failure', 1, _raw(prepared, content=json.dumps({'error':MARKER})))
+    raw_id = db.fetchone("SELECT raw_id FROM execution_raw_responses WHERE operation_id='closed-failure'")['raw_id']
+    with db.transaction() as conn:
+        conn.execute('INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)',
+            ('retained-failure','closed-failure',raw_id,'structured-output-processing/fixture','invalid',None,
+             'model_json_shape',json.dumps({'original_failure':MARKER}),'fixture'))
+        conn.execute('INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,decision_json,status,result_json,action_job_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+            ('closed-step','history',1,'closed-step','bound','inspect','{}','done',json.dumps({'status':'failed','original':MARKER}),
+             'closed-consumer','fixture'))
+    before = list(db.conn.iterdump())
+    prefix = '/api/runs/'+Workspace(db.path.parent).run_id
+    original = OperationService.get
+    def guarded(service, identity):
+        if identity == 'closed-failure':
+            raise AssertionError('Current page loaded the request/raw of an already closed historical consumer')
+        return original(service, identity)
+    with TestClient(create_app([db.path.parent])) as client:
+        with monkeypatch.context() as local:
+            local.setattr(OperationService,'get',guarded)
+            current = client.get(prefix+'/workbench-state')
+            assert current.status_code==200, current.text
+            assert MARKER not in current.text
+        detail = client.get(prefix+'/operations/closed-failure')
+        assert detail.status_code==200, detail.text
+        operation = detail.json().get('operation', detail.json())
+        assert operation['operation_id']=='closed-failure'
+        assert operation['raw']['raw_id']==raw_id
+        retained = client.get(prefix+'/policy/decisions/closed-step').json()
+        assert retained['result']['original']==MARKER and retained['status']=='done'
+    assert list(db.conn.iterdump())==before
+
+
+def test_legacy_empty_current_and_history_reads_do_not_initialize_database(tmp_path):
+    db = Database(tmp_path/'research.db')
+    before = list(db.conn.iterdump())
+    try:
+        prefix = '/api/runs/'+Workspace(tmp_path).run_id
+        with TestClient(create_app([tmp_path])) as client:
+            current = client.get(prefix+'/workbench-state')
+            assert current.status_code == 200 and current.json()['research']['legacy_unbound']
+            for collection in ('families','admissions','outcomes','strategy_windows','conclusions','executions','versions','decisions'):
+                response=client.get(prefix+'/workbench-history',params={'collection':collection,'cursor':'0','limit':20})
+                assert response.status_code==200, response.text
+                assert response.json()['items']==[]
+        assert list(db.conn.iterdump())==before
+    finally:
+        db.close()

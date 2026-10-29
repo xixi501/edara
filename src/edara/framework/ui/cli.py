@@ -1,4 +1,4 @@
-"""CLI for the read-only local flow console."""
+"""Launch the local research workbench over explicit data roots and workspaces."""
 from __future__ import annotations
 
 import argparse
@@ -7,9 +7,11 @@ from pathlib import Path
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="E-DARA read-only flow console")
-    p.add_argument("--workspace", type=Path, action="append", required=True,
-                   help="P2/P3 workspace research.db directory; repeat for multiple runs")
+    p = argparse.ArgumentParser(description="E-DARA local research workbench")
+    p.add_argument("--workspace", type=Path, action="append",
+                   help="Existing research.db workspace directory; repeat to mount multiple topics")
+    p.add_argument("--data-root", type=Path,
+                   help="Explicit local root for workbench topics and versioned model/execution profiles")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     for name in ("policy-model-config", "audit-model-config", "p3-editor-model-config",
@@ -17,6 +19,9 @@ def _parser() -> argparse.ArgumentParser:
                  "p2-model-config", "p2-critic-model-config", "p2-parser-config", "parser-config",
                  "topic-model-config", "coverage-model-config"):
         p.add_argument("--" + name, type=Path)
+    p.add_argument("--review-model-config", dest="review_model_configs", type=Path, action="append",
+                   help="Frozen reviewer profile; light Idea/Method use the first slot, Proposal requires three slots")
+    p.add_argument("--review-arbiter-model-config", type=Path)
     p.add_argument("--supplement-source", default="openalex")
     p.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
     p.add_argument("--supplement-admission-model-config", type=Path)
@@ -26,7 +31,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if not args.workspace and args.data_root is None:
+        parser.error("Specify --data-root or at least one --workspace")
     try:
         import uvicorn
     except Exception:
@@ -35,11 +43,13 @@ def main(argv=None) -> int:
     from .server import create_app
     defaults = {key.replace("-", "_"): str(value) for key, value in vars(args).items()
                 if key.endswith("_config") and value is not None}
+    if args.review_model_configs:
+        defaults["review_model_configs"] = [str(path) for path in args.review_model_configs]
     if defaults:
         defaults.update({"supplement_source": args.supplement_source,
                          "supplement_admission_mode": args.supplement_admission_mode,
                          "min_papers": args.min_papers, "max_papers": args.max_papers})
-    app = create_app(args.workspace, policy_defaults=defaults)
+    app = create_app(args.workspace or [], policy_defaults=defaults, data_root=args.data_root)
     print(f"E-DARA UI: http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

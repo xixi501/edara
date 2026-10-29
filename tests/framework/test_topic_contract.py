@@ -8,7 +8,7 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.p1a.db import Database, now
 from edara.framework.p2.agents import P2Decider
 from edara.framework.p2.db import ensure_schema as ensure_p2
-from edara.framework.topic.contract import coverage_complete, ensure_from_brief, freeze
+from edara.framework.topic.contract import active, coverage_complete, ensure_from_brief, freeze
 from edara.framework.topic.db import ensure_schema as ensure_topic
 from edara.framework.topic.models import QueryDirection, TopicBrief
 
@@ -37,6 +37,8 @@ def test_contract_freezes_rq_ids_once(tmp_path):
     assert first.rq_ids == ("rq-1", "rq-2")
     assert first.contract_id == second.contract_id
     assert set(first.by_id) == {"rq-1", "rq-2"}
+    assert first.scope_rq_ids == second.scope_rq_ids == ("rq-1", "rq-2")
+    assert first.required_rq_ids_by_stage == second.required_rq_ids_by_stage
     db.close()
 
 
@@ -59,7 +61,8 @@ def test_p2_decider_refuses_unmapped_idea_when_contract_exists(tmp_path):
     db.conn.commit()
     with pytest.raises(FrameworkError) as error:
         P2Decider(db).run()
-    assert error.value.code == "topic_mapping_missing"
+    assert error.value.code == "insufficient_accepted_ideas"
+    assert db.fetchone("SELECT COUNT(*) n FROM p2_branches WHERE status='promoted'")["n"] == 0
     db.close()
 
 
@@ -67,6 +70,20 @@ def test_rq_coverage_requires_every_contract_rq(tmp_path):
     db, brief = _db(tmp_path)
     contract = freeze(db, brief, user_topic=brief.topic)
     assert not coverage_complete(contract, {"rq-1": "direct"})
-    assert coverage_complete(contract, {"rq-1": "direct", "rq-2": "partial"})
+    assert not coverage_complete(contract, {"rq-1": "direct", "rq-2": "partial"})
+    assert coverage_complete(contract, {"rq-1": "direct", "rq-2": "direct"})
     assert not coverage_complete(contract, {"rq-1": "direct", "rq-2": "missing"})
+    db.close()
+
+
+def test_required_questions_are_explicit_and_supporting_partial_is_not_a_blocker(tmp_path):
+    db, brief = _db(tmp_path)
+    required = {stage: ("rq-2",) for stage in ("idea", "method", "proposal")}
+    contract = freeze(db, brief, user_topic=brief.topic, scope_rq_ids=("rq-1", "rq-2"),
+                      required_rq_ids_by_stage=required)
+    loaded = active(db)
+    assert loaded.required_rq_ids_by_stage == required
+    assert loaded.primary_rq_ids == ("rq-2",)
+    assert coverage_complete(contract, {"rq-1": "partial", "rq-2": "direct"})
+    assert not coverage_complete(contract, {"rq-1": "direct", "rq-2": "partial"})
     db.close()

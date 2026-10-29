@@ -87,7 +87,9 @@ class DoclingParser:
     files. Cached parsed documents bind raw bytes and this entire identity.
     """
     def __init__(self, python, resources, workspace, resources_sha256, timeout=600, workspace_lock=None):
-        self.python = Path(python).resolve(strict=True)
+        # Resolving a venv executable symlink bypasses its pyvenv.cfg on POSIX.
+        self.python = Path(python).absolute()
+        self.python.stat()  # Keep the explicit interpreter existence check.
         self.resources = Path(resources).resolve(strict=True)
         self.root = Path(workspace).resolve() / "parser-cache"
         self.root.mkdir(parents=True, exist_ok=True)

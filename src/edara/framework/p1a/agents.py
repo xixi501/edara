@@ -6,6 +6,8 @@ the phase handoff; P1b/P2 add the independent Critic.
 """
 from __future__ import annotations
 
+from ..execution.output_catalog import semantic_failure, require_live_contract
+
 import hashlib
 import json
 import re
@@ -15,7 +17,12 @@ from ..domain.contracts import FrameworkError
 from .client import ModelOutputError
 from .db import Database, now
 from ..provider_compat import normalise_atomizer
-from .models import (AtomizerOutput, Finding, LinkerOutput, ReviewDraft, ReviewerOutput)
+from .models import (AtomizerOutput, Contract, Finding, LinkerOutput, ReviewDraft, ReviewerOutput)
+
+
+class TargetSectionSelection(Contract):
+    section_ids: tuple[str, ...] = ()
+    reason: str
 
 
 def _sha(value: str | bytes) -> str:
@@ -110,25 +117,47 @@ class Atomizer:
         self.db = db
         self.client = client
 
-    def run(self, paper_id: str, section, job_id: str) -> dict:
+    def run(self, paper_id: str, section, job_id: str, *, evidence_target: dict | None = None) -> dict:
         text = section["text"]
-        prompt = json.dumps({"section_title": section["title"], "section_text": text}, ensure_ascii=False,
-                            sort_keys=True)
-        raw = self.client.complete_json(ATOMIZER_SYSTEM, prompt, job_id=job_id, kind="atomize")
+        packet = {"section_title": section["title"], "section_text": text}
+        system = ATOMIZER_SYSTEM
+        atom_limit = statement_limit = 1
+        if evidence_target is not None:
+            from ..policy.atom_evidence import validate_target
+            evidence_target = validate_target(self.db.conn, evidence_target)
+            packet["evidence_target"] = evidence_target
+            atom_limit = int(evidence_target["limits"].get("max_atoms_per_section", 4))
+            statement_limit = int(evidence_target["limits"].get("max_statements_per_section", 4))
+            if min(atom_limit, statement_limit) < 1:
+                raise FrameworkError("evidence_target_invalid", "Extraction capacity must be positive")
+            system = ATOMIZER_SYSTEM.replace(
+                "For this P1a slice, return at most 1 atom and at most 1 statement: choose the single most central mechanism claim and one prose result.",
+                f"Return at most {atom_limit} atoms and {statement_limit} statements relevant to evidence_target's proposition, mechanism, conditions and measurement. "
+                "Topic overlap alone is not direct evidence. Keep support, counterevidence and boundaries equally. "
+                "requested_need is a search motivation, not the required result; an empty result is valid.")
+        prompt = json.dumps(packet, ensure_ascii=False, sort_keys=True)
+        raw = self.client.complete_json(system, prompt, job_id=job_id, kind="atomize")
         try:
             output = AtomizerOutput.model_validate(normalise_atomizer(raw))
         except Exception as error:
-            raise ModelOutputError("Atomizer JSON violates its contract: " + str(error)) from error
+            raise semantic_failure(self.db, self.client, ModelOutputError("Atomizer JSON violates its contract: " + str(error)), "p1a-consumer/v1") from error
+        if evidence_target is not None:
+            valid = len(output.atoms) <= atom_limit and len(output.statements) <= statement_limit
+            require_live_contract(self.db, self.client, valid, "Target extraction exceeds its frozen capacity", "atom-evidence-extraction/v1")
+            if not valid:
+                raise FrameworkError("evidence_target_invalid", "Target extraction exceeds its frozen capacity")
         admitted, rejected = 0, 0
-        # P1a is a bounded slice: at most one atom and one statement per
-        # selected section, even if the model returns more.
-        for kind, items in (("atom", output.atoms[:1]), ("statement", output.statements[:1])):
+        admitted_ids = []
+        # Historical unscoped extraction retains its one-item bound; target
+        # extraction uses its explicitly frozen capacities.
+        for kind, items in (("atom", output.atoms[:atom_limit]), ("statement", output.statements[:statement_limit])):
             for item in items:
                 quote = item.quote
                 span = _quote_span(text, quote)
                 evidence_id = "ev-" + _sha(json.dumps({
                     "paper": paper_id, "section": section["section_id"], "kind": kind,
-                    "claim": item.claim, "quote": quote}, sort_keys=True))[:24]
+                    "claim": item.claim, "quote": quote,
+                    **({"content": item.model_dump(mode="json")} if evidence_target is not None else {})}, sort_keys=True))[:24]
                 if kind == "atom":
                     payload = {"mechanism": item.mechanism, "conditions": list(item.conditions),
                                "effect": item.effect, "limitations": list(item.limitations)}
@@ -148,6 +177,7 @@ class Atomizer:
                                   "not_reviewed" if span else "rejected", job_id, call_id, now()))
                 if span:
                     admitted += 1
+                    admitted_ids.append(evidence_id)
                 else:
                     rejected += 1
                     _insert_review(self.db, paper_id, ReviewDraft(
@@ -159,7 +189,149 @@ class Atomizer:
         self.db.conn.commit()
         self.db.event(paper_id, "atomize_completed", section["section_id"],
                       {"admitted": admitted, "rejected": rejected})
-        return {"admitted": admitted, "rejected": rejected}
+        return {"admitted": admitted, "rejected": rejected, "evidence_ids": admitted_ids,
+                **({"evidence_target": evidence_target} if evidence_target is not None else {})}
+
+
+def _legacy_relation_draft(db, paper_id, packet):
+    """Carry one rejected v1 draft only through its explicit engineering successor."""
+    from ..execution.context import current_context
+    from ..execution.operations import OperationService
+    from ..execution.service import RuntimeService
+    from ..execution.store import canonical, digest, has_table, row, rows
+    from ..execution.output_contract import _errors
+    from ..execution.output_catalog import contract_for_call
+    if not has_table(db.conn, "execution_operations"):
+        return None
+    context = current_context(db.conn) or {}
+    runtime = RuntimeService(db.conn)
+    current = runtime.get_execution(context.get("execution_id"))
+    predecessor = (current or {}).get("config", {}).get("engineering_predecessor_execution_id")
+    candidates = []
+    operations = OperationService(db.conn)
+    for saved in rows(db.conn, "SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
+            "JOIN jobs j ON j.job_id=o.job_id WHERE j.paper_id=? AND c.kind='link' ORDER BY o.created_at", (paper_id,)):
+        original = operations.get(saved["operation_id"])
+        contract = original["request"].get("output_contract") or {}
+        if contract.get("role") != "link" or contract.get("version") != "structured-output/v1":
+            continue
+        if original["transport_status"] in {"dispatching", "outcome_unknown", "not_sent"} or original["billing_status"] != "settled":
+            raise FrameworkError("source_relation_original_pending", "Recover the original source operation before a new relation draft")
+        failure = row(db.conn, "SELECT 1 FROM execution_processing WHERE operation_id=? AND status='invalid' "
+                      "AND processor_version='output-semantic/link/v1'", (original["operation_id"],))
+        if failure:
+            candidates.append(original)
+    if not candidates:
+        return None
+    eligible = [op for op in candidates if op["execution_id"] == predecessor]
+    if len(eligible) != 1:
+        raise FrameworkError("source_relation_repair_authority_required", "A source draft needs its exact failed engineering predecessor")
+    original = eligible[0]
+    previous = runtime.get_execution(predecessor)
+    if not previous or previous["status"] != "failed" or previous["desired_control"] != "run":
+        raise FrameworkError("source_relation_repair_authority_required", "The original engineering execution must be inactive and failed")
+    expected_input = {key: packet[key] for key in ("atoms", "statements")}
+    original_input = json.loads(original["request"]["user"])
+    if (original["request"]["system"] != LINKER_SYSTEM or original_input != expected_input or
+            row(db.conn, "SELECT 1 FROM relations WHERE call_id=? LIMIT 1", (original["operation_id"],))):
+        raise FrameworkError("source_relation_repair_binding_changed", "Original paper inputs must match completely and have no published relations")
+    captured = operations.captured_response(original["operation_id"])
+    if captured["finish_reason"] != "stop":
+        raise FrameworkError("source_relation_original_pending", "A complete captured original response is required")
+    proof = operations.saved_result(original["operation_id"])
+    errors = _errors(proof["result"], contract_for_call("link", canonical(packet)))
+    if not errors or any(error.validator != "enum" or list(error.path)[-1:] not in (["atom_id"], ["statement_id"]) for error in errors):
+        raise FrameworkError("source_relation_repair_ineligible", "Only typed endpoint mistakes in the unpublished old source draft can be corrected")
+    return {"protocol": "source-relation-repair/v1", "origin_operation_id": original["operation_id"],
+            "origin_execution_id": predecessor, "origin_request_hash": original["request_hash"],
+            "origin_raw_id": proof["raw_id"], "origin_raw_hash": proof["raw_hash"],
+            "original_input_sha256": digest(expected_input), "paper_id": paper_id,
+            "untrusted_previous_draft": proof["result"], "scientific_acceptance": False}
+
+
+def source_relation_repair_status(conn, operation_id):
+    """Read-only new-task authority/completion; the old failed receipt stays failed."""
+    from types import SimpleNamespace
+    from ..execution.context import current_context
+    from ..execution.operations import OperationService
+    from ..execution.service import RuntimeService
+    from ..execution.store import canonical, digest, row, rows
+    from ..execution.correction import consumed_output_receipt
+    from ..execution.output_catalog import SOURCE_RELATION_PROTOCOL, contract_for_call
+    operations = OperationService(conn)
+    original = operations.get(operation_id)
+    if not original:
+        return None
+    frozen = original["request"].get("output_contract") or {}
+    job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (original["job_id"],))
+    if not job or job["kind"] != "link" or frozen.get("role") != "link" or frozen.get("version") != "structured-output/v1":
+        return None
+    if original["billing_status"] != "settled" or not original.get("raw"):
+        return None
+    try:
+        if operations.captured_response(operation_id)["finish_reason"] != "stop":
+            return None
+        old_input = json.loads(original["request"]["user"])
+        proof = operations.saved_result(operation_id)
+        expected = {"protocol": "source-relation-repair/v1", "origin_operation_id": operation_id,
+                    "origin_execution_id": original["execution_id"], "origin_request_hash": original["request_hash"],
+                    "origin_raw_id": proof["raw_id"], "origin_raw_hash": proof["raw_hash"],
+                    "original_input_sha256": digest(old_input), "paper_id": job["paper_id"],
+                    "untrusted_previous_draft": proof["result"], "scientific_acceptance": False}
+        # A newer source consumer can resolve this technical wait without
+        # rewriting the original v1 output or calling it a valid interpretation.
+        candidates = rows(conn, "SELECT o.operation_id,j.job_id,j.status,j.result FROM execution_operations o "
+            "JOIN calls c ON c.call_id=o.operation_id JOIN jobs j ON j.job_id=o.job_id "
+            "WHERE c.kind='link' AND j.paper_id=? AND instr(o.request_json,?)>0 ORDER BY o.created_at",
+            (job["paper_id"], operation_id))
+        for candidate in candidates:
+            if candidate["status"] not in {"done", "partial"}:
+                continue
+            newer = operations.get(candidate["operation_id"])
+            task = json.loads(newer["request"]["user"])
+            execution = RuntimeService(conn).get_execution(newer["execution_id"])
+            if (task.get("protocol") != SOURCE_RELATION_PROTOCOL or task.get("source_repair") != expected
+                    or {key: task.get(key) for key in ("atoms", "statements")} != old_input
+                    or newer["request"]["system"] != LINKER_SYSTEM
+                    or newer["billing_status"] != "settled" or not execution
+                    or execution["config"].get("engineering_predecessor_execution_id") != original["execution_id"]
+                    or newer["request"].get("output_contract") != contract_for_call("link", newer["request"]["user"]).model_dump(mode="json", by_alias=True)):
+                continue
+            receipt = consumed_output_receipt(conn, newer["operation_id"], job_id=candidate["job_id"])
+            draft = LinkerOutput.model_validate(receipt["result"])
+            unique = {}
+            for item in draft.relations:
+                unique.setdefault((item.atom_id, item.statement_id, item.relation), item.model_dump(mode="json"))
+            published = rows(conn, "SELECT atom_id,statement_id,relation,reason,conditions FROM relations WHERE call_id=?",
+                             (newer["operation_id"],))
+            for item in published:
+                item["conditions"] = json.loads(item["conditions"])
+            result = json.loads(candidate["result"] or "{}")
+            if (result.get("links") != len(unique) or len(published) != len(unique)
+                    or {canonical(x) for x in published} != {canonical(x) for x in unique.values()}):
+                continue
+            return {"status": "resolved_by_new_task", "protocol": expected["protocol"],
+                    "origin_operation_id": operation_id, "new_operation_id": newer["operation_id"],
+                    "new_job_id": candidate["job_id"], "consumer_result_sha256": digest(result),
+                    "original_failure_preserved": True, "scientific_acceptance": False}
+        context = current_context(conn) or {}
+        current = RuntimeService(conn).get_execution(context.get("execution_id"))
+        if not current or current["command"].get("kind") != "policy":
+            return None
+        evidence = rows(conn, "SELECT evidence_id,kind,claim,quote FROM evidence WHERE paper_id=? AND status='admitted' ORDER BY rowid",
+                        (job["paper_id"],))
+        packet = {"protocol": SOURCE_RELATION_PROTOCOL, "paper_id": job["paper_id"],
+                  "atoms": [{key: x[key] for key in ("evidence_id", "claim", "quote")} for x in evidence if x["kind"] == "atom"],
+                  "statements": [{key: x[key] for key in ("evidence_id", "claim", "quote")} for x in evidence if x["kind"] == "statement"]}
+        allowed = _legacy_relation_draft(SimpleNamespace(conn=conn), job["paper_id"], packet)
+        if allowed is None or allowed["origin_operation_id"] != operation_id:
+            return None
+        return {"status": "source_repair_available", "protocol": allowed["protocol"],
+                "origin_operation_id": operation_id, "engineering_execution_id": current["execution_id"],
+                "original_input_sha256": allowed["original_input_sha256"],
+                "original_failure_preserved": True, "scientific_acceptance": False}
+    except (FrameworkError, ValueError, TypeError, KeyError):
+        return None
 
 
 class Linker:
@@ -175,17 +347,23 @@ class Linker:
         if not atoms or not statements:
             self.db.event(paper_id, "link_skipped", None, {"atoms": len(atoms), "statements": len(statements)})
             return {"links": 0, "reason": "needs at least one admitted atom and statement"}
-        prompt = json.dumps({"atoms": [{"evidence_id": a["evidence_id"], "claim": a["claim"], "quote": a["quote"]}
-                                       for a in atoms],
-                             "statements": [{"evidence_id": s["evidence_id"], "claim": s["claim"], "quote": s["quote"]}
-                                            for s in statements]}, ensure_ascii=False, sort_keys=True)
-        raw = self.client.complete_json(LINKER_SYSTEM, prompt, job_id=job_id, kind="link")
-        try:
-            output = LinkerOutput.model_validate(raw)
-        except Exception as error:
-            raise ModelOutputError("Linker JSON violates its contract: " + str(error)) from error
+        from ..execution.output_catalog import SOURCE_RELATION_PROTOCOL
+        from ..execution.correction import complete_validated
+        packet = {"protocol": SOURCE_RELATION_PROTOCOL, "paper_id": paper_id,
+                  "atoms": [{"evidence_id": a["evidence_id"], "claim": a["claim"], "quote": a["quote"]} for a in atoms],
+                  "statements": [{"evidence_id": s["evidence_id"], "claim": s["claim"], "quote": s["quote"]} for s in statements]}
+        if getattr(self.client, "profile", None) is not None:
+            original = _legacy_relation_draft(self.db, paper_id, packet)
+            if original is not None:
+                packet["source_repair"] = original
+        prompt = json.dumps(packet, ensure_ascii=False, sort_keys=True)
+        output = complete_validated(self.client, LINKER_SYSTEM, prompt, job_id=job_id, kind="link",
+                                    validator=LinkerOutput.model_validate)
         atom_ids = {a["evidence_id"] for a in atoms}
         statement_ids = {s["evidence_id"] for s in statements}
+        require_live_contract(self.db, self.client,
+            all(item.atom_id in atom_ids and item.statement_id in statement_ids for item in output.relations),
+            "Linker references evidence outside its frozen input", "link/v1")
         count = 0
         seen = set()
         for item in output.relations[:5]:

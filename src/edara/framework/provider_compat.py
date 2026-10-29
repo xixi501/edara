@@ -7,6 +7,8 @@ stage-specific patches from drifting apart.
 """
 from __future__ import annotations
 
+import re
+
 
 def text(value) -> str:
     return value if isinstance(value, str) else ("" if value is None else str(value))
@@ -88,3 +90,107 @@ def normalise_cross(raw):
         edges.append(item)
     value["edges"] = edges
     return value
+
+
+def _allowed(model, raw):
+    fields = getattr(model, "model_fields", {})
+    dropped = sorted(set(raw) - set(fields)) if isinstance(raw, dict) else []
+    return {key: item for key, item in raw.items() if key in fields}, dropped
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def normalise_policy_decision(raw):
+    """Normalise provider shape only; preserve all scientific identities and choices."""
+    from .policy.models import PolicyDecision
+    if not isinstance(raw, dict):
+        raise ValueError("PolicyDecision must be a JSON object")
+    value, dropped = _allowed(PolicyDecision, raw)
+    report = {"kind": "policy_decision", "dropped": dropped, "coerced": []}
+    if not isinstance(value.get("parameters"), dict):
+        value["parameters"] = {}
+        report["coerced"].append("parameters")
+    for key in ("parent_versions", "problem_ids", "evidence_refs"):
+        if key in value and not isinstance(value[key], list):
+            value[key] = _as_list(value[key])
+            report["coerced"].append(key)
+    if (value.get("action") in {"author_artifact", "review_version"}
+            and not value.get("target_version") and value.get("expected_head")):
+        value["target_version"] = value["expected_head"]
+        report["coerced"].append("target_version")
+    if value.get("action") == "author_artifact" and value.get("artifact_kind") == "idea":
+        # Idea ancestry belongs in revision lineage, never in stage parents.
+        if value.get("parent_versions"):
+            value["parent_versions"] = []
+            report["coerced"].append("parent_versions")
+    if value.get("action") == "request_user_input":
+        for key in ("target_version", "expected_head"):
+            if value.get(key) is not None:
+                value[key] = None
+                report["coerced"].append(key)
+    return value, report
+
+
+def normalise_audit_decision(raw):
+    """Normalise audit text/list shapes without inventing scientific facts."""
+    from .policy.models import AuditDecision
+    if not isinstance(raw, dict):
+        raise ValueError("AuditDecision must be a JSON object")
+    value, dropped = _allowed(AuditDecision, raw)
+    verdicts = {"approve": "approve", "approved": "approve", "通过": "approve", "同意": "approve", "批准": "approve",
+                "reject": "reject", "rejected": "reject", "拒绝": "reject", "驳回": "reject",
+                "revise": "revise", "revision": "revise", "修改": "revise", "修订": "revise", "需修改": "revise"}
+    risks = {"low": "low", "低": "low", "medium": "medium", "中": "medium", "中等": "medium",
+             "high": "high", "高": "high", "高风": "high", "高风险": "high"}
+    if isinstance(value.get("verdict"), str):
+        value["verdict"] = verdicts.get(value["verdict"].strip().lower(), value["verdict"])
+    if isinstance(value.get("risk"), str):
+        value["risk"] = risks.get(value["risk"].strip().lower(), value.get("risk"))
+    report = {"kind": "audit_decision", "dropped": dropped, "coerced": [], "advisory": []}
+    for key in ("output_requirements", "carried_limits"):
+        items = value.get(key)
+        if isinstance(items, list):
+            value[key] = [item if isinstance(item, dict) else {"text": text(item)} for item in items]
+            if any(not isinstance(item, dict) for item in items):
+                report["coerced"].append(key)
+    changes = value.get("required_changes")
+    if isinstance(changes, list):
+        value["required_changes"] = [item if isinstance(item, str) else text(item.get("text") or item.get("message") or item)
+                                     for item in changes]
+        if any(not isinstance(item, str) for item in changes):
+            report["coerced"].append("required_changes")
+    prerequisites = value.get("prerequisites")
+    if isinstance(prerequisites, list):
+        prefixes = {"eligible": "rv-", "current_version": "rv-",
+                    "admitted_evidence": "ev-", "resolved_requirement": "audit-"}
+        kept, advisory = [], list(value.get("required_changes") or [])
+        for item in prerequisites:
+            condition = item.get("condition") if isinstance(item, dict) else None
+            reference = item.get("reference") if isinstance(item, dict) else None
+            if condition in prefixes and isinstance(reference, str):
+                match = re.search(re.escape(prefixes[condition]) + r"[0-9a-f]{16,}", reference)
+                if match:
+                    kept.append({**item, "reference": match.group(0)})
+                    if match.group(0) != reference:
+                        report["coerced"].append("prerequisite_reference")
+                else:
+                    advisory.append(text(item.get("text") or item))
+                    report["advisory"].append("prerequisite")
+            else:
+                advisory.append(text(item.get("text") or item) if isinstance(item, dict) else text(item))
+                report["advisory"].append("prerequisite")
+        value["prerequisites"] = kept
+        value["required_changes"] = advisory
+    reason = value.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        value["reason"] = "Audit returned no rationale; required_changes carry the actionable feedback."
+        report["coerced"].append("reason")
+        reason = value["reason"]
+    if isinstance(reason, str) and len(reason) > 2000:
+        value["reason"] = reason[:2000]
+        report["coerced"].append("reason")
+    return value, report

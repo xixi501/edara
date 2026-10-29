@@ -32,14 +32,29 @@ class ReviewPacket(Contract):
 
 
 def _filter_artifact(value: Any, allowed: set[str]) -> Any:
+    # Database JSON columns must be decoded before scope projection.
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+        try:
+            return _filter_artifact(json.loads(value), allowed)
+        except (ValueError, TypeError):
+            return value
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():
+            if key in {"rq_ids", "rq_coverage", "experiment_json"} and isinstance(item, str):
+                try:
+                    item = json.loads(item)
+                except ValueError:
+                    pass
             if key == "rq_ids" and isinstance(item, (list, tuple)):
                 result[key] = [rq for rq in item if rq in allowed]
             elif key == "rq_coverage" and isinstance(item, dict):
                 result[key] = {rq: level for rq, level in item.items() if rq in allowed}
-            elif key in {"out_of_scope", "out_of_scope_rq_ids", "rq-2", "rq-4"}:
+            elif key in {"out_of_scope", "out_of_scope_rq_ids"}:
+                continue
+            elif key.startswith("rq-") and key not in allowed:
+                continue
+            elif key == "primary_rq_id" and item not in allowed:
                 continue
             else:
                 result[key] = _filter_artifact(item, allowed)

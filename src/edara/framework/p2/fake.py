@@ -4,6 +4,22 @@ from __future__ import annotations
 import json
 
 
+def ensure_fixture_contract(db):
+    """Create the explicit offline-fixture topic, never a live fallback."""
+    from ..topic.contract import active, freeze
+    from ..topic.models import QueryDirection, TopicBrief
+
+    contract = active(db)
+    if contract is not None:
+        return contract
+    brief = TopicBrief(
+        topic="Offline cross-paper fixture research",
+        research_questions=("Does the declared intervention change the held-out fixture outcome?",),
+        query_directions=(QueryDirection(name="fixture", queries=("fixture evidence",)),),
+    )
+    return freeze(db, brief, user_topic=brief.topic)
+
+
 def _data(prompt: str) -> dict:
     return json.loads(prompt)
 
@@ -79,7 +95,7 @@ def heuristic_p2_ideas(prompt: str) -> dict:
     if not gaps or not evidence:
         return {"ideas": []}
     ids = [item["evidence_id"] for item in evidence[:2]]
-    return {"ideas": [
+    result = {"ideas": [
         {"title": "Cross-paper boundary transfer", "gap_id": gaps[0]["gap_id"], "operator": "transfer",
          "mechanism": "Apply the first paper mechanism to the second paper's held-out setting.",
          "prediction": "The transfer improves the held-out metric over the source-only baseline.",
@@ -96,6 +112,11 @@ def heuristic_p2_ideas(prompt: str) -> dict:
          "falsifier": "Both explanations survive the ablation unchanged.", "evidence_ids": ids,
          "mechanism_ids": []},
     ]}
+    contract = data.get("topic_contract") or {}
+    rq_ids = contract.get("scope_rq_ids") or contract.get("rq_ids") or []
+    for idea in result["ideas"]:
+        idea["rq_ids"] = rq_ids
+    return result
 
 
 def heuristic_p2_critic(prompt: str) -> dict:

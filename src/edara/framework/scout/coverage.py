@@ -9,6 +9,7 @@ from pathlib import Path
 from ..p1a.db import Database, now
 from ..scout.db import ensure_schema
 from ..topic.models import CoverageAssessment, TopicBrief
+from ..policy.entrypoints import model_json, raise_if_control
 
 
 SYSTEM = """You are the E-DARA search coverage judge. You judge whether the collected corpus is sufficient to start P2, not whether the science is true.
@@ -38,9 +39,14 @@ class CoverageJudge:
             conn.row_factory = sqlite3.Row
             try:
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='p2_corpus'").fetchone():
-                    papers = [dict(row) for row in conn.execute("SELECT title FROM p2_corpus ORDER BY rowid LIMIT 50")]
+                    from ..policy import research_rounds
+                    corpus = [dict(row) for row in conn.execute("SELECT paper_id,title FROM p2_corpus ORDER BY rowid")]
+                    papers = [{"title": item["title"]} for item in corpus if research_rounds.allows_paper(conn,item["paper_id"])][:50]
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence'").fetchone():
-                    evidence = conn.execute("SELECT COUNT(*) n FROM evidence WHERE status='admitted'").fetchone()[0]
+                    from ..policy import research_rounds
+                    evidence = sum(research_rounds.allows_paper(conn,item[0]) for item in conn.execute("SELECT paper_id FROM evidence WHERE status='admitted'"))
+                from ..policy.research_rounds import filter_collection
+                candidates = filter_collection(conn, "literature_hits", candidates)
             finally:
                 conn.close()
         return {"papers": papers, "evidence": int(evidence), "candidates": candidates[:12]}
@@ -57,18 +63,15 @@ class CoverageJudge:
             reason="coverage judge unavailable; conservative fallback")
         if self.client is None:
             return fallback
-        try:
-            raw = self.client.complete_json(SYSTEM, json.dumps({
-                "brief": brief.model_dump(mode="json"), "snapshot": snap,
-                "min_papers": max(self.min_papers, brief.min_papers),
-                "max_papers": min(self.max_papers, brief.max_papers)}, ensure_ascii=False, sort_keys=True),
-                job_id=job_id or "coverage", kind="coverage")
-            result = CoverageAssessment.model_validate(raw)
-            if papers < max(self.min_papers, brief.min_papers):
-                result = result.model_copy(update={"sufficient": False, "papers": papers})
-            return result.model_copy(update={"papers": papers})
-        except Exception:
-            return fallback
+        raw = model_json(self.client, SYSTEM, json.dumps({
+            "brief": brief.model_dump(mode="json"), "snapshot": snap,
+            "min_papers": max(self.min_papers, brief.min_papers),
+            "max_papers": min(self.max_papers, brief.max_papers)}, ensure_ascii=False, sort_keys=True),
+            job_id=job_id, kind="coverage", phase="coverage")
+        result = CoverageAssessment.model_validate(raw)
+        if papers < max(self.min_papers, brief.min_papers):
+            result = result.model_copy(update={"sufficient": False, "papers": papers})
+        return result.model_copy(update={"papers": papers})
 
     @staticmethod
     def save(db: Database, topic: str, result: CoverageAssessment, *, model: str = "coverage-judge") -> str:

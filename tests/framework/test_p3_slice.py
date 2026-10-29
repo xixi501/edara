@@ -102,7 +102,7 @@ def test_p3_incomplete_cannot_be_faked_accepted(tmp_path):
         review = runner.db.fetchone("SELECT verdict,findings FROM reviews WHERE target_kind='p3_proposal' "
                                     "ORDER BY rowid DESC LIMIT 1")
         assert review["verdict"] == "incomplete"
-        assert "editor_incomplete" in review["findings"]
+        assert "r1_blocked" in review["findings"]
     finally:
         runner.close()
 
@@ -207,7 +207,7 @@ def test_p3_proposal_hash_detects_edit(tmp_path, capsys):
     assert status["hash_match"] is False
 
 
-def test_p3_reconcile_closes_stale_work(tmp_path):
+def test_p3_constructor_preserves_unbound_historical_work(tmp_path):
     workspace = _p2_workspace(tmp_path)
     db = Database(workspace / "research.db")
     db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at,started_at) "
@@ -223,8 +223,8 @@ def test_p3_reconcile_closes_stale_work(tmp_path):
     try:
         job = runner.db.fetchone("SELECT status FROM jobs WHERE job_id='job-stale'")
         call = runner.db.fetchone("SELECT phase,held_microusd FROM calls WHERE call_id='call-stale'")
-        assert job["status"] == "blocked"
-        assert call["phase"] == "unknown"
+        assert job["status"] == "running"
+        assert call["phase"] == "dispatching"
         assert call["held_microusd"] == 55
     finally:
         runner.close()

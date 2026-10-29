@@ -1,61 +1,95 @@
 # E-DARA
 
-E-DARA 是一个面向科研的可恢复、可回溯 agent 项目。目标不是“一次生成完整论文”，而是先让系统完成一条可验证的科研链：
+E-DARA 是一个可恢复、可回溯的科研 Agent 框架，将检索、证据处理、研究设计、独立审核和累计费用管理组织为可检查的研究流程。
 
 ```text
-搜索论文 → 原子拆解 → 证据链 → gap → 2–3 个 idea
-→ 独立评审 → Method/ValidationPlan → Proposal
+Topic → 检索与相关性筛选 → 核心来源选择及独立 Review
+→ 正文处理与原子证据 → CoreSet 独立审核
+→ 逐核心跨论文探索与评估 → Idea → Method → Proposal
+→ ExperimentPlan 独立 Review → plan_reviewed
 ```
 
-当前处于 **P4b 3-topic 完成（2 positive / 1 inconclusive；人工盲评 deferred）+ Scout v1 reference 检索 + S-02 evidence admission 路径**：单 topic 8/9；3-topic B1 6胜2负1平、B2 7胜2负、B3 9胜；P4a v3 仅在 sandbox；default v1；row-6215 已完成 Scout→admission→6-paper P2→P3→P4b 完整真实流程；后续 7-paper live supplement 成功；P3 v4 版本化重跑完成；auto-supplement 成功；v1/v2/v3 Proposal/P4b 保留；P4c/P5 未启动。真实 phase4 run 已归档暂停，不再 resume；旧 `edara-framework` 已删除并由 tag 保留，当前入口是 `edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`、`edara-bench`、`edara-scout`、`edara-flow`、`edara-ui`。请先读：
+## 项目入口
 
-- [计划：做什么、怎么做](docs/plan.md)
-- [上下文与决策记录](docs/CONTEXT.md)
-- [可勾选任务清单](docs/TASKS.md)
-- [当前正式版本 v4](docs/handoffs/current-v4.md)
-- [历史文档索引](docs/history/README.md)
+| 目录或文档 | 用途 |
+|---|---|
+| `src/edara/` | 框架、执行与费用、研究状态、Policy、工作台 |
+| `tests/framework/` | 固定响应、临时数据库和浏览器验证 |
+| `tools/` | 测试运行器、登记校验与运维检查 |
+| `evaluation/` | Feature Registry、历史验收索引及必要源码快照 |
+| [架构](docs/ARCHITECTURE.md) / [操作](docs/OPERATIONS.md) | 系统契约、安装、配置和恢复入口 |
+| [上下文](docs/CONTEXT.md) / [任务](docs/TASKS.md) | 当前决定、待办与历史边界 |
+| [最近交接](docs/handoffs/server-codex-continuation-2026-10-29.md) | 暂停现场、预算和未修复问题 |
+
+## 当前交付边界（2026-10-29）
+
+本次整理完整工作树并提交至 [xixi501/edara](https://github.com/xixi501/edara)，保留历史提交与登记依赖。Git 仓库包含代码、测试、文档和必要验证快照；真实研究数据库、原始 PDF、模型响应、凭据、日志和 `output/` 导出保留在机器侧。
+
+研究仍暂停：当前执行为 `paused / revision 7`，13 个核心已冻结，尚未达到 `plan_reviewed`。来源审核后未收口关系端点清单的问题已定位，尚未修复。当前轮续跑与新建研究轮次的取舍仍在讨论，本次 Git 整理不启动研究或实验。
+
+源码实现、离线测试通过、真实流程完成和科学有效性是不同事实。历史 Feature 状态、失败、费用与测试记录保留；下文及验收索引中的历史数量不代表当前版本全量通过。
 
 ## 当前状态
 
 | 项 | 状态 |
 |---|---|
 | 历史真实 run | `4ee7e52b…` 已归档暂停；不作为当前能力证明 |
-| 运行源码 | M3 `a5340ca…`；M4 已准备、未激活 |
-| 当前架构 | P1a/P1b/P2/P3/P4a/P4b/bench/Scout/UI 已实现：`src/edara/framework/{p1a,p1b,p2,p3,p4a,p4b,bench,scout,ui}/`；旧 `edara-framework` 已删除 |
-| 文档 | P3 交接 `phase3.md`；P4a `phase4a.md`；P4b `phase4b.md`；P4b provisional positive |
-| 测试 | 当前 38 个测试文件、163 个 `test_` 函数；UI 16、Scout 5、P4b 4、bench adapter 7；P1/P2/P3/P4a/P4b/bench/Scout/P2-incremental/auto-supplement/flow-full/policy/version 定向 **243 passed** |
-| 最新真实闭环 | row-6215：8-paper auto-supplement + P3 v4（9 claims）+ 四版本 P4b；工作区总费用 244,531 microUSD |
+| 科研状态权威 | `research/` 在现有 `research.db` 中管理不可变版本、head、依赖、审核包和 promotion；沿用 jobs/calls/decisions/events |
+| 阶段审核 | 轻策略 1／1／3；中间核心门槛与建议分开，Proposal 三评后可交付异议；旧策略仍按原规则读取 |
+| `eligible` | 仅表示指定版本可进入下一阶段；不表示假设已证实、实验可执行或科学有效 |
+| 候选选择 | R3 Policy 提交明确候选与逐项比较依据，R1 重查资格和版本后提交；不自动 merge，不把排序当科学证明 |
+| 科研调度 | 一次具体委派完成即返回 Policy；观察绑定版本、问题、证据、独立审核与技术阻塞，避免用制品数量代替进展 |
+| 持续研究 | 默认最多 3 个活跃 Idea artifact，fork 也占位；family 共享历史，同一作者修订及其 Review 合计一轮，停滞按问题与策略累计 |
+| 执行与费用 | R2 在同一数据库扩展 root job、operation/attempt 与累计预算；控制和恢复使用明确回执 |
+| 历史数据 | 旧制品/响应/失败/费用保留；未绑定 R1 的旧 accepted 显示 `legacy_unbound`，不自动升级资格 |
+| 验证 | 当前变更使用定向离线检查；旧 R4 等通过数只适用于各自冻结源码，详见 [验证记录](evaluation/manifests/current-capabilities-v1.json) |
+| 未完成边界 | X92–X94 尚无获授权真实小批验收；服务器工程迁移与 Linux 离线/只读验收完成；实验 Backend 待明确可用入口，正式实验与科学有效性未验证；外部账单真实性验证器未接入，unknown 保留 hold |
 
 ## 目标架构（P1 起）
 
 - **Policy 指挥官**：高层 `intent + target`，事件驱动；不直接调工具。
 - **专家 subagents**：Scout / Atomizer / Linker / GapFinder / Ideator / Critic / Designer / Editor / Final Reviewer。
 - **证据图**：claim 级属性图 + Condition 节点 + canonical Mechanism；图是 artifact 的派生索引。
-- **方向树**：证据全局累积；idea/method 竞争分支；statepoint 回退，保留历史。
+- **方向树**：证据全局累积；Idea/Method/Plan 候选形成优先 DFS 路径；科学受阻切换路线，保留历史，不回滚数据库。
 - **压缩**：抽取式 Evidence Card（exact quote + conditions + limitations）；不做 source 抽象摘要。
-- **Review**：claim 级来源硬 Gate；覆盖软 Gate；允许 `accepted_with_limits` / `insufficient`。
+- **Review**：来源 admission 与阶段资格分开；Reviewer 审系统构造的版本绑定 packet，核心项的 `insufficient` 保持未确定，一般建议不阻断轻策略中间推进。
 - **Runtime**：薄 SQLite job queue + lease + 幂等提交；不再以 LangGraph 为核心。
 
 详见 [ARCHITECTURE](docs/ARCHITECTURE.md)。
 
+新 Policy 使用 `research/offers-v2`：程序冻结事务绑定，模型选择 Offer 并填写科研任务，检查、检索、准入、证据评估、作者修订、版本评审、候选选择、结论或用户待办分别派发。作者不顺带评审或选择；补证不自动重评、换分支或重做方法。`edara-p2`、`edara-p3` 仍保留为用户显式启动的阶段批次，不代表自主 Policy。旧 `research/v1` 和 stage-policy 只用于冻结历史运行及明确的 fake 回归用例，新 live 不走粗粒度阶段派发旁路。
+
+已有资源预检、上传材料的不可变字节快照与 P1a 准入、绑定原响应的统一输出契约与本地格式恢复，以及已提交动作的精确回执恢复。资源缺失不占科研动作准入次数；轻策略下 metadata 被拒来源由真实 Policy 决定和程序授权检查后读取；旧策略仍保留原审计要求，读取不授予科学资格。撤销选择使用禁止网络发送的维护边界，保留版本、审核和累计费用。各次冻结验收见能力索引，操作细节见 [OPERATIONS](docs/OPERATIONS.md) §6。
+
+`design_ready` 仅表示指定 Proposal 及精确父链具备进入 ExperimentPlan 设计的资格，仍标记 `empirically_validated=false`。实验设计、资源协商、执行和结果审计属于 R5。
+
 ## 当前不要做什么
 
-- 不要 resume 当前 phase4 run；
+- 当前 `paused/revision7` 与旧 `paused/revision8` 案例均保持暂停；
 - 不要为它写新的 maintenance guard 或换冻结包；
-- 不要把旧 test-catalog/feature-registry 的通过数当作当前能力；
+- 不要把旧 test-catalog、Registry 历史条目或 P4b 文本偏好当作当前科学能力；
 - 不要把 P1a 的 fake 结果当科学结果；reviewer 只是 source-fidelity gate；
 - 不要把 P1b 的 idea/Decision Brief 当成实验证据或同行评审；
 - 不要把 NearestWork 查询表当成语义最近邻；
-- 不要未经新 workspace/固定 profile/预算跑新的 live；
-- 不要 push/merge 或覆盖用户文件。
+- 不要未经明确授权、固定 workspace/profile/预算跑新的 live；
+- Git 提交与推送已获本次授权；不改写历史、合并旧工作分支或覆盖用户文件。
 
 ## 开发
 
 - 测试入口：`python tools/test_runner.py run -- ...`。
+- 本次 Linux 环境固定 Python 3.13.5，框架与 PDF parser 使用独立环境；安装与远程访问见 [OPERATIONS](docs/OPERATIONS.md#linux-远程开发与迁移2026-10-27工程验收完成)。迁移验收完成后，服务器工作树是活动开发副本，本地保留为备份。
 - P1/P2/P3/P4a/P4b 入口见各自 handoff；P4b 见 [phase4b 交接](docs/handoffs/phase4b.md)。
-- UI-1 只读流程台见 [ui1 交接](docs/handoffs/ui1.md)：`edara-ui --workspace <workspace> --port 8765`。
+- 本地控制台：`edara-ui --workspace <workspace> --port 8765`；R1 GET 只读，写命令须提供精确版本和幂等键。
+- live 阶段审核按实际阶段配置独立 Reviewer：轻策略 Idea/Method 使用单评，Proposal 使用三评，仲裁按所选策略配置；缺必要配置阻断，不回退 fake。参数和 API 见 [OPERATIONS](docs/OPERATIONS.md)。
 - 环境/操作/恢复边界见 [OPERATIONS](docs/OPERATIONS.md)。
 - 证据分层见 [evaluation/README](evaluation/README.md)。
 - 旧架构/旧运行说明只作历史参考，见 [history/README](docs/history/README.md)。
 
 许可证 MIT；第三方来源见 `THIRD_PARTY_NOTICES`。
+
+
+### 原子证据、研究树与批次（离线工程验收）
+
+批次按静态预算和共享账号/计算容量运行，工作台支持预览、单项控制、研究树及原子证据入口。首屏为 `workbench/v2`，只返回当前任务必要信息；完整历史分页和精确原文按需读取，超大字段按 64 Ki 文本翻页并可下载完整 JSON。原 `workbench/v1` 通过 `view=full` 保留。
+
+X92–X94 使用固定 HTTP、临时 SQLite 及合成 Backend 验收；历史暂停课题未恢复、未入批次。X95 对真实约 1.15 GB 库只读检查：首屏从 13,795,129 降到 81,986 字节，当前任务、资格和预算与完整视图一致。最终单请求序列为 9.68–10.76 秒，并发详情读取更慢；先前 9.2 MB fixture 的 0.353 秒不代表真实库或服务器速度。实现边界见[架构](docs/ARCHITECTURE.md)，操作规则见[运行手册](docs/OPERATIONS.md)，实际失败/补验及源码绑定见[交接](docs/handoffs/evidence-dfs-batch-2026-10-27.md#8-p333-x95首屏当前任务历史按需读取2026-10-27)和 `current-capabilities-v1.json#workbench_lazy_validation`。

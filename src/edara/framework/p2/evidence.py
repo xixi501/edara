@@ -47,9 +47,15 @@ def ancestry_evidence(db: Database, idea_id: str) -> list[str]:
 
 
 def inherit(db: Database, idea_id: str) -> list[str]:
+    from .state import head, freeze_artifact
+    version = head(db, idea_id)
     inherited = ancestry_evidence(db, idea_id)
+    inherited = sorted(set(inherited) | set(version["payload"].get("evidence_ids", [])))
     if inherited:
-        db.execute("UPDATE p2_ideas SET evidence_ids=? WHERE idea_id=?",
-                   (json.dumps(inherited), idea_id))
-        db.conn.commit()
+        freeze_artifact(db, artifact_id=idea_id, kind="idea",
+                        payload={**version["payload"], "evidence_ids": inherited},
+                        job_id=None, actor="p2-evidence-inheritance",
+                        reason="Inherit admitted evidence from candidate ancestry",
+                        changed_locations=("evidence_ids",), expected_head=version["version_id"],
+                        expected_contract=version["topic_contract_version"])
     return inherited

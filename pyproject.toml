@@ -25,11 +25,12 @@ edara-policy = "edara.framework.policy.cli:main"
 edara-ui = "edara.framework.ui.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest==8.3.4"]
-framework = ["langgraph==1.2.15", "langchain==1.4.5", "langgraph-checkpoint-sqlite==3.1.2", "pydantic==2.14.1"]
-experiments = ["docker==7.2.0", "pywin32==311; sys_platform == 'win32'"]
+dev = ["pytest==8.3.4", "tomli==2.0.1"]
+framework = ["langgraph==1.2.15", "langchain==1.4.5", "langgraph-checkpoint-sqlite==3.1.2", "pydantic==2.14.1", "jsonschema==4.23.0"]
+experiments = ["docker==7.2.0", "paramiko==5.0.0", "httpx==0.28.1", "httpcore==1.0.9", "tomli==2.0.1; python_version < '3.11'", "pywin32==311; sys_platform == 'win32'"]
 pdf = ["docling==2.113.0", "rapidocr==3.9.2", "onnxruntime==1.25.1"]
 ui = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.20"]
+ui-test = ["playwright==1.64.0"]
 
 [tool.setuptools.package-data]
 "edara.framework.ui" = ["static/*"]

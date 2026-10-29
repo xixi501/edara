@@ -16,6 +16,9 @@ from ..domain.workspace import Quote
 
 
 POLICY = "max_available/v1"
+UNCOUNTED_POLICY = "max_available/v2"
+MAXIMUM_POLICIES = frozenset({POLICY, UNCOUNTED_POLICY})
+CEILING_ESTIMATOR = "declared-input-ceiling/v1"
 BUDGET_SCHEMA = "edara.framework-capacity-budget/v1"
 DECISION_SCHEMA = "edara.capacity-decision/v1"
 
@@ -64,12 +67,13 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     """Return body, wire, input bound, Quote and a reproducible decision.
 
     ``body`` already contains the complete protocol-projected messages/tools.
-    The binary search serializes each candidate, including max_tokens itself;
-    it therefore uses the same integer ceiling as the eventual wire quote.
+    v1 replays its byte estimator exactly. v2 uses the evidenced input ceiling
+    for billing only; it makes no claim that the complete input fits context.
     """
     authorized_upstream = (profile.capability_basis == "upstream_documented_authorized"
         and isinstance(profile.capability_authorization, str) and bool(profile.capability_authorization.strip()))
-    if (profile.capacity_policy != POLICY or not profile.capability_verified
+    uncounted = profile.capacity_policy == UNCOUNTED_POLICY
+    if (profile.capacity_policy not in MAXIMUM_POLICIES or not profile.capability_verified
             or not (profile.capability_basis == "endpoint" or authorized_upstream) or not profile.capability_source
             or type(profile.context_window) is not int or profile.context_window < 1
             or type(profile.max_output_tokens) is not int or profile.max_output_tokens < 1
@@ -87,25 +91,41 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         raise FrameworkError("model_not_ready", "Maximum capacity requires explicit capability sources and reasoning-output accounting")
     if "max_tokens" in body:
         raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
+    if uncounted:
+        if estimator != CEILING_ESTIMATOR:
+            raise FrameworkError("identity_conflict", "Uncounted capacity requires its frozen ceiling estimator")
+        thinking_disabled = (body.get("thinking") == {"type": "disabled"}
+                             and body.get("reasoning_effort") in (None, "none"))
+        if profile.reasoning_in_output is not True and not thinking_disabled:
+            raise FrameworkError("model_not_ready", "The output limit must bound all billed output, including reasoning")
+        try:
+            date.fromisoformat(profile.pricing.checked_on)
+            price_source = urlsplit(profile.pricing.source_url)
+        except (TypeError, ValueError) as error:
+            raise FrameworkError("model_not_ready", "Input ceiling reservation requires dated pricing evidence") from error
+        if price_source.scheme != "https" or not price_source.netloc or price_source.username or price_source.password:
+            raise FrameworkError("model_not_ready", "Input ceiling reservation requires explicit pricing evidence")
     budget = _budget(capacity_budget)
 
     def candidate(output):
         actual = {**body, "max_tokens": output}
         wire = canonical(actual)
-        inputs = len(wire) + 1024
+        inputs = profile.context_window if uncounted else len(wire) + 1024
         quote = quote_for(profile, inputs, output)
         return actual, wire, inputs, quote
 
     def blockers(output, inputs, quote):
         return [name for name, blocked in (
             ("endpoint", output > profile.max_output_tokens),
-            ("context", inputs + output + profile.context_margin > profile.context_window),
+            ("context", (0 if uncounted else inputs) + output + profile.context_margin > profile.context_window),
             ("budget", quote.cost_bound_microusd > budget["available_microusd"])) if blocked]
 
     first = candidate(1)
     impossible = blockers(1, first[2], first[3])
     if "context" in impossible:
-        raise FrameworkError("context_capacity", "Complete wire input leaves no positive output capacity; no material was trimmed")
+        if uncounted:
+            raise FrameworkError("model_not_ready", "Configured context margin leaves no positive output allocation")
+        raise FrameworkError("context_capacity", "Conservative wire-byte estimate leaves no positive output capacity; actual provider token count is unknown and no material was trimmed")
     if "budget" in impossible:
         raise FrameworkError("budget_exhausted", "The explicit available budget cannot cover complete input and one output token")
     low, high = 1, profile.max_output_tokens
@@ -119,7 +139,7 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     actual, wire, inputs, quote = candidate(low)
     following = candidate(low + 1)
     decision = {
-        "schema_version": DECISION_SCHEMA, "policy": POLICY,
+        "schema_version": "edara.capacity-decision/v2" if uncounted else DECISION_SCHEMA, "policy": profile.capacity_policy,
         "budget_snapshot": budget, "budget_sha256": digest(budget),
         "capability": {key: getattr(profile, key) for key in (
             "profile_id", "model", "model_family", "capability_source", "capability_basis",
@@ -142,4 +162,11 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     }
     if authorized_upstream:
         decision["capability"]["capability_authorization"] = profile.capability_authorization
+    if uncounted:
+        decision["context_preflight"] = {"status": "unverified", "input_tokens": None,
+            "reason": "No reliable counter is configured; wire bytes are not tokens.", "wire_bytes": len(wire)}
+        decision["input_budget_basis"] = {"kind": "declared_context_ceiling", "max_billable_input_tokens": inputs,
+            "basis": profile.capability_basis, "source": profile.capability_source,
+            "checked_on": profile.capability_checked_on,
+            "note": "Uses the evidenced profile ceiling, not a measured input count or cache discount."}
     return actual, wire, inputs, quote, decision

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..domain.live import ModelProfile
 from .agents import write_evidence_map
 from .client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
@@ -34,7 +35,7 @@ def _parser() -> argparse.ArgumentParser:
 
     export = commands.add_parser("export", help="Rewrite evidence_map.md from committed state")
     export.add_argument("--workspace", type=Path, required=True)
-    return parser
+    return execution_cli(parser, ("run",))
 
 
 def _print(value: dict, *, error: bool = False):
@@ -42,7 +43,7 @@ def _print(value: dict, *, error: bool = False):
 
 
 def _load_profile(path: Path) -> ModelProfile:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = dict(path) if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value.get("models"), dict):
         value = value["models"].get("evidence") or next(iter(value["models"].values()))
     elif isinstance(value.get("profile"), dict):
@@ -60,14 +61,18 @@ def _client(db: Database, args, budget_microusd: int):
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
+        args = restore_cli(parser, args, argv)
         if args.command == "run":
-            parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
+            parser_config = (args.parser_config if isinstance(args.parser_config, dict) else json.loads(args.parser_config.read_text(encoding="utf-8"))) if args.parser_config else None
             runner = SliceRunner(args.workspace, paper_path=args.paper, title=args.title, client=None,
                                  parser_config=parser_config, parser_workspace=args.parser_workspace,
                                  max_sections=args.max_sections, mode=args.mode,
                                  budget_microusd=args.budget_microusd)
+            runner.db.research_execution_context = cli_origin(args, "edara-p1a")
+            runner.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
                 runner.client = _client(runner.db, args, runner.budget_microusd)
                 result = runner.run()
@@ -99,10 +104,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
-        _print({"error": {"code": error.code, "message": str(error)}}, error=True)
+        _print({"error": {"code": error.code, "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 2
     except Exception as error:
-        _print({"error": {"code": "execution_error", "message": str(error)}}, error=True)
+        _print({"error": {"code": "execution_error", "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 1
 
 

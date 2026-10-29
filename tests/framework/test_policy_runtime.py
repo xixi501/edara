@@ -17,15 +17,21 @@ def _run(tmp_path):
                "budget_microusd,config_sha256,status,started_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                ("policy-lease", str(tmp_path), "fake", "fake", "fake", 2, 1000, "0" * 64, "running", "now"))
     db.conn.commit()
+    from edara.framework.execution.service import RuntimeService
+    service = RuntimeService(db.conn)
+    service.initialize()
+    execution = service.submit({"kind": "policy"}, idempotency_key="fixture-policy", budget_microusd=1000)
+    db.execute("UPDATE policy_runs SET execution_id=? WHERE policy_run_id='policy-lease'", (execution["execution_id"],))
+    db.conn.commit()
     return db
 
 
 def test_lease_rejects_a_second_live_owner(tmp_path):
     db = _run(tmp_path)
-    acquire(db, "policy-lease", "owner-a")
-    with pytest.raises(FrameworkError, match="owned"):
+    owner = acquire(db, "policy-lease", "owner-a")
+    with pytest.raises(FrameworkError, match="coordinator"):
         acquire(db, "policy-lease", "owner-b")
-    release(db, "policy-lease", "owner-a")
+    release(db, "policy-lease", owner)
     acquire(db, "policy-lease", "owner-b")
     db.close()
 

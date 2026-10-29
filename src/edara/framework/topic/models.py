@@ -1,9 +1,50 @@
 """Typed topic planning and search-coverage contracts."""
 from __future__ import annotations
 
-from pydantic import Field
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
 
 from ..domain.contracts import Contract
+
+
+CONSTRAINT_POLICY = "topic-constraints/v2"
+DESIGN_TARGETS = ("idea", "method", "proposal", "experiment_plan", "result_assessment", "study_synthesis")
+
+
+class TopicConstraint(Contract):
+    """A sourced rule about an explicit object, not new research authorization."""
+    text: str = Field(min_length=1)
+    kind: Literal["requirement", "exclusion"] = "requirement"
+    origin: Literal["user", "planner", "legacy_unspecified"]
+    strength: Literal["required", "advisory"]
+    applies_to: tuple[Literal["legacy_unscoped", "source_selection", "idea", "method", "proposal", "experiment_plan", "result_assessment", "study_synthesis"], ...] = Field(min_length=1)
+    source_ref: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def valid_origin(self):
+        if len(set(self.applies_to)) != len(self.applies_to):
+            raise ValueError("Constraint targets must be distinct")
+        if self.origin == "planner" and (self.strength != "advisory" or set(self.applies_to) != {"source_selection"}):
+            raise ValueError("Planner screening suggestions cannot become required research-design constraints")
+        if self.origin == "legacy_unspecified":
+            if self.strength != "required" or self.applies_to != ("legacy_unscoped",):
+                raise ValueError("Unspecified historical constraints only preserve their original unscoped behavior")
+        elif "legacy_unscoped" in self.applies_to:
+            raise ValueError("Only preserved historical constraints can have unspecified scope")
+        return self
+
+
+def project_constraints(payload: dict, kind: str) -> dict:
+    """Pure per-artifact projection; never reinterpret a frozen legacy contract."""
+    if payload.get("constraint_policy_version") != CONSTRAINT_POLICY:
+        return {"user_constraints": payload.get("user_constraints", []), "exclusion": payload.get("exclusion", [])}
+    records = [TopicConstraint.model_validate(item).model_dump(mode="json") for item in payload.get("constraint_records", [])]
+    selected = [item for item in records if item["origin"] == "legacy_unspecified" or
+                item["origin"] == "user" and item["strength"] == "required" and kind in item["applies_to"]]
+    return {"constraint_policy_version": CONSTRAINT_POLICY, "constraint_records": selected,
+            "user_constraints": list(dict.fromkeys(item["text"] for item in selected if item["kind"] == "requirement")),
+            "exclusion": list(dict.fromkeys(item["text"] for item in selected if item["kind"] == "exclusion"))}
 
 
 class QueryDirection(Contract):
@@ -15,11 +56,30 @@ class TopicBrief(Contract):
     topic: str = Field(min_length=3, max_length=500)
     scope: str = Field(default="", max_length=1000)
     research_questions: tuple[str, ...] = Field(default=(), max_length=8)
+    # Optional only for historical briefs. New bootstrap requires explicit
+    # one-based references and maps them to program-created contract RQ IDs.
+    scope_question_indices: tuple[Annotated[int, Field(ge=1, le=8, strict=True)], ...] | None = None
+    required_question_indices_by_stage: dict[Literal["idea", "method", "proposal"],
+                                              tuple[Annotated[int, Field(ge=1, le=8, strict=True)], ...]] | None = None
     query_directions: tuple[QueryDirection, ...] = Field(min_length=1, max_length=8)
-    inclusion: tuple[str, ...] = Field(default=(), max_length=8)
-    exclusion: tuple[str, ...] = Field(default=(), max_length=8)
+    inclusion: tuple[str, ...] = Field(default=(), max_length=8, description="Planner suggestions for selecting source literature; not user design constraints")
+    exclusion: tuple[str, ...] = Field(default=(), max_length=8, description="Planner suggestions for excluding source literature; not user design prohibitions")
     min_papers: int = Field(default=3, ge=1, le=50)
     max_papers: int = Field(default=12, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def explicit_question_references(self):
+        scope = self.scope_question_indices
+        required = self.required_question_indices_by_stage
+        if scope is None and required is None:
+            return self
+        allowed = set(range(1, len(self.research_questions) + 1))
+        if (not scope or len(scope) != len(set(scope)) or not set(scope) <= allowed
+                or required is None or set(required) != {"idea", "method", "proposal"}
+                or any(not values or len(values) != len(set(values)) or not set(values) <= set(scope)
+                       for values in required.values())):
+            raise ValueError("Scope and every stage require explicit nonempty references to the proposed questions")
+        return self
 
 
 class CoverageAssessment(Contract):

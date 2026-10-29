@@ -1,1 +1,9 @@
 * text=auto eol=lf
+
+# Source identities and verification manifests hash exact bytes. Preserve
+# existing line endings when committing and restoring these files.
+*.py -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+evaluation/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+# Markdown uses trailing spaces for hard line breaks; saved patches are evidence.
+*.md whitespace=-blank-at-eol,blank-at-eof,space-before-tab
+evaluation/baselines/*.patch -whitespace

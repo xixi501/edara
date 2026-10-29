@@ -11,6 +11,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control, client_configs
+
 from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
 from ..domain.contracts import FrameworkError
@@ -151,21 +153,15 @@ class P4aExperiment:
             "AND version!=? ORDER BY rowid DESC LIMIT 1", (self.v1["version"], self.v2_version))
         self.prior_version = prior["version"] if prior else None
 
-    def _start(self, kind: str) -> str:
-        import uuid
-        job_id = "job-" + uuid.uuid4().hex[:16]
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (job_id, "p4a", kind, "p4a", "running", "{}", _sha(kind), 1, now(), now()))
-        self.db.conn.commit()
-        return job_id
+    def _start(self, kind: str, payload=None) -> str:
+        return start_job(self.db, kind=kind, phase="p4a", payload=payload or {}, paper_id="p4a",
+                         reuse_terminal=True)
 
-    def _finish(self, job_id: str):
-        self.db.execute("UPDATE jobs SET status='done', finished_at=? WHERE job_id=?", (now(), job_id))
-        self.db.conn.commit()
+    def _finish(self, job_id: str, status: str = "done"):
+        finish_job(self.db, job_id, status=status)
 
     def _judge(self, variant: dict, version: str, criteria: list[dict]) -> dict:
-        job = self._start("p4a_judge")
+        job = self._start("p4a_judge", {"variant": variant, "version": version, "criteria": criteria})
         prompt = _canonical({"rubric_version": version, "rubric": criteria, "variant": variant})
         try:
             raw = self.judge_client.complete_json(JUDGE_SYSTEM, prompt, job_id=job, kind="p4a_judge")
@@ -185,10 +181,15 @@ class P4aExperiment:
             self.db.conn.commit()
             self._finish(job)
             return {"verdict": output.verdict, "ratings": ratings, "judgment_id": judgment_id}
-        except Exception:
-            self.db.execute("UPDATE jobs SET status='failed', finished_at=? WHERE job_id=?", (now(), job))
+        except Exception as error:
+            raise_if_control(error)
+            if getattr(error, "code", None) == "rubric_incomplete" or isinstance(error, ValueError):
+                from ..execution.output_catalog import semantic_failure
+                error = semantic_failure(self.db, self.judge_client, error, "p4a-judge/v1")
+            self.db.execute("UPDATE jobs SET status=?,error=?, finished_at=? WHERE job_id=?",
+                            ("blocked" if getattr(error, "code", None) == "output_contract_blocked" else "failed", str(error), now(), job))
             self.db.conn.commit()
-            raise
+            raise error
 
     def _weak(self, ratings: list[dict], expected: list[str]) -> int:
         by_id = {item["criterion_id"]: item for item in ratings}
@@ -196,6 +197,14 @@ class P4aExperiment:
                    and by_id[criterion]["level"] not in {"stage_adequate", "well_supported"})
 
     def run(self) -> dict:
+        origin = getattr(self.db, "research_execution_context", {})
+        return execute_stage(self.db, kind="p4a", budget_microusd=self.budget_microusd,
+            config={"profiles": client_configs(judge=self.judge_client), "candidate": self.candidate_name,
+                    "proposal": self.payload, "v1_version": self.v1["version"], "candidate_version": self.v2_version},
+            source=origin.get("source", "system"), actor=origin.get("actor", "p4a"),
+            execution_id=origin.get("execution_id"), run=self._run)
+
+    def _run(self) -> dict:
         variants = make_variants(self.payload)
         for variant in variants:
             self.db.execute("INSERT OR IGNORE INTO p4a_variants(variant_id,label,kind,expected_criteria,payload_json,"

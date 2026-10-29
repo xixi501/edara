@@ -19,6 +19,8 @@ REGISTRY_ID = "edara-public-features"
 HISTORICAL_REGISTRY_COMMIT = "a025370d9b3869695df9fa363912bba8705ed516"
 HISTORICAL_REGISTRY_PATH = "evaluation/manifests/feature-registry-v1.json"
 SCOPE_SCHEMA = "edara.feature-registry-scope/v1"
+SCOPE_SCHEMA_V2 = "edara.feature-registry-scope/v2"
+MAINTENANCE_SOURCE_FIELDS = ("source_version", "source_sha256", "source_tree_sha256")
 STATUS_VALUES = ("planned", "in_progress", "blocked", "accepted", "retired")
 STAGE_VALUES = {
     "governance",
@@ -371,7 +373,7 @@ def _validate_maintenance(value: object, label: str) -> None:
         for key, value in entry.items():
             if key in {"git_commit", "baseline_commit"}:
                 _commit(value, f"{label}.{name}.{key}")
-            elif key == "source_version":
+            elif key in MAINTENANCE_SOURCE_FIELDS:
                 _sha256(value, f"{label}.{name}.{key}")
             elif key == "implementation_evidence":
                 _evidence_reference(value, f"{label}.{name}.{key}")
@@ -389,9 +391,14 @@ def _evidence_reference(value: object, label: str) -> tuple[str, str]:
 
 def _validate_scope(value: object) -> Mapping[str, object]:
     scope = _mapping(value, "validation_scope")
-    _expect_keys(scope, {"schema_version", "current_feature_prefix", "historical_snapshot",
-                         "historical_result_snapshots", "contract"}, "validation_scope")
-    if scope["schema_version"] != SCOPE_SCHEMA or scope["current_feature_prefix"] != "P333-":
+    fields = {"schema_version", "current_feature_prefix", "historical_snapshot",
+              "historical_result_snapshots", "contract"}
+    if scope.get("schema_version") == SCOPE_SCHEMA_V2:
+        fields.add("historical_reference_snapshots")
+        if "working_tree_baseline_snapshots" in scope:
+            fields.add("working_tree_baseline_snapshots")
+    _expect_keys(scope, fields, "validation_scope")
+    if scope["schema_version"] not in {SCOPE_SCHEMA, SCOPE_SCHEMA_V2} or scope["current_feature_prefix"] != "P333-":
         raise FeatureRegistryError("unsupported current feature scope")
     _text(scope["contract"], "validation_scope.contract")
     snapshot = _mapping(scope["historical_snapshot"], "historical_snapshot")
@@ -406,6 +413,44 @@ def _validate_scope(value: object) -> Mapping[str, object]:
         _commit(reference["commit"], feature_id + ".commit")
         if reference["line_endings"] not in {"git", "crlf"}:
             raise FeatureRegistryError("historical result line endings must be explicit")
+    if scope["schema_version"] == SCOPE_SCHEMA_V2:
+        references = _mapping(scope["historical_reference_snapshots"], "historical_reference_snapshots")
+        if not references:
+            raise FeatureRegistryError("historical reference snapshots must not be empty")
+        for feature_id, declarations in references.items():
+            if not isinstance(feature_id, str) or not _FEATURE_ID.fullmatch(feature_id):
+                raise FeatureRegistryError("historical reference feature ID is invalid")
+            declarations = _sequence(declarations, feature_id + ".historical_reference_snapshots")
+            if not declarations:
+                raise FeatureRegistryError("historical reference declarations must not be empty")
+            commits, paths, nodes = set(), set(), set()
+            for declaration in declarations:
+                reference = _mapping(declaration, feature_id + ".historical_reference")
+                _expect_keys(reference, {"commit", "implementation_paths", "fixed_tests"}, feature_id)
+                commit = _commit(reference["commit"], feature_id + ".historical_reference.commit")
+                files = _strings(reference["implementation_paths"], feature_id + ".implementation_paths", required=False)
+                tests = _strings(reference["fixed_tests"], feature_id + ".fixed_tests", required=False)
+                if not files and not tests:
+                    raise FeatureRegistryError("historical reference must name files or test nodes")
+                for path in files:
+                    _relative_path(path, feature_id + ".implementation_paths")
+                for node in tests:
+                    _relative_path(node.split("::", 1)[0], feature_id + ".fixed_tests")
+                    if "::" not in node:
+                        raise FeatureRegistryError("historical fixed tests must use pytest node IDs")
+                if commit in commits or paths.intersection(files) or nodes.intersection(tests):
+                    raise FeatureRegistryError("historical reference declarations must be unique and non-overlapping")
+                commits.add(commit)
+                paths.update(files)
+                nodes.update(tests)
+        baselines = _mapping(scope.get("working_tree_baseline_snapshots", {}), "working_tree_baseline_snapshots")
+        for feature_id, declaration in baselines.items():
+            if not isinstance(feature_id, str) or not _FEATURE_ID.fullmatch(feature_id):
+                raise FeatureRegistryError("working-tree baseline feature ID is invalid")
+            reference = _mapping(declaration, feature_id + ".working_tree_baseline_snapshot")
+            _expect_keys(reference, {"manifest", "sha256"}, feature_id + ".working_tree_baseline_snapshot")
+            _relative_path(reference["manifest"], feature_id + ".working_tree_baseline_snapshot.manifest")
+            _sha256(reference["sha256"], feature_id + ".working_tree_baseline_snapshot.sha256")
     return scope
 
 
@@ -415,14 +460,20 @@ def _git_file_bytes_batch(
     unique_objects = list(dict.fromkeys(objects))
     if not unique_objects:
         return {}
+    from .registry_baseline_snapshots import _verify_commits
+    commits = {_commit(commit, "Git reference commit") for commit, _ in unique_objects}
+    for _, path in unique_objects:
+        _relative_path(path, "Git reference path")
     expressions = [f"{commit}:{path}" for commit, path in unique_objects]
     try:
+        env = _verify_commits(repo_root, commits)
         completed = subprocess.run(
-            ["git", "-C", str(repo_root), "cat-file", "--batch"],
+            ["git", "--no-optional-locks", "-C", str(repo_root), "cat-file", "--batch"],
             input=("\n".join(expressions) + "\n").encode("utf-8"),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
+            env=env,
             timeout=300,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -552,14 +603,62 @@ def _verify_test_node(root, node, trees):
             trees[path] = ast.parse((root / path).read_text(encoding="utf-8-sig")).body
         except (OSError, SyntaxError, UnicodeError) as error:
             raise FeatureRegistryError(f"current fixed test cannot be parsed: {path}") from error
-    body = trees[path]
+    _verify_test_node_body(node, names, trees[path], "current")
+
+
+def _verify_test_node_body(node, names, body, origin):
     for name in names:
         child = next((item for item in body
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             and item.name == name.split("[", 1)[0]), None)
         if child is None:
-            raise FeatureRegistryError(f"current fixed test node does not exist: {node}")
+            raise FeatureRegistryError(f"{origin} fixed test node does not exist: {node}")
         body = child.body
+
+
+def _historical_reference_bindings(registry, root, frozen):
+    scope = registry.get("validation_scope", {})
+    if scope.get("schema_version") != SCOPE_SCHEMA_V2:
+        return {}, {}
+    _validate_scope(scope)
+    features = {feature["feature_id"]: feature for feature in registry["features"]}
+    bindings, objects = {}, []
+    for feature_id, references in scope["historical_reference_snapshots"].items():
+        if feature_id not in frozen or feature_id not in features or not feature_id.startswith(scope["current_feature_prefix"]):
+            raise FeatureRegistryError("historical references require an existing frozen current-prefix feature")
+        feature = features[feature_id]
+        files, tests = {}, {}
+        for reference in references:
+            declared_files, declared_tests = reference["implementation_paths"], reference["fixed_tests"]
+            if not set(declared_files) <= set(feature["implementation"]["paths"]) or not set(declared_tests) <= set(feature["acceptance"]["fixed_tests"]):
+                raise FeatureRegistryError(f"{feature_id} historical reference is not declared by that feature")
+            commit = reference["commit"]
+            files.update((path, commit) for path in declared_files)
+            tests.update((node, commit) for node in declared_tests)
+            objects.extend((commit, path) for path in declared_files)
+            objects.extend((commit, node.split("::", 1)[0]) for node in declared_tests)
+        bindings[feature_id] = {"implementation_paths": files, "fixed_tests": tests}
+    blobs = _git_file_bytes_batch(root, objects)
+    trees = {}
+    for references in bindings.values():
+        for node, commit in references["fixed_tests"].items():
+            path, *names = node.split("::")
+            key = (commit, path)
+            if key not in trees:
+                try:
+                    trees[key] = ast.parse(blobs[key].decode("utf-8-sig")).body
+                except (SyntaxError, UnicodeError) as error:
+                    raise FeatureRegistryError(f"historical fixed test cannot be parsed: {commit}:{path}") from error
+            _verify_test_node_body(node, names, trees[key], "historical")
+    return bindings, {
+        "historical_reference_feature_count": len(bindings),
+        "historical_implementation_file_count": sum(len(value["implementation_paths"]) for value in bindings.values()),
+        "historical_fixed_test_node_count": sum(len(value["fixed_tests"]) for value in bindings.values()),
+        "historical_reference_blob_count": len(blobs),
+        "historical_references_are_current_implementation": False,
+        "current_implementation_reference_count": 0,
+        "current_test_reference_count": 0,
+    }
 
 
 def _verify_maintenance(root, value):
@@ -574,7 +673,7 @@ def _verify_maintenance(root, value):
             except (OSError, ValueError) as error:
                 raise FeatureRegistryError(f"maintenance evidence cannot be read: {path}") from error
             evidence.append(_mapping(_resolved_field(payload, fragment), entry[key]))
-        for key in ("git_commit", "baseline_commit", "source_version"):
+        for key in ("git_commit", "baseline_commit", *MAINTENANCE_SOURCE_FIELDS):
             if key in entry and not any(item.get(key) == entry[key] for item in evidence):
                 raise FeatureRegistryError(f"maintenance {key} differs from its evidence")
         if entry["status"] == "accepted" and not any(
@@ -590,6 +689,8 @@ def _verify_repository_references(
 ) -> dict[str, object]:
     root = repo_root.resolve(strict=True)
     frozen, summary = _frozen_registry(registry, root)
+    historical_references, reference_summary = _historical_reference_bindings(registry, root, frozen)
+    summary.update(reference_summary)
     features = [feature for feature in registry["features"]
                 if not frozen or feature["feature_id"].startswith(registry["validation_scope"]["current_feature_prefix"])]
     summary.update(current_feature_count=len(features), current_result_count=0)
@@ -623,11 +724,22 @@ def _verify_repository_references(
                 raise FeatureRegistryError(f"{feature_id} external baseline mismatch")
             external_ids.add(feature_id)
 
+    working_tree_ids = set()
+    scope = registry.get("validation_scope", {})
+    if scope.get("schema_version") == SCOPE_SCHEMA_V2 and "working_tree_baseline_snapshots" in scope:
+        from .registry_baseline_snapshots import verify_working_tree_baselines
+        verified = verify_working_tree_baselines(registry, root)
+        working_tree_ids = verified["feature_ids"]
+        if working_tree_ids != set(scope["working_tree_baseline_snapshots"]):
+            raise FeatureRegistryError("working-tree baseline verification did not cover exactly the declarations")
+        summary.update(verified["summary"])
+    non_git_baselines = external_ids | working_tree_ids
+
     baseline_objects = [
         (feature["baseline"]["commit"], item["path"])
         for feature in features
         for item in feature["baseline"]["inputs"]
-        if feature["feature_id"] not in external_ids
+        if feature["feature_id"] not in non_git_baselines
     ]
     git_files = _git_file_bytes_batch(root, baseline_objects) if baseline_objects else {}
     retired_objects = []
@@ -636,8 +748,11 @@ def _verify_repository_references(
             commits = feature["implementation"]["commits"]
             if not commits:
                 raise FeatureRegistryError("Retired feature lacks its historical source commit")
-            paths = [*feature["implementation"]["paths"],
-                     *(node.split("::", 1)[0] for node in feature["acceptance"]["fixed_tests"])]
+            references = historical_references.get(feature["feature_id"], {})
+            paths = [*(path for path in feature["implementation"]["paths"]
+                       if path not in references.get("implementation_paths", {})),
+                     *(node.split("::", 1)[0] for node in feature["acceptance"]["fixed_tests"]
+                       if node not in references.get("fixed_tests", {}))]
             retired_objects.extend((commits[-1], path) for path in paths)
     if retired_objects:
         _git_file_bytes_batch(root, retired_objects)
@@ -645,7 +760,7 @@ def _verify_repository_references(
     for feature in features:
         feature_id = feature["feature_id"]
         baseline = feature["baseline"]
-        for item in ([] if feature_id in external_ids else baseline["inputs"]):
+        for item in ([] if feature_id in non_git_baselines else baseline["inputs"]):
             actual = hashlib.sha256(
                 git_files[(baseline["commit"], item["path"])]
             ).hexdigest()
@@ -653,17 +768,22 @@ def _verify_repository_references(
                 raise FeatureRegistryError(
                     f"{feature_id} baseline input SHA-256 mismatch: {item['path']}"
                 )
+        references = historical_references.get(feature_id, {})
         for path in feature["implementation"]["paths"]:
-            if feature['status'] == 'retired':
+            if path in references.get("implementation_paths", {}) or feature['status'] == 'retired':
                 continue
+            if reference_summary:
+                summary["current_implementation_reference_count"] += 1
             if not (root / path).is_file():
                 raise FeatureRegistryError(
                     f"{feature_id} implementation path does not exist: {path}"
                 )
         for node in feature["acceptance"]["fixed_tests"]:
             path = node.split("::", 1)[0]
-            if feature['status'] == 'retired':
+            if node in references.get("fixed_tests", {}) or feature['status'] == 'retired':
                 continue
+            if reference_summary:
+                summary["current_test_reference_count"] += 1
             if not (root / path).is_file():
                 raise FeatureRegistryError(
                     f"{feature_id} fixed test does not exist: {path}"

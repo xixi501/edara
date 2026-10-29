@@ -1,0 +1,166 @@
+"""One classification of model shape failures and non-operative explanations."""
+from __future__ import annotations
+
+from copy import deepcopy
+from jsonschema import Draft202012Validator
+
+
+def task_failure_diagnostics(error, task, *, action):
+    """Typed consumers and output recovery agree about extra-field handling."""
+    from ..policy.action_contract import is_explanatory_selection_path, is_explanatory_selection_value
+    failures = []
+    for item in error.errors(include_input=False, include_url=False, include_context=False):
+        path = ["research_task", *item["loc"]]
+        value = task
+        try:
+            for part in item["loc"]:
+                value = value[part]
+        except (KeyError, IndexError, TypeError):
+            value = None
+        extra = item["type"] == "extra_forbidden"
+        explanation = (extra and action == "select_candidate" and is_explanatory_selection_path(path)
+                       and is_explanatory_selection_value(value))
+        failures.append({"code": "task_shape_invalid", "field_path": ".".join(map(str, path)),
+            "expected": item["msg"], "actual_ref_kind": None, "correctable": not extra,
+            "local_recovery": explanation,
+            "allowed_changes": ["task_fields_declared_by_frozen_offer"] if not extra else
+                               ["preserve_scoped_explanation"] if explanation else []})
+    local = bool(failures) and all(f["local_recovery"] for f in failures)
+    permitted = bool(failures) and all(f["correctable"] for f in failures)
+    return {"classification": "task_contract", "failures": failures,
+            "correctable": permitted, "local_recovery": local,
+            "next_action": "preserve_explanation" if local else
+                           "correct_task_within_original_offer" if permitted else "inspect_consumer_contract"}
+
+
+def selected_schema(value, schema):
+    """Select by the declared Offer discriminator, never by the fewest errors."""
+    branches = schema.get("oneOf", schema.get("anyOf"))
+    if branches and isinstance(value, dict) and "offer_id" in value:
+        matches = [node for node in branches if value["offer_id"] in
+                   node.get("properties", {}).get("offer_id", {}).get("enum", [])]
+        if len(matches) == 1:
+            return {**matches[0], "$defs": schema.get("$defs", {})}
+    return schema
+
+
+def _resolved(node, root):
+    seen = set()
+    while isinstance(node, dict) and "$ref" in node:
+        ref = node["$ref"]
+        if ref in seen or not ref.startswith("#/"):
+            return node
+        seen.add(ref)
+        node = root
+        for part in ref[2:].split("/"):
+            node = node[part.replace("~1", "/").replace("~0", "~")]
+    return node
+
+
+def unknown_fields(value, schema):
+    root = selected_schema(value, schema)
+    found = []
+
+    def visit(item, node, path):
+        node = _resolved(node, root)
+        if not isinstance(node, dict):
+            return
+        branches = node.get("oneOf", node.get("anyOf"))
+        if branches:
+            # Scalar representation unions contain no named objects. For an
+            # object union, only an actually valid branch grants field meaning.
+            valid = [branch for branch in branches if Draft202012Validator(
+                {**branch, "$defs": root.get("$defs", {})}).is_valid(item)]
+            if len(valid) == 1:
+                visit(item, valid[0], path)
+            elif isinstance(item, dict):
+                known = set().union(*(set(_resolved(b, root).get("properties", {}))
+                                      for b in branches if isinstance(_resolved(b, root), dict)))
+                found.extend(([*path, key], child) for key, child in item.items()
+                             if key not in known and child is not None)
+            return
+        if isinstance(item, dict):
+            properties = node.get("properties", {})
+            for key, child in item.items():
+                if key not in properties and node.get("additionalProperties") is False and child is not None:
+                    found.append(([*path, key], child))
+                elif key in properties:
+                    visit(child, properties[key], [*path, key])
+        elif isinstance(item, (list, tuple)) and isinstance(node.get("items"), (dict, bool)):
+            for index, child in enumerate(item):
+                visit(child, node["items"], [*path, index])
+
+    visit(value, root, [])
+    return found
+
+
+def project_explanations(value, contract):
+    """Keep scoped text as explicit metadata; it cannot change execution."""
+    from ..policy.action_contract import is_explanatory_selection_path, is_explanatory_selection_value
+    payload, annotations, changes = deepcopy(value), [], []
+    if contract.role not in {"policy_selection", "output_correction"} or not isinstance(value, dict):
+        return payload, annotations, changes
+    branch = selected_schema(value, contract.output_schema)
+    # A missing/invalid Offer is never repaired by dropping fields.
+    if "offer_id" not in branch.get("properties", {}) or "research_task" not in branch.get("properties", {}):
+        return payload, annotations, changes
+    for path, item in unknown_fields(value, contract.output_schema):
+        if not is_explanatory_selection_path(path) or not is_explanatory_selection_value(item):
+            continue
+        parent = payload
+        for part in path[:-1]:
+            parent = parent[part]
+        scope = {"offer_id": value["offer_id"]}
+        if len(path) >= 4 and path[:2] == ["research_task", "comparison"]:
+            candidate = value["research_task"]["comparison"][path[2]]
+            scope["candidate_ref"] = candidate.get("candidate_ref")
+        annotation = {"path": path, "name": path[-1], "value": deepcopy(item), "scope": scope,
+                      "interpretation": "explanation_only", "grants_authority": False}
+        annotations.append(annotation)
+        changes.append({"rule": "scoped_explanatory_annotation", **annotation})
+        del parent[path[-1]]
+    return payload, annotations, changes
+
+
+def schema_issues(value, contract):
+    from .output_contract import _project, _errors
+    projected, _, _ = _project(value, contract)
+    return _errors(projected, contract), [".".join(map(str, path))
+                                         for path, _ in unknown_fields(projected, contract.output_schema)]
+
+
+def correction_diagnostic(error, value, contract):
+    """The same result decides admission and supplies compact correction feedback."""
+    from .output_contract import OutputIssue, _project
+    from ..domain.validation import validation_diagnostics
+    from pydantic import ValidationError
+    projected, _, _ = _project(value, contract)
+    projected, annotations, _ = project_explanations(projected, contract)
+    unknown = unknown_fields(projected, contract.output_schema)
+    details = getattr(error, "diagnostics", {})
+    if isinstance(error, ValidationError):
+        details = validation_diagnostics(error)
+    while (isinstance(details, dict) and not details.get("failures")
+           and isinstance(details.get("original_error"), dict)):
+        details = details["original_error"]
+    failures = details.get("failures", []) if isinstance(details, dict) else []
+    if unknown:
+        return {"classification": "contract", "correctable": False,
+                "failures": [{"code": "undeclared_non_explanatory_content", "field_path": path,
+                              "correctable": False} for path, _ in unknown],
+                "next_action": "inspect_contract", "explanatory_annotations": annotations}
+    if any(f.get("correctable") is False for f in failures) or details.get("correctable") is False:
+        return {**details, "correctable": False, "next_action": "inspect_contract"}
+    branch = selected_schema(projected, contract.output_schema)
+    errors = list(Draft202012Validator(branch).iter_errors(projected))
+    compact = [{"code": e.validator, "field_path": list(e.path), "expected": str(e.validator_value)
+                if e.validator in {"type", "minItems", "minLength"} else e.validator,
+                "correctable": True} for e in errors]
+    allowed_error = (isinstance(error, (OutputIssue, ValidationError)) or
+                     getattr(error, "code", None) == "invalid_policy_selection" or
+                     details.get("correctable") is True)
+    correctable = bool(contract.correction_policy and allowed_error and
+                       (errors or failures or details.get("correctable") is True))
+    return {"classification": "task_contract" if failures else "schema", "correctable": correctable,
+            "failures": failures or compact, "explanatory_annotations": annotations,
+            "next_action": "correct_original_output" if correctable else "replay_or_inspect_contract"}

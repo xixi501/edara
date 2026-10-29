@@ -1,0 +1,84 @@
+"""Versioned review rules shared by services, execution and presentation.
+
+An absent selector deliberately means the historical policy. New workspaces and
+explicit transitions adopt the lighter policy through a journaled command.
+"""
+from __future__ import annotations
+
+from ..domain.contracts import FrameworkError
+from .store import has_table
+
+LEGACY_POLICY = "research-stage/v1"
+LIGHT_POLICY = "research-stage/light-v1"
+PLAN_POLICY = "research-stage/light-plan-v1"
+POLICIES = (LEGACY_POLICY, LIGHT_POLICY, PLAN_POLICY)
+META_KEY = "research_review_policy"
+DESIGN_STAGES = {"idea", "method", "proposal"}
+
+
+def is_light(version):
+    return version in {LIGHT_POLICY, PLAN_POLICY}
+
+
+def active_policy(conn):
+    from ..policy import research_rounds
+    if research_rounds.active_id(conn) is not None:
+        selected = research_rounds.get(conn,research_rounds.scope_id(conn))
+        version = (selected.get('review_policy_version') if selected else
+                   research_rounds.list_rounds(conn)[0].get('previous_review_policy_version'))
+        if version is not None:
+            if version not in POLICIES:
+                raise FrameworkError('review_policy_invalid','Unknown frozen round review policy')
+            return version
+    if not has_table(conn, "meta"):
+        return LEGACY_POLICY
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (META_KEY,)).fetchone()
+    version = row[0] if row else LEGACY_POLICY
+    if version not in POLICIES:
+        raise FrameworkError("review_policy_invalid", "Unknown frozen research review policy")
+    return version
+
+
+def reviewer_count(stage, version=LEGACY_POLICY):
+    if version not in POLICIES:
+        raise FrameworkError("review_policy_invalid", "Unknown research review policy")
+    return 1 if (is_light(version) and stage in {"idea", "method"}
+                 or version == PLAN_POLICY and stage == "experiment_plan") else 3
+
+
+def stage_policy(stage, version=LEGACY_POLICY):
+    if version not in POLICIES:
+        raise FrameworkError("review_policy_invalid", "Unknown research review policy")
+    # Plan-only adoption must not rebind the completed upstream design reviews.
+    effective = (LIGHT_POLICY if version == PLAN_POLICY else version) if stage in DESIGN_STAGES else (
+        PLAN_POLICY if version == PLAN_POLICY and stage == "experiment_plan" else LEGACY_POLICY)
+    return {"policy_version": effective,
+            "required_reviewers": reviewer_count(stage, effective),
+            "auto_arbitrate": not is_light(effective),
+            "completion_target": "plan_reviewed" if effective == PLAN_POLICY else (
+                "proposal_reviewed" if is_light(effective) else "design_ready")}
+
+
+def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=None):
+    """Classify a recorded judgment, never infer scientific meaning from prose."""
+    if verdict == "pass":
+        return False
+    plan = stage == "experiment_plan" and version == PLAN_POLICY
+    if not is_light(version) or stage not in DESIGN_STAGES and not plan:
+        return True
+    # Model-created obligations remain visible without creating new implicit
+    # user instructions. Explicit user requirements are covered by constraints
+    # and required RQs; typed user-origin obligations retain their force.
+    if criterion.startswith(("requirement:", "review_output:")):
+        identity = criterion.split(":", 1)[1]
+        return any(item.get("requirement_id") == identity and item.get("origin") == "user"
+                   for item in (packet or {}).get("requirements", []))
+    if stage == "proposal":
+        return True
+    if plan and criterion == "experimental_design":
+        return True
+    if criterion in {"grounding", "alignment", "constraints"} or criterion.startswith("rq:"):
+        return True
+    if criterion == "consistency":
+        return verdict == "misaligned"
+    return False

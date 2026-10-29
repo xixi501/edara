@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..bench.case import (list_cases, load_public_case, materialize, p2_manifest_for_row,
                           papers_for_row)
 from ..bench.pipeline import run_row
@@ -39,7 +40,10 @@ def _parser():
     pipeline.add_argument("--p2-budget-microusd", type=int, default=5_000_000)
     pipeline.add_argument("--p3-budget-microusd", type=int, default=1_000_000)
     pipeline.add_argument("--p4b-budget-microusd", type=int, default=1_000_000)
-    return p
+    pipeline.add_argument("--review-model-config", dest="review_model_configs", type=Path, action="append", default=[])
+    pipeline.add_argument("--review-arbiter-model-config", type=Path)
+    pipeline.add_argument("--topic-contract", type=Path)
+    return execution_cli(p, ("run-row",))
 
 
 def _print(value):
@@ -47,8 +51,10 @@ def _print(value):
 
 
 def main(argv=None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
+        args = restore_cli(parser, args, argv)
         if args.command == "inspect":
             case = load_public_case(args.case)
             _print({"case_id": case["case_id"], "topic": case["topic"], "split": case["split"],
@@ -75,16 +81,20 @@ def main(argv=None) -> int:
                              model_config=args.model_config, critic_config=args.critic_config,
                              p2_budget_microusd=args.p2_budget_microusd,
                              p3_budget_microusd=args.p3_budget_microusd,
-                             p4b_budget_microusd=args.p4b_budget_microusd)
+                             p4b_budget_microusd=args.p4b_budget_microusd,
+                             review_model_configs=args.review_model_configs,
+                             review_arbiter_model_config=args.review_arbiter_model_config,
+                             topic_contract=args.topic_contract,
+                             execution_context=cli_origin(args, "edara-bench", include_arguments=True))
             _print(result)
             return 0 if result.get("status") == "done" else 1
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
-        print(json.dumps({"error": {"code": error.code, "message": str(error)}}, ensure_ascii=False),
+        print(json.dumps({"error": {"code": error.code, "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, ensure_ascii=False),
               file=sys.stderr)
         return 2
     except Exception as error:
-        print(json.dumps({"error": {"code": "execution_error", "message": str(error)}}, ensure_ascii=False),
+        print(json.dumps({"error": {"code": "execution_error", "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, ensure_ascii=False),
               file=sys.stderr)
         return 1
 

@@ -15,6 +15,7 @@ from ..domain.contracts import FrameworkError
 from ..p1a.db import Database, now
 from .db import ensure_schema
 from .runner import P2Runner, PaperSpec
+from ..policy.entrypoints import execute_stage, client_configs
 
 
 DERIVED = ("p2_briefs", "p2_methods", "p2_ideas", "p2_gaps", "p2_cross_edges",
@@ -68,6 +69,15 @@ def archive_derived(db: Database, reason: str, new_references: list[str]) -> tup
 
 
 def run_with_runner(runner: P2Runner, new_references: list[str], reason: str) -> dict:
+    origin = getattr(runner.db, "research_execution_context", {})
+    return execute_stage(runner.db, kind="p2_supplement", budget_microusd=runner.budget_microusd,
+                         config={**runner.execution_config(), "new_references": new_references, "reason": reason},
+                         source=origin.get("source", "system"), actor=origin.get("actor", "p2_supplement"),
+                         execution_id=origin.get("execution_id"),
+                         run=lambda: _run_with_runner(runner, new_references, reason))
+
+
+def _run_with_runner(runner: P2Runner, new_references: list[str], reason: str) -> dict:
     job = runner._start("ingest", {"incremental": True})
     try:
         ingested = runner._ingest(job)

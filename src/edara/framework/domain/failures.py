@@ -18,6 +18,7 @@ CAPACITY_CODES = frozenset(
         "invalid_capacity_budget",
         "invalid_capacity_policy",
         "model_capacity",
+        "model_context_exceeded",
         "model_output_truncated",
         "resource_limit",
     }

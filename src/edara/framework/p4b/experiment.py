@@ -7,6 +7,8 @@ import re
 import uuid
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control, client_configs
+
 from ..domain.contracts import FrameworkError
 from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
@@ -110,20 +112,15 @@ class P4bExperiment:
         if not self.evidence:
             raise FrameworkError("evidence_missing", "P3 proposal has no evidence rows")
 
-    def _start(self, kind: str) -> str:
-        job_id = "job-" + uuid.uuid4().hex[:16]
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (job_id, "p4b", kind, "p4b", "running", "{}", _sha(kind), 1, now(), now()))
-        self.db.conn.commit()
-        return job_id
+    def _start(self, kind: str, payload=None) -> str:
+        return start_job(self.db, kind=kind, phase="p4b", payload=payload or {}, paper_id="p4b",
+                         reuse_terminal=True)
 
     def _finish(self, job_id: str, status: str = "done"):
-        self.db.execute("UPDATE jobs SET status=?, finished_at=? WHERE job_id=?", (status, now(), job_id))
-        self.db.conn.commit()
+        finish_job(self.db, job_id, status=status)
 
     def _generate(self, label: str, system: str, payload: dict) -> dict:
-        job = self._start("p4b_generate")
+        job = self._start("p4b_generate", {"label": label, "system": system, "input": payload})
         try:
             result = self.generator_client.complete_json(system, _canonical(payload), job_id=job, kind="p4b_generate")
             if not isinstance(result, dict):
@@ -133,12 +130,13 @@ class P4bExperiment:
         except BudgetExceeded:
             self._finish(job, "blocked")
             raise
-        except Exception:
-            self._finish(job, "failed")
+        except Exception as error:
+            raise_if_control(error)
+            self._finish(job, "blocked" if getattr(error, "code", None) == "output_contract_blocked" else "failed")
             raise
 
     def _judge(self, pair_key: str, repeat: int, a: dict, b: dict) -> dict:
-        job = self._start("p4b_judge")
+        job = self._start("p4b_judge", {"pair": pair_key, "repeat": repeat, "A": a, "B": b})
         prompt = _canonical({"pair": pair_key, "repeat": repeat, "A": a, "B": b})
         try:
             raw = self.judge_client.complete_json(JUDGE_SYSTEM, prompt, job_id=job, kind="p4b_judge")
@@ -164,9 +162,13 @@ class P4bExperiment:
         except BudgetExceeded:
             self._finish(job, "blocked")
             raise
-        except Exception:
-            self._finish(job, "failed")
-            raise
+        except Exception as error:
+            raise_if_control(error)
+            if isinstance(error, ValueError):
+                from ..execution.output_catalog import semantic_failure
+                error = semantic_failure(self.db, self.judge_client, error, "p4b-judge/v1")
+            self._finish(job, "blocked" if getattr(error, "code", None) == "output_contract_blocked" else "failed")
+            raise error
 
     def _store(self, proposal_id: str, label: str, kind: str, payload: dict, md: str = ""):
         self.db.execute("INSERT OR REPLACE INTO p4b_proposals(proposal_id,label,kind,content_json,content_md,created_at) "
@@ -175,6 +177,14 @@ class P4bExperiment:
         self.db.conn.commit()
 
     def run(self) -> dict:
+        origin = getattr(self.db, "research_execution_context", {})
+        return execute_stage(self.db, kind="p4b", budget_microusd=self.budget_microusd,
+            config={"profiles": client_configs(generator=self.generator_client, judge=self.judge_client),
+                    "repeats": self.repeats, "seed": self.seed, "proposal": self.candidate, "brief": self.brief},
+            source=origin.get("source", "system"), actor=origin.get("actor", "p4b"),
+            execution_id=origin.get("execution_id"), run=self._run)
+
+    def _run(self) -> dict:
         if self.repeats < 1:
             raise FrameworkError("invalid_repeats", "repeats must be >= 1")
         # A rerun replaces the judgment set; proposals/reports remain auditable

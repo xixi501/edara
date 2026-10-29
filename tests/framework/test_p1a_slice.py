@@ -135,11 +135,15 @@ def test_coverage_gap_is_non_blocking(tmp_path):
 def test_unknown_stops_without_map(tmp_path):
     runner = _runner(tmp_path, UnknownClient)
     try:
-        result = runner.run()
-        assert result["status"] == "outcome_unknown"
+        from edara.framework.execution.service import RuntimeService
+        with pytest.raises(FrameworkError) as failure:
+            runner.run()
+        assert failure.value.code == "outcome_unknown"
+        execution_id = failure.value.execution_id
+        assert execution_id and RuntimeService(runner.db.conn).get_execution(execution_id)["status"] == "waiting"
         assert not (tmp_path / "workspace" / "evidence_map.md").exists()
-        job = runner.db.fetchone("SELECT * FROM jobs ORDER BY rowid DESC LIMIT 1")
-        assert job["status"] == "failed"
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atomize'")["n"] == 1
     finally:
         runner.close()
 
@@ -147,10 +151,14 @@ def test_unknown_stops_without_map(tmp_path):
 def test_budget_exceeded_stops(tmp_path):
     runner = _runner(tmp_path, BudgetClient)
     try:
-        result = runner.run()
-        assert result["status"] == "budget_exceeded"
-        job = runner.db.fetchone("SELECT * FROM jobs ORDER BY rowid DESC LIMIT 1")
-        assert job["status"] == "failed"
+        from edara.framework.execution.service import RuntimeService
+        with pytest.raises(BudgetExceeded) as failure:
+            runner.run()
+        execution_id = failure.value.execution_id
+        assert execution_id and RuntimeService(runner.db.conn).get_execution(execution_id)["status"] == "waiting"
+        assert not (tmp_path / "workspace" / "evidence_map.md").exists()
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atomize'")["n"] == 1
     finally:
         runner.close()
 

@@ -22,3 +22,23 @@ maintenance/
 *.sqlite3
 *.bin
 *.safetensors
+
+# Local research exports, credentials and SQLite state stay outside Git.
+/output/
+.env.*
+!.env.example
+credentials*.json
+*-credentials.json
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+.ssh/
+.aws/
+.codex/

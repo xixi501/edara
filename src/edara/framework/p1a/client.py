@@ -21,6 +21,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile
+from ..providers.capacity import MAXIMUM_POLICIES
 from .db import Database
 
 
@@ -34,30 +35,9 @@ def _now() -> str:
 
 
 def _parse_json_content(content: str) -> dict:
-    """Accept one JSON object, including a single Markdown JSON fence.
-
-    The raw response remains in the call ledger. This is bounded format repair
-    only; it does not invent missing fields or retry a scientific failure.
-    """
-    value = content.strip()
-    if value.startswith("```"):
-        value = value[3:]
-        if value[:4].casefold() == "json":
-            value = value[4:]
-        if value.rstrip().endswith("```"):
-            value = value.rstrip()[:-3]
-        value = value.strip()
-    try:
-        parsed = json.loads(value)
-    except (TypeError, ValueError):
-        start = min([index for index in (value.find("{"), value.find("[")) if index >= 0], default=-1)
-        end = max(value.rfind("}"), value.rfind("]"))
-        if start < 0 or end <= start:
-            raise
-        parsed = json.loads(value[start:end + 1])
-    if not isinstance(parsed, dict):
-        raise ValueError("Model response must be a JSON object")
-    return parsed
+    """Apply the recorded, content-preserving R2 local JSON parser."""
+    from ..execution.operations import parse_json_object
+    return parse_json_object(content)
 
 
 class BudgetExceeded(FrameworkError):
@@ -140,120 +120,255 @@ def heuristic_fake_linker(prompt: str) -> dict:
 
 
 class LiveModelClient:
-    """One fixed-profile live call at a time; exact raw response and cost."""
+    """Fixed-profile calls through the shared operation and authorized budget ledger."""
 
     def __init__(self, db: Database, profile: ModelProfile, *, budget_microusd: int, phase: str = "p1a"):
         self.db = db
-        self.profile = ModelProfile.model_validate(profile)
+        # Normalize typed defaults before freezing a capacity decision: a
+        # persisted float field must not hash as 900 now and 900.0 on replay.
+        value = profile.model_dump(mode="json") if isinstance(profile, ModelProfile) else profile
+        self.profile = ModelProfile.model_validate(value)
         self.budget_microusd = int(budget_microusd)
         self.phase = phase
         self.last_call_id: str | None = None
-        if self.profile.capacity_policy is not None:
-            raise FrameworkError("p1a_fixed_profile_required",
-                                 "P1a live client requires a fixed-capacity ModelProfile; max_available is P1b+")
+        if self.profile.capacity_policy in MAXIMUM_POLICIES and "max_tokens" in self.profile.parameters:
+            raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
         if not self.profile.credential_env:
             raise FrameworkError("credential_reference_required", "Model profile requires credential_env")
 
     def reserved(self) -> int:
-        row = self.db.fetchone(
-            "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received_raw','received','unknown') "
-            "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
-            "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.phase=?", (self.phase,))
-        return int(row["total"] or 0) if row else 0
+        from ..execution.service import RuntimeService
+        value = RuntimeService(self.db.conn).budget("topic")
+        return int(value["settled_cost_microusd"]) + int(value["outstanding_hold_microusd"])
 
     def _reserve(self, call_id: str, job_id: str, kind: str, prepared, request: str):
-        """Atomically reserve the full quote before touching the network."""
-        with self.db.transaction() as conn:
-            row = conn.execute(
-                "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received_raw','received','unknown') "
-                "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
-                "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.phase=?", (self.phase,)).fetchone()
-            if int(row["total"] or 0) + prepared.quote.cost_bound_microusd > self.budget_microusd:
-                raise BudgetExceeded(
-                    f"Budget would exceed {self.budget_microusd} microUSD; "
-                    f"reserved={row['total']} quote={prepared.quote.cost_bound_microusd}")
-            conn.execute(
-                "INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,response_sha256,phase,attempt,"
-                "cost_microusd,held_microusd,request_json,response_json,error,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (call_id, job_id, kind, "live", self.profile.model, prepared.request_fingerprint, None,
-                 "prepared", 1, 0, prepared.quote.cost_bound_microusd, request, None, None, _now(), _now()))
+        """Prepare immutable input, then atomically claim its budget and transport attempt."""
+        from ..execution.operations import OperationService
+        operations = OperationService(self.db.conn)
+        operations.initialize()
+        operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared,
+                           request=json.loads(request))
+        return operations.claim(call_id, job_id=job_id)
 
-    def complete_json(self, system: str, user: str, *, job_id: str, kind: str) -> dict:
-        from ..providers.live import _ready, prepare_call, send_raw, parse_response, meter_response
-        _ready(self.profile)
-        if not os.environ.get(self.profile.credential_env):
-            raise FrameworkError("credential_missing",
-                                 "The explicitly referenced model credential is unavailable")
-        messages = [SystemMessage(content=system), HumanMessage(content=user)]
+    def resume_operation(self, operation_id: str, *, job_id: str) -> dict:
+        """Explicitly continue one original operation, never regenerate its wire request."""
+        from ..execution.operations import OperationService
+        original = OperationService(self.db.conn).get(operation_id)
+        if original is None:
+            raise FrameworkError("operation_missing", "No saved operation can be resumed")
+        request = original["request"]
+        return self.complete_json(request["system"], request["user"], job_id=job_id,
+                                  kind=self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"],
+                                  operation_id=operation_id)
+
+    def _consume(self, result: dict, *, job_id: str, kind: str) -> dict:
+        if kind not in {"research_reviewer", "research_arbiter"}:
+            from ..execution.context import require_job
+            require_job(self.db.conn, job_id, publish=True)
+        return result
+
+    def _processed(self, operations, operation_id, *, job_id: str, kind: str) -> dict:
+        from ..execution.output import process_captured
+        from ..execution.output_contract import OutputIssue
+        try:
+            self.last_output_receipt = process_captured(self.db.conn, operation_id, job_id=job_id)
+        except OutputIssue:
+            try:
+                self.last_raw_result = operations.saved_result(operation_id)["result"]
+            except FrameworkError:
+                pass  # Invalid JSON has no unambiguous projection; its complete raw is still saved.
+            raise
+        self.last_raw_result = self.last_output_receipt["raw_result"]
+        return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
+
+    def _logical_operation_id(self, system: str, user: str, job_id: str, kind: str, output_contract=None) -> str:
+        value = [job_id, kind, system, user, self.profile.model_dump(mode="json")]
+        if output_contract is not None:
+            value.append(output_contract)
+        return "call-" + _sha(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")))[:24]
+
+    def capacity_snapshot(self, system: str, user: str, *, job_id: str | None = None,
+                          kind: str | None = None, output_contract=None) -> dict:
+        """Read existing R2 scopes; a quote neither binds a job nor grants money."""
+        from ..execution.context import current_context
+        from ..execution.service import RuntimeService
+        from ..execution.store import row, has_table
+        from ..providers.capacity import BUDGET_SCHEMA
+        context = current_context(self.db.conn)
+        if context is None or not has_table(self.db.conn, "execution_scopes"):
+            raise FrameworkError("capacity_budget_required", "Maximum preflight requires an explicit snapshot or an active R2 job")
+        job_id = job_id or context.get("parent_job_id") or context["execution_id"]
+        job = row(self.db.conn, "SELECT * FROM jobs WHERE job_id=?", (job_id,))
+        if not job or job.get("execution_id") != context["execution_id"] or not job.get("action_scope_id"):
+            raise FrameworkError("capacity_budget_required", "Maximum preflight requires an existing job bound to the current action and run")
+        service = RuntimeService(self.db.conn)
+        scopes = [service.budget(scope) for scope in
+                  ("topic", "run:" + job["execution_id"], job["action_scope_id"])]
+        if any(not scope["initialized"] or scope["available_microusd"] is None for scope in scopes):
+            raise FrameworkError("budget_scope_missing", "Maximum capacity requires all three authorized R2 budget scopes")
+        if any(scope["blocked"] for scope in scopes):
+            raise FrameworkError("budget_exceeded", "An authorized R2 budget scope is blocked")
+        available = min(scope["available_microusd"] for scope in scopes)
+        if available < 0:
+            raise FrameworkError("budget_exceeded", "An authorized R2 budget scope has no available capacity")
+        kind = kind or job["kind"]
+        return {"schema_version": BUDGET_SCHEMA,
+                "operation_id": self._logical_operation_id(system, user, job_id, kind, output_contract),
+                "run_id": job["execution_id"], "task_id": job_id, "campaign_id": "topic",
+                "available_microusd": available, "task_calls_remaining": None,
+                "action_scope_id": job["action_scope_id"], "scopes": scopes}
+
+    def prepare_json(self, system: str, user: str, *, job_id: str | None = None,
+                     kind: str | None = None, capacity_budget: dict | None = None, output_contract=None):
+        """Pure wire/quote preparation shared by preflight and actual dispatch."""
+        from ..providers.live import prepare_call
+        from ..execution.output_wire import wire_messages, wire_parameters
+        request = self._output_request(system, user, kind, output_contract) if kind or output_contract else {
+            "system": system, "user": user}
+        messages = wire_messages(request)
+        parameters = wire_parameters(request)
+        if self.profile.capacity_policy in MAXIMUM_POLICIES:
+            snapshot = capacity_budget if capacity_budget is not None else self.capacity_snapshot(
+                system, user, job_id=job_id, kind=kind, output_contract=request.get("output_contract"))
+            return prepare_call(self.profile, messages, [], capacity_budget=snapshot, parameters=parameters)
+        if capacity_budget is not None:
+            raise FrameworkError("invalid_capacity_budget", "Fixed historical profiles do not accept maximum-capacity snapshots")
         output_limit = int(self.profile.parameters.get("max_tokens", 4096))
         if output_limit > (self.profile.max_output_tokens or output_limit):
             output_limit = int(self.profile.max_output_tokens or output_limit)
-        prepared = prepare_call(self.profile, messages, [], output_limit=output_limit)
-        call_id = "call-" + _sha(f"{job_id}:{kind}:{prepared.request_fingerprint}")[:24]
-        request = json.dumps({"system": system, "user": user, "prepared": prepared.model_dump(mode="json")},
-                             ensure_ascii=False)
-        self._reserve(call_id, job_id, kind, prepared, request)
+        return prepare_call(self.profile, messages, [], output_limit=output_limit, parameters=parameters)
+
+    def _output_request(self, system, user, kind, output_contract=None):
+        from ..execution.output_contract import OutputContract
+        from ..execution.output_wire import channel_for, PROCESSING_VERSION, wire_parameters
+        if output_contract is not None:
+            contract = OutputContract.model_validate(output_contract)
+        else:
+            from ..execution.output_catalog import contract_for_call
+            contract = contract_for_call(kind, user)
+        request = {"system": system, "user": user, "output_contract": contract.model_dump(mode="json", by_alias=True),
+                   "output_channel": channel_for(self.profile), "processing_version": PROCESSING_VERSION}
+        existing = self.profile.parameters.get("response_format")
+        if existing is not None and existing != wire_parameters(request).get("response_format"):
+            raise FrameworkError("output_capability_invalid", "Configured response_format lacks a matching endpoint capability")
+        return request
+
+    def complete_json(self, system: str, user: str, *, job_id: str, kind: str,
+                      operation_id: str | None = None, output_contract=None) -> dict:
+        from ..providers.live import _ready, send_raw
+        from ..execution.operations import OperationService, confirmed_not_sent
+        from ..execution.store import rows, has_table
+        from ..domain.live import PreparedModelCall
+        _ready(self.profile)
+        self.last_call_id = None
+        self.last_raw_result = None
+        self.last_output_receipt = None
+        operations = OperationService(self.db.conn)
+        # Locate the logical slot before consulting today's balances. Its saved
+        # quote and allocation remain binding after holds, grants and restarts.
+        existing = operations.get(operation_id) if operation_id else None
+        if operation_id and existing is None:
+            raise FrameworkError("operation_missing", "An explicit continuation requires its original R2 operation")
+        if not operation_id and has_table(self.db.conn, "execution_operations"):
+            bound = rows(self.db.conn, "SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
+                         "WHERE c.kind=? AND (o.job_id=? OR EXISTS (SELECT 1 FROM execution_continuations x "
+                         "WHERE x.operation_id=o.operation_id AND x.job_id=?))", (kind, job_id, job_id))
+            if len(bound) > 1:
+                raise FrameworkError("operation_identity_conflict", "This job/kind has multiple saved operations")
+            if bound:
+                existing = operations.get(bound[0]["operation_id"])
+        if existing and (existing["request"].get("system") != system or existing["request"].get("user") != user
+                         or existing["profile"] != self.profile.model_dump(mode="json")
+                         or self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (existing["operation_id"],))["kind"] != kind):
+            raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
+        if (existing is None or existing["raw"] is None) and not os.environ.get(self.profile.credential_env):
+            raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
+        if existing:
+            if output_contract is not None:
+                from ..execution.output_contract import OutputContract
+                expected = OutputContract.model_validate(output_contract).model_dump(mode="json", by_alias=True)
+                if existing["request"].get("output_contract") != expected:
+                    raise FrameworkError("output_contract_conflict", "Cannot replace an original frozen output contract")
+            prepared = PreparedModelCall.model_validate(existing["prepared"])
+            call_id = existing["operation_id"]
+            request = existing["request"]
+        else:
+            request = self._output_request(system, user, kind, output_contract)
+            if self.profile.capacity_policy in MAXIMUM_POLICIES:
+                from ..execution.context import require_job
+                require_job(self.db.conn, job_id)
+                prepared = self.prepare_json(system, user, job_id=job_id, kind=kind,
+                                             output_contract=request["output_contract"])
+                call_id = self._logical_operation_id(system, user, job_id, kind, request["output_contract"])
+            else:
+                prepared = self.prepare_json(system, user, kind=kind, output_contract=request["output_contract"])
+                call_id = "call-" + _sha(f"{job_id}:{kind}:{prepared.request_fingerprint}")[:24]
+            request["prepared"] = prepared.model_dump(mode="json")
+        operations.initialize()
+        operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared, request=request)
         self.last_call_id = call_id
-        raw = None
-        for attempt in range(3):
-            self.db.execute("UPDATE calls SET phase='dispatching', attempt=?, updated_at=? WHERE call_id=?",
-                            (attempt + 1, _now(), call_id))
-            self.db.conn.commit()
+        if operations.get(call_id)["raw"] is not None:
+            return self._processed(operations, call_id, job_id=job_id, kind=kind)
+        from ..execution.shared_capacity import model_gate
+        gate = model_gate(self.db.conn, job_id, self.profile)
+        while True:
+            original = operations.get(call_id)
+            if original['raw'] is not None:
+                return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            if original['attempts'] and original['attempts'][-1]['transport_status'] != 'not_sent':
+                # R2 must report the original unknown, never enqueue a pretend
+                # new attempt just because another process owns its capacity.
+                observed = operations.claim(call_id, job_id=job_id)
+                if observed['status'] == 'received':
+                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            if original['attempts'] and original['attempts'][-1]['transport_status'] == 'not_sent':
+                recovery = original['recovery_policy']
+                if not recovery.get('enabled') or len(original['attempts']) >= recovery['max_attempts']:
+                    operations.claim(call_id, job_id=job_id)  # Original bounded-recovery refusal, before acquiring shared capacity.
+            if gate:
+                queue, binding, resources = gate
+                queue.acquire(self.db.conn, call_id, len(operations.get(call_id)['attempts']) + 1,
+                              resources, binding, job_id=job_id)
+            try:
+                claim = operations.claim(call_id, job_id=job_id)
+            except BaseException:
+                if gate:
+                    queue.release(self.db.conn, call_id, unclaimed=True)
+                raise
+            if claim["status"] == "received":
+                return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            if self.db.conn.in_transaction:
+                raise FrameworkError("operation_transaction_open", "Network dispatch cannot occur inside a caller transaction")
             try:
                 raw = asyncio.run(send_raw(prepared, self.profile))
-                break
-            except FrameworkError as error:
-                text = str(error)
-                retryable = error.code == "not_sent" and "credential" not in text and "differs" not in text
-                if retryable and attempt < 2:
-                    self.db.execute("UPDATE calls SET phase='not_sent', held_microusd=0, error=?, updated_at=? WHERE call_id=?",
-                                    (text, _now(), call_id))
-                    self.db.conn.commit()
-                    time.sleep(5)
-                    with self.db.transaction() as conn:
-                        conn.execute("UPDATE calls SET phase='prepared', held_microusd=?, error=NULL, updated_at=? "
-                                     "WHERE call_id=?", (prepared.quote.cost_bound_microusd, _now(), call_id))
-                    continue
-                if error.code == "not_sent":
-                    self.db.execute("UPDATE calls SET phase='not_sent', held_microusd=0, error=?, updated_at=? "
-                                    "WHERE call_id=?", (text, _now(), call_id))
-                    self.db.conn.commit()
+            except BaseException as error:
+                operations.record_failure(call_id, claim["attempt_number"], error)
+                if gate:
+                    queue.release(self.db.conn, call_id)
+                operation = operations.get(call_id)
+                if operation["raw"] is not None:
+                    # Cancellation/cleanup failure stays visible; completed bytes can be processed locally later.
                     raise
-                self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
-                                (prepared.quote.cost_bound_microusd, text, _now(), call_id))
-                self.db.conn.commit()
-                raise
-        if raw is None:
-            raise FrameworkError("model_call_failed", "No response after bounded not_sent retries")
-        response_sha = _sha(raw.body_base64)
-        response_json = json.dumps(raw.model_dump(mode="json"), ensure_ascii=False)
-        # Preserve the complete raw bytes before metering/parsing; a crash here
-        # must leave an unknown hold, not a lost response.
-        self.db.execute("UPDATE calls SET phase='received_raw', response_sha256=?, response_json=?, updated_at=? "
-                        "WHERE call_id=?", (response_sha, response_json, _now(), call_id))
-        self.db.conn.commit()
-        metering = meter_response(raw, self.profile)
-        if metering.status != "metered":
-            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
-                            (prepared.quote.cost_bound_microusd, "metering_" + str(metering.diagnostic),
-                             _now(), call_id))
-            self.db.conn.commit()
-            raise FrameworkError("outcome_unknown", "Provider response has no usable metering; hold retained")
-        self.db.execute("UPDATE calls SET phase='received', cost_microusd=?, held_microusd=0, updated_at=? WHERE call_id=?",
-                        (metering.cost_microusd, _now(), call_id))
-        self.db.conn.commit()
-        response = parse_response(raw, prepared=prepared, tools=[], operation_id=call_id)
-        content = response.content
-        if not isinstance(content, str) or not content.strip():
-            # Some reasoning models put the only text in reasoning_content.
-            # The raw response is already preserved in the call ledger.
-            reasoning = response.additional_kwargs.get("reasoning_content")
-            content = reasoning if isinstance(reasoning, str) else content
-        if not isinstance(content, str) or not content.strip():
-            raise ModelOutputError("Model returned no JSON text")
-        try:
-            value = _parse_json_content(content)
-        except (TypeError, ValueError) as error:
-            raise ModelOutputError("Model response is not valid JSON") from error
-        return value
+                policy = operation["recovery_policy"]
+                if confirmed_not_sent(error) is None:
+                    if isinstance(error, Exception):
+                        from ..execution.service import RuntimeControlError
+                        raise RuntimeControlError("outcome_unknown", "The original operation has an unresolved remote outcome") from error
+                    raise
+                if not policy.get("enabled") or claim["attempt_number"] >= policy["max_attempts"]:
+                    if isinstance(error, Exception):
+                        from ..execution.service import RuntimeControlError
+                        raise RuntimeControlError("not_sent_retry_exhausted", "Original operation has no remaining authorized send attempt") from error
+                    raise
+                retry_at = operation["attempts"][-1]["retry_at"]
+                delay = max(0, retry_at - time.time())
+                if delay:
+                    time.sleep(delay)
+                continue
+            operations.capture_raw(call_id, claim["attempt_number"], raw)
+            if gate:
+                if raw.status_code == 429:
+                    headers = {str(key).lower(): value for key, value in raw.headers.items()}
+                    queue.cooldown(resources[0], headers.get('retry-after'))
+                queue.release(self.db.conn, call_id)
+            return self._processed(operations, call_id, job_id=job_id, kind=kind)

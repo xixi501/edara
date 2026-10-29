@@ -1,69 +1,24 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>E-DARA Flow Console</title>
-  <link rel="stylesheet" href="/static/styles.css">
-</head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>E-DARA · 研究工作台</title><link rel="stylesheet" href="/static/styles.css"></head>
 <body>
-  <div id="app">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">E</div>
-        <div><div class="brand-name">E-DARA</div><div class="brand-sub">FLOW CONSOLE</div></div>
-      </div>
-      <div class="side-label">New topic</div>
-      <div class="topic-form">
-        <input id="topic-input" placeholder="Research topic" maxlength="300">
-        <select id="topic-mode">
-          <option value="scout">No uploads · use Scout</option>
-          <option value="upload">Upload PDFs</option>
-        </select>
-        <input id="topic-files" type="file" accept=".pdf" multiple>
-        <button id="create-topic" class="btn">Create topic</button>
-        <div id="topic-status" class="topic-status"></div>
-      </div>
-      <div class="side-label">Workspaces</div>
-      <div id="runs" class="run-list"><div class="muted">Loading…</div></div>
-      <div class="side-foot">
-        <span class="dot"></span> read-only · local
-      </div>
-    </aside>
-
-    <main class="main">
-      <header class="topbar">
-        <div>
-          <div id="crumb" class="crumb">Select a workspace</div>
-          <h1 id="title">E-DARA Flow</h1>
-          <div id="meta" class="meta"></div>
-        </div>
-        <div id="status" class="status"></div>
-      </header>
-
-      <nav id="tabs" class="tabs">
-        <button data-tab="overview" class="active">Overview</button>
-        <button data-tab="comparison">Comparison</button>
-        <button data-tab="pipeline">Pipeline</button>
-        <button data-tab="evidence">Evidence</button>
-        <button data-tab="references">References</button>
-        <button data-tab="policy">Policy</button>
-        <button data-tab="versions">Versions</button>
-        <button data-tab="proposal">Proposal</button>
-        <button data-tab="rubrics">Rubrics</button>
-        <button data-tab="ledger">Ledger</button>
-        <button data-tab="baseline">Baseline</button>
-      </nav>
-
-      <section id="content" class="content">
-        <div class="empty">
-          <div class="empty-mark">⌁</div>
-          <h2>Choose a workspace</h2>
-          <p>The console reads research.db and artifacts without writing to them.</p>
-        </div>
-      </section>
-    </main>
+<a class="skip-link" href="#content">跳到正文</a>
+<div id="app">
+  <aside class="sidebar" aria-label="工作台导航">
+    <a class="brand" href="#/overview"><span class="brand-mark">E</span><span>E-DARA<small>研究工作台</small></span></a>
+    <button id="new-topic" class="button primary" data-testid="new-topic">＋ 新建课题</button>
+    <label class="side-label" for="workspace-select">当前课题</label><select id="workspace-select" aria-label="切换课题" data-testid="workspace-select"><option value="">正在读取课题…</option></select>
+    <nav id="navigation" aria-label="研究页面"></nav>
+    <div class="side-bottom"><button id="resources-nav" class="nav-link" data-testid="resources-nav">▤　资源</button><button id="profiles-nav" class="nav-link" data-testid="profiles-nav">⚙　配置与模型</button><span class="local-note">本地工作区 · 原始记录保留</span></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="heading"><div id="breadcrumb" class="eyebrow">研究工作台</div><h1 id="page-title">概览</h1><p id="topic-title" class="muted"></p></div><button id="refresh" class="button quiet" aria-label="刷新当前状态">↻ 刷新</button></header>
+    <div id="status-strip" class="status-strip" aria-label="科学资格、运行与费用"></div><div id="notice" data-testid="global-notice" role="status" aria-live="polite"></div><div id="commands-status" data-testid="pending-commands" aria-live="polite"></div>
+    <main id="content" tabindex="-1" data-testid="page-content"><p class="loading">正在读取工作区…</p></main>
+    <footer class="main-footer">阶段资格允许进入下一步；它不代表科学结论已经得到实证。</footer>
   </div>
-  <script src="/static/app.js"></script>
-</body>
-</html>
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="drawer" data-testid="detail-drawer" class="drawer" aria-label="详细信息" hidden><header class="drawer-header"><h2 id="drawer-title">详细信息</h2><button id="drawer-close" data-testid="close-drawer" class="icon-button" aria-label="关闭详情">×</button></header><div id="drawer-content"></div></aside>
+</div><div id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/static/app.js"></script>
+</body></html>

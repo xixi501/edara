@@ -104,7 +104,14 @@ class TopicReviewer:
         user = json.dumps(packet.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)
         raw = self.client.complete_json(MODE_PROMPTS[self.mode], user, job_id=job_id,
                                          kind=f"{self.mode}_alignment")
-        review = AlignmentReview.model_validate(raw)
+        try:
+            review = AlignmentReview.model_validate(raw)
+        except ValueError as error:
+            db = getattr(self.client, "db", None)
+            if db is not None:
+                from ..execution.output_catalog import semantic_failure
+                raise semantic_failure(db, self.client, error, "topic-alignment/v1") from error
+            raise
         return ReviewVote(reviewer=self.reviewer, model_family=self.family, verdict=review.verdict,
                           confidence=review.confidence,
                           findings=tuple(str(item) for item in review.findings),

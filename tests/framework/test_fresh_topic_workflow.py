@@ -1,0 +1,369 @@
+"""Raw-PDF-only rounds run the actual scoped source/Core/DFS/R1/R2 chain.
+
+Model transport for source extraction and Core/X92 is fixed HTTP; startup and
+stage fixtures retain their actual journals. The parser converter and public
+PDF response are explicit fixed boundaries, not old parsed/scientific results.
+"""
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import sys
+import threading
+import time
+
+from edara.framework.execution.batch import BatchService
+from edara.framework.execution.context import execution_scope
+from edara.framework.execution.service import RuntimeService
+from edara.framework.p1a.client import LiveModelClient, heuristic_fake_linker
+from edara.framework.p1a.db import Database
+from edara.framework.p1a.parser import DoclingParser, FixtureParser
+from edara.framework.p1b.models import WorkItem
+from edara.framework.policy import research_rounds, topic_core
+from edara.framework.policy.bootstrap import bootstrap
+from edara.framework.policy.loop import PolicyLoop
+from edara.framework.policy.offers import OfferSelection
+from edara.framework.policy.runtime import Runtime
+from edara.framework.ui.policy_worker import PolicyWorkerManager
+from tests.framework.test_execution_operations import _raw
+from tests.framework.test_p1a_live_ledger import _profile
+from tests.framework.test_policy_bootstrap import factories
+from tests.framework.test_policy_offer_integration import reviewers
+from tests.framework.test_policy_experiments import PlanAuthor
+from tests.framework.test_policy_research_loop import TracingDispatcher
+from tests.framework.test_research_plan_workflow import PlanWorkflowPolicy, verify_topic, write_proof
+from tests.framework.test_research_rounds import research, make_round_request, start_round, CAP
+from tests.framework.test_research_versions import idea_request, approve
+from tests.framework.test_topic_core_workflow import OLD, MixedAuthor, MixedEvidence, config_for
+
+OLD_SOURCE='OLD_DERIVED_SOURCE_MUST_NOT_ENTER_FRESH_ROUND'
+SEED_RAW=b'%PDF-1.4 original retained source fixture %%EOF'
+EXTRA_RAW=b'%PDF-1.4 newly retrieved cross-paper source fixture %%EOF'
+QUOTES=[f'Source mechanism {i} has its own measured conditional effect.' for i in (1,2,3)]
+SEED_TEXT='\n\n'.join('# Section '+str(i+1)+'\n\n'+q for i,q in enumerate(QUOTES))
+QUOTE='The bounded effect reverses when the observation threshold changes.'
+EXTRA_TEXT='# Threshold measurement\n\n'+QUOTE
+
+
+def fixed_boundaries(monkeypatch,tmp_path,trace):
+    profile=_profile();monkeypatch.setenv(profile.credential_env,'offline-fixture')
+    resources=tmp_path/'parser-resources';resources.mkdir()
+    manifest=resources/'resource-manifest.json';manifest.write_text('{}')
+    parser_config={'python':sys.executable,'resources':str(resources),'resources_sha256':hashlib.sha256(manifest.read_bytes()).hexdigest()}
+    monkeypatch.setattr(DoclingParser,'_verify_resources',lambda *a:None)
+    monkeypatch.setattr(DoclingParser,'_verify_environment',lambda *a:None)
+    def convert(parser,raw,identity,cached):
+        assert raw in {SEED_RAW,EXTRA_RAW}
+        value=FixtureParser({SEED_RAW:SEED_TEXT,EXTRA_RAW:EXTRA_TEXT}).parse(raw).model_copy(update={'parser':parser.identity})
+        trace.append({'event':'parse','path':str(cached),'raw_sha256':hashlib.sha256(raw).hexdigest()})
+        cached.write_bytes(value.model_dump_json().encode());return value
+    monkeypatch.setattr(DoclingParser,'_convert',convert)
+    def download(url,target,**kwargs):
+        assert url=='https://example.org/direct.pdf'
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(EXTRA_RAW)
+        trace.append({'event':'download','path':str(target)});return target
+    monkeypatch.setattr('edara.framework.scout.admission.download_pdf',download)
+    class FixedSourceClient:
+        def __new__(cls,db,**kwargs):return LiveModelClient(db,profile,budget_microusd=CAP,phase='p1a')
+    monkeypatch.setattr('edara.framework.scout.admission.FakeModelClient',FixedSourceClient)
+    async def send(prepared,configured):
+        packet=json.loads(prepared.body['messages'][-1]['content'])
+        assert OLD not in json.dumps(packet) and OLD_SOURCE not in json.dumps(packet)
+        trace.append({'event':'fixed_http','packet':packet,'thread':threading.get_ident()})
+        kind=packet.get('kind')
+        if kind in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review','core_exploration'}:
+            material=packet['review_packet']['artifact']
+            if kind=='paper_selection':
+                value={'items':[{'candidate_id':c['candidate_id'],'verdict':'accepted' if c['source']=='original_input' else 'supporting',
+                    'reason':'Re-read the original source in this round' if c['source']=='original_input' else 'Retain discovered metadata without claiming source reading',
+                    'limitations':[]} for c in material['candidates']]}
+            elif kind=='core_sources_draft':
+                selected=next(c for c in material['candidates'] if c['source']=='original_input')
+                value={'items':[{'candidate_id':selected['candidate_id'],'role':'core',
+                    'reason':'This synthetic source covers all three conditional mechanisms without redundancy',
+                    'technical_approach':'Three separately measured source mechanisms',
+                    'rq_ids':packet['review_packet']['allowed_rq_ids'],'limitations':[]}],'coverage_gaps':[]}
+            elif kind=='core_sources_review':
+                chosen=[item['candidate_id'] for item in material['core_sources']['items'] if item['role']=='core']
+                value={'verdict':'accepted','findings':[{'criterion':criterion,'candidate_ids':chosen,
+                    'verdict':'accepted','reason':'Independently compare full candidates for relevance, coverage and redundancy; fewer than twelve is sufficient in this fixture'}
+                    for criterion in ('topic_relevance','technical_coverage','redundancy','selection_bound')]}
+            elif kind=='core_draft':
+                value={'items':[{'atom_id':a['atom_id'],'role':'core','reason':'A distinct conditional source mechanism',
+                    'rq_ids':packet['review_packet']['allowed_rq_ids'],'limitations':[]} for a in material['atoms']],
+                    'merges':[],'coverage_gaps':[]}
+            elif kind=='core_review':
+                value={'verdict':'accepted','findings':[{'criterion':c,'atom_ids':[a['atom_id'] for a in material['atoms']],
+                    'verdict':'accepted','reason':'Independently checked newly parsed exact source quotes and conditions',
+                    'source_refs':[s['source_ref'] for s in material['sources']]}
+                    for c in ('source_semantics','unit_conditions','relevance','deduplication','coverage')]}
+            else:
+                evidence=material['exploration']
+                assert evidence['facts'] and not evidence['pending'] and not evidence['unknown']
+                value={'atom_id':material['target']['atom_id'],'verdict':'sufficient',
+                    'query_refs':[x['query_ref'] for x in evidence['queries']],
+                    'read_refs':[x['read_ref'] for x in evidence['reads']],
+                    'fact_refs':[x['fact_ref'] for x in evidence['facts']],
+                    'review_refs':[x['review_ref'] for x in evidence['reviews']],
+                    'reason':'New-round source reads and independent relation assessments delimit this exact mechanism.',
+                    'developments':['The measured response changes with the observation threshold.'],
+                    'applicability':['Only the explicit fixture conditions.'],'limitations':['No experiment or population effect established.'],
+                    'gap':None,'next_searches':[]}
+        elif 'section_text' in packet:
+            text=packet['section_text'].strip()
+            if packet.get('evidence_target'):
+                value={'atoms':[{'claim':'Evidence unit '+str(i),'mechanism':'Conditional variant '+str(i),
+                    'conditions':['Changed threshold'],'effect':'A bounded reversal','limitations':['Fixed source unit'],'quote':QUOTE}
+                    for i in range(16)],'statements':[{'claim':QUOTE,'quote':QUOTE,'metric':'bounded response','conditions':['changed threshold']}]}
+            else:
+                value={'atoms':[{'claim':text,'mechanism':'Mechanism '+str(QUOTES.index(text)+1),
+                    'conditions':['Condition '+str(QUOTES.index(text)+1)],'effect':'A measured conditional effect','limitations':['Fixed source'],'quote':text}],
+                    'statements':[{'claim':text,'quote':text,'metric':'bounded response','conditions':['source-specific']}]}
+        elif 'atoms' in packet and 'statements' in packet:
+            value=heuristic_fake_linker(json.dumps(packet))
+        elif 'sections' in packet:
+            value={'section_ids':[s['section_id'] for s in packet['sections']][:1],'reason':'Read the exact measured threshold statement'}
+        elif 'candidates' in packet and packet['candidates'] and 'hit_id' in packet['candidates'][0]:
+            value={'assessments':[{'hit_id':c['hit_id'],'relevant':True,'reason':'The source measures this condition-dependent mechanism','limitations':[]} for c in packet['candidates']]}
+        elif 'candidates' in packet:
+            value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
+                'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
+                'limitations':['No independent replication claim']} for c in packet['candidates']]}
+        else:
+            assert packet['target_kind']=='cross_relation',packet
+            value={'verdict':'accepted_with_limits','scores':{'support':4,'specificity':4},
+                'findings':[{'code':'bounded','message':'Only the measured condition is supported'}],
+                'reason':'The exact new source quote supports this scoped relation'}
+        return _raw(prepared,content=json.dumps(value),model=configured.model)
+    monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
+    return profile,parser_config
+
+
+def prepare_fresh_case(parent,profile):
+    parent.mkdir(parents=True)
+    generator=research.__wrapped__(parent);db,service,contract=next(generator)
+    try:
+        db.execute("UPDATE papers SET title=? WHERE paper_id='p'",(OLD_SOURCE,));db.conn.commit()
+        old=service.create_version(idea_request(contract).model_copy(update={'payload':{**idea_request(contract).payload,'prediction':OLD}}))
+        approve(db,service,old)
+        runtime=RuntimeService(db.conn)
+        with execution_scope(db,kind='policy',config={'mode':'fake'},budget_microusd=CAP) as previous:
+            runtime.finish(previous['execution_id'],'completed',result={'status':'historical_fixture'})
+        workspace=db.path.parent;source=workspace/'original.pdf';source.write_bytes(SEED_RAW)
+        topic=workspace/'topic.json';value=json.loads(topic.read_text());sha=hashlib.sha256(SEED_RAW).hexdigest()
+        value['documents']=[{'path':str(source),'sha256':sha,'title':'Original source'}];topic.write_text(json.dumps(value))
+        old_files={n:(workspace/n).read_bytes() for n in ('topic.json','bootstrap-request.json','bootstrap.json')}
+        protected={t:[dict(x) for x in db.conn.execute('SELECT * FROM '+t+' ORDER BY rowid')]
+            for t in ('papers','sections','evidence','relations','reviews','research_versions','research_review_bundles','research_review_attempts')}
+        request=make_round_request(db,service,contract,predecessor=previous['execution_id'],paper_ids=())
+        request.update(processing_policy=research_rounds.FRESH_PROCESSING,input_document_sha256s=[sha],fresh_search_allowance={'max_rounds':3,'max_sections':1,'max_atoms_per_section':16})
+        receipt=start_round(db,research_rounds.preview(db.conn,request))
+        before=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+        calls=[]
+        boot=bootstrap(workspace.parent,contract['payload']['topic'],files=[source],mode='fake',round_id=receipt['round_id'],
+            budget_microusd=CAP,evidence_search_policy=research_rounds.POLICY,**factories(calls))
+        assert boot['status']=='bootstrapped' and len(calls)==2
+        assert db.fetchone('SELECT COUNT(*) n FROM calls')['n']==before+2
+        assert service.snapshot()['artifacts']==[]
+        assert not research_rounds.allows_paper(db.conn,'p')
+        return workspace,receipt,{'old_version_id':old['version_id'],'protected':protected,'files':old_files,'startup':boot}
+    finally:generator.close()
+
+
+class Search:
+    def __init__(self):self.requests=[]
+    def search(self,query,**kwargs):
+        self.requests.append(query)
+        if query=='mechanism query':
+            return [WorkItem(source='crossref',external_id='10.1000/direct',title='Threshold evidence',authors='Fixture',year='2026',
+                url='https://example.org/direct.pdf',abstract='A condition-dependent reversal directly measures the target.')]
+        return [WorkItem(source='fixture',external_id='seed-metadata',title='Original source',authors='Fixture',year='2026',
+            url='https://example.org/seed.pdf',abstract='Three conditional mechanisms in the original input.')]
+
+
+class FreshCoreThenPlan(PlanWorkflowPolicy):
+    def __init__(self,db,**kwargs):super().__init__(**kwargs);self.db=db;self.core_entered=False
+    def select(self,offers,observation,**kwargs):
+        assert OLD not in json.dumps(observation) and OLD_SOURCE not in json.dumps(observation)
+        if not self.core_entered:
+            self.core_entered=True
+            if self.barrier:self.barrier.wait(timeout=30)
+            self.barrier=None
+        enabled=[o for o in offers if o['enabled']];core=observation['topic_core']
+        if not core['usable_for_idea']:
+            assert not any(o['action']=='author_artifact' for o in enabled)
+            self.observations.append(deepcopy(observation));assert len(self.observations)<55
+            if not core['topic_search']['completed']:
+                offer=next(o for o in enabled if o['action']=='seek_evidence' and o['operation']!='atom_evidence')
+                task={'problem_refs':[k for k,v in offer['catalog'].items() if v['kind']=='problem'],'queries':['initial topic query'],'max_results':2,
+                    'approach':'Search the Topic before any new core choice.','expected_information':'A current-round ordinary query receipt and actual result handling.'}
+            elif core['stage'] in {'paper_selection','core_sources_selection','core_sources_review','core_sources_revision','core_selection','core_review','core_revision'}:
+                operation={'paper_selection':'paper_selection','core_sources_selection':'core_sources_draft','core_sources_review':'core_sources_review','core_sources_revision':'core_sources_draft','core_selection':'core_draft','core_review':'core_review','core_revision':'core_draft'}[core['stage']]
+                offer=next(o for o in enabled if o['action']=='organize_evidence' and o['parameters']['core_operation']==operation)
+                task={'purpose':'Complete the independent new-round portfolio stage.'}
+            elif core['stage']=='source_reading':
+                assert observation['staged_documents'], 'Frozen original PDFs must stay visible before fresh parsing'
+                matching=[o for o in enabled if o['action']=='admit_evidence' and o['parameters'].get('source')=='uploads']
+                assert matching, 'The frozen original PDF must have a source-admission Offer'
+                offer=matching[0]
+                task={'purpose':'Parse and extract the retained original PDF anew in this round.'}
+            else:
+                assessment=next((o for o in enabled if o['action']=='organize_evidence' and o['parameters']['core_operation']=='core_exploration'),None)
+                if assessment:offer=assessment;task={'purpose':'Independently assess this exact core using new-round exploration.'}
+                else:
+                    pending={m['atom_id'] for m in core['members'] if m['state'] not in {'sufficient','gap'}}
+                    offer=next(o for o in enabled if o['operation']=='atom_evidence' and o['parameters']['identity'] in pending)
+                    task={'problem_refs':[],'queries':['mechanism query'],'max_results':2,'requested_need':'support',
+                        'search_scope':'Explore the precise mechanism and its measured boundary across papers',
+                        'approach':'Obtain fresh source readings and independent relationship assessments.',
+                        'expected_information':'A source-bound cross-paper relation with explicit restrictions.'}
+            selected=OfferSelection(offer_id=offer['offer_id'],reason='Rebuild every core before any new scientific draft.',research_task=task)
+            self.selections.append(selected.model_dump(mode='json'));return selected
+        selected=super().select(offers,observation,**kwargs)
+        offer=next(o for o in offers if o['offer_id']==selected.offer_id)
+        core_ids={m['atom_id'] for m in core['members']}
+        if offer['action'] in {'author_artifact','assess_evidence'}:
+            task=dict(selected.research_task)
+            task['evidence_refs']=[a for a in task.get('evidence_refs',[]) if offer['catalog'][a]['id'] in core_ids]
+            selected=selected.model_copy(update={'research_task':task});self.selections[-1]=selected.model_dump(mode='json')
+        if offer['action']=='conclude':
+            aliases={v['id']:k for k,v in offer['catalog'].items() if v['kind']=='search'}
+            dispositions=[{'search_refs':[aliases[s['job_id']]],'outcome':'deferred','source_refs':[],
+                'reason':'Keep metadata discovery distinct from exact Core/X92 source-reading and review receipts.'}
+                for s in observation['run_requirements']['searches']]
+            selected=selected.model_copy(update={'research_task':{**selected.research_task,'search_dispositions':dispositions}})
+            self.selections[-1]=selected.model_dump(mode='json')
+        return selected
+
+
+def factory_for(profile,parser_config,trace,instances,*,parallel=False):
+    barrier=threading.Barrier(2) if parallel else None
+    def factory(workspace,config):
+        workspace=Path(workspace);db=Database(workspace/'research.db')
+        live=LiveModelClient(db,profile,budget_microusd=CAP,phase='p2')
+        author=MixedAuthor(db,live)
+        policy=FreshCoreThenPlan(db,trace=trace,case_id=workspace.name,barrier=barrier)
+        actual_reviewers=reviewers(db)
+        for reviewer in actual_reviewers:
+            original=reviewer.client.response
+            def safe(packet,original=original):
+                assert OLD not in json.dumps(packet)
+                return original(packet)
+            reviewer.client.response=safe
+        dispatcher=TracingDispatcher(workspace,mode='fake',scout_search=Search(),
+            evidence_assessor=MixedEvidence(db,live),reviewers=actual_reviewers,
+            p2_clients={'idea':author,'method':author,'cross':live,'critic':live},p3_editor=author,
+            experiment_clients={'experiment_plan':PlanAuthor(db)},
+            admission_mode='fake',admission_model_config=profile.model_dump(mode='json'),parser_config=parser_config)
+        instances.append({'workspace':workspace,'db':db,'policy':policy,'dispatcher':dispatcher,'thread':threading.get_ident()})
+        return Runtime(policy,policy,dispatcher,memory=db,config=config)
+    return factory
+
+
+def fresh_config(receipt,profile):
+    return {**config_for(receipt,profile),'processing_policy':research_rounds.FRESH_PROCESSING,
+        'atom_evidence_limits':receipt['fresh_search_allowance']}
+
+
+def verify_fresh(workspace,receipt,baseline,instances,trace):
+    proof=verify_topic(workspace,instances);db=Database(workspace/'research.db')
+    try:
+        core=topic_core.projection(db.conn);members={m['atom_id'] for m in core['members']}
+        assert core['usable_for_idea'] and core['counts']['required']==core['counts']['reviewed']==3
+        assert core['counts']['evidence_units']==16
+        assert not members&{e['evidence_id'] for e in baseline['protected']['evidence']}
+        for name,original in baseline['protected'].items():
+            current=[dict(x) for x in db.conn.execute('SELECT * FROM '+name+' ORDER BY rowid')]
+            assert current[:len(original)]==original,name
+        assert {n:(workspace/n).read_bytes() for n in baseline['files']}==baseline['files']
+        parsed=[x for x in trace if x['event']=='parse' and str(workspace) in x['path']]
+        assert len(parsed)==2
+        assert {x['raw_sha256'] for x in parsed}=={hashlib.sha256(SEED_RAW).hexdigest(),hashlib.sha256(EXTRA_RAW).hexdigest()}
+        assert all('/research-rounds/'+receipt['round_id']+'/' in x['path'] for x in parsed)
+        for atom in members:
+            row=db.fetchone('SELECT paper_id,job_id FROM evidence WHERE evidence_id=?',(atom,))
+            assert research_rounds.paper_processing_scope(db.conn,row['paper_id'])==receipt['round_id']
+            assert research_rounds.job_in_round(db.conn,row['job_id'])
+        dispatches=[d for item in instances if item['workspace']==workspace for d in item['dispatcher'].dispatched]
+        first_author=next(i for i,d in enumerate(dispatches) if d['action']=='author_artifact')
+        assessments=[i for i,d in enumerate(dispatches) if d['parameters'].get('core_operation')=='core_exploration']
+        assert len(assessments)==3 and max(assessments)<first_author
+        assert len([d for d in dispatches[:first_author] if d['parameters'].get('evidence_target')])==3
+        assert RuntimeService(db.conn).budget()['limit_microusd']==CAP
+        return {**proof,'fresh_core_atom_ids':sorted(members),'parse_invocations':2,'old_history_unchanged':True,'all_core_before_author':True}
+    finally:db.close()
+
+
+def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,monkeypatch):
+    trace=[];instances=[];profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace)
+    workspace,receipt,baseline=prepare_fresh_case(tmp_path/'single',profile)
+    config=fresh_config(receipt,profile);runtime=factory_for(profile,parser_config,trace,instances)(workspace,config)
+    try:
+        loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,audit_model=runtime.audit,config=config)
+        result=loop.run();assert result['status']=='plan_reviewed',result
+        proof=verify_fresh(workspace,receipt,baseline,instances,trace)
+        count=runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']
+        replay=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+            audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True).run()
+        assert replay['status']=='completed' and runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
+        write_proof(tmp_path,'fresh-topic-single-proof.json',{**proof,'replay_new_calls':0,'real_model_calls':0})
+    finally:runtime.close()
+
+
+def test_parallel_fresh_topics_keep_reprocessing_and_plan_terminals_isolated(tmp_path,monkeypatch):
+    trace=[];instances=[];profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace)
+    cases=[prepare_fresh_case(tmp_path/name,profile) for name in ('parallel-a','parallel-b')]
+    manager=PolicyWorkerManager(runtime_factory=factory_for(profile,parser_config,trace,instances,parallel=True))
+    batch=BatchService(tmp_path/'batch-registry.db',worker_manager=manager)
+    try:
+        batch.create({'batch_id':'fresh-core-offline','authorized_total_microusd':2*CAP,'max_active_topics':2,
+            'accounts':[{'account_id':profile.account_id,'base_url':profile.base_url,'credential_env':profile.credential_env,'capacity':2}],
+            'entries':[{'entry_id':'case-'+str(i),'workspace':str(w),'allocation_microusd':CAP,'config':fresh_config(r,profile)}
+                for i,(w,r,b) in enumerate(cases)]},idempotency_key='fresh-core-offline')
+        batch.start();deadline=time.monotonic()+600
+        while time.monotonic()<deadline:
+            result=batch.snapshot('fresh-core-offline')
+            if all(e['status']=='plan_reviewed' for e in result['entries']):break
+            if any(e['status'] in {'failed','stopped'} for e in result['entries']):raise AssertionError(result)
+            for item in instances:
+                observed=Database(item['workspace']/'research.db')
+                try:
+                    run=observed.fetchone('SELECT status,error FROM policy_runs ORDER BY rowid DESC LIMIT 1')
+                    if run and run['status'] in {'output_blocked','dispatch_failed','invalid_decision','audit_failed','technical_blocked'}:raise AssertionError(dict(run))
+                finally:observed.close()
+            threading.Event().wait(.1)
+        else:raise AssertionError(result)
+        proofs=[verify_fresh(w,r,b,instances,trace) for w,r,b in cases]
+        assert len({x['thread'] for x in instances})==2
+        assert all(e['goal_verified'] and e['completion_origin']=='this_execution' for e in result['entries'])
+        write_proof(tmp_path,'fresh-topic-parallel-proof.json',{'topics':proofs,'batch':result,'real_model_calls':0})
+    finally:batch.close()
+
+
+def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,monkeypatch):
+    original_config=fresh_config
+    monkeypatch.setitem(globals(),'fresh_config',lambda receipt,profile:{**original_config(receipt,profile),
+        'source_selection_policy':{'protocol':'topic-core-sources/v1','max_sources':12}})
+    test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,monkeypatch)
+    databases=list((tmp_path/'single').rglob('research.db'));assert len(databases)==1
+    db=Database(databases[0])
+    try:
+        projection=topic_core.projection(db.conn)
+        selection=projection['source_selection']
+        records=topic_core.records(db.conn,kind='core_sources_draft')
+        reviews=topic_core.records(db.conn,kind='core_sources_review')
+        assert len(records)==len(reviews)==1 and reviews[0]['status']=='accepted'
+        core_items=[item for item in records[0]['result']['items'] if item['role']=='core']
+        assert len(core_items)==1
+        assert projection['counts']['required']==projection['counts']['reviewed']==3
+        selected_ids={item['candidate_id'] for item in core_items}
+        candidates=records[0]['packet']['review_packet']['artifact']['candidates']
+        assert len(candidates)>len(selected_ids)
+        initial_aux={item['candidate_id'] for item in candidates if item['candidate_id'] not in selected_ids}
+        actual_hits={json.loads(row['decision_json']).get('parameters',{}).get('hit_id')
+            for row in db.fetchall("SELECT decision_json FROM policy_steps WHERE action='admit_evidence'")}
+        assert not initial_aux & actual_hits
+        write_proof(tmp_path,'bounded-core-sources-plan-proof.json',{'core_source_count':1,'source_review':'accepted',
+            'candidate_count':len(candidates),'unselected_initial_sources_not_read':True,'core_atoms':3,
+            'all_core_reviewed_before_idea':True,'status':'plan_reviewed','implementation_or_experiment_dispatches':0,'real_model_calls':0})
+    finally:db.close()

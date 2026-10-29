@@ -51,7 +51,7 @@ def _runner(tmp_path: Path) -> P2Runner:
     return runner
 
 
-def test_p2_five_paper_slice_creates_graph_merge_and_method(tmp_path):
+def test_p2_five_paper_slice_selects_qualified_revision_and_method(tmp_path):
     runner = _runner(tmp_path)
     try:
         result = runner.run()
@@ -64,8 +64,11 @@ def test_p2_five_paper_slice_creates_graph_merge_and_method(tmp_path):
         assert result["counts"]["ideas"] == 3
         assert result["counts"]["idea_reviews"] == 3
         assert result["counts"]["promoted"] == 1
-        assert result["counts"]["merged"] == 1
-        assert result["counts"]["pruned"] == 1
+        assert result["counts"]["merged"] == 0
+        assert result["counts"]["pruned"] == 0
+        assert result["current_selection"]["version_id"]
+        assert result["selection_qualification"]["qualification"] == "eligible"
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM research_promotions")["n"] == 1
         assert result["counts"]["methods"] == 1
         assert result["counts"]["method_reviews"] == 1
         assert result["counts"]["review_batches"] == 1
@@ -81,18 +84,22 @@ def test_p2_five_paper_slice_creates_graph_merge_and_method(tmp_path):
         runner.close()
 
 
-def test_p2_rollback_restores_active_branches_without_deleting(tmp_path):
+def test_p2_rollback_revokes_selection_without_rewriting_science(tmp_path):
     runner = _runner(tmp_path)
     try:
         assert runner.run()["status"] == "done"
         statepoint = runner.db.fetchone("SELECT statepoint_id FROM p2_statepoints WHERE label='before_decision'")
         assert statepoint is not None
+        ideas = runner.db.fetchall("SELECT * FROM p2_ideas")
+        calls = runner.db.fetchall("SELECT * FROM calls")
         result = rollback(runner.db, statepoint["statepoint_id"])
         assert result["label"] == "before_decision"
-        ideas = runner.db.fetchall("SELECT status FROM p2_ideas")
-        assert all(row["status"] == "accepted_with_limits" for row in ideas)
+        assert runner.db.fetchall("SELECT * FROM p2_ideas") == ideas
+        assert runner.db.fetchall("SELECT * FROM calls") == calls
         assert runner.db.fetchone("SELECT COUNT(*) n FROM p2_branches")["n"] >= 3
-        assert runner.db.fetchone("SELECT COUNT(*) n FROM p2_merges")["n"] == 1
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM p2_merges")["n"] == 0
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM research_selection")["n"] == 0
+        assert result["receipt"]["selection_revision"] == 2
     finally:
         runner.close()
 
@@ -114,7 +121,7 @@ def test_p2_rejected_ideas_do_not_get_method(tmp_path):
         runner.close()
 
 
-def test_p2_reconcile_closes_stale_p2_job_and_call(tmp_path):
+def test_p2_constructor_preserves_unbound_historical_job_and_call(tmp_path):
     runner = _runner(tmp_path)
     try:
         runner.close()
@@ -133,8 +140,8 @@ def test_p2_reconcile_closes_stale_p2_job_and_call(tmp_path):
     try:
         job = runner.db.fetchone("SELECT status FROM jobs WHERE job_id='job-stale'")
         call = runner.db.fetchone("SELECT phase,held_microusd FROM calls WHERE call_id='call-stale'")
-        assert job["status"] == "blocked"
-        assert call["phase"] == "unknown"
+        assert job["status"] == "running"
+        assert call["phase"] == "dispatching"
         assert call["held_microusd"] == 77
     finally:
         runner.close()
@@ -158,7 +165,7 @@ def test_p2_cli_fake_status_export(tmp_path, capsys):
     assert p2_main(["export", "--workspace", str(workspace)]) == 0
 
 
-def test_p2_stale_and_rollback_drill_preserves_method_branch(tmp_path):
+def test_p2_status_drill_cannot_be_undone_as_a_scientific_selection_change(tmp_path):
     runner = _runner(tmp_path)
     try:
         assert runner.run()["status"] == "done"
@@ -167,8 +174,10 @@ def test_p2_stale_and_rollback_drill_preserves_method_branch(tmp_path):
         stale = mark_stale(runner.db, method["branch_id"], "controlled drill")
         assert stale["status"] == "stale"
         assert runner.db.fetchone("SELECT status FROM p2_branches WHERE branch_id=?", (method["branch_id"],))["status"] == "stale"
-        rollback(runner.db, stale["before_statepoint"])
-        assert runner.db.fetchone("SELECT status FROM p2_branches WHERE branch_id=?", (method["branch_id"],))["status"] == "promoted"
+        with pytest.raises(FrameworkError) as error:
+            rollback(runner.db, stale["before_statepoint"])
+        assert error.value.code == "rollback_blocked"
+        assert runner.db.fetchone("SELECT status FROM p2_branches WHERE branch_id=?", (method["branch_id"],))["status"] == "stale"
         assert runner.db.fetchone("SELECT COUNT(*) n FROM p2_branches")["n"] == 4
     finally:
         runner.close()

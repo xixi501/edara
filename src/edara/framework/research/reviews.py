@@ -1,0 +1,1102 @@
+"""Immutable, journaled stage reviews; scientific findings are not promotion authority."""
+from __future__ import annotations
+
+from ..execution.read_scope import memoized_read
+
+from dataclasses import dataclass
+import hashlib
+import json
+import sqlite3
+from typing import Any, Sequence
+
+from ..domain.contracts import FrameworkError
+from ..p1a.db import now
+from .models import POLICY_VERSION, TRANSITIONS
+from .policy import POLICIES, is_light, reviewer_count, blocking_finding
+from .store import canonical as _json, digest as _sha, require_research_job
+from ..execution.store import transaction as _write_transaction
+
+
+VERDICTS = {"pass", "partial", "insufficient", "misaligned"}
+BASE_CRITERIA = {"grounding", "alignment", "constraints", "consistency"}
+STAGE_CRITERIA = {"idea": "falsifiability", "method": "identifiability", "proposal": "fidelity",
+                  "experiment_plan": "experimental_design", "result_assessment": "result_validity",
+                  "study_synthesis": "claim_completeness"}
+REQUIREMENT_TRANSITIONS = tuple(TRANSITIONS.values())
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS research_review_bundles (
+    bundle_id TEXT PRIMARY KEY,
+    binding_sha256 TEXT NOT NULL UNIQUE,
+    binding_json TEXT NOT NULL,
+    packet_json TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    policy_json TEXT NOT NULL,
+    job_id TEXT NOT NULL UNIQUE REFERENCES jobs(job_id),
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS research_review_attempts (
+    attempt_id TEXT PRIMARY KEY,
+    bundle_id TEXT NOT NULL REFERENCES research_review_bundles(bundle_id),
+    role TEXT NOT NULL CHECK(role IN ('reviewer','arbiter')),
+    reviewer_id TEXT NOT NULL,
+    model_family TEXT NOT NULL,
+    config_hash TEXT NOT NULL,
+    job_id TEXT NOT NULL UNIQUE REFERENCES jobs(job_id),
+    status TEXT NOT NULL,
+    raw_json TEXT,
+    result_json TEXT,
+    call_ids_json TEXT NOT NULL DEFAULT '[]',
+    error_code TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    finished_at TEXT,
+    UNIQUE(bundle_id,role,reviewer_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS research_review_one_arbiter
+ON research_review_attempts(bundle_id) WHERE role='arbiter';
+CREATE TABLE IF NOT EXISTS research_review_recoveries (
+    recovery_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES research_review_attempts(attempt_id),
+    operation_id TEXT NOT NULL, raw_id TEXT NOT NULL, processing_id TEXT NOT NULL,
+    job_id TEXT NOT NULL REFERENCES jobs(job_id), result_json TEXT NOT NULL,
+    receipt_json TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE(attempt_id,operation_id,raw_id,processing_id)
+);
+CREATE TABLE IF NOT EXISTS research_review_dispatches (
+    dispatch_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES research_review_attempts(attempt_id),
+    job_id TEXT NOT NULL UNIQUE REFERENCES jobs(job_id), execution_id TEXT NOT NULL,
+    binding_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
+"""
+
+REVIEW_SYSTEM = """You independently review one immutable research artifact at its stated stage.
+You are blind to other reviewers and prior votes. Use only the supplied packet.
+Return a JSON object shaped {"items":{"criterion_id":{"verdict":"pass|partial|insufficient|misaligned",
+"reason":"...","evidence_ids":[],"required_changes":[]}}}.
+Cover every required_criteria key exactly once and no others. pass means the item is met at this
+stage and has no required changes. partial means a substantive part is missing; insufficient
+means supplied information cannot support judgment; misaligned means a demonstrated mismatch.
+For rq:<id>, pass means direct coverage of that question. Respect constraints and exclusion.
+Grounding concerns supplied support for the research motivation and claims, not proof that a
+prospective hypothesis is true. A grounding pass must cite at least one supplied evidence ID.
+Do not invent evidence IDs or claim an experiment occurred.
+At idea stage assess relevance, conceptual coherence and falsifiability; do not require final
+power, licensed resources, credentials, executable code or a complete ExperimentPlan.
+At method stage assess identifiable comparison, units, measures, confounds and falsification;
+resource availability may remain a disclosed prerequisite. At proposal stage assess faithful
+presentation of the bound design, claims and carried limitations, not execution readiness.
+Future carried_limits are obligations for later transitions, not current rejection grounds.
+You may additionally return "carried_limits":[{"text":"...","required_by":"...",
+"evidence_refs":["packet:/target/payload/field"]}] for new nonblocking future obligations.
+The ordered transitions are idea_to_method, method_to_proposal, proposal_to_plan_design,
+plan_to_execution, result_to_synthesis, study_to_writing. Each new obligation must be due strictly after the current stage transition.
+Every obligation must cite an existing evidence ID or packet JSON pointer. Never defer a
+current blocking requirement into carried_limits; keep that criterion non-pass with required_changes.
+"""
+
+REVIEW_SYSTEM += """
+At experiment_plan stage inspect the actual experimental question subset, independent units,
+sampling, comparisons, missingness, stopping, analysis and result exposure. Seeds and API calls
+do not create independent samples. Availability is separate from scientific design eligibility.
+At result_assessment stage distinguish execution facts, computation verification and scientific
+interpretation; check deviations and exact claim-to-result support. Failure, invalid data and
+unknown outcomes cannot substantiate a positive or negative empirical claim. Negative and
+inconclusive valid findings are legitimate; never demand a desired sign or statistical significance.
+At study_synthesis stage verify all relevant experiments and mandatory disclosures, each proposed
+claim and its limitations, required questions and reproducibility. Writing readiness is scoped
+evidence readiness, not proof that a hypothesis is true or that a journal will publish it.
+"""
+
+ARBITER_SYSTEM = """Adjudicate only the listed disputed criteria in this immutable review packet.
+You receive all three independent reviews. Do not rewrite the artifact or add evidence.
+For each disputed criterion evaluate every non-pass objection. Return exactly
+{"items":{"criterion_id":{"decision":"upheld|dismissed|unresolved","reason":"...",
+"evidence_refs":["packet:/target/payload/field"]}}}.
+dismissed means all non-pass objections on this criterion are demonstrably mistaken from the
+supplied packet. It requires a substantive reason and at least one existing evidence ID or
+packet JSON pointer. upheld means a substantive objection remains; unresolved means the
+packet cannot settle it. A vote count alone is not grounds for dismissal. No other criteria.
+Apply only the stated stage requirements, not complete execution readiness to an idea.
+"""
+
+REVIEW_DELIVERY_SYSTEM = """
+The packet's review_output_requirements govern this Review deliverable, not the artifact's content.
+For each review_output:<id> item also return review_refs (other scientific criterion IDs in this response)
+and artifact_refs (existing packet:/target/payload/... pointers). State how the cited review findings
+and artifact fields address the requested duty. Do not equate delivering a finding with that finding
+being positive: the scientific item may be partial, insufficient or misaligned. A delivery pass
+requires nonempty valid references to both the scientific findings and the target fields.
+Never invent absent evidence or silently reinterpret the requested obligation.
+"""
+
+LIGHT_REVIEW_SYSTEM = """
+The frozen lightweight policy separates stage progress from scientific perfection.
+Judge grounding as authentic support for motivation and existing claims, not direct proof
+of the proposed hypothesis. At Idea/Method stage, metrics, falsifiers, confounds, precision,
+resources and presentation may need improvement without preventing the next design step.
+Keep such items partial or insufficient with their actual reasons; do not turn them into pass.
+For consistency, use misaligned only when the research object, basic hypothesis or comparison
+cannot be coherently identified, or the output represents unobserved results as observations.
+Use partial for remediable contradictions or incomplete detail. User constraints, core alignment
+and required RQs remain mandatory. Review-output duties are advisory completeness findings;
+they do not replace scientific judgments. Cite the supplied typed short references when present.
+At Proposal stage give the complete independent scientific judgment. Three valid opinions
+complete the review workflow even if the design remains disputed or needs revision.
+"""
+
+PLAN_DESIGN_SYSTEM = """
+This packet has purpose plan_design/v1. Judge the complete scientific design, not whether
+preparation or execution has already occurred. Require computable estimands, outcome and
+scoring definitions, identifiable comparisons and units, sampling, multiplicity, missingness,
+stopping and interpretation rules. Check related definitions together rather than only the
+last edited sentence. Material acquisition, environment installation, actual synthetic checks,
+authorized subject slots and price quotes are verified by preparation_ready from real receipts;
+their absence alone is not a scientific design objection and prose cannot satisfy them.
+The packet separates typed readiness_requirements from current design requirements.
+Unclassified legacy requirements retain their original text and authority; do not guess their
+stage or declare them fulfilled by a promise. Identify what needs explicit Designer classification.
+For requirement_interpretations, independently judge under constraints whether all declared
+parts preserve the entire original obligation without omission, weakening or moving a scientific
+design requirement into a runtime-only stage. The original text and all parts are supplied.
+Author interpretations are proposals, never proof of readiness. A constraints pass is required
+before the preparation consumer may use this exact version's interpretations.
+New carried_limits must include verification_stage (design, preparation or execution).
+A preparation/execution obligation may be due at plan_to_execution; it is not a current
+design rejection. A design obligation must still be due after the current transition.
+"""
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    for statement in SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    for operation in ("UPDATE", "DELETE"):
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_review_bundle_{operation.lower()} "
+                     f"BEFORE {operation} ON research_review_bundles BEGIN "
+                     "SELECT RAISE(ABORT,'immutable review bundle'); END")
+    conn.execute("CREATE TRIGGER IF NOT EXISTS immutable_review_attempt_delete "
+                 "BEFORE DELETE ON research_review_attempts BEGIN "
+                 "SELECT RAISE(ABORT,'immutable review attempt'); END")
+    conn.execute("CREATE TRIGGER IF NOT EXISTS immutable_review_attempt_terminal "
+                 "BEFORE UPDATE ON research_review_attempts WHEN OLD.status != 'reserved' BEGIN "
+                 "SELECT RAISE(ABORT,'immutable completed review attempt'); END")
+    for action in ("UPDATE", "DELETE"):
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_review_recovery_{action.lower()} "
+                     f"BEFORE {action} ON research_review_recoveries BEGIN "
+                     "SELECT RAISE(ABORT,'immutable review recovery'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_review_dispatch_{action.lower()} "
+                     f"BEFORE {action} ON research_review_dispatches BEGIN "
+                     "SELECT RAISE(ABORT,'immutable review dispatch'); END")
+
+
+def _row(conn, sql, args=()):
+    cursor = conn.execute(sql, args)
+    value = cursor.fetchone()
+    return dict(zip((item[0] for item in cursor.description), value)) if value is not None else None
+
+
+def _rows(conn, sql, args=()):
+    cursor = conn.execute(sql, args)
+    names = [item[0] for item in cursor.description]
+    return [dict(zip(names, value)) for value in cursor.fetchall()]
+
+
+def _fail(code: str, message: str):
+    raise FrameworkError(code, message)
+
+
+@dataclass(frozen=True)
+class Reviewer:
+    reviewer_id: str
+    model_family: str
+    config_hash: str
+    client: Any
+
+    def descriptor(self) -> dict:
+        return {"reviewer_id": self.reviewer_id, "model_family": self.model_family,
+                "config_hash": self.config_hash}
+
+
+def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[str],
+                  author_id: str, arbiter: Reviewer | None = None,
+                  carried_limits: Sequence[dict] = (), policy_version=POLICY_VERSION) -> dict:
+    return {"policy_version": policy_version, "required_criteria": list(required_criteria),
+            "author_id": author_id, "reviewers": [item.descriptor() for item in reviewers],
+            "arbiter": arbiter.descriptor() if arbiter else None,
+            "carried_limits": list(carried_limits)}
+
+
+def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
+    version = policy.get("policy_version", POLICY_VERSION)
+    if version not in POLICIES:
+        _fail("review_policy_invalid", "Unsupported stage review policy")
+    criteria = policy.get("required_criteria")
+    if (not isinstance(criteria, list) or not criteria or
+            any(not isinstance(item, str) or not item for item in criteria) or
+            len(set(criteria)) != len(criteria) or criteria != packet.get("required_criteria")):
+        _fail("review_policy_invalid", "Required criteria must exactly match the projected packet")
+    expected = BASE_CRITERIA | {STAGE_CRITERIA[stage]}
+    expected |= {"rq:" + rq for rq in packet.get("topic", {}).get("required_rq_ids", [])}
+    if not expected <= set(criteria):
+        _fail("review_policy_invalid", "The packet omits required stage criteria")
+    if policy.get("carried_limits", []) != packet.get("carried_limits", []):
+        _fail("review_policy_invalid", "Carried limits must match the packet")
+    if policy.get('review_purpose') != packet.get('review_purpose') or (
+            packet.get('review_purpose') is not None and (packet['review_purpose'] != 'plan_design/v1'
+                or stage != 'experiment_plan' or packet.get('target', {}).get('payload', {}).get('design_contract') not in {'plan-design/v1','plan-design/v2'})):
+        _fail('review_policy_invalid', 'Plan review purpose must match the exact version and system packet')
+    if policy.get('review_change_protocol') != (packet.get('change_context') or {}).get('protocol'):
+        _fail('review_policy_invalid','Change context must match the frozen review policy')
+    if packet.get("review_output_requirements") and policy.get("review_output_protocol") != "review-delivery/v1":
+        _fail("review_policy_invalid", "Review delivery duties need their explicit output protocol")
+    reviewers = policy.get("reviewers")
+    count = reviewer_count(stage, version)
+    if not isinstance(reviewers, list) or len(reviewers) != count:
+        _fail("review_configuration_missing", f"Exactly {count} independent reviewer instances are required")
+    author = policy.get("author_id")
+    if not isinstance(author, str) or not author.strip():
+        _fail("review_configuration_missing", "The author role must be identified")
+    identities = []
+    descriptors = reviewers + ([policy["arbiter"]] if policy.get("arbiter") is not None else [])
+    for item in descriptors:
+        if not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
+                                             for key in ("reviewer_id", "model_family", "config_hash")):
+            _fail("review_configuration_missing", "Every reviewer needs an identity, family and config hash")
+        identities.append(item["reviewer_id"])
+    if len(set(identities)) != len(identities) or author in identities:
+        _fail("review_independence", "Reviewer, arbiter and author identities must be distinct")
+
+
+def _freeze_prompts(policy: dict) -> dict:
+    reviewer_system = REVIEW_SYSTEM + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
+    if is_light(policy.get("policy_version")):
+        reviewer_system += LIGHT_REVIEW_SYSTEM
+    if policy.get('review_purpose') == 'plan_design/v1':
+        reviewer_system += PLAN_DESIGN_SYSTEM
+    if policy.get('review_change_protocol') == 'review-field-changes/v1':
+        reviewer_system += ('\nThe change_context contains program-computed field changes, never prior votes. '
+            'Independently judge the complete current artifact. For every non-pass item cite nonempty artifact_refs '
+            'to exact packet:/target/payload/... fields; pass may use an empty list. Unchanged content can still contain '
+            'a newly discovered error. Do not assume a change caused the issue. Requirement classifications cite only '
+            'original text: newly proposed stronger scientific requirements cannot inherit original user authority. '
+            'Historical interpretation references are provenance only, not additional current obligations.\n')
+    prompts = {role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+               for role, text in (("reviewer", reviewer_system), ("arbiter", ARBITER_SYSTEM))}
+    if "prompts" in policy and policy["prompts"] != prompts:
+        _fail("review_policy_invalid", "Caller cannot replace the stage-review system instructions")
+    return {**policy, "prompts": prompts}
+
+
+def _frozen_system(bundle: dict, role: str) -> str:
+    prompt = bundle["policy"].get("prompts", {}).get(role, {})
+    text = prompt.get("text")
+    if not isinstance(text, str) or not text or prompt.get("sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
+        _fail("review_policy_unbound", "The review system instructions are missing or unbound")
+    return text
+
+
+def create_bundle(conn: sqlite3.Connection, *, binding: dict, packet: dict, stage: str,
+                  policy: dict) -> str:
+    """Freeze inputs and queue a parent job. No model call or scientific acceptance occurs."""
+    if stage not in STAGE_CRITERIA or packet.get("target", {}).get("kind") != stage:
+        _fail("review_binding_invalid", "Stage differs from the projected target")
+    target = packet["target"]
+    if (not binding.get("version_id") or binding.get("version_id") != target.get("version_id") or
+            not binding.get("content_hash") or binding.get("content_hash") != target.get("content_hash") or
+            not binding.get("topic_contract_version") or
+            binding.get("topic_contract_version") != packet.get("topic", {}).get("version_id") or
+            binding.get("packet_hash") != _sha(packet) or binding.get("policy_version") != policy.get("policy_version", POLICY_VERSION)):
+        _fail("review_binding_invalid", "Version, contract, packet or policy binding does not match")
+    from ..policy.research_rounds import active_id
+    round_id = active_id(conn)
+    if round_id and (binding.get("round_id") != round_id or packet.get("round_id") != round_id):
+        _fail("research_round_review_mismatch", "A new Review must bind the active round and its exact packet")
+    _validate_policy(policy, packet, stage)
+    policy = _freeze_prompts({**policy, "policy_version": policy.get("policy_version", POLICY_VERSION)})
+    ensure_schema(conn)
+    binding_hash = _sha({"binding": binding, "policy": _effective_policy(policy)})
+    bundle_id = "rrb-" + binding_hash[:32]
+    existing = get_bundle(conn, bundle_id)
+    if existing:
+        if existing["packet"] != packet or not _same_policy(existing["policy"], policy) or existing["binding"] != binding:
+            _fail("review_binding_conflict", "An existing binding cannot change its packet or review configuration")
+        return bundle_id
+    owns_transaction = not conn.in_transaction
+    job_id = "job-" + bundle_id
+    try:
+        if owns_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at) "
+                     "VALUES(?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_review_bundle", "research_review",
+                     "queued", _json({"bundle_id": bundle_id, "binding": binding}), binding_hash, 1, now()))
+        conn.execute("INSERT INTO research_review_bundles VALUES(?,?,?,?,?,?,?,?)",
+                     (bundle_id, binding_hash, _json(binding), _json(packet), stage, _json(policy), job_id, now()))
+        if owns_transaction:
+            conn.commit()
+    except sqlite3.IntegrityError:
+        if owns_transaction:
+            conn.rollback()
+        existing = get_bundle(conn, bundle_id)
+        if (existing and existing["packet"] == packet and _same_policy(existing["policy"], policy)
+                and existing["binding"] == binding):
+            return bundle_id
+        _fail("review_binding_conflict", "A competing review changed this binding")
+    except Exception:
+        if owns_transaction:
+            conn.rollback()
+        raise
+    return bundle_id
+
+
+def _same_policy(left: dict, right: dict) -> bool:
+    # A changed execution ceiling cannot buy another scientific review of the same binding.
+    return _effective_policy(left) == _effective_policy(right)
+
+
+def _effective_policy(policy: dict) -> dict:
+    result = {key: value for key, value in policy.items() if key not in {"budget_microusd", "execution_context"}}
+    result["reviewers"] = sorted(result["reviewers"], key=lambda item: item["reviewer_id"])
+    return result
+
+
+@memoized_read
+def get_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict | None:
+    """Read a bundle without initializing or updating any schema or record."""
+    if not _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_review_bundles'"):
+        return None
+    row = _row(conn, "SELECT * FROM research_review_bundles WHERE bundle_id=?", (bundle_id,))
+    if row is None:
+        return None
+    job = _row(conn, "SELECT status,error FROM jobs WHERE job_id=?", (row["job_id"],))
+    return {**{key: value for key, value in row.items() if not key.endswith("_json")},
+            "binding": json.loads(row["binding_json"]), "packet": json.loads(row["packet_json"]),
+            "policy": json.loads(row["policy_json"]), "status": job["status"] if job else "unavailable",
+            "error": job["error"] if job else "review_job_missing", "attempts": _attempts(conn, bundle_id)}
+
+
+def _evidence_ids(value) -> set[str]:
+    result = set()
+    if isinstance(value, dict):
+        if isinstance(value.get("evidence_id"), str):
+            result.add(value["evidence_id"])
+        for item in value.values():
+            result.update(_evidence_ids(item))
+    elif isinstance(value, list):
+        for item in value:
+            result.update(_evidence_ids(item))
+    return result
+
+
+def _valid_ref(reference: str, packet: dict, *, evidence_ids=None) -> bool:
+    if reference in (_evidence_ids(packet) if evidence_ids is None else evidence_ids):
+        return True
+    if not reference.startswith("packet:/") or reference == "packet:/":
+        return False
+    parts = [part.replace("~1", "/").replace("~0", "~") for part in reference[len("packet:/"):].split("/")]
+    material = ((len(parts) >= 3 and parts[:2] == ["target", "payload"]) or
+                (len(parts) >= 3 and parts[0] == "topic" and parts[1] in {"questions", "user_constraints", "exclusion"}) or
+                (len(parts) >= 3 and parts[0] == "evidence" and parts[2] in {"claim", "quote", "payload"}) or
+                (len(parts) >= 4 and parts[0] in {"upstream", "materials"} and parts[2] == "payload"))
+    if not material:
+        return False
+    value = packet
+    try:
+        for key in parts:
+            value = value[int(key)] if isinstance(value, list) else value[key]
+        return value is not None and (not isinstance(value, (str, list, dict)) or bool(value))
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
+
+
+def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter: bool) -> dict:
+    from .references import normalize_review_output
+    raw = normalize_review_output(raw, packet)
+    if (not isinstance(raw, dict) or "items" not in raw or
+            not set(raw) <= ({"items"} if arbiter else {"items", "carried_limits"}) or
+            not isinstance(raw["items"], dict)):
+        _fail("review_output_invalid", "Response must contain items and only optional future carried_limits")
+    if set(raw["items"]) != set(criteria):
+        _fail("review_output_invalid", "Review must cover the exact assigned criteria")
+    evidence_ids = _evidence_ids(packet)
+    for criterion, item in raw["items"].items():
+        fields = {"decision", "reason", "evidence_refs"} if arbiter else {
+            "verdict", "reason", "evidence_ids", "required_changes"}
+        delivery = not arbiter and criterion.startswith("review_output:")
+        field_changes = not arbiter and (packet.get('change_context') or {}).get('protocol') == 'review-field-changes/v1'
+        if delivery:
+            fields |= {"review_refs", "artifact_refs"}
+        if field_changes: fields.add('artifact_refs')
+        if not isinstance(item, dict) or set(item) != fields:
+            _fail("review_output_invalid", f"Invalid fields for {criterion}")
+        if not isinstance(item["reason"], str) or not item["reason"].strip():
+            _fail("review_output_invalid", f"A reason is required for {criterion}")
+        if arbiter:
+            refs = item["evidence_refs"]
+            if (item["decision"] not in {"upheld", "dismissed", "unresolved"} or not isinstance(refs, list) or
+                    any(not isinstance(ref, str) or not _valid_ref(ref, packet) for ref in refs) or
+                    (item["decision"] == "dismissed" and not refs)):
+                _fail("review_output_invalid", f"Invalid or unsupported arbitration for {criterion}")
+        else:
+            if (item["verdict"] not in VERDICTS or not isinstance(item["evidence_ids"], list) or
+                    any(not isinstance(ref, str) or ref not in evidence_ids for ref in item["evidence_ids"]) or
+                    not isinstance(item["required_changes"], list) or
+                    any(not isinstance(change, str) or not change.strip() for change in item["required_changes"]) or
+                    (item["verdict"] == "pass" and item["required_changes"]) or
+                    (criterion == "grounding" and item["verdict"] == "pass" and not item["evidence_ids"])):
+                _fail("review_output_invalid", f"Contradictory or invalid finding for {criterion}")
+            if field_changes:
+                refs = item['artifact_refs']
+                if (not isinstance(refs,list) or any(not isinstance(ref,str) or not ref.startswith('packet:/target/payload/')
+                    or not _valid_ref(ref,packet) for ref in refs) or item['verdict']!='pass' and not refs):
+                    _fail('review_output_invalid','Non-pass findings need current in-scope artifact field references')
+            if delivery:
+                reviews, artifacts = item["review_refs"], item["artifact_refs"]
+                if (not isinstance(reviews, list) or not isinstance(artifacts, list)
+                        or any(not isinstance(ref, str) or ref not in raw["items"] or ref.startswith("review_output:") for ref in reviews)
+                        or any(not isinstance(ref, str) or not ref.startswith("packet:/target/payload/") or not _valid_ref(ref, packet) for ref in artifacts)
+                        or item["verdict"] == "pass" and (not reviews or not artifacts)):
+                    _fail("review_output_invalid", "Review delivery needs actual scientific findings and target-field references")
+    if not arbiter:
+        limits = raw.get("carried_limits", [])
+        current = REQUIREMENT_TRANSITIONS.index(TRANSITIONS[packet["target"]["kind"]])
+        if not isinstance(limits, list):
+            _fail("review_output_invalid", "Future carried_limits must be a list")
+        for limit in limits:
+            typed = packet.get('review_purpose') == 'plan_design/v1'
+            fields = {'text', 'required_by', 'evidence_refs'} | ({'verification_stage'} if typed else set())
+            ready = typed and isinstance(limit, dict) and limit.get('verification_stage') in {'preparation', 'execution'}
+            if (not isinstance(limit, dict) or set(limit) != fields or
+                    (typed and limit.get('verification_stage') not in {'design', 'preparation', 'execution'}) or
+                    not isinstance(limit["text"], str) or len(limit["text"].strip()) < 3 or
+                    limit["required_by"] not in REQUIREMENT_TRANSITIONS or
+                    REQUIREMENT_TRANSITIONS.index(limit["required_by"]) < current or
+                    (REQUIREMENT_TRANSITIONS.index(limit["required_by"]) == current and not ready) or
+                    not isinstance(limit["evidence_refs"], list) or not limit["evidence_refs"] or
+                    any(not isinstance(ref, str) or not _valid_ref(ref, packet) for ref in limit["evidence_refs"])):
+                _fail("review_output_invalid", "A carried limit needs a later transition and existing packet evidence")
+    return raw
+
+
+def _attempts(conn, bundle_id: str) -> list[dict]:
+    rows = _rows(conn, "SELECT * FROM research_review_attempts WHERE bundle_id=? ORDER BY created_at,attempt_id",
+                 (bundle_id,))
+    result = [{**row, "result": json.loads(row["result_json"]) if row["result_json"] else None,
+               "call_ids": json.loads(row["call_ids_json"])} for row in rows]
+    exists = _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_review_recoveries'")
+    if exists:
+        for item in result:
+            recovered = _row(conn, "SELECT * FROM research_review_recoveries WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
+                             (item["attempt_id"],))
+            if recovered:
+                item.update(original_status=item["status"], status="complete", recovery_id=recovered["recovery_id"],
+                            recovery_job_id=recovered["job_id"], recovery_receipt=json.loads(recovered["receipt_json"]),
+                            result=json.loads(recovered["result_json"]), call_ids=[recovered["operation_id"]])
+    return result
+
+
+DISPATCH_PROTOCOL = "edara.operation-journal-before-send/v1"
+
+
+def _dispatches(conn, attempt_id):
+    if not _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_review_dispatches'"):
+        return []
+    return [{**item, "binding": json.loads(item["binding_json"])} for item in _rows(conn,
+        "SELECT * FROM research_review_dispatches WHERE attempt_id=? ORDER BY rowid", (attempt_id,))]
+
+
+def _slot_calls(conn, attempt):
+    jobs = {attempt["job_id"], *(item["job_id"] for item in _dispatches(conn, attempt["attempt_id"]))}
+    return _rows(conn, "SELECT call_id,job_id,request_json FROM calls WHERE job_id IN (" +
+                 ",".join("?" for _ in jobs) + ")", tuple(sorted(jobs)))
+
+
+def _record_dispatch(conn, attempt_id, job_id, context, request, profile, proof):
+    from ..execution.service import RuntimeService
+    execution = RuntimeService(conn).get_execution(context["execution_id"])
+    binding = {"protocol": DISPATCH_PROTOCOL, "request": request, "profile": profile,
+               "recovery_policy": execution["config"]["recovery_policy"],
+               "owner_token": context["owner_token"], "control_revision": context["control_revision"], "proof": proof}
+    identity = "rrd-" + _sha([attempt_id, job_id])[:32]
+    conn.execute("INSERT INTO research_review_dispatches VALUES(?,?,?,?,?,?)",
+                 (identity, attempt_id, job_id, context["execution_id"], _json(binding), now()))
+
+
+def _dispatch_identity(conn, attempt, call, request):
+    if call["job_id"] == attempt["job_id"]:
+        return True
+    dispatch = next((item for item in _dispatches(conn, attempt["attempt_id"])
+                     if item["job_id"] == call["job_id"]), None)
+    if not dispatch or not attempt.get("recovery_id"):
+        return False
+    binding = dispatch["binding"]
+    return (binding.get("protocol") == DISPATCH_PROTOCOL and
+            binding.get("proof", {}).get("kind") == "never_started" and
+            binding.get("request") == {"system": request.get("system"), "user": request.get("user")} and
+            _profile_identity(binding["profile"]) == (attempt["config_hash"], attempt["model_family"]))
+
+
+def _findings(bundle: dict, attempts: list[dict]) -> tuple[dict, list[str], list[str]]:
+    reviewers = [row for row in attempts if row["role"] == "reviewer" and row["status"] == "complete"]
+    items, conflicts, consensus_blockers = {}, [], []
+    if len(reviewers) != reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION)):
+        return items, conflicts, consensus_blockers
+    for criterion in bundle["policy"]["required_criteria"]:
+        votes = [{"reviewer_id": row["reviewer_id"], **row["result"]["items"][criterion]} for row in reviewers]
+        verdicts = {vote["verdict"] for vote in votes}
+        items[criterion] = {"votes": votes, "passed": verdicts == {"pass"}}
+        if len(verdicts) > 1:
+            conflicts.append(criterion)
+        elif verdicts != {"pass"}:
+            consensus_blockers.append(criterion)
+    return items, conflicts, consensus_blockers
+
+
+def _receipt_problem(conn, bundle: dict, attempts: list[dict]) -> str | None:
+    """Scientific findings remain usable only with their actual settled, distinct requests."""
+    seen = set()
+    mode = bundle["policy"].get("mode")
+    for attempt in attempts:
+        if attempt["status"] != "complete":
+            continue
+        try:
+            system = _frozen_system(bundle, attempt["role"])
+        except FrameworkError as error:
+            return error.code
+        if not attempt["call_ids"]:
+            return "review_call_missing"
+        if not _row(conn, "SELECT 1 FROM jobs WHERE job_id=?", (attempt["job_id"],)):
+            return "review_job_missing"
+        for call_id in attempt["call_ids"]:
+            if call_id in seen:
+                return "review_call_not_independent"
+            seen.add(call_id)
+            call = _row(conn, "SELECT job_id,phase,provider,request_json FROM calls WHERE call_id=?", (call_id,))
+            if call is None:
+                return "review_call_missing"
+            if mode and call["provider"] != mode:
+                return "review_call_mode"
+            try:
+                request = json.loads(call["request_json"])
+                delivered = json.loads(request["user"])
+            except (ValueError, KeyError, TypeError):
+                return "review_request_unbound"
+            if not _dispatch_identity(conn, attempt, call, request):
+                return "review_call_identity"
+            if (request.get("system") != system or not isinstance(delivered, dict) or
+                    delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or
+                    delivered.get("role") != attempt["role"]):
+                return "review_request_unbound"
+            from ..execution.operations import OperationService
+            operations = OperationService(conn)
+            operation = operations.get(call_id)
+            if operation is not None:
+                try:
+                    profile_hash, family = _profile_identity(operation["profile"])
+                    if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
+                        return "review_profile_mismatch"
+                    from ..execution.output import processed_receipt
+                    receipt = processed_receipt(conn, call_id, job_id=attempt.get("recovery_job_id", attempt["job_id"]),
+                                                        request={"system": system, "user": request["user"]})
+                    criteria = list(attempt["result"]["items"]) if attempt["role"] == "arbiter" else bundle["policy"]["required_criteria"]
+                    output = _validate_output(receipt["result"], criteria, bundle["packet"], arbiter=attempt["role"] == "arbiter")
+                    if output != attempt["result"]:
+                        return "review_response_unbound"
+                    saved = attempt.get("recovery_receipt")
+                    if saved and any(saved[key] != receipt[key] for key in ("raw_id", "processing_id", "raw_hash")):
+                        return "review_response_unbound"
+                except FrameworkError as error:
+                    return error.code
+            elif mode == "live":
+                return "review_profile_unbound"
+            elif call["phase"] not in {"received", "fake"}:
+                return "review_call_unsettled"
+    return None
+
+
+@memoized_read
+def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
+    """Derive review findings only. The research service owns stage eligibility and promotion."""
+    bundle = get_bundle(conn, bundle_id)
+    result = {"bundle_id": bundle_id, "status": "unavailable", "blocking_reasons": [],
+              "open_requirements": [], "carried_limits": [], "review_ids": [], "items": {}}
+    if bundle is None:
+        return {**result, "blocking_reasons": ["review_bundle_missing"]}
+    required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+    result.update(review_policy_version=bundle["policy"].get("policy_version", POLICY_VERSION),
+                  required_reviewers=required, completed_reviewers=0, review_completed=False,
+                  advisory_findings=[])
+    result.update(job_id=bundle["job_id"], binding=bundle["binding"],
+                  carried_limits=bundle["packet"].get("carried_limits", []))
+    if bundle["status"] == "unavailable":
+        return {**result, "blocking_reasons": ["review_job_missing"]}
+    attempts = _attempts(conn, bundle_id)
+    result["review_ids"] = [item["attempt_id"] for item in attempts if item["status"] == "complete"]
+    failures = [item for item in attempts if item["status"] not in {"complete", "reserved"}]
+    receipt_problem = _receipt_problem(conn, bundle, attempts)
+    if receipt_problem:
+        return {**result, "blocking_reasons": [receipt_problem]}
+    completed = sum(item["status"] == "complete" and item["role"] == "reviewer" for item in attempts)
+    result.update(completed_reviewers=completed, review_completed=completed == required)
+    if failures:
+        result["blocking_reasons"] = [item["error_code"] or item["status"] for item in failures]
+        return result
+    limits = list(result["carried_limits"])
+    limit_ids = {item.get("requirement_id") for item in limits}
+    for attempt in attempts:
+        if attempt["status"] != "complete" or attempt["role"] != "reviewer":
+            continue
+        for limit in attempt["result"].get("carried_limits", []):
+            identity = "rql-" + _sha([attempt["attempt_id"], limit["text"], limit["required_by"]]
+                                    + ([limit['verification_stage']] if 'verification_stage' in limit else []))[:24]
+            if identity not in limit_ids:
+                limits.append({"requirement_id": identity, "text": limit["text"],
+                               "required_by": limit["required_by"], "source_ref": attempt["attempt_id"],
+                               **({'verification_stage': limit['verification_stage']} if 'verification_stage' in limit else {})})
+                limit_ids.add(identity)
+    result["carried_limits"] = limits
+    if any(item["status"] == "reserved" for item in attempts):
+        return {**result, "status": "pending", "blocking_reasons": ["review_attempt_unsettled"]}
+    if is_light(bundle["policy"].get("policy_version")):
+        return _light_assessment(bundle, attempts, result)
+    if any(item["role"] == "reviewer" and item["status"] == "complete"
+           and any(key.startswith("review_output:") and finding["verdict"] != "pass"
+                   for key, finding in item["result"]["items"].items()) for item in attempts):
+        return {**result, "blocking_reasons": ["review_output_requirements_incomplete"]}
+    items, conflicts, consensus = _findings(bundle, attempts)
+    result["items"] = items
+    if not items:
+        if attempts and all(item["status"] == "complete" for item in attempts):
+            return {**result, "status": "pending", "blocking_reasons": ["review_incomplete"]}
+        job = _row(conn, "SELECT error FROM jobs WHERE job_id=?", (bundle["job_id"],))
+        return {**result, "status": "unavailable" if job and job["error"] else "pending",
+                "blocking_reasons": [job["error"] if job and job["error"] else "review_incomplete"]}
+    arbitration = next((row for row in attempts if row["role"] == "arbiter" and row["status"] == "complete"), None)
+    if arbitration:
+        for criterion, resolution in arbitration["result"]["items"].items():
+            items[criterion]["arbitration"] = resolution
+            items[criterion]["passed"] = resolution["decision"] == "dismissed"
+    if all(item["passed"] for item in items.values()):
+        return {**result, "status": "pass"}
+    unresolved = [criterion for criterion, item in items.items() if not item["passed"]]
+    result["blocking_reasons"] = unresolved
+    result["open_requirements"] = [criterion.removeprefix("requirement:") for criterion in unresolved
+                                   if criterion.startswith("requirement:")]
+    if conflicts and not consensus and bundle["policy"].get("arbiter") and arbitration is None:
+        return {**result, "status": "pending", "blocking_reasons": ["arbitration_required", *unresolved]}
+    verdicts = {vote["verdict"] for criterion in unresolved for vote in items[criterion]["votes"]}
+    if any(items[key].get("arbitration", {}).get("decision") == "unresolved" for key in unresolved):
+        status = "insufficient"
+    elif "misaligned" in verdicts:
+        status = "blocked"
+    elif "insufficient" in verdicts:
+        status = "insufficient"
+    else:
+        status = "needs_revision"
+    return {**result, "status": status}
+
+
+def _light_assessment(bundle, attempts, result):
+    """Apply stage rules to complete opinions without rewriting any finding."""
+    items, _, _ = _findings(bundle, attempts)
+    if not items:
+        return {**result, "status": "pending", "blocking_reasons": ["review_incomplete"]}
+    blocking, advisory = [], []
+    for criterion, item in items.items():
+        nonpass = [vote for vote in item["votes"] if vote["verdict"] != "pass"]
+        if bundle['packet'].get('change_context'):
+            from .review_changes import classify_finding
+            for vote in nonpass: vote['change_relation'] = classify_finding(vote,bundle['packet']['change_context'])
+        hard = [vote for vote in nonpass if blocking_finding(bundle["stage"], criterion, vote["verdict"],
+                bundle["policy"]["policy_version"], bundle["packet"])]
+        item["blocking"] = bool(hard)
+        if hard:
+            blocking.append(criterion)
+        elif nonpass:
+            advisory.append({"criterion": criterion, "votes": nonpass, "status": "open", "blocking": False})
+    verdicts = {vote["verdict"] for key in blocking for vote in items[key]["votes"] if vote["verdict"] != "pass"}
+    status = ("pass" if not blocking else "blocked" if "misaligned" in verdicts else
+              "insufficient" if "insufficient" in verdicts else "needs_revision")
+    return {**result, "status": status, "items": items, "blocking_reasons": blocking,
+            "advisory_findings": advisory,
+            "open_requirements": [key.split(":", 1)[1] for key, item in items.items()
+                                  if key.startswith(("requirement:", "review_output:")) and not item["passed"]]}
+
+
+def _profile_identity(profile):
+    from ..domain.live import ModelProfile
+    value = ModelProfile.model_validate(profile)
+    return (hashlib.sha256(json.dumps(value.model_dump(mode="json"), sort_keys=True).encode("utf-8")).hexdigest(),
+            value.model_family)
+
+
+def _check_client(db, reviewer: Reviewer, mode: str | None) -> None:
+    client_db = getattr(reviewer.client, "db", None)
+    if client_db is None or str(client_db.path.resolve()) != str(db.path.resolve()):
+        _fail("review_client_unjournaled", "Review clients must journal calls to this research database")
+    client_mode = "live" if getattr(reviewer.client, "profile", None) is not None else getattr(reviewer.client, "provider_mode", None)
+    if mode is not None and mode != client_mode:
+        _fail("review_client_mode", "The client mode differs from the frozen review mode")
+    if client_mode == "live":
+        profile_hash, family = _profile_identity(reviewer.client.profile)
+        if profile_hash != reviewer.config_hash or family != reviewer.model_family:
+            _fail("review_profile_mismatch", "Reviewer descriptor differs from the actual frozen profile")
+
+
+def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[str] = ()) -> None:
+    conn = db.conn
+    attempt_id = "rra-" + _sha([bundle["bundle_id"], role, reviewer.reviewer_id])[:32]
+    job_id = "job-" + attempt_id
+    criteria = list(disputes) if role == "arbiter" else bundle["policy"]["required_criteria"]
+    user = {"stage": bundle["stage"], "packet": bundle["packet"], "role": role}
+    if role == "arbiter":
+        user["disputed_criteria"] = criteria
+        user["reviews"] = [{"reviewer_id": item["reviewer_id"], "items": item["result"]["items"]}
+                           for item in _attempts(conn, bundle["bundle_id"]) if item["role"] == "reviewer"]
+    system = _frozen_system(bundle, role)
+    phase = getattr(reviewer.client, "phase", "research_review")
+    request = _json(user)
+    with conn:
+        conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                     "VALUES(?,?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_" + role, phase, "running",
+                     _json({"bundle_id": bundle["bundle_id"], "parent_job_id": bundle.get("execution_parent_job_id", bundle["job_id"]),
+                            "reviewer": reviewer.descriptor()}), _sha([system, user]), 1, now(), now()))
+        conn.execute("INSERT INTO research_review_attempts(attempt_id,bundle_id,role,reviewer_id,model_family,"
+                     "config_hash,job_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                     (attempt_id, bundle["bundle_id"], role, reviewer.reviewer_id, reviewer.model_family,
+                      reviewer.config_hash, job_id, "reserved", now()))
+        context = require_research_job(conn, job_id)
+        from ..p1a.client import LiveModelClient
+        if context and type(reviewer.client) is LiveModelClient:
+            _record_dispatch(conn, attempt_id, job_id, context, {"system": system, "user": request},
+                             reviewer.client.profile.model_dump(mode="json"), {"kind": "reserved_before_client"})
+    raw, output, status, code, error = None, None, "complete", None, None
+    try:
+        raw = reviewer.client.complete_json(system, request, job_id=job_id, kind="research_" + role)
+        calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (job_id,))
+        if not calls:
+            _fail("review_call_missing", "The client returned without a durable call record")
+        if bundle["policy"].get("mode") and any(row["provider"] != bundle["policy"]["mode"] for row in calls):
+            _fail("review_call_mode", "Provider receipts differ from the frozen review mode")
+        from ..execution.operations import OperationService
+        operations = OperationService(conn)
+        for call in calls:
+            if operations.get(call["call_id"]) is not None:
+                from ..execution.output import processed_receipt
+                receipt = processed_receipt(conn, call["call_id"], job_id=job_id,
+                                            request={"system": system, "user": request})
+                if receipt["result"] != raw:
+                    _fail("review_response_unbound", "Reviewer output differs from the captured response")
+            elif call["phase"] not in {"received", "fake"}:
+                _fail("review_call_unsettled", "An unsettled call cannot support scientific review")
+        try:
+            output = _validate_output(raw, criteria, bundle["packet"], arbiter=role == "arbiter")
+        except FrameworkError as exc:
+            from ..execution.output_catalog import semantic_failure
+            raise semantic_failure(db, reviewer.client, exc, "research-review/v1") from exc
+    except Exception as exc:
+        code = getattr(exc, "code", "review_client_failed")
+        error = str(exc)
+        calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
+        if code == "model_context_exceeded":
+            # Complete provider rejection is known even when its bill is not.
+            # Keep the original raw/hold and never manufacture a scientific vote.
+            status = "unavailable"
+        elif any(row["phase"] in {"prepared", "dispatching", "received_raw", "unknown"} for row in calls):
+            status, code = "unknown", "review_call_unsettled"
+        else:
+            status = "invalid_output" if code == "review_output_invalid" else "unavailable"
+    try:
+        original = getattr(reviewer.client, "last_raw_result", None)
+        captured = original if original is not None else raw
+        raw_json = _json(captured) if captured is not None else None
+    except (ValueError, TypeError):
+        raw_json = _json({"invalid_python_type": type(raw).__name__})
+    with _write_transaction(conn):
+        conn.execute("UPDATE research_review_attempts SET status=?,raw_json=?,result_json=?,call_ids_json=?,"
+                     "error_code=?,error=?,finished_at=? WHERE attempt_id=?",
+                     (status, raw_json, _json(output) if output else None,
+                      _json([row["call_id"] for row in calls]), code, error, now(), attempt_id))
+        conn.execute("UPDATE jobs SET status=?,result=?,error=?,finished_at=? WHERE job_id=?",
+                     ("done" if status == "complete" else "blocked" if status == "unknown" or code == "output_contract_blocked" else "failed",
+                      _json(output) if output else None, error, now(), job_id))
+
+
+def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
+               arbiter: Reviewer | None = None) -> dict:
+    """Dispatch once per binding; unresolved, invalid or interrupted attempts never silently resend."""
+    conn = db.conn
+    bundle = get_bundle(conn, bundle_id)
+    if bundle is None:
+        _fail("review_bundle_missing", "No frozen review bundle exists")
+    light = is_light(bundle["policy"].get("policy_version"))
+    if light:
+        available = {item.reviewer_id: item for item in reviewers}
+        reviewers = [available[item["reviewer_id"]] for item in bundle["policy"]["reviewers"]
+                     if item["reviewer_id"] in available]
+        arbiter = None
+    try:
+        _frozen_system(bundle, "reviewer")
+        _frozen_system(bundle, "arbiter")
+        if [item.descriptor() for item in reviewers] != bundle["policy"]["reviewers"]:
+            _fail("review_configuration_missing", "Reviewer configuration differs from the frozen bundle")
+        if (arbiter.descriptor() if arbiter else None) != bundle["policy"].get("arbiter"):
+            _fail("review_configuration_missing", "Arbiter configuration differs from the frozen bundle")
+        for reviewer in list(reviewers) + ([arbiter] if arbiter else []):
+            _check_client(db, reviewer, bundle["policy"].get("mode"))
+    except FrameworkError as error:
+        with conn:
+            conn.execute("UPDATE jobs SET error=? WHERE job_id=? AND status='queued'", (error.code, bundle["job_id"]))
+        return evaluate_bundle(conn, bundle_id)
+    attempts = _attempts(conn, bundle_id)
+    from ..execution.context import current_context
+    if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
+        try:
+            recover_bundle(db, bundle_id, reviewers=reviewers, arbiter=arbiter, retry_not_sent=True)
+        except FrameworkError as error:
+            from ..execution.service import RuntimeControlError
+            if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
+                raise
+            if not light:
+                return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
+        attempts = _attempts(conn, bundle_id)
+    result = evaluate_bundle(conn, bundle_id)
+    unstarted = {item.reviewer_id for item in reviewers} - {item["reviewer_id"] for item in attempts}
+    if attempts and not (light and unstarted) and (result["status"] != "pending" or any(item["status"] != "complete" for item in attempts)):
+        if result["status"] != "pending":
+            _settle_parent(conn, bundle, result)
+        return result
+    context = current_context(conn)
+    original_job = _row(conn, "SELECT * FROM jobs WHERE job_id=?", (bundle["job_id"],))
+    if original_job is None:
+        return evaluate_bundle(conn, bundle_id)
+    parent_job_id = bundle["job_id"]
+    if context and (original_job.get("execution_id") not in {None, context["execution_id"]} or
+                    original_job["status"] not in {"queued", "running"}):
+        parent_job_id = "job-review-continuation-" + _sha([bundle_id, context["execution_id"], context["control_revision"]])[:24]
+        with _write_transaction(conn):
+            conn.execute("INSERT OR IGNORE INTO jobs(job_id,paper_id,kind,phase,status,payload,attempt,created_at) "
+                         "VALUES(?,?,?,?,?,?,?,?)", (parent_job_id, "research", "review_bundle_continuation", "research_review",
+                         "queued", _json({"bundle_id": bundle_id, "origin_job_id": bundle["job_id"]}), 1, now()))
+            require_research_job(conn, parent_job_id)
+        bundle = {**bundle, "execution_parent_job_id": parent_job_id}
+    with _write_transaction(conn):
+        require_research_job(conn, parent_job_id)
+        statuses = "('queued','running')" if context else "('queued')"
+        changed = conn.execute("UPDATE jobs SET status='running',started_at=COALESCE(started_at,?),error=NULL "
+                               f"WHERE job_id=? AND status IN {statuses}", (now(), parent_job_id)).rowcount
+    if not changed:
+        return evaluate_bundle(conn, bundle_id)
+    try:
+        completed = {item["reviewer_id"] for item in attempts if item["status"] == "complete"}
+        attempted_ids = {item["reviewer_id"] for item in attempts}
+        for reviewer in reviewers:
+            # A failed/unknown slot is not complete. Its original identity must
+            # be recovered, never sent again while other independent slots run.
+            if reviewer.reviewer_id in completed or (light and reviewer.reviewer_id in attempted_ids):
+                continue
+            _perform(db, bundle, reviewer, role="reviewer")
+            if not light and evaluate_bundle(conn, bundle_id)["status"] == "unavailable":
+                break
+        attempts = _attempts(conn, bundle_id)
+        _, conflicts, consensus = _findings(bundle, attempts)
+        if not light and conflicts and not consensus and arbiter is not None and arbiter.reviewer_id not in completed:
+            _perform(db, bundle, arbiter, role="arbiter", disputes=conflicts)
+        result = evaluate_bundle(conn, bundle_id)
+    except Exception:
+        # Durable reserved attempts and the running parent remain evidence of interruption.
+        # A later caller observes pending and must not create another model call.
+        raise
+    _settle_parent(conn, bundle, result)
+    return result
+
+
+def _settle_parent(conn, bundle: dict, result: dict) -> None:
+    # Workflow completion requires every independently validated reviewer slot.
+    # Disagreement can finish the review job while retaining a non-pass result.
+    completed_review = (is_light(bundle["policy"].get("policy_version"))
+                        and result.get("review_completed") is True
+                        and result.get("completed_reviewers") == result.get("required_reviewers")
+                        and result["status"] not in {"unavailable", "pending"})
+    with conn:
+        conn.execute("UPDATE jobs SET status=?,result=?,error=?,finished_at=? WHERE job_id=? "
+                     "AND status IN ('queued','running')",
+                     ("done" if result["status"] == "pass" or completed_review else "failed" if result["status"] == "unavailable" else "blocked",
+                      _json(result), None if result["status"] == "pass" else ",".join(result["blocking_reasons"]),
+                      now(), bundle.get("execution_parent_job_id", bundle["job_id"])))
+
+
+def fail_bundle(db, bundle_id: str, error: Exception | str) -> dict:
+    """Persist worker/configuration failure without manufacturing a scientific rejection."""
+    bundle = get_bundle(db.conn, bundle_id)
+    if bundle is None:
+        _fail("review_bundle_missing", "No frozen review bundle exists")
+    code = getattr(error, "code", "review_worker_failed")
+    with db.conn:
+        db.conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=? "
+                        "AND status IN ('queued','running')",
+                        (code + ": " + str(error), now(), bundle["job_id"]))
+    return evaluate_bundle(db.conn, bundle_id)
+
+
+def recover_bundle(db, bundle_id: str, *, job_id: str | None = None, reviewers=(), arbiter=None,
+                   retry_not_sent: bool = False) -> dict:
+    """Consume saved raw under a new execution; never resend or replace an old vote."""
+    from ..execution.context import current_context, require_job
+    import uuid
+
+    conn = db.conn
+    if current_context(conn) is None:
+        _fail("recovery_execution_required", "Saved review recovery requires an explicit execution")
+    bundle = get_bundle(conn, bundle_id)
+    if bundle is None:
+        _fail("review_bundle_missing", "No frozen review bundle exists")
+    if job_id is None:
+        job_id = "job-review-recovery-" + uuid.uuid4().hex
+        with conn:
+            conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,attempt,created_at,started_at) "
+                         "VALUES(?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_review_recovery", "research_review",
+                         "running", _json({"bundle_id": bundle_id}), 1, now(), now()))
+            require_job(conn, job_id, publish=True)
+    try:
+        return _recover_bundle(db, bundle, job_id, reviewers=reviewers, arbiter=arbiter, retry_not_sent=retry_not_sent)
+    except BaseException as error:
+        code = getattr(error, "code", "review_recovery_failed")
+        status = "blocked" if code in {"outcome_unknown", "budget_exceeded", "retry_waiting",
+                                       "runtime_paused", "runtime_stopped", "runtime_control_changed"} else "failed"
+        with _write_transaction(conn):
+            conn.execute("UPDATE jobs SET status=?,error=?,finished_at=? WHERE status='running' "
+                         "AND kind<>'execution_root' AND (job_id=? OR json_extract(payload,'$.parent_job_id')=?)",
+                         (status, code + ": " + str(error), now(), job_id, job_id))
+        raise
+
+
+def _recovery_consumer(conn, bundle_id, attempt, parent_job_id):
+    from ..execution.context import current_context, require_job
+    from ..execution.service import RuntimeService
+    consumer = "job-review-recovery-slot-" + _sha([parent_job_id, attempt["attempt_id"]])[:24]
+    with _write_transaction(conn):
+        conn.execute("INSERT OR IGNORE INTO jobs(job_id,paper_id,kind,phase,status,payload,attempt,created_at,started_at) "
+                     "VALUES(?,?,?,?,?,?,?,?,?)", (consumer, "research", "research_review_recovery_slot", "research_review",
+                     "running", _json({"bundle_id": bundle_id, "attempt_id": attempt["attempt_id"],
+                                       "parent_job_id": parent_job_id, "origin_job_id": attempt["job_id"],
+                                       "reviewer": {key: attempt[key] for key in ("reviewer_id", "model_family", "config_hash")}}),
+                     1, now(), now()))
+        RuntimeService(conn).bind_job(consumer, current_context(conn)["execution_id"], parent_job_id=parent_job_id)
+        require_job(conn, consumer)
+    return consumer
+
+
+def _start_never_started(db, bundle, attempt, consumer, source):
+    """Prove a journaled slot never entered transport before its first actual call."""
+    from ..execution.context import require_job
+    from ..execution.service import RuntimeService
+    from ..p1a.client import LiveModelClient
+    conn = db.conn
+    if source is None or type(source.client) is not LiveModelClient:
+        _fail("review_protocol_unbound", "Only the journal-before-send client can continue an unstarted slot")
+    _check_client(db, source, bundle["policy"].get("mode"))
+    if source.descriptor() != {key: attempt[key] for key in ("reviewer_id", "model_family", "config_hash")}:
+        _fail("review_configuration_missing", "Recovery cannot change the frozen reviewer")
+    with _write_transaction(conn):
+        context = require_job(conn, consumer)
+        dispatches = _dispatches(conn, attempt["attempt_id"])
+        original = next((item for item in dispatches if item["job_id"] == attempt["job_id"]), None)
+        if not original or original["binding"].get("proof", {}).get("kind") != "reserved_before_client":
+            _fail("review_protocol_unbound", "Legacy slots have no durable proof that all sends require a journaled claim")
+        if (attempt["status"] not in {"reserved", "unavailable"} or attempt.get("raw_json") is not None
+                or attempt.get("result_json") is not None or attempt["call_ids"]):
+            _fail("review_slot_already_observed", "An existing response or scientific opinion cannot be resampled")
+        binding = original["binding"]
+        request = binding["request"]
+        delivered = json.loads(request["user"])
+        if (request["system"] != _frozen_system(bundle, attempt["role"]) or delivered.get("packet") != bundle["packet"]
+                or delivered.get("stage") != bundle["stage"] or delivered.get("role") != attempt["role"]
+                or binding["profile"] != source.client.profile.model_dump(mode="json")):
+            _fail("review_request_unbound", "The original request/profile no longer matches the frozen slot")
+        if _slot_calls(conn, attempt):
+            _fail("review_operation_exists", "Continue the already journaled operation")
+        fenced = []
+        runtime = RuntimeService(conn)
+        if binding.get("recovery_policy") != runtime.get_execution(context["execution_id"])["config"]["recovery_policy"]:
+            _fail("review_configuration_missing", "An unstarted slot retains its original recovery policy")
+        for dispatch in dispatches:
+            saved = dispatch["binding"]
+            if (saved.get("protocol") != DISPATCH_PROTOCOL or saved["request"] != request
+                    or saved["profile"] != binding["profile"] or saved.get("recovery_policy") != binding["recovery_policy"]
+                    or not runtime.get_execution(dispatch["execution_id"])):
+                _fail("review_protocol_unbound", "Dispatch provenance is incomplete")
+            for table in ("execution_operations", "execution_attempts"):
+                if _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)) and _row(
+                        conn, f"SELECT 1 FROM {table} WHERE job_id=? LIMIT 1", (dispatch["job_id"],)):
+                    _fail("review_operation_exists", "A send claim or operation already exists for this slot")
+            try:
+                runtime.assert_dispatch(dispatch["execution_id"], saved["owner_token"], saved["control_revision"])
+            except FrameworkError as error:
+                if error.code not in {"runtime_lease_lost", "runtime_paused", "runtime_stopped", "runtime_control_changed"}:
+                    raise
+                fenced.append({"dispatch_id": dispatch["dispatch_id"], "reason": error.code})
+            else:
+                _fail("review_slot_active", "The earlier slot owner must be fenced before continuation")
+        _record_dispatch(conn, attempt["attempt_id"], consumer, context, request, binding["profile"],
+                         {"kind": "never_started", "fenced_dispatches": fenced,
+                          "call_count": 0, "operation_count": 0, "send_claim_count": 0})
+    source.client.complete_json(request["system"], request["user"], job_id=consumer, kind="research_" + attempt["role"])
+
+
+def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not_sent=False):
+    from ..execution.operations import OperationService
+    conn, bundle_id = db.conn, bundle["bundle_id"]
+    operations = OperationService(conn)
+    recovered = []
+    for attempt in _attempts(conn, bundle_id):
+        if attempt["status"] == "complete":
+            continue
+        source = next((reviewer for reviewer in [*reviewers, *([arbiter] if arbiter else [])]
+                       if reviewer.reviewer_id == attempt["reviewer_id"]), None)
+        calls = _slot_calls(conn, attempt)
+        consumer = None
+        if not calls and retry_not_sent:
+            consumer = _recovery_consumer(conn, bundle_id, attempt, job_id)
+            _start_never_started(db, bundle, attempt, consumer, source)
+            calls = _slot_calls(conn, attempt)
+        if len(calls) != 1:
+            _fail("review_call_missing", "Recovery needs exactly one original operation for this reviewer")
+        call = calls[0]
+        operation = operations.get(call["call_id"])
+        if operation is None:
+            _fail("review_profile_unbound", "Historical calls without a frozen R2 profile cannot acquire recovery qualification")
+        profile_hash, family = _profile_identity(operation["profile"])
+        if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
+            _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
+        original = json.loads(call["request_json"])
+        delivered = json.loads(original["user"])
+        if (original.get("system") != _frozen_system(bundle, attempt["role"]) or
+                delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or
+                delivered.get("role") != attempt["role"]):
+            _fail("review_request_unbound", "Original review request no longer matches the packet")
+        consumer = consumer or _recovery_consumer(conn, bundle_id, attempt, job_id)
+        if operation.get("raw") is None and retry_not_sent:
+            if source is None or not hasattr(source.client, "resume_operation"):
+                _fail("review_recovery_client_missing", "An exact original reviewer client is required for not_sent recovery")
+            if source.descriptor() != {key: attempt[key] for key in ("reviewer_id", "model_family", "config_hash")}:
+                _fail("review_configuration_missing", "Recovery cannot change the frozen reviewer")
+            _check_client(db, source, bundle["policy"].get("mode"))
+            source.client.resume_operation(call["call_id"], job_id=consumer)
+        from ..execution.output import process_captured, processed_receipt
+        process_captured(conn, call["call_id"], job_id=consumer)
+        receipt = processed_receipt(conn, call["call_id"], job_id=consumer,
+                                    request={"system": original["system"], "user": original["user"]})
+        criteria = delivered.get("disputed_criteria", []) if attempt["role"] == "arbiter" else bundle["policy"]["required_criteria"]
+        output = _validate_output(receipt["result"], criteria, bundle["packet"], arbiter=attempt["role"] == "arbiter")
+        recovery_id = "rrr-" + _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])[:32]
+        with _write_transaction(conn):
+            conn.execute("INSERT OR IGNORE INTO research_review_recoveries VALUES(?,?,?,?,?,?,?,?,?)",
+                         (recovery_id, attempt["attempt_id"], call["call_id"], receipt["raw_id"],
+                          receipt["processing_id"], consumer, _json(output), _json(receipt), now()))
+            conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?",
+                         (_json(receipt), now(), consumer))
+        recovered.append(recovery_id)
+    result = {**evaluate_bundle(conn, bundle_id), "recovery_ids": recovered, "recovery_job_id": job_id}
+    with conn:
+        conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?",
+                     (_json(result), now(), job_id))
+    return result

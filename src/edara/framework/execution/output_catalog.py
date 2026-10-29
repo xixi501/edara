@@ -1,0 +1,433 @@
+"""Output contracts for the existing consumers, bound to their actual input packet.
+
+These schemas validate representation. Scientific acceptance and reference checks
+remain with the original stage consumer; a valid rejection is a valid response.
+"""
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from importlib import import_module
+
+from ..domain.contracts import FrameworkError
+from .output_contract import AUTHOR_DRAFT_ROLES, OutputContract
+
+SOURCE_RELATION_PROTOCOL = "source-relation-draft/v2"
+
+
+_MODELS = {
+    "atomize": ("p1a.models", "AtomizerOutput"),
+    "link": ("p1a.models", "LinkerOutput"),
+    "find_gaps": ("p1b.models", "GapOutput"),
+    "ideate": ("p1b.models", "IdeatorOutput"),
+    "critic": ("p1b.models", "CriticOutput"),
+    "edge_critic": ("p1b.models", "EdgeCriticOutput"),
+    "canonicalize": ("p2.models", "CanonicalOutput"),
+    "cross_edges": ("p2.models", "CrossOutput"),
+    "atom_evidence_relations": ("p2.models", "AtomEvidenceRelationOutput"),
+    "atom_evidence_sections": ("p1a.agents", "TargetSectionSelection"),
+    "atom_evidence_screen": ("policy.atom_evidence", "CandidateScreen"),
+    "p2_gaps": ("p2.models", "P2GapOutput"),
+    "p2_ideas": ("p2.models", "P2IdeaOutput"),
+    "p2_critic": ("p1b.models", "CriticOutput"),
+    "p2_method": ("p2.models", "MethodOutput"),
+    "p2_method_critic": ("p2.models", "MethodCriticOutput"),
+    "p3_editor": ("p3.models", "ProposalDraft"),
+    "p3_final_review": ("p3.models", "FinalReview"),
+    "topic_plan": ("topic.models", "TopicBrief"),
+    "startup_audit": ("policy.bootstrap", "StartupAudit"),
+    "coverage": ("topic.models", "CoverageAssessment"),
+    "policy_decision": ("policy.intent", "ActionIntent"),
+    "policy_evidence_assessment": ("policy.actions", "EvidenceAssessment"),
+    "implementation": ("experiments.models", "ImplementationBundle"),
+    "preparation_step": ("experiments.preparation", "PreparationStep"),
+    "reference_analyst": ("experiments.models", "ReferenceImplementation"),
+    "p4a_judge": ("p4a.models", "JudgeOutput"),
+    "p4b_generate": ("p3.models", "ProposalDraft"),
+    "p4b_judge": ("p4b.models", "PairJudgment"),
+}
+_AUTHORS = {
+    "idea": ("p2.models", "P2IdeaDraft"), "method": ("p2.models", "MethodDraft"),
+    "proposal": ("p3.models", "ProposalDraft"),
+    "experiment_plan": ("experiments.models", "ExperimentPlan"),
+    "result_assessment": ("experiments.models", "ResultAssessment"),
+    "study_synthesis": ("experiments.models", "StudySynthesis"),
+}
+
+
+def _model(module, name):
+    return getattr(import_module("edara.framework." + module), name).model_json_schema()
+
+
+def _object(properties, required=None):
+    return {"type": "object", "properties": properties,
+            "required": list(properties) if required is None else required, "additionalProperties": False}
+
+
+def _strings(values=None, *, minimum=0):
+    item = {"type": "string", "minLength": 1}
+    if values is not None:
+        item = {"type": "string", "enum": list(values)} if values else False
+    return {"type": "array", "items": item, "minItems": minimum}
+
+
+def _union(branches):
+    """Hoist local definitions so branch-local Pydantic references remain valid."""
+    definitions, result = {}, []
+    for index, original in enumerate(branches):
+        branch = deepcopy(original)
+        defs = branch.pop("$defs", {})
+        names = {key: f"branch{index}_{key}" for key in defs}
+
+        def rewrite(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key == "$ref" and isinstance(item, str) and item.startswith("#/$defs/"):
+                        value[key] = "#/$defs/" + names[item[len("#/$defs/"):]]
+                    else:
+                        rewrite(item)
+            elif isinstance(value, list):
+                for item in value:
+                    rewrite(item)
+        rewrite(branch)
+        for key, value in defs.items():
+            rewrite(value)
+            definitions[names[key]] = value
+        result.append(branch)
+    return {"oneOf": result, **({"$defs": definitions} if definitions else {})}
+
+
+def _selection(packet):
+    from ..policy.selection_packet import task_schema
+    from ..policy.offers import OfferSelection
+    reason_schema = {k: v for k, v in OfferSelection.model_json_schema()["properties"]["reason"].items()
+                     if k != "title"}
+    branches, groups = [], {}
+    for offer in packet.get("offers", []):
+        if offer.get("enabled") is not True:
+            continue
+        identity = json.dumps(task_schema(packet, offer), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        groups.setdefault(identity, []).append(offer["offer_id"])
+    for encoded, offer_ids in groups.items():
+        task = json.loads(encoded)
+        definitions = task.pop("$defs", {})
+        branch = _object({"offer_id": {"enum": offer_ids},
+                          "reason": reason_schema, "research_task": task})
+        if definitions:
+            branch["$defs"] = definitions
+        branches.append(branch)
+    if not branches:
+        raise FrameworkError("output_contract_missing", "No enabled offer has a scientific task schema")
+    return _union(branches)
+
+
+def _review(packet, arbiter):
+    from ..research.models import TRANSITIONS
+    from ..research.reviews import _evidence_ids, _valid_ref
+    material = packet["packet"]
+    criteria = packet["disputed_criteria"] if arbiter else material["required_criteria"]
+    evidence = sorted(_evidence_ids(material))
+    refs = set(evidence)
+
+    def visit(value, path=""):
+        if path and _valid_ref("packet:" + path, material):
+            refs.add("packet:" + path)
+        if isinstance(value, dict):
+            for key, item in value.items():
+                visit(item, path + "/" + key.replace("~", "~0").replace("/", "~1"))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                visit(item, path + "/" + str(index))
+    visit(material)
+    items = {}
+    for criterion in criteria:
+        if arbiter:
+            item = _object({"decision": {"enum": ["upheld", "dismissed", "unresolved"]},
+                            "reason": {"type": "string", "minLength": 1},
+                            "evidence_refs": _strings(sorted(refs))})
+            item["allOf"] = [{"if": {"properties": {"decision": {"const": "dismissed"}}},
+                              "then": {"properties": {"evidence_refs": {"minItems": 1}}}}]
+        else:
+            item = _object({"verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
+                            "reason": {"type": "string", "minLength": 1},
+                            "evidence_ids": _strings(evidence), "required_changes": _strings()})
+            passed = {"required_changes": {"maxItems": 0}}
+            if criterion == "grounding":
+                passed["evidence_ids"] = {"minItems": 1}
+            if criterion.startswith("review_output:"):
+                item["properties"]["review_refs"] = _strings([key for key in material["required_criteria"] if not key.startswith("review_output:")])
+                item["properties"]["artifact_refs"] = _strings(sorted(ref for ref in refs if ref.startswith("packet:/target/payload/")))
+                item["required"].extend(["review_refs", "artifact_refs"])
+                passed.update(review_refs={"minItems": 1}, artifact_refs={"minItems": 1})
+            if (material.get('change_context') or {}).get('protocol') == 'review-field-changes/v1':
+                item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs if ref.startswith('packet:/target/payload/')))
+                if 'artifact_refs' not in item['required']:item['required'].append('artifact_refs')
+            item["allOf"] = [{"if": {"properties": {"verdict": {"const": "pass"}}},
+                              "then": {"properties": passed}}]
+            if material.get('change_context'):
+                item['allOf'].append({'if':{'properties':{'verdict':{'enum':['partial','insufficient','misaligned']}}},
+                                      'then':{'properties':{'artifact_refs':{'minItems':1}}}})
+        items[criterion] = item
+    properties = {"items": _object(items)}
+    if not arbiter:
+        transitions = list(TRANSITIONS.values())
+        future = transitions[transitions.index(TRANSITIONS[material["target"]["kind"]]) + 1:]
+        limit = _object({
+            "text": {"type": "string", "minLength": 3},
+            "required_by": {"enum": future} if future else False,
+            "evidence_refs": _strings(sorted(refs), minimum=1)})
+        if material.get('review_purpose') == 'plan_design/v1':
+            limit['properties']['verification_stage'] = {'enum':['design','preparation','execution']}
+            limit['required'].append('verification_stage')
+            limit['properties']['required_by'] = {'enum':['plan_to_execution', *future]}
+            limit['allOf'] = [{'if':{'properties':{'verification_stage':{'const':'design'}},
+                                      'required':['verification_stage']},
+                              'then':{'properties':{'required_by':{'enum':future} if future else False}}}]
+        properties["carried_limits"] = {"type": "array", "items": limit}
+    return _object(properties, ["items"])
+
+
+def _alignment(kind, packet):
+    schema = _model("topic.review", "AlignmentReview")
+    rq_ids = packet.get("allowed_rq_ids", [])
+    schema["properties"]["rq_coverage"] = _object({key: {"enum": ["direct", "partial", "missing"]}
+                                                  for key in rq_ids}, [])
+    fields = {"code": {"type": "string"}, "message": {"type": "string"}}
+    if kind == "topic_alignment":
+        fields["rq_id"] = {"type": "string", "enum": rq_ids} if rq_ids else False
+    elif kind == "claim_alignment":
+        fields["claim_index"] = {"type": "integer", "minimum": 0}
+    schema["properties"]["findings"] = {"type": "array", "items": _object(fields)}
+    return schema
+
+
+def _card():
+    canonical = _model("p2.models", "ExperimentCard")
+    text = {"type": "string", "minLength": 1}
+    flat = _object({key: deepcopy(text) for key in (
+        "hypothesis", "manipulation", "primary_rq_id", "baseline", "primary_outcome",
+        "analysis_unit", "resource_envelope")})
+    flat["properties"].update(factor_names=_strings(minimum=1),
+        factor_levels={"type": "object", "additionalProperties": _strings(minimum=2)},
+        condition_labels=_strings(minimum=1), condition_levels={"type": "array", "minItems": 1,
+            "items": {"type": "object", "additionalProperties": text}},
+        data=_strings(minimum=1), repetitions={"type": "integer", "minimum": 2, "maximum": 100})
+    flat["required"] = list(flat["properties"])
+    return _union([canonical, flat])
+
+
+def preparation_output_schema(packet):
+    """Freeze the original preparation task and tool shapes, not new authority."""
+    if packet.get('task_runtime')=='preparation-task/v2' and packet.get('output_schema_frozen') is True:
+        return deepcopy(packet['output_schema'])
+    system_owned = packet.get('responsibility_policy') == 'system-preparation/v1'
+    task_runtime=packet.get('task_runtime')=='preparation-task/v2'
+    schema = _model('experiments.preparation', 'PreparationStepV3' if task_runtime else 'PreparationStepV2' if system_owned else 'PreparationStep')
+    tools = packet.get('tool_schemas', {})
+    from ..experiments.preparation_tools import TOOLS
+    if task_runtime:
+        from ..experiments.drafts import TOOLS as DRAFT_TOOLS
+        TOOLS={**TOOLS,**DRAFT_TOOLS}
+    stages = {'submit_implementation', 'run_preflight', 'verify_implementation',
+              'read_preparation_result', 'needs_resources', 'finish'}
+    if system_owned:
+        stages.add('needs_design')
+    if (packet.get('protocol') != 'experiment-preparation/v1' or not isinstance(packet.get('plan_version_id'), str)
+            or not isinstance(packet.get('plan'), dict) or not isinstance(tools, dict)
+            or not set(tools) <= set(TOOLS)):
+        raise FrameworkError('output_contract_missing', 'Preparation requires its exact original Plan and declared tools')
+    actions = sorted(set(tools) | stages)
+    schema['properties']['action'] = {'type': 'string', 'enum': actions}
+    implementation_type='ImplementationSubmission' if task_runtime else 'ImplementationBundle'
+    implementation = schema['$defs'][implementation_type]
+    implementation['properties']['plan_version_id'] = {'const': packet['plan_version_id']}
+
+    def embed(original, prefix):
+        value = deepcopy(original); definitions = value.pop('$defs', {})
+        names = {key: prefix + '_' + key for key in definitions}
+        def rewrite(node):
+            if isinstance(node, dict):
+                for key, item in node.items():
+                    if key == '$ref' and item.startswith('#/$defs/'):
+                        node[key] = '#/$defs/' + names[item[len('#/$defs/'):]]
+                    else:
+                        rewrite(item)
+            elif isinstance(node, list):
+                for child in node: rewrite(child)
+        rewrite(value)
+        for key, item in definitions.items():
+            rewrite(item); schema['$defs'][names[key]] = item
+        return value
+
+    needs = embed(_model('experiments.catalog', 'ResourceNeed'), 'preparation_need')
+    needs['properties']['minimum']['additionalProperties'] = {'type': 'number', 'minimum': 0}
+    compute = [n['node_id'] for n in packet['plan'].get('protocol', []) if n.get('kind') == 'compute']
+    reference = {'type': 'string', 'minLength': 1}
+    parameters = {name: embed(value, name) for name, value in tools.items()}
+    parameters.update({
+        'submit_implementation': _object({}), 'needs_resources': _object({}), 'needs_design': _object({}),
+        'verify_implementation': _object({'implementation_id': reference}),
+        'finish': _object({'implementation_id': reference}),
+        'run_preflight': _object({'implementation_id': reference,
+            'node_id': {'enum': compute} if compute else False,
+            'input': {'type': 'object', 'additionalProperties': True}}, ['implementation_id', 'node_id']),
+        'read_preparation_result': _object({'step_id': reference, 'offset': {'type': 'integer', 'minimum': 0},
+            'max_chars': {'type': 'integer', 'minimum': 1, 'maximum': 64000}}, ['step_id'])})
+    schema['allOf'] = []
+    for action in actions:
+        fields = {'parameters': parameters[action],
+            'implementation': {'$ref': '#/$defs/'+implementation_type} if action == 'submit_implementation' else {'type': 'null'},
+            'requirements': {'type': 'array', 'items': needs, 'minItems': 1} if action == 'needs_resources' and not system_owned else {'type': 'array', 'maxItems': 0}}
+        required = ['implementation'] if action == 'submit_implementation' else ['external_requests' if system_owned else 'requirements'] if action == 'needs_resources' else []
+        if system_owned:
+            fields['external_requests'] = {'type':'array', 'items':{'$ref':'#/$defs/ExternalRequest'}, 'minItems':1} if action == 'needs_resources' else {'type':'array','maxItems':0}
+            fields['design_task'] = {'$ref':'#/$defs/'+('DesignChangeTask' if task_runtime else 'DesignTask')} if action == 'needs_design' else {'type':'null'}
+            if action == 'needs_design': required.append('design_task')
+        if parameters[action].get('required'):
+            required.append('parameters')
+        schema['allOf'].append({'if': {'properties': {'action': {'const': action}}, 'required': ['action']},
+            'then': {'properties': fields, 'required': required}})
+    return schema
+
+
+def contract_for_call(kind: str, user: str) -> OutputContract:
+    """Resolve a known role; never infer scientific output fields from prose."""
+    try:
+        packet = json.loads(user)
+    except (TypeError, ValueError):
+        packet = {}
+    if not isinstance(packet, dict):
+        packet = {}
+    metadata = {}
+    core_roles = {'topic_core_sources_draft':'core_sources_draft','topic_core_sources_review':'core_sources_review',
+                  'topic_paper_selection':'paper_selection','topic_core_draft':'core_draft',
+                  'topic_core_review':'core_review','topic_core_exploration':'core_exploration'}
+    if kind in core_roles:
+        from ..policy.topic_core_contracts import output_schema
+        schema = output_schema(core_roles[kind], packet)
+    elif kind in _MODELS:
+        schema = _model(*_MODELS[kind])
+        if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL:
+            endpoints = {}
+            for name in ("atoms", "statements"):
+                values = packet.get(name)
+                if (not isinstance(values, list) or not values or
+                        any(not isinstance(item, dict) or not isinstance(item.get("evidence_id"), str)
+                            or not item["evidence_id"] for item in values)):
+                    raise FrameworkError("source_relation_input_invalid", "Source relation inputs need typed evidence identities")
+                endpoints[name] = [item["evidence_id"] for item in values]
+                if len(endpoints[name]) != len(set(endpoints[name])):
+                    raise FrameworkError("source_relation_input_invalid", "Source relation input identities must be unique")
+            if set(endpoints["atoms"]) & set(endpoints["statements"]):
+                raise FrameworkError("source_relation_input_invalid", "Atoms and statements must have distinct identities")
+            fields = schema["$defs"]["RelationDraft"]["properties"]
+            fields["atom_id"] = {"type": "string", "enum": endpoints["atoms"]}
+            fields["statement_id"] = {"type": "string", "enum": endpoints["statements"]}
+        if kind == "atomize" and packet.get("evidence_target") is not None:
+            bounds = packet["evidence_target"]["limits"]
+            schema["properties"]["atoms"]["maxItems"] = bounds["max_atoms_per_section"]
+            schema["properties"]["statements"]["maxItems"] = bounds["max_statements_per_section"]
+        if kind == "atom_evidence_sections":
+            schema["properties"]["section_ids"].update(maxItems=packet["max_sections"], uniqueItems=True)
+            schema["properties"]["section_ids"]["items"] = {"enum": [item["section_id"] for item in packet["sections"]]}
+        if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1':
+            schema = preparation_output_schema(packet)
+            metadata.update(protocol=packet['protocol'], plan_version_id=packet['plan_version_id'])
+        if kind == "policy_evidence_assessment":
+            item = schema["$defs"]["EvidenceAssessmentItem"]["properties"]
+            item["verdict"] = {"enum": ["supports", "contradicts", "mixed", "insufficient"]}
+            if packet:
+                item["problem_id"] = {"enum": list(packet.get("task", {}).get("problem_ids", []))}
+                item["evidence_refs"] = _strings([e["evidence_id"] for e in packet.get("evidence", [])])
+    elif kind.startswith("policy_author_") and kind[len("policy_author_"):] in _AUTHORS:
+        if kind == "policy_author_idea":
+            from ..policy.author_contract import idea_output_schema, IDEA_AUTHOR_CONTRACT
+            schema = idea_output_schema(packet)
+            metadata["author_contract_version"] = IDEA_AUTHOR_CONTRACT
+        elif kind == "policy_author_experiment_plan":
+            from ..policy.author_contract import PLAN_AUTHOR_CONTRACT, plan_output_schema
+            from ..policy.plan_revision import PLAN_REVISION_CONTRACT
+            if packet.get("author_contract_version") in {PLAN_AUTHOR_CONTRACT, PLAN_REVISION_CONTRACT, 'experiment-plan-design/v4'}:
+                schema = plan_output_schema(packet)
+                metadata["author_contract_version"] = packet['author_contract_version']
+            else:
+                schema = _model(*_AUTHORS["experiment_plan"])
+                schema['properties'].pop('design_contract', None)
+                schema['properties'].pop('requirement_interpretations', None)
+                for name in ('RequirementInterpretation', 'RequirementInterpretationPart'):
+                    schema.get('$defs', {}).pop(name, None)
+        else:
+            schema = _model(*_AUTHORS[kind[len("policy_author_"):]])
+    elif kind == "policy_selection":
+        schema = _selection(packet)
+        if packet.get("packet_version"):
+            metadata["packet_version"] = packet["packet_version"]
+    elif kind == "policy_audit":
+        schema = packet.get("output_schema")
+        if not isinstance(schema, dict) or not schema.get("properties"):
+            raise FrameworkError("output_contract_missing", "Audit packet has no declared output schema")
+        metadata = {"protocol": packet["protocol"]}
+    elif kind in {"research_reviewer", "research_arbiter"}:
+        schema = _review(packet, kind == "research_arbiter")
+    elif kind in {"topic_alignment", "experiment_alignment", "claim_alignment"}:
+        schema = _alignment(kind, packet)
+    elif kind == "p2_experiment_card":
+        schema = _card()
+    elif kind == "p2_idea_revision":
+        schema = _model("p2.models", "P2IdeaDraft")
+        for key in ("gap_id", "operator"):
+            schema["required"].remove(key)
+            if key in packet.get("idea", {}):
+                schema["properties"][key] = {"const": packet["idea"][key]}
+    elif kind == "implementation_verifier":
+        schema = _object({"verdict": {"enum": ["accepted", "rejected", "insufficient"]},
+            "reason": {"type": "string", "minLength": 1},
+            "findings": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "coverage": _strings(["protocol", "analysis", "isolation"])})
+        if packet.get('preparation_requirements'):
+            answers = _object({'requirement_id':{'enum':[n['requirement_id'] for n in packet['preparation_requirements']]},
+                'verdict':{'enum':['satisfied','unsupported']},'reason':{'type':'string','minLength':3},
+                'evidence_refs':_strings(list(packet.get('requirement_evidence', {})))})
+            schema['properties']['requirement_results'] = {'type':'array','items':answers,
+                'minItems':len(packet['preparation_requirements']),'maxItems':len(packet['preparation_requirements'])}
+            schema['required'].append('requirement_results')
+    else:
+        raise FrameworkError("output_contract_missing", f"No explicit output contract is defined for role {kind}")
+    metadata.update({key: packet[key] for key in ("packet_id", "stage", "role", "paper_id", "section_id", "section_title")
+                     if key in packet})
+    correction = ({"mode": "policy_task"} if kind == "policy_selection" else
+                  {"mode": "author_draft"} if kind in AUTHOR_DRAFT_ROLES else
+                  {"mode": "source_draft"} if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else
+                  {"mode": "preparation_task"} if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1' else None)
+    from ..policy.action_contract import CONCLUSION_NOTE_ALIASES
+    references = {}
+    if kind in {"research_reviewer", "research_arbiter"}:
+        from ..research.references import reference_aliases, REVIEW_REFERENCE_FIELDS
+        aliases = reference_aliases(packet["packet"])
+        if aliases:
+            references = {"reference_aliases": aliases, "reference_fields": REVIEW_REFERENCE_FIELDS}
+    plan_packet = kind == 'policy_author_experiment_plan' and packet.get('author_contract_version') in {'experiment-plan-design/v3','experiment-plan-design/v4'}
+    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
+                          wire_version="selection-catalog/v1" if kind == "policy_selection" and
+                          packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
+                          **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),
+                          **({"version": "structured-output/v2", "correction_policy": correction} if correction else {}))
+
+
+def semantic_failure(db, client, error, validator_id):
+    """Keep fixture semantics, but durably block an actual live consumer failure."""
+    from .operations import OperationService
+    from .output import record_semantic_failure
+    call_id = getattr(client, "last_call_id", None)
+    if call_id and OperationService(db.conn).get(call_id) is not None:
+        return record_semantic_failure(db.conn, call_id, error, validator_id)
+    return error
+
+
+def require_live_contract(db, client, condition, message, validator_id):
+    """Do not let legacy fixture filtering discard invalid live scientific fields."""
+    if not condition:
+        error = FrameworkError("invalid_scientific_output", message)
+        blocked = semantic_failure(db, client, error, validator_id)
+        if blocked is not error:
+            raise blocked

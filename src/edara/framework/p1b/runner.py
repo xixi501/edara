@@ -11,6 +11,8 @@ import json
 import uuid
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control, client_configs
+
 from ..domain.contracts import FrameworkError
 from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
@@ -53,31 +55,8 @@ class P1bRunner:
             raise FrameworkError("p1a_map_missing", "P1b needs the P1a Evidence Map first")
         if self.db.meta_get("p1b_budget_microusd") is None:
             self.db.meta_set("p1b_budget_microusd", str(self.budget_microusd))
-        else:
-            self.budget_microusd = int(self.db.meta_get("p1b_budget_microusd"))
         self.db.meta_set("p1b_run_id", self.db.meta_get("p1b_run_id") or uuid.uuid4().hex)
         self.policy = P1bPolicy()
-        self._reconcile()
-
-    def _reconcile(self):
-        """Conservatively close P1b work left by a previous process."""
-        stale_calls = self.db.fetchall(
-            "SELECT c.call_id,c.held_microusd FROM calls c JOIN jobs j ON j.job_id=c.job_id "
-            "WHERE j.phase='p1b' AND c.phase IN ('prepared','dispatching','received_raw')")
-        for row in stale_calls:
-            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
-                            (row["held_microusd"] or 0, "p1b_process_restart_before_settlement", now(),
-                             row["call_id"]))
-        if stale_calls:
-            self.db.conn.commit()
-            self.db.event("p1b", "stale_calls_closed", None, {"calls": len(stale_calls)})
-        running = self.db.fetchall("SELECT job_id FROM jobs WHERE phase='p1b' AND status='running'")
-        for row in running:
-            self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
-                            ("p1b_process_restart", now(), row["job_id"]))
-        if running:
-            self.db.conn.commit()
-            self.db.event("p1b", "stale_jobs_blocked", None, {"jobs": len(running)})
 
     def _record(self, state, decision):
         decision_id = "dec-" + uuid.uuid4().hex[:16]
@@ -89,25 +68,27 @@ class P1bRunner:
         self.db.event("p1b", "policy_decision", decision_id, {"action": decision.action})
 
     def _start(self, kind: str, payload: dict) -> str:
-        job_id = "job-" + uuid.uuid4().hex[:16]
-        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (job_id, self.paper_id, kind, "p1b", "running", payload_json, _sha(payload_json), 1, now(), now()))
-        self.db.conn.commit()
-        return job_id
+        return start_job(self.db, kind=kind, phase="p1b", payload=payload, paper_id=self.paper_id)
 
     def _finish(self, job_id: str, result: dict):
-        self.db.execute("UPDATE jobs SET status='done', result=?, finished_at=? WHERE job_id=?",
-                        (json.dumps(result, ensure_ascii=False, sort_keys=True), now(), job_id))
-        self.db.conn.commit()
+        status = "done"
+        finish_job(self.db, job_id, status=status, result=result)
 
     def _fail(self, job_id: str, error: Exception):
-        self.db.execute("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
-                        (str(error), now(), job_id))
-        self.db.conn.commit()
+        raise_if_control(error)
+        finish_job(self.db, job_id, status="failed", error=error)
 
     def run(self) -> dict:
+        origin = getattr(self.db, "research_execution_context", {})
+        return execute_stage(self.db, kind="p1b", budget_microusd=self.budget_microusd,
+                             config={"mode": self.mode, "profiles": client_configs(gap=self.gap_client, idea=self.idea_client, critic=self.critic_client),
+                                     "paper_id": self.paper_id, "max_steps": self.max_steps,
+                                     "search_client": type(self.search_client).__module__ + "." + type(self.search_client).__qualname__},
+                             source=origin.get("source", "system"), actor=origin.get("actor", "p1b"),
+                             execution_id=origin.get("execution_id"),
+                             run=lambda: self._run())
+
+    def _run(self) -> dict:
         if not all((self.gap_client, self.idea_client, self.critic_client, self.search_client)):
             return self.summary("error", "P1b clients/search are not configured")
         for _ in range(self.max_steps):

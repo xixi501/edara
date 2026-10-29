@@ -1,0 +1,174 @@
+"""Formal Idea output bindings over the existing admitted-material packet.
+
+The packet builder owns admission. This module shares its identifier set between
+the author schema and consumer; it grants no evidence or qualification.
+"""
+from __future__ import annotations
+
+import json
+
+from ..domain.contracts import FrameworkError
+from ..execution.output_contract import OutputContract, strict_equal
+from ..execution.store import has_table, rows
+from ..p2.models import P2IdeaDraft
+
+
+IDEA_AUTHOR_CONTRACT = "idea-evidence/v1"
+PLAN_AUTHOR_CONTRACT = "experiment-plan-design/v2"
+
+
+def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=False, version=None):
+    from .plan_revision import configure_plan_packet as configure
+    return configure(packet, base_version_id=base_version_id, retain_plan_eligible=retain_plan_eligible,
+                     **({'version':version} if version else {}))
+
+def keep_plan_payload(value, packet):
+    target=packet.get('retain_plan_version')
+    if not target or set(value)!={'keep_plan','plan_version_id','reason'} or value.get('keep_plan') is not True or value.get('plan_version_id')!=target or not isinstance(value.get('reason'),str) or len(value['reason'].strip())<3:
+        raise FrameworkError('experiment_plan_binding_invalid','Retaining a Plan requires the exact delegated version and an explicit Designer reason')
+    from .plan_revision import PLAN_EDIT_CONTRACTS
+    if packet.get('author_contract_version') in PLAN_EDIT_CONTRACTS and packet.get('retain_plan_eligible') is not True:
+        raise FrameworkError('experiment_plan_binding_invalid','An ineligible Plan cannot be retained as qualified')
+    return value
+
+
+def plan_output_schema(packet):
+    """The author and its consumer share exact task scope, not execution grants."""
+    from ..experiments.models import ExperimentPlan
+    from .plan_revision import PLAN_REVISION_CONTRACT, PLAN_SOURCE_CONTRACT, PLAN_EDIT_CONTRACTS, LOCKED_FIELDS, POLICY_REASONS, resource_schema
+    parents = [p["version_id"] for p in packet.get("upstream", []) if p.get("kind") == "proposal"]
+    selected = packet.get("experimental_materials", {}).get("target_rq_ids", [])
+    version = packet.get("author_contract_version")
+    if (version not in {PLAN_AUTHOR_CONTRACT, *PLAN_EDIT_CONTRACTS} or len(parents) != 1
+            or not packet.get("mandate_version") or not selected or len(set(selected)) != len(selected)
+            or not set(selected) <= set(packet.get("topic", {}).get("scope_rq_ids", []))):
+        raise FrameworkError("author_contract_invalid", "Plan design requires its exact Proposal, mandate and nonempty authorized question subset")
+    schema = ExperimentPlan.model_json_schema()
+    # This marker is issued by the consumer, never an author-controlled field.
+    schema['properties'].pop('design_contract', None)
+    if version != PLAN_REVISION_CONTRACT:
+        schema['properties'].pop('requirement_interpretations', None)
+        for name in ('RequirementInterpretation', 'RequirementInterpretationPart'):
+            schema.get('$defs', {}).pop(name, None)
+    if version != PLAN_SOURCE_CONTRACT:
+        schema['properties'].pop('requirement_classifications', None)
+        for name in ('RequirementClassification','RequirementSourcePart'):
+            schema.get('$defs',{}).pop(name,None)
+    schema["properties"]["proposal_version_id"] = {"const": parents[0]}
+    schema["properties"]["mandate_version"] = {"const": packet["mandate_version"]}
+    schema["properties"]["rq_ids"] = {"type": "array", "items": {"enum": sorted(selected)},
+        "uniqueItems": True, "minItems": len(selected), "maxItems": len(selected)}
+    if version in PLAN_EDIT_CONTRACTS:
+        resource = resource_schema()
+        schema.setdefault('$defs', {}).update(resource.pop('$defs', {}))
+        schema['properties']['resource_requirements'] = resource
+        requirement_ids = sorted({item['requirement_id'] for item in packet.get('plan_requirements', [])
+                                  if isinstance(item, dict) and item.get('requirement_id')})
+        requirement_type = 'RequirementClassification' if version == PLAN_SOURCE_CONTRACT else 'RequirementInterpretation'
+        schema['$defs'][requirement_type]['properties']['requirement_id'] = (
+            {'type':'string','enum':requirement_ids} if requirement_ids else False)
+        if packet.get('target') is not None:
+            base = packet.get('base_version_id')
+            if not isinstance(base, str) or not base:
+                raise FrameworkError('author_contract_invalid','A Plan revision must name its exact base version')
+            fields = {key:value for key,value in schema['properties'].items() if key not in LOCKED_FIELDS}
+            schema = {'type':'object','properties':{
+                'base_version_id':{'const':base},
+                'replacements':{'type':'object','properties':fields,'minProperties':1,'additionalProperties':False},
+                'reason':{'type':'string','minLength':3}},
+                'required':['base_version_id','replacements','reason'],'additionalProperties':False,
+                '$defs':schema.get('$defs',{})}
+            if version == PLAN_SOURCE_CONTRACT:
+                schema['properties']['replacements']['minProperties']=0
+                schema['properties']['definition_moves']={'type':'array','minItems':1,'items':{
+                    'type':'object','properties':{'source':{'type':'string','pattern':'^/'},
+                        'target':{'type':'string','pattern':'^/'},'uses':{'type':'array','items':{'type':'string','pattern':'^/'},'uniqueItems':True}},
+                    'required':['source','target','uses'],'additionalProperties':False}}
+                schema['anyOf']=[{'properties':{'base_version_id':True,'reason':True,'definition_moves':True,
+                    'replacements':{'type':'object','minProperties':1,'additionalProperties':True}}},
+                    {'required':['definition_moves']}]
+    branches = [schema]
+    if version in PLAN_EDIT_CONTRACTS and packet.get('target') is not None:
+        branches.append({'type':'object','properties':{
+            'base_version_id':{'const':packet['base_version_id']},
+            'needs_policy':{'enum':list(POLICY_REASONS)},'reason':{'type':'string','minLength':3}},
+            'required':['base_version_id','needs_policy','reason'],'additionalProperties':False})
+    if packet.get('retain_plan_version') and (version not in PLAN_EDIT_CONTRACTS or packet.get('retain_plan_eligible') is True):
+        branches.append({'type':'object','properties':{'keep_plan':{'const':True},
+            'plan_version_id':{'const':packet['retain_plan_version']},'reason':{'type':'string','minLength':3}},
+            'required':['keep_plan','plan_version_id','reason'],'additionalProperties':False})
+    if len(branches)>1:
+        definitions=schema.pop('$defs',{})
+        schema={'oneOf':branches,'$defs':definitions}
+    return OutputContract(role="policy_author_experiment_plan", schema=schema,
+        semantic_validator=version).model_dump(mode="json", by_alias=True)["schema"]
+
+
+def idea_evidence_ids(packet):
+    return tuple(sorted({item["evidence_id"] for item in packet.get("evidence", [])
+                         if isinstance(item, dict) and isinstance(item.get("evidence_id"), str)
+                         and item["evidence_id"]}))
+
+
+def idea_output_schema(packet):
+    if packet.get("author_contract_version") != IDEA_AUTHOR_CONTRACT:
+        raise FrameworkError("author_contract_invalid", "A new formal Idea needs the explicit supported author contract")
+    permitted = idea_evidence_ids(packet)
+    if not permitted:
+        raise FrameworkError("body_evidence_required", "A formal Idea requires admitted body evidence in its packet")
+    schema = P2IdeaDraft.model_json_schema()
+    schema["properties"]["evidence_ids"] = {"type": "array", "minItems": 1,
+                                            "items": {"type": "string", "enum": list(permitted)}}
+    schema["required"] = [*schema.get("required", []), "evidence_ids"]
+    # Use the same closed representation shown on the effective provider wire.
+    return OutputContract(role="policy_author_idea", schema=schema,
+        semantic_validator=IDEA_AUTHOR_CONTRACT).model_dump(mode="json", by_alias=True)["schema"]
+
+
+def validate_idea_evidence(payload, packet):
+    citations = payload.get("evidence_ids")
+    if not citations:
+        raise FrameworkError("body_evidence_required", "A formal Idea must cite at least one admitted body evidence item")
+    if not set(citations) <= set(idea_evidence_ids(packet)):
+        raise FrameworkError("evidence_not_allowed", "The author cited evidence outside the delegated packet")
+
+
+def original_author_request(conn, *, job_id, kind, system, packet):
+    """Reuse this slot's original wire only after checking all scientific input.
+
+    Like saved-selection replay and archived mandatory-read bindings, schema
+    evolution cannot authorize substitution of another scientific request.
+    """
+    if kind == "idea" and packet.get("author_contract_version") != IDEA_AUTHOR_CONTRACT:
+        raise FrameworkError("author_contract_invalid", "Unknown or missing formal Idea author contract")
+    if not has_table(conn, "execution_operations"):
+        return None
+    continuation = (" OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id=?)"
+                    if has_table(conn, "execution_continuations") else "")
+    arguments = ("policy_author_" + kind, job_id, job_id) if continuation else ("policy_author_" + kind, job_id)
+    saved = rows(conn, "SELECT o.request_json FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
+                 "WHERE c.kind=? AND (o.job_id=?" + continuation + ")", arguments)
+    if len(saved) > 1:
+        raise FrameworkError("operation_identity_conflict", "One author slot has multiple original operations")
+    if not saved:
+        return None
+    request = json.loads(saved[0]["request_json"])
+    try:
+        original = json.loads(request["user"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise FrameworkError("operation_identity_conflict", "Original author packet is not verifiable") from error
+    from .plan_revision import PLAN_EDIT_CONTRACTS
+    if not isinstance(original, dict) or original.get("author_contract_version") not in {None, IDEA_AUTHOR_CONTRACT, PLAN_AUTHOR_CONTRACT, *PLAN_EDIT_CONTRACTS}:
+        raise FrameworkError("author_contract_invalid", "Original author contract is unsupported")
+    current = json.loads(json.dumps(packet, ensure_ascii=False))
+    def science(value):
+        value = {key: item for key, item in value.items()
+                 if key not in {"output_schema", "author_contract_version", "authoring_guidance"}}
+        # These fields are a current read projection, not changes to the frozen task.
+        value["problems"] = [{k: v for k, v in problem.items()
+                              if k not in {"feedback", "applicability", "blocking_current", "status"}}
+                             for problem in value.get("problems", [])]
+        return value
+    if request.get("system") != system or not strict_equal(science(original), science(current)):
+        raise FrameworkError("operation_identity_conflict", "Original author task, evidence or requirements differ from this request")
+    return request

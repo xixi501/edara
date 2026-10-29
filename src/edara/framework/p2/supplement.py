@@ -1,4 +1,4 @@
-"""Policy-triggered, bounded supplement: one request -> one paper -> targeted retarget."""
+"""Bounded evidence acquisition; scientific follow-up requires another Policy action."""
 from __future__ import annotations
 
 import hashlib
@@ -6,11 +6,13 @@ import json
 import uuid
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, client_configs, review_configs, input_file
+
 from ..p1a.db import Database, now
+from ..domain.contracts import FrameworkError
 from ..scout.admission import AdmissionRunner
 from ..scout.runner import ScoutRunner
 from .db import ensure_schema
-from .targeted import retarget
 from ..scout.query import short_query, terms as query_terms
 
 
@@ -40,8 +42,6 @@ def _passes_gate(query: str, title: str, abstract: str) -> bool:
     matched = sum(1 for word in words if word in text)
     if matched < min(2, len(words)):
         return False
-    if "codebleu" in words and not any(word in text for word in ("codebleu", "pass@", "code generation")):
-        return False
     return True
 
 
@@ -70,7 +70,7 @@ def detect(db: Database) -> dict | None:
             code = str(finding.get("code", ""))
             if "BASELINE" in code or "COMPARABILITY" in code or "COUNTER" in code or "SMALL_EVAL" in code:
                 return {"trigger": code, "target_kind": target_kind, "target_id": row["target_id"],
-                        "query": "code generation baseline evaluation evidence",
+                        "query": _query(db, finding.get("message", code)),
                         "reason": finding.get("message", code)}
     return None
 
@@ -90,13 +90,44 @@ def create_request(db: Database, trigger: dict, *, max_results: int = 2,
     db.conn.commit()
     db.event("p2", "supplement_requested", request_id, {"trigger": trigger["trigger"],
                                                          "target": trigger["target_id"]})
-    return db.fetchone("SELECT * FROM p2_supplement_requests WHERE request_id=?", (request_id,))
+    return dict(db.fetchone("SELECT * FROM p2_supplement_requests WHERE request_id=?", (request_id,)))
 
 
 def run_request(workspace: str | Path, request_id: str, *, search_client, admission_mode: str = "fake",
                 document: str | Path | None = None, admission_model_config: str | Path | None = None,
                 parser_config: dict | None = None, critic_client, method_client,
-                threshold: float = 0.01, min_relevance: int = 3) -> dict:
+                threshold: float = 0.01, min_relevance: int = 3,
+                reviewers=None, arbiter=None, review_mode=None,
+                execution_context=None, requirements=()) -> dict:
+    scope_db = Database(Path(workspace) / "research.db")
+    try:
+        from ..policy.runtime import freeze_runtime_config
+        frozen = freeze_runtime_config({"admission_model_config": admission_model_config,
+                                         "parser_config": parser_config})
+        record = scope_db.fetchone("SELECT budget_microusd FROM p2_supplement_requests WHERE request_id=?", (request_id,))
+        if record is None:
+            raise ValueError("supplement request missing")
+        origin = execution_context or {}
+        scope_db.research_execution_context = origin
+        return execute_stage(scope_db, kind="supplement", budget_microusd=int(record["budget_microusd"]),
+            config={"target": request_id, "threshold": threshold, "min_relevance": min_relevance,
+                    "review_mode": review_mode, "requirements": list(requirements),
+                    "profiles": client_configs(critic=critic_client, method=method_client),
+                    "reviews": review_configs(reviewers, arbiter), "admission": frozen,
+                    "mode": admission_mode, "document": input_file(document)},
+            source=origin.get("source", "system"), actor=origin.get("actor", "supplement"),
+            execution_id=origin.get("execution_id"),
+            run=lambda: _run_request(workspace=workspace, request_id=request_id, search_client=search_client, admission_mode=admission_mode, document=document, admission_model_config=frozen["admission_model_config"], parser_config=frozen["parser_config"], critic_client=critic_client, method_client=method_client, threshold=threshold, min_relevance=min_relevance, reviewers=reviewers, arbiter=arbiter, review_mode=review_mode, execution_context=execution_context, requirements=requirements))
+    finally:
+        scope_db.close()
+
+
+def _run_request(workspace: str | Path, request_id: str, *, search_client, admission_mode: str = "fake",
+                document: str | Path | None = None, admission_model_config: str | Path | None = None,
+                parser_config: dict | None = None, critic_client, method_client,
+                threshold: float = 0.01, min_relevance: int = 3,
+                reviewers=None, arbiter=None, review_mode=None,
+                execution_context=None, requirements=()) -> dict:
     workspace = Path(workspace)
     db = Database(workspace / "research.db")
     ensure_schema(db)
@@ -107,7 +138,7 @@ def run_request(workspace: str | Path, request_id: str, *, search_client, admiss
         db.execute("UPDATE p2_supplement_requests SET status='running', updated_at=? WHERE request_id=?",
                    (now(), request_id))
         db.conn.commit()
-        scout = ScoutRunner(workspace, search_client, mode="fake", max_results=int(request["max_results"]),
+        scout = ScoutRunner(workspace, search_client, mode=admission_mode, max_results=int(request["max_results"]),
                             max_queries=1)
         try:
             scout.run(request["query"], [request["query"]])
@@ -139,13 +170,12 @@ def run_request(workspace: str | Path, request_id: str, *, search_client, admiss
                    ("scout-" + hit["hit_id"], admitted["paper_id"], hit["title"], hit["external_id"],
                     admitted["pdf"], "admitted", now()))
         db.conn.commit()
-        targeted = retarget(workspace, admitted["paper_id"], threshold=threshold,
-                            critic_client=critic_client, method_client=method_client)
         db.execute("UPDATE p2_supplement_requests SET status=?, paper_id=?, updated_at=? WHERE request_id=?",
-                   (targeted["status"], admitted["paper_id"], now(), request_id))
+                   ("done", admitted["paper_id"], now(), request_id))
         db.conn.commit()
         db.event("p2", "supplement_completed", request_id,
-                 {"paper_id": admitted["paper_id"], "retarget": targeted["status"]})
-        return {"status": targeted["status"], "request_id": request_id, "admission": admitted, "retarget": targeted}
+                 {"paper_id": admitted["paper_id"], "scientific_follow_up": "policy_decision_required"})
+        return {"status": "done", "request_id": request_id, "admission": admitted,
+                "scientific_follow_up": "policy_decision_required"}
     finally:
         db.close()

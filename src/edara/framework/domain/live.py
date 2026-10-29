@@ -39,9 +39,12 @@ class ModelProfile(Contract):
         description="Legacy fixed-request timeout; max_available requests use their recorded capacity timeout.")
     model_family: str
     tool_protocol: Literal["native", "single_action_json/v1"] = "native"
-    capacity_policy: Literal["max_available/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    capacity_policy: Literal["max_available/v1", "max_available/v2"] | None = Field(default=None, exclude_if=lambda value: value is None,
+        description="v2 reserves the evidenced context ceiling as billable input, without byte-based context rejection. v1 preserves historical byte estimation.")
     capability_checked_on: str | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning_in_output: bool | None = Field(default=None, strict=True, exclude_if=lambda value: value is None)
+    structured_output: dict | None = Field(default=None, exclude_if=lambda value: value is None,
+        description="Explicit endpoint-bound structured output capability: mode, endpoint, evidence and verified. Absent means only documented official endpoint defaults or prompt-only unknown capability.")
 
 
 class RetrievalPolicy(Contract):
@@ -121,7 +124,7 @@ class LiveRunConfig(Contract):
         if self.models["judge_a"].model_family == self.models["judge_b"].model_family:
             raise ValueError("External evaluation requires two distinct model families")
         policies = {model.capacity_policy for model in self.models.values()}
-        if "max_available/v1" in policies and policies != {"max_available/v1"}:
+        if policies & {"max_available/v1", "max_available/v2"} and (None in policies or len(policies) != 1):
             raise ValueError("Maximum capacity must cover every configured live role, including summaries and judges")
         return self
 

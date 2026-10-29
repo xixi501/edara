@@ -6,12 +6,16 @@ import json
 import uuid
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control, client_configs, review_configs
+
 from ..domain.contracts import FrameworkError
-from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
-from .agents import Editor, FinalReviewer, write_proposal
+from .agents import Editor, FinalReviewer, write_proposal, bound_proposal
 from ..topic.contract import ensure_from_brief
 from .db import ensure_schema
+from ..p2.state import (prepare as prepare_research, selected_idea, selected_method,
+                        service as research_service)
+from ..research.service import ResearchService
 
 
 def _sha(value: str) -> str:
@@ -20,201 +24,128 @@ def _sha(value: str) -> str:
 
 class P3Runner:
     def __init__(self, workspace: str | Path, *, mode: str = "live", budget_microusd: int = 1_000_000,
-                 editor_client=None, reviewer_client=None, alignment_panel=None,
-                 experiment_panel=None, claim_panel=None):
+                 editor_client=None, reviewer_client=None, reviewers=None, arbiter=None,
+                 execution_context=None, requirements=()):
         self.workspace = Path(workspace)
         self.mode = mode
         self.budget_microusd = int(budget_microusd)
         self.editor_client = editor_client
         self.reviewer_client = reviewer_client
-        self.alignment_panel = alignment_panel
-        self.experiment_panel = experiment_panel
-        self.claim_panel = claim_panel
+        self.reviewers, self.arbiter = reviewers, arbiter
         self.db = Database(self.workspace / "research.db")
+        self.db.research_execution_context = execution_context or {"source": "system"}
+        self.db.research_requirements = list(requirements)
         ensure_schema(self.db)
         ensure_from_brief(self.db)
-        promoted = self.db.fetchone("SELECT * FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'")
-        method = self.db.fetchone("SELECT * FROM p2_methods ORDER BY rowid DESC LIMIT 1")
-        if promoted is None or method is None:
+        try:
+            prepare_research(self.db, self.mode)
+            self.idea_version = selected_idea(self.db)
+            self.method_version = selected_method(self.db)
+        except FrameworkError as error:
             self.db.close()
-            raise FrameworkError("p2_artifact_missing", "P3 needs a promoted P2 idea and Method/Plan")
-        self.promoted = dict(promoted)
-        self.method = dict(method)
+            raise FrameworkError("p2_artifact_missing", "P3 requires exact qualified Idea and Method revisions: " + str(error)) from error
         self.db.meta_set("p3_mode", self.mode)
         self.db.meta_set("p3_schema", "edara.p3/v1")
         if self.db.meta_get("p3_budget_microusd") is None:
             self.db.meta_set("p3_budget_microusd", str(self.budget_microusd))
-        else:
-            self.budget_microusd = int(self.db.meta_get("p3_budget_microusd"))
         self.db.meta_set("p3_run_id", self.db.meta_get("p3_run_id") or uuid.uuid4().hex)
-        self._reconcile()
-
-    def _reconcile(self):
-        stale = self.db.fetchall(
-            "SELECT c.call_id,c.held_microusd FROM calls c JOIN jobs j ON j.job_id=c.job_id "
-            "WHERE j.phase='p3' AND c.phase IN ('prepared','dispatching','received_raw')")
-        for row in stale:
-            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
-                            (row["held_microusd"] or 0, "p3_process_restart_before_settlement", now(), row["call_id"]))
-        running = self.db.fetchall("SELECT job_id FROM jobs WHERE phase='p3' AND status='running'")
-        for row in running:
-            self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
-                            ("p3_process_restart", now(), row["job_id"]))
-        if stale or running:
-            self.db.conn.commit()
-            self.db.event("p3", "reconcile", None, {"calls": len(stale), "jobs": len(running)})
 
     def _start(self, kind: str, payload: dict) -> str:
-        job_id = "job-" + uuid.uuid4().hex[:16]
-        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (job_id, "p3", kind, "p3", "running", payload_json, _sha(payload_json), 1, now(), now()))
-        self.db.conn.commit()
-        return job_id
+        return start_job(self.db, kind=kind, phase="p3", payload=payload, paper_id="p3")
 
     def _finish(self, job_id: str, result: dict):
-        self.db.execute("UPDATE jobs SET status='done', result=?, finished_at=? WHERE job_id=?",
-                        (json.dumps(result, ensure_ascii=False, sort_keys=True), now(), job_id))
-        self.db.conn.commit()
+        status = "done"
+        finish_job(self.db, job_id, status=status, result=result)
 
     def _fail(self, job_id: str, error: Exception):
-        self.db.execute("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
-                        (str(error), now(), job_id))
-        self.db.conn.commit()
+        raise_if_control(error)
+        finish_job(self.db, job_id, status="failed", error=error)
 
     def run(self, *, rerun_review: bool = False, force_new: bool = False) -> dict:
-        if self.editor_client is None or self.reviewer_client is None:
-            return self.summary("error", "P3 clients are not configured")
+        origin = getattr(self.db, "research_execution_context", {})
+        return execute_stage(self.db, kind="p3", budget_microusd=self.budget_microusd,
+                             config={"mode": self.mode, "reviews": review_configs(self.reviewers, self.arbiter), "profiles": client_configs(editor=self.editor_client),
+                                     "rerun_review": rerun_review, "force_new": force_new,
+                                     "idea_version_id": self.idea_version["version_id"], "method_version_id": self.method_version["version_id"],
+                                     "requirements": getattr(self.db, "research_requirements", [])},
+                             source=origin.get("source", "system"), actor=origin.get("actor", "p3"),
+                             execution_id=origin.get("execution_id"),
+                             run=lambda: self._run(rerun_review=rerun_review, force_new=force_new))
+
+    def _run(self, *, rerun_review: bool = False, force_new: bool = False) -> dict:
+        if self.editor_client is None:
+            return self.summary("error", "P3 Editor is not configured")
+        try:
+            from ..p2.state import stage_review_clients
+            self.reviewers, self.arbiter = stage_review_clients(self.db, "proposal", self.reviewers, self.arbiter, self.mode)
+        except FrameworkError as error:
+            return self.summary(error.code, str(error))
         proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
-        old_payload = None
-        if force_new and proposal is not None:
-            claims = [dict(row) for row in self.db.fetchall("SELECT * FROM p3_claims WHERE proposal_id=?",
-                                                             (proposal["proposal_id"],))]
-            old_payload = {"proposal": dict(proposal), "claims": claims}
-            archive_id = "p3archive-" + _sha(json.dumps(old_payload, sort_keys=True, ensure_ascii=False))[:24]
-            self.db.execute("INSERT OR IGNORE INTO p3_proposal_archive(archive_id,proposal_id,payload,created_at) "
-                            "VALUES(?,?,?,?)",
-                            (archive_id, proposal["proposal_id"],
-                             json.dumps(old_payload, ensure_ascii=False, sort_keys=True), now()))
-            self.db.conn.commit()
+        if proposal is not None:
+            payload = json.loads(proposal["content_json"])
+            try:
+                version, qualification, review_status = bound_proposal(self.db, proposal)
+            except FrameworkError as error:
+                if not force_new:
+                    return self.summary(error.code, str(error))
+            else:
+                same_method = payload.get("method_version_id") == self.method_version["version_id"]
+                if same_method and qualification.get("review_bundle_id") and review_status in {"pending", "unavailable"}:
+                    return self.summary("review_unavailable", "Recover the existing unsettled review attempt before continuing")
+                if not same_method and not force_new:
+                    return self.summary("stale_proposal", "Historical Proposal is not bound to the current Method; explicitly request a new version")
         if proposal is None or force_new:
-            job = self._start("p3_editor", {"force_new": force_new})
+            job = self._start("p3_editor", {"force_new": force_new, "method_version_id": self.method_version["version_id"]})
             try:
                 result = Editor(self.db, self.editor_client).run(job)
-            except BudgetExceeded as error:
-                self._fail(job, error)
-                return self.summary("budget_exceeded", str(error))
-            except FrameworkError as error:
-                self._fail(job, error)
-                return self.summary(error.code, str(error))
+                self._finish(job, result)
             except Exception as error:
                 self._fail(job, error)
-                return self.summary("error", str(error))
-            self._finish(job, result)
-            proposal = self.db.fetchone("SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
-            if force_new and old_payload and proposal["proposal_id"] == old_payload["proposal"]["proposal_id"]:
-                old = old_payload["proposal"]
-                self.db.execute("UPDATE p3_proposals SET status=?,title=?,content_md=?,content_json=?,"
-                                "content_sha256=?,updated_at=? WHERE proposal_id=?",
-                                (old["status"], old["title"], old["content_md"], old["content_json"],
-                                 old["content_sha256"], now(), old["proposal_id"]))
-                self.db.execute("DELETE FROM p3_claims WHERE proposal_id=?", (old["proposal_id"],))
-                for claim in old_payload["claims"]:
-                    self.db.execute("INSERT OR REPLACE INTO p3_claims(claim_id,proposal_id,section,text,evidence_ids,created_at) "
-                                    "VALUES(?,?,?,?,?,?)",
-                                    (claim["claim_id"], claim["proposal_id"], claim["section"], claim["text"],
-                                     claim["evidence_ids"], claim["created_at"]))
-                self.db.conn.commit()
-                raise FrameworkError("proposal_id_collision",
-                                     "Versioned P3 generation produced the same proposal_id; old proposal restored")
-        contract = ensure_from_brief(self.db)
-        if self.alignment_panel is not None:
-            if contract is not None:
-                gate = self.alignment_panel.evaluate(
-                    contract, json.loads(proposal["content_json"]), kind="p3_proposal",
-                    target_id=proposal["proposal_id"], artifact_sha256=proposal["content_sha256"],
-                    job_id=f"p3-alignment-{proposal['proposal_id']}")
-                verdict = gate["decision"]["verdict"]
-                self.db.event("p3", "topic_alignment_reviewed", proposal["proposal_id"], gate)
-                if verdict != "aligned":
-                    self.db.execute("UPDATE p3_proposals SET status='incomplete', updated_at=? WHERE proposal_id=?",
-                                    (now(), proposal["proposal_id"]))
-                    self.db.conn.commit()
-                    return {**self.summary("topic_misaligned"), "alignment": gate}
-        for panel, status in ((self.experiment_panel, "experiment_not_ready"),
-                              (self.claim_panel, "claim_unsupported")):
-            if panel is None or contract is None:
-                continue
-            gate = panel.evaluate(contract, json.loads(proposal["content_json"]), kind=panel.kind,
-                                  target_id=proposal["proposal_id"],
-                                  artifact_sha256=proposal["content_sha256"] or "",
-                                  job_id=f"p3-{panel.kind}-{proposal['proposal_id']}")
-            self.db.event("p3", f"{panel.kind}_reviewed", proposal["proposal_id"], gate)
-            if gate["decision"]["verdict"] != "aligned":
-                self.db.execute("UPDATE p3_proposals SET status='incomplete', updated_at=? WHERE proposal_id=?",
-                                (now(), proposal["proposal_id"]))
-                self.db.conn.commit()
-                return {**self.summary(status), panel.kind: gate}
-        review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
-                                  "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
-        if review is None or rerun_review:
-            job = self._start("p3_final_review", {})
-            try:
-                result = FinalReviewer(self.db, self.reviewer_client).run(job)
-            except BudgetExceeded as error:
-                self._fail(job, error)
-                return self.summary("budget_exceeded", str(error))
-            except FrameworkError as error:
-                self._fail(job, error)
-                return self.summary(error.code, str(error))
-            except Exception as error:
-                self._fail(job, error)
-                return self.summary("error", str(error))
-            self._finish(job, result)
+                return self.summary(getattr(error, "code", "error"), str(error))
+            proposal = self.db.fetchone("SELECT * FROM p3_proposals WHERE proposal_id=?", (result["proposal_id"],))
+        for revision_round in range(2):
+            payload = json.loads(proposal["content_json"])
+            version = research_service(self.db).get_version(payload["research_version_id"])
             review = self.db.fetchone("SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
-                                      "ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
-        revisions = self.db.fetchone("SELECT COUNT(*) n FROM p3_revisions")["n"]
-        if review and review["verdict"] in {"incomplete", "rejected"} and revisions == 0:
-            findings = json.loads(review["findings"])
-            job = self._start("p3_revision", {"findings": findings})
+                                      "AND target_sha256=? AND reviewer='r1-derived-summary/v1' ORDER BY rowid DESC LIMIT 1",
+                                      (proposal["proposal_id"], version["content_hash"]))
+            if review is None or rerun_review:
+                job = self._start("p3_stage_review", {"version_id": version["version_id"]})
+                try:
+                    result = FinalReviewer(self.db, self.reviewer_client, reviewers=self.reviewers,
+                                           arbiter=self.arbiter, mode=self.mode).run(job, proposal["proposal_id"])
+                    self._finish(job, result)
+                except Exception as error:
+                    self._fail(job, error)
+                    return self.summary(getattr(error, "code", "error"), str(error))
+                review = self.db.fetchone("SELECT * FROM reviews WHERE review_id=?", (result["review_id"],))
             try:
-                result = Editor(self.db, self.editor_client).run(job, findings)
-            except BudgetExceeded as error:
-                self._fail(job, error)
-                return self.summary("budget_exceeded", str(error))
+                _, qualification, review_status = bound_proposal(self.db, proposal, require_review=True)
             except FrameworkError as error:
-                self._fail(job, error)
                 return self.summary(error.code, str(error))
+            if review_status not in {"needs_revision", "blocked"} or revision_round:
+                break
+            job = self._start("p3_revision", {"version_id": version["version_id"], "findings": json.loads(review["findings"])})
+            try:
+                result = Editor(self.db, self.editor_client).run(job, json.loads(review["findings"]))
+                self._finish(job, result)
             except Exception as error:
                 self._fail(job, error)
-                return self.summary("error", str(error))
-            self._finish(job, result)
-            revision_id = "p3rev-" + _sha(f"{proposal['proposal_id']}:1:{now()}")[:20]
-            self.db.execute("INSERT INTO p3_revisions(revision_id,proposal_id,round,reason,created_at) "
-                            "VALUES(?,?,?,?,?)",
-                            (revision_id, proposal["proposal_id"], 1, review["verdict"], now()))
+                return self.summary(getattr(error, "code", "error"), str(error))
+            if result["proposal_id"] == proposal["proposal_id"]:
+                break
+            self.db.execute("INSERT INTO p3_revisions(revision_id,proposal_id,round,reason,created_at) VALUES(?,?,?,?,?)",
+                            ("p3rev-" + uuid.uuid4().hex[:20], result["proposal_id"], 1, review["verdict"], now()))
             self.db.conn.commit()
-            job = self._start("p3_final_review", {"revision": revision_id})
-            try:
-                result = FinalReviewer(self.db, self.reviewer_client).run(job)
-            except BudgetExceeded as error:
-                self._fail(job, error)
-                return self.summary("budget_exceeded", str(error))
-            except FrameworkError as error:
-                self._fail(job, error)
-                return self.summary(error.code, str(error))
-            except Exception as error:
-                self._fail(job, error)
-                return self.summary("error", str(error))
-            self._finish(job, result)
-        job = self._start("p3_write", {})
+            proposal = self.db.fetchone("SELECT * FROM p3_proposals WHERE proposal_id=?", (result["proposal_id"],))
+            rerun_review = False
+        job = self._start("p3_write", {"proposal_id": proposal["proposal_id"]})
         try:
-            result = write_proposal(self.db, self.workspace)
+            result = write_proposal(self.db, self.workspace, proposal_id=proposal["proposal_id"])
+            self._finish(job, result)
         except Exception as error:
             self._fail(job, error)
-            return self.summary("error", str(error))
-        self._finish(job, result)
+            return self.summary(getattr(error, "code", "error"), str(error))
         return self.summary("done")
 
     def cost(self) -> int:
@@ -225,15 +156,23 @@ class P3Runner:
         return int(row["total"] or 0) if row else 0
 
     def summary(self, status: str, error: str | None = None) -> dict:
-        proposal = self.db.fetchone("SELECT proposal_id,status,title FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+        proposal = self.db.fetchone("SELECT proposal_id,status,title,content_json FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
         review = None
+        qualification = None
+        proposal_status = proposal["status"] if proposal else None
         if proposal:
             review = self.db.fetchone("SELECT verdict,scores FROM reviews WHERE target_kind='p3_proposal' "
                                       "AND target_id=? ORDER BY rowid DESC LIMIT 1", (proposal["proposal_id"],))
+            version_id = json.loads(proposal["content_json"]).get("research_version_id")
+            qualification = ResearchService(self.db.conn).eligibility(version_id)
+            if qualification["qualification"] in {"stale", "legacy_unbound"}:
+                proposal_status = qualification["qualification"]
+                review = None
         result = {
             "status": status,
             "proposal_id": proposal["proposal_id"] if proposal else None,
-            "proposal_status": proposal["status"] if proposal else None,
+            "proposal_status": proposal_status,
+            "qualification": qualification,
             "review": review["verdict"] if review else None,
             "claims": self.db.fetchone("SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
                                         (proposal["proposal_id"],))["n"] if proposal else 0,

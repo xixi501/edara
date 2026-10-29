@@ -1,0 +1,209 @@
+"""Pure syntax proofs; no schema-guided choice or scientific approval."""
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.json_syntax import (
+    MAX_BOUNDARIES, MAX_CONTENT_BYTES, RULE_VERSION, recover_single_closure,
+    recover_contract_closure, SHAPE_RULE_VERSION,
+)
+
+
+@pytest.mark.parametrize("content,expected,char", [
+    ('{"items":[{"reason":"Keep uncertainty."],"refs":["e1"]}',
+     {"items": [{"reason": "Keep uncertainty."}], "refs": ["e1"]}, "}"),
+    ('{"items":[1,2}', {"items": [1, 2]}, "]"),
+    (' {"a":1  ', {"a": 1}, "}"),
+    ('{"note":"literal } ] and \\\"quoted\\\"", "value":-1.2300e+02',
+     {"note": 'literal } ] and "quoted"', "value": -123.0}, "}"),
+])
+def test_unique_closure_retains_every_original_character(content, expected, char):
+    recovered = recover_single_closure(content)
+    proof, repaired = recovered["proof"], recovered["repaired_content"]
+    assert recovered["result"] == expected and proof["char"] == char
+    assert repaired == content[:proof["offset"]] + char + content[proof["offset"]:]
+    assert repaired[:proof["offset"]] + repaired[proof["offset"] + 1:] == content
+    assert proof["rule_version"] == RULE_VERSION and proof["structural_candidates"] == 1
+    assert proof["exhaustive"] is True and proof["offset_unit"] == "unicode_codepoint"
+    assert proof["original_sha256"] == hashlib.sha256(content.encode()).hexdigest()
+    assert proof["repaired_sha256"] == hashlib.sha256(repaired.encode()).hexdigest()
+
+
+@pytest.mark.parametrize("fence", ["```", "```json", "```JSON"])
+def test_complete_fence_preserves_crlf_unicode_and_original_offsets(fence):
+    content = '  ' + fence + '\r\n{"字":"保留", "n":1e-03\r\n```  '
+    recovered = recover_single_closure(content)
+    proof, repaired = recovered["proof"], recovered["repaired_content"]
+    assert recovered["result"] == {"字": "保留", "n": 0.001}
+    assert proof["wrapper"] == "json_fence"
+    assert repaired == content[:proof["offset"]] + "}" + content[proof["offset"]:]
+    assert "1e-03\r\n" not in repaired and "1e-03}\r\n" in repaired
+    assert repaired.startswith('  ' + fence + '\r\n') and repaired.endswith('\r\n```  ')
+
+
+@pytest.mark.parametrize("content", [
+    '{"a":{"x":1,"b":2}',
+    # Reject before the duplicate-key alternative can be discarded. Otherwise
+    # moving the second x to the parent would appear to be the only repair.
+    '{"a":{"x":1,"x":2}',
+    '{"a":[[1,2,3]}',
+])
+def test_different_container_bindings_are_ambiguous_even_with_one_strict_candidate(content):
+    with pytest.raises(FrameworkError) as failure:
+        recover_single_closure(content)
+    assert failure.value.code == "json_recovery_ambiguous"
+
+
+@pytest.mark.parametrize("content", [
+    '{"a":"unfinished}', '{"a":"invalid\\q"}', '{"a":}', '{"a":1 "b":2}',
+    '{"a":[1,2', '{"a":tru}', '{"a":1e+}', '{"a":NaN}',
+    '{"a":1,"a":2', '{"a":1e400', '[1,2',
+    '```json\n{"a":1', '```python\n{"a":1\n```', '{"a":1\n```',
+    'intro {"a":1', '{"a":1} trailing', '',
+])
+def test_missing_values_strings_other_tokens_and_nonobjects_are_ineligible(content):
+    with pytest.raises(FrameworkError) as failure:
+        recover_single_closure(content)
+    assert failure.value.code == "json_recovery_ineligible"
+
+
+@pytest.mark.parametrize("content", ['{"a":1}', '```json\n{"a":1}\n```', '[1,2]', '{"x":1,"x":2}'])
+def test_complete_json_is_never_reinterpreted(content):
+    with pytest.raises(FrameworkError, match="needs no missing-closure") as failure:
+        recover_single_closure(content)
+    assert failure.value.code == "json_recovery_ineligible"
+
+
+def test_equivalent_adjacent_closures_do_not_invent_a_second_structure():
+    content = '{"a":{"x":1}'
+    recovered = recover_single_closure(content)
+    assert recovered["result"] == {"a": {"x": 1}}
+    assert recovered["proof"]["syntactic_candidates"] == 2
+    assert recovered["proof"]["structural_candidates"] == 1
+
+
+@pytest.mark.parametrize("content", [
+    '{"text":"' + 'a' * MAX_CONTENT_BYTES + '"',
+    '{"items":[' + ','.join('0' for _ in range(MAX_BOUNDARIES)) + ']',
+], ids=["content_bytes", "token_boundaries"])
+def test_exceeding_any_proof_resource_limit_rejects_before_accepting_candidates(content):
+    with pytest.raises(FrameworkError) as failure:
+        recover_single_closure(content)
+    assert failure.value.code == "json_recovery_resource_limit"
+
+
+def test_number_lexemes_and_array_order_remain_unchanged():
+    content = '{"n":[1,1.0,1e0,-0,-0.0,9007199254740993],"strings":["b","a"]'
+    result = recover_single_closure(content)
+    assert result["repaired_content"] == content + "}"
+    assert result["result"] == json.loads(content + "}")
+    assert type(result["result"]["n"][0]) is int and type(result["result"]["n"][1]) is float
+    assert result["result"]["strings"] == ["b", "a"]
+
+
+def closed(properties, required=None):
+    return {"type": "object", "properties": properties, "additionalProperties": False,
+            "required": list(properties) if required is None else required}
+
+
+def test_frozen_field_ownership_disambiguates_without_changing_any_value():
+    schema = closed({"task": closed({"reason": {"type": "string"}, "details": closed({
+        "judgment": {"type": "string", "enum": ["partial", "pass"]},
+        "requirements": {"type": "array", "items": {"type": "string"}}, "score": {"type": "number"}})})})
+    text = '{"task":{"reason":"保留原因","details":{"judgment":"partial","requirements":["b","a"],"score":1.2300e-02}}'
+    with pytest.raises(FrameworkError, match="different JSON structures"):
+        recover_single_closure(text)
+    restored = recover_contract_closure(text, schema)
+    assert restored["repaired_content"] == text + "}"
+    assert restored["result"] == json.loads(text + "}")
+    proof = restored["proof"]
+    assert proof["rule_version"] == SHAPE_RULE_VERSION and proof["structural_candidates"] == 1
+    assert proof["syntax_structures"] > 1 and not proof["value_constraints_used"]
+    assert len(proof["equivalent_insertions"]) == 3
+    assert proof["rejected_insertions"] and proof["schema_sha256"]
+
+
+def test_semantic_value_constraints_cannot_choose_between_field_owners():
+    schema = closed({"a": closed({"x": {"type": "number"}, "b": {"type": "number", "maximum": 0}}, ["x"]),
+                     "b": {"type": "number", "const": 2}}, ["a"])
+    with pytest.raises(FrameworkError) as failure:
+        recover_contract_closure('{"a":{"x":1,"b":2}', schema)
+    assert failure.value.code == "json_recovery_ambiguous"
+
+
+def test_duplicate_key_alternative_cannot_be_discarded_to_find_a_repair():
+    schema = closed({"a": closed({"x": {"type": "integer"}}), "x": {"type": "integer"}}, ["a"])
+    with pytest.raises(FrameworkError) as failure:
+        recover_contract_closure('{"a":{"x":1,"x":2}', schema)
+    assert failure.value.code == "json_recovery_ambiguous"
+
+
+def test_oneof_shape_relaxation_retains_local_reference_locations():
+    shape = closed({"a": {"$ref": "#/oneOf/0/$defs/body"}})
+    shape["$defs"] = {"body": closed({"x": {"type": "number"}, "b": {"type": "number"}})}
+    other = json.loads(json.dumps(shape))
+    # Only scalar discriminators differ; they must not influence ownership.
+    shape["properties"]["tag"] = {"const": "first"}
+    other["properties"]["tag"] = {"const": "second"}
+    schema = {"oneOf": [shape, other]}
+    recovered = recover_contract_closure('{"tag":"first","a":{"x":1,"b":2}', schema)
+    assert recovered["result"]["a"] == {"x": 1, "b": 2}
+
+
+@pytest.mark.parametrize("content", ['{"a":{"x":"missing}', '{"a":{"x":}', '{"a":{"x":1', '{"a":{"x":1,"unknown":"claim"}'])
+def test_contract_recovery_cannot_invent_values_or_discard_unknown_fields(content):
+    with pytest.raises(FrameworkError):
+        recover_contract_closure(content, closed({"a": closed({"x": {"type": "integer"}})}))
+
+
+def test_value_dependent_schema_is_not_a_structural_repair_oracle():
+    schema = closed({"a": {"type": "object"}})
+    schema["if"] = {"properties": {"verdict": {"const": "pass"}}}
+    with pytest.raises(FrameworkError, match="unsupported structural"):
+        recover_contract_closure('{"a":{"x":1,"b":2}', schema)
+
+
+def test_schema_resource_rebasing_cannot_change_field_ownership():
+    schema = closed({"a": closed({"x": {"type":"integer"}, "b": {"type":"integer"}})})
+    schema["properties"]["a"]["$id"] = "nested-resource"
+    with pytest.raises(FrameworkError, match="unsupported structural"):
+        recover_contract_closure('{"a":{"x":1,"b":2}', schema)
+
+
+
+def test_redundant_closures_prove_one_minimal_tree_and_preserve_other_bytes():
+    from edara.framework.execution.json_syntax import recover_redundant_closures, REDUNDANT_RULE_VERSION
+    content = '  ```json\r\n{"items":[{"verdict":"insufficient","reason":"保留 } ]","score":1.2300e-02}},' \
+              '{"verdict":"supports","reason":"bounded","score":-0.0}}]}\r\n```  '
+    restored = recover_redundant_closures(content)
+    proof = restored['proof']
+    offsets = {item['offset'] for item in proof['edits']}
+    assert proof['rule_version']==REDUNDANT_RULE_VERSION and proof['minimal_edit_count']==2
+    assert proof['structural_candidates']==1 and proof['exhaustive'] and not proof['value_constraints_used']
+    assert restored['repaired_content']==''.join(char for i,char in enumerate(content) if i not in offsets)
+    assert all(content[i] in '}]' for i in offsets)
+    assert '1.2300e-02' in restored['repaired_content'] and '-0.0' in restored['repaired_content']
+    assert [x['verdict'] for x in restored['result']['items']]==['insufficient','supports']
+    assert restored['result']['items'][0]['reason']=='保留 } ]'
+    assert proof['original_sha256']==hashlib.sha256(content.encode()).hexdigest()
+
+
+@pytest.mark.parametrize('content',[
+    '{"a":[[1],2],3]}', '{"a":1,"a":2}}', '{"a":NaN}}', '{"a":"unfinished}}',
+    '{"a":1}}}}', '{"a":1}', '{"a":1]'])
+def test_redundant_closures_reject_ambiguity_changed_values_and_outside_bound(content):
+    from edara.framework.execution.json_syntax import recover_redundant_closures
+    with pytest.raises(FrameworkError):
+        recover_redundant_closures(content)
+
+
+def test_redundant_closures_exhaust_resource_checks_before_accepting(monkeypatch):
+    from edara.framework.execution import json_syntax
+    monkeypatch.setattr(json_syntax,'MAX_CLOSER_CANDIDATES',1)
+    with pytest.raises(FrameworkError) as error:
+        json_syntax.recover_redundant_closures('{"items":[{"a":1}}, {"b":2}}]}')
+    assert error.value.code=='json_recovery_resource_limit'

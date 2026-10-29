@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database, now
 from ..p2.db import ensure_schema as ensure_p2
-from ..p2.incremental import archive_derived
 from ..p2.runner import P2Runner, PaperSpec
 from ..p2.supplement import run_request
 from ..p3.runner import P3Runner
@@ -29,7 +29,8 @@ class Dispatcher:
                  admission_model_config: str | Path | None = None,
                  parser_config: dict | None = None, supplement_document=None,
                  topic_planner=None, coverage_judge=None, min_papers: int = 3, max_papers: int = 12,
-                 alignment_panel=None, experiment_panel=None, claim_panel=None):
+                 reviewers=None, arbiter=None, evidence_assessor=None, experiment_clients=None,
+                 experiment_backend=None, experiment_transport=None):
         self.scout_search = scout_search
         self.topic_planner = topic_planner or TopicPlanner(min_papers=min_papers, max_papers=max_papers)
         self.coverage_judge = coverage_judge or CoverageJudge(min_papers=min_papers, max_papers=max_papers)
@@ -42,45 +43,57 @@ class Dispatcher:
         self.p4b_generator = p4b_generator
         self.p4b_judge = p4b_judge
         self.p2_clients = p2_clients or {}
-        self.alignment_panel = alignment_panel
-        self.experiment_panel = experiment_panel
-        self.claim_panel = claim_panel
+        self.reviewers, self.arbiter = reviewers, arbiter
+        self.evidence_assessor = evidence_assessor
+        self.experiment_clients = experiment_clients or {}
+        self.experiment_backend = experiment_backend
+        self.experiment_transport = experiment_transport
         self.p2_parser_config = p2_parser_config
         self.supplement_search = supplement_search
         self.admission_mode = admission_mode
         self.admission_model_config = admission_model_config
         self.parser_config = parser_config
         self.supplement_document = supplement_document
+        self.execution_context = {"source": "system"}
+        self.requirements = []
+        self.review_output_duties = False
 
-    def replan_p2(self, reason: str, *, budget_microusd: int = 150_000) -> dict:
-        """Archive P2-derived artifacts and regenerate a new P2 attempt."""
-        if not self.p2_clients:
-            raise FrameworkError("dispatch_not_configured", "P2 replan requires P2 clients")
-        db = Database(self.workspace / "research.db")
-        try:
-            rows = db.fetchall("SELECT reference_id,title,source_path FROM p2_corpus ORDER BY rowid")
-            event_id, archived = archive_derived(db, reason, [])
-        finally:
-            db.close()
-        papers = [PaperSpec(reference_id=row["reference_id"], title=row["title"],
-                            path=Path(row["source_path"])) for row in rows]
-        runner = P2Runner(self.workspace, papers, mode=self.mode,
-                          budget_microusd=budget_microusd,
-                          parser_config=self.p2_parser_config,
-                          atomize_client=self.p2_clients.get("atomize"),
-                          canonical_client=self.p2_clients.get("canonical"),
-                          cross_client=self.p2_clients.get("cross"),
-                          gap_client=self.p2_clients.get("gap"),
-                          idea_client=self.p2_clients.get("idea"),
-                          critic_client=self.p2_clients.get("critic"),
-                          method_client=self.p2_clients.get("method"),
-                          alignment_panel=self.alignment_panel)
-        try:
-            result = runner.run()
-        finally:
-            runner.close()
-        return {"event_id": event_id, "archived": archived, "status": result.get("status"),
-                "error": result.get("error"), "p2": result}
+    def set_execution_context(self, context: dict, decision: PolicyDecision, audit: dict | None = None):
+        self.execution_context = dict(context)
+        kind = getattr(decision, "artifact_kind", None)
+        from ..research.models import TRANSITIONS
+        transition = getattr(decision, "transition", None) or TRANSITIONS.get(kind)
+        if transition is None and not getattr(decision, "mandate_version", None):
+            transition = {"p2": "idea_to_method", "supplement": "idea_to_method",
+                          "p3": "proposal_to_plan_design"}.get(decision.role)
+        source_ref = "policy-step:" + str(context.get("policy_step_id"))
+        supplied = [*(audit or {}).get("output_requirements", []), *(audit or {}).get("carried_limits", [])]
+        self.requirements = []
+        self.review_output_duties = (decision.action in {"review_version", "review_result"}
+            and (any(item.get("target_type") == "review_output" for item in supplied)
+                 or ((audit or {}).get("compilation") or {}).get("version") == "semantic-policy-audit/v7"
+                 and bool((audit or {}).get("required_changes"))))
+        for index, item in enumerate(supplied):
+            if item.get("target_type") in {"problem", "conclusion", "review_output"}:
+                continue
+            if transition is None and not item.get("required_by"):
+                from ..domain.contracts import FrameworkError
+                raise FrameworkError("audit_requirement_target_invalid", "Nonartifact actions cannot acquire an implicit artifact deadline")
+            required_by = item.get("required_by") or transition
+            valid_transitions = set(TRANSITIONS.values())
+            if required_by not in valid_transitions:
+                from ..domain.contracts import FrameworkError
+                raise FrameworkError("audit_deadline_invalid", "Audit deadline is outside the explicit research transition contract")
+            text = item["text"]
+            delivery = item.get("delivery_deadline")
+            if delivery is not None and (delivery != "action_completion" or decision.action != "author_artifact"
+                    or index >= len((audit or {}).get("output_requirements", []))
+                    or required_by != TRANSITIONS.get(kind)):
+                from ..domain.contracts import FrameworkError
+                raise FrameworkError("audit_deadline_invalid", "Output delivery applies only to the author's current artifact and current Review gate")
+            self.requirements.append({"requirement_id": "audit-" + hashlib.sha256((source_ref + str(index) + text).encode()).hexdigest()[:24],
+                                      "text": text, "required_by": required_by, "source_ref": source_ref,
+                                      **({"delivery_deadline": delivery} if delivery is not None else {})})
 
     def _assess(self, candidates: list[dict]):
         db = Database(self.workspace / "research.db")
@@ -97,6 +110,30 @@ class Dispatcher:
             db.close()
 
     def dispatch(self, decision: PolicyDecision) -> dict:
+        from .actions import ACTIONS, ResearchActions
+        from ..execution.context import current_context
+        from ..execution.service import RuntimeService
+        db = Database(self.workspace / "research.db")
+        try:
+            context = current_context(db.conn)
+            execution = RuntimeService(db.conn).get_execution(context["execution_id"]) if context else None
+            protocol = (execution or {}).get("config", {}).get("policy_protocol")
+            old_policy = bool(context and db.fetchone("SELECT 1 FROM sqlite_master WHERE name='policy_runs'") and
+                              db.fetchone("SELECT 1 FROM policy_runs WHERE execution_id=?", (context["execution_id"],)))
+        finally:
+            db.close()
+        if getattr(decision, "mandate_version", None) or protocol == "research/v1":
+            if decision.action not in ACTIONS:
+                raise FrameworkError("legacy_policy_action", "Research Policy cannot dispatch an implicit stage pipeline")
+            db = Database(self.workspace / "research.db")
+            try:
+                return ResearchActions(self, db).dispatch(decision)
+            finally:
+                db.close()
+        if self.mode == "live" and not (old_policy and protocol in {None, "stage-policy/v1"}):
+            raise FrameworkError("legacy_policy_action", "Only an existing frozen legacy execution may resume the stage dispatcher")
+        if decision.action in ACTIONS - {"inspect"}:
+            raise FrameworkError("mandate_required", "Scientific actions require an active research mandate")
         if decision.action == "inspect":
             return target_detail(self.workspace, decision.target or "")
         if decision.action == "stop":
@@ -107,7 +144,7 @@ class Dispatcher:
             topic = read_topic(self.workspace).get("topic")
             if not topic:
                 raise FrameworkError("topic_missing", "plan_topic needs a topic workspace")
-            brief = self.topic_planner.plan(topic, job_id="topic-plan")
+            brief = self.topic_planner.plan(topic)
             db = Database(self.workspace / "research.db")
             try:
                 brief_id = TopicPlanner.save(db, brief)
@@ -134,7 +171,8 @@ class Dispatcher:
                               idea_client=self.p2_clients.get("idea"),
                               critic_client=self.p2_clients.get("critic"),
                               method_client=self.p2_clients.get("method"),
-                              alignment_panel=self.alignment_panel)
+                              reviewers=self.reviewers, arbiter=self.arbiter,
+                              execution_context=self.execution_context, requirements=self.requirements)
             try:
                 result = runner.run()
                 if result.get("status") != "done":
@@ -172,13 +210,6 @@ class Dispatcher:
         if decision.role == "admit":
             if not decision.target:
                 raise FrameworkError("invalid_policy_decision", "admit requires a hit id")
-            budget_db = Database(self.workspace / "research.db")
-            try:
-                previous = int(budget_db.meta_get("run_budget_microusd") or 0)
-                budget_db.meta_set("run_budget_microusd",
-                                   str(max(previous + max(decision.budget_microusd, 20_000), 50_000)))
-            finally:
-                budget_db.close()
             admission = AdmissionRunner(self.workspace)
             try:
                 result = admission.run(decision.target, mode=self.admission_mode,
@@ -222,16 +253,17 @@ class Dispatcher:
                                  admission_model_config=self.admission_model_config,
                                  parser_config=self.parser_config,
                                  critic_client=self.p2_clients.get("critic"),
-                                 method_client=self.p2_clients.get("method"))
+                                 method_client=self.p2_clients.get("method"),
+                                 reviewers=self.reviewers, arbiter=self.arbiter, review_mode=self.mode,
+                                 execution_context=self.execution_context, requirements=self.requirements)
             if result.get("status") not in {"done", "no_affected_ideas"}:
                 raise FrameworkError("dispatch_failed", f"supplement failed: {result.get('status')}")
             return result
         if decision.role == "p3":
             runner = P3Runner(self.workspace, mode=self.mode,
                               budget_microusd=max(0, decision.budget_microusd),
-                              alignment_panel=self.alignment_panel,
-                              experiment_panel=self.experiment_panel,
-                              claim_panel=self.claim_panel)
+                              reviewers=self.reviewers, arbiter=self.arbiter,
+                              execution_context=self.execution_context, requirements=self.requirements)
             try:
                 runner.editor_client = self.p3_editor
                 runner.reviewer_client = self.p3_reviewer

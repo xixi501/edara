@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from ..p1a.db import Database
 from .models import P2PolicyDecision
+from ..domain.contracts import FrameworkError
+from .state import service, selected_idea, selected_method
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,30 @@ def load_state(db: Database, target_papers: int) -> P2State:
     papers = [row["paper_id"] for row in db.fetchall("SELECT paper_id FROM p2_corpus ORDER BY rowid")]
     link_pending = sum(1 for paper_id in papers if db.meta_get("p2_link_done:" + paper_id) != "1")
     review_pending = sum(1 for paper_id in papers if db.meta_get("p2_review_done:" + paper_id) != "1")
+    svc = service(db)
+    reviewed = 0
+    for item in db.fetchall("SELECT idea_id FROM p2_ideas"):
+        version = svc.head(item["idea_id"])
+        if version and db.fetchone("SELECT 1 FROM reviews WHERE target_kind='p2_idea' AND target_id=? "
+                                   "AND target_sha256=? AND reviewer='r1-derived-summary/v1'",
+                                   (item["idea_id"], version["content_hash"])):
+            reviewed += 1
+    selected = method = None
+    try:
+        selected = selected_idea(db)
+        method = selected_method(db, require_eligible=False)
+    except FrameworkError:
+        pass
+    method_reviewed = bool(method and db.fetchone(
+        "SELECT 1 FROM reviews WHERE target_kind='p2_method' AND target_id=? "
+        "AND target_sha256=? AND reviewer='r1-derived-summary/v1'",
+        (method["artifact_id"], method["content_hash"])))
+    briefs = 0
+    if selected and method:
+        for row in db.fetchall("SELECT content_json FROM p2_briefs"):
+            brief = json.loads(row["content_json"])
+            briefs += int(brief.get("idea_version_id") == selected["version_id"] and
+                          brief.get("method_version_id") == method["version_id"])
     return P2State(
         corpus=len(papers), target_papers=target_papers,
         unatomized=n("SELECT COUNT(*) n FROM sections s JOIN p2_corpus c ON c.paper_id=s.paper_id "
@@ -51,12 +77,12 @@ def load_state(db: Database, target_papers: int) -> P2State:
         gaps=n("SELECT COUNT(*) n FROM p2_gaps"),
         gap_attempted=db.meta_get("p2_gaps_attempted") == "1",
         ideas=n("SELECT COUNT(*) n FROM p2_ideas"),
-        reviewed_ideas=n("SELECT COUNT(DISTINCT target_id) n FROM reviews WHERE target_kind='p2_idea'"),
-        promoted=n("SELECT COUNT(*) n FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'"),
-        methods=n("SELECT COUNT(*) n FROM p2_methods"),
-        method_reviews=n("SELECT COUNT(*) n FROM reviews WHERE target_kind='p2_method'"),
+        reviewed_ideas=reviewed,
+        promoted=int(selected is not None),
+        methods=int(method is not None),
+        method_reviews=int(method_reviewed),
         review_batches=n("SELECT COUNT(*) n FROM p2_review_batches"),
-        briefs=n("SELECT COUNT(*) n FROM p2_briefs"),
+        briefs=briefs,
     )
 
 

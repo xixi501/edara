@@ -1,0 +1,171 @@
+"""Verified local interpretation of old envelope echoes and incomplete paths."""
+from __future__ import annotations
+
+import json
+import re
+from copy import deepcopy
+
+from ..domain.contracts import FrameworkError
+from .output_contract import OutputContract, OutputIssue, decode_output, scientific_field_declared, strict_equal, _declared
+from .store import digest
+
+PROJECTION_VERSION = "output-local-projection/v1"
+EVIDENCE_ALIAS_VERSION = "output-review-evidence-alias/v1"
+ATOMIZER_LIMITATION_VERSION = "output-atomizer-limitations/v1"
+
+
+def _exact_members(value, expected):
+    # An echo may omit machine members, but may not introduce or alter one.
+    if strict_equal(value, expected):
+        return True
+    if isinstance(value, dict) and isinstance(expected, dict):
+        return bool(value) and set(value) <= set(expected) and all(
+            strict_equal(child, expected[key]) for key, child in value.items())
+    return strict_equal(value, expected)
+
+
+def _short_evidence_aliases(packet, contract, frozen):
+    """Resolve only unique evidence shorthand from this exact frozen directory."""
+    if not frozen or not contract.reference_aliases:
+        return {}
+    from ..research.references import reference_aliases
+    try:
+        if OutputContract.model_validate(frozen) != contract:
+            return {}
+        aliases = reference_aliases(packet)
+    except (FrameworkError, ValueError, TypeError):
+        return {}
+    if aliases != dict(contract.reference_aliases):
+        return {}
+    grouped = {}
+    for alias, reference in aliases.items():
+        if re.fullmatch(r"e[1-9][0-9]*-[0-9a-f]{10}", alias):
+            grouped.setdefault(alias.split("-")[0], []).append((alias, reference))
+    # A canonical reference remains itself, even if its spelling looks like shorthand.
+    canonical = set(aliases.values())
+    return {short: matches[0] for short, matches in grouped.items()
+            if len(matches) == 1 and short not in canonical}
+
+
+def _atomizer_limitation_aliases(candidate, contract, frozen):
+    """Preserve a singular source limitation only in its declared absent list field."""
+    if contract.role != "atomize" or not frozen:
+        return []
+    try:
+        if OutputContract.model_validate(frozen) != contract:
+            return []
+    except (FrameworkError, ValueError, TypeError):
+        return []
+    from .output_diagnostics import _resolved
+    root = contract.output_schema
+    changes = []
+    for group in ("atoms", "statements"):
+        collection = _resolved(root.get("properties", {}).get(group, {}), root)
+        if not isinstance(collection, dict) or collection.get("type") != "array":
+            continue
+        item_schema = _resolved(collection.get("items", {}), root)
+        if not isinstance(item_schema, dict) or _declared("limitation", item_schema, root):
+            continue
+        target = _resolved(item_schema.get("properties", {}).get("limitations", {}), root)
+        if not isinstance(target, dict) or target.get("type") != "array":
+            continue
+        element = _resolved(target.get("items", {}), root)
+        if not isinstance(element, dict) or element.get("type") != "string":
+            continue
+        items = candidate.get(group)
+        if not isinstance(items, list):
+            continue
+        for index, item in enumerate(items):
+            if not isinstance(item, dict) or "limitation" not in item or "limitations" in item:
+                continue
+            value = item["limitation"]
+            if not isinstance(value, str) or not value.strip():
+                continue
+            item["limitations"] = [value]
+            del item["limitation"]
+            changes.append({"rule": "declared_atomizer_limitation",
+                "source_path": [group, index, "limitation"],
+                "target_path": [group, index, "limitations"], "value": value})
+    return changes
+
+
+def recover_projection(raw, contract, request):
+    """Return a complete schema-valid interpretation, or retain the original error."""
+    from .output_wire import wire_schema
+    candidate, changes, metadata = deepcopy(raw), [], {}
+    short_alias_changes = []
+    if not isinstance(candidate, dict) or not isinstance(request, dict):
+        return None
+    frozen = request.get("output_contract")
+    limitation_changes = _atomizer_limitation_aliases(candidate, contract, frozen)
+    changes.extend(limitation_changes)
+    if frozen and not frozen.get("wire_version"):
+        envelope = {key: value for key, value in frozen.items() if key != "schema"}
+        if request.get("output_channel", {}).get("mode") != "json_schema":
+            envelope["schema"] = wire_schema(frozen)
+        for key, expected in (("contract", envelope), ("channel", request.get("output_channel"))):
+            if key not in candidate or scientific_field_declared(contract, key):
+                continue
+            if not _exact_members(candidate[key], expected):
+                return None
+            value = candidate.pop(key)
+            metadata[key] = value
+            changes.append({"rule": "verified_wire_echo", "path": [key], "value": value,
+                            "expected_hash": digest(expected)})
+    if contract.role in {"research_reviewer", "research_arbiter"}:
+        try:
+            packet = json.loads(request["user"])["packet"]
+        except (ValueError, KeyError, TypeError):
+            return None
+        from ..research.references import review_catalog, project_references, REVIEW_REFERENCE_FIELDS
+        from ..research.reviews import _valid_ref
+        if not isinstance(packet, dict):
+            return None
+        short_aliases = _short_evidence_aliases(packet, contract, frozen)
+        fields = tuple(field for field in contract.reference_fields if field in REVIEW_REFERENCE_FIELDS)
+        if short_aliases and fields:
+            candidate, mapped = project_references(
+                candidate, {short: match[1] for short, match in short_aliases.items()}, fields)
+            short_alias_changes = [
+                {**change, "rule": "unique_packet_evidence_alias",
+                 "frozen_alias": short_aliases[change["before"]][0]}
+                for change in mapped]
+            changes.extend(short_alias_changes)
+        valid = [item["reference"] for item in review_catalog(packet).values() if item["kind"] == "field"]
+        replacements = {}
+
+        def inspect(value):
+            if isinstance(value, str) and value.startswith("packet:/") and not _valid_ref(value, packet):
+                parts = value.split("/")
+                matches = [ref for ref in valid if len(ref.split("/")) == len(parts) + 1 and
+                           any(ref.split("/")[:index] + ref.split("/")[index + 1:] == parts
+                               for index in range(3, len(ref.split("/")) - 1))]
+                if len(matches) == 1:
+                    replacements[value] = matches[0]
+            elif isinstance(value, dict):
+                for child in value.values():
+                    inspect(child)
+            elif isinstance(value, list):
+                for child in value:
+                    inspect(child)
+
+        inspect(candidate)
+        if replacements:
+            candidate, mapped = project_references(candidate, replacements, REVIEW_REFERENCE_FIELDS)
+            changes.extend({**change, "rule": "unique_packet_path"} for change in mapped)
+    from .output_diagnostics import project_explanations
+    candidate, annotations, annotated = project_explanations(candidate, contract)
+    if annotations:
+        metadata["explanatory_annotations"] = annotations
+        changes.extend(annotated)
+    if not changes:
+        return None
+    try:
+        value = decode_output(candidate, contract)
+    except OutputIssue:
+        return None
+    return {**value, "metadata": {**metadata, **value["metadata"]},
+            "changes": [*changes, *value["changes"]],
+            "recovery_protocol": (ATOMIZER_LIMITATION_VERSION if limitation_changes else
+                                  EVIDENCE_ALIAS_VERSION if short_alias_changes else
+                                  "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}

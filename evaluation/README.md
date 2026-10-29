@@ -1,6 +1,141 @@
 # 评价与验收
 
-> 状态：P0。当前没有新的真实科研 run；旧 run 与旧 manifest 只读保留。路线见 [plan](../docs/plan.md)，上下文/决策见 [CONTEXT](../docs/CONTEXT.md)，任务清单见 [TASKS](../docs/TASKS.md)。
+## 当前验收：核心来源选择、同轮复用与全核心入口（P333-X103–X111）
+
+三个原增量分别验收后组合；用户改为完整重算后增加X106原始输入-only边界与完整fresh链验收。固定HTTP/响应和仓库外临时SQLite全部通过tools/test_runner.py运行，不预插科学合格状态、不写真实研究库。先新单题再两个隔离Topic并行，首条精确合格plan_reviewed即停，保留未探索候选，实现/实验派发零。
+
+- X103：冻结目录内唯一引用解释，外来/歧义/未知拒绝；旧Method 6临时副本零发送恢复，原请求/raw/合同/失败/费用不改，不代表继续旧线。
+- X104：preview只读、start仅local R2；新轮次不继承旧focus/heads/候选/待审/树终态，版本及Review绑定round；Topic费用与占用不重开、不重发旧请求。
+- X105：A1/A2/A3只有A3探索时，菜单、直接作者和写入都拒绝Idea；全核心评估后Idea可引用子集。16个补证单元不自动成为核心，条件不同不得误并。空结果、缺证据、技术失败、unknown、轮次耗尽分别处理，gap需独立审核并传递限制，旧科学输出不得进入新scope。
+
+X106检查新TopicPlanner/Audit产生新原调用、原PDF重新解析/抽取、旧paper/section/原子/Review/根启动文件逐行或逐字节不改；新命中/解析缓存隔离，同轮恢复零新增调用。原占用与Topic cap不变，精确同源同条件need历史计数保留、新工作上限明确。
+
+UI检查核心摘要/引用闭包分开、详情懒加载、历史只读、URL/草稿/阅读位置隔离。runner检查预览/创建零发送与科研提交分开、幂等、原预算。保存响应优先恢复，不能换轮次或重发购买通过。
+
+fresh单题及双Topic并行离线闭环已通过。冻结源码9208abc464ae06b54fb5c12f9a856bf18d4164d1b0b3d45ca35c55dd65448116完成一次framework回归：2419通过、7失败、1跳过；保留framework-full.xml/log和frozen-framework/result.json。随后定向38通过/1项旧API断言失败，修正后该项通过，证据为post-regression/acceptance.json；不写成一次全绿，不因普通恢复重复全量。X107加入前完整Registry 221条通过，新增后的完整校验待统一完成。
+
+真实fresh轮次的新TopicContract/Audit和8条partial查询保留；初筛缺项已补齐，当前在读取与生产消费接线修复后的技术恢复阶段，尚无新plan_reviewed。机器侧data_root/topic-core-round-20261028保留baseline、各层报告、JUnit、原失败/补验，UI/runner索引为ui-runner-integration-ready.json；暂停现场为new-round/paused-handoff.json。
+
+### X54当前维护：atomize字段无损解释
+
+new-round/atomize-field-recovery/projection-verification.json和projection-first.xml记录首次23项通过（0.63秒）；真实actual-readonly-preview.json为ready，冻结atomize StatementDraft允许的limitations由非空singular原字符串完整映为单元素列表，原3 atoms/1 statement及全部限制保留，双字段/错类型/错schema等拒绝。原raw/失败/406 microUSD费用保持，preview模型调用/库写0，尚未实际apply。当前源文件/新测试节点单独索引于evaluation/manifests/current-capabilities-v1.json#atomize_field_recovery，并由X54 maintenance引用；历史baseline/result/固定验收和旧维护证据不变，未全回归或全历史审计。
+
+### X113 CoreSet Review补缺（真实一次补充已完成）
+
+- new-round/core-review-completion/module-verification.json绑定模块/测试2文件：13项通过（8.71秒）、额外/hash案例补验2项（1.64秒）。原validate_core_review按登记时同一AST函数算法摘要d350b6d374f6d4c37e9ce14477c34c4a409ed9e73b2a909a1f1358b45ffdaa26保持；证据生成曾混用inspect尾换行与AST摘要，按原方法重核一致，非Gate改动。
+- execution-verification.json记录旧C2 47项通过；新执行首轮9项中7通过/2历史断言失败，原因是把合法追加processing当成原历史变更，修正后仅补跑该2项均通过，其余7未重复。覆盖原profile、专属权限/不可借paper权限、正负组合、单child与unknown不新开槽、原科学字段/失败/费用保持；不写成一次无失败的9项回归。
+- original-capacity-evidence.json与execution-readonly-preflight-second.json确认原33候选完整packet仅出现一次、canonical内容一致、旧5 findings文本不发送；wire增加29061 bytes。原成功请求实测input/output为385161/4453 tokens，但补充token计数仍unverified，字节数与历史usage不能替代新计数。报价上界173535 microUSD不是实际费用，原profile保持。
+- actual-completion-proof.json记录原call-bc4e9351871fd7bdea94dd55/5 findings不变，child call-c6f2145cdfcb970c17c28842仅1 attempt、settled46824 microUSD，新增21 checks（2 semantics、11 units、8 relevance），组合accepted，Gate unchanged；proof时CoreSet_record_published=false。原47674 microUSD费用和失败保留，新费用单列，Topic账本3209981/771860/16018159 microUSD。
+- policy-resume.json及new-round/resume-progress-21.json记录主exec9b3 running/run/revision4、唯一租约epoch30、源码e21b0004。该恢复时仍待正式记录；后续actual-core-set-frozen.json证实正常pipeline已将原5 findings加补21的组合Review正式accepted，记录core-record-cfc640aeab51172f7ddd42225780c307，冻结13核心并保留3 coverage gaps。resume-progress-22.json记录core_exploration、13 required/0 reviewed、usable_for_idea=false，首个核心4条目标绑定查询执行中；进行中的technical_wait不等于全局故障。09:02账本3272078/771860/15956062 microUSD。原5条单份Review仍是不完整原件，单次补缺46824 microUSD保持；全核心探索与Plan尚未完成。本次未运行新检查。
+
+### X112强身份引用解释（已由正常pipeline发布来源Review）
+
+以下证据路径均从data_root/topic-core-round-20261028/new-round起算，保留原测试目录。
+
+- core-source-limit12/source-review-reference-recovery/module-verification.json绑定实际2文件：模块9通过（8.23秒）、新增歧义/未选/外来负例3通过（2.94秒），最后已启动的模块+集成14通过（12.82秒）。首次错误导入导致collection失败、fixture缺Path失败分别保留，不写成一次无失败回归。
+- source-review-reference-recovery/consumer-integration-result.json记录原消费/CLI回归17通过、参数accepted/needs_revision的集成2通过；原不支持basetemp被runner拒绝及共享fixture导入失败均保留。集成走CLI preview/apply→consumed→unpublished→正式record，原raw/失败/费用不变、恢复零发送，reason篡改拒绝，原needs_revision仍不能开Gate。
+- core-source-limit12/source-review-reference-recovery/actual-preview.stdout为真实只读ready，consumer_valid=true、model_calls_required_for_recovery=0；existing_processing=false、publication_allowed=false、scientific_qualification=not_granted。只允许声明findings候选引用，原判决/理由/顺序保持；工作身份与PDF版本/字节及缓存权限分开。这份预览尚未apply；后续actual-apply-proof.json记录真实CLI apply成功，新增processing解释四处candidate引用，原raw/invalid历史/判决/理由/费用逐行保持、原attempt仍1、新模型调用0，2714684/771860/16513456 microUSD预算不变；该apply快照的正式source_review_record_count为0；后续actual-source-review-publication.json记录05:43:15正常pipeline发布来源Review accepted（core-record-469472140d0f67d6d41d971164063638），原call-a114仍仅1 attempt/0.033738美元。UI-approved-source-selection.json显示selected12、processed5/pending7/technical_wait0、441 unselected保留，CoreSet尚未形成。
+- snapshot-profile-20261029/optimization-verification.json记录普通内部缓存修复5通过（0.08秒）、28篇只读bool矩阵完全一致、原core_sources_review packet字节/hash3fb248feaa6b30017fed95d1e5351fe27f17f40a1e0b99462d10ed75e2391127保持，库变更和模型请求均0。该验证用时不作为完整snapshot提速倍率，未扩展优化或全审计。
+
+原失败与33738 microUSD Review费用见actual-failure-baseline.json，真实apply见actual-apply-proof.json；源码0f260b冻结于freeze/manifest.json，后续正常pipeline发布回执为actual-source-review-publication.json；resume-progress-18.json记录exec-9b3仍running及05:45账本2763150/771860/16464990 microUSD。来源Review有效不代表CoreSet或Plan已完成。
+
+### X111核心来源上限、独立选择与同轮接续
+
+- registration-baseline/source-manifest.json和source-before.zip保存实现前719个源码/测试/文档/登记文件及摘要；新增登记前225条记录逐值保持。初次冻结final-freeze/registry.stdout记录valid226；run绑定修复后，主执行在源码b470464上完成独立完整校验，final-freeze-run-binding/registry.stdout同样valid226；两次冻结与结果分别保留。
+- backend-verification.json保留精简输出前的分次结果：早期纯契约57通过/3未选，随后85通过（22.54秒）、75通过（21.8秒），当时新增契约15通过（3.88秒）。最初5通过/1测试API使用错误修复后补验，不合并成一次全绿。该阶段涵盖不按已处理状态偏选、种子不保送且计入12、同篇别名不能双占位、更低显式上限、未选原子排除、辅助未读不阻塞、原制品复用及全核心Gate；1篇来源41个原子可保留，证明12限制paper。
+- 最新紧凑输出检查85项通过（10.16秒），含新增契约16项和接续15项。453候选及原paper_selection完整进入作者/Review；只输出1个core与4个维度引用即可验证，未列候选由系统标记unselected并保留原verdict/reason。四维逐选中核心覆盖，完整输入比较和科学门禁保持，不再要求全池重复输出。
+- activation-verification.json记录15项过渡检查（1.8秒）、原API相关84项（151.38秒）及新增R1直接写入边界单项补验（0.36秒）。test_source_selection_transition.py覆盖只读preview、原子交接及失败回滚、精确幂等、原R2响应/retained占用/预算保持、不能重复激活或旧resume绕过、配置/profile不越权，以及租约、已有CoreSet和零金额unknown阻塞。CLI只继承source policy、不复制activation marker另经1项窄验（0.38秒）。这些为初次接续实现的检查，随后发现的run绑定问题另列，不以离线过渡检查代替真实恢复。
+- ui/verification.json汇总9个有效节点通过：第一次API5通过、浏览器4项因Chromium路径未设而setup error；配置既有浏览器目录后3通过/1选择器歧义，修正后该项通过，再为视觉核对补跑该项。两张fixture截图已检查；首屏无完整候选/Review包，来源未审核时processing为null，详情仍按需读。各次XML、日志、源码摘要和补丁保留。紧凑输出后sparse-source-results.xml的4项窄验通过（4.23秒）：首屏增加noncore_count/unselected_count，详情单列unselected并显示original_verdict/original_reason，未审核/需修订状态仍无完成比例；旧截图/验证按before-sparse保留，最新两图已视觉检查。
+
+- integration-first.xml记录新test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan单题组合1项通过（182.57秒）；integration-plan-proof/bounded-core-sources-plan-proof.json证明只选1篇来源、3个核心原子、初始辅助未读、Source Review accepted、全核心审核后Idea到首Plan、实验派发0。原fresh proof的all_core_before_author=true、replay_new_calls=0保留。这是修复前冻结源码的离线工程闭环，不是生产科学终态，也未因run绑定窄修重复执行。
+- run-binding-repair/verification.json保存新run身份与未启动替换的28项定向补验（3.57秒），仅运行test_source_selection_transition.py；进入execution_scope后新run从step0开始，旧PolicyRun、paused step29、配置、retained与预算保持。旧v1回执仍返回原执行，已有工作/租约/额外unknown或范围改变拒绝，半交接回滚。未重复84项或完整fresh链。
+- actual-transition-preview.json为applicable=true的零调用只读预览，actual-transition-apply.json是实际本地R2提交；随后在worker启动前发现run身份沿用问题。run-binding-repair/actual-replacement-apply.json与post-apply-proof.json记录实际原子替换：exec-e4d153/policy-1492494d71c9ff6d queued，原exec-fc193 stopped/revision1，旧run/全部steps及2.496231美元已结算、0.771860美元占用、16.731909美元可用保持，新增真实模型调用0。
+- source-draft-wire-preview.json只证明453候选与85条原相关性处置完整进入准备包、候选元数据未重复，实际wire为1,114,158 bytes，报价上界771860 microUSD。input_bound是声明上界，context_preflight=unverified，没有可靠token计数；不能称上下文已验证、已发请求或已发生费用。
+- ui/service-reload-20261029T030641Z.json记录真实工作台重载后首屏HTTP200、15773 bytes、11.6728秒，以及453候选/85相关/core0/max12；模型计数无增量，旧paused/revision8保持。这是当次读取测量，不代替来源选择或性能保证。
+
+- policy-reason-recovery/targeted.xml记录原Offer检查12通过、新fixture失败2项；修正为菜单内实际Offer后，followup.xml的短reason A和长reason两项通过（0.620秒）。测试先复现旧消费者限制，再证明按原发布schema消费完整保存响应且重放零发送；不截断理由，不改原schema/request。真实call-9a749143cefba0e5314cc812已settled 24206 microUSD，其2250字符reason及原失败保留；pause.json记录exec-e4d153 paused/revision1，已结算2520437、原hold771860、可用16707703 microUSD，实际恢复消费另留回执。
+
+- source-draft-consumer-recovery/verification.json记录消费者规范化与部分覆盖修复：test_core_source_selection.py、test_topic_core_contracts.py共85通过（3.96秒）；明确JSON键序等价及补充Source漏RQ断言后，8项窄验通过（0.29秒），旧断言删除0。SourceChoice/CoreSet的覆盖与剩余gap可同RQ并存，但并集必须覆盖全部scope，独立Review保持。
+- actual-paid-raw-validation.json只读核验原call-8bee5eca2139a4710d2f837f/raw-53e54ae227b802395ae833c81bcf9367：12来源、3个部分覆盖且仍有缺口的RQ通过validator，packet和已提供科学字段不变，仅原schema补空limitations默认。actual-current-packet-reuse-proof.json确认当前精确包可复用原响应、模型需求0、库变更0。尚无独立Review accepted、发布或CoreSet冻结。original-failure.json及actual-failure-baseline.json保留TypeError、failed/run/revision2、原0.088554美元费用及2608991/771860/16619149 microUSD账本。
+
+- source-draft-publication-recovery/verification.json补足前次纯validator/packet复用未覆盖的正式发布边界：test_core_output_consumption.py的9项通过（6.95秒），强化精确错误码后5项科学改动拒绝补验通过（4.40秒）。临时SQLite固定HTTP捕获原省略默认值响应，保留原failed job，经unpublished_output、R2接续和record_output写入唯一core_sources_draft；重入幂等，恢复零发送/零新增费用，raw/request/attempt/processing/原failed job不变。reason、candidate_id、role、rq_ids及gap理由改动仍拒绝。
+- actual-paid-normalized-comparison.json证明原12来源响应的双边合法规范化相等，生产库变更0、模型调用0、生产发布false、独立Review false；original-failure.json保留exec-2efb13发布失败。来源作者仍仅1 attempt/0.088554美元，后继Policy新增0.024174美元；该失败停点为failed/run/revision0、账本2633165/771860/16594975 microUSD；后续worker-start.json、continuation-receipt.json及resume-progress-14.json已记录新exec-00e6b22 running、唯一有效租约和相同启动账本，SourceReview尚未完成。前次85/8检查、纯复用证明及失败不改写，真实恢复发布另由主执行留痕。
+
+- core-source-limit12/selected-source-wait-recovery/verification.json记录13项通过（14.52秒），覆盖精确partial子项复用/拒绝、两种来源ID的必要读取Offer、历史非core waits过滤及原真实blocking/retry停机。actual-readonly-stage-proof.json显示12/12 processed、pending0、core_selection可发core_draft（12来源/33候选原子），CoreSet未建立、Idea Gate仍blocked。原partial的1 admitted/1 rejected、3个非core旧wait和job/evidence/call/attempt/raw/processing摘要均保持，预算2891180/771860/16336960 microUSD不变，模型调用/库写0。 后续resume-progress-19.json和selected-source-wait-recovery/worker-resume.json记录同exec9b3已running/run/revision2、唯一租约epoch28、源码9f508b；进入core_selection，33个原子仍是候选，CoreSet和全核心探索Gate尚待完成。
+
+上述离线检查无真实模型或原始来源GET；实际transition/替换的本地R2提交与后续首个真实Policy调用分开记录。原Policy理由已消费后进入来源草稿阶段，当前失败于已付草稿正式发布；真实来源独立审核与plan_reviewed仍待后续回执。各暂停基线和原费用/hold保留；本次未扩跑全量framework或安装验证。
+
+### X110公共来源等待
+
+- public-source-wait/http-receipt-ready.json：下载侧31项通过（1.403秒），覆盖原PDF保护与HTTP回执/挑战/Retry-After；已有202/header仅做离线分类，没有新真实GET、模型调用或库写。
+- pipeline/verification.json绑定最终10个生产/测试文件，包含science.py回执绑定重试及admission共同预检。5个主场景通过（9.35秒），相关40通过/1旧下载job集合断言失败，修正后单项通过（1.33秒）。此前collection语法错误、2通过后因RetryAfter与科学去重循环诊断而中断的隔离运行均保留，不合并成一次全绿。
+- 真实只读actual-readonly.json保留原request SHA/answered=false并投影source scope；85项accepted、78项pending不变，12项其他合法读取可执行，费用未变。没有真实GET/模型/库写，不能称原受阻资源已提供或真实PDF获取成功。
+- 单源technical_wait/not_executed、全必要来源无可执行工作才停；明确到期且未耗尽的同round/规范URL最多3次终态尝试，包含同job重入，redirect不另计。共同预检覆盖直接Admission/CLI/原子补证；Core Gate和预算不豁免。修复后真实续跑另验，不重复全量回归。
+
+### X109来源前置与历史选择
+
+- 窗口证据selected-source-window/verification.json：原分页6项通过；新3项经历fixture/来源绑定失败后补验通过（4.97秒）。真实只读默认仍12项，accepted可见0→12，82项已选/79项待处理不变。快照971620→838653字节、Policy投影640443→460503包含同期阶段修复影响，不能单归因于排序。
+- 阶段证据core-source-handoff/phase-final-integration-ready.json：34项关联通过；随后针对后续查询不得重开初始阶段的窄修，16项通过（2.976秒）。冻结核心前只提示当前任务，形成后逐成员探索；菜单/直接入口共用门禁，初始检索及真实科学缺口路径保留。
+- 历史选择证据core-source-handoff/historical-decision/verification.json：相关35项通过；新7项首次fixture关闭错误保留，修正后7项通过（4.72秒）。真实只读核验33条query、5个search step及原partial/round，初始Topic Gate恢复其有效历史事实；search_disposition_required、topic_source_reading_required仍存在。当前verify_saved_selection派发规则未改，不用历史证明扩大新权限。
+- 已捕获Policy选择的窄回放见core-source-handoff/captured-policy/verification.json：首轮23项通过，同时保留7项scope-fixture计费失败和3项被当前契约替换的旧未选菜单断言失败；后续11项补验通过。只允许完整captured/stop/settled、原所选项仍一致enabled的原结果；无raw/not_sent/unknown、selected变化及发布控制拒绝。真实step13只读证明有效，未在此检查中发布或发送。
+- fresh组合single-plan-first.xml为1通过（168.36秒）；single-plan-proofs/fresh-topic-single-proof.json记录plan_reviewed、all_core_before_author=true、old_history_unchanged=true、replay_new_calls=0、实现/实验=0。上述检查均离线或只读，真实续跑另记，不追加全量回归。
+
+### X108本地JSON解释
+
+new-round/json-closer-recovery/integration-ready.json绑定5份源码/测试与73项通过（1.865秒），包括真实原assessment响应的临时副本R2恢复。真实库只读preview为ready：15个最小删除候选、4种等价删除、唯一结构，3个原科学判断保持，模型发送和真实库写入均为零。检查覆盖两closer最小证明、歧义/重复键/残缺值/资源界限、原费用/响应保留及旧v1固定重放。临时原响应fixture保存在机器侧证据目录，不把研究内容写入仓库；后续CLI原round绑定另经19项通过（round-cli-ready.json）；原assessment已经主执行零发送恢复，失败local execution保留，不能把本地恢复视作科学接受。
+
+### X107补漏与等待路由
+
+- 新core-completion-output-cap/v1只降低C2 child输出上限，原模型/端点/账号/价格及完整候选上下文保持；47项通过，见new-round/saved-json-recovery/c2-output-cap/verification.json。新351候选只读预检见actual-preflight-after.json/runner-preview.json：773104字节wire、221776输出上限及固定/余量合计1000000，报价上界566132 microUSD；零发送、零库写，不能当实际费用。
+- v5保留原完整候选packet与摘要，只允许返回missing IDs；原项在服务端原序合并，完整消费契约、原项不变、传输未知及一次槽位分别验证。最终51项通过，见new-round/core-completion-repair/resume-c2-integration-ready.json及resume-c2-final.xml；真实容量预检另见resume-capacity-v5-typed.json，字节/估计token不冒充实际计费。
+- Core输出纳入output_pending并绑定当前轮合同；原历史stale标签不改写。新增4项及相关14项通过，见new-round/policy-wait-repair/verification.json；初始fixture失败及补验分别保留。actual-readonly-after.json证明真实暂停库已识别当前阻塞，同时存在可合法推进的独立来源动作，不能把它表述为全部动作必须等待。
+- 原resume-integration-fourth.xml为1通过，但当时通过手动record_output连接Core发布；该旧证据保留，不当作正常派发恢复证明。现同一测试test_core_completion_integration.py::test_completed_items_publish_once_and_policy_advances_without_rebuying已改为真正Policy→Dispatcher恢复发布→新core_draft，仅原筛选/C2/新core_draft三次发送；组合及相关消费/入口共11项通过，见new-round/recovery-read-cost/production-consumption-ready.json。
+- 恢复读取性能修复共55项通过，见new-round/recovery-read-cost/verification.json：Core只核验一次saved response，既有事务读缓存跨事务/round/写入失效。真实只读pending 1.985秒、snapshot 4.583秒，零写入；该单次测量不是并发性能承诺。
+- 真实C2已补齐263项，新增42237 microUSD；后续因重复验证耗CPU进入revision3技术暂停，未新增其他模型费，原262项及旧等待步骤保留。科学Core发布、独立审核和后续链仍由正常生产入口推进，不把补齐或离线通过写成plan_reviewed。原全量回归不重复，后续仅随新变更/失败补必要检查，终态审计与保存证据重放合并一次执行。
+
+真实试题只使用AI Idea Bench公开题目与五篇启发论文；最新多平台检索/完整正文与历史榜单条件不同。本轮验证稳定性，不做完整外评或其他系统baseline。累计20美元含旧结算和占用，新轮次不产生新预算。
+
+## P333-X98 两层检索约束（历史v1验收）
+
+固定HTTP/响应与临时SQLite先验证真实入口不能绕过：种子不能代替普通Topic查询，atom查询不能抵扣Topic义务，关键原子闭包的Statement/gap/mechanism/父版本引用不能被省略绕过。独立Review的已付和unknown槽位复用，未发送待审版本可返回补搜。零结果、失败、部分成功、预算与无科学结论分别记录。
+
+组合验收先新单题、再两个隔离Topic并行，真实走bootstrap/Policy/X92/R1/R2到第一条plan_reviewed；不预插科学合格状态，不执行实验。定向通过后在冻结源码执行一次完整framework回归，原失败和补验分别保存。此前X97组合没有覆盖强制初始及原子检索，不追写成已覆盖。
+
+真实新题获本轮单独授权，累计预算20美元。采用最新文献、多平台与完整正文，不能宣称与AI Idea Bench历史榜单完全同条件；本轮只验证研究流程与稳定性，不执行其他系统baseline或完整外评。原研究库及历史成本保持不变。
+
+## P333-X101 输入修复验收
+
+最终53项定向案例通过（含失败后的分项补验），随后单题126.849秒通过后执行双题221.046秒通过；不是一次无失败的全量回归。8条真实保存的v4请求均精确重放，同原快照从3,605,653降至206,239 UTF-8字节，当前v5包223,721字节。完整3轮、19查询、31关系卡和原文inspect仍可读取。登记216条通过；真实运行计费停止边界未解除。详见`current-capabilities-v1.json#atom_policy_projection_validation`。
+
+以真实失败库的只读副本比较v4原包与v5新包，检查原包精确重放、目标/轮次/费用/反证/限制保留、完整历史可读取及预算边界不变。载荷大小报告UTF-8字节，不能冒充实际token计量；测试使用固定响应，修复验收不发送真实模型请求。首轮完整framework的2165通过、4失败、1跳过及后续定向修复记录继续分别保留，不改写为一次全绿；新增投影另跑针对性回归与单题后双题闭环。
+
+## 计划评审终止与顺序验证（P333-X97，历史验收）
+
+先执行 `test_research_plan_workflow.py::test_single_topic_stops_at_first_qualified_plan_before_implementation`，通过后再执行 `::test_parallel_topics_keep_independent_plan_terminals`。两次都通过 `tools/test_runner.py run -- ...`，使用仓库外临时 SQLite、Python 固定响应对象及现有 bootstrap/R1/Policy/DFS/R2/BatchService；不另建 benchmark 执行器。单题15.075秒，后续双题38.083秒，相关回归82项通过。这些耗时与零结算是 fake 工程数据，不能估计真实模型速度、费用或科学质量。
+
+固定比较单位为 Topic；当前并行两题复用同一研究 fixture，仅独立前缀、库、owner 和预算。每题测试上限100000 microUSD，两个额度合计200000，均无真实支出。记录输入与 fixture SHA256、冻结源码、目标、Plan/Review、未探索候选、终态重放与起止重叠。新成功必须同时满足 `goal_verified` 和 `completion_origin=this_execution`，旧结果不混算。
+
+本轮[结构化报告](manifests/plan-review-offline-20261027.json)保存测试清单与原失败及补验；它不覆盖 X96 或其他历史证据。X97 未提交，Registry 保持 in_progress/result=null；新增后完整登记212条校验结果单独记录，不把离线通过伪装成实现commit。
+
+> 历史验收：P333-X92/X93/X94依次独立验收，随后组合离线闭环。X92的调用、重复工作、费用/等待与测试失败补验记录见 `manifests/current-capabilities-v1.json#atom_evidence_validation`。使用固定HTTP、临时SQLite和合成Backend；真实科研、原库写入、Docker/GPU/实验均未授权。以下P0–P4b数字与run均为历史记录。
+
+
+## Feature Registry 完整校验（2026-10-27）
+
+P333-X96 已完成当前登记修复：完整 CLI 校验通过，共211条记录；校验器边界测试 86 项通过。历史验收结果、失败、费用和原 Feature 状态保留，当前课题继续 paused/revision8。没有真实模型调用、实验、提交或 push，未提交的 X96 登记仍为 in_progress。
+
+`validation_scope/v2` 明确声明历史来源：49个旧P333实现和测试从既有Git commit/blob/AST节点核验；未声明的当前引用仍检查当前文件和节点，新Feature不能借用历史豁免。Git对象必须实际为commit，读取禁用replace、环境重定向和隐式fetch。
+
+37条dirty基线通过显式清单与内容归档验证输入字节：28条恢复了原输入，另9条经用户授权冻结当前登记基线。旧基线完整保存在 `evaluation/baselines/registry-before-x96.json` 及快照清单的 `previous_baseline`，新基线不是旧输入的重建，也不声称完整历史patch已恢复。未声明快照的dirty输入仍按原Git规则检查，不做静默回退。
+
+后续登记维护应使用规范生命周期状态；原验证/部署状态另存事实字段。源码摘要使用证据真实字段名并逐值绑定。固定测试填写实际pytest节点，目录声明展开为明确文件。未绑定Git提交的检查结果放maintenance，不伪造accepted result。新的dirty输入必须保存可核验字节快照，不能只填一个无法重建的摘要。
+
+本轮报告：[registry-repair-20261027.json](manifests/registry-repair-20261027.json)。登记校验不代表重新执行所有历史测试或确认科学有效性；旧迁移报告中的X42限制保留其当时含义。
+
+```bash
+python tools/feature_registry.py validate --repo .
+python tools/test_runner.py run -- tests/framework/test_feature_registry.py tests/framework/test_registry_baseline_snapshots.py -q
+```
 
 ## 1. 证据分层
 
@@ -14,7 +149,7 @@
 
 代码存在、测试通过、流程完成、科学有效分别报告。
 
-## 2. 当前状态
+## 2. P0–P4b 历史验收快照（不代表当前登记状态）
 
 - 当前 phase4 run `4ee7e52b…` 已归档暂停：8 decisions、0 science、0 Review、0 Proposal、1 problem_anchor、1,304 reads、284 model operations、202 summary operations、3,555,788 spent、477,771 held。
 - 当前测试：37 个当前测试文件、162 个 `test_` 函数（旧测试已删除，tag 保留快照）。
@@ -46,7 +181,7 @@ P3 只做**可读性/可追溯性验收**，不宣称科学有效性；人工盲
 ## 4. 测试入口
 
 ```powershell
-python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/framework/test_version.py -q
+python tools/test_runner.py run -- tests/framework/test_feature_registry.py tests/framework/test_registry_baseline_snapshots.py -q
 ```
 
 测试使用仓库外隔离目录、fake provider；网络、真实模型、Docker、GPU、解析资源分别显式启用。具体命令以 P1a/P1b handoff 为准；P0 只做文档/链接/JSON 检查。
@@ -105,3 +240,6 @@ python tools/test_runner.py run -- tests/framework/test_boundaries.py tests/fram
 - 新真实验收写独立 manifest，不改写旧 manifest。
 - 不把测试数、fake node 数、artifact 数、内部 accepted 数当科研价值。
 - 失败、skip、未运行项单列；不把"未运行"写成"通过"。
+
+
+X95验收见current-capabilities-v1.json#workbench_lazy_validation：首屏大小、当前权威字段与完整视图一致、完整历史分页/原文、无隐式实验/资源预取、真实库只读以及超大字段逐页/下载原文一致分别验证。速度保留所有样本，不只选择最快值；真实库和固定fixture分别报告。

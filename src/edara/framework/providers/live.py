@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile, PreparedModelCall, RawModelResponse, Metering
+from .capacity import MAXIMUM_POLICIES, UNCOUNTED_POLICY, CEILING_ESTIMATOR
 
 
 PARAMETERS = frozenset({"max_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
@@ -99,7 +100,7 @@ def _ready(profile):
 
 def _fingerprint(profile, endpoint, wire, protocol, capacity_decision=None):
     value = {"profile": profile.model_dump(mode="json"), "endpoint": endpoint,
-        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": ESTIMATOR,
+        "wire_sha256": hashlib.sha256(wire).hexdigest(), "token_estimator": CEILING_ESTIMATOR if profile.capacity_policy == UNCOUNTED_POLICY else ESTIMATOR,
         "response_protocol": protocol}
     if capacity_decision is not None:
         value["capacity_decision"] = capacity_decision
@@ -136,9 +137,10 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
     """
     profile = ModelProfile.model_validate(profile)
     _ready(profile)
-    if profile.capacity_policy not in {None, "max_available/v1"}:
+    if profile.capacity_policy not in {None, *MAXIMUM_POLICIES}:
         raise FrameworkError("unsupported_capacity_policy", "Unknown frozen capacity policy")
-    maximum = profile.capacity_policy == "max_available/v1"
+    maximum = profile.capacity_policy in MAXIMUM_POLICIES
+    estimator = CEILING_ESTIMATOR if profile.capacity_policy == UNCOUNTED_POLICY else ESTIMATOR
     endpoint = _endpoint(profile.base_url)
     options = dict(profile.parameters)
     options.update(parameters or {})
@@ -192,20 +194,20 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
     decision = None
     if maximum:
         body, wire, input_bound, quote, decision = plan_maximum(profile, body, capacity_budget,
-            estimator=ESTIMATOR, max_response_bytes=MAX_RESPONSE_BYTES)
+            estimator=estimator, max_response_bytes=MAX_RESPONSE_BYTES)
         limit = decision["output_limit"]
     else:
         wire = _canonical(body)
         input_bound = len(wire) + 1024
         if input_bound + limit + profile.context_margin > profile.context_window:
-            raise FrameworkError("context_capacity", "Complete actual request and output allocation exceed the verified context; split the task without dropping mandatory material")
+            raise FrameworkError("context_capacity", "Conservative wire-byte input estimate plus output allocation exceeds the configured context; actual provider token count is unknown; split without dropping mandatory material")
         quote = quote_for(profile, input_bound, limit)
     fingerprint = _fingerprint(profile, endpoint, wire, protocol, decision)
     return PreparedModelCall(profile_id=profile.profile_id, account_id=profile.account_id,
         rate_group=profile.rate_group, endpoint=endpoint, credential_env=profile.credential_env,
         body=body, wire_base64=base64.b64encode(wire).decode("ascii"),
         quote=quote, request_fingerprint=fingerprint,
-        input_bound=input_bound, output_limit=limit, token_estimator=ESTIMATOR, response_protocol=protocol,
+        input_bound=input_bound, output_limit=limit, token_estimator=estimator, response_protocol=protocol,
         capacity_decision=decision)
 
 
@@ -231,13 +233,14 @@ def verify_prepared_call(profile: ModelProfile, prepared: PreparedModelCall, *, 
         if protocol not in {"native", profile.tool_protocol} or (body.get("tools") and profile.tool_protocol != "native"):
             raise ValueError("Prepared protocol differs from the frozen profile")
         decision = None
-        if profile.capacity_policy == "max_available/v1":
+        estimator = CEILING_ESTIMATOR if profile.capacity_policy == UNCOUNTED_POLICY else ESTIMATOR
+        if profile.capacity_policy in MAXIMUM_POLICIES:
             saved = prepared.capacity_decision
             if not isinstance(saved, dict):
                 raise ValueError("Maximum decision missing")
             body, wire, inputs, quote, decision = plan_maximum(profile,
                 {key:value for key,value in body.items() if key != "max_tokens"}, saved["budget_snapshot"],
-                estimator=ESTIMATOR, max_response_bytes=MAX_RESPONSE_BYTES)
+                estimator=estimator, max_response_bytes=MAX_RESPONSE_BYTES)
             output = decision["output_limit"]
         elif profile.capacity_policy is None:
             if prepared.capacity_decision is not None:
@@ -257,7 +260,7 @@ def verify_prepared_call(profile: ModelProfile, prepared: PreparedModelCall, *, 
             rate_group=profile.rate_group, endpoint=endpoint, credential_env=profile.credential_env,
             body=body, wire_base64=base64.b64encode(wire).decode("ascii"), quote=quote,
             request_fingerprint=_fingerprint(profile, endpoint, wire, protocol, decision),
-            input_bound=inputs, output_limit=output, token_estimator=ESTIMATOR,
+            input_bound=inputs, output_limit=output, token_estimator=estimator,
             response_protocol=protocol, capacity_decision=decision)
         if _canonical(prepared.model_dump(mode="json")) != _canonical(expected.model_dump(mode="json")):
             raise ValueError("Prepared request or decision changed")
@@ -286,7 +289,7 @@ def request_timeout(profile: ModelProfile, prepared: PreparedModelCall) -> float
     from .capacity import maximum_timeout
     decision = prepared.capacity_decision
     expected = maximum_timeout(prepared.output_limit)
-    if (profile.capacity_policy != "max_available/v1" or not isinstance(decision, dict)
+    if (profile.capacity_policy not in MAXIMUM_POLICIES or not isinstance(decision, dict)
             or decision.get("policy") != profile.capacity_policy
             or decision.get("output_limit") != prepared.output_limit or decision.get("timeout_seconds") != expected):
         raise FrameworkError("identity_conflict", "Request timeout differs from its saved maximum-capacity decision")
@@ -385,20 +388,53 @@ def _body(raw):
     return value
 
 
+def _provider_context_rejection(value):
+    """Recognize only provider error envelopes, never assistant/user content."""
+    error = value.get("error") if isinstance(value, dict) else None
+    if not isinstance(error, dict):
+        return None
+    code = error.get("code")
+    message = error.get("message")
+    explicit = isinstance(code, str) and code.casefold() in {
+        "context_length_exceeded", "context_window_exceeded", "model_context_window_exceeded"}
+    # DeepSeek may return invalid_request_error with this explicit context
+    # diagnostic. Status 400/413 alone does not establish a context rejection.
+    diagnostic = isinstance(message, str) and bool(re.match(
+        r"^(?:This model's |The model's )?maximum context length (?:is|of) [0-9,]+ tokens\b.*\b(?:requested|exceed(?:ed|s)?)\b",
+        message, flags=re.IGNORECASE | re.DOTALL))
+    if explicit or diagnostic:
+        return f"{code or 'context limit'}: {message or 'Provider explicitly rejected the request context'}"
+    return None
+
+
 def parse_response(raw: RawModelResponse, *, prepared: PreparedModelCall | None = None,
                    tools: list[dict] | None = None, operation_id: str | None = None):
     if prepared is not None and raw.request_fingerprint != prepared.request_fingerprint:
         raise FrameworkError("identity_conflict", "Response differs from its prepared request identity")
     if not 200 <= raw.status_code < 300:
+        if raw.status_code in {400, 413, 422}:
+            try:
+                context_error = _provider_context_rejection(_body(raw))
+            except FrameworkError:
+                context_error = None
+            if context_error:
+                raise FrameworkError("model_context_exceeded", f"Saved provider HTTP {raw.status_code} context rejection: {context_error}")
         raise FrameworkError("provider_http_error", f"Saved model response has HTTP status {raw.status_code}")
     value = _body(raw)
+    context_error = _provider_context_rejection(value)
+    if context_error:
+        raise FrameworkError("model_context_exceeded", "Saved provider context rejection: " + context_error)
     choices = value.get("choices")
     if not isinstance(choices, list) or len(choices) != 1:
         raise FrameworkError("invalid_model_output", "Exactly one saved model choice is required")
     choice = choices[0]
-    if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
+    if not isinstance(choice, dict):
         raise FrameworkError("invalid_model_output", "Provider choice lacks its assistant message")
     finish = choice.get("finish_reason")
+    if finish == "model_context_window_exceeded":
+        raise FrameworkError("model_context_exceeded", "Provider explicitly reported model_context_window_exceeded in the saved response")
+    if not isinstance(choice.get("message"), dict):
+        raise FrameworkError("invalid_model_output", "Provider choice lacks its assistant message")
     if finish == "length":
         raise FrameworkError("model_output_truncated", "Provider explicitly truncated this saved response")
     if finish not in {"stop", "tool_calls"}:

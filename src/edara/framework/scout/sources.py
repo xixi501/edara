@@ -2,70 +2,150 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import urllib.parse
 import urllib.request
+import urllib.error
+from copy import deepcopy
+from datetime import datetime, timezone
 
+from ..domain.contracts import FrameworkError
 from ..p1b.models import WorkItem
+from ..p1b.search import ArxivSearchClient, _retry_after, SEARCH_RATE_LIMIT_FALLBACK_SECONDS
 
 
-def _get(url: str, timeout: float = 30) -> dict:
+def _get(url: str, timeout: float = 30, *, source: str, query: str, receipts: list, opener=None) -> dict:
     headers = {"User-Agent": "E-DARA-scout/0.1 (research agent)"}
     key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
-    if key and "semanticscholar.org" in url:
+    if key and urllib.parse.urlsplit(url).hostname == "api.semanticscholar.org":
         headers["x-api-key"] = key
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+    try:
+        try:
+            response = (opener or urllib.request.urlopen)(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            body = response.read()
+            status = response.status if getattr(response, "status", None) is not None else response.getcode()
+            received_time = datetime.now(timezone.utc)
+            received = received_time.timestamp()
+            receipt = {"source": source, "url": response.geturl(), "query": query, "status_code": status,
+                       "received_at": received_time.isoformat(),
+                       "response_sha256": hashlib.sha256(body).hexdigest(), "response_bytes": len(body)}
+            if status == 429:
+                raw = response.headers.get("Retry-After")
+                seconds, basis = _retry_after(raw, received)
+                receipt.update(retry_after_raw=raw, retry_after_seconds=seconds, retry_after_basis=basis,
+                               retry_at=received + (seconds if seconds is not None else SEARCH_RATE_LIMIT_FALLBACK_SECONDS))
+            receipts.append(receipt)
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        receipts.append({"source": source, "url": url, "query": query, "status_code": None,
+                         "received_at": datetime.now(timezone.utc).isoformat(), "response_sha256": None,
+                         "response_bytes": 0, "error_code": "search_unavailable", "error_type": type(error).__name__})
+        raise FrameworkError("search_unavailable", source + " request failed: " + type(error).__name__) from error
+    if status != 200:
+        receipt["error_code"] = "search_http_error"
+        raise FrameworkError("search_http_error", f"{source} returned HTTP {status}")
+    try:
+        data = json.loads(body.decode("utf-8"))
+        if not isinstance(data, dict) or data.get("error") or data.get("errors"):
+            raise ValueError("Metadata response is not a successful object")
+        return data
+    except (ValueError, UnicodeDecodeError) as error:
+        receipt.update(parse_status="invalid", error_code="search_parse_failed")
+        raise FrameworkError("search_parse_failed", source + " response is not valid metadata JSON") from error
 
 
-class SemanticScholarClient:
-    source = "semantic_scholar"
+def _records(data, key):
+    values = data.get(key) if isinstance(data, dict) else None
+    if not isinstance(values, list) or any(not isinstance(item, dict) for item in values):
+        raise ValueError("Metadata response lacks an explicit result array")
+    return values
 
-    def __init__(self, *, timeout: float = 30):
-        self.timeout = timeout
+
+def _title(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Metadata result lacks a title")
+    return value
+
+
+class _MetadataClient:
+    def __init__(self, *, timeout: float = 30, opener=None):
+        self.timeout, self.opener = timeout, opener
+        self.last_receipts = []
+
+    def _fetch(self, url, query):
+        return _get(url, self.timeout, source=self.source, query=query,
+                    receipts=self.last_receipts, opener=self.opener)
 
     def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
-        params = urllib.parse.urlencode({"query": query, "limit": max_results or 5,
-                                         "fields": "title,authors,year,url,abstract,externalIds"})
-        data = _get("https://api.semanticscholar.org/graph/v1/paper/search?" + params, self.timeout)
-        works = []
-        for item in data.get("data", []):
-            title = str(item.get("title") or "")
-            if not title or (exclude_title and exclude_title.casefold() in title.casefold()):
-                continue
-            authors = ", ".join(str(a.get("name", "")) for a in item.get("authors", []) if isinstance(a, dict))
-            years = item.get("year")
-            works.append(WorkItem(source=self.source, external_id=str(item.get("paperId") or title),
-                                  title=title, authors=authors, year=str(years) if years else "",
-                                  url=str(item.get("url") or ""), abstract=str(item.get("abstract") or "")))
+        self.last_receipts = []
+        if not isinstance(query, str) or not query.strip():
+            raise FrameworkError("search_query_invalid", "Metadata search requires actual query text")
+        try:
+            works = self._search(query, max_results=max_results, exclude_title=exclude_title)
+        except FrameworkError:
+            raise
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
+            if self.last_receipts:
+                self.last_receipts[-1].update(parse_status="invalid", error_code="search_parse_failed")
+            raise FrameworkError("search_parse_failed", self.source + " response has invalid metadata structure") from error
+        self.last_receipts[-1]["parse_status"] = "valid_metadata"
         return works
 
 
-class OpenAlexClient:
-    source = "openalex"
+class SemanticScholarClient(_MetadataClient):
+    source = "semantic_scholar"
 
-    def __init__(self, *, timeout: float = 30):
-        self.timeout = timeout
+    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+        params = urllib.parse.urlencode({"query": query, "limit": max_results or 5,
+                                         "fields": "title,authors,year,url,abstract,externalIds"})
+        data = self._fetch("https://api.semanticscholar.org/graph/v1/paper/search?" + params, query)
+        works = []
+        for item in _records(data, "data"):
+            title = _title(item.get("title"))
+            if exclude_title and exclude_title.casefold() in title.casefold():
+                continue
+            authors = ", ".join(str(a.get("name", "")) for a in item.get("authors", []) if isinstance(a, dict))
+            years = item.get("year")
+            external = item.get("externalIds") or {}
+            if not isinstance(external, dict):
+                raise ValueError("Invalid Semantic Scholar external identifiers")
+            arxiv = external.get("ArXiv")
+            url = str(item.get("url") or "")
+            if isinstance(arxiv, str) and re.fullmatch(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-zA-Z-]+(?:\.[A-Z]{2})?/[0-9]{7})(?:v[0-9]+)?", arxiv):
+                url = "https://arxiv.org/abs/" + arxiv
+            works.append(WorkItem(source=self.source, external_id=str(item.get("paperId") or title),
+                                  title=title, authors=authors, year=str(years) if years else "",
+                                  url=url, abstract=str(item.get("abstract") or "")))
+        return works
+
+
+class OpenAlexClient(_MetadataClient):
+    source = "openalex"
 
     @staticmethod
     def _abstract(value) -> str:
-        if not isinstance(value, dict):
+        if value is None:
             return ""
+        if not isinstance(value, dict):
+            raise ValueError("Invalid OpenAlex abstract index")
         positions = []
         for word, indexes in value.items():
             for index in indexes or []:
                 positions.append((int(index), word))
         return " ".join(word for _, word in sorted(positions))
 
-    def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         params = urllib.parse.urlencode({"search": query, "per-page": max_results or 5})
-        data = _get("https://api.openalex.org/works?" + params, self.timeout)
+        data = self._fetch("https://api.openalex.org/works?" + params, query)
         works = []
-        for item in data.get("results", []):
-            title = str(item.get("title") or "")
-            if not title or (exclude_title and exclude_title.casefold() in title.casefold()):
+        for item in _records(data, "results"):
+            title = _title(item.get("title"))
+            if exclude_title and exclude_title.casefold() in title.casefold():
                 continue
             authors = ", ".join(str(a.get("author", {}).get("display_name", ""))
                                 for a in item.get("authorships", []) if isinstance(a, dict))
@@ -79,20 +159,21 @@ class OpenAlexClient:
         return works
 
 
-class CrossrefClient:
+class CrossrefClient(_MetadataClient):
     source = "crossref"
 
-    def __init__(self, *, timeout: float = 30):
-        self.timeout = timeout
-
-    def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         params = urllib.parse.urlencode({"query": query, "rows": max_results or 5})
-        data = _get("https://api.crossref.org/works?" + params, self.timeout)
+        data = self._fetch("https://api.crossref.org/works?" + params, query)
+        if data.get("status") != "ok":
+            raise ValueError("Crossref did not return a successful metadata response")
         works = []
-        for item in (data.get("message") or {}).get("items", []):
+        for item in _records(data.get("message"), "items"):
             titles = item.get("title") or []
-            title = str(titles[0]) if titles else ""
-            if not title or (exclude_title and exclude_title.casefold() in title.casefold()):
+            if not isinstance(titles, list):
+                raise ValueError("Invalid Crossref title array")
+            title = _title(titles[0] if titles else None)
+            if exclude_title and exclude_title.casefold() in title.casefold():
                 continue
             authors = ", ".join(f"{a.get('given', '')} {a.get('family', '')}".strip()
                                 for a in item.get("author", []) if isinstance(a, dict))
@@ -105,17 +186,40 @@ class CrossrefClient:
 
 
 class MultiSearchClient:
-    def __init__(self, clients):
+    def __init__(self, clients, *, disabled_sources=()):
         self.clients = list(clients)
         self.source = "multi"
+        self.disabled_sources = set(disabled_sources)
+        self.last_receipts, self.source_results, self.errors = [], [], []
 
     def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         works = []
         errors = []
+        self.last_receipts, self.source_results, self.errors = [], [], []
         for client in self.clients:
+            source = getattr(client, "source", "arxiv" if isinstance(client, ArxivSearchClient) else type(client).__name__)
+            result = {"source": source, "provider": type(client).__module__ + "." + type(client).__qualname__,
+                      "works": [], "transport_receipts": []}
+            if source in self.disabled_sources:
+                result.update(status="unavailable", error_code="search_source_disabled", error="Source is unavailable under the current resource state")
+                self.source_results.append(result)
+                errors.append({"source": source, "error_code": result["error_code"], "error": result["error"]})
+                continue
             try:
-                works.extend(client.search(query, max_results=max_results, exclude_title=exclude_title))
+                selected = client.search(query, max_results=max_results, exclude_title=exclude_title)
+                works.extend(selected)
+                result.update(status="done", works=[item.model_dump(mode="json") for item in selected])
             except Exception as error:
-                errors.append({"source": getattr(client, "source", "search"), "error": str(error)})
+                from ..policy.entrypoints import raise_if_control
+                raise_if_control(error)
+                result.update(status="failed", error_code=getattr(error, "code", "search_failed"), error=str(error))
+                errors.append({"source": source, "error_code": result["error_code"], "error": result["error"]})
+            result["transport_receipts"] = deepcopy(getattr(client, "last_receipts", []))
+            if result["status"] != "done" and any(r.get("status_code") == 429 for r in result["transport_receipts"]):
+                # Do not issue the next batch query to a source that just limited us.
+                # A later runtime rebuild reads the persisted cooldown authority.
+                self.disabled_sources.add(source)
+            self.last_receipts.extend(result["transport_receipts"])
+            self.source_results.append(result)
         self.errors = errors
         return works

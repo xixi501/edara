@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
+from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..domain.live import ModelProfile
 from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
@@ -37,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     roll = commands.add_parser("rollback", help="Roll branch statuses back to a statepoint")
     roll.add_argument("--workspace", type=Path, required=True)
     roll.add_argument("--statepoint", required=True)
-    return parser
+    return execution_cli(parser, ("run",))
 
 
 def _print(value: dict, *, error: bool = False):
@@ -45,7 +46,7 @@ def _print(value: dict, *, error: bool = False):
 
 
 def _load_profile(path: Path) -> ModelProfile:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = dict(path) if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(value.get("models"), dict):
         value = value["models"].get("evidence") or next(iter(value["models"].values()))
     elif isinstance(value.get("profile"), dict):
@@ -67,11 +68,15 @@ def _live_clients(runner: P1bRunner, args):
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
+        args = restore_cli(parser, args, argv)
         if args.command == "run":
             runner = P1bRunner(args.workspace, mode=args.mode, budget_microusd=args.budget_microusd,
                                max_steps=args.max_steps)
+            runner.db.research_execution_context = cli_origin(args, "edara-p1b")
+            runner.db.execution_cli_arguments = getattr(args, "_execution_cli", None)
             try:
                 if args.mode == "fake":
                     fixture = FixtureJsonClient(find_gaps=heuristic_gap, ideate=heuristic_ideas,
@@ -121,10 +126,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
-        _print({"error": {"code": error.code, "message": str(error)}}, error=True)
+        _print({"error": {"code": error.code, "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 2
     except Exception as error:
-        _print({"error": {"code": "execution_error", "message": str(error)}}, error=True)
+        _print({"error": {"code": "execution_error", "message": str(error)}, "execution_id": getattr(error, "execution_id", None)}, error=True)
         return 1
 
 

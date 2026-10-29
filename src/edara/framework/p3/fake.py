@@ -15,6 +15,8 @@ def heuristic_editor(prompt: str) -> dict:
     method = data.get("method", {})
     evidence = data.get("evidence", [])
     ids = [item["evidence_id"] for item in evidence[:4]]
+    contract = data.get("topic_contract") or {}
+    rq_ids = contract.get("scope_rq_ids") or contract.get("rq_ids") or []
     return {
         "title": "跨论文证据驱动的方向提案（fixture）",
         "problem": "当前跨论文证据显示，不同 3D 语言场方法在条件、指标和查询粒度上不一致。",
@@ -24,6 +26,7 @@ def heuristic_editor(prompt: str) -> dict:
         "validation": list(method.get("validation") or ["比较统一指标下的差异。", "若差异消失则反证。"]),
         "risks": ["不同论文的指标不可直接比较。"],
         "unknowns": ["尚未运行实验；条件可比性未验证。"],
+        "rq_coverage": {rq_id: "direct" for rq_id in rq_ids},
         "claims": [
             {"section": "problem", "text": "多个方法在同一开放词汇 3D 任务上使用了不同条件。",
              "evidence_ids": ids[:2]},

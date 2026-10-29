@@ -7,110 +7,83 @@ import sys
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..domain.live import ModelProfile
-from ..p1a.client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
 from ..p1a.db import Database
-from ..p1b.fake import FixtureJsonClient
-from ..p1b.search import ArxivSearchClient, FakeSearchClient
-from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic,
-                       heuristic_p2_gaps, heuristic_p2_ideas, heuristic_p2_method,
-                       heuristic_p2_method_critic)
-from ..scout.coverage import CoverageJudge
-from ..scout.fake import heuristic_search
-from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
-from ..topic.planner import TopicPlanner
-from ..topic.review import AlignmentPanel, TopicReviewer
 from .control import set_status
-from .dispatch import Dispatcher
 from .loop import PolicyLoop
-from .model import PolicyModel
 from .state import plan
-
-
-def _profile(path: Path) -> ModelProfile:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(value.get("models"), dict):
-        value = value["models"].get("evidence") or next(iter(value["models"].values()))
-    elif isinstance(value.get("profile"), dict):
-        value = value["profile"]
-    return ModelProfile.model_validate(value)
-
-
-def _p2_clients(db, args, budget):
-    if args.mode == "fake":
-        atomize = FakeModelClient(db, atomizer=heuristic_fake_atomizer, linker=heuristic_fake_linker)
-        fixture = FixtureJsonClient(canonicalize=heuristic_canonical, cross_edges=heuristic_cross,
-                                    p2_gaps=heuristic_p2_gaps, p2_ideas=heuristic_p2_ideas,
-                                    p2_critic=heuristic_p2_critic, p2_method=heuristic_p2_method,
-                                    p2_method_critic=heuristic_p2_method_critic)
-        return {"atomize": atomize, "canonical": fixture, "cross": fixture, "gap": fixture,
-                "idea": fixture, "critic": fixture, "method": fixture}
-    if args.p2_model_config is None:
-        return {}
-    profile = _profile(args.p2_model_config)
-    critic_profile = _profile(args.p2_critic_model_config) if args.p2_critic_model_config else profile
-    names = ("atomize", "canonical", "cross", "gap", "idea", "critic", "method")
-    return {name: LiveModelClient(db, critic_profile if name == "critic" else profile,
-                                  budget_microusd=budget, phase="p2") for name in names}
-
-
-def _alignment_panel(workspace, paths, budget, *, mode: str = "topic", arbiter_path=None):
-    if not paths:
-        return None
-    db = Database(workspace / "research.db")
-    reviewers = []
-    for index, path in enumerate(paths):
-        profile = _profile(path)
-        reviewers.append(TopicReviewer(
-            LiveModelClient(db, profile, budget_microusd=budget, phase="alignment"),
-            reviewer=f"{mode}-{index + 1}", family=profile.model_family, mode=mode))
-    arbiter = None
-    if arbiter_path:
-        profile = _profile(arbiter_path)
-        arbiter = TopicReviewer(
-            LiveModelClient(db, profile, budget_microusd=budget, phase="alignment_arbiter"),
-            reviewer=f"{mode}-arbiter", family=profile.model_family, mode=mode)
-    return AlignmentPanel(db, reviewers, kind="p3_proposal" if mode == "topic" else f"p3_{mode}",
-                          arbiter=arbiter)
-
-
-def _supplement_search(args):
-    if args.mode == "fake":
-        return FakeSearchClient(heuristic_search)
-    factories = {"arxiv": ArxivSearchClient, "semantic_scholar": SemanticScholarClient,
-                 "openalex": OpenAlexClient, "crossref": CrossrefClient}
-    names = [name.strip() for name in args.supplement_source.split(",") if name.strip()]
-    clients = [factories[name]() for name in names if name in factories]
-    if not clients:
-        raise FrameworkError("unknown_source", args.supplement_source)
-    return clients[0] if len(clients) == 1 else MultiSearchClient(clients)
-
-
-class StopPolicy:
-    """Deterministic fake policy for CLI smoke tests."""
-    def decide(self, observation, *, repair_error=None, job_id=None):
-        from .models import PolicyDecision
-        return PolicyDecision(action="stop", reason="fake policy stop")
-
-    def audit(self, decision, observation, *, job_id=None):
-        raise RuntimeError("fake policy has no audit")
+from .runtime import build as build_runtime
 
 
 def _parser():
     p = argparse.ArgumentParser(description="E-DARA mission policy planner/executor")
     c = p.add_subparsers(dest="command", required=True)
+    for name in ('research-round-preview', 'research-round-start'):
+        command = c.add_parser(name)
+        command.add_argument('--workspace', type=Path, required=True)
+        if name.endswith('preview'):
+            command.add_argument('--request-file', type=Path, required=True)
+        else:
+            command.add_argument('--preview-file', type=Path, required=True)
+            command.add_argument('--idempotency-key', required=True)
+    for name in ('preparation-policy-preview', 'preparation-policy-adopt'):
+        command = c.add_parser(name)
+        command.add_argument('--workspace', type=Path, required=True)
+        command.add_argument('--execution-id', required=True)
+        command.add_argument('--request-id', required=True)
+        if name.endswith('adopt'):
+            command.add_argument('--expected-preview-id', required=True)
+            command.add_argument('--expected-control-revision', type=int, required=True)
+            command.add_argument('--idempotency-key', required=True)
+            command.add_argument('--reason', required=True)
+    for name in ("technical-recovery-preview", "technical-recover"):
+        command = c.add_parser(name)
+        command.add_argument("--workspace", type=Path, required=True)
+        command.add_argument("--execution-id", required=True)
+        if name == "technical-recover":
+            command.add_argument("--expected-preview-id", required=True)
+            command.add_argument("--expected-control-revision", type=int, required=True)
+            command.add_argument("--idempotency-key", required=True)
+            command.add_argument("--reason", required=True)
+    preview = c.add_parser("plan-authorization-preview")
+    preview.add_argument("--workspace", type=Path, required=True)
+    preview.add_argument("--mandate-version", required=True)
+    preview.add_argument("--proposal-version", required=True)
+    preparation = c.add_parser("preparation-authorization-preview")
+    preparation.add_argument("--workspace", type=Path, required=True)
+    preparation.add_argument("--mandate-version", required=True)
+    preparation.add_argument("--plan-version", required=True)
     for name in ("plan", "state"):
         command = c.add_parser(name)
         command.add_argument("--workspace", type=Path, required=True)
+    bootstrap = c.add_parser("bootstrap")
+    bootstrap.add_argument("--root", type=Path, required=True)
+    bootstrap.add_argument("--topic", required=True)
+    bootstrap.add_argument("--file", type=Path, action="append", default=[])
+    bootstrap.add_argument("--constraint", action="append", default=[])
+    bootstrap.add_argument("--out-of-scope", action="append", default=[])
+    bootstrap.add_argument("--scope-rq-ids", action="append", default=[])
+    bootstrap.add_argument("--planner-model-config", type=Path)
+    bootstrap.add_argument("--audit-model-config", type=Path)
+    bootstrap.add_argument("--mode", choices=("fake", "live"), default="live")
+    bootstrap.add_argument("--budget-microusd", type=int, required=True,
+                           help="Explicit startup allocation; a new workspace is not a new external budget authorization")
+    bootstrap.add_argument("--idempotency-key")
+    bootstrap.add_argument("--execution-id", help="Only resume this bootstrap's existing execution")
+    bootstrap.add_argument("--resume", action="store_true")
+    bootstrap.add_argument("--require-supplementary-search", action="store_true", default=None,
+                           help="Require successful supplementary search and audited disposition before this run is complete")
+    bootstrap.add_argument("--min-papers", type=int, default=3)
+    bootstrap.add_argument("--max-papers", type=int, default=12)
     run = c.add_parser("run")
     run.add_argument("--workspace", type=Path, required=True)
     run.add_argument("--mode", choices=("fake", "live"), default="live")
     run.add_argument("--execute", action="store_true")
     run.add_argument("--allow-new-version", action="store_true")
-    run.add_argument("--max-steps", type=int, default=4)
     run.add_argument("--budget-microusd", type=int, default=50_000)
     run.add_argument("--policy-model-config", type=Path)
     run.add_argument("--audit-model-config", type=Path)
+    run.add_argument("--review-model-config", dest="review_model_configs", type=Path, action="append", default=[])
+    run.add_argument("--review-arbiter-model-config", type=Path)
     run.add_argument("--alignment-model-config", type=Path, action="append", default=[])
     run.add_argument("--alignment-arbiter-model-config", type=Path)
     run.add_argument("--p3-editor-model-config", type=Path)
@@ -119,6 +92,10 @@ def _parser():
     run.add_argument("--p4b-judge-model-config", type=Path)
     run.add_argument("--topic-model-config", type=Path)
     run.add_argument("--coverage-model-config", type=Path)
+    for role in ("experiment-plan", "result-assessment", "study-synthesis", "implementation",
+                 "implementation-verifier", "reference-analyst"):
+        run.add_argument("--" + role + "-model-config", type=Path)
+    run.add_argument("--experiment-config", type=Path)
     run.add_argument("--min-papers", type=int, default=3)
     run.add_argument("--max-papers", type=int, default=12)
     run.add_argument("--p2-model-config", type=Path)
@@ -130,13 +107,40 @@ def _parser():
     run.add_argument("--parser-config", type=Path)
     run.add_argument("--supplement-document", type=Path)
     run.add_argument("--resume")
-    run.add_argument("--retry-unknown", action="store_true")
+    run.add_argument("--round-id", help="Explicit active research round returned by research-round-start")
+    run.add_argument("--continuation-from", help="Record a new engineering execution after an inactive failed Policy execution; does not reset topic funds")
+    run.add_argument("--recover-audit-step", help="Continue this exact unexecuted audit failure from its original receipts, with --continuation-from")
     run.add_argument("--skip-optional", action="store_true")
     runs = c.add_parser("runs")
     runs.add_argument("--workspace", type=Path, required=True)
     show = c.add_parser("show")
     show.add_argument("--workspace", type=Path, required=True)
     show.add_argument("--run", required=True)
+    preview = c.add_parser("audit-recovery-preview")
+    preview.add_argument("--workspace", type=Path, required=True)
+    preview.add_argument("--step", required=True)
+    for name in ("output-recovery-preview", "output-recover"):
+        output = c.add_parser(name)
+        output.add_argument("--workspace", type=Path, required=True)
+        output.add_argument("--operation", required=True)
+        if name == "output-recover":
+            output.add_argument("--expected-request-hash", required=True)
+            output.add_argument("--raw-id", required=True)
+            output.add_argument("--idempotency-key", required=True)
+    for name in ("review-policy-preview", "review-policy-apply"):
+        command = c.add_parser(name)
+        command.add_argument("--workspace", type=Path, required=True)
+        if name == "review-policy-preview":
+            command.add_argument("--policy-version", default="research-stage/light-v1")
+            command.add_argument("--author-review-routing", choices=["author-review/v1"])
+        else:
+            command.add_argument("--preview-file", type=Path, required=True)
+            command.add_argument("--idempotency-key", required=True)
+    command = c.add_parser("review-recover")
+    command.add_argument("--workspace", type=Path, required=True)
+    command.add_argument("--bundle", required=True)
+    command.add_argument("--expected-binding-fingerprint", required=True)
+    command.add_argument("--idempotency-key", required=True)
     for name, status in (("pause", "paused"), ("cancel", "cancelled"), ("stop", "stopped")):
         control = c.add_parser(name)
         control.add_argument("--workspace", type=Path, required=True)
@@ -150,9 +154,254 @@ def _parser():
     return p
 
 
+def _output_recovery(args):
+    import sqlite3
+    from .audit_recovery import apply_output_recovery, preview_output_recovery
+    from ..execution.operations import OperationService
+    from ..execution.service import RuntimeService, TERMINAL
+    from ..execution.context import execution_scope
+    from ..execution.store import canonical, now
+    from .audit_recovery import legacy_output_contract
+    def preview(conn):
+        return preview_output_recovery(conn, args.operation, legacy_contract=legacy_output_contract(conn, args.operation))
+    path = (args.workspace / "research.db").resolve()
+    if not path.is_file():
+        raise FrameworkError("workspace_missing", "Output recovery requires an existing research.db")
+    if args.command == "output-recovery-preview":
+        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only=ON")
+            return preview(conn)
+    db = Database(path)
+    try:
+        runtime = RuntimeService(db.conn)
+        operation = OperationService(db.conn).get(args.operation)
+        if not operation or operation["request_hash"] != args.expected_request_hash:
+            raise FrameworkError("stale_snapshot", "Original operation request hash does not match")
+        if not operation.get("raw") or operation["raw"]["raw_id"] != args.raw_id:
+            raise FrameworkError("unsupported_evidence", "Recovery must use this operation's original raw")
+        from . import research_rounds
+        origin_round = research_rounds.execution_round(db.conn,operation['execution_id'])
+        recovery_config = {'mode':'recovery', **({'round_id':origin_round} if origin_round is not None else {})}
+        research_rounds.require_active_execution(db.conn,{'config':recovery_config})
+        contract = legacy_output_contract(db.conn, args.operation)
+        recovery = preview(db.conn)
+        if recovery["status"] != "ready":
+            return recovery
+        report_conditions = recovery.get("recovery_kind") == "conclusion_obligations"
+        command = {"kind": "operation_reconciliation", "operation_id": args.operation,
+                   "expected_request_hash": args.expected_request_hash,
+                   "evidence": {"kind": "saved_raw", "raw_id": args.raw_id},
+                   "processing": "conclusion_obligations" if report_conditions else "structured_output",
+                   "reason": "Explicit local output recovery"}
+        runtime.initialize()
+        execution = runtime.submit(command, idempotency_key=args.idempotency_key, source="cli", actor="user",
+                                   budget_microusd=0, config=recovery_config)
+        if execution["status"] in TERMINAL:
+            return execution
+        with execution_scope(db, kind="operation_reconciliation", execution_id=execution["execution_id"]):
+            consumer = "job-reconcile-" + execution["execution_id"]
+            with db.conn:
+                db.execute("INSERT OR IGNORE INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                           (consumer, "execution", "operation_reconciliation", "execution_recovery", "running", canonical(command), now()))
+                runtime.bind_job(consumer, execution["execution_id"])
+            result = apply_output_recovery(db.conn, args.operation, job_id=consumer, legacy_contract=contract)
+            with db.conn:
+                db.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?", (canonical(result), now(), consumer))
+            runtime.finish(execution["execution_id"], result=result)
+        return runtime.get_execution(execution["execution_id"])
+    finally:
+        db.close()
+
+
+def _review_policy_command(args):
+    import sqlite3
+    from ..research.service import ResearchService
+    path = (args.workspace / "research.db").resolve()
+    if not path.is_file():
+        raise FrameworkError("workspace_missing", "Policy changes require an existing research workspace")
+    if args.command == "review-policy-preview":
+        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only=ON")
+            return ResearchService(conn).review_policy_preview(args.policy_version, author_review_routing=args.author_review_routing)
+    from ..execution.service import RuntimeService, TERMINAL
+    from ..execution.context import execution_scope
+    preview = json.loads(args.preview_file.read_text(encoding="utf-8"))
+    db = Database(path)
+    try:
+        service, runtime = ResearchService(db.conn), RuntimeService(db.conn)
+        runtime.initialize()
+        command = {"kind": "research_policy_change", "preview": preview}
+        execution = runtime.submit(command, idempotency_key=args.idempotency_key, source="cli", actor="user",
+                                   budget_microusd=0, config={"mode": "local"})
+        if execution["status"] in TERMINAL:
+            return execution
+        try:
+            with execution_scope(db, kind="research_policy_change", execution_id=execution["execution_id"]):
+                result = service.apply_review_policy(preview, idempotency_key=args.idempotency_key,
+                    execution_context={"source": "cli", "actor": "user", "execution_id": execution["execution_id"]})
+                runtime.finish(execution["execution_id"], result=result)
+        except Exception as error:
+            runtime.finish(execution["execution_id"], "failed", error=error)
+            raise
+        return runtime.get_execution(execution["execution_id"])
+    finally:
+        db.close()
+
+
+def _review_recover(args):
+    from ..research.service import ResearchService
+    from ..research.reviews import recover_bundle
+    from ..execution.service import RuntimeService, TERMINAL
+    from ..execution.context import execution_scope
+    path = (args.workspace / "research.db").resolve()
+    if not path.is_file():
+        raise FrameworkError("workspace_missing", "Review recovery requires an existing research workspace")
+    db = Database(path)
+    try:
+        service, runtime = ResearchService(db.conn), RuntimeService(db.conn)
+        service.recovery_target(args.bundle, args.expected_binding_fingerprint)
+        runtime.initialize()
+        command = {"kind": "research_review_recovery", "bundle_id": args.bundle,
+                   "expected_binding_fingerprint": args.expected_binding_fingerprint}
+        execution = runtime.submit(command, idempotency_key=args.idempotency_key, source="cli", actor="user",
+                                   budget_microusd=0, config={"mode": "recovery"})
+        if execution["status"] in TERMINAL:
+            return execution
+        with execution_scope(db, kind="research_review_recovery", execution_id=execution["execution_id"]):
+            try:
+                result = recover_bundle(db, args.bundle)
+                runtime.finish(execution["execution_id"], result=result)
+            except Exception as error:
+                runtime.finish(execution["execution_id"], "waiting", error=error)
+                raise
+        return runtime.get_execution(execution["execution_id"])
+    finally:
+        db.close()
+
+
+def _research_round_command(args):
+    import sqlite3
+    from .research_rounds import preview, start
+    path = (args.workspace / 'research.db').resolve()
+    if not path.is_file():
+        raise FrameworkError('workspace_missing', 'A round requires the existing Topic database')
+    if args.command == 'research-round-preview':
+        with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute('PRAGMA query_only=ON')
+            return preview(conn, json.loads(args.request_file.read_text(encoding='utf-8')))
+    from ..execution.service import RuntimeService, TERMINAL
+    from ..execution.context import execution_scope
+    proposed = json.loads(args.preview_file.read_text(encoding='utf-8'))
+    db = Database(path)
+    try:
+        runtime = RuntimeService(db.conn)
+        runtime.initialize()
+        execution = runtime.submit({'kind':'research_round_start','preview_id':proposed['preview_id']},
+            idempotency_key=args.idempotency_key, source='cli', actor='user', budget_microusd=0, config={'mode':'local'})
+        if execution['status'] in TERMINAL:
+            return execution.get('result') or execution
+        with execution_scope(db, kind='research_round_start', execution_id=execution['execution_id']):
+            result = start(db.conn, proposed, idempotency_key=args.idempotency_key,
+                execution_context={'source':'cli','actor':'user','execution_id':execution['execution_id']})
+            runtime.finish(execution['execution_id'], result=result)
+        return result
+    finally:
+        db.close()
+
+
 def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command in {'research-round-preview', 'research-round-start'}:
+            result = _research_round_command(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result.get('applicable', False) else 1
+        if args.command in {'preparation-policy-preview', 'preparation-policy-adopt'}:
+            import sqlite3
+            from ..experiments.responsibility import adoption_preview, adopt
+            path = (args.workspace / 'research.db').resolve()
+            with sqlite3.connect(path.as_uri() + ('?mode=ro' if args.command.endswith('preview') else '?mode=rw'), uri=True) as conn:
+                conn.row_factory = sqlite3.Row
+                if args.command.endswith('preview'):
+                    conn.execute('PRAGMA query_only=ON')
+                    result = adoption_preview(conn,args.execution_id,args.request_id)
+                else:
+                    result = adopt(conn,args.execution_id,args.request_id,expected_preview_id=args.expected_preview_id,
+                        expected_control_revision=args.expected_control_revision,idempotency_key=args.idempotency_key,reason=args.reason)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
+        if args.command in {"technical-recovery-preview", "technical-recover"}:
+            import sqlite3
+            from .technical_recovery import preview, apply
+            path = (args.workspace / "research.db").resolve()
+            # No constructor/schema initialization: this command requires an
+            # existing execution and changes only its verified control records.
+            with sqlite3.connect(path.as_uri() + ("?mode=ro" if args.command.endswith("preview") else "?mode=rw"), uri=True) as conn:
+                conn.row_factory = sqlite3.Row
+                if args.command.endswith("preview"):
+                    conn.execute("PRAGMA query_only=ON")
+                    result = preview(conn, args.execution_id)
+                else:
+                    result = apply(conn, args.execution_id, expected_preview_id=args.expected_preview_id,
+                        expected_control_revision=args.expected_control_revision, idempotency_key=args.idempotency_key,
+                        reason=args.reason, actor="user")
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result.get("applicable") else 1
+        if args.command in {"plan-authorization-preview", "preparation-authorization-preview"}:
+            import sqlite3
+            from .science import PolicyScienceService
+            path = (args.workspace / "research.db").resolve()
+            with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA query_only=ON")
+                if args.command == "preparation-authorization-preview":
+                    result = PolicyScienceService(conn).preparation_authorization_preview(
+                        expected_mandate_version=args.mandate_version, expected_plan_version=args.plan_version)
+                else:
+                    result = PolicyScienceService(conn).plan_authorization_preview(
+                        expected_mandate_version=args.mandate_version, expected_proposal_version=args.proposal_version)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "review-recover":
+            result = _review_recover(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["status"] == "completed" else 1
+        if args.command in {"review-policy-preview", "review-policy-apply"}:
+            result = _review_policy_command(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result.get("applicable", result.get("status") == "completed") else 1
+        if args.command in {"output-recovery-preview", "output-recover"}:
+            result = _output_recovery(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["status"] in {"ready", "completed"} else 1
+        if args.command == "audit-recovery-preview":
+            import sqlite3
+            from .audit_recovery import preview_recovery
+            path = (args.workspace / "research.db").resolve()
+            with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA query_only=ON")
+                result = preview_recovery(conn, args.step)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "bootstrap":
+            from .bootstrap import bootstrap
+            from .runtime import load_profile
+            result = bootstrap(args.root, args.topic, files=list(args.file) or None,
+                               user_constraints=tuple(args.constraint), out_of_scope=tuple(args.out_of_scope),
+                               scope_rq_ids=tuple(args.scope_rq_ids) or None,
+                               planner_profile=load_profile(args.planner_model_config) if args.planner_model_config else None,
+                               audit_profile=load_profile(args.audit_model_config) if args.audit_model_config else None,
+                               budget_microusd=args.budget_microusd,
+                               min_papers=args.min_papers, max_papers=args.max_papers,
+                               mode=args.mode, idempotency_key=args.idempotency_key,
+                               execution_id=args.execution_id, resume=args.resume,
+                               require_supplementary_search=args.require_supplementary_search)
+            print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+            return 0 if result["status"] == "bootstrapped" else 1
         if args.command in {"plan", "state"}:
             print(json.dumps(plan(args.workspace), ensure_ascii=False, sort_keys=True, indent=2))
             return 0
@@ -183,76 +432,78 @@ def main(argv=None) -> int:
                              indent=2, default=str))
             return 0
         if args.command == "run":
-            if args.mode == "fake":
-                policy = StopPolicy()
-                audit = None
-                dispatcher = Dispatcher(args.workspace, mode="fake")
-            else:
-                if args.policy_model_config is None:
-                    raise FrameworkError("model_config_required", "live policy needs --policy-model-config")
-                memory = Database(args.workspace / "research.db")
-                policy = PolicyModel(LiveModelClient(memory, _profile(args.policy_model_config),
-                                                       budget_microusd=args.budget_microusd, phase="policy"))
-                audit = (PolicyModel(LiveModelClient(memory, _profile(args.audit_model_config),
-                                                       budget_microusd=args.budget_microusd, phase="policy_audit"))
-                         if args.audit_model_config else None)
-                p3_editor = (LiveModelClient(memory, _profile(args.p3_editor_model_config),
-                                             budget_microusd=args.budget_microusd, phase="p3")
-                             if args.p3_editor_model_config else None)
-                p3_reviewer = (LiveModelClient(memory, _profile(args.p3_reviewer_model_config),
-                                               budget_microusd=args.budget_microusd, phase="p3")
-                               if args.p3_reviewer_model_config else None)
-                p4b_generator = (LiveModelClient(memory, _profile(args.p4b_generator_model_config),
-                                                 budget_microusd=args.budget_microusd, phase="p4b")
-                                 if args.p4b_generator_model_config else None)
-                p4b_judge = (LiveModelClient(memory, _profile(args.p4b_judge_model_config),
-                                             budget_microusd=args.budget_microusd, phase="p4b")
-                             if args.p4b_judge_model_config else None)
-                p2_parser = json.loads(args.p2_parser_config.read_text(encoding="utf-8")) if args.p2_parser_config else None
-                parser_config = json.loads(args.parser_config.read_text(encoding="utf-8")) if args.parser_config else None
-                alignment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                                   args.budget_microusd, mode="topic",
-                                                   arbiter_path=args.alignment_arbiter_model_config)
-                experiment_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                                    args.budget_microusd, mode="experiment",
-                                                    arbiter_path=args.alignment_arbiter_model_config)
-                claim_panel = _alignment_panel(args.workspace, args.alignment_model_config,
-                                               args.budget_microusd, mode="claim",
-                                               arbiter_path=args.alignment_arbiter_model_config)
-                dispatcher = Dispatcher(args.workspace, mode="live", p3_editor=p3_editor,
-                                       p3_reviewer=p3_reviewer, p4b_generator=p4b_generator,
-                                       p4b_judge=p4b_judge,
-                                       alignment_panel=alignment_panel,
-                                       experiment_panel=experiment_panel,
-                                       claim_panel=claim_panel,
-                                       p2_clients=_p2_clients(memory, args, args.budget_microusd),
-                                       p2_parser_config=p2_parser,
-                                       supplement_search=_supplement_search(args),
-                                       scout_search=_supplement_search(args),
-                                       admission_mode=args.supplement_admission_mode,
-                                       admission_model_config=args.supplement_admission_model_config,
-                                       parser_config=parser_config,
-                                       supplement_document=args.supplement_document,
-                                       topic_planner=TopicPlanner(
-                                           LiveModelClient(memory, _profile(args.topic_model_config or args.policy_model_config),
-                                                           budget_microusd=args.budget_microusd, phase="topic"),
-                                           min_papers=args.min_papers, max_papers=args.max_papers),
-                                       coverage_judge=CoverageJudge(
-                                           LiveModelClient(memory, _profile(args.coverage_model_config or args.audit_model_config),
-                                                           budget_microusd=args.budget_microusd, phase="coverage")
-                                           if (args.coverage_model_config or args.audit_model_config) else None,
-                                           min_papers=args.min_papers, max_papers=args.max_papers),
-                                       min_papers=args.min_papers, max_papers=args.max_papers)
-            config = {key: ([str(item) for item in value] if key == "alignment_model_config" else
+            if args.recover_audit_step and not args.continuation_from:
+                raise FrameworkError("audit_recovery_origin_invalid", "Audit recovery needs its explicit failed predecessor")
+            config = {key: ([str(item) for item in value] if isinstance(value, list) else
                             str(value) if isinstance(value, Path) else value)
                       for key, value in vars(args).items() if key not in {"command", "workspace"}}
-            result = PolicyLoop(args.workspace, policy, dispatcher, mode=args.mode,
-                                max_steps=args.max_steps, budget_microusd=args.budget_microusd,
-                                allow_new_version=args.allow_new_version, execute=args.execute,
-                                audit_model=audit, run_id=args.resume, config=config,
-                                retry_unknown=args.retry_unknown).run()
-            print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, default=str))
-            return 0 if result["status"] in {"done", "max_steps"} else 1
+            execution_id = None
+            if args.round_id and not args.resume:
+                import sqlite3
+                from .research_rounds import get, active_id
+                with sqlite3.connect((args.workspace / 'research.db').resolve().as_uri()+'?mode=ro', uri=True) as conn:
+                    conn.row_factory = sqlite3.Row
+                    conn.execute('PRAGMA query_only=ON')
+                    round_record = get(conn, args.round_id)
+                    if not round_record or active_id(conn) != args.round_id:
+                        raise FrameworkError('research_round_invalid', 'Select an existing active round')
+                config.update(round_id=args.round_id, evidence_search_policy=round_record['evidence_search_policy'],
+                    authorization_scope='research_plan', research_tree={'protocol':'priority-dfs/v1','completion_target':'plan_reviewed'},
+                    retained_billing_liabilities=round_record.get('retained_billing_liabilities'))
+            if args.continuation_from:
+                if args.resume:
+                    raise FrameworkError("continuation_conflict", "Choose original-run resume or a new engineering continuation")
+                from ..execution.service import RuntimeService
+                memory = Database(args.workspace / "research.db")
+                try:
+                    previous = RuntimeService(memory.conn).get_execution(args.continuation_from)
+                    if (not previous or previous["command"].get("kind") != "policy" or previous["status"] != "failed"
+                            or previous["desired_control"] != "run" or (previous.get("worker") or {}).get("lease_valid")):
+                        raise FrameworkError("continuation_conflict", "Predecessor must be an inactive engineering failure with no user pause/stop")
+                    for child in memory.fetchall("SELECT execution_id,config_json FROM execution_state"):
+                        if json.loads(child["config_json"]).get("engineering_predecessor_execution_id") == previous["execution_id"]:
+                            raise FrameworkError("continuation_exists", "Use the existing continuation identity: " + child["execution_id"])
+                    config["engineering_predecessor_execution_id"] = previous["execution_id"]
+                    if previous["config"].get("source_selection_policy") is not None:
+                        config["source_selection_policy"] = previous["config"]["source_selection_policy"]
+                    if args.recover_audit_step:
+                        from .audit_recovery import preview_recovery
+                        recovered = preview_recovery(memory.conn, args.recover_audit_step)
+                        if recovered["source_execution_id"] != previous["execution_id"] or recovered["mode"] != args.mode:
+                            raise FrameworkError("audit_recovery_origin_invalid", "The audit step belongs to a different execution or mode")
+                        if recovered["existing_continuation"]:
+                            raise FrameworkError("audit_recovery_consumed", "Use the saved continuation instead of creating another")
+                finally:
+                    memory.close()
+            if args.resume:
+                from ..execution.service import RuntimeService
+                memory = Database(args.workspace / "research.db")
+                try:
+                    row = memory.fetchone("SELECT execution_id FROM policy_runs WHERE policy_run_id=?", (args.resume,))
+                    if row is None or not row["execution_id"]:
+                        raise FrameworkError("legacy_execution_unbound", "Resume needs an R2 execution root")
+                    service = RuntimeService(memory.conn)
+                    previous = service.get_execution(row["execution_id"])
+                    config = previous["config"]
+                    execution_id = row["execution_id"]
+                    if previous["status"] in {"paused", "waiting"}:
+                        import uuid
+                        service.control(execution_id, "resume", expected_control_revision=previous["control_revision"],
+                                        idempotency_key="policy-resume-" + uuid.uuid4().hex,
+                                        reason="Explicit CLI resume")
+                finally:
+                    memory.close()
+            runtime = build_runtime(args.workspace, config)
+            try:
+                result = PolicyLoop(args.workspace, runtime.policy, runtime.dispatcher, mode=args.mode,
+                                    budget_microusd=args.budget_microusd,
+                                    allow_new_version=args.allow_new_version, execute=args.execute,
+                                    audit_model=runtime.audit, run_id=args.resume, config=runtime.config,
+                                    execution_id=execution_id).run()
+            finally:
+                runtime.close()
+            print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+            return 0 if result["status"] in {"done", "dry_run", "checkpoint", "design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "inconclusive"} else 1
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
         print(json.dumps({"error": {"code": error.code, "message": str(error)}}, ensure_ascii=False),

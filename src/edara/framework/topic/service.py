@@ -27,7 +27,10 @@ def slug(topic: str) -> str:
     return value + "-" + hashlib.sha256(topic.encode("utf-8")).hexdigest()[:8]
 
 
-def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None = None) -> dict:
+def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None = None,
+           evidence_search_policy: str | None = "topic-core-first-atom/v2") -> dict:
+    from ..policy.search_obligations import validate_policy
+    validate_policy(evidence_search_policy)
     if mode not in {"upload", "scout"}:
         raise FrameworkError("invalid_topic_mode", mode)
     topic = " ".join(str(topic).split())
@@ -48,6 +51,7 @@ def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None 
         documents.append({"path": str(target), "title": source.stem, "sha256": _sha(target)})
     (workspace / "topic.json").write_text(json.dumps({
         "topic": topic, "mode": mode, "documents": documents,
+        **({"evidence_search_policy": evidence_search_policy} if evidence_search_policy else {}),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     db = Database(workspace / "research.db")
@@ -55,7 +59,8 @@ def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None 
         ensure_p2(db)
     finally:
         db.close()
-    return {"workspace": str(workspace), "topic": topic, "mode": mode, "documents": documents}
+    return {"workspace": str(workspace), "topic": topic, "mode": mode, "documents": documents,
+            **({"evidence_search_policy": evidence_search_policy} if evidence_search_policy else {})}
 
 
 def read(workspace: str | Path) -> dict:

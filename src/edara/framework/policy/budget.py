@@ -1,37 +1,33 @@
-"""Effective run budget and explicit user grants."""
+"""Policy budget views and explicit grants use the execution budget authority."""
 from __future__ import annotations
 
 import uuid
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..p1a.db import Database, now
-from .db import ensure_schema
+from ..p1a.db import Database
+from ..execution.service import RuntimeService
+
+
+def _execution(db, run_id):
+    row = db.fetchone("SELECT execution_id FROM policy_runs WHERE policy_run_id=?", (run_id,))
+    if row is None or not row["execution_id"]:
+        raise FrameworkError("legacy_execution_unbound", "A Policy budget requires its execution root")
+    return row["execution_id"]
 
 
 def effective(db: Database, run_id: str) -> int:
-    row = db.fetchone("SELECT budget_microusd FROM policy_runs WHERE policy_run_id=?", (run_id,))
-    if row is None:
-        raise FrameworkError("policy_run_missing", run_id)
-    grants = db.fetchone("SELECT COALESCE(SUM(amount_microusd),0) n FROM budget_grants WHERE policy_run_id=?",
-                         (run_id,))
-    return int(row["budget_microusd"] or 0) + int(grants["n"] or 0)
+    return RuntimeService(db.conn).budget("run:" + _execution(db, run_id))["limit_microusd"]
 
 
-def grant(workspace: str | Path, run_id: str, amount_microusd: int, *, actor: str, reason: str) -> dict:
-    if int(amount_microusd) <= 0:
-        raise FrameworkError("invalid_budget_grant", "amount must be positive")
+def grant(workspace: str | Path, run_id: str, amount_microusd: int, *, actor: str, reason: str,
+          idempotency_key: str | None = None) -> dict:
     db = Database(Path(workspace) / "research.db")
-    ensure_schema(db)
     try:
-        row = db.fetchone("SELECT status FROM policy_runs WHERE policy_run_id=?", (run_id,))
-        if row is None:
-            raise FrameworkError("policy_run_missing", run_id)
-        grant_id = "budget-" + uuid.uuid4().hex[:16]
-        db.execute("INSERT INTO budget_grants(grant_id,policy_run_id,amount_microusd,actor,reason,created_at) "
-                   "VALUES(?,?,?,?,?,?)", (grant_id, run_id, int(amount_microusd), actor, reason, now()))
-        db.conn.commit()
-        return {"grant_id": grant_id, "policy_run_id": run_id, "amount_microusd": int(amount_microusd),
+        identity = _execution(db, run_id)
+        result = RuntimeService(db.conn).grant("run:" + identity, int(amount_microusd),
+            idempotency_key=idempotency_key or "policy-grant-" + uuid.uuid4().hex, actor=actor, reason=reason)
+        return {"policy_run_id": run_id, "execution_id": identity, "grant": result,
                 "effective_microusd": effective(db, run_id)}
     finally:
         db.close()

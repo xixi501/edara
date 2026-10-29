@@ -1,8 +1,54 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-> 状态：计划对账完成（§2.1）；P0/P1/P2 已验收；P3 可读 Proposal + 14-Rubric gate 达到（带限制）；P4a 完成（v3 sandbox）；P4b 单 topic 8/9；3-topic 2 positive / 1 inconclusive；人工盲评 deferred；UI-1 只读流程台 + UI-2 Proposal HITL + UI-3 Comparison + UI-2b Rubric approval + Scout v1 reference/admission 完成；row-6215 完整真实流程 + auto-supplement + P3 v4 完成；v4 为当前正式版本；P4c/P5 未启动。multi-topic harness 与 AI Idea Bench row adapter 已实现；已实跑 3 个 topic，row-6215 待跑。本文件是当前唯一路线图；关键文件、决策记录和当前状态见 [CONTEXT](CONTEXT.md)，可执行清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
+当前路线（2026-10-27）：按原子证据闭环（X92）→单Topic优先DFS（X93）→跨Topic持久批次（X94）推进，各自验收后组合到第一条preparation_ready。不同Topic并行，同Topic只推进一条路径，科学受阻才回退；旧paused/revision8案例保留且不入批次。仅代码、固定HTTP和临时SQLite，不调用真实科研或执行实验。
+
+准备职责基线（X77）：开发者交付资源/工具/权限/恢复的通用能力，实验角色根据实际资源选择材料、框架、环境和实现；缺资源先让用户选择补充或修订。公开来源按额度自主、计算支持用户SSH主机及其既有运行时/GPU驱动、补充并继续只作用关联任务。准备完成交付绑定与完整报价，随后等待实验授权。旧X76人工草案只是开发样例，不自动成为当前研究执行规格。离线验收及界面证据见R5交接§18。
+
+历史准备边界（X76）：Bridge首次登记及回执恢复已离线验证；执行规格和试运行报价仍为草案。下一步先补compute前置回执、subject资源隔离和条件/多模型/多轮槽位接线，再绑定三种真实subject配置、明确评分与token匹配参数，冻结实际试运行请求和完整报价。后续真实试运行需新的明确授权，不恢复已完成Plan-only run。详见R5交接§17，不能把15槽位fixture当作完整Plan执行验证。
+
+历史结果（2026-10-25）：Plan-only run policy-b8485f72d48b4bd9 / exec-ffe6069dae6c41b690d67c948838ca60 已于2026-10-25 19:07:37（Asia/Shanghai）完成plan_reviewed；Plan v3单个独立Review1/1、R1 eligible，执行前义务仍partial/open，未授权实施或实验。最终Plan/评审原文和验证报告已导出，课题累计$3.933233，Plan阶段$0.257725；owner释放、监测已删除。见R5交接§16及plan_only_final。
+历史过程：X73因作者执行绑定校验阻塞，X74零费用恢复并进行科学修订，随后用户暂停做X75性能优化，再获授权续接并完成。原失败、暂停、版本和费用均保留；当前终态以上方为准。
+
+
+> 当前Topic→Proposal真实验证已完成并导出：Idea v2→Method v4→Proposal v1，Proposal三份有效评审、R1 eligible，正式proposal_reviewed；40/40查询处置通过程序验证，无实验。第8组阅读表述已追加事实勘误：该来源提取3节、6条准入证据，未进入本次作者材料且未显式引用；原理由保留，未采用原因不明。新观察区分阅读/准入/作者材料/引用，后续Plan-only现已完成；实施/实验尚未授权。完整导出与核对见现有handoff及current-capabilities-v1.json#live_topic_to_proposal_final。
+
+> 当前路线：R1 → R2 → R3 → R4 → R5，R4 已完成离线工程验收（`P333-X47`，未提交）；R3 已完成离线工程验证，Registry 为未提交的 `in_progress`。R1（`P333-X44`）与 R2（`P333-X45`）已有绑定源码的离线验证，R2 冻结结果为 436 passed；R3 当前源码另有 550 passed / 155.10s 的离线记录。上述离线验收阶段当时未提交或启用真实研究 workspace，不能代替上方当前真实阶段记录。P0–P4b 是此前迁移阶段，旧通过数、Proposal v4 和文本比较结果只对应原冻结源码。上下文见 [CONTEXT](CONTEXT.md)，清单见 [TASKS](TASKS.md)。
 >
 > 历史路线图、旧交接和旧验收仍保存在 Git 与 [历史索引](history/README.md)，不再作为当前执行依据。
+
+## 0. 当前修复路线与边界
+
+| 阶段 | 范围 | 当前边界 |
+|---|---|---|
+| R1 | 不可变候选/Method/Proposal 版本；精确依赖；统一阶段审核资格与唯一 promotion；CLI/API 消费同一服务 | 代码实施及离线验证；不启用真实课题 |
+| R2 | root job/operation/attempt 归属、课题累计预算、控制生效、精确恢复、选择回退 | `P333-X45`；436 项离线回归通过；不启用真实课题，未知外部账单仍保留预留 |
+| R3 | 具体科研动作、科学快照、mandate/family、补证与修订、比较选择、进展核对及用户待办 | `P333-X46`，`in_progress`；代码与最小 API/UI 已完成离线工程验证；复用 R1 Gate 与 R2 费用，不自动 merge，不宣称科学有效 |
+| R4 | 个人本机浅色工作台，版本/契约编辑、证据与审核、运行与费用、profile 版本 | `P333-X47`；框架 582 项、浏览器 13 项分别通过；R1/R2/R3 仍为权威服务 |
+| R5 | ExperimentPlan、资源接口、执行、结果审计与回流 | 先受控验证；真实 pilot 另需明确授权；不先把文本 Proposal 当可执行计划 |
+
+R1 的旧 v1 策略三评及逐项仲裁保留；light-v1 使用 Idea/Method 单评、Proposal 三评且不自动仲裁。中间一般建议不阻断，核心门槛由统一阶段策略决定。审核绑定内容、TopicContract/scope、父版本、证据、规则、配置与实际 calls。`eligible` 只表示可进入指定下一阶段，不是科学证明，也不授权执行实验。
+
+更新科学内容必须创建新版本；运行状态与科学 hash 分离。Promotion 只通过统一服务的事务命令，重查 expected refs、selection revision 和 qualifying bundle；历史 accepted 缺少新绑定时保留为 `legacy_unbound`。复用归档 proposal_facts 的版本/head/依赖逻辑、TaskPackage 冻结输入原则及当前 ArtifactRead/RevisionRecord，不恢复旧仓库或另一套账本。具体契约见 [ARCHITECTURE](ARCHITECTURE.md) §1.1，接口见 [OPERATIONS](OPERATIONS.md) §4。
+
+旧 249 passed 绑定 R1 前 `5cc4b7a`。本轮检查由实际测试输出和 Registry 绑定记录说明；未完成的验收不提前勾选。下面 P0–P4b 计划/预算是历史阶段记录，与本节冲突的固定修订上限、自动 merge、UI 冻结和旧资格策略由 R1–R5 取代。
+
+### 0.1 R3 当前实施边界
+
+依赖顺序是 R1 资格与不可变内容 → R2 执行/预算/恢复 → R3 科研决策。R3 保留 `observe → decide → validate → audit → fresh-check → dispatch → outcome`，将整个 P2/P3 阶段菜单拆为检查、检索、准入、证据评估、单版本作者、独立评审、显式候选选择、结论和用户待办。专家完成委派即返回 Policy，不把作者、评审、选择串成一个隐藏科学流程。
+
+mandate 保存目标阶段、允许动作、候选分配及显式科学额度；默认最多 3 个活跃 Idea artifact，fork 占新位，同 artifact 修订不加位。family 共享累计历史，候选、整族和路线放弃分别生效，路线放弃不释放候选位；重新激活须有审计、原因和容量。默认停滞阈值为同一问题/策略连续 5 轮独立核对无进展，作者修订及其审计/Review 合计一轮。技术未决不计科学失败，也不因换 run、改名或切分问题重置记录。
+
+本轮离线验证覆盖资源预检先于科学准入、上传字节快照进入 P1a、metadata 拒绝来源正文读取绑定实际审计，以及作者格式错误的单次持久子任务。这些路径不授予科学资格、不重抽 unknown，也不替换独立 Review；格式修复继续占用原 action 的 R2 预算。
+
+不设 Policy 步数或执行窗口上限，也不要求达到一个完成数才能继续。步骤编号持续递增用于审计；原回执、失败和费用保留。每轮及每次发送继续核验执行权、预算、控制和依赖；科研结论、资源/预算不足及技术阻塞如实结束或等待。无真实授权时不自动续跑，取消计数不绕过 unknown 或独立科学审核。
+
+恢复验收已验证：科学提交与结果记录之间崩溃时，按原 action/child 与实际命令回执补记同一步；撤销选择须经真实审计，在禁止发送和预算预留的维护范围内完成。不能用新 ID、重新生成或改状态代替这些回执。R3 已完成离线工程验证，最终范围、失败修复及源码绑定见 `evaluation/manifests/current-capabilities-v1.json#r3_validation`；全量 Registry 历史格式问题仍未解决。
+
+用户待办和回答是持久事实。预算申请不等于预算授权；回答不自动发模型请求，额度追加仍走 R2。当前 UI 只增加科研快照、方向累计进展、决定/审计详情、待办回答和结论，完整交互设计属于 R4。
+
+设计验收检查具体候选和问题是否得到正确观察、动作是否遵守精确绑定、拒绝/修订/换分支/等待是否如实记录。实验结论验收属于 R5：`design_ready` 只交接已合格 Proposal 链到 ExperimentPlan 设计，结论仍明确 `empirically_validated=false`。R3 不提前实现或启动 Executor。
+
+新 Policy 默认 `research/offers-v2`，模型一次返回 Offer 选择和 typed 科研任务；程序解析引用、绑定精确事务字段并验证。旧 `research/v1` 和 stage-policy 只用于历史及明确 fake 回归，不是新协议 fallback。X49 延续已有 R1/R2/R3 服务、来源准入和归档 TaskPackage/`research_progress` 的材料与去重机制，不恢复旧 Repository 或另建费用账本。
 
 ## 1. 目标与边界
 
@@ -17,7 +63,7 @@
 
 首个可用交付是 **Evidence Map + Decision Brief**，不是“一次生成完整 Proposal”。Proposal 是后续阶段。
 
-当前 phase4 run `4ee7e52b4ead42db8059459cb82c0a3c` 已暂停保全，按 P0 归档；不再 resume、不再开维护包。旧 run、旧响应、旧费用、旧 unknown 和旧 manifest 保持只读。
+归档 phase4 run `4ee7e52b4ead42db8059459cb82c0a3c` 已暂停保全；不再 resume、不再开维护包。旧 run、旧响应、旧费用、旧 unknown 和旧 manifest 保持只读。
 
 ## 2. 锁定取舍
 
@@ -26,18 +72,18 @@
 | 科研链 | 搜索 → 原子拆解 → 证据链 → gap → 2–3 idea → 独立评审 → Method/Plan → Proposal |
 | 首个交付 | Evidence Map + Decision Brief；Proposal 在 P3 |
 | Runtime | 不再以 LangGraph 为核心；P1 新薄 job runner；LangChain 暂留 subagent 内 |
-| Policy | 科研指挥官；高层 intent + target；事件驱动 |
+| Policy | 科研指挥官；具体 action + 精确 target/version + 预期信息；动作后重新观察 |
 | 子 agent | Scout / Atomizer / **独立 Linker** / **GapFinder 与 Ideator 分开** / Critic / Designer / **Editor + Final Reviewer** |
 | 证据结构 | claim 级属性图 + Condition 节点；canonical Mechanism；图是派生视图 |
 | 压缩 | **抽取式 Evidence Card**；exact quote + conditions + limitations；不做 source 抽象摘要 |
-| Review | claim 级来源硬 Gate；覆盖/充分性软 Gate；允许 `accepted_with_limits` / `insufficient` |
-| 多方向 | **证据全局 + 方向树**；best-first/beam；statepoint 回退，保留历史 |
-| 新颖性 | 每个 gap/idea 前独立 NearestWork job；没有 nearest-work 不能 promote |
+| Review | 来源 admission 与阶段资格分开；R1 必需项全部满足，`insufficient` 不授予资格 |
+| 多方向 | **证据全局 + 方向 family**；显式比较选择，修订/fork 继承历史，R1/R2 提供选择回退 |
+| 新颖性 | 最近工作证据与科学选择是 R3 的研究决策内容；R1 不用查询数量代替新颖性证明 |
 | 科研价值验收 | 按用户选择：P3 只做可读性/可追溯性验收；不宣称科学有效性；人工盲评/baseline 放 P4 可选 |
 | 文档 | P0 先清理旧文档，并维护 `plan` / `CONTEXT` / `TASKS` 三份主文档 |
 | 交接 | 正式阶段快照 + 验收门槛；上一阶段未验收，不进入下一阶段 |
 
-## 2.1 计划对账（2026-10-20）
+## 2.1 历史计划对账（2026-10-20）
 
 原始正式阶段是 **P0 → P1 → P2 → P3 → P4（可选）**，没有正式 P5。当前实际执行如下：
 
@@ -57,10 +103,10 @@
 - 人工盲评是唯一能把 v3 从 sandbox 提升为 default 的外部标准，继续 **deferred**；
 - P4c 需要真实环境/预算，当前不启动。
 
-### 当前停止条件
+### 当时的停止条件（已由 §0 更新）
 
 - 不再新增 topic（除非用户重新授权）；
-- UI 冻结在“可用”版本，只修真实 bug；
+- 当时 UI 冻结在可用版；现在已规划 R4 工作台重做；
 - default rubric 保持 v1，v3 只在 sandbox；
 - P4c/P5 不启动；
 - 新增功能必须先说明是原计划还是 extension；
@@ -105,7 +151,7 @@ Policy 在链外选择下一步，可回退/循环：
 2. **Evidence Card（抽取式）**：claim + exact quotes + conditions + limitations + source；没有 quote 不能 admitted。
 3. **Working Context（有损）**：3–8 张 card + 1-hop graph + current failure + schema；只压缩状态/工具回执，不压缩 source。
 
-Review 规则：
+来源 Review 的历史分类（R1 阶段资格另按 §0）：
 
 | code | 性质 | 处理 |
 |---|---|---|
@@ -115,7 +161,7 @@ Review 规则：
 | `insufficient_context` | 非科学负评 | 补 quote/read_section；不重开 task |
 | `insufficient_repeat` | 停止 | 保留 open issue，不再循环 |
 
-每 claim 最多 1 次修订 + 1 次复审；`insufficient` 不能当 accepted。Reviewer 看 quote + 前后 chunk + paper outline，可按需 `read_section`；不看作者摘要。
+旧“每 claim 一次修订 + 一次复审”不再是通用上限。R1 保存新版本与审核绑定，`insufficient` 不授予资格；Reviewer 只看系统构造的 allowed-scope packet。R3 按问题、证据和独立进展决定具体修订，R2 负责原操作恢复；重复提交不能增加科学资格。
 
 ### 3.4 方向树
 
@@ -123,9 +169,9 @@ Review 规则：
 - Gap/Idea/Method 用 branch；`Branch` 有 parent、status、budget、statepoint。
 - 状态：`open/active/succeeded/failed/pruned/merged/stale/blocked`。
 - 操作：spawn / advance / compare / promote / prune / merge / rollback / stop。
-- 回退：active 指针移到祖先 statepoint；子分支 artifacts/费用/unknown 保留，标记 stale/pruned；不删除、不覆盖。
-- best-first/beam：breadth 2–3、depth 2–3；每分支预算；全局 cap；先不上 MCTS。
-- merge 冲突不能静默合并；Critic/Reviewer 出 `merge_conflict`，Policy 决定保留/新分支。
+- 回退：通过 R1/R2 追加撤销或重新选择；恢复历史内容产生新版本，制品、费用、unknown 和原审核保留。
+- R3 默认候选目标 2、最多 3 个活跃 Idea artifact，包含同 family fork，由 mandate 明示；不沿用固定 depth 2–3 的修订截断。比较依据逐项保存，选择只消费 R1 eligible 资格。
+- family、问题和策略窗口承接跨版本工作；R1 不自动合并，不以未审合并结果替换已审候选。
 
 ### 3.5 Runtime
 
@@ -136,7 +182,9 @@ Review 规则：
 - 单进程、单 writer、SQLite WAL；P1 并发 2，P2 并发 4。
 - 部分提交：有效 atom/statement 先入库；缺 relation/mapping/coverage 记 finding；不回滚整单。
 
-## 4. 阶段计划
+## 4. 历史迁移阶段（P0–P4b）
+
+以下验收和费用属于各自 handoff 的冻结运行；不能用于认证本轮 R1 或其他 topic。当前任务顺序以 §0 为准。
 
 ### P0：文档对账与基线冻结
 

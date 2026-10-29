@@ -1,8 +1,128 @@
 # E-DARA 上下文与决策记录
 
+> 当前授权更新（2026-10-29）：用户要求整理完整项目、做好 Git 管理并推送至 [xixi501/edara](https://github.com/xixi501/edara)。这取代下文历史阶段的“不提交/push”约束；研究保持暂停，端点缺陷尚未修复，新研究轮次仍待讨论。历史运行、审核、失败和费用不改写。
+
+> 用户要求停稳交接（2026-10-29）：当前exec-9b3def为paused/pause/revision7，无在途、有效租约或科研worker；本地自动接续e-dara-plan-review已删除。新服务器Codex对话请先读[详细交接](handoffs/server-codex-continuation-2026-10-29.md)和实时R2状态，再按用户的新继续指令处理。13核心已冻结，探索评估0/13；最后关系端点筛选bug已定位但尚未修复。账本已结算$3.311860、历史占用$0.771860、可用$15.916280；总额$20、旧paused/revision8和不实验/不提交push边界不变。最新证据new-round/resume-progress-24.json。
+
+atomize的singular/plural兼容归属X54既有结构化输出投影，是原冻结schema下的无损格式维护；不归入X113科学补缺，也不按字段新建Feature。当前独立维护索引记录新源码/测试，原X54 frozen baseline/result/implementation/fixed_tests保持。
+
+## 当前恢复：CoreSet独立Review缺项追加（2026-10-29，X113）
+
+本轮33候选、13拟选核心的原Review保存5 findings但缺21 checks（2 semantics、11 units、8非core relevance）。X113保持完整原Gate，采用专属授权和单child补充，旧判断锁在服务器而不作为补充prompt中的正面引导；新组合允许needs_revision，不继承原accepted锁正。复用X107执行/预算/回执机制，不借paper_selection权限。
+
+真实child仅1 attempt/0.046824美元，原5 findings保持、新21完成，组合accepted；原0.047674美元Review及失败仍留存。主run以源码e21b0004恢复至running/revision4/epoch30，账本3.209981已结算、0.771860保留占用、16.018159可用。actual-completion-proof时尚待正式消费；后续actual-core-set-frozen.json证实正常pipeline以原5+补21组合accepted冻结13核心/3 coverage gaps。resume-progress-22.json进入逐核心探索，13 required/0 reviewed、usable_for_idea=false；这与全核心探索或Plan完成分别留证。
+
+## 当前恢复：来源Review的强身份引用解释（2026-10-29，X112）
+
+原独立Review用原输入PDF候选代指selected命中，冻结source_equivalences没有该pair；同名与accepted不能补足引用资格。X112显式处理器已实现，依同round输入raw/ingestion/parser及arXiv页眉证明工作身份，只映射原目录唯一selected引用，原科学判断、顺序、包、失败和费用保持。定向集成保留accepted与needs_revision各自Gate；真实CLI已apply并追加四处引用解释，原历史/单次attempt/预算不变；apply时正式Review记录为0；随后正常pipeline正式发布来源Review accepted，原调用/判断保持。此资格只覆盖来源选择审核，不代表CoreSet或Plan完成。selected版本仍未知，不证明PDF字节/版本等价，不授予正文/原子缓存复用。
+
+## 当前决策：相关候选与本轮核心来源分开（2026-10-29，X111）
+
+用户明确将本轮初始核心来源限制为最多12篇，可更少且不凑满；种子不自动选中，入选也计数。模型根据Topic相关性、技术覆盖、重复与互补提出选择，独立Reviewer审核后才形成必要读取集合。原相关性判断、未选来源及其待处理状态保留为辅助/候补/后续补证；其原子不能自动进入核心。旧X109/X110把所有accepted作为必读前置的历史策略由本决定替换，不重写历史处置或失败。
+
+本次沿用已经创建的同Topic/round，复用本轮完成且身份/范围一致的解析、抽取、核验和原响应；X106禁止旧轮派生科学输入的边界保持。12限制paper而非atom，之后仍进行原子去重、独立CoreSet Review和全核心跨论文探索，四类关系与各科学Gate不变。接续通过显式冻结策略和既有R2事务保留旧执行配置、旧paused/revision8及同Topic累计20美元；首条合格plan_reviewed即停。契约、接续入口和分次验收分别见ARCHITECTURE、OPERATIONS与evaluation/README。
+
+初次冻结Registry为valid226；独立单题组合用1篇核心来源、3个核心原子，经Source Review和全核心Gate到离线plan_reviewed，未实验。真实v1 apply后、worker启动前发现新execution沿用旧policy_run_id，保留原回执并追加v2 run绑定及未启动替换修复。28项定向补验后，原子替换生成exec-e4d153/policy-1492494d71c9ff6d queued，原exec-fc193合法stop；旧run、全部steps和费用逐字段不变。初次通过、发现、修复及真实本地apply分别留证，尚无新生产科学终态。
+
+## 前序决定：Topic 核心前置与科学轮次（2026-10-28，X103–X106）
+
+用户明确要求先从Topic检索/相关性评估确定核心，而不是由Idea引用反向缩小范围。旧首轮仅A3有独立need；补证论文新增原子不能证明全Topic逐一探索。新轮次复用Policy/R1/R2/X92/DFS，先独立审核TopicCoreSet，再逐核心探索评估；独立审核通过后自动继续，不增加人工确认点。四类关系不变，来源/发展/边界是探索深度。
+
+旧Idea/Method/Review和策略反馈不进入新核心及作者/Reviewer，候选、heads、focus、selection、问题、待审、结论和DFS游标按round隔离。X106创建轮次时的决定取代跨轮派生材料复用：完全重跑，保留已核对原PDF，采用fresh-derived/v1；X111同轮恢复不重复这些已完成处理。新轮重新Topic规划/Audit、解析、抽取、核心审核和逐核心补证；旧partial、旧原子和证据链也不进入新科学输入。旧need责任按精确原始来源和技术内容关联，仅用于累计计数/费用；本轮新增补搜上限明确冻结，不把历史计数归零。
+
+原20美元上限和0.771860美元占用延续；切换前已结算0.821652美元、可用18.406488美元，续跑以实际账本为准。未来unknown不获自动例外。首次合格plan_reviewed即停，旧paused/revision8不动，不实验、不真实多题、不加预算、不提交/push。
+
+X103临时副本零发送恢复、X104/X105分层证据、X106 fresh单题/双题并行及一次冻结完整framework回归已保存；原7项失败与定向修复补验分别保留。真实fresh轮已完成新TopicContract/Audit和8条partial查询，原论文初筛263项保存262项的现场已保留，现已通过一次真实C2补齐；尚无新Idea/Method/Proposal/Plan。2026-10-28暂停快照结算1.126516美元、保留占用0.771860美元、可用18.101624美元；这是历史基线，续跑读实时R2账本。机器侧证据根为data_root/topic-core-round-20261028，契约及操作分别见ARCHITECTURE/OPERATIONS。
+
+2026-10-29真实补漏execution exec-1c29b4aa782f4d64b4bb4fd2a8d66f4b已完成263项，新增42237 microUSD；该停点累计结算1.168753美元、保留占用0.771860美元、可用18.059387美元。一次恢复因重复核验保存响应耗CPU而技术暂停revision3，worker已退出，未新增其他模型费。读取复用55项定向通过；生产消费接线11项通过并改为真实Policy→Dispatcher路径，仍需恢复后正常发布，不修改旧23个output_waiting步骤。
+
+随后正常来源处理推进到新的筛选批，当前exec-c58前缀执行技术暂停revision1。已保存assessment包含两个冗余closer，X108先登记后复用本地解析器并新增独立证明版本；73项定向检查及真实原响应临时副本零发送恢复通过，真实库只读preview显示15个最小删除候选、4种等价删除和唯一结构，3个原判断保持。另一个351候选缺2的Core输出沿用X107，完整上下文保留、仅child输出上限降低；47项定向检查及零发送预检通过。两项实际恢复仍由主执行分别留痕，不把语法解释当作科学接受。
+
+2026-10-29用户明确授权自主恢复至首条合格plan_reviewed。X107保留原262项，通过同一C2单次槽位只购买缺项判断；v5原全候选上下文保留，系统合并并审计摘要。Core输出补入现有pending后复用Policy等待门禁，普通工程问题做通用最小修复，不再因此增加人工确认点。新unknown、预算不足或无可行科学路径仍保存可恢复停止原因；本轮不启动真实多Topic批次。
+
+2026-10-29后续X109工程修复：原material_window只见最新12条rejected/supporting，已选待处理来源被挤出；现在保持12项默认上限，优先显示12项accepted，完整82项已选/79项待处理不变。阶段义务和菜单/直接门禁共同约束先来源、再核心、再逐核心探索，保留真实缺口检索。历史已执行查询另以原冻结包验证，33条query和5个search step保持原事实；初始Topic Gate有效，不等于所有查询处置或来源处理完成。源码、失败和定向补验证据分别见selected-source-window、core-source-handoff/phase-final-integration-ready.json及historical-decision/verification.json；真实续跑和组合结果另记。
+
+X109后续补齐已付Policy选择的窄回放：只允许完整captured/stop/settled且selected仍一致enabled的原结果在正常发布控制下零发送消费，实际派发仍过fresh Gate。fresh单题组合已在168.36秒内到plan_reviewed，全核心先于作者、旧历史不变，重放新调用及实现/实验为0；这些均为离线证明，真实当前执行待主流程恢复。
+
+X110现场为单个公共来源返回202及WAF挑战，却经旧resource_unavailable分支令整Topic needs_resources。新回执/来源等待复用原jobs/events和Policy；其余可执行来源继续，全部必要读取不可执行才停。旧question/失败不变、answered=false，不声称资源已提供；旧202/header仅离线分类而非新下载。最终只读快照85项已选/78项pending、12项其他读取可执行，结算1.964441美元/原占用0.771860美元未因修复改变。下载侧31项通过，pipeline5项通过，相关40通过/1旧断言失败后单项补验通过，全部失败与中断记录保留；真实续跑待主执行回执。
+
+## 前序检索和恢复决定（历史）
+
+原首轮任务（2026-10-28，P333-X98）：用户批准修复不可跳过的初始Topic检索和关键技术原子补搜，完成单题→双题组合及完整framework离线验收、登记与工作台更新后，自动在服务器运行新题到plan_reviewed。题目为AI Idea Bench source_index=3234/physical row341“推理时计算扩展”；20美元累计硬上限，近期优先可回溯、多平台、完整正文。生成模型沿用DeepSeek/GLM。此前“只做离线、不启动新题”的阶段约束已被本次明确授权取代；旧paused/revision8案例仍不恢复，实验、预算追加和Git提交/push仍不授权。
+
+X101阶段曾停于已捕获的Policy HTTP400及未确认计费；输入修复、原请求回放与离线闭环已完成。用户随后明确授权P333-X102：完整保留该笔占用，在原20美元内自主续跑，不等账单、不重发旧请求。该例外只作用于精确绑定的原责任；原记录、预算计算、其他unknown和科学Gate不变。源码、状态、费用与原响应的对应关系见 `current-capabilities-v1.json` 的本轮验证项。
+
+X92原子目标链没有回退；遗漏在流程约束和防跳过验收。X97固定Policy主动检索不能证明自主Policy无法绕过。X98以统一回执判定保护真实入口，并给未发送Review留下补搜推进窗口；不重写旧结果来制造通过。权威契约见ARCHITECTURE与OPERATIONS，实际状态以本轮结构化验收/运行记录为准。
+
+原离线阶段任务（P333-X97）：实验执行入口暂时搁置，先完成新 Topic 到 ExperimentPlan 设计及独立评审。代码已实现明确 `research_plan / plan_reviewed` 停止目标，复用原研究树、评审与批次；先单题后两题并行的离线闭环及相关回归通过。两题复用固定研究 fixture，仅证明工程并发和停止边界，不代表科学质量 benchmark。后续真实 Topic/条目与 API 额度尚未确定，用户要求先完成离线验收。原暂停案例、响应、Review、失败和费用保持原样，不恢复、不调用真实模型、不提交或 push。当前证据见 [plan-review-offline-20261027.json](../evaluation/manifests/plan-review-offline-20261027.json)。
+
+从当前范围进入实现/实验并非修改 profile 后直接继续：已冻结树的目标不可变，未来还需明确的回执交接协议和授权；Docker/SSH Backend 不属于本轮完成项。
+
+当前登记一致性已修复（P333-X96）：完整211条校验通过。历史来源、当前引用与dirty输入快照分别核验，原验收结果及旧基线保留。详情见[登记修复报告](../evaluation/manifests/registry-repair-20261027.json)及[evaluation说明](../evaluation/README.md)。下方历史段落中的Registry阻塞不代表当前状态；当前课题继续paused/revision8。
+
+当前任务（2026-10-27）：用户已批准本地收尾、迁移至个人 Linux 容器并转为远程开发，工程迁移与离线/只读验收已完成。服务器保存活动代码、环境、材料、数据库与输出，本机保留 Codex、VS Code 和浏览器；本地原副本暂时全部保留。已保存44个旧worktree及完整dirty/untracked，完成分批校验、环境重建和恢复检查。后续从本机进入任务时先读取机器侧access.json并连接已确认的SSH Host；只在服务器活动目录修改代码。当前案例继续 `paused/revision8`，不恢复、不入批次、不调用真实科研模型、不运行真实 Docker/GPU 实验，不追加预算、不提交或 push。操作约定见 [OPERATIONS 远程开发与迁移](OPERATIONS.md#linux-远程开发与迁移2026-10-27工程验收完成)，进度以 [TASKS](TASKS.md) 及实际验收记录为准。
+
+迁移使用持久化项目根下的 `repos/framework`、`repos/legacy`、`data` 和 `runtime`。框架与 PDF parser 使用独立 Linux 环境，本次固定 Python 3.13.5；新环境生成自己的身份，旧 Windows 冻结记录原样保留。工作台复用同一CLI，监听服务器回环8781，本机通过SSH转发8782访问；容器可见GPU不能证明实验Backend已可用，明确执行入口待负责人提供。迁移不新增科研API或数据库schema，不为迁移重写历史路径、预算或Review。
+
+当前能力基线为P333-X92原子证据闭环、X93单Topic优先DFS、X94跨Topic批次到preparation_ready，三个增量已按顺序独立离线验收并完成双Topic组合闭环。不同Topic并行，同Topic只深入一条路径；科学受阻才回退，第一条preparation_ready即停。X95 workbench/v2首屏仅当前任务，完整历史/实验/配置按需读取，原workbench/v1以view=full保留。源码存在、离线通过和真实科学有效性分别报告。失败、补验及源码绑定见[原子证据、DFS与批次交接](handoffs/evidence-dfs-batch-2026-10-27.md)。
+
+迁移前工作台已于2026-10-27获授权重新加载并完成真实库只读检查，案例仍paused/revision8，原库和预算未变。约1.15GB真实库首屏从13,795,129降至81,986字节，最终隔离单请求序列为9.68–10.76秒；不能用9.2MB固定fixture的0.353秒代替实际性能。证据分别为workbench_reload_validation和workbench_lazy_validation。服务器首屏81,986字节，连续请求中位1.7332秒，SSH隧道中位1.9679秒；已验证SSH重连、服务重启与恢复快照。详细失败/补验、Linux兼容修复及未接通的实验Backend见server_migration_validation。本地暂时保留全部原件，长期使用后另行评估清理。
+
+历史基线：X92实施前核对时，案例paused/revision8、owner释放、监测不存在，源码与当时X91的261文件指纹一致，原库hash、余额和记录未变。该历史run的产物仍应称“已有论文的来源证据图”：17条边全部篇内，40/40是查询处置覆盖，不代表原子驱动补证充分性。历史run没有触发新原子补证；X92的新闭环仅经固定HTTP与临时SQLite验收，见atom_evidence_validation。DFS与持久批次证据见research_dfs_validation、evidence_dfs_batch_validation，工作台固定数据对比见workbench_loading_validation。旧“下一步恢复当前run”不再是当前任务。
+
+历史交付（X91，2026-10-26）：当前任务视图、合格Plan程序交接准备、有来源的科学重开、原文要求分类、受限定义搬移/引用及评审变化归因已接入代码。沿用现有SQLite、R2、任务、ReviewPacket和单人Review，不新增工作流或审核Agent。新选择包为selection/v4，新作者为experiment-plan-design/v4；旧冻结消息和绑定原样回放。详细规则见ARCHITECTURE首节，验收与同run预览见R5交接§32及current-capabilities-v1.json#current_state_handoff_validation。
+
+当前真实执行：用户已暂停X90，preparation execution exec-b77417f7ec32400ea41a287b2b7df907为paused/control revision8，owner已释放，preparation-x90-5监测已删除。当前Plan头仍v9（rv-690936be1e5a774cd0271e090c48f0925556613e1eaf98728d07b20b1ee4aace），rq:rq-3核心意见未通过。v7/v8当时确实eligible，原Policy却使用旧focus及已替代任务继续改稿；v9拒绝涉及未修改的既存条件，不能笼统称为本轮回退。原Reviewer未提供新协议的字段引用，不能追补原输出伪称自动归因成功。
+
+保留原Plan、Review、两份实现候选、原始响应、失败和费用，原库148 operations/150 attempts、16版本/16Review bundles。topic已结算$4.650726/可用$15.105852；本execution已结算$0.717473/可用$4.282527，两层hold/unknown均0，两层金额不相加。材料额度仍为下载1 GiB、存储4 GiB、单项512 MiB。科研恢复仍未授权，工作台重启与只读浏览不等于apply/resume。若未来另获授权恢复当前课题，仍需Designer处理v9核心缺陷再独立Review；不回滚v8或替v9改成通过。
+
+历史边界：X87引入稳定准备任务与文件清单，X88按授权恢复；X89引入原文本有界纠正和局部修订，X90按授权续跑并生成v7/v8/v9。X89原坏JSON响应已由原第一个纠正槽位消费，不再是当前等待原因；原失败、收费和旧预览仍保留。各次启动截面、验收、余额和旧监测状态分别保存在R5交接§28–31及结构化能力索引，不作为当前状态。
+
+当前工程进展：X77接通资源目录、获取/构建工具、SSH/GPU、调度和材料隔离；X85明确其职责：具体科学参数由Designer提出、经独立Review，Implementation完成准备产物；用户只提供外部资源，开发者不代填。X77离线验收保留于autonomous_preparation_validation；X81/X84真实尝试不代表全部能力已线上验收。正式实验仍未授权。
+
+历史工程进展：X76完成Bridge首次operation登记及原回执收口修复、执行规格草案、合成计算和固定响应闭环；38项定向测试通过，零科研模型调用、原库未写入。第三模型及实验subject配置尚未绑定；compute前置证明、多模型/多轮/条件展开和资源隔离仍是执行接线待办。保持Plan-only completed，未启动下一run。见R5交接§17及execution_preparation_validation。
+
+已完成阶段：Plan-only run policy-b8485f72d48b4bd9 / exec-ffe6069dae6c41b690d67c948838ca60 已于2026-10-25 19:07:37（Asia/Shanghai）完成plan_reviewed；Plan v3单个独立Review1/1、R1 eligible，执行前义务仍partial/open。最终Plan/评审原文和验证报告已导出，当时课题累计$3.933233，Plan阶段$0.257725；该run owner已释放、原监测已删除。后续X81只授权新准备，不恢复此run。见R5交接§16及plan_only_final。
+历史过程：X73因作者执行绑定校验阻塞，X74零费用恢复并进行科学修订，随后用户暂停做X75性能优化，再获授权续接并完成。原失败、暂停、版本和费用均保留；当前终态以上方为准。
+
+
 > 本文件保存**关键文件、架构、不变量、术语和决策记录**，供后续对话/工程接手时快速恢复上下文。当前路线见 [plan](plan.md)，任务清单见 [TASKS](TASKS.md)，阶段交接见 `docs/handoffs/`。
 
-## 1. 当前状态（P4b）
+当前Topic→Proposal真实验证已完成并导出：Idea v2→Method v4→Proposal v1，Proposal三份有效评审、R1 eligible，正式proposal_reviewed；40/40查询处置通过程序验证，无实验。第8组阅读表述已追加事实勘误：该来源提取3节、6条准入证据，未进入本次作者材料且未显式引用；原理由保留，未采用原因不明。新观察区分阅读/准入/作者材料/引用，后续Plan-only现已完成；X81新增准备授权，正式实验仍未授权。完整导出与核对见现有handoff及current-capabilities-v1.json#live_topic_to_proposal_final。
+
+## 1. 基础能力与历史验收（R1–R4）
+
+R1（Feature Registry `P333-X44`）已完成候选版本、阶段审核资格和唯一 promotion 的离线验证。R2（`P333-X45`）已接通调用归属、课题预算、控制与精确恢复，冻结源码最终 436 passed，摘要见 `current-capabilities-v1.json#r2_validation`。当前 R3 已完成离线工程验证：550 passed / 155.10s，源码与前序失败记录见 `current-capabilities-v1.json#r3_validation`；Registry 仍为未提交的 `in_progress`，不沿用 R2 通过数。当时工作树未提交、真实研究 workspace 未启用；这些历史工程检查不表示科学有效。R3–R5 的范围见 [plan](plan.md) §0。
+
+R4（`P333-X47`）已完成离线工程验收：浅色五页工作台、人工版本/契约编辑、引用定位、原始审核与真实控制、配置版本。框架 582 项、浏览器 13 项分别通过，wheel 资源已核验；源码与失败记录见 r4_validation。复用 R1/R2/R3，不启用真实课题，Registry 仍为未提交的 in_progress。
+
+| 当前权威 | 边界 |
+|---|---|
+| `research.service.ResearchService` | 不可变版本/head/依赖、统一 eligibility、事务性 promotion；沿用同一个 research.db 和账本 |
+| 版本化阶段评审 | light-v1 为 Idea/Method 单评、Proposal 三评；旧 v1 三评及仲裁保留历史；系统构造 packet 并绑定实际调用 |
+| `eligible` | 仅授权该版本进入指定下一阶段；不等于科学证明或执行许可 |
+| 当前选择 | R3 显式指定候选与逐项比较理由，R1 重查 eligible/CAS；独立 P2 批次保留稳定选择，不自动 merge |
+| 科研观察/动作 | 事务科学快照与精确 refs；自动作者完成后程序安排独立 Review，再将结果交回 Policy；补证等其余专家仍返回 Policy |
+| `policy.science.PolicyScienceService` | mandate、family、问题/策略、累计工作与独立进展核对；不拥有资金账本 |
+| 结论与待办 | 分类结论及持久用户回答；`design_ready` 只交接计划设计，`empirically_validated=false` |
+| `execution.service.RuntimeService` | root job、课题/run/action 累计预算、控制请求与生效状态、owner epoch |
+| `execution.operations.OperationService` | 固定 operation、逐 attempt、raw/结算/处理/续接事实；unknown 不盲重发 |
+| 运行恢复 | 精确回执与保存响应；不以制品数量判断成功；stop 终结 run，pause 允许续接 |
+| rollback | 新选择决策或恢复为新科学版本；不倒拨版本号、不重置费用或 unknown |
+| 历史 | 旧 accepted 无 R1 绑定为 `legacy_unbound`；原始制品、审核、失败、费用不改写 |
+| 验证 | R3 为 550 passed，源码与失败记录见 r3_validation；R1/R2 与旧 249 passed 各绑定原源码 |
+
+当前新 Policy 使用 `research/offers-v2`：程序冻结事务绑定，模型在一次调用中选择 Offer 并填写科研任务，独立行动审计与 R1 科学审核职责分开。旧 `research/v1` 和 stage-policy 只保留历史/明确 fake 回归用途；不按客户端方法存在与否选择协议，不用菜单文本代替模型科研理由。
+
+R3 默认最多 3 个活跃 Idea artifact，fork 也占位，同 artifact 修订不加位；family 承接跨候选历史。候选、整族与单路线放弃分别处理，重开须原因和容量检查，旧策略另需审计。系统不设置低的全局修订硬上限；同一作者修订及其审计/Review 合计一轮，默认连续 5 轮独立核对无进展关闭该问题/策略路线。技术 unknown 留在 R2，不算科学失败，也不能换版本重买。
+
+资源预检失败不写 scientific admission。上传来源按 manifest/hash 保存不可变字节并进入 P1a；metadata rejected 的正文读取在轻策略下绑定真实 Policy 决定和程序授权，旧策略仍验证原审计，不能直接换取科学资格。新作者合同允许原逻辑输出最多两次额外有界纠正，原响应保留，unknown 与科学否决不重抽。
+
+`P333-X64` 已取消按步数设置执行窗口；步骤编号和旧checkpoint仅供审计、恢复。已提交动作通过实际命令回执补齐step/outcome，新动作仍受预算、执行权、用户控制和合法动作约束。撤销选择只在禁止发送的审核维护边界内提交。该变更不自动启动真实研究。
+
+### 1.1 历史 P0–P4b 快照
+
+下表和段落保存旧阶段上下文；其中“通过”“gate”“当前”均指原 handoff 的源码/运行，不作为 R1 或当前低概率课题的验收。
 
 | 项 | 值 |
 |---|---|
@@ -19,7 +139,7 @@
 | P1 合计 | 15,379 微美元（P1a 7,217 + P1b 8,162）≤ $1 |
 | P1b 限制 | 第二个 gap 未生成分支；idea 级 NearestWork 继承 gap 检索；NearestWork 未做语义审核；Critic 是跨模型但非同行评审；branch budget 已分配但硬约束仍是全局 600,000；无实验 |
 | 工作树 | 仅 `docs/GROUP-MEETING-2026-10-19.md` 为用户修改，未触碰 |
-| 当前真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
+| 归档真实 run | `4ee7e52b4ead42db8059459cb82c0a3c`，campaign `phase4-proposal-validation-20261019-01` |
 | run 状态 | `paused=true`、`stopped=false`；P0 归档，不再 resume |
 | 真实 run 源码 | M3 `a5340ca78acbfd0df77ea35ee3dd86ba57b1661cb4ad400f81d249558c48d6b7` |
 | M4 准备 | `bed62bdc...` / `f1bba4e`，maintenance-04 已安装/离线验证，**未激活到 run** |
@@ -29,7 +149,7 @@
 | 模型调用 operation | 284（attempts 292） |
 | 摘要 operation | 202（attempts 209） |
 | 已结算 / unknown 预留 | 3,555,788 / 477,771 微美元 |
-| 当前测试 | 207 个测试文件、约 1,348 个 `test_` 函数/参数化用例（P4b multi-topic + bench 后） |
+| 旧测试清单 | 旧记录中的 207 个文件/约 1,348 个用例不能表示当前工作树的测试数量 |
 | 旧 test catalog | 271 个 current path 全部不存在；只作历史 |
 | 旧 feature registry | 168 features；397 个 fixed test 引用中 278 个文件不存在；混合历史 |
 
@@ -50,11 +170,32 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 
 ## 3. 关键文件
 
-### 3.1 当前仍可参考的既有实现
+### 3.0 R1/R2 与 R3 当前实现
+
+| 文件 | 职责 |
+|---|---|
+| `research/models.py`、`research/store.py`、`research/service.py` | 精确命令、不可变记录、版本/依赖/资格与 promotion；读方法不建表 |
+| `research/reviews.py`、`research/fake.py` | 独立综合评审、逐项仲裁、调用回执核验；fake 明示且不可冒充 live |
+| `p2/state.py`、`p2/agents.py`、`p3/agents.py` | 旧阶段消费者适配统一服务；Method/Proposal 绑定父版本 |
+| `policy/runtime.py` | CLI/Policy/UI 共用三 reviewer 与 arbiter 配置构造 |
+| `ui/research_api.py` | 只读快照及显式命令；审核异步 worker 使用独立 DB/client |
+| `tests/framework/test_research_*.py` | 版本、scope、依赖、审核资格、幂等和 API 边界验证 |
+| `execution/service.py`、`execution/context.py`、`execution/operations.py` | R2 唯一执行身份、控制、累计资金和 operation 恢复边界 |
+| `policy/research_observation.py`、`policy/models.py`、`policy/validator.py` | R3 科学快照、具体动作类型与确定性前提检查 |
+| `policy/loop.py`、`policy/actions.py`、`policy/dispatch.py` | 决策/审计/新快照检查/单次委派/结果记录；默认研究协议与历史批次隔离 |
+| `policy/materials.py`、`scout/admission.py` | 上传字节快照、P1a 准入，以及经真实审计允许的 metadata 拒绝来源正文读取 |
+| `policy/authoring.py` | 一个持久作者格式修复 slot；共享原科研 admission 与 R2 预算，不代替 Review |
+| `policy/science.py`、`policy/science_models.py` | mandate、family、问题/策略停滞、进展核对、用户待办和结论 |
+| `ui/policy_api.py`、`ui/static/app.js` | 只读科研观察/决定/方向进展与显式回答；现有 UI 的最小接入，非 R4 重做 |
+| `tests/framework/test_policy_actions.py`、`test_policy_research_loop.py`、`test_policy_authoring.py`、`test_policy_science.py` | R3 动作、闭环恢复、格式修复及科学计数边界；结果见 r3_validation |
+
+### 3.1 归档实现参考
+
+本表中的旧 runtime/storage/literature 路径在 `archive/pre-legacy-retirement-20261020` 查阅。R1 适配 `proposal_facts` 的版本/head/依赖失效逻辑与 TaskPackage 的冻结输入原则，沿用 `ArtifactRead` / `RevisionRecord`。R3 迁移 TaskPackage 的限定材料/能力思想及 `research_progress` 的内容指纹、谱系与进展去重；旧包依赖已退休的 Repository/执行器，只迁移机制，不恢复旧 ScienceRepository 或另一套费用账本。
 
 | 文件 | 作用 | 备注 |
 |---|---|---|
-| `src/edara/framework/runtime/host.py` | 当前 live 并发/唤醒 | P1 起由薄 runner 替代 |
+| `src/edara/framework/runtime/host.py` | 归档 live 并发/唤醒 | 当前由薄 runner 替代 |
 | `src/edara/framework/runtime/control.py` | Policy 控制图 | 目标形态参考，不保留 LangGraph 依赖 |
 | `src/edara/framework/runtime/task_graph.py` | 任务执行图 | 目标 subagent/job 的参考 |
 | `src/edara/framework/storage/live_calls.py` | 调用/预算/unknown 账本 | 规则保留，P1 适配新表 |
@@ -131,12 +272,12 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/provider_compat.py` | provider shape 归一化（null/alias/conditions） |
 | `src/edara/framework/scout/` | Scout v1：检索→reference；admission 走 P1a |
 | `src/edara/framework/p1a/parser.py` | P1a PDF 解析；Docling 隔离子进程 |
-| `src/edara/framework/ui/server.py` | 只读 FastAPI；workspace/API/静态页面 |
-| `src/edara/framework/ui/static/` | 6 页面原生 JS 控制台 + Human review |
-| `tests/framework/test_ui_server.py` | 7 个 UI tests（HITL/审计/comparison/rubrics/references） |
+| `src/edara/framework/ui/server.py` | FastAPI workspace 视图与显式控制；新科研命令转 research_api |
+| `src/edara/framework/ui/static/` | 既有原生 JS 控制台；R4 才重做工作台 |
+| `tests/framework/test_ui_server.py` | 既有 UI/HITL 与 DB 快照回归 |
 | `docs/handoffs/system-cleanup.md` | 计划对账/provider 兼容/legacy audit |
 | `docs/handoffs/full-flow-row-6215.md` | Scout→admission→6/7-paper→P3 v4→P4b 闭环 |
-| `docs/handoffs/current-v4.md` | 当前正式版本 v4；停止 v5 |
+| `docs/handoffs/current-v4.md` | 历史 row-6215 Proposal v4，不是 R1 当前科研状态 |
 | `src/edara/framework/p2/incremental.py` | P2 派生图受控重建；旧 P3 Proposal 不动 |
 | `src/edara/framework/p2/supplement.py` | Policy 触发的一次补证：reference→admission→retarget |
 | `src/edara/framework/scout/query.py` | 短查询规划；避免长标题 OR 噪声 |
@@ -145,11 +286,11 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | `src/edara/framework/policy/state.py` | 只读 mission state inspector |
 | `src/edara/framework/policy/loop.py` | DeepSeek PolicyLoop + GLM 高风险审计 |
 | `src/edara/framework/p2/quarantine.py` | out-of-scope paper 审计隔离 |
-| `evaluation/manifests/current-capabilities-v1.json` | 当前能力清单；旧 feature registry 仅历史 |
+| `evaluation/manifests/current-capabilities-v1.json` | R1 前能力快照；R1 以 Registry `P333-X44` 与绑定检查为准 |
 | `tests/framework/test_p4b_baseline.py` | 4 个 P4b tests |
 | `tests/framework/test_bench_adapter.py` | 7 个 bench adapter tests |
 
-### 3.7 计划新增（P4c）
+### 3.7 历史 P4c 路径设想（当前不按此表新建）
 
 | 路径 | 作用 |
 |---|---|
@@ -182,19 +323,22 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 
 ### 4.2 不变量
 
-1. **admission ≠ acceptance**：来源/schema/引用/预算有效只产生 `admitted`；科学接受只能由匹配 hash 的 Review 产生。
+1. **admission 与阶段资格分开**：来源有效只产生 `admitted`；R1 `eligible` 来自匹配版本/packet/调用的独立审核，不是科学证明。
 2. **claim 必须有 exact quote/span**；没有 quote 不能 admitted。
 3. **不做 source 抽象摘要**；上下文压缩只做抽取式 Evidence Card + 导航 outline。
-4. **图是派生视图**：`atoms/statements/relations/reviews` 是权威；`graph_nodes/edges` 可重建。
+4. **图不授予资格**：来源 evidence 与 `research_versions/review_bundles` 各有职责；图计数不能替代审核。
 5. **Condition 是一等节点**；`conflict` 必须条件可比，否则记 `bounds`。
 6. **Mechanism canonical**；论文内 atom 是实例；合并/别名需 Reviewer。
 7. **证据全局，方向局部**；分支失败不删除全局 evidence。
-8. **回退不删除**：statepoint 指针移动；子分支 artifacts/费用/unknown 保留。
+8. **回退不删除**：追加撤销/切回选择决策；恢复旧内容产生新版本，不倒拨版本号。制品、费用、unknown 与旧审核保留。
 9. **预算花费不可退**；未花分配可回收；unknown hold 不因 prune 释放。
 10. **unknown 不盲重发**；not_sent 有界重试；代码异常暂停。
 11. **Review 独立**：Reviewer 不看作者对话/摘要，只看 artifact + source + frame。
-12. **每 claim 最多 1 次修订 + 1 次复审**；`insufficient` 不能当 accepted。
-13. **旧 run 只读**；不迁移旧 DB、不改写旧响应/费用/失败。
+12. **科学修订产生新版本**；保留旧审核与费用，不盲重发同一绑定；`insufficient` 不产生资格。旧固定一次修订策略已被 R1 取代。
+13. **旧 run 保留原始证据**；授权的文件迁移允许复制完整工作区并只读验收，不改写研究身份、响应、费用和失败，不自动升级 schema 或恢复执行。
+14. **一次科研委派一个动作**：作者、评审、选择分别执行，补证不触发隐藏科学链；每次新决策绑定科学快照与真实 job。
+15. **family 历史不重置**：重命名、fork、换 run 或拆分问题不清除累计科学工作；停滞依据独立核对，技术未决不冒充科学无进展。
+16. **运行终态与科学结论分开**：完成 job 或输出 Proposal 不是科学成功；`design_ready` 不授权实验执行，R5 仍需 ExperimentPlan、资源与结果审计。
 
 ### 4.3 Review codes
 
@@ -243,7 +387,12 @@ Frame → Scout → Atomizer → Linker → GapFinder → NearestWork
 | ADR-031 | 自动 judge 的 8/9 只算 provisional，不替代人工盲评 | 单 judge/单 topic 不足以科学接受 | accepted |
 | ADR-032 | P3 命令面正式调整：`init/ask/ingest` 不再实现，`tree` 取代 `status --tree` | 当前 UI/CLI 已覆盖实际用法 | accepted |
 | ADR-033 | P4a/P4b/bench/UI 是 extension，不是原 P4 Gate；人工盲评/JEV/memory/实验仍未做 | 防止扩展冒充原始验收 | accepted |
-| ADR-034 | 旧 ScienceRepository 测试保留为历史债，不静默删除/跳过，也不纳入当前 gate | 先决定 archive-vs-repair | accepted |
+| ADR-034 | 旧 ScienceRepository 测试保留为历史债，不静默删除/跳过，也不纳入当前 gate | 先决定 archive-vs-repair | superseded：已按归档 tag 退休 |
+| ADR-035 | R1 统一不可变版本、阶段审核资格和唯一 promotion | 替换整行 hash、按旧 status 提升与隐式 merge；复用旧版本/依赖边界，保留全部历史 | 已有绑定源码的离线记录；未提交、未启用真实课题 |
+| ADR-036 | R2 统一 root job/operation、累计预算、控制与原操作恢复 | 新 run 不重置资金；unknown 不盲重发；科学状态回退不倒拨版本 | 已有绑定源码的离线记录；未提交、未启用真实课题 |
+| ADR-037 | R3 Policy 使用具体科研动作、科学快照、mandate/family 与独立进展核对 | 收回 P2/P3/supplement 内嵌的科研决策；不重写 R1 Gate，不另建资金账本 | `in_progress`（未提交）；代码与最小 API/UI 已通过离线验证 |
+| ADR-038 | 历史100步窗口策略已由P333-X64替换；用户待办与分类结论保留 | 当前不按步骤数停止或准入；设计合格不冒充实验有效 | 旧窗口只读保留；新调度依赖R2预算/控制及实际科研状态 |
+| ADR-039 | 活动开发与运行迁至服务器个人持久化目录，本机保留交互入口和完整迁移前副本 | 本地空间紧张；环境、研究数据与运行文件集中保存，工作台经SSH隧道访问 | 用户已批准，实施与验收进行中；暂停案例不恢复，实验Backend另行接通 |
 
 ## 6. 历史清理
 

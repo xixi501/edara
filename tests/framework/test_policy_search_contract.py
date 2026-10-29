@@ -1,0 +1,151 @@
+"""One frozen search contract reaches the model, compiler and actual dispatcher."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.policy.model import PolicyModel
+from edara.framework.policy.offers import OfferSelection, compile_selection, offers_from_view
+from edara.framework.policy.search_contract import limits
+from edara.framework.policy.selection_packet import task_schema
+from edara.framework.research.fake import FakeStageClient
+from tests.framework.policy_test_control import ControlledPolicyLoop as PolicyLoop
+from tests.framework.test_policy_offers import view
+from tests.framework.test_policy_research_loop import TracingDispatcher
+from tests.framework.test_research_versions import research
+
+
+class SearchSelection(FakeStageClient):
+    def __init__(self, db, queries, max_results):
+        super().__init__(db)
+        self.queries, self.max_results = queries, max_results
+
+    def response(self, request):
+        assert "offers" in request and "references" in request
+        offer = next(item for item in request["offers"] if item["action"] == "seek_evidence")
+        return {"offer_id": offer["offer_id"], "reason": "Find source material for the declared comparison.",
+                "research_task": {
+                    "problem_refs": [alias for alias, item in request["references"].items() if item["kind"] == "problem"][:1],
+                    "queries": self.queries, "max_results": self.max_results,
+                    "expected_information": "Whether the bounded query yields relevant source references.",
+                    "approach": "Search each specified contrast without treating metadata as admitted evidence."}}
+
+
+class RecordedSearch:
+    def __init__(self):
+        self.requests = []
+
+    def search(self, query, *, max_results):
+        self.requests.append((query, max_results))
+        return []
+
+
+@pytest.mark.parametrize("config,expected", [
+    ({}, {"max_queries": 8, "max_results_per_query": 20}),
+    ({"search_limits": {"max_queries": 4, "max_results_per_query": 7}},
+     {"max_queries": 4, "max_results_per_query": 7}),
+])
+def test_frozen_limits_match_public_schema_compiled_command_and_actual_search(research, config, expected):
+    db, _, _ = research
+    assert limits(config) == expected
+    queries = [f"allocation contrast condition {index}" for index in range(expected["max_queries"])]
+    client = SearchSelection(db, queries, expected["max_results_per_query"])
+    policy, search = PolicyModel(client), RecordedSearch()
+    dispatcher = TracingDispatcher(db.path.parent, mode="fake", scout_search=search)
+    result = PolicyLoop(db.path.parent, policy, dispatcher, mode="fake", audit_model=policy,
+        max_steps=1, budget_microusd=100_000, config=config).run()
+    assert result["status"] == "paused", result
+    assert len(client.requests) == 1
+    request = client.requests[0]
+    assert request["observation"]["search_limits"] == expected
+    offered = next(item for item in request["offers"] if item["action"] == "seek_evidence")
+    schema = task_schema(request, offered)
+    assert schema["properties"]["queries"]["maxItems"] == expected["max_queries"]
+    assert schema["properties"]["max_results"]["maximum"] == expected["max_results_per_query"]
+    assert len(dispatcher.dispatched) == 1
+    assert dispatcher.dispatched[0]["parameters"]["search_limits"] == expected
+    assert dispatcher.dispatched[0]["parameters"]["queries"] == queries
+    assert search.requests == [(query, expected["max_results_per_query"]) for query in queries]
+    assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='scout_query' AND status='done'")["n"] == len(queries)
+    assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='policy_audit'")["n"] == 0
+
+
+@pytest.mark.parametrize("config,count", [({}, 10), ({"search_limits": {"max_queries": 4}}, 5)])
+def test_oversized_selection_is_rejected_before_audit_or_dispatch_without_truncating_original(research, config, count):
+    db, _, _ = research
+    queries = [f"preserved original query {index}" for index in range(count)]
+    client = SearchSelection(db, queries, 5)
+    policy, search = PolicyModel(client), RecordedSearch()
+    dispatcher = TracingDispatcher(db.path.parent, mode="fake", scout_search=search)
+    result = PolicyLoop(db.path.parent, policy, dispatcher, mode="fake", audit_model=policy,
+        max_steps=1, budget_microusd=100_000, config=config).run()
+    assert result["status"] == "output_blocked", result
+    assert dispatcher.dispatched == [] and search.requests == []
+    assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='policy_audit'")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='scout_query'")["n"] == 0
+    calls = db.fetchall("SELECT response_json FROM calls WHERE kind='policy_selection' ORDER BY rowid")
+    assert calls
+    for call in calls:
+        assert json.loads(call["response_json"])["research_task"]["queries"] == queries
+    step = db.fetchone("SELECT status,decision_json FROM policy_steps WHERE policy_run_id=?", (result["run_id"],))
+    assert step["status"] == "decision_blocked"
+    assert json.loads(step["decision_json"]) == {}
+
+
+def test_compiler_uses_frozen_offer_limits_and_does_not_accept_a_model_override(research):
+    observation = view(research)
+    observation["search_limits"] = limits({"search_limits": {"max_queries": 4}})
+    offer = next(item for item in offers_from_view(observation) if item.action == "seek_evidence")
+    problem = next(alias for alias, item in offer.catalog.items() if item["kind"] == "problem")
+    task = {"problem_refs": [problem], "queries": [f"query {index}" for index in range(10)], "max_results": 5,
+            "expected_information": "Find bounded source references.", "approach": "Read explicit query results."}
+    selected = OfferSelection(offer_id=offer.offer_id, reason="Exercise the exact frozen query allowance.", research_task=task)
+    with pytest.raises(FrameworkError) as rejected:
+        compile_selection(offer, selected)
+    assert rejected.value.code == "invalid_policy_selection"
+    assert selected.research_task["queries"] == task["queries"] and len(task["queries"]) == 10
+    # Limits are program bindings, never model-written scientific parameters.
+    task["queries"] = ["one bounded query"]
+    task["search_limits"] = {"max_queries": 99, "max_results_per_query": 99}
+    with pytest.raises(FrameworkError) as override:
+        compile_selection(offer, selected.model_copy(update={"research_task": task}))
+    assert override.value.code == "invalid_policy_selection"
+
+
+def test_policy_request_distinguishes_satisfied_search_from_deferred_report_disposition(research):
+    # This checks the model-facing interface, not whether a real search is proved.
+    observation = view(research)
+    observation["mandate"]["require_supplementary_search"] = True
+    requirement = {"required": True, "search_completed": True, "completed": False,
+                   "status": "pending", "blocking_reasons": ["search_disposition_required"],
+                   "searches": [], "accepted_dispositions": []}
+    observation["run_requirements"] = requirement
+    offers = offers_from_view(observation)
+    captured = []
+
+    class Capture:
+        def complete_json(self, system, user, *, job_id, kind):
+            packet = json.loads(user)
+            captured.append((system, packet))
+            read = next(o for o in packet["offers"] if o["action"] == "inspect" and o["enabled"])
+            return {"offer_id": read["offer_id"], "reason": "Read the available material before choosing further research work.",
+                    "research_task": {"purpose": "Inspect the selected stored evidence."}}
+
+    selected = PolicyModel(Capture()).select([o.model_dump(mode="json") for o in offers], observation,
+                                           job_id="interface-only-fixture")
+    assert selected.offer_id in {o.offer_id for o in offers}
+    system, packet = captured[0]
+    assert packet["observation"]["run_requirements"] == requirement
+    assert "When search_completed is true" in system and "execution is already satisfied" in system
+    assert "completed=false with search_disposition_required" in system
+    assert "not a prerequisite for reading or admitting" in system
+    assert "belongs to a conclude Offer's task_schema, not to seek_evidence" in system
+    assert "Another search alone cannot close that reporting item" in system
+    assert "Further search remains allowed" in system
+    search = next(o for o in packet["offers"] if o["action"] == "seek_evidence")
+    conclude = next(o for o in packet["offers"] if o["action"] == "conclude" and o["operation"] == "inconclusive")
+    assert search["enabled"] and conclude["enabled"]
+    assert "search_dispositions" not in task_schema(packet, search)["properties"]
+    assert "search_dispositions" in task_schema(packet, conclude)["properties"]

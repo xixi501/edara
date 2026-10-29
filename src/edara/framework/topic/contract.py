@@ -38,6 +38,7 @@ class TopicContract(Contract):
     brief: TopicBrief
     rq_ids: tuple[str, ...]
     scope_rq_ids: tuple[str, ...] = ()
+    required_rq_ids_by_stage: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     out_of_scope: tuple[str, ...] = ()
 
     @property
@@ -46,11 +47,11 @@ class TopicContract(Contract):
 
     @property
     def primary_rq_ids(self) -> tuple[str, ...]:
-        return (self.scope_rq_ids or self.rq_ids)[:1]
+        return self.required_rq_ids_by_stage.get("idea", (self.scope_rq_ids or self.rq_ids)[:1])
 
     @property
     def supporting_rq_ids(self) -> tuple[str, ...]:
-        return (self.scope_rq_ids or self.rq_ids)[1:]
+        return tuple(rq for rq in (self.scope_rq_ids or self.rq_ids) if rq not in self.primary_rq_ids)
 
     @property
     def out_of_scope_rq_ids(self) -> tuple[str, ...]:
@@ -63,23 +64,34 @@ def ensure_schema(db: Database) -> None:
     columns = {row["name"] for row in db.fetchall("PRAGMA table_info(topic_contracts)")}
     if "scope_rq_ids" not in columns:
         db.execute("ALTER TABLE topic_contracts ADD COLUMN scope_rq_ids TEXT NOT NULL DEFAULT '[]'")
+    if "required_rq_ids_by_stage" not in columns:
+        db.execute("ALTER TABLE topic_contracts ADD COLUMN required_rq_ids_by_stage TEXT NOT NULL DEFAULT '{}'")
     db.conn.commit()
 
 
 def freeze(db: Database, brief: TopicBrief, *, user_topic: str,
-           out_of_scope: tuple[str, ...] = ()) -> TopicContract:
+           out_of_scope: tuple[str, ...] = (), scope_rq_ids: tuple[str, ...] | None = None,
+           required_rq_ids_by_stage: dict[str, tuple[str, ...]] | None = None) -> TopicContract:
     ensure_schema(db)
     rq_ids = tuple(f"rq-{index}" for index in range(1, len(brief.research_questions) + 1))
+    scope = rq_ids if scope_rq_ids is None else tuple(scope_rq_ids)
+    required = required_rq_ids_by_stage or {stage: scope for stage in ("idea", "method", "proposal")}
+    if not scope or not set(scope) <= set(rq_ids) or any(
+            not values or not set(values) <= set(scope) for values in required.values()):
+        raise FrameworkError("invalid_scope", "Scope and required questions must be explicit nonempty subsets")
     contract_id = "topic-" + _sha(json.dumps(
-        {"topic": user_topic, "brief": brief.model_dump(mode="json")}, sort_keys=True, ensure_ascii=False))[:24]
+        {"topic": user_topic, "brief": brief.model_dump(mode="json"), "scope": scope,
+         "required": required, "out_of_scope": out_of_scope}, sort_keys=True, ensure_ascii=False))[:24]
     payload = brief.model_dump(mode="json")
     db.execute("INSERT OR IGNORE INTO topic_contracts(contract_id,user_topic,brief_json,rq_ids,"
-               "out_of_scope,created_at) VALUES(?,?,?,?,?,?)",
+               "out_of_scope,created_at,scope_rq_ids,required_rq_ids_by_stage) VALUES(?,?,?,?,?,?,?,?)",
                (contract_id, user_topic, json.dumps(payload, ensure_ascii=False, sort_keys=True),
-                json.dumps(list(rq_ids)), json.dumps(list(out_of_scope), ensure_ascii=False), now()))
+                json.dumps(list(rq_ids)), json.dumps(list(out_of_scope), ensure_ascii=False), now(),
+                json.dumps(scope), json.dumps(required)))
     db.conn.commit()
     return TopicContract(contract_id=contract_id, user_topic=user_topic, brief=brief,
-                         rq_ids=rq_ids, scope_rq_ids=rq_ids[:3], out_of_scope=out_of_scope)
+                         rq_ids=rq_ids, scope_rq_ids=scope, out_of_scope=out_of_scope,
+                         required_rq_ids_by_stage=required)
 
 
 def active(db: Database) -> TopicContract | None:
@@ -91,6 +103,7 @@ def active(db: Database) -> TopicContract | None:
                          brief=TopicBrief.model_validate(json.loads(row["brief_json"])),
                          rq_ids=tuple(json.loads(row["rq_ids"])),
                          scope_rq_ids=tuple(json.loads(row["scope_rq_ids"] or "[]")),
+                         required_rq_ids_by_stage=json.loads(row["required_rq_ids_by_stage"] or "{}"),
                          out_of_scope=tuple(json.loads(row["out_of_scope"] or "[]")))
 
 
@@ -117,8 +130,9 @@ def coverage_complete(contract: TopicContract | None, coverage: dict[str, str]) 
     if contract is None:
         return True
     covered = {key for key, value in coverage.items()
-               if value in {"direct", "partial"} and key in contract.rq_ids}
-    return covered == set(contract.rq_ids)
+               if value == "direct" and key in (contract.scope_rq_ids or contract.rq_ids)}
+    required = contract.required_rq_ids_by_stage.get("proposal", contract.primary_rq_ids)
+    return set(required) <= covered
 
 
 def valid_rq_ids(db: Database, values) -> tuple[str, ...]:

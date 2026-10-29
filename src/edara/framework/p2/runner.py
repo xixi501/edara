@@ -7,15 +7,19 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control, client_configs, review_configs, input_file
+
 from ..domain.contracts import FrameworkError
 from ..p1a.agents import Atomizer, Linker, RuleReviewer
 from ..p1a.client import BudgetExceeded
 from ..p1a.db import Database, now
 from ..p1a.ingest import ingest_paper
-from .agents import (Canonicalizer, CrossLinker, ExperimentCardDesigner, MethodDesigner, P2Critic,
+from .agents import (Canonicalizer, CrossLinker, MethodDesigner, P2Critic,
                      P2Decider, P2GapFinder, P2Ideator, P2MethodCritic, rollback, write_decision_brief)
 from ..topic.contract import ensure_from_brief
 from .db import ensure_schema
+from .state import prepare as prepare_research
+from ..research.service import ResearchService
 from .policy import P2Policy, load_state
 
 
@@ -36,7 +40,8 @@ class P2Runner:
                  cross_client=None, gap_client=None, idea_client=None, critic_client=None,
                  method_client=None, parser_config: dict | None = None,
                  parser_workspace: str | Path | None = None, max_sections: int = 3,
-                 max_steps: int = 120, alignment_panel=None):
+                 max_steps: int = 120, reviewers=None, arbiter=None,
+                 execution_context=None, requirements=()):
         self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.papers = list(papers)
@@ -53,37 +58,18 @@ class P2Runner:
         self.parser_workspace = Path(parser_workspace) if parser_workspace else self.workspace
         self.max_sections = max_sections
         self.max_steps = max_steps
-        self.alignment_panel = alignment_panel
+        self.reviewers, self.arbiter = reviewers, arbiter
         self.db = Database(self.workspace / "research.db")
+        self.db.research_execution_context = execution_context or {"source": "system"}
+        self.db.research_requirements = list(requirements)
         ensure_schema(self.db)
         ensure_from_brief(self.db)
         self.db.meta_set("p2_mode", self.mode)
         self.db.meta_set("p2_schema", "edara.p2/v1")
         if self.db.meta_get("p2_budget_microusd") is None:
             self.db.meta_set("p2_budget_microusd", str(self.budget_microusd))
-        else:
-            self.budget_microusd = int(self.db.meta_get("p2_budget_microusd"))
         self.db.meta_set("p2_run_id", self.db.meta_get("p2_run_id") or uuid.uuid4().hex)
         self.policy = P2Policy()
-        self._reconcile()
-
-    def _reconcile(self):
-        stale = self.db.fetchall(
-            "SELECT c.call_id,c.held_microusd FROM calls c JOIN jobs j ON j.job_id=c.job_id "
-            "WHERE j.phase='p2' AND c.phase IN ('prepared','dispatching','received_raw')")
-        for row in stale:
-            self.db.execute("UPDATE calls SET phase='unknown', held_microusd=?, error=?, updated_at=? WHERE call_id=?",
-                            (row["held_microusd"] or 0, "p2_process_restart_before_settlement", now(), row["call_id"]))
-            self._recovery("stale_call", row["call_id"], "unknown", "p2_process_restart_before_settlement",
-                           row["held_microusd"] or 0, call_id=row["call_id"])
-        running = self.db.fetchall("SELECT job_id FROM jobs WHERE phase='p2' AND status='running'")
-        for row in running:
-            self.db.execute("UPDATE jobs SET status='blocked', error=?, finished_at=? WHERE job_id=?",
-                            ("p2_process_restart", now(), row["job_id"]))
-            self._recovery("stale_job", row["job_id"], "blocked", "p2_process_restart", 0)
-        if stale or running:
-            self.db.conn.commit()
-            self.db.event("p2", "reconcile", None, {"calls": len(stale), "jobs": len(running)})
 
     def _recovery(self, kind: str, reference: str, status: str, error: str, held: int = 0, *,
                   call_id: str | None = None):
@@ -99,23 +85,15 @@ class P2Runner:
         return [row["paper_id"] for row in self.db.fetchall("SELECT paper_id FROM p2_corpus ORDER BY rowid")]
 
     def _start(self, kind: str, payload: dict) -> str:
-        job_id = "job-" + uuid.uuid4().hex[:16]
-        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-        self.db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                        (job_id, "p2", kind, "p2", "running", payload_json, _sha(payload_json), 1, now(), now()))
-        self.db.conn.commit()
-        return job_id
+        return start_job(self.db, kind=kind, phase="p2", payload=payload, paper_id="p2")
 
     def _finish(self, job_id: str, result: dict):
-        self.db.execute("UPDATE jobs SET status='done', result=?, finished_at=? WHERE job_id=?",
-                        (json.dumps(result, ensure_ascii=False, sort_keys=True), now(), job_id))
-        self.db.conn.commit()
+        status = "done"
+        finish_job(self.db, job_id, status=status, result=result)
 
     def _fail(self, job_id: str, error: Exception):
-        self.db.execute("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
-                        (str(error), now(), job_id))
-        self.db.conn.commit()
+        raise_if_control(error)
+        finish_job(self.db, job_id, status="failed", error=error)
         self._recovery("job_failed", job_id, "failed", str(error))
 
     def _record(self, state, decision):
@@ -159,9 +137,34 @@ class P2Runner:
                 return paper_id
         return None
 
+    def execution_config(self) -> dict:
+        return {"mode": self.mode, "reviews": review_configs(self.reviewers, self.arbiter),
+                "profiles": client_configs(atomize=self.atomize_client, canonical=self.canonical_client,
+                                           cross=self.cross_client, gap=self.gap_client,
+                                           idea=self.idea_client, method=self.method_client),
+                "papers": [{"reference_id": spec.reference_id, "title": spec.title, **input_file(spec.path)}
+                           for spec in self.papers],
+                "parser_config": self.parser_config, "parser_workspace": str(self.parser_workspace.resolve()),
+                "max_sections": self.max_sections, "max_steps": self.max_steps,
+                "requirements": getattr(self.db, "research_requirements", [])}
+
     def run(self) -> dict:
+        origin = getattr(self.db, "research_execution_context", {})
+        return execute_stage(self.db, kind="p2", budget_microusd=self.budget_microusd,
+                             config=self.execution_config(),
+                             source=origin.get("source", "system"), actor=origin.get("actor", "p2"),
+                             execution_id=origin.get("execution_id"),
+                             run=lambda: self._run())
+
+    def _run(self) -> dict:
+        try:
+            prepare_research(self.db, self.mode)
+            from .state import stage_review_clients
+            self.reviewers, self.arbiter = stage_review_clients(self.db, "idea", self.reviewers, self.arbiter, self.mode)
+        except FrameworkError as error:
+            return self.summary(error.code, str(error))
         required = (self.atomize_client, self.canonical_client, self.cross_client, self.gap_client,
-                    self.idea_client, self.critic_client, self.method_client)
+                    self.idea_client, self.method_client)
         if not all(required):
             return self.summary("error", "P2 model clients are not configured")
         for _ in range(self.max_steps):
@@ -245,18 +248,19 @@ class P2Runner:
                         result = P2Ideator(self.db, self.idea_client,
                                            branch_budget_microusd=max(1, self.budget_microusd // 3)).run(self.paper_ids, job)
                     elif decision.action == "critic":
-                        result = P2Critic(self.db, self.critic_client).run(self.paper_ids, job)
+                        result = P2Critic(self.db, self.critic_client, reviewers=self.reviewers,
+                                          arbiter=self.arbiter, mode=self.mode).run(self.paper_ids, job)
                     elif decision.action == "decide":
-                        result = P2Decider(
-                            self.db, alignment_panel=self.alignment_panel,
-                            card_designer=ExperimentCardDesigner(self.db, self.idea_client),
-                            critic_runner=P2Critic(self.db, self.critic_client),
-                            paper_ids=self.paper_ids).run()
+                        result = P2Decider(self.db).run(job)
                     elif decision.action == "method":
                         result = MethodDesigner(self.db, self.method_client,
                                                 branch_budget_microusd=max(1, self.budget_microusd // 3)).run(self.paper_ids, job)
                     elif decision.action == "method_review":
-                        result = P2MethodCritic(self.db, self.critic_client).run(self.paper_ids, job)
+                        result = P2MethodCritic(self.db, self.critic_client, reviewers=self.reviewers,
+                                                arbiter=self.arbiter, mode=self.mode).run(self.paper_ids, job)
+                        if not result["eligible"]:
+                            self._finish(job, result)
+                            return self.summary("method_ineligible", "Method stage review has unresolved criteria")
                     else:
                         result = write_decision_brief(self.db, self.workspace, self.paper_ids)
                 except BudgetExceeded as error:
@@ -281,6 +285,9 @@ class P2Runner:
         return int(row["total"] or 0) if row else 0
 
     def summary(self, status: str, error: str | None = None) -> dict:
+        svc = ResearchService(self.db.conn)
+        selection = svc.current_selection()
+        qualification = svc.eligibility(selection["version_id"]) if selection else None
         counts = {
             "papers": self.db.fetchone("SELECT COUNT(*) n FROM p2_corpus")["n"],
             "evidence": self.db.fetchone("SELECT COUNT(*) n FROM evidence WHERE status='admitted'")["n"],
@@ -291,7 +298,7 @@ class P2Runner:
             "ideas": self.db.fetchone("SELECT COUNT(*) n FROM p2_ideas")["n"],
             "idea_reviews": self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE target_kind='p2_idea'")["n"],
             "branches": self.db.fetchone("SELECT COUNT(*) n FROM p2_branches")["n"],
-            "promoted": self.db.fetchone("SELECT COUNT(*) n FROM p2_branches WHERE status='promoted' AND artifact_kind='idea'")["n"],
+            "promoted": int(bool(qualification and qualification["qualification"] == "eligible")),
             "merged": self.db.fetchone("SELECT COUNT(*) n FROM p2_branches WHERE status='merged'")["n"],
             "pruned": self.db.fetchone("SELECT COUNT(*) n FROM p2_branches WHERE status='pruned'")["n"],
             "methods": self.db.fetchone("SELECT COUNT(*) n FROM p2_methods")["n"],
@@ -303,6 +310,7 @@ class P2Runner:
         result = {"status": status, "paper_ids": self.paper_ids, "workspace": str(self.workspace),
                   "mode": self.mode, "budget_microusd": self.budget_microusd,
                   "cost_microusd": self.cost(), "counts": counts,
+                  "current_selection": selection, "selection_qualification": qualification,
                   "brief": str(self.workspace / "p2_decision_brief.md") if (self.workspace / "p2_decision_brief.md").exists() else None}
         if error:
             result["error"] = error

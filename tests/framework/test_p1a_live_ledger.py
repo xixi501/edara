@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.live import ModelProfile, PriceProfile
@@ -12,6 +13,8 @@ from edara.framework.p1a.db import now
 from edara.framework.p1a.db import Database
 from edara.framework.p1a.runner import SliceRunner
 from edara.framework.providers.live import prepare_call
+from edara.framework.execution.context import execution_scope
+from edara.framework.execution.operations import OperationService
 
 
 def _profile() -> ModelProfile:
@@ -31,21 +34,26 @@ def _profile() -> ModelProfile:
 def test_reservation_is_atomic_and_held_quotes_block_second_call(tmp_path: Path):
     db = Database(tmp_path / "research.db")
     profile = _profile()
-    prepared = prepare_call(profile, [HumanMessage(content="fixture request")], [], output_limit=4096)
+    prepared = prepare_call(profile, [SystemMessage(content="fixture"), HumanMessage(content="fixture request")], [], output_limit=4096)
     budget = prepared.quote.cost_bound_microusd * 2 - 1
     client = LiveModelClient(db, profile, budget_microusd=budget)
     for job_id in ("job-a", "job-b"):
         db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
                    (job_id, "paper-x", "atomize", "p1a", "running", "{}", now()))
     db.conn.commit()
-    assert client.reserved() == 0
-    client._reserve("call-a", "job-a", "atomize", prepared, "{}")
-    assert client.reserved() == prepared.quote.cost_bound_microusd
-    with pytest.raises(BudgetExceeded):
-        client._reserve("call-b", "job-b", "atomize", prepared, "{}")
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 1
+    with execution_scope(db, kind="test", budget_microusd=budget):
+        assert client.reserved() == 0
+        request = json.dumps({"system": "fixture", "user": "fixture request", "prepared": prepared.model_dump(mode="json")})
+        client._reserve("call-a", "job-a", "atomize", prepared, request)
+        assert client.reserved() == prepared.quote.cost_bound_microusd
+        other = prepare_call(profile, [SystemMessage(content="fixture"), HumanMessage(content="fixture requesU")], [], output_limit=4096)
+        other_request = json.dumps({"system": "fixture", "user": "fixture requesU", "prepared": other.model_dump(mode="json")})
+        with pytest.raises(FrameworkError) as error:
+            client._reserve("call-b", "job-b", "atomize", other, other_request)
+        assert error.value.code == "budget_exceeded"
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
     row = db.fetchone("SELECT phase, held_microusd FROM calls WHERE call_id='call-a'")
-    assert row["phase"] == "prepared"
+    assert row["phase"] == "dispatching"
     assert row["held_microusd"] == prepared.quote.cost_bound_microusd
     db.close()
 
@@ -61,7 +69,7 @@ def test_live_missing_credential_creates_no_call(tmp_path: Path, monkeypatch):
     db.close()
 
 
-def test_restart_reconcile_closes_stale_dispatch_and_job(tmp_path: Path):
+def test_runner_construction_does_not_rewrite_legacy_dispatch_and_job(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     db = Database(workspace / "research.db")
@@ -79,13 +87,15 @@ def test_restart_reconcile_closes_stale_dispatch_and_job(tmp_path: Path):
     try:
         call = runner.db.fetchone("SELECT phase, held_microusd FROM calls WHERE call_id='call-stale'")
         job = runner.db.fetchone("SELECT status FROM jobs WHERE job_id='job-stale'")
-        assert call["phase"] == "unknown"
+        assert call["phase"] == "dispatching"
         assert call["held_microusd"] == 123
-        assert job["status"] == "blocked"
+        assert job["status"] == "running"
     finally:
         runner.close()
 
 
 def test_json_fence_is_repaired_but_raw_is_preserved():
     assert _parse_json_content('```json\n{"verdict":"accepted"}\n```') == {"verdict": "accepted"}
-    assert _parse_json_content('prefix {"score": 4} suffix') == {"score": 4}
+    for ambiguous in ('prefix {"score": 4} suffix', '{"score":1,"score":4}', '{"score":NaN}', '```json\n{"score":4}'):
+        with pytest.raises(ValueError):
+            _parse_json_content(ambiguous)

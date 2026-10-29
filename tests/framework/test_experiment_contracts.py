@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from edara.framework.domain.experiment import DataResource, ExperimentPlan, ExperimentResult
+from edara.framework.domain.experiment import DataResource, LegacyExperimentPlan as ExperimentPlan, ExperimentResult
 
 
 def test_pilot_plan_allows_no_baseline_but_requires_metrics_and_stop():

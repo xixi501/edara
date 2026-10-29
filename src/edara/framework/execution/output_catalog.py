@@ -71,6 +71,17 @@ def _strings(values=None, *, minimum=0):
     return {"type": "array", "items": item, "minItems": minimum}
 
 
+def _exact_assessments(schema, model, field, identities):
+    """One result per supplied identity, regardless of output ordering or prose."""
+    schema["$defs"][model]["properties"][field] = {"type": "string", "enum": identities}
+    # uniqueItems only compares whole objects, so different reasons could still
+    # duplicate one identity. Exact count plus each identity's presence cannot.
+    schema["properties"]["assessments"].update(minItems=len(identities), maxItems=len(identities), allOf=[
+        {"contains": {"type": "object", "properties": {field: {"const": identity}},
+                      "required": [field], "additionalProperties": True}} for identity in identities])
+    schema["required"] = ["assessments"]
+
+
 def _union(branches):
     """Hoist local definitions so branch-local Pydantic references remain valid."""
     definitions, result = {}, []
@@ -330,23 +341,18 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if kind == "atom_evidence_sections":
             schema["properties"]["section_ids"].update(maxItems=packet["max_sections"], uniqueItems=True)
             schema["properties"]["section_ids"]["items"] = {"enum": [item["section_id"] for item in packet["sections"]]}
-        if kind == "atom_evidence_relations":
+        if kind in {"atom_evidence_screen", "atom_evidence_relations"}:
+            field = "hit_id" if kind == "atom_evidence_screen" else "evidence_id"
             candidates = packet.get("candidates")
             if (not isinstance(candidates, list) or not candidates or
-                    any(not isinstance(item, dict) or not isinstance(item.get("evidence_id"), str)
-                        or not item["evidence_id"] for item in candidates)):
-                raise FrameworkError("source_relation_input_invalid", "Target relations need explicit candidate identities")
-            ids = [item["evidence_id"] for item in candidates]
-            if len(ids) != len(set(ids)) or packet.get("target_atom", {}).get("evidence_id") in ids:
-                raise FrameworkError("source_relation_input_invalid", "Relation candidates must be distinct and exclude the target")
-            item = schema["$defs"]["AtomEvidenceRelation"]
-            item["properties"]["evidence_id"] = {"type": "string", "enum": ids}
-            # Count identities, not whole objects: uniqueItems alone permits two
-            # assessments of the same candidate with different reasons.
-            schema["properties"]["assessments"].update(minItems=len(ids), maxItems=len(ids), allOf=[
-                {"contains": {"type": "object", "properties": {"evidence_id": {"const": identity}},
-                              "required": ["evidence_id"], "additionalProperties": True}} for identity in ids])
-            schema["required"] = ["assessments"]
+                    any(not isinstance(item, dict) or not isinstance(item.get(field), str)
+                        or not item[field] for item in candidates)):
+                raise FrameworkError("source_relation_input_invalid", "Source drafts need explicit candidate identities")
+            ids = [item[field] for item in candidates]
+            if len(ids) != len(set(ids)) or (kind == "atom_evidence_relations"
+                    and packet.get("target_atom", {}).get("evidence_id") in ids):
+                raise FrameworkError("source_relation_input_invalid", "Source candidates must be distinct and exclude any target")
+            _exact_assessments(schema, "CandidateAssessment" if kind == "atom_evidence_screen" else "AtomEvidenceRelation", field, ids)
         if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1':
             schema = preparation_output_schema(packet)
             metadata.update(protocol=packet['protocol'], plan_version_id=packet['plan_version_id'])
@@ -414,7 +420,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                      if key in packet})
     correction = ({"mode": "policy_task"} if kind == "policy_selection" else
                   {"mode": "author_draft"} if kind in AUTHOR_DRAFT_ROLES else
-                  {"mode": "source_draft"} if kind == "atom_evidence_relations" or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else
+                  {"mode": "source_draft"} if kind in SOURCE_DRAFT_ROLES and (kind != "link" or packet.get("protocol") == SOURCE_RELATION_PROTOCOL) else
                   {"mode": "preparation_task"} if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1' else None)
     from ..policy.action_contract import CONCLUSION_NOTE_ALIASES
     references = {}
@@ -445,7 +451,9 @@ def source_draft_contract(delivered, user):
         return delivered, None
     if delivered == current:
         return delivered, None
-    legacy = OutputContract(role=delivered.role, schema=_model(*_MODELS[delivered.role]),
+    # Sections already had a packet-bound schema before source draft authority.
+    legacy_schema = current.output_schema if delivered.role == "atom_evidence_sections" else _model(*_MODELS[delivered.role])
+    legacy = OutputContract(role=delivered.role, schema=legacy_schema,
         semantic_validator=delivered.role + "/v1", metadata_echoes=current.metadata_echoes,
         wire_version="schema-only/v1")
     if delivered != legacy:

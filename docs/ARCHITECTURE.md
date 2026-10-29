@@ -8,11 +8,13 @@ continuation核对原owned round及其完整target/queries、当前atom内容has
 
 X54本地JSON解释增加json-identical-members/v1：完整对象（可有单个完整代码围栏）保留pairs后逐层核对重复成员，只有类型和值严格相同才可解释，记录路径、次数、原文与结果hash。冲突值、bool/number混同、非有限值、残缺或多对象不能选择某一版本。model-json-identical-members/v1追加原解析失败之后；原raw、失败、合同、模型次数及费用保持，再经原输出schema和科学消费者。
 
-## P333-X118：关系草稿共用输入约束与有界纠错
+X75来源等待投影只查找原任务及同execution下的递归子任务，替换逐来源读取全量jobs并在Python遍历的实现。来源收据、继续资格和未完成调用都复用此查询；不新增缓存或跨观察复用权限状态。
 
-来源内关联与跨来源补证均使用现有 source_draft/complete_validated/R2。目标关系的模型交付 schema、保存结果消费与纠错共用同一候选集合：ID enum、总数及逐 ID contains 共同要求恰好覆盖一次，顺序自由；不再把引用完整性仅留在最后的消费者检查。缺失、重复、外来 ID 属于未发布草稿结构问题。最多两个新纠错 child，不能递归授权；已发布关系或 done 消费者不能再取得新槽。
+## P333-X118：来源草稿共用输入约束与有界纠错
 
-注册角色的旧 v1 静态 schema 可按完整原输入派生当前约束；仅已知原模型 schema 精确匹配时适用，其他自定义 schema、无类型输入和独立 Reviewer 不获新权限。原交付 contract/request/raw/失败/费用保留，contract_evolution 将原/有效合同 hash 纳入新 child 请求及校正回执，读取和派发均核验。pending-output 与原消费者共用此资格，无专用修复命令、人工操作 ID 授权或新控制器。纠错是新作者草稿，原来源核验、独立关系 Critic、全核心探索 Gate 保持。
+来源候选筛选、章节选择、来源内关联与跨来源关系共用现有 source_draft/complete_validated/R2。筛选和目标关系的模型交付 schema、保存结果消费与纠错共用同一候选集合：ID enum、总数及逐 ID contains 共同要求恰好覆盖一次，顺序自由；章节选择保持原来源 ID 和数量上限。读取额度不缩小筛选应评价的候选集合。缺失、重复、外来 ID 属于未发布草稿结构问题。最多两个新纠错 child，不能递归授权；已发布关系或 done 消费者不能再取得新槽。
+
+注册角色的旧 v1 schema 可按完整原输入派生当前约束；仅已知原静态模型或章节选择的原有界 schema 精确匹配时适用，其他自定义 schema、无类型输入和独立 Reviewer 不获新权限。原交付 contract/request/raw/失败/费用保留，contract_evolution 将原/有效合同 hash 纳入新 child 请求及校正回执，读取和派发均核验。pending-output 与原消费者共用此资格，无专用修复命令、人工操作 ID 授权或新控制器。纠错是新作者草稿，原来源核验、独立关系 Critic、全核心探索 Gate 保持。
 
 ## P333-X117：DOI落地页的明确PDF声明
 

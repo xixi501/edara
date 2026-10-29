@@ -136,6 +136,9 @@ class MixedAuthor(ContrastAuthor):
 class MixedEvidence:
     def __init__(self,db,live):self.live=live;self.fixed=EvidenceResponse(db)
     def __getattr__(self,name):return getattr(self.live,name)
+    def __setattr__(self,name,value):
+        if name in {'last_call_id','last_output_receipt'}:setattr(self.live,name,value)
+        else:object.__setattr__(self,name,value)
     def complete_json(self,system,user,**kwargs):
         assert OLD not in user
         return (self.live if 'evidence_target' in json.loads(user) or kwargs.get('kind')=='output_correction'

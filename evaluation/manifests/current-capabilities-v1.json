@@ -10390,7 +10390,12 @@
       "offline_plan_reviewed": true,
       "real_plan_reviewed": false
     },
-    "note": "178 affected cases pass plus full fresh chain with v1 author failure, automatic bounded correction and pause/resume. Earlier schema keyword failure, fixture adapter failure and obsolete dispatch-count assertion are retained; no science or paid-call count was weakened. Read-only real preview is available_to_original_consumer; live resume pending."
+    "note": "178 affected cases pass plus full fresh chain with v1 author failure, automatic bounded correction and pause/resume. Earlier schema keyword failure, fixture adapter failure and obsolete dispatch-count assertion are retained; no science or paid-call count was weakened. Read-only real preview is available_to_original_consumer; live resume pending. Subsequent real normal resume corrected 14 candidate relations once for 2970 microUSD, preserved 417 prior attempts, and completed 14 independent Critics (6 accepted, 8 accepted_with_limits). Core exploration not yet assessed.",
+    "implementation_commit": "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252",
+    "live_evidence": {
+      "path": "data_root/mainchain-fresh-20261029/target-correction-live-proof.json",
+      "sha256": "01dfaa606280c0bd92f6b07dc422b40ea23d3373acced4b0c70c021062dc113d"
+    }
   },
   "identical_json_duplicates_20261029": {
     "baseline_commit": "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252",
@@ -10431,7 +10436,12 @@
       "no_new_model_call": true,
       "normal_consumer_recovers_saved_response": true
     },
-    "note": "Original two failing generic reproductions retained. Normal LiveModelClient recovers new and historical complete objects with identical members; independent output schema still applies. Real preview is ready with four identical Boolean repetitions; real consumption pending."
+    "note": "Original two failing generic reproductions retained. Normal LiveModelClient recovers new and historical complete objects with identical members; independent output schema still applies. Real preview is ready with four identical Boolean repetitions; real consumption pending.",
+    "implementation_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
+    "live_evidence": {
+      "path": "data_root/mainchain-fresh-20261029/task-scope-live-proof.json",
+      "sha256": "8ece05b6de4b39003ed2a8025bdc7d2ae33816259f68d204cd9dd6fa41962f34"
+    }
   },
   "task_bound_source_recovery_20261029": {
     "baseline_commit": "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252",
@@ -10473,6 +10483,141 @@
       "full_offline_plan_reviewed": true,
       "real_plan_reviewed": false
     },
-    "note": "Generic original continuation reproduction failed while four changed-input controls already passed. Full actual Runtime/Policy/Dispatcher chain now includes local identical-member recovery, paid source draft correction, normal-loop stale marking, pause/resume and automatic original-task reconsideration to plan_reviewed. Real source task is eligible by read-only inspection, pending ordinary resume."
+    "note": "Generic original continuation reproduction failed while four changed-input controls already passed. Full actual Runtime/Policy/Dispatcher chain now includes local identical-member recovery, paid source draft correction, normal-loop stale marking, pause/resume and automatic original-task reconsideration to plan_reviewed. Real source task is eligible by read-only inspection, pending ordinary resume.",
+    "implementation_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
+    "live_evidence": {
+      "path": "data_root/mainchain-fresh-20261029/task-scope-live-proof.json",
+      "sha256": "8ece05b6de4b39003ed2a8025bdc7d2ae33816259f68d204cd9dd6fa41962f34"
+    }
+  },
+  "source_candidate_contract_20261030": {
+    "feature_id": "P333-X118",
+    "baseline_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
+    "source_version": "76c1a5071c13c865e1ec6a8331a697de1a17baa35cf19a7e067efb2f1820fb2c",
+    "verified_at": "2026-10-29T17:20:21.217804+00:00",
+    "runs": [
+      {
+        "name": "source-selection-before",
+        "tests": 8,
+        "failed": 8,
+        "errors": 0,
+        "seconds": 0.402,
+        "sha256": "636918e9b72b19e25d7a5ae4dc8b2c4c80cebe6764bd980c2840dac90f4380d9"
+      },
+      {
+        "name": "source-selection-01",
+        "tests": 106,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 4.652,
+        "sha256": "9ca27fccf113f85ce92a14f95c5b4f81ed15706806cd15d3eceadf56cb83748d"
+      },
+      {
+        "name": "source-selection-02",
+        "tests": 0,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 0.003,
+        "sha256": "56d6ed8ba004aef7155ade1dc25d698a7e84b1ee4ede89edb199bd4de08eddb1"
+      },
+      {
+        "name": "source-selection-03",
+        "tests": 159,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 6.912,
+        "sha256": "379e69afd9003519f1370abc36fbd541c5ebe6412ffde80bad8de4b00e285510"
+      },
+      {
+        "name": "source-selection-integration",
+        "tests": 0,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 0.003,
+        "sha256": "0b939a9ceae20dbd5ff8fb2d5df962779d5f4c26b79c05d8a997e77fa79680a1"
+      },
+      {
+        "name": "owned-source-before",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 0.328,
+        "sha256": "528a75b2df103b704123c95aad07e75a786f350f0ee9a7ff14b03d3f48b8c72c"
+      },
+      {
+        "name": "owned-source-before-02",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 0.351,
+        "sha256": "eb37a08c1538b227116148c992b7bbb6ba461a326b1b8fccbd04701a47f54dc5"
+      },
+      {
+        "name": "owned-source-01",
+        "tests": 63,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 3.067,
+        "sha256": "0f20b752e86305ac2be06a626173058f266f268fbcc6be55e5660abc71db3386"
+      },
+      {
+        "name": "fresh-workflow-09",
+        "tests": 0,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 388.429,
+        "sha256": "277782aca879378cfa812f016ab0e4e10ea5496036eece2787ffc3bd04470cd3"
+      },
+      {
+        "name": "fresh-workflow-10",
+        "tests": 1,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 181.09,
+        "sha256": "4b2f1d50cfae12013c9dbbcbc8ad5b6a3e18d4dd56ae25abf298ab12b565daf7"
+      }
+    ],
+    "distinct_passed_cases": 192,
+    "checks": {
+      "shared_source_screen_and_relation_candidate_schema": true,
+      "normal_original_consumer_automatic_correction": true,
+      "completed_child_not_pending": true,
+      "unknown_not_resent": true,
+      "independent_gates_preserved": true,
+      "offline_plan_reviewed": true,
+      "real_plan_reviewed": false
+    },
+    "live_preview": {
+      "path": "data_root/mainchain-fresh-20261029/source-selection-preview.json",
+      "sha256": "68cd274e4ea04f5220772271378e98f1b797f9c3e19a8a655b60f107b77841c6"
+    },
+    "note": "159 affected and 63 additional/overlapping cases plus full fresh workflow pass. The earlier static-schema fixture failure, two nonexistent test-path invocations, a missing runtime schema in the new performance fixture and a manually interrupted full run caused by stale call identity in MixedEvidence are retained separately. The corrected full flow includes two source draft corrections, local identical-member recovery, pause, stale task reconsideration and independent all-core/plan gates. Real original consumer resume pending.",
+    "status": "accepted_offline"
+  },
+  "owned_source_reads_20261030": {
+    "feature_id": "P333-X75",
+    "source_version": "76c1a5071c13c865e1ec6a8331a697de1a17baa35cf19a7e067efb2f1820fb2c",
+    "checks": {
+      "exact_read_output_preserved": true,
+      "foreign_execution_not_owned": true,
+      "unrelated_job_bodies_not_loaded": true,
+      "database_changes": 0
+    },
+    "live_read_only": {
+      "path": "data_root/mainchain-fresh-20261029/source-query-live-proof.json",
+      "sha256": "a13fbdd54212ec537f44d805ef768706cb59b86d4ce40392b628e0d4e4987420"
+    },
+    "measurement": {
+      "source_version": "76c1a5071c13c865e1ec6a8331a697de1a17baa35cf19a7e067efb2f1820fb2c",
+      "source_pending_before_seconds": 11.816273231059313,
+      "source_pending_after_seconds": 5.767962861806154,
+      "source_pending_exactly_equal": true,
+      "pending_sources": 0,
+      "profiled_snapshot_seconds": 25.293908327817917,
+      "database_changes": 0
+    },
+    "note": "Existing root/descendant responsibility only; no cache or new Policy controller. Full workflow and targeted source/read tests pass.",
+    "baseline_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
+    "status": "accepted_read_only"
   }
 }

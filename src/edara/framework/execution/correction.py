@@ -41,6 +41,7 @@ using only its supplied materials. Do not invent evidence, change the task or ap
 Preserve nonempty unknown content: do not silently discard it to pass validation.
 This is a new recorded draft. It is not a Review, permission to publish or scientific acceptance."""
 SOURCE_SYSTEM = SYSTEM + "\nFor source_draft correct only the unpublished source relation draft. Each atom_id and statement_id must come from its own typed input list; the earlier draft is untrusted. Do not invent endpoints or treat the correction as source-fidelity or scientific approval."
+SOURCE_SELECTION_SYSTEM = SYSTEM + "\nFor source_draft correct only the unpublished source selection. Every hit_id and section_id must come from its own typed input list. Cover exactly the identities required by the schema; read limits do not reduce a screening task's candidate set. The earlier draft is untrusted. Do not invent references or treat the correction as source-fidelity or scientific approval."
 PREPARATION_SYSTEM = SYSTEM + "\nFor preparation_task preserve a locked action and the exact Plan/tool scope. Correct only the original preparation step; do not run tools, add authority, or invent readiness receipts."
 COMPLETION_SYSTEM = SYSTEM + "\nFor item_completion, every prefixItems const is a previously captured scientific item and must be reproduced exactly, in the same order. Add only the missing candidate items at the end. Do not reclassify, reword, remove or reorder existing judgments. Completion does not grant Core or stage acceptance."
 DELTA_COMPLETION_SYSTEM = """Complete only the missing candidate judgments identified in this frozen packet.
@@ -63,7 +64,7 @@ def _system(contract, protocol=None):
     if protocol == RAW_REQUEST_PROTOCOL:
         return RAW_AUTHOR_SYSTEM
     if contract.correction_policy and contract.correction_policy.mode == 'source_draft':
-        return SOURCE_SYSTEM
+        return SOURCE_SELECTION_SYSTEM if contract.role in {'atom_evidence_screen', 'atom_evidence_sections'} else SOURCE_SYSTEM
     return PREPARATION_SYSTEM if contract.correction_policy and contract.correction_policy.mode == 'preparation_task' else SYSTEM
 
 
@@ -669,7 +670,7 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
         from .output_catalog import contract_for_call
         expected = contract_for_call(contract.role, op["request"]["user"])
         if contract != expected:
-            raise FrameworkError("output_correction_unbound", "Source correction requires its exact typed frozen relation draft")
+            raise FrameworkError("output_correction_unbound", "Source correction requires its exact typed frozen draft")
     captured = operations.captured_response(operation_id)
     if captured["finish_reason"] != "stop":
         raise FrameworkError("output_correction_incomplete", "Truncated responses cannot acquire draft correction authority")
@@ -759,12 +760,13 @@ def _child(conn, origin, number, material, job_id):
         if not slot and material.get('mode') in {'item_completion','review_completion'} and has_table(conn,'policy_topic_core_records'):
             if row(conn,'SELECT 1 FROM policy_topic_core_records WHERE call_id=? LIMIT 1',(origin['operation_id'],)):
                 raise FrameworkError('output_correction_published','Published Core decisions cannot acquire another completion')
-        if not slot and material.get("mode") == "source_draft" and has_table(conn, "relations"):
-            published = row(conn, "SELECT 1 FROM relations WHERE call_id=? LIMIT 1", (origin["operation_id"],))
+        if not slot and material.get("mode") == "source_draft":
+            published = (row(conn, "SELECT 1 FROM relations WHERE call_id=? LIMIT 1", (origin["operation_id"],))
+                         if has_table(conn, "relations") else None)
             if has_table(conn, "p2_target_edge_bindings"):
                 published = published or row(conn, "SELECT 1 FROM p2_target_edge_bindings WHERE call_id=? LIMIT 1", (origin["operation_id"],))
             if published or row(conn, "SELECT 1 FROM jobs WHERE job_id=? AND status='done'", (origin["job_id"],)):
-                raise FrameworkError("output_correction_published", "Published source relations cannot acquire another draft correction")
+                raise FrameworkError("output_correction_published", "Published source drafts cannot acquire another correction")
         if not slot:
             child = "job-correct-" + digest([origin["operation_id"], number])[:24]
             payload = {"correction_of": origin["operation_id"], "number": number, "material_hash": digest(material)}
@@ -1223,7 +1225,7 @@ def validate_correction_request(conn, job_id, request):
     material = json.loads(request["user"])
     origin_id, number = material.get("origin_operation_id"), material.get("correction_number")
     protocol=material.get('protocol')
-    systems = {SYSTEM, PREPARATION_SYSTEM, RAW_AUTHOR_SYSTEM, SOURCE_SYSTEM, COMPLETION_SYSTEM, DELTA_COMPLETION_SYSTEM}
+    systems = {SYSTEM, PREPARATION_SYSTEM, RAW_AUTHOR_SYSTEM, SOURCE_SYSTEM, SOURCE_SELECTION_SYSTEM, COMPLETION_SYSTEM, DELTA_COMPLETION_SYSTEM}
     if protocol == REVIEW_COMPLETION_PROTOCOL:
         systems.add(_system(None, protocol))
     if request["system"] not in systems or protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL} or type(number) is not int or number not in (1, 2):

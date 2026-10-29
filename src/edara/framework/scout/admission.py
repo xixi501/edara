@@ -413,18 +413,14 @@ def record_source_receipt(db, job_id, result):
 
 def _source_jobs(conn, job_id, decision):
     value = decision.model_dump(mode="json") if hasattr(decision, "model_dump") else dict(decision)
-    jobs = _records(conn, "SELECT * FROM jobs") if _has(conn, "jobs") else []
-    job = next((item for item in jobs if item["job_id"] == job_id), None)
+    found = _records(conn, "SELECT * FROM jobs WHERE job_id=?", (job_id,)) if _has(conn, "jobs") else []
+    job = found[0] if found else None
     if not job or value.get("action") != "admit_evidence" or json.loads(job["payload"] or "{}").get("decision") != value:
         return None, []
-    owned = {job_id}
-    while True:
-        children = {item["job_id"] for item in jobs if item.get("parent_job_id") in owned
-                    and item.get("execution_id") == job.get("execution_id")}
-        if children <= owned:
-            break
-        owned |= children
-    return job, [item for item in jobs if item["job_id"] in owned]
+    owned = _records(conn, "WITH RECURSIVE owned(job_id) AS (SELECT job_id FROM jobs WHERE job_id=? UNION "
+        "SELECT j.job_id FROM jobs j JOIN owned o ON j.parent_job_id=o.job_id WHERE j.execution_id IS ?) "
+        "SELECT j.* FROM jobs j JOIN owned o ON o.job_id=j.job_id ORDER BY j.rowid", (job_id, job.get("execution_id")))
+    return job, owned
 
 
 def source_pending(conn):
@@ -924,8 +920,9 @@ class AdmissionRunner:
         """Freeze the whole source selection input; relevance is not acceptance."""
         from ..p1a.agents import TargetSectionSelection
         from ..execution.context import current_context, job_scope, require_job
-        from ..execution.output_catalog import require_live_contract, semantic_failure
-        from ..p1a.client import ModelOutputError
+        from ..execution.correction import complete_validated
+        from ..execution.output_catalog import contract_for_call
+        from ..execution.output_contract import decode_output
         sections = [dict(row) for row in self.db.fetchall(
             "SELECT section_id,title,text,text_sha256 FROM sections WHERE paper_id=? ORDER BY ordinal", (paper_id,))]
         for section in sections:
@@ -955,17 +952,12 @@ class AdmissionRunner:
                 target_text = " ".join(str(evidence_target[key]) for key in ("proposition", "mechanism", "conditions", "measurement"))
                 ranked = sorted(sections, key=lambda item: (-relevance(target_text, item["title"], item["text"]), item["section_id"]))
                 raw = {"section_ids": [item["section_id"] for item in ranked[:limit]], "reason": "Deterministic offline source-selection fixture"}
-            else:
-                raw = client.complete_json(system, prompt, job_id=job, kind="atom_evidence_sections")
-            try:
                 output = TargetSectionSelection.model_validate(raw)
-            except Exception as error:
-                raise semantic_failure(self.db, client, ModelOutputError("Target section selection violates its contract: " + str(error)), "atom-evidence-sections/v1") from error
+            else:
+                contract = contract_for_call("atom_evidence_sections", prompt)
+                output = complete_validated(client, system, prompt, job_id=job, kind="atom_evidence_sections",
+                    validator=lambda raw: TargetSectionSelection.model_validate(decode_output(raw, contract)['payload']))
             ids = list(output.section_ids)
-            valid = len(ids) <= limit and len(ids) == len(set(ids)) and set(ids) <= {item["section_id"] for item in sections}
-            require_live_contract(self.db, client, valid, "Section selection exceeds its frozen source and capacity", "atom-evidence-sections/v1")
-            if not valid:
-                raise FrameworkError("section_selection_invalid", "Section selection exceeds its frozen source and capacity")
             require_job(self.db.conn, job, publish=True)
             finish_job(self.db, job, result={"section_ids": ids, "reason": output.reason, "evidence_target": evidence_target})
             return ids

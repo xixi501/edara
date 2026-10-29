@@ -73,11 +73,17 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
         output_request=LiveModelClient._output_request
         def delivered_v1(self,system,user,kind,output_contract=None):
             if kind=='atom_evidence_relations':output_contract=legacy()
+            if kind=='atom_evidence_screen':
+                from edara.framework.policy.atom_evidence import CandidateScreen
+                from edara.framework.execution.output_contract import OutputContract
+                output_contract=OutputContract(role=kind,schema=CandidateScreen.model_json_schema(),
+                    semantic_validator=kind+'/v1',wire_version='schema-only/v1')
             return output_request(self,system,user,kind,output_contract)
         monkeypatch.setattr(LiveModelClient,'_output_request',delivered_v1)
         child=correction._child
         def pause_before_correction(conn,origin,number,material,job_id):
-            if material.get('contract_evolution') and not any(x['event']=='correction_pause' for x in trace):
+            if (material.get('contract_evolution',{}).get('role')=='atom_evidence_relations'
+                    and not any(x['event']=='correction_pause' for x in trace)):
                 service=RuntimeService(conn);state=service.get_execution(origin['execution_id'])
                 service.control(origin['execution_id'],'pause',expected_control_revision=state['control_revision'],
                     idempotency_key='fixture-pause-before-correction')
@@ -91,9 +97,13 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
         kind=packet.get('kind')
         if packet.get('mode')=='source_draft':
             original=json.loads(packet['original_request']['user'])
-            value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
-                'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
-                'limitations':['No independent replication claim']} for c in original['candidates']]}
+            if 'hit_id' in original['candidates'][0]:
+                value={'assessments':[{'hit_id':c['hit_id'],'relevant':True,
+                    'reason':'The source measures this condition-dependent mechanism','limitations':[]} for c in original['candidates']]}
+            else:
+                value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
+                    'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
+                    'limitations':['No independent replication claim']} for c in original['candidates']]}
         elif kind in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review','core_exploration'}:
             material=packet['review_packet']['artifact']
             if kind=='paper_selection':
@@ -149,6 +159,9 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
             value={'section_ids':[s['section_id'] for s in packet['sections']][:1],'reason':'Read the exact measured threshold statement'}
         elif 'candidates' in packet and packet['candidates'] and 'hit_id' in packet['candidates'][0]:
             value={'assessments':[{'hit_id':c['hit_id'],'relevant':True,'reason':'The source measures this condition-dependent mechanism','limitations':[]} for c in packet['candidates']]}
+            if relation_recovery and not any(x['event']=='screen_defect' for x in trace):
+                value['assessments'].append({**value['assessments'][0],'hit_id':'foreign-source'})
+                trace.append({'event':'screen_defect'})
         elif 'candidates' in packet:
             value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
                 'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
@@ -371,7 +384,7 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
         for table,old in frozen.items():
             current=[dict(r) for r in runtime.memory.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
             assert all(row in current for row in old),table
-        assert runtime.memory.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n']==1
+        assert runtime.memory.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n']==2
         reconsidered=runtime.memory.fetchone("SELECT payload FROM events WHERE kind='source_task_reconsidered'")
         assert json.loads(reconsidered['payload'])['original_error']=='Scientific inputs changed before action audit'
         assert runtime.memory.fetchone("SELECT COUNT(*) n FROM execution_processing WHERE processor_version='model-json-identical-members/v1'")['n']==1
@@ -382,7 +395,8 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
         assert replay['status']=='completed' and runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
         write_proof(tmp_path,'fresh-topic-single-proof.json',{**proof,'replay_new_calls':0,'real_model_calls':0,
             'captured_v1_draft_corrected_by_original_consumer':True,'pause_resume_preserved_paid_work':True,
-            'correction_calls':1,'original_stale_task_reconsidered':True,'identical_members_recovered_locally':True})
+            'correction_calls':2,'source_screen_contract_corrected':True,
+            'original_stale_task_reconsidered':True,'identical_members_recovered_locally':True})
     finally:runtime.close()
 
 

@@ -331,6 +331,11 @@ def pending_outputs(conn):
         if (operation['request'].get('output_contract') or {}).get('role') == 'output_correction':
             continue
         origin_job = row(conn, 'SELECT * FROM jobs WHERE job_id=?', (operation['job_id'],))
+        from .output_contract import SOURCE_DRAFT_ROLES
+        if origin_job and origin_job['kind'] in SOURCE_DRAFT_ROLES and origin_job['status'] == 'done':
+            # The original consumer already committed this draft. Its retained
+            # failure cannot make a different unfinished child look runnable.
+            continue
         from ..policy.audit_recovery import preview_output_recovery
         # Core is verified below against its exact current packet and consumed
         # receipt. A general correction preview would repeat that full proof.
@@ -344,7 +349,6 @@ def pending_outputs(conn):
             status = "ready"
         decision = json.loads(step["decision_json"])
         correction = None
-        from .output_contract import SOURCE_DRAFT_ROLES
         source_draft = (origin_job and origin_job.get("kind") in SOURCE_DRAFT_ROLES
                         and (operation["request"].get("output_contract") or {}).get("role") == origin_job["kind"])
         if (operation.get("raw") is not None and origin_job and (source_draft or

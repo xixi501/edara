@@ -4,9 +4,9 @@
 
 恢复原执行时，系统自动重新检查未完成的原子补证任务；旧stale原因保留在source_task_reconsidered事件中。无须修改状态表或发起替代补证。目标、引用、研究范围、来源及原R2权限依旧必须有效。完整JSON中的重复字段若严格同值，原消费者自动追加本地解释，无需output-recover人工调用，也不调用模型；冲突重复字段继续阻塞。
 
-## X118 关系草稿的自动恢复
+## X118 来源草稿的自动恢复
 
-正常 resume 可消费已保存的关系草稿结构失败。系统先核对原输入及交付 schema，必要时追加可审计的 contract_evolution，再在原 R2 槽/预算内派发有界纠错；不需要人工删除输出项或另开恢复 execution。暂停、预算不足、unknown 继续归原槽处理，不购买替代响应。有效的 insufficient、contradicts 以及独立 Critic 拒绝均不是结构纠错理由。新草稿通过结构检查后仍须独立审核。
+正常 resume 可消费已保存的来源筛选、章节选择及关系草稿结构失败。系统先核对原输入及交付 schema，必要时追加可审计的 contract_evolution，再在原 R2 槽/预算内派发有界纠错；不需要人工删除输出项或另开恢复 execution。暂停、预算不足、unknown 继续归原槽处理，不购买替代响应。有效的 insufficient、contradicts 以及独立 Critic 拒绝均不是结构纠错理由。新草稿通过结构检查后仍须独立审核。
 
 ## 当前执行：X114 主链修复后的 fresh 验收
 

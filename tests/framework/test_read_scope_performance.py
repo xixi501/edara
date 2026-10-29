@@ -155,3 +155,27 @@ def test_completion_does_not_load_unrelated_job_bodies(searched):
     result = completion(db.conn, mandate, mode='fake')
     assert result['search_completed'] and not result['completed']
     assert db.conn.total_changes == before
+
+
+def test_source_ownership_does_not_read_foreign_bodies_or_cross_executions(db):
+    from edara.framework.scout.admission import _source_jobs
+    import json
+    RuntimeService(db.conn).initialize()
+    request = {'action': 'admit_evidence', 'parameters': {'source': 'uploads'}}
+    values = [('root', None, 'one'), ('child', 'root', 'one'), ('grandchild', 'child', 'one'),
+              ('foreign', 'root', 'two'), ('foreign-child', 'foreign', 'one')]
+    for identity, parent, execution in values:
+        db.execute('INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at,parent_job_id,execution_id) '
+            'VALUES(?,?,?,?,?,?,?,?,?)', (identity, '', 'fixture', 'p1a', 'running',
+                json.dumps({'decision': request}) if identity == 'root' else '{}', 'fixture', parent, execution))
+    # An unreadable unrelated body must not block an owned source's recovery.
+    db.execute("UPDATE jobs SET payload=CAST(x'80' AS TEXT) WHERE job_id='foreign'")
+    db.conn.commit()
+    before = db.conn.total_changes
+    db.conn.execute('PRAGMA query_only=ON')
+    root, owned = _source_jobs(db.conn, 'root', request)
+    assert root['job_id'] == 'root'
+    assert [item['job_id'] for item in owned] == ['root', 'child', 'grandchild']
+    assert _source_jobs(db.conn, 'root', {**request, 'parameters': {'source': 'changed'}}) == (None, [])
+    assert _source_jobs(db.conn, 'absent', request) == (None, [])
+    assert db.conn.total_changes == before

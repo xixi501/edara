@@ -355,6 +355,9 @@ def continuation(conn, action_job, decision, before, after):
 
 def _call(db, client, parent_job, kind, system, packet, transform):
     from ..execution.context import job_scope, current_context
+    from ..execution.correction import complete_validated
+    from ..execution.output_catalog import contract_for_call
+    from ..execution.output_contract import decode_output
     from .entrypoints import start_job, finish_job
     with nullcontext() if (current_context(db.conn) or {}).get('parent_job_id') == parent_job else job_scope(db, parent_job):
         child = start_job(db, kind=kind, phase="policy_actions", payload={"system": system, "user": packet}, reuse_terminal=True)
@@ -362,12 +365,10 @@ def _call(db, client, parent_job, kind, system, packet, transform):
         if saved["status"] == "done" and saved["result"]:
             return json.loads(saved["result"])
         with job_scope(db, child):
-            raw = client.complete_json(system, canonical(packet), job_id=child, kind=kind)
-            try:
-                value = transform(raw)
-            except (FrameworkError, ValueError) as error:
-                from ..execution.output_catalog import semantic_failure
-                raise semantic_failure(db, client, error, PROTOCOL) from error
+            user = canonical(packet)
+            contract = contract_for_call(kind, user)
+            value = complete_validated(client, system, user, job_id=child, kind=kind,
+                validator=lambda raw: transform(decode_output(raw, contract)['payload']))
             finish_job(db, child, result=value)
             return value
 
@@ -461,11 +462,7 @@ def run(actions, decision, job_id):
     if checkpoint:
         hits = checkpoint['candidates']
     def screening(raw):
-        result = CandidateScreen.model_validate(raw).model_dump(mode="json")
-        identities = [a["hit_id"] for a in result["assessments"]]
-        if len(set(identities)) != len(identities) or set(identities) != {h["hit_id"] for h in hits}:
-            raise FrameworkError("atom_evidence_screen_invalid", "Screen must cover the supplied candidates exactly")
-        return result
+        return CandidateScreen.model_validate(raw).model_dump(mode="json")
     screen = (checkpoint['result'] if checkpoint else _call(db, assessor, job_id, "atom_evidence_screen", SCREEN_SYSTEM,
         {"evidence_target": target, "topic_background": actions.research.current_contract()["payload"]["topic"], "candidates": hits}, screening)) if hits else {"assessments": []}
     selected = {a["hit_id"] for a in screen["assessments"] if a["relevant"]}

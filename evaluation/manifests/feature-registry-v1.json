@@ -29088,6 +29088,15 @@
           "mode": "recovered_historical_inputs",
           "note": "Snapshot input bytes are verified separately from the parent Git commit. Previous baseline metadata is retained verbatim. Historical full patch reconstruction is not claimed; fresh baselines are newly captured registration references, not historical acceptance.",
           "previous_baseline_reference": "evaluation/manifests/registry-baseline-snapshots-20261027.json#entries.P333-X75.previous_baseline"
+        },
+        "owned_source_reads_20261030": {
+          "status": "accepted",
+          "registered_before_code": true,
+          "baseline_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
+          "input_sha256": "1b178f7b41c0e2ca50c2eb8db05083d4c3850ee951214e7d60a07dd2c4baf7e4",
+          "problem": "Read-only live profile: 31.16 seconds for one Policy snapshot, including 11.63 seconds in source_pending; 56 source actions each load the full jobs table and walk ownership in Python.",
+          "expected_behavior": "Replace the full-table Python walk with an exact root lookup and recursive SQL restricted to descendants in the same execution. Preserve decisions, descendant boundaries, pending-call semantics and read-only output. No cache, state, Gate or Policy architecture change.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#owned_source_reads_20261030"
         }
       }
     },
@@ -36292,7 +36301,9 @@
       },
       "implementation": {
         "boundary": "Use one packet-bound schema for exact candidate coverage and reference validation; missing, repeated or foreign identifiers fail structurally before publication. Reuse existing source_draft correction with at most two paid R2 children for unpublished within-source and target relation drafts. Normal consumers automatically recover compatible captured v1 drafts under the registered role policy, appending delivered/effective contract hashes to correction provenance without replacing the old contract, request, raw, failure or fee. Same slots survive pause, interruption, unknown and replay. A correction remains an author draft, never an independent opinion or scientific acceptance; Critic and all-core Gate remain mandatory. No new recovery command, manual candidate edits, special operation authority or controller.",
-        "commits": [],
+        "commits": [
+          "c571b43f2abac2f4f4dfcc4b2c11ed58aa151252"
+        ],
         "paths": [
           "src/edara/framework/execution/output_catalog.py",
           "src/edara/framework/execution/output_contract.py",
@@ -36339,6 +36350,19 @@
           "evidence": "evaluation/manifests/current-capabilities-v1.json#source_draft_contract_20261029",
           "status": "in_progress",
           "note": "178 affected cases plus full offline fresh chain to plan_reviewed passed; v1 output recovered by original consumer across pause/resume; original paid work unchanged. Real scientific run pending."
+        },
+        "candidate_screen_contract": {
+          "status": "accepted",
+          "registered_before_code": true,
+          "baseline_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
+          "problem": "The source screen returned four assessments, but one mistyped hit ID omitted a real candidate and introduced a foreign reference. Identical duplicate members were recovered locally; the historical static schema had not expressed the exact input coverage required by its consumer.",
+          "expected_behavior": "Use the existing source_draft role policy for source candidate screening and section selection as well as relations. Share exact candidate-set schema construction across screen and relation authors; consume with complete_validated and preserve the original input, response, failures and costs. No independent verdict acquires author correction authority. No new controller or per-operation permission.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#source_candidate_contract_20261030",
+          "input_sha256": {
+            "src/edara/framework/execution/output_catalog.py": "1af5cb124b253b2041395662a96ef389423fd106704eb1bd7a52e3b1ab39fe94",
+            "src/edara/framework/policy/atom_evidence.py": "2062babbf72351e46f15f063aee5f69997f6dbe1fd27c04aaa0256db04623d03",
+            "src/edara/framework/execution/correction.py": "dab4a936c45d8432331312b40098dbd1159d10e0af1daeabc0df18179f4ea522"
+          }
         }
       }
     },
@@ -36402,7 +36426,9 @@
       },
       "implementation": {
         "boundary": "An admitted, unfinished atomic source task resumes against its exact target hash, frozen need/scope/limits, original owned round, explicit evidence references and unchanged research/mandate/focus bindings. Additional evidence and other atomic needs do not invalidate that task. Remove the whole-evidence-set ownership comparison that rejects normal nested admission outputs. Existing stale labels with an unfinished original task are reconsidered once per run through the same full validation and R2 consumer, preserving the old stale reason in an appended event; actual scope changes stay stale. Unknown, spent budgets, source hash/round bindings, independent Critic and all-core Gate remain strict. No manual status update or replacement operation.",
-        "commits": [],
+        "commits": [
+          "fe9e6541751e1f913f4290bccea6583b5cb03ed2"
+        ],
         "paths": [
           "src/edara/framework/policy/atom_evidence.py",
           "src/edara/framework/policy/loop.py",

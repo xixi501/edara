@@ -298,7 +298,8 @@ def offers_from_view(view):
     for core_task in (view.get('topic_core') or {}).get('operations', []):
         add('organize_evidence', op=core_task['operation'],
             params={'core_operation':core_task['operation'],'core_target':core_task.get('target_id'),
-                    'round_id':view['topic_core']['round_id'],'core_set_id':view['topic_core'].get('core_set_id')},
+                    'round_id':view['topic_core']['round_id'],'core_set_id':view['topic_core'].get('core_set_id'),
+                    **({'identity':core_task['identity']} if core_task.get('identity') else {})},
             summary=core_task['summary'])
     add('seek_evidence', op='search', summary='Search for evidence relevant to selected research problems')
     for target in view.get('atom_evidence_targets', []):

@@ -30,6 +30,39 @@ def test_one_of_three_ready_keeps_author_offer_blocked(harness):
     assert all('topic_core' in json.dumps(x.model_dump()) for x in authors)
 
 
+def test_independent_exploration_offers_identify_each_exact_core_to_policy(harness):
+    from copy import deepcopy
+    from edara.framework.policy.offers import compile_selection, OfferSelection
+    from edara.framework.policy.selection_packet import selection_packet, verify_saved_selection
+    harness.portfolio()
+    view = snapshot(harness.db.conn, budget_microusd=1_000_000)
+    ready = [o for o in offers_from_view(view) if o.enabled and o.operation == 'core_exploration']
+    assert len(ready) == 3
+    shown = set()
+    for offer in ready:
+        reference = offer.public()['target_ref']
+        assert reference and offer.catalog[reference]['kind'] == 'evidence'
+        target = offer.catalog[reference]['id']
+        assert target == offer.parameters['core_target']
+        decision = compile_selection(offer, OfferSelection(offer_id=offer.offer_id,
+            reason='Assess this exact explored core independently.',
+            research_task={'purpose': 'Evaluate the target-bound search, source and Critic receipts.'}))
+        assert decision.parameters['core_target'] == target
+        shown.add(target)
+        # Historical offers did not contain generic identity. Their serialized
+        # public packet remains unchanged; new display binding is not retroactive.
+        old = offer.model_copy(update={'parameters': {k: v for k, v in offer.parameters.items() if k != 'identity'}})
+        assert old.public()['target_ref'] is None
+    assert shown == {'e1', 'e2', 'e3'}
+    historical_view = deepcopy(view)
+    for task in historical_view['topic_core']['operations']:
+        task.pop('identity', None)
+    historical = offers_from_view(historical_view)
+    assert all(o.public()['target_ref'] is None for o in historical if o.operation == 'core_exploration')
+    saved = {'user': json.dumps(selection_packet(historical, historical_view))}
+    assert verify_saved_selection(saved, offers_from_view(historical_view), historical_view) == historical
+
+
 def test_saved_rejected_core_is_revised_without_buying_another_vote(harness):
     draft=harness.portfolio(review=False)
     harness.publish('core_review',draft['record_id'],verdict='needs_revision')

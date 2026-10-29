@@ -495,6 +495,7 @@ def _projection(conn, identity, *, detail=False):
         if (state not in {'sufficient','gap','technical_wait'} and trace.get('queries')
                 and not (valid and assessment)):
             base['operations'].append({'operation':'core_exploration','target_id':item['atom_id'],
+                'identity':item['atom_id'],
                 'summary':'Independently assess source/development/boundary exploration for this frozen core'})
     # Count only actual supplementary source units, never upgrade them to core.
     if has_table(conn,'evidence'):

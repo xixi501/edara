@@ -10591,8 +10591,13 @@
       "path": "data_root/mainchain-fresh-20261029/source-selection-preview.json",
       "sha256": "68cd274e4ea04f5220772271378e98f1b797f9c3e19a8a655b60f107b77841c6"
     },
-    "note": "159 affected and 63 additional/overlapping cases plus full fresh workflow pass. The earlier static-schema fixture failure, two nonexistent test-path invocations, a missing runtime schema in the new performance fixture and a manually interrupted full run caused by stale call identity in MixedEvidence are retained separately. The corrected full flow includes two source draft corrections, local identical-member recovery, pause, stale task reconsideration and independent all-core/plan gates. Real original consumer resume pending.",
-    "status": "accepted_offline"
+    "note": "159 affected and 63 additional/overlapping cases plus full fresh workflow pass. The earlier static-schema fixture failure, two nonexistent test-path invocations, a missing runtime schema in the new performance fixture and a manually interrupted full run caused by stale call identity in MixedEvidence are retained separately. The corrected full flow includes two source draft corrections, local identical-member recovery, pause, stale task reconsideration and independent all-core/plan gates. Real original consumer resume pending. Real normal resume subsequently corrected the source screen once for 860 microUSD, preserving 435 prior attempts and the original raw/failure. Both pending source tasks completed; core exploration still awaiting an independent result.",
+    "status": "accepted_offline",
+    "implementation_commit": "5c1fd3491ee5aa4b45d192eb9365d4f31d28771b",
+    "live_evidence": {
+      "path": "data_root/mainchain-fresh-20261029/source-selection-live-proof.json",
+      "sha256": "b905bb368af4ee8a00e81c7d2b936b10b34342ecd436ed599fc9f4b1609105b6"
+    }
   },
   "owned_source_reads_20261030": {
     "feature_id": "P333-X75",
@@ -10618,6 +10623,52 @@
     },
     "note": "Existing root/descendant responsibility only; no cache or new Policy controller. Full workflow and targeted source/read tests pass.",
     "baseline_commit": "fe9e6541751e1f913f4290bccea6583b5cb03ed2",
-    "status": "accepted_read_only"
+    "status": "accepted_read_only",
+    "implementation_commit": "5c1fd3491ee5aa4b45d192eb9365d4f31d28771b"
+  },
+  "exploration_offer_target_20261030": {
+    "feature_id": "P333-X105",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "5c1fd3491ee5aa4b45d192eb9365d4f31d28771b",
+    "source_version": "5af145160781a6a26fb693fb65e2b46a6617b2503893c7a33b2cfa0cb20c5c22",
+    "verified_at": "2026-10-29T17:39:57.741751+00:00",
+    "runs": [
+      {
+        "name": "core-offer-before",
+        "tests": 1,
+        "failed": 1,
+        "errors": 0,
+        "seconds": 1.1,
+        "sha256": "7451a42a657d754c6501cb9ffbc30395f677e2a51cf8f38a04f926a213251a7d"
+      },
+      {
+        "name": "core-offer-01",
+        "tests": 82,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 28.86,
+        "sha256": "8a05de5422444431c18f0186c513f5231be5e71480103d5eb9da23210b33186a"
+      },
+      {
+        "name": "core-offer-02",
+        "tests": 82,
+        "failed": 0,
+        "errors": 0,
+        "seconds": 28.264,
+        "sha256": "cc4743ef853cae051cf5b7ceac08050cd8c51d9647b030263175b64a9d6cf406"
+      }
+    ],
+    "checks": {
+      "exact_public_evidence_target": true,
+      "old_frozen_policy_packet_replays": true,
+      "all_core_gate_preserved": true,
+      "real_model_calls": 0,
+      "database_changes": 0
+    },
+    "live_preview": {
+      "path": "data_root/mainchain-fresh-20261029/core-offer-live-preview.json",
+      "sha256": "21c35a05057279bd37085766efa4e1f7850cc7ff74d4b6e62df72c2fb77fbd31"
+    },
+    "note": "One missing target binding reproduced before the change. 82 affected tests pass after frozen-view replay handling; the previously paid real Policy packet also replays exactly. New operations use existing identity/target_ref; no controller, packet version, forced action ordering or scientific acceptance change. The already passed full fresh workflow is separate prior-source evidence, not rerun for this display binding."
   }
 }

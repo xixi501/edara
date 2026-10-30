@@ -37794,7 +37794,7 @@
     {
       "feature_id": "P333-X130",
       "title": "Unified task constraints, bounded recovery and reviewed CoreSet revisions",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37857,7 +37857,8 @@
         "commits": [
           "4ccfdcb37acfa27837953d7d8198017c6446ffde",
           "88f1994610fd0919e864136187e5c9f790d0a193",
-          "d0cb7f22c527b9990a7efb5d82c676378d3b7894"
+          "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
+          "6b62728133d544a632cf14c757affbbdc00274a0"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -37969,18 +37970,19 @@
         "historical_backtest": {
           "applicable": true,
           "cases": [
-            "Saved current Policy step 11,12,13 outputs"
+            "Saved current Policy step 11,12,13 outputs",
+            "Original isolated step 28 with two impossible empty-enum repairs; zero-call publication through the immutable recovery command"
           ],
-          "manifest": "evaluation/manifests/mainline-recovery-20261031.json",
+          "manifest": "evaluation/manifests/empty-collection-recovery-20261031.json",
           "reason": null
         }
       },
       "result": {
-        "bound_commit": "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
+        "bound_commit": "6b62728133d544a632cf14c757affbbdc00274a0",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/mainline-stage-recovery-20261031.json",
+        "location": "evaluation/manifests/empty-collection-recovery-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "574f4608ce5ebaf297722a672dd14d23902a515a900b4dbc0576044789904542",
+        "sha256": "830a907115fe523c54e13ee5e4d7fff9aaefdb9800de20239d5de985e696251b",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -37989,7 +37991,8 @@
         "commits": [
           "4ccfdcb37acfa27837953d7d8198017c6446ffde",
           "88f1994610fd0919e864136187e5c9f790d0a193",
-          "d0cb7f22c527b9990a7efb5d82c676378d3b7894"
+          "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
+          "6b62728133d544a632cf14c757affbbdc00274a0"
         ],
         "preserve_evidence": true
       }

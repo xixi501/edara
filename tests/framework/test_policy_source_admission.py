@@ -122,6 +122,10 @@ def test_core_source_batch_read_requires_exact_current_policy_action(research, m
     ensure_schema(db)
     from edara.framework.policy import topic_core, topic_core_materials
     from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.research.policy import META_KEY, PLAN_POLICY
+    db.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+               (META_KEY, PLAN_POLICY))
+    db.conn.commit()
     policy = PolicyScienceService(db.conn)
     policy.initialize()
     mandate = policy.ensure_mandate(contract["version_id"])

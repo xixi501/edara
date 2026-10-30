@@ -37786,7 +37786,7 @@
     {
       "feature_id": "P333-X130",
       "title": "Unified task constraints, bounded recovery and reviewed CoreSet revisions",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37846,7 +37846,9 @@
       },
       "implementation": {
         "boundary": "User-approved systemic recovery plan; offline acceptance precedes live continuation within the existing authorization.",
-        "commits": [],
+        "commits": [
+          "4ccfdcb37acfa27837953d7d8198017c6446ffde"
+        ],
         "paths": [
           "CHANGELOG.md",
           "docs/ARCHITECTURE.md",
@@ -37951,10 +37953,20 @@
           "reason": null
         }
       },
-      "result": null,
+      "result": {
+        "bound_commit": "4ccfdcb37acfa27837953d7d8198017c6446ffde",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/mainline-recovery-20261031.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "35c506396a67833b90303421ee41f2199c02a2b85700b0289f29ba69ec67ac4e",
+        "verdict": "accepted",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "4ccfdcb37acfa27837953d7d8198017c6446ffde"
+        ],
         "preserve_evidence": true
       }
     }

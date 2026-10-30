@@ -37859,7 +37859,8 @@
           "88f1994610fd0919e864136187e5c9f790d0a193",
           "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
           "6b62728133d544a632cf14c757affbbdc00274a0",
-          "13e6c0f5ce42967cd1cca2e8340468b592a9b466"
+          "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
+          "a86834fa45981a457102a6ce58cfcc36e1682c93"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -37914,7 +37915,8 @@
           "tests/framework/test_policy_material_window.py",
           "tests/framework/test_policy_offers.py",
           "tests/framework/test_policy_scope_reobserve.py",
-          "tests/framework/test_initial_search_recovery.py"
+          "tests/framework/test_initial_search_recovery.py",
+          "tests/framework/test_core_source_selection.py"
         ]
       },
       "acceptance": {
@@ -37975,18 +37977,19 @@
           "cases": [
             "Saved current Policy step 11,12,13 outputs",
             "Original isolated step 28 with two impossible empty-enum repairs; zero-call publication through the immutable recovery command",
-            "Pending first revised CoreSet: exact target comparison identifies four reusable paid assessments after independent acceptance"
+            "Pending first revised CoreSet: exact target comparison identifies four reusable paid assessments after independent acceptance",
+            "Original isolated step 36 with distinct coverage gaps sharing one research question; zero-call publication through the original recovery command"
           ],
-          "manifest": "evaluation/manifests/core-reuse-rationale-20261031.json",
+          "manifest": "evaluation/manifests/coverage-gap-contract-20261031.json",
           "reason": null
         }
       },
       "result": {
-        "bound_commit": "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
+        "bound_commit": "a86834fa45981a457102a6ce58cfcc36e1682c93",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/core-reuse-rationale-20261031.json",
+        "location": "evaluation/manifests/coverage-gap-contract-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "a0faed35aa1d29025681547f7d18da4361dd0f4d611fde9884f08210098b6287",
+        "sha256": "9d4250f0078298ac205d3480b12109fa37cce07a208736acc7f11c30d40ad9a0",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -37997,7 +38000,8 @@
           "88f1994610fd0919e864136187e5c9f790d0a193",
           "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
           "6b62728133d544a632cf14c757affbbdc00274a0",
-          "13e6c0f5ce42967cd1cca2e8340468b592a9b466"
+          "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
+          "a86834fa45981a457102a6ce58cfcc36e1682c93"
         ],
         "preserve_evidence": true
       }

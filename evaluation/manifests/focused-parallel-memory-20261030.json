@@ -39,7 +39,7 @@
     "legacy_twelve_source_full_round": {
       "command": "python -B tools/test_runner.py run -- tests/framework/test_fresh_topic_workflow.py::test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan -q",
       "result": "1 passed",
-      "seconds": 221.23,
+      "seconds": 219.46,
       "checks": {
         "legacy_twelve_source_policy_replayed": true,
         "original_core_gate_retained": true,

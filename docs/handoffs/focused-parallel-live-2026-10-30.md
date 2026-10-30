@@ -1,0 +1,360 @@
+# E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
+
+> 本文是给新对话的当前状态交接，不是新的研究授权。先读部署根目录和源码仓库的 `AGENTS.md`，再读本文。当前没有研究 worker 或研究 tmux 会话在运行。
+
+## 0. 先看结论
+
+用户要求实现并验证：
+
+- X120：聚焦检索范围，最多 8 篇核心来源、10 到 20 个 core atom。
+- X121：最多 3 路有界并行来源处理和 atom evidence batch。
+- X122：科研记忆与运行诊断分层。
+- 原暂停 execution `exec-d6b9d32c4d7242e28d033f38d7162fd3` 保持 `paused / revision 39`。
+- 不重写历史响应、失败、费用或 Review。
+- 真实新轮只在离线验证通过后启动。
+
+上述代码与离线验证已完成，真实 focused round 也已启动。当前运行停在 `needs_resources`，原因不是预算、unknown 或科学 Review，而是已选核心来源无法取得可读取正文，同时系统缺少正式的“来源不可用后替换或人工补件”恢复协议。
+
+当前最重要的系统问题：
+
+1. 已选来源被独立 Review 接受后，如果公开正文不可访问，系统没有来源替换、合法替代 URL 或用户补件流程。
+2. `access_blocked / retry_eligible=false` 后没有可执行恢复 Offer，execution 保持 `waiting + desired_control=run`，但没有任何 worker 可以推进。
+3. parser 规格只有单槽位，但来源批次按 3 个 worker 启动；一个 worker 解析时，其他 worker 会以 `workspace parser slot is occupied` 失败。后续只能通过新的 Policy step 重试，产生额外 Policy 费用。
+4. blocked source 已从 runnable batch 中过滤，不再无限占用后续 batch；但过滤后暴露出的恢复动作缺口仍未补齐。
+5. 真实 Workbench 进程曾在较早提交后重启，后续源码更新没有再次重载；使用浏览器或 UI 前应先通过受管脚本重启 Workbench。研究本身不依赖 Workbench 进程继续运行。
+
+## 1. 仓库、服务器和同步状态
+
+正确服务器：
+
+```text
+SSH alias: edara-zhongkaixi_tailscale_jmp
+repo:      /workspace/edara/repos/framework
+branch:    codex/framework-migration
+HEAD:      266c0f1cadce1a2c41d5772fd5963f7d722bb728
+```
+
+正确远端仓库：
+
+```text
+https://github.com/xixi501/edara.git
+```
+
+不要使用 `xixi501/E-DARA-autoresearch`。该仓库是旧工作目录，曾因错误工作目录发生过一次无关 push；不要继续向它同步本任务。
+
+当前同步边界：
+
+```text
+server/local HEAD: 266c0f1
+origin branch:     abdd410
+local/server ahead of origin: 14 commits
+```
+
+未获得明确 push 授权前不要推送。服务器工作树只有用户原有的 `AGENTS.md` 修改，必须保留。
+
+最终源码指纹：
+
+```text
+fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c
+```
+
+## 2. 当前科研状态
+
+### 2.1 旧 execution
+
+```text
+execution_id: exec-d6b9d32c4d7242e28d033f38d7162fd3
+status: paused
+desired_control: pause
+control_revision: 39
+acknowledged_revision: 39
+inflight: 0
+```
+
+该轮没有被恢复、改写或重新解释。
+
+### 2.2 当前 focused round
+
+```text
+round_id: round-c464a27b297660d183de4b5d38898a4f
+execution_id: exec-1cb92abd25434188a68839101c229f5f
+policy_run_id: policy-f5dc87f186691c46
+status: waiting
+desired_control: run
+control_revision: 12
+acknowledged_revision: 12
+policy result: needs_resources
+error: Required selected sources have no executable reading action
+```
+
+当前没有研究 worker、有效租约或研究 tmux 会话。
+
+核心来源进度：
+
+```text
+selected: 8
+processed: 7
+pending: 1
+technical_wait: 1
+```
+
+当前抽取到 18 个已准入技术原子，但尚未冻结 CoreSet，因此 18 不是最终 core atom 数量。
+
+阻塞来源：
+
+```text
+sh-69e595eb6a3b333cf927
+https://arxiv.org/pdf/2603.15377.pdf
+status=access_blocked
+retry_eligible=false
+error=ConnectTimeout
+```
+
+```text
+sh-feaf1d2fbe753eb0f178
+https://doi.org/10.2139/ssrn.6562298
+status=access_blocked
+retry_eligible=false
+error=HTTP 302 redirected to HTML, no PDF body
+```
+
+第一个是尚未完成的 selected core source；第二个也是当前 required source work 的阻塞项。
+
+预算：
+
+```text
+topic limit: 20,000,000 microUSD
+settled: 5,394,306 microUSD
+outstanding hold: 771,860 microUSD
+unknown hold: 771,860 microUSD
+available: 13,833,834 microUSD
+new unknown: 0
+```
+
+其余 771,860 是此前明确保留的历史 unknown，不是本轮新增。
+
+## 3. 已完成的主要实现
+
+实现提交：
+
+```text
+abdd410 Focus research scope and parallelize core evidence batches
+```
+
+后续证据与 live-run 修复提交：
+
+```text
+be7d905 Record focused parallel browser validation
+40888cc Fix core source batch cost preflight
+6cb59be Fix core source admission round binding
+a60865e Align core source admission regression test
+8a14be1 Authorize exact core source batch reads
+e0dc5cd Correct core source read authorization imports
+81db0da Initialize core source authorization fixture schema
+f6ad2ea Pin core source authorization fixture policy
+e390490 Bind core source authorization fixture decision
+d847b69 Fix core source authorization fixture indentation
+ad71cb0 Diagnose core source authorization refusals
+ac784ff Authorize each core source batch member
+944a01d Skip blocked sources in core source batches
+266c0f1 Record focused live resource boundary
+```
+
+### X120：聚焦检索
+
+- 新增 `edara.research-scope/focused-v1`。
+- 核心来源最多 8 篇。
+- core atom 目标下限 10，硬上限 20。
+- 每核 4 到 8 个新查询、2 轮、4 次读取、2 次独立评估。
+- Core evidence 阶段硬顶 120 查询、60 读取。
+- 少于 10 个核心必须产生结构化 `core_count_gap`，不能弱原子凑数。
+- Core Exploration v2 增加四类关系覆盖账。
+- search 后必须先独立 exploration，只有 `needs_more` 才能继续搜索。
+
+### X121：有界并行
+
+- `max_parallel_tasks=3` 已接入实际调度。
+- 来源处理和 atom evidence batch 有独立 worker context 和 SQLite connection。
+- child jobs、R2 预算、unknown 不重发、结果稳定排序均复用现有执行体系。
+- 真实运行观察到 3 个 `core_source_batch_item` 同时运行，worker cap 生效。
+- 核心来源读取授权只允许：
+  - 当前 exact `organize_evidence` Policy action；
+  - 同一 PolicyRun 和 execution；
+  - 已独立 Review 接受的 core source batch；
+  - 当前批次中的 member hit。
+- blocked source 不进入 runnable batch。
+
+### X122：科研记忆分层
+
+- focused round 使用 `policy-observation/v4`。
+- 默认上下文只带科研事实、关系、限制、Review findings、gap、必要动作码和预算。
+- provider error、JSON 修复、重试、stale 和旧失败仍保存于 jobs/calls/raws/processing。
+- 增加窄范围 `model-json-empty-key-array-member/v1` 恢复。
+- 原 raw、失败和费用不变。
+
+### live run 暴露并修复的接线问题
+
+1. `process_core_sources` 曾被普通成本预检误要求存在 CoreDraft。
+2. Policy science admission 曾把 keyword-only `round_id` 当位置参数传入。
+3. core source worker 的 metadata read 授权原本只支持 `admit_evidence`，不支持已审核的 `organize_evidence` batch。
+4. 授权曾把整批 hit 集合和单个 worker hit 比较，导致每个 worker 都被拒绝。
+5. `core_source_batch` 曾继续返回 `access_blocked` 来源，使 Policy 反复选择同一不可执行工作。
+
+这些均已修复并有回归测试。
+
+## 4. 文档与证据
+
+已更新：
+
+```text
+CHANGELOG.md
+docs/CONTEXT.md
+docs/OPERATIONS.md
+evaluation/manifests/feature-registry-v1.json
+evaluation/manifests/focused-parallel-memory-20261030.json
+```
+
+Feature Registry：
+
+```text
+P333-X120 in_progress
+P333-X121 in_progress
+P333-X122 in_progress
+```
+
+保持 `in_progress` 是正确的。工程 Gate 已通过，但没有完成真实 scientific plan_reviewed。
+
+机器侧配置和证据：
+
+```text
+/workspace/edara/data/focused-parallel-20261030/launch.json
+/workspace/edara/data/focused-parallel-20261030/runtime-config.json
+/workspace/edara/data/focused-parallel-20261030/reports/
+/workspace/edara/data/focused-parallel-20261030/evidence/
+/workspace/edara/data/focused-parallel-20261030/evidence/logs/
+```
+
+不要删除这些目录。
+
+## 5. 验证结果
+
+当前源码上的 live-fix 定向套件：
+
+```text
+71 passed in 7.31s
+```
+
+覆盖：
+
+```text
+tests/framework/test_core_source_selection.py
+tests/framework/test_policy_source_admission.py
+tests/framework/test_policy_science.py
+```
+
+当前源码上的 focused fake-provider 全流程：
+
+```text
+1 passed in 170.72s
+```
+
+目标：
+
+```text
+tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan
+```
+
+当前源码上的 legacy 12 来源 fake-provider 全流程：
+
+```text
+1 passed in 219.46s
+```
+
+Feature Registry：
+
+```text
+48 passed in 0.15s
+```
+
+更早还有：
+
+```text
+264 passed related suite
+128 passed adjacent execution/context suite
+17 passed browser read-only suite
+```
+
+这些较早结果在 live-run 修复前生成，只能作为历史证据，不能替代当前源码上的 71 项和 focused 170.72 秒重跑。
+
+## 6. 为什么停下来
+
+Policy 最后需要读取全部已选核心来源。当前来源状态：
+
+```text
+7/8 processed
+1 selected source remains access_blocked
+```
+
+系统同时有：
+
+- `process_core_sources` 已不再生成 blocked source worker；
+- 普通 `admit_evidence` 对 blocked URL 被 source wait 禁止；
+- 没有 replacement source transition；
+- 没有用户补件或替换 URL 的恢复 action。
+
+因此没有任何 enabled reading action，最终返回：
+
+```text
+needs_resources
+Required selected sources have no executable reading action
+```
+
+这是系统的恢复协议缺口，不是科学结论。
+
+## 7. 下一步建议
+
+优先顺序：
+
+1. 设计 blocked selected source 的正式恢复路径：
+   - 用户提供同一工作的可访问 PDF；
+   - 用户提供合法替代全文 URL；
+   - 或在明确授权下执行 source replacement，再走独立来源 Review；
+   - 不能直接修改旧 source selection，也不能把访问失败写成科学 gap。
+2. 修正 parser 容量调度：
+   - 单槽 parser 必须排队；
+   - 可以并行的下载/admission 前置步骤仍可并行；
+   - 不要用 worker 失败后新开 Policy step 代替资源队列；
+   - scheduler 应读取 workspace parser concurrency，而不是只读模型账户并发。
+3. 把 `needs_resources` 做成可操作状态：
+   - 返回具体 source request、原因、哪些是 selected、哪些只是 auxiliary；
+   - UI/CLI 提供补件入口；
+   - 用户补件后恢复原 execution，不重开 Topic 预算。
+4. 处理完来源后继续同一 execution 或按正式来源替换协议派生新执行，重新运行 CoreDraft/CoreReview。
+5. 18 个候选原子需要语义去重。当前有多个重叠组，合并后可能少于 10 个独立 core，届时应结构化提交 `core_count_gap`，不能为了数量抬高弱原子。
+
+## 8. 不要做
+
+- 不要自动重试 `access_blocked` 来源。
+- 不要手改 source wait、execution status、Review verdict 或费用。
+- 不要删除原失败、raw、operation、attempt 或 logs。
+- 不要把 18 个候选原子直接称为 18 个 core atoms。
+- 不要绕过 Core Review 或 scientific Gate。
+- 不要在未授权时 push、merge、改写历史或切换/删除 branch/worktree。
+- 不要覆盖服务器上的 `AGENTS.md` 修改。
+- 不要把真实 run、日志、PDF、模型响应或凭据提交到 Git。
+
+## 9. 接手后的第一组只读命令
+
+```bash
+cd /workspace/edara/repos/framework
+git status --short --branch
+git log -8 --oneline
+
+PYTHONPATH=src /workspace/edara/runtime/core/bin/python -B -c \
+  'from edara.framework.version import source_version; print(source_version())'
+
+/usr/bin/python3 /workspace/edara/runtime/ops/workbench_service.py status
+```
+
+然后查询当前 execution、core source projection 和 source waits，再决定恢复路径。不要先启动新 round，也不要先 resume。
+

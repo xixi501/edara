@@ -4,7 +4,7 @@
   "generated_on": "2026-10-30",
   "status": "passed",
   "source_base_commit": "82d0bbaa248f3c830181d5abf598f888e1778759",
-  "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+  "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
   "real_model_calls": 0,
   "checks": {
     "related_unit_and_registry_suite": {
@@ -12,10 +12,21 @@
       "result": "264 passed",
       "seconds": 8.12
     },
+    "live_fix_regression_suite": {
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_core_source_selection.py tests/framework/test_policy_source_admission.py tests/framework/test_policy_science.py -q",
+      "result": "71 passed",
+      "seconds": 7.31,
+      "checks": {
+        "core_source_cost_preflight": true,
+        "science_admission_round_binding": true,
+        "core_source_read_authorization": true,
+        "blocked_source_batch_filter": true
+      }
+    },
     "focused_fresh_to_plan_reviewed": {
       "command": "python -B tools/test_runner.py run -- tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan -q",
       "result": "1 passed",
-      "seconds": 174.10,
+      "seconds": 170.72,
       "checks": {
         "core_count_between_10_target_and_20_hard_ceiling_or_explicit_gap": true,
         "per_core_queries_between_4_and_8": true,
@@ -60,6 +71,45 @@
         "retained_evidence_id": "ev-c08a0fc56ce0903aa207c96c",
         "database_changes": 0
       }
+    },
+    "focused_live_resource_boundary": {
+      "round_id": "round-c464a27b297660d183de4b5d38898a4f",
+      "execution_id": "exec-1cb92abd25434188a68839101c229f5f",
+      "status": "needs_resources",
+      "error": "Required selected sources have no executable reading action",
+      "core_sources": {
+        "required": 8,
+        "processed": 7,
+        "pending": 1,
+        "technical_wait": 1
+      },
+      "blocking_sources": [
+        {
+          "source_ref": "sh-69e595eb6a3b333cf927",
+          "status": "access_blocked",
+          "retry_eligible": false,
+          "requested_url": "https://arxiv.org/pdf/2603.15377.pdf"
+        },
+        {
+          "source_ref": "sh-feaf1d2fbe753eb0f178",
+          "status": "access_blocked",
+          "retry_eligible": false,
+          "requested_url": "https://doi.org/10.2139/ssrn.6562298"
+        }
+      ],
+      "budget": {
+        "settled_cost_microusd": 5394306,
+        "outstanding_hold_microusd": 771860,
+        "unknown_hold_microusd": 771860,
+        "available_microusd": 13833834
+      },
+      "checks": {
+        "parallel_core_source_workers_observed": true,
+        "worker_cap_respected": true,
+        "blocked_source_not_retried_automatically": true,
+        "new_unknown_created": false,
+        "scientific_acceptance_claimed": false
+      }
     }
   },
   "real_run_boundary": {
@@ -70,9 +120,17 @@
     "new_round_started": false,
     "history_or_fees_rewritten": false
   },
+  "focused_live_run": {
+    "round_id": "round-c464a27b297660d183de4b5d38898a4f",
+    "execution_id": "exec-1cb92abd25434188a68839101c229f5f",
+    "status": "needs_resources",
+    "real_model_calls_occurred": true,
+    "scientific_completion": false
+  },
   "notes": [
     "Focused and legacy full flows use the fixed fake provider and repository test runner.",
     "Passing engineering checks do not establish scientific validity.",
-    "The saved step-41 empty-key response was not consumed or modified as part of these checks."
+    "The saved step-41 empty-key response was not consumed or modified as part of these checks.",
+    "The focused live run stopped at a source-access boundary with seven of eight selected core sources processed; no blocked source was retried automatically."
   ]
 }

@@ -7,7 +7,9 @@
 - 已审核来源按最多 3 篇批处理；Policy 可一次选择最多 3 个原子 need 并行执行。worker 使用独立 SQLite connection、执行上下文和既有 R2 child job，保留终端复用、预算与 unknown 边界。
 - 新 Policy 投影默认只携带科研内容、当前必要动作码和 detail refs；原始错误、重试、stale 与恢复流水继续保留，但不再反复进入模型上下文。
 - model-json 增加窄范围空键数组成员恢复：仅当删除冗余 `"":` 包装后可得到唯一完整 JSON 时生效，原 raw、失败与费用不变。
-- 旧轮、历史响应、费用和 Review 不改写；离线验收通过后不自动启动真实新轮。
+- 真实 focused round 验证补齐了批次成本预检、科学 admission round 绑定、核心来源读取授权和 blocked source 过滤；来源批次只处理当前可执行成员，技术等待不会占据后续批次。
+- 真实 round 已处理 7/8 个已选核心来源，因两个公开来源无可执行读取路径停在 `needs_resources`；未新增 unknown、未放宽科学 Gate，也未把访问失败写成科学 gap。
+- 旧轮、历史响应、费用和 Review 不改写；真实 round 的资源边界单独保留，不据此声称科学完成。
 
 ## 2026-10-29：项目检查点与 Git 整理
 

@@ -6,6 +6,10 @@
 
 核心来源 Review 通过后，系统生成 `process_core_sources` 批次，由既有 AdmissionRunner 处理每篇来源。原子证据批次必须由 Policy 从系统给出的 eligible target 中选择，每个 member 保留 exact target、need、scope 和 queries；worker 使用独立 SQLite connection/context，子任务按稳定 identity fan-in。单个技术失败不取消其他已发送任务，unknown 或未消费原始响应停在对应恢复边界，不自动重发。
 
+`process_core_sources` 的成本预检不得构造普通 CoreDraft/Review packet；它只验证当前 round 的已审核来源清单。读取未筛查来源时必须绑定当前 exact `organize_evidence` Policy action、PolicyRun、action job 和已审核 batch，并与 ordinary `admit_evidence` 授权分开。batch 只返回当前没有 blocking source wait 的成员；access-blocked 来源保留原请求、回执、尝试次数和等待状态，不自动重试，也不长期占用后续 batch。全部必要来源都没有可执行读取动作时，Policy 返回 `needs_resources`，不能改写成 scientific gap。
+
+2026-10-30 真实 focused round `round-c464a27b297660d183de4b5d38898a4f` 已处理 7/8 个已选核心来源，实际并发使用 3 个 worker。最终两个公开来源被记录为 `access_blocked` 且不可自动重试，execution `exec-1cb92abd25434188a68839101c229f5f` 停在 `needs_resources`；Topic 结算 5,394,306 microUSD，保留原 unknown 771,860，新增 unknown 为 0。该边界不构成计划审核或科学完成。
+
 每一轮 atom search 完成后先开放独立 Core Exploration。只有最新 verdict 为 `needs_more` 才能继续下一轮；`sufficient`、`gap` 或预算耗尽后不能再扩搜。每核最多 2 轮、8 个新查询、4 次完整读取和 2 次独立评估；整个 core evidence 阶段最多 120 个新查询、60 次完整读取。缓存复用不增加计数，失败查询和新提交按实际提交计数。
 
 CoreSet 使用 10 个 core 为科学目标、20 个 core 为硬上限。少于 10 个时 CoreSet Draft 必须带 `core_count_gap`，独立 Review 接受后才可继续；超过 20 个直接拒绝。Core Exploration v2 的四类覆盖账使用 `found / not_observed / not_applicable / insufficient`，其中 `found` 必须引用本包 trace 中的查询、读文或事实。

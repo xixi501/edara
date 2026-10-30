@@ -6,6 +6,8 @@ X120–X122（2026-10-30）确定新的新轮次执行边界：检索预算按 c
 
 新 Policy 投影默认使用科研记忆：命题、条件、关系、负面/边界结果、Review findings、科学 gap、当前必要动作码和真实预算。provider/JSON/重试/stale 等原始流水继续保存在 jobs、calls、raws 与 processing receipts，供恢复和 inspect；解决后不再进入默认上下文。旧冻结请求继续按原 projection 精确回放。当前 `exec-d6b9...` 保持 `paused / revision 39`，新设计不恢复或改写该轮。
 
+真实 focused round `round-c464a27b297660d183de4b5d38898a4f` 已用独立配置启动并完成了 7/8 个已选核心来源处理。实际运行发现并修复了四处接线问题：`process_core_sources` 的成本预检不能要求 CoreDraft、科学 admission 必须用 keyword 传递 round、核心来源批次读取必须绑定当前已审核 Policy action，以及 batch 必须排除已有 blocking source wait。blocked source 仍保留为技术等待，不能重试时也不能占据后续可执行批次；全部必要读取都不可执行时，run 停在 `needs_resources`。
+
 523ea68已正常恢复第38步17项关系响应，原调用、单次attempt、失败及2182 microUSD保持，恢复模型调用0；独立关系Critic随后完成。第40步又完成另一核心补证，目前2/15 sufficient，第41步已付Policy响应正常暂停保存。Topic已结算4998151 microUSD，历史unknown占用771860未变。X75简化source_pending：先定位未决调用的可能所属动作，再执行原归属核验；39项定向通过，真实只读结果一致，10.715秒/172条SQL降为0.008秒/4条，无数据库写入。证据pending_source_ancestors_20261030。
 
 42df9dd真实恢复已正常发布call-bb1c原sufficient，全部原call/operation/attempt/失败保留，新增模型调用0，当前2/15 sufficient。旧第37步已付选择由系统判stale，第38步转向另一核心ev-7ec22。补证期间系统自行完成一次关系draft有界纠错（3791 microUSD），随后另一份17项关系响应的limitations重复为空字符串和非空列表，2182 microUSD已结算；已暂停到revision35。X54新结构证明只处理不合法空容器占位，148项相关测试通过，真实只读预览/pending ready，无数据库写入。完整来源暂停/正常resume恢复到plan_reviewed通过（216.15秒），原调用不重买，终态重放无新增调用；证据empty_duplicate_members_20261030。

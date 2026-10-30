@@ -36708,7 +36708,7 @@
         "offline_validation": {
           "status": "passed",
           "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
-          "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+          "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
           "real_model_calls": 0
         }
       },
@@ -36824,7 +36824,7 @@
         "offline_validation": {
           "status": "passed",
           "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
-          "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+          "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
           "real_model_calls": 0
         }
       },
@@ -36932,7 +36932,7 @@
         "offline_validation": {
           "status": "passed",
           "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
-          "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+          "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
           "real_model_calls": 0
         }
       },

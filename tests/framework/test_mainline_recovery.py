@@ -11,7 +11,8 @@ from edara.framework.policy.research_scope import focused, query_contract, requi
 
 
 @pytest.mark.parametrize('used,rounds,verdict,minimum,maximum', [
-    (0, 0, None, 4, 8), (4, 1, 'needs_more', 1, 4), (6, 1, 'needs_more', 1, 2)])
+    (0, 0, None, 4, 8), (1, 1, None, 3, 7), (3, 1, None, 1, 5),
+    (4, 1, 'needs_more', 1, 4), (6, 1, 'needs_more', 1, 2)])
 def test_query_allowance_uses_remaining_core_budget(used, rounds, verdict, minimum, maximum):
     usage = dict(queries=used, rounds=rounds, evaluations=int(verdict is not None), latest_verdict=verdict)
     bounds = query_contract(focused(), usage, {'queries': 44, 'reads': 18})
@@ -31,6 +32,18 @@ def test_total_stage_allowance_is_not_a_per_member_allowance():
     assert bounds['max_queries'] == bounds['stage_remaining'] == 1
     with pytest.raises(FrameworkError):
         require_queries(['one', 'two'], bounds)
+
+
+def test_incomplete_initial_search_keeps_original_round_and_stage_limits():
+    usage = dict(queries=3, rounds=1, evaluations=0, latest_verdict=None)
+    bounds = query_contract(focused(), usage, {'queries': 44})
+    assert bounds['blocking_reason'] is None and bounds['min_queries'] == 1
+    assert query_contract(focused(), {**usage, 'queries': 4}, {'queries': 45})[
+        'blocking_reason'] == 'atom_evidence_evaluation_required'
+    assert query_contract(focused(), {**usage, 'rounds': 2}, {'queries': 44})[
+        'blocking_reason'] == 'atom_evidence_core_round_limit'
+    assert query_contract(focused(), usage, {'queries': 120})[
+        'blocking_reason'] == 'atom_evidence_query_limit'
 
 
 def test_semantic_wrapper_cannot_hide_receipt_integrity_failure():
@@ -200,14 +213,15 @@ def test_failures_keep_task_identity_and_counter_across_steps_and_restart(tmp_pa
     db.close()
 
 
-def test_menu_and_compiler_report_combined_frozen_target_defects(research):
+@pytest.mark.parametrize('protocol', ['mainline-task/v1', 'mainline-task/v2'])
+def test_menu_and_compiler_report_combined_frozen_target_defects(research, protocol):
     from jsonschema import Draft202012Validator
     from tests.framework.test_policy_offers import view
     from tests.framework.test_atom_evidence_sources import _target
     from edara.framework.policy.atom_evidence import atom_binding
     from edara.framework.policy.offers import offers_from_view,offer_to_decision
     db,_,_=research;observation=view(research);target=_target(db)
-    observation.update(task_constraint_protocol='mainline-task/v1',research_scope=focused(),
+    observation.update(task_constraint_protocol=protocol,research_scope=focused(),
         atom_evidence_targets=[atom_binding(db.conn,'e1')],atom_evidence_limits=target['limits'],
         atom_evidence_needs=[{'need_id':target['need_id'],'target':target,'stop_reason':None}],
         core_evidence_budget={'stage':{'queries':44},'usage':{'e1':dict(queries=4,rounds=1,evaluations=1,latest_verdict='needs_more')}})
@@ -252,6 +266,39 @@ def test_single_need_menu_compiler_and_dispatch_share_remaining_allowance(resear
         atom_evidence.begin_round(db.conn,target,'second-round',['one','two'])
     selection['research_task']['queries'].append('exceeds remaining')
     with pytest.raises(FrameworkError):offer_to_decision(offer,selection)
+
+
+def test_historical_short_search_can_reach_evaluation_without_resetting_usage(research, monkeypatch):
+    from edara.framework.policy import atom_evidence, research_scope
+    from edara.framework.policy.offers import offers_from_view, offer_to_decision
+    from tests.framework.test_policy_offers import view
+    from tests.framework.test_atom_evidence_sources import _target
+    db, _, _ = research
+    target = _target(db, max_queries=8)
+    atom_evidence.begin_round(db.conn, target, 'legacy-short-round', ['one', 'two', 'three'])
+    atom_evidence.finish_round(db.conn, target, 'legacy-short-round', {'status': 'done', 'cards': []})
+    saved = dict(db.fetchone('SELECT * FROM policy_evidence_rounds WHERE job_id=?', ('legacy-short-round',)))
+    monkeypatch.setattr(research_scope, 'current', lambda *a, **kw: focused())
+    assert not research_scope.evaluation_allowed(db.conn, 'e1')
+    observation = view(research)
+    observation.update(research_scope=focused(), atom_evidence_targets=[atom_evidence.atom_binding(db.conn, 'e1')],
+        atom_evidence_limits=target['limits'], atom_evidence_needs=[atom_evidence.need_state(db.conn, target)],
+        core_evidence_budget={'stage': research_scope.stage_usage(db.conn),
+            'usage': {'e1': research_scope.core_usage(db.conn, 'e1')}})
+    offer = next(o for o in offers_from_view(observation) if o.operation == 'atom_evidence_batch')
+    alias = next(k for k, v in offer.catalog.items() if v['id'] == 'e1')
+    decision = offer_to_decision(offer, {'offer_id': offer.offer_id, 'reason': 'Complete the initial exploration minimum',
+        'research_task': {'members': [{'target_ref': alias, 'problem_refs': [], 'queries': ['four'],
+            'max_results': 2, 'requested_need': target['requested_need'],
+            'approach': 'Complete the initial search coverage', 'expected_information': 'Independent evidence'}]}})
+    member = decision.parameters['members'][0]
+    atom_evidence.begin_round(db.conn, member['evidence_target'], 'complete-minimum', member['queries'])
+    atom_evidence.finish_round(db.conn, target, 'complete-minimum', {'status': 'done', 'cards': []})
+    assert research_scope.evaluation_allowed(db.conn, 'e1')
+    assert research_scope.core_usage(db.conn, 'e1')['queries'] == 4
+    assert research_scope.core_usage(db.conn, 'e1')['rounds'] == 2
+    assert not research_scope.search_allowed(db.conn, 'e1')
+    assert dict(db.fetchone('SELECT * FROM policy_evidence_rounds WHERE job_id=?', ('legacy-short-round',))) == saved
 
 
 

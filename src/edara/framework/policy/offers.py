@@ -9,7 +9,7 @@ from .models import PolicyDecision
 
 PROTOCOL = 'research/offers-v2'
 from .action_contract import (ACTION_CONTRACT, INPUT_CONTRACT, V2_INPUT_CONTRACT, LEGACY_INPUT_CONTRACT,
-    INPUT_CONTRACTS, SCOPED_INPUT_CONTRACTS,
+    INPUT_CONTRACTS, SCOPED_INPUT_CONTRACTS, TASK_BOUND_PROTOCOLS,
     DESIGN, Inquiry, SearchTask, ReadTask, AssessmentTask, Motivation, AuthorTask, InitialIdeaTask,
     ReviewTask, Criterion, Comparison, SelectionTask, SearchDisposition, ConclusionTask, QuestionTask,
     TASKS, task_type)
@@ -268,7 +268,7 @@ def offers_from_view(view):
             bounds = limits({'search_limits': view.get('search_limits', {}),
                              'research_scope': view.get('research_scope')})
             params = {**(params or {}), 'search_limits': bounds}
-            if op == 'atom_evidence' and view.get('task_constraint_protocol') == 'mainline-task/v1':
+            if op == 'atom_evidence' and view.get('task_constraint_protocol') in TASK_BOUND_PROTOCOLS:
                 configured_target = params.get('evidence_target')
                 target_bounds = (configured_target or {}).get('limits') or params.get('atom_evidence_limits')
                 if target_bounds:
@@ -309,7 +309,7 @@ def offers_from_view(view):
             if op == 'atom_evidence':
                 if (params or {}).get('evidence_target'):
                     schema['properties']['requested_need']['const'] = params['evidence_target']['requested_need']
-                    if view.get('task_constraint_protocol') == 'mainline-task/v1':
+                    if view.get('task_constraint_protocol') in TASK_BOUND_PROTOCOLS:
                         schema['properties']['search_scope']['enum'] = [params['evidence_target']['search_scope'], None]
                     else:
                         schema['properties']['search_scope']['const'] = params['evidence_target']['search_scope']
@@ -372,7 +372,7 @@ def offers_from_view(view):
                     'available_needs': remaining_needs,
                     'existing_needs': [{key: need[key] for key in ('need_id','target')} for need in existing]})
                 usage = (view.get('core_evidence_budget') or {}).get('usage', {}).get(target['atom_id'])
-                if usage is not None and view.get('task_constraint_protocol') == 'mainline-task/v1':
+                if usage is not None and view.get('task_constraint_protocol') in TASK_BOUND_PROTOCOLS:
                     from .research_scope import query_contract
                     batch_targets[-1]['query_contract'] = query_contract(view['research_scope'], usage,
                         view['core_evidence_budget']['stage'])

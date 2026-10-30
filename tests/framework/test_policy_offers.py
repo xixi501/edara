@@ -23,6 +23,44 @@ def view(research):
     return snapshot(db.conn, budget_microusd=100_000)
 
 
+@pytest.mark.parametrize('protocol', ['mainline-task/v1', 'mainline-task/v2'])
+@pytest.mark.parametrize('ready', [False, True])
+def test_problem_assessment_waits_for_core_gate_in_new_menus(research, protocol, ready):
+    from edara.framework.policy.action_contract import binding_errors
+    observation = view(research)
+    observation.update(task_constraint_protocol=protocol, topic_core={
+        'protocol': 'topic-core-first-atom/v2', 'round_id': 'core-round',
+        'usable_for_idea': ready, 'blocking_reasons': [] if ready else ['core_exploration_incomplete'],
+        'operations': [] if ready else [{'operation': 'core_exploration', 'target_id': 'e1',
+                                        'summary': 'Independently assess this core.'}]})
+    offers = offers_from_view(observation)
+    offer = next(o for o in offers if o.action == 'assess_evidence')
+    deferred = protocol == 'mainline-task/v2' and not ready
+    assert offer.enabled is not deferred
+    assert ('core_exploration_incomplete' in offer.blocking_reasons) is deferred
+    assert ('core_exploration_incomplete' in binding_errors(
+        'assess_evidence', None, 'assess', None, [], observation)) is deferred
+    if deferred:
+        with pytest.raises(FrameworkError):
+            compile_selection(offer, OfferSelection(offer_id=offer.offer_id,
+                reason='This cannot advance the unresolved Core gate.', research_task={}))
+    if not ready:
+        assert any(o.enabled and o.operation == 'core_exploration' for o in offers)
+        assert any(o.enabled and o.action == 'inspect' for o in offers)
+
+
+def test_constraint_upgrade_changes_snapshot_without_mutating_old_menu(research, monkeypatch):
+    from edara.framework.policy import action_contract
+    with monkeypatch.context() as old:
+        old.setattr(action_contract, 'TASK_CONSTRAINT_PROTOCOL', 'mainline-task/v1')
+        original = view(research)
+        menu = offers_from_view(original)
+    current = view(research)
+    assert current['scientific_snapshot_token'] != original['scientific_snapshot_token']
+    assert current['task_constraint_protocol'] == 'mainline-task/v2'
+    assert offers_from_view(original) == menu
+
+
 def author_selection(observation, offers):
     topic = observation['research']['topic_contract']['payload']
     problem = next(p for p in observation['problems'] if p.get('family_id') == 'topic')

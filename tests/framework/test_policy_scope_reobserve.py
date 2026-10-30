@@ -19,9 +19,9 @@ from tests.framework.test_research_recovery import FixtureCrash
 from tests.framework.test_research_versions import research
 
 
-@pytest.mark.parametrize('change', ['scientific_state', 'history_only'])
+@pytest.mark.parametrize('change', ['scientific_state', 'history_only', 'task_constraints'])
 @pytest.mark.parametrize('allocated_job', [False, True])
-def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, change, allocated_job):
+def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, change, allocated_job, monkeypatch):
     from edara.framework.execution.context import current_context
     from tests.framework.test_research_versions import idea_request
     db, service, contract = research
@@ -37,7 +37,10 @@ def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, 
             self.runtime.assert_dispatch(self.execution_id, context['owner_token'], context['control_revision'])
     old = PauseBeforeSelection(db.path.parent, policy, TracingDispatcher(db.path.parent, mode='fake'),
                                mode='fake', budget_microusd=100_000, max_steps=1)
-    assert old.run()['status'] == 'paused'
+    with monkeypatch.context() as prior:
+        if change == 'task_constraints':
+            prior.setattr('edara.framework.policy.action_contract.TASK_CONSTRAINT_PROTOCOL', 'mainline-task/v1')
+        assert old.run()['status'] == 'paused'
     original = dict(db.fetchone('SELECT * FROM policy_steps WHERE policy_run_id=? AND step=0', (old.run_id,)))
     assert bool(original['decision_job_id']) == allocated_job and not policy.observations
     if change == 'scientific_state':
@@ -54,15 +57,16 @@ def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, 
     runtime.control(old.execution_id, 'resume', expected_control_revision=state['control_revision'],
                     idempotency_key='resume-unstarted-selection')
     dispatcher = TracingDispatcher(db.path.parent, mode='fake')
+    changed = change != 'history_only'
     resumed = PolicyLoop(db.path.parent, policy, dispatcher, mode='fake', budget_microusd=100_000,
-        run_id=old.run_id, execution_id=old.execution_id, max_steps=2 if version else 1)
+        run_id=old.run_id, execution_id=old.execution_id, max_steps=2 if changed else 1)
     result = resumed.run()
     assert result['status'] == 'paused', result
     assert len(policy.observations) == 1
     assert [d['action'] for d in dispatcher.dispatched] == ['inspect']
     after = dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?', (original['step_id'],)))
     assert after['observation_json'] == original['observation_json']
-    if version:
+    if changed:
         assert after['status'] == 'stale' and after['decision_job_id'] == original['decision_job_id']
         assert 'scientific_snapshot_token' in json.loads(after['result_json'])['scope_change']
     else:
@@ -197,3 +201,57 @@ def test_unrelated_history_does_not_invalidate_frozen_scope(research, monkeypatc
     assert db.fetchone("SELECT status FROM policy_steps WHERE step_id=?", (step["step_id"],))["status"] == "decision_blocked"
     assert not db.fetchone("SELECT 1 FROM events WHERE kind='scientific_work_superseded'")
     assert len(sent) == 1 and OperationService(db.conn).get(operation_id)["raw"]
+
+
+def test_paid_assessment_survives_task_constraint_upgrade(research, monkeypatch):
+    from edara.framework.execution.service import RuntimeControlError
+    from edara.framework.p1a.client import LiveModelClient
+    db, _, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize(); science.ensure_mandate(contract['version_id'])
+    science.register_problem('topic', {'criterion': 'grounding', 'stage': 'idea',
+        'rq_id': 'rq-1', 'required_action': 'assess_evidence'})
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content'])
+        sent.append(prepared.request_fingerprint)
+        return _raw(prepared, content=json.dumps({'assessments': [{
+            'problem_id': p, 'verdict': 'insufficient', 'evidence_refs': [],
+            'reason': 'The original independent evidence is insufficient.', 'limitations': []
+        } for p in packet['task']['problem_ids']]}))
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    client = LiveModelClient(db, _profile(), budget_microusd=100_000)
+    policy = ObservingPolicy(lambda obs: decision_for(obs, 'assess_evidence',
+        problem_ids=[p['problem_id'] for p in obs['problems']], evidence_refs=['e1']))
+    dispatcher = TracingDispatcher(db.path.parent, mode='fake', evidence_assessor=client)
+    old = PolicyLoop(db.path.parent, policy, dispatcher, mode='fake', audit_model=policy,
+        max_steps=1, budget_microusd=100_000,
+        config={'fixture_model_config': _profile().model_dump(mode='json')})
+    complete = client.complete_json
+    def pause_after_response(*args, **kwargs):
+        complete(*args, **kwargs)
+        runtime = RuntimeService(db.conn); state = runtime.get_execution(old.execution_id)
+        runtime.control(old.execution_id, 'pause', expected_control_revision=state['control_revision'],
+            idempotency_key='pause-paid-assessment')
+        raise RuntimeControlError('runtime_paused', 'Pause before publishing the original paid judgment')
+    with monkeypatch.context() as prior:
+        prior.setattr('edara.framework.policy.action_contract.TASK_CONSTRAINT_PROTOCOL', 'mainline-task/v1')
+        prior.setattr(client, 'complete_json', pause_after_response)
+        assert old.run()['status'] == 'paused'
+    assert len(sent) == 1
+    step = dict(db.fetchone('SELECT * FROM policy_steps WHERE policy_run_id=?', (old.run_id,)))
+    operation = OperationService(db.conn).get(client.last_call_id)
+    runtime = RuntimeService(db.conn); state = runtime.get_execution(old.execution_id); money = runtime.budget()
+    runtime.control(old.execution_id, 'resume', expected_control_revision=state['control_revision'],
+        idempotency_key='resume-paid-assessment')
+    resumed = PolicyLoop(db.path.parent, policy, dispatcher, mode='fake', audit_model=policy,
+        max_steps=1, run_id=old.run_id, execution_id=old.execution_id, config=state['config'])
+    assert resumed.run()['status'] == 'paused'
+    after = db.fetchone('SELECT * FROM policy_steps WHERE step_id=?', (step['step_id'],))
+    assert after['status'] == 'done' and after['observation_json'] == step['observation_json']
+    assert json.loads(after['result_json'])['assessments'][0]['verdict'] == 'insufficient'
+    current = OperationService(db.conn).get(operation['operation_id'])
+    for field in ('raw', 'request', 'attempts'):
+        assert current[field] == operation[field]
+    assert len(sent) == 1 and runtime.budget() == money

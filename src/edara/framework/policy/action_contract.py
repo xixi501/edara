@@ -17,6 +17,8 @@ V2_INPUT_CONTRACT = "offer-input/v2"
 LEGACY_INPUT_CONTRACT = "offer-input/v1"
 SCOPED_INPUT_CONTRACTS = {V2_INPUT_CONTRACT, INPUT_CONTRACT}
 INPUT_CONTRACTS = {None, LEGACY_INPUT_CONTRACT, *SCOPED_INPUT_CONTRACTS}
+TASK_CONSTRAINT_PROTOCOL = "mainline-task/v2"
+TASK_BOUND_PROTOCOLS = {"mainline-task/v1", TASK_CONSTRAINT_PROTOCOL}
 CONCLUSION_NOTE_ALIASES_V1 = {"/research_task/reopen_conditions_note": "/research_task/reopen_conditions"}
 CONCLUSION_NOTE_ALIASES = CONCLUSION_NOTE_ALIASES_V1
 MACHINE_FIELDS = {"target", "target_ref", "target_version", "expected_head", "parent_versions", "parent_refs",
@@ -585,10 +587,12 @@ def binding_errors(action, kind, operation, target, parents, view):
         if action == 'review_version' and version:
             errors.extend(x.get('code') for x in version.get('eligibility', {}).get('blocking_reasons', [])
                           if isinstance(x, dict) and x.get('code') in {'topic_search_required', 'atom_search_required', 'technical_basis_unbound', 'atom_search_technical_pending', 'atom_search_unknown'})
+    core = view.get('topic_core') or {}
+    needs_core = action == 'author_artifact' or (action == 'assess_evidence' and
+        view.get('task_constraint_protocol') == TASK_CONSTRAINT_PROTOCOL)
+    if needs_core and core.get('protocol') == 'topic-core-first-atom/v2' and not core.get('usable_for_idea'):
+        errors.extend(core.get('blocking_reasons') or ['topic_core_not_ready'])
     if action == 'author_artifact':
-        core = view.get('topic_core') or {}
-        if core.get('protocol') == 'topic-core-first-atom/v2' and not core.get('usable_for_idea'):
-            errors.extend(core.get('blocking_reasons') or ['topic_core_not_ready'])
         if version and any(p['version_id'] == target for p in view.get('pending_author_reviews', [])):
             errors.append('author_review_required')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):

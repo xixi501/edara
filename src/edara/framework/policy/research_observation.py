@@ -526,6 +526,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             if core_records:
                 core_signature = {'round_id':round_id,'last_rowid':core_records[-1]['rowid'],'records_sha256':digest(core_records)}
                 binding['topic_core_material_signature'] = core_signature
+        from .action_contract import TASK_CONSTRAINT_PROTOCOL
+        binding['task_constraint_protocol'] = TASK_CONSTRAINT_PROTOCOL
         token = digest(binding)
         search_queries, search_directions = [], []
         if has_table(conn, "topic_briefs"):
@@ -536,7 +538,7 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                     search_directions.append(direction)
                     search_queries.extend(direction.get("queries", []))
         search_queries = list(dict.fromkeys(search_queries))
-        view = {"schema_version": "policy-research/v1", "task_constraint_protocol": "mainline-task/v1",
+        view = {"schema_version": "policy-research/v1", "task_constraint_protocol": TASK_CONSTRAINT_PROTOCOL,
                 "offer_protocol": protocol, "observation_id": "obs-" + token[:24],
                 "material_window_version": "material-window/v1",
                 "search_queries": search_queries, "search_directions": search_directions,

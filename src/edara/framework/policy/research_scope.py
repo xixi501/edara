@@ -113,7 +113,8 @@ def query_contract(scope, usage, stage):
     core = scope['per_core']
     remaining = min(core['max_queries'] - usage['queries'],
                     scope['max_core_evidence_queries'] - stage['queries'])
-    minimum = core['min_queries'] if usage['rounds'] == 0 else 1
+    initial_incomplete = not usage['evaluations'] and usage['queries'] < core['min_queries']
+    minimum = max(1, core['min_queries'] - usage['queries']) if initial_incomplete else 1
     reason = None
     if usage['latest_verdict'] in {'sufficient', 'gap'}:
         reason = 'atom_evidence_closed'
@@ -121,7 +122,7 @@ def query_contract(scope, usage, stage):
         reason = 'atom_evidence_evaluation_limit'
     elif usage['rounds'] >= core['max_rounds']:
         reason = 'atom_evidence_core_round_limit'
-    elif usage['rounds'] and usage['latest_verdict'] != 'needs_more':
+    elif usage['rounds'] and usage['latest_verdict'] != 'needs_more' and not initial_incomplete:
         reason = 'atom_evidence_evaluation_required'
     elif remaining < minimum:
         reason = 'atom_evidence_query_limit'

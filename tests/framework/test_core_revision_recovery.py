@@ -92,3 +92,39 @@ def test_recovered_task_does_not_trigger_core_replacement(harness):
     assert context(h.db.conn,old)
     finish_job(h.db,failure['job_id'],result={'status':'done'})
     assert context(h.db.conn,old) is None
+
+
+@pytest.mark.parametrize('covered_rounds', [0, 1, 2])
+def test_revision_waits_for_actual_search_coverage_not_one_assessment_per_round(harness, monkeypatch, covered_rounds):
+    from edara.framework.policy import research_scope
+    h = harness; h.portfolio()
+    h.traces['e1']['reuse_manifest'] = {'target_sha256': h.traces['e1']['queries'][0]['target_sha256'],
+        'needs': [{'need_id': 'need-e1', 'rounds': [
+            {'job_id': 'search-'+str(i), 'status': 'done'} for i in range(covered_rounds)]}]}
+    h.publish('core_exploration', 'e1', verdict='needs_more')
+    monkeypatch.setattr(research_scope, 'current', lambda *a, **kw: research_scope.focused())
+    monkeypatch.setattr(research_scope, 'core_usage', lambda conn, atom, **kw:
+        dict(queries=7, rounds=2, evaluations=1, latest_verdict='needs_more') if atom == 'e1' else
+        dict(queries=0, rounds=0, evaluations=0, latest_verdict=None))
+    monkeypatch.setattr(research_scope, 'stage_usage', lambda *a, **kw: {'queries': 7})
+    result = context(h.db.conn, core.approved_set(h.db.conn))
+    if covered_rounds == 2:
+        assert result['reasons'][0]['atom_id'] == 'e1'
+        assert result['reasons'][0]['reason'] == 'atom_evidence_core_round_limit'
+        assert result['reasons'][0]['scientific_rejection'] is False
+    else:
+        assert result is None
+
+
+def test_exhausted_initial_search_cannot_wait_for_an_ineligible_evaluation(harness, monkeypatch):
+    from edara.framework.policy import research_scope
+    h = harness; h.portfolio()
+    monkeypatch.setattr(research_scope, 'current', lambda *a, **kw: research_scope.focused())
+    monkeypatch.setattr(research_scope, 'core_usage', lambda conn, atom, **kw:
+        dict(queries=3, rounds=2, evaluations=0, latest_verdict=None) if atom == 'e1' else
+        dict(queries=0, rounds=0, evaluations=0, latest_verdict=None))
+    monkeypatch.setattr(research_scope, 'stage_usage', lambda *a, **kw: {'queries': 3})
+    result = context(h.db.conn, core.approved_set(h.db.conn))
+    assert result['reasons'][0]['atom_id'] == 'e1'
+    assert result['reasons'][0]['scientific_rejection'] is False
+    assert not research_scope.evaluation_allowed(h.db.conn, 'e1')

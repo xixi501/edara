@@ -29,8 +29,14 @@ def context(conn, core):
         if bounds and usage['latest_verdict'] not in {'sufficient', 'gap'}:
             # Spending the final search round still leaves its independent
             # evaluation. An older needs_more verdict cannot discard new work.
-            if usage['evaluations'] < min(usage['rounds'], bounds['per_core']['max_evaluations']):
-                continue
+            if (usage['queries'] >= bounds['per_core']['min_queries'] and
+                    usage['evaluations'] < min(usage['rounds'], bounds['per_core']['max_evaluations'])):
+                assessment = tc._latest(conn, 'core_exploration', round_id=rid, target_id=atom)
+                exploration = tc._material(assessment).get('exploration', {}) if assessment else {}
+                evaluated = {turn['job_id'] for need in exploration.get('reuse_manifest', {}).get('needs', [])
+                             for turn in need.get('rounds', []) if turn.get('status') == 'done'}
+                if len(evaluated) < usage['rounds']:
+                    continue
             allowance = scope.query_contract(bounds, usage, scope.stage_usage(conn, round_id=rid))
             if allowance['blocking_reason'] in {'atom_evidence_evaluation_limit', 'atom_evidence_core_round_limit', 'atom_evidence_query_limit'}:
                 reasons.append({'atom_id': atom, 'reason': allowance['blocking_reason'], 'usage': usage,

@@ -21,6 +21,14 @@
 开发、验收、只读预检和启动记录在部署 staging 的 `mainline-recovery-20261031`。运行会话 `edara-mainline-live` 执行 `run-live.sh`，日志 `live-worker.log`，工作目录为源码仓库；五分钟只读监测会话 `edara-mainline-monitor` 运行 `monitor/watch.py`，保存 `monitor/reports.md` 与 `monitor/snapshots.jsonl`。监测只记录，不自动修改控制状态或购买调用，也不是聊天推送服务。恢复前先核对现有 worker、控制 revision 和回执，不能原样重复执行已消费的启动脚本。Workbench 已通过受管入口重新加载。
 
 用户最新授权：持续推进到实验启动前，遇错先诊断、作通用且尽量简化的修复，离线验证后继续；必要时可开启有历史关联的新 run。当前接续保留原 `research_plan/plan_reviewed` 停止条件及 Topic 20 美元总额；不得执行真实实验或把新 run 当作重置预算。tmux 不会在容器或宿主机重启后自动恢复。
+
+revision 9 实际推进：第 11、12 步原付费输出发布，第 13 步最后一次纠错后执行 4 条查询；第 16 步数量越界自动纠错，普通下载失败被保存并跳过。第 19、20、22、23 步多次选普通问题评估，理由误把它当作 Core Exploration；现有共享约束漏掉该阶段前置条件。已合作式暂停到 revision 10、无 worker、在途为 0，已结算 6,769,372 microUSD、unknown 占用 1,543,720、可用 11,686,908。
+
+本次小修复新增约束版本 `mainline-task/v2`，普通问题评估和作者动作共享 Core Gate 前置条件；原 v1 菜单不改写。副本重放第 23 步自动 stale 后重新观察，提供 Core 清单修订入口，0 模型调用、费用和全部付费历史摘要不变；已有付费评估跨版本恢复亦保持原判词。快照 `mainline-recovery-20261031/before-stage-alignment.sqlite`，测试与副本记录在 staging 的 `mainline-recovery-20261031/stage-alignment`。当前是否已接续以实时状态为准；完整 Gate 验证和下一次启动另记。
+
+随后相邻检查确认四个历史核心的初始查询为三条，首次评估门槛为四条，旧“先评估才能再搜索”使二者互锁。同一查询约束现允许首次评估前补足差额，仍累计原轮次、查询和费用；新菜单同时提供这些核心的补证与已耗尽核心的修订入口。新首轮最低四条和独立科学 Gate 不变。
+
+本次最终源码 `78e88f7d` 上 328 项检查通过，包括历史短查询补足到独立 Plan Gate；阶段前置条件版本另有五条既有付费恢复／来源失败／fresh Gate 流程通过。最终真实副本重放 0 调用、原全部付费记录和费用不变，旧第 23 步转 stale，四个短查询核心重新获得补证入口。曾出现两次测试夹具接线遗漏和一次回执字段位置检查失败，均保留失败日志并修正后补验，未合并宣称首次全绿。验收见 `evaluation/manifests/mainline-stage-recovery-20261031.json`。只读预检确认原 `research_plan/plan_reviewed` 授权和 revision 10；后续接续沿 `run-live-stage.sh`，不能重复使用已消费控制版本。
 > 本文是给新对话的当前状态交接，不是新的研究授权。先读部署根目录和源码仓库的 `AGENTS.md`，再读本文。运行状态以最新维护节及实时只读核验为准。
 
 ## 0. 先看结论

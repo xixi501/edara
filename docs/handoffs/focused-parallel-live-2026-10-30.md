@@ -6,11 +6,17 @@
 
 原现场：`exec-cbf8653c72264266a875f942f74e322a` / `policy-6fdb4f9daced1d30`，第 13 步失败，control revision 5、无 worker。第 11 步 gap 和第 12 步评估均有已付原始输出；第 13 步选择已消耗一个纠错槽位。累计已结算 6,258,721 microUSD，未知预留 1,543,720 microUSD 保留。
 
-已在隔离副本把第 11、12 步原输出正式消费，第 13 步仅用最后一次固定 HTTP 纠错 fixture 后派发 4 条查询；未调用真实模型，没有新增 Core Review。全 Topic 的 3 份历史 Core Review 与当前轮的 1 份不能混淆。逐表前缀摘要核验旧调用、operation、raw、attempt、settlement、processing 和科学记录不变。真实库仍只读，尚未以此固定夹具宣称真实研究完成。
+已在隔离副本把第 11、12 步原输出正式消费，第 13 步仅用最后一次固定 HTTP 纠错 fixture 后派发 4 条查询；未调用真实模型，没有新增 Core Review。全 Topic 的 3 份历史 Core Review 与当前轮的 1 份不能混淆。逐表前缀摘要核验旧调用、operation、raw、attempt、settlement、processing 和科学记录不变。这一结果仅证明离线恢复链，不代表真实研究完成。
 
 旧系统复用：归档的 policy feedback／failure 分类提供设计线索；不恢复旧存储。新字段修复、任务故障和核心修订只扩展当前 correction slots、execution_commands、科学记录及原 Gate。`needs_resources` 继续用于实际授权／资源条件，不用于普通论文下载失败。
 
-开发和验收日志在部署 staging 的 `mainline-recovery-20261031`，具名会话 `edara-mainline-final` / `edara-mainline-fresh`；工作目录为源码仓库。最终验收、源码绑定和失败补验记录见 `evaluation/manifests/mainline-recovery-20261031.json`。真实启动和五分钟监测结果在验收后补记。tmux 不会在容器或宿主机重启后自动恢复。
+最终验收、源码绑定和失败补验记录见 `evaluation/manifests/mainline-recovery-20261031.json`；实现提交 `4ccfdcb37`、验收登记 `3a54d3121` 已普通 fast-forward 同步到 `origin/codex/framework-migration`。用户原 `AGENTS.md` 修改保留。
+
+2026-10-31（北京时间）只读预检通过后，已有 preview/apply 回执把原 execution 从 revision 5 恢复为 paused/revision 6；启动前快照保存在部署 snapshots 的 `mainline-recovery-20261031/before-same-execution-resume.sqlite`。原启动器随后接续到 running/revision 7，预算与未知费用占用未变。原第 11、12 步已付输出待正常消费，第 13 步仅剩一次纠错；是否消费、后续科学状态须看实时记录，不能据启动成功认定已通过。
+
+开发、验收、只读预检和启动记录在部署 staging 的 `mainline-recovery-20261031`。运行会话 `edara-mainline-live` 执行 `run-live.sh`，日志 `live-worker.log`，工作目录为源码仓库；五分钟只读监测会话 `edara-mainline-monitor` 运行 `monitor/watch.py`，保存 `monitor/reports.md` 与 `monitor/snapshots.jsonl`。监测只记录，不自动修改控制状态或购买调用，也不是聊天推送服务。恢复前先核对现有 worker、控制 revision 和回执，不能原样重复执行已消费的启动脚本。Workbench 已通过受管入口重新加载。
+
+用户最新授权：持续推进到实验启动前，遇错先诊断、作通用且尽量简化的修复，离线验证后继续；必要时可开启有历史关联的新 run。当前接续保留原 `research_plan/plan_reviewed` 停止条件及 Topic 20 美元总额；不得执行真实实验或把新 run 当作重置预算。tmux 不会在容器或宿主机重启后自动恢复。
 > 本文是给新对话的当前状态交接，不是新的研究授权。先读部署根目录和源码仓库的 `AGENTS.md`，再读本文。运行状态以最新维护节及实时只读核验为准。
 
 ## 0. 先看结论

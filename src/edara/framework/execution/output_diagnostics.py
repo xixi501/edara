@@ -148,6 +148,49 @@ def project_undeclared(value, contract):
     return payload, annotations
 
 
+def empty_collections(value, schema):
+    """Find collections whose frozen item schema admits no member at all.
+
+    This proves one possible value, [], without choosing evidence or opinions.
+    Conditional/union constraints still have to pass whole-output validation.
+    """
+    root = selected_schema(value, schema)
+    found = []
+
+    def visit(item, node, path):
+        node = _resolved(node, root)
+        if not isinstance(node, dict):
+            return
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if key in node.get('properties', {}):
+                    visit(child, node['properties'][key], [*path, key])
+        elif isinstance(item, list):
+            child = _resolved(node.get('items', {}), root)
+            forbidden = child is False or isinstance(child, dict) and child.get('enum') == []
+            if (item and forbidden and not node.get('prefixItems')
+                    and Draft202012Validator({**node, '$defs': root.get('$defs', {})}).is_valid([])):
+                found.append((path, deepcopy(item), deepcopy(node)))
+            elif isinstance(child, dict):
+                for index, element in enumerate(item):
+                    visit(element, child, [*path, index])
+
+    visit(value, root, [])
+    return found
+
+
+def project_empty_collections(value, contract):
+    payload, annotations = deepcopy(value), []
+    for path, items, _ in empty_collections(value, contract.output_schema):
+        parent = payload
+        for part in path[:-1]:
+            parent = parent[part]
+        parent[path[-1]] = []
+        annotations.append({'path': path, 'value': items, 'grants_authority': False,
+                            'interpretation': 'unconsumed_forbidden_members', 'scope': {'role': contract.role}})
+    return payload, annotations
+
+
 def schema_issues(value, contract):
     from .output_contract import _project, _errors
     projected, _, _ = _project(value, contract)

@@ -62,6 +62,29 @@ def test_exact_origin_reference_is_visible_but_does_not_establish_sufficiency():
     with pytest.raises(FrameworkError,match='exact exploration trace'):contracts.validate_exploration(raw,packet)
 
 
+@pytest.mark.parametrize('verdict', ['needs_more', 'sufficient'])
+def test_empty_reference_projection_retains_opinion_but_cannot_establish_support(verdict):
+    from edara.framework.execution.output_contract import OutputContract
+    from edara.framework.execution.output_projection import recover_projection
+    target, trace, raw = exploration_fixture(); unavailable(target, trace)
+    trace['facts'] = []; trace['reviews'] = []
+    packet = _coverage_packet(target, trace)
+    raw.update(verdict=verdict, read_refs=['read-failed'], fact_refs=[], review_refs=[],
+               next_searches=['Find an independent source'], relation_coverage=coverage())
+    raw['relation_coverage'][0]['evidence_refs'] = sorted(contracts.exploration_origin_refs(packet['review_packet']['artifact']))[:1]
+    contract = OutputContract(role='topic_core_exploration', semantic_validator='fixture/v1',
+                              schema=contracts.output_schema('core_exploration', packet))
+    request = {'user': json.dumps(packet), 'output_contract': contract.model_dump(mode='json', by_alias=True)}
+    value = recover_projection(raw, contract, request)
+    assert value['payload'] == {**raw, 'read_refs': []}
+    assert value['metadata']['unconsumed_collection_members'][0]['value'] == ['read-failed']
+    if verdict == 'needs_more':
+        assert contracts.validate_exploration(value['payload'], packet).verdict == 'needs_more'
+    else:
+        with pytest.raises(FrameworkError, match='reviewed evidence'):
+            contracts.validate_exploration(value['payload'], packet)
+
+
 @pytest.mark.parametrize('fault',[None,'foreign_target','foreign_need','missing_receipt','different_source','pending','unknown','technical_failure','unhandled_failure','missing_limitations'])
 def test_gap_needs_exact_access_disposition_and_cannot_turn_failure_into_evidence(fault):
     target,trace,raw=exploration_fixture();unavailable(target,trace)

@@ -80,7 +80,8 @@ from edara.framework.policy.topic_core import ROLES
 
 @pytest.mark.parametrize('role', sorted(set(_MODELS) | set(ROLES.values()) |
     {'research_reviewer', 'research_arbiter', 'policy_audit'} | {'policy_author_' + k for k in _AUTHORS}))
-@pytest.mark.parametrize('fault', ['missing', 'type', 'extra', 'reference', 'quantity', 'combined'])
+@pytest.mark.parametrize('fault', ['missing', 'type', 'extra', 'reference', 'quantity', 'combined',
+                                 'empty_enum', 'empty_boolean', 'empty_combined'])
 def test_registered_consumers_repair_original_response_once(tmp_path, monkeypatch, role, fault):
     from tests.framework.test_execution_operations import _job, _raw
     from tests.framework.test_p1a_live_ledger import _profile
@@ -95,12 +96,19 @@ def test_registered_consumers_repair_original_response_once(tmp_path, monkeypatc
             'reason': {'type': 'string'}, 'evidence_refs': {'type': 'array', 'items': {'enum': ['e1']}, 'maxItems': 2}},
         'required': ['verdict', 'reason', 'evidence_refs']})
     good = {'verdict': 'insufficient', 'reason': 'Preserve the actual negative assessment.', 'evidence_refs': ['e1']}
+    if fault.startswith('empty_'):
+        schema = contract.model_dump(mode='json', by_alias=True)
+        schema['schema']['properties']['evidence_refs']['items'] = False if fault == 'empty_boolean' else {'enum': []}
+        contract = OutputContract.model_validate(schema)
+        good['evidence_refs'] = []
     bad = deepcopy(good)
     if fault == 'missing': del bad['reason']
     if fault in {'type', 'combined'}: bad['reason'] = 7
     if fault in {'extra', 'combined'}: bad['unexpected_flag'] = False
     if fault in {'reference', 'combined'}: bad['evidence_refs'] = ['unbound-reference']
     if fault == 'quantity': bad['evidence_refs'] = ['e1'] * 3
+    if fault.startswith('empty_'): bad['evidence_refs'] = ['unavailable-read']
+    if fault == 'empty_combined': bad['reason'] = 7
     sent = []
     async def send(prepared, profile):
         packet = json.loads(prepared.body['messages'][-1]['content']); sent.append(packet)
@@ -148,6 +156,79 @@ def test_registered_consumers_repair_original_response_once(tmp_path, monkeypatc
             if len(sent) == 2:
                 assert 'original_output' not in sent[1] and 'previous_output' not in sent[1]
                 assert good['reason'] not in json.dumps(sent[1])
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize('constraint', ['minItems', 'contains', 'nonempty_enum', 'prefixItems'])
+def test_empty_collection_projection_cannot_remove_required_or_possible_evidence(constraint):
+    from edara.framework.execution.output_projection import recover_projection
+    items = {'type': 'array', 'items': {'enum': []}}
+    raw = {'verdict': 'insufficient', 'refs': ['foreign']}
+    if constraint == 'minItems': items['minItems'] = 1
+    if constraint == 'contains': items['contains'] = {'const': 'required'}
+    if constraint == 'nonempty_enum': items['items'] = {'enum': ['known']}
+    if constraint == 'prefixItems': items['prefixItems'] = [{'const': 'first'}]
+    contract = OutputContract(role='policy_evidence_assessment', semantic_validator='fixture/v1', schema={
+        'type': 'object', 'properties': {'verdict': {'enum': ['insufficient']}, 'refs': items},
+        'required': ['verdict', 'refs']})
+    request = {'user': '{}', 'output_contract': contract.model_dump(mode='json', by_alias=True)}
+    assert recover_projection(raw, contract, request) is None
+    assert raw['refs'] == ['foreign']
+
+
+def test_exhausted_empty_collection_repairs_reuse_raw_without_resetting_slots(tmp_path, monkeypatch):
+    from edara.framework.execution import shape_recovery, output_diagnostics
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.execution.correction import consumed_output_receipt, _history
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.p1a.db import Database
+    from edara.framework.p1a.client import LiveModelClient
+    from tests.framework.test_execution_operations import _job, _raw
+    from tests.framework.test_p1a_live_ledger import _profile
+    db = Database(tmp_path/'research.db'); sent = []
+    contract = OutputContract(role='topic_core_exploration', semantic_validator='fixture/v1', schema={
+        'type': 'object', 'properties': {'verdict': {'enum': ['needs_more']},
+            'reason': {'type': 'string'}, 'read_refs': {'type': 'array', 'items': {'enum': []}}},
+        'required': ['verdict', 'reason', 'read_refs']})
+    bad = {'verdict': 'needs_more', 'reason': 'Independent evidence is absent.', 'read_refs': ['failed-read']}
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content']); sent.append(packet)
+        value = {'repairs': [{'field': '/read_refs/0', 'operation': 'set', 'value': ''}]} if packet.get('mode') else bad
+        return _raw(prepared, model=profile.model, content=json.dumps(value))
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    material = shape_recovery.repair_material
+    try:
+        with execution_scope(db, kind='fixture', budget_microusd=200_000, config={}):
+            _job(db, 'empty-original'); client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+            with monkeypatch.context() as old:
+                old.setattr(output_diagnostics, 'project_empty_collections', lambda value, contract: (value, []))
+                old.setattr(shape_recovery, 'repair_material', lambda *a, **kw: material(*a, collection_repair=False))
+                with pytest.raises(OutputIssue, match='exhausted'):
+                    client.complete_json('Independent task', '{}', job_id='empty-original',
+                        kind=contract.role, output_contract=contract)
+            original = client.last_call_id; operations = OperationService(db.conn)
+            before = operations.get(original); budget = RuntimeService(db.conn).budget()
+            history = _history(db.conn, original)
+            assert len(history) == 2 and len(sent) == 3
+            for child in db.fetchall("SELECT operation_id FROM execution_operations WHERE operation_id!=?", (original,)):
+                operation = operations.get(child['operation_id'])
+                assert shape_recovery.validate_request(db.conn, operation['job_id'], operation['request'])
+            monkeypatch.delenv('DEEPSEEK_API_KEY')
+            resumed = LiveModelClient(db, _profile(), budget_microusd=0)
+            expected = {**bad, 'read_refs': []}
+            assert resumed.complete_json('Independent task', '{}', job_id='empty-original',
+                kind=contract.role, output_contract=contract) == expected
+            receipt = consumed_output_receipt(db.conn, original)
+            assert receipt['result'] == expected
+            assert receipt['metadata']['unconsumed_collection_members'][0]['value'] == ['failed-read']
+            assert _history(db.conn, original) == history and len(sent) == 3
+            assert RuntimeService(db.conn).budget() == budget
+            after = operations.get(original)
+            for key in ('request', 'raw', 'attempts', 'original_processing'):
+                assert after[key] == before[key]
     finally:
         db.close()
 

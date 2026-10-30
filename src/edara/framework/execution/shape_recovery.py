@@ -11,7 +11,7 @@ from copy import deepcopy
 
 from ..domain.contracts import FrameworkError
 from .output_contract import OutputContract, OutputIssue, _errors, _project, strict_equal
-from .output_diagnostics import unknown_fields, selected_schema, _resolved
+from .output_diagnostics import unknown_fields, selected_schema, _resolved, empty_collections
 from .store import canonical, digest, row, rows, has_table
 
 PROTOCOL = 'output-correction/v8'
@@ -40,7 +40,7 @@ def _node(schema, path):
     return json.loads(json.dumps(_resolved(schema, root)))
 
 
-def specification(value, contract):
+def specification(value, contract, *, collection_repair=True):
     schema = selected_schema(value, contract.output_schema)
     unknown = unknown_fields(value, schema)
     specs = {tuple(path): {'path': list(path), 'operation': 'remove'} for path, _ in unknown}
@@ -75,6 +75,9 @@ def specification(value, contract):
                     specs[tuple(p)] = {'path': p, 'operation': 'set', 'schema': deepcopy(_node(schema, p))}
         else:
             specs[tuple(path)] = {'path': path, 'operation': 'set', 'schema': deepcopy(_node(schema, path))}
+    if collection_repair:
+        for path, _, node in empty_collections(value, schema):
+            specs[tuple(path)] = {'path': path, 'operation': 'set', 'schema': node}
     # A parent repair owns its subtree; never apply a stale child array index.
     paths = sorted(specs, key=lambda p: (len(p), repr(p)))
     selected = []
@@ -179,9 +182,11 @@ def _origin(conn, operation_id):
     return operation, contract, proof, _project(proof['result'], contract)[0]
 
 
-def repair_material(origin, contract, proof, previous, number):
-    specs = specification(previous, contract)
+def repair_material(origin, contract, proof, previous, number, *, collection_repair=True):
+    specs = specification(previous, contract, collection_repair=collection_repair)
     return {'protocol': PROTOCOL, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
+        **({'collection_repair': 'empty-collections/v1'} if collection_repair and
+           empty_collections(previous, contract.output_schema) else {}),
         'correction_number': number, 'source_raw_id': proof['raw_id'],
         'original_output_sha256': digest(proof['result']), 'previous_output_sha256': digest(previous),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
@@ -215,6 +220,7 @@ def correct(client, operation_id, *, job_id, error):
                     material = json.loads(OperationService(conn).get(calls[0]['operation_id'])['request']['user'])
                     if material.get('protocol') != PROTOCOL or material['previous_output_sha256'] != digest(previous):
                         raise OutputIssue('Original correction slots are already consumed by another recovery')
+            specs = material['repair_specification']
             child, saved_op = _child(conn, origin, number, material, job_id)
             child_contract = OutputContract(role='output_correction', schema=material['output_schema'],
                                             semantic_validator='schema-fields/v1')
@@ -282,7 +288,8 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         fact = json.loads(item['result_json']); number = fact['number']
         child = operations.get(fact['correction_operation_id'])
         request = child['request']; material = json.loads(request['user'])
-        expected = repair_material(origin, contract, proof, previous, number)
+        expected = repair_material(origin, contract, proof, previous, number,
+            collection_repair=material.get('collection_repair') == 'empty-collections/v1')
         slot = RuntimeService(conn)._command(f'output-correction:{operation_id}:{number}', {
             'origin_operation_id': operation_id, 'request_hash': origin['request_hash'],
             'raw_hash': origin['raw']['raw_hash'], 'material': material})
@@ -372,7 +379,8 @@ def validate_request(conn, job_id, request):
         previous = failed_candidate(conn, child, previous, contract, json.loads(child['request']['user']))
         if not strict_equal(previous, fact.get('candidate')):
             raise FrameworkError('output_correction_unbound', 'Second repair must retain the verified first failure')
-    expected = repair_material(origin, contract, proof, previous, number)
+    expected = repair_material(origin, contract, proof, previous, number,
+        collection_repair=material.get('collection_repair') == 'empty-collections/v1')
     expected_contract = OutputContract(role='output_correction', schema=expected['output_schema'],
                                       semantic_validator='schema-fields/v1')
     if material != expected or request['output_contract'] != expected_contract.model_dump(mode='json', by_alias=True):

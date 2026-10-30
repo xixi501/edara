@@ -188,8 +188,11 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
                     for c in ('source_semantics','unit_conditions','relevance','deduplication','coverage')]}
             else:
                 evidence=material['exploration']
-                assert evidence['facts'] and not evidence['pending'] and not evidence['unknown']
-                value={'atom_id':material['target']['atom_id'],'verdict':'sufficient',
+                assert not evidence['pending'] and not evidence['unknown']
+                if not evidence['facts']:
+                    from edara.framework.policy.topic_core_contracts import exploration_unavailable_sources
+                    assert exploration_unavailable_sources(material)
+                value={'atom_id':material['target']['atom_id'],'verdict':'sufficient' if evidence['facts'] else 'gap',
                     'query_refs':[x['query_ref'] for x in evidence['queries']],
                     'read_refs':[x['read_ref'] for x in evidence['reads']],
                     'fact_refs':[x['fact_ref'] for x in evidence['facts']],
@@ -212,7 +215,7 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
                          'evidence_refs':fact_refs[:1],'reason':'Exact reviewed relation evidence for the mechanism'},
                         {'relation':'counterexample','status':'not_observed','evidence_refs':[],
                          'reason':'No reviewed counterexample in this bounded fixture'},
-                        {'relation':'boundary','status':'found','evidence_refs':[x['read_ref'] for x in evidence['reads'][:1]],
+                        {'relation':'boundary','status':'found' if evidence['reads'] else 'insufficient','evidence_refs':[x['read_ref'] for x in evidence['reads'][:1]],
                          'reason':'Only the measured source conditions are supported'},
                         {'relation':'extension','status':'not_applicable','evidence_refs':[],
                          'reason':'The fixture does not establish transfer beyond its scope'},
@@ -589,17 +592,34 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
     redirect_recovery = recover_sources == 'arxiv_redirect'
+    empty_recovery = recover_sources == 'empty_collection'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
     profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources,
-                                         atom_source_recovery=atom_source_recovery)
+                                         atom_source_recovery=atom_source_recovery or empty_recovery)
+    empty_outputs = []
+    if empty_recovery:
+        import base64
+        from edara.framework.providers import live as provider
+        original_send = provider.send_raw
+        async def missing_reads(prepared, configured):
+            packet = json.loads(prepared.body['messages'][-1]['content'])
+            response = await original_send(prepared, configured)
+            if packet.get('kind') == 'core_exploration' and not packet['review_packet']['artifact']['exploration']['reads']:
+                value = json.loads(json.loads(base64.b64decode(response.body_base64))['choices'][0]['message']['content'])
+                value['read_refs'] = ['failed-read-is-not-evidence']
+                value['reason'] = 'Search completed with an unavailable source; no independent read or support is established.'
+                empty_outputs.append(value)
+                return _raw(prepared, model=configured.model, content=json.dumps(value))
+            return response
+        monkeypatch.setattr(provider, 'send_raw', missing_reads)
     if redirect_recovery:
         import httpx
         from tests.framework.test_public_pdf_admission import fixed_http
@@ -619,6 +639,10 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     monkeypatch.setattr('edara.framework.policy.runtime._p2_clients', worker_clients)
     def focused_search(self, query, **kwargs):
         self.requests.append(query)
+        if query.startswith('unavailable collection'):
+            return [WorkItem(source='fixture',external_id='unavailable-source',title='Unavailable measurement',
+                authors='Fixture',year='2026',url='https://example.org/unavailable.pdf',
+                abstract='A separate source reporting the conditional mechanism.')]
         if query.startswith('mechanism query'):
             if atom_source_recovery and query.endswith('unavailable' if historical_failure else '0'):
                 return [WorkItem(source='fixture',external_id='unavailable-source',title='Unavailable measurement',
@@ -635,6 +659,19 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     workspace,receipt,baseline=prepare_fresh_case(tmp_path/'focused',profile,focused=True)
     config=fresh_config(receipt,profile)
     runtime=factory_for(profile,parser_config,trace,instances)(workspace,config)
+    if empty_recovery:
+        fixed_policy = runtime.policy
+        class EmptyCollectionPolicy:
+            def select(self, offers, observation, **kwargs):
+                result = fixed_policy.select(offers, observation, **kwargs)
+                offer = next(o for o in offers if o['offer_id'] == result.offer_id)
+                if offer['operation'] == 'atom_evidence_batch':
+                    task = deepcopy(result.research_task)
+                    task['members'][0]['queries'] = ['unavailable collection '+str(i) for i in range(4)]
+                    result = result.model_copy(update={'research_task': task})
+                return result
+            def audit(self, *a, **kw): return fixed_policy.audit(*a, **kw)
+        runtime.policy = EmptyCollectionPolicy()
     if historical_failure:
         from edara.framework.providers import live as provider
         from edara.framework.policy.model import PolicyModel
@@ -710,6 +747,17 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if empty_recovery:
+            assert len(empty_outputs) == 1
+            db = runtime.memory
+            assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n'] == 0
+            records = topic_core.records(db.conn, kind='core_exploration')
+            record = next(r for r in records if r['target_id'] == empty_outputs[0]['atom_id'])
+            assert record['status'] == 'gap' and record['result']['read_refs'] == [] and not record['result']['fact_refs']
+            assert record['result']['reason'] == empty_outputs[0]['reason']
+            from edara.framework.execution.correction import consumed_output_receipt
+            output = consumed_output_receipt(db.conn, record['call_id'])
+            assert output['metadata']['unconsumed_collection_members'][0]['value'] == ['failed-read-is-not-evidence']
         if redirect_recovery:
             urls = [str(r.url) for r in public_requests]
             assert 'https://arxiv.org/pdf/2601.01234v2.pdf' in urls

@@ -2,6 +2,8 @@
 
 ## 2026-10-31 最新维护：X130
 
+最新维护：第 26、27 步均已发布，第 28 步错误引用失败读取 ID，`read_refs.items.enum=[]` 却生成逐元素填值纠错，两个槽位均不可能通过。任务隔离生效，整体已自动进入第 29 步；维护暂停到 revision 14、无 worker，第 29 步原选择已付费返回。修复按冻结 schema 确定唯一合法空集合，将原成员保留为元数据；组合缺陷使用有合法答案的集合修复，旧槽位请求照原字节核验。459 项恢复检查与 18 项科学链路检查通过，包含两条完整 Plan Gate 流程。真实副本经原技术恢复回执发布第 28 步 `needs_more`，零调用、零新 Review，原两次失败、费用和记录不变。证据 `evaluation/manifests/empty-collection-recovery-20261031.json`，源码 `f0004482`；快照 `mainline-recovery-20261031/before-empty-collections.sqlite`，staging 同组 `empty-collections`。暂停时累计 7,109,681 microUSD，unknown 占用 1,543,720，可用 11,346,599，总额仍为 20 美元。以下为较早维护现场。
+
 PDF 修复已提交并普通同步（实现 `819c90a7d`，验收绑定 `6cfd5cc6c`）。只读预检确认暂停 revision 12、无 worker、原预算与授权后，原 execution 已接续为 running revision 13；具名会话 `edara-mainline-live-redirect`，启动日志 `mainline-recovery-20261031/live-redirect-worker.log`，五分钟只读监测 `edara-mainline-monitor` 已重启，Workbench 也已更新。第 26 步复用原付费选择继续独立 Core Exploration；启动瞬间费用和 unknown 占用不变。继续至 `plan_reviewed`，不运行实验。下文为修复前证据。
 
 后续最新维护（优先于下列 revision 11 启动快照）：真实第 24 步对三个历史短查询核心继续补证并完成，第 25 步普通候选失败后自动继续；第 26 步已选择 Core Exploration。检查失败 HTTP 回执发现 arXiv 重定向被客户端追加 `.pdf` 改回原地址，已合作式暂停到 revision 12、无 worker。X127 小修复将身份规范化与实际重定向分开，并通过旧回执证明恢复资格，仍共用每来源三次上限。第 26 步原付费选择在真实副本复用到下一个未付评估边界，零调用、零费用变化；16 个来源重新可有界尝试。90 项相关检查和实际下载器到 Plan Gate 的完整测试通过。原同篇公开 PDF 探测成功约 12 MB，仅在 staging 保存，未写研究库或作科学准入。

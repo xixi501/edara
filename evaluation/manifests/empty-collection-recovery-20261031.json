@@ -1,0 +1,99 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X130",
+  "status": "accepted",
+  "source_version": "f000448204ca2e799623cbb66be5b9dd4bfbbf2aaea27ac13c25795f9969498b",
+  "scope": "Frozen empty collection interpretation and satisfiable field correction; retain original correction slots, scientific opinion and cumulative costs.",
+  "prior_acceptance": {
+    "location": "evaluation/manifests/mainline-stage-recovery-20261031.json",
+    "sha256": "574f4608ce5ebaf297722a672dd14d23902a515a900b4dbc0576044789904542",
+    "bound_commit": "d0cb7f22c527b9990a7efb5d82c676378d3b7894"
+  },
+  "checks": {
+    "shared_bounds": true,
+    "bounded_recovery": true,
+    "reviewed_core_revision": true,
+    "history_preserved": true,
+    "independent_gate_complete": true
+  },
+  "tests": [
+    {
+      "log": "initial.log",
+      "passed": 459,
+      "seconds": 27.35,
+      "sha256": "4e318cec1b629f9b74bd1ded937d320f79d95d790a6e6526836977c0bd494d17"
+    },
+    {
+      "log": "chain.log",
+      "passed": 18,
+      "seconds": 368.64,
+      "sha256": "d22eaf3c708e98beabae7379cdad294767f1d6a90d98f9d322a7edfa40d8f578"
+    }
+  ],
+  "historical_replay": {
+    "passed": true,
+    "source_version": "f000448204ca2e799623cbb66be5b9dd4bfbbf2aaea27ac13c25795f9969498b",
+    "real_model_calls": 0,
+    "new_reviews": 0,
+    "paid_history_unchanged": true,
+    "budget_unchanged": true,
+    "failed_corrections_retained": 2,
+    "step": 28,
+    "published_verdict": "needs_more",
+    "next_boundary": "policy_selection",
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 7109681,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 11346599,
+      "budget_revision": "4d8803c986b9c06904f49794f6d2947f56849f4f0f6e6aa14391dde29caa3d89"
+    }
+  },
+  "historical_replay_sha256": "8e22d1437368f913e55322e2de66fc6106c3e4379f6c1434bca82442971402f4",
+  "validation_notes": [
+    "Registered output-role matrix includes empty enum, boolean-false items, and combined shape defects. Required or possible evidence is never locally discarded.",
+    "Captured original output and two exhausted v8 correction requests verify after restart. Local recovery makes no model call, retains the raw and costs, and does not reset slots.",
+    "A failed source and an invalid read reference traverse local interpretation, a qualified gap, independent scientific review and Plan Gate. Another full chain reuses earlier paid incomplete opinions through Plan Gate.",
+    "Historical database copy uses the immutable task-recovery command, publishes original step 28 as needs_more and stops at the following planning boundary with network disabled. Historical calls, raw, attempts, fees, failures and reviews are unchanged.",
+    "Shared query limits and CoreSet revision acceptance from the prior source-bound manifest remain in force; no new budget, model retry ledger or scientific approval rule was introduced."
+  ],
+  "inputs": [
+    {
+      "path": "src/edara/framework/execution/output_diagnostics.py",
+      "sha256": "02d1a274117d5d37e0adcc4e53f426d24f3866b09d8f6d77ede39ceca31e386f"
+    },
+    {
+      "path": "src/edara/framework/execution/output_projection.py",
+      "sha256": "fa10d5f628a15a14240d4d0c07b4d7e06f3767865e3881c1f1fc6f3d71b8013d"
+    },
+    {
+      "path": "src/edara/framework/execution/shape_recovery.py",
+      "sha256": "45ad3db321082ae390a3d381efe63030708aa080813e0df01c958561390473bf"
+    },
+    {
+      "path": "tests/framework/test_mainline_recovery.py",
+      "sha256": "0fc313470a9c5a096e123d8895f31a01534b0a49e284f91506f340be0c8010fe"
+    },
+    {
+      "path": "tests/framework/test_core_exploration_recovery.py",
+      "sha256": "44b30e5d587b106c7deed95c0faa751e010e1d49def88e5a0242bf871d404a0b"
+    },
+    {
+      "path": "tests/framework/test_fresh_topic_workflow.py",
+      "sha256": "3505683e2eceae004e0857ffd8779505a5f7caf39222adb89093d1ac01827ac9"
+    }
+  ],
+  "live_boundary": {
+    "status": "paused",
+    "control_revision": 14,
+    "worker_started_by_validation": false,
+    "budget_increase": false,
+    "real_model_calls": 0
+  }
+}

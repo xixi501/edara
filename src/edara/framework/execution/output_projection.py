@@ -14,6 +14,7 @@ EVIDENCE_ALIAS_VERSION = "output-review-evidence-alias/v1"
 ATOMIZER_LIMITATION_VERSION = "output-atomizer-limitations/v1"
 REVIEW_PACKET_ECHO_VERSION = "output-review-packet-echo/v1"
 UNCONSUMED_VERSION = "output-undeclared-fields/v1"
+EMPTY_COLLECTION_VERSION = "output-empty-collections/v1"
 
 
 def _exact_members(value, expected):
@@ -200,12 +201,17 @@ def recover_projection(raw, contract, request):
         'research_reviewer', 'research_arbiter', 'output_correction'} or contract.role.startswith('topic_') or
         contract.role in {'policy_author_' + kind for kind in _AUTHORS})
     unconsumed = []
+    empty = []
     if registered:
-        from .output_diagnostics import project_undeclared
+        from .output_diagnostics import project_undeclared, project_empty_collections
         candidate, unconsumed = project_undeclared(candidate, contract)
         if unconsumed:
             metadata['unconsumed_fields'] = unconsumed
             changes.extend({'rule': 'undeclared_field_retained', **item} for item in unconsumed)
+        candidate, empty = project_empty_collections(candidate, contract)
+        if empty:
+            metadata['unconsumed_collection_members'] = empty
+            changes.extend({'rule': 'frozen_empty_collection', **item} for item in empty)
     if not changes:
         return None
     try:
@@ -214,7 +220,7 @@ def recover_projection(raw, contract, request):
         return None
     return {**value, "metadata": {**metadata, **value["metadata"]},
             "changes": [*changes, *value["changes"]],
-            "recovery_protocol": (UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
+            "recovery_protocol": (EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
                                   ATOMIZER_LIMITATION_VERSION if limitation_changes else
                                   EVIDENCE_ALIAS_VERSION if short_alias_changes else
                                   "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}

@@ -34669,7 +34669,7 @@
         "fixed_tests": [
           "tests/framework/test_topic_core_contracts.py::test_system_packet_excludes_old_artifacts_and_out_of_scope_questions",
           "tests/framework/test_topic_core_contracts.py::test_reading_selection_preserves_every_paper_disposition",
-          "tests/framework/test_topic_core_contracts.py::test_core_count_is_not_truncated_by_a_fixed_portfolio_limit",
+          "tests/framework/test_core_source_selection.py::test_reviewed_source_bound_never_caps_atom_count_or_accepts_another_source",
           "tests/framework/test_topic_core_contracts.py::test_core_set_requires_complete_partition_and_explicit_rq_coverage",
           "tests/framework/test_topic_core_contracts.py::test_semantic_merge_retains_each_distinct_condition",
           "tests/framework/test_topic_core_contracts.py::test_independent_core_review_requires_semantics_and_whole_rubric",
@@ -36706,8 +36706,8 @@
       },
       "maintenance": {
         "offline_validation": {
-          "status": "passed",
-          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json#offline_validation",
           "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
           "real_model_calls": 0
         }
@@ -36822,8 +36822,8 @@
       },
       "maintenance": {
         "offline_validation": {
-          "status": "passed",
-          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json#offline_validation",
           "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
           "real_model_calls": 0
         }
@@ -36930,8 +36930,8 @@
       },
       "maintenance": {
         "offline_validation": {
-          "status": "passed",
-          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json#offline_validation",
           "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
           "real_model_calls": 0
         }
@@ -36941,6 +36941,211 @@
         "commits": [],
         "preserve_evidence": true,
         "strategy": "git_revert"
+      }
+    },
+    {
+      "feature_id": "P333-X123",
+      "title": "Autonomous reviewed replacement of unavailable core sources",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Accepted source membership cannot evolve after source access failure, leaving the Policy without executable work.",
+      "expected_behavior": "Before CoreSet acceptance, use existing core_sources_draft and independent core_sources_review to omit or replace inaccessible selected sources within the frozen candidate pool. Preserve all previous selections, reviews, HTTP failures, operations and cumulative fees. Bound recovery to three new source proposals per round; source access constraints are not scientific rejection. When alternatives or recovery allowance are exhausted, report exact blockers and the exhausted boundary without asking the user to procure papers.",
+      "non_goals": [
+        "No real run resume in this change; no historical rewrite, new budget, automatic scientific acceptance or user paper procurement."
+      ],
+      "authoritative_docs": [
+        "docs/CONTEXT.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md"
+      ],
+      "consumers": [
+        "Policy source workflow",
+        "Workbench",
+        "Source Admission"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X110",
+          "P333-X120"
+        ],
+        "components": [
+          "Existing source ReviewPacket, public-source waits, R2 jobs/fees and child-owned parser lock. Archived user_materials belongs to retired storage and is not reintroduced."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "50c770547d9fc7bbea8781d0416a1399494baa82",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/topic_core.py",
+            "sha256": "b777724a38b0257dcef71692b9a496ed3343620aa77c293ed88ffa61f560418b"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core_contracts.py",
+            "sha256": "83755f5ba6406850c739196c9aa0c140e66ea68f43d14580cbfeee57ed17ac2d"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core_materials.py",
+            "sha256": "4bc0ec4e013a090a78c6c7f47da18eaeb8262f2aea7cf676ffab39ca341d50bc"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "388706ab7c2aa68f4cf5634541256769ad311283f2b3daa2de8e0101842ea3d9"
+          }
+        ],
+        "input_bundle_sha256": "27d41460d7d5c3806998966d4eb529947638a1a2af605b3d3f1318fc210d8e68",
+        "observation": "Registered before implementation. Baseline input bytes match HEAD; pre-existing AGENTS.md edits are user-owned. Live research remains read only."
+      },
+      "implementation": {
+        "boundary": "Before CoreSet acceptance, use existing core_sources_draft and independent core_sources_review to omit or replace inaccessible selected sources within the frozen candidate pool. Preserve all previous selections, reviews, HTTP failures, operations and cumulative fees. Bound recovery to three new source proposals per round; source access constraints are not scientific rejection. When alternatives or recovery allowance are exhausted, report exact blockers and the exhausted boundary without asking the user to procure papers.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/policy/topic_core_materials.py",
+          "src/edara/framework/policy/loop.py",
+          "tests/framework/test_core_source_recovery.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/search_obligations.py",
+          "src/edara/framework/ui/current.py",
+          "src/edara/framework/ui/static/rounds.js",
+          "tests/framework/test_fresh_topic_workflow.py",
+          "tests/framework/test_topic_core_round_browser.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_core_source_recovery.py::test_drop_or_replace_requires_new_independent_review_and_keeps_history",
+          "tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan",
+          "tests/framework/test_topic_core_round_browser.py::test_source_recovery_boundary_explains_autonomous_selection_without_upload"
+        ],
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline fixed-provider and local-process validation; real research is not resumed."
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/source-recovery-parser-20261030.json#offline_validation",
+          "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb",
+          "real_model_calls": 0
+        }
+      }
+    },
+    {
+      "feature_id": "P333-X124",
+      "title": "Bounded cancellable queue for the workspace parser slot",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Three source workers fail when another child owns the single workspace parser slot.",
+      "expected_behavior": "Reuse the child-owned cross-process parser lock. Wait locally before importing parser models, with separate bounded queue and parse deadlines and cooperative execution cancellation. Downloads and model work remain bounded by the existing worker pool; waiting does not purchase another Policy decision or retry a source.",
+      "non_goals": [
+        "No real run resume in this change; no historical rewrite, new budget, automatic scientific acceptance or user paper procurement."
+      ],
+      "authoritative_docs": [
+        "docs/CONTEXT.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md",
+        "docs/ARCHITECTURE.md"
+      ],
+      "consumers": [
+        "Policy source workflow",
+        "Workbench",
+        "Source Admission"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X121"
+        ],
+        "components": [
+          "Existing source ReviewPacket, public-source waits, R2 jobs/fees and child-owned parser lock. Archived user_materials belongs to retired storage and is not reintroduced."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "50c770547d9fc7bbea8781d0416a1399494baa82",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/p1a/parser.py",
+            "sha256": "387808ba0ed013c9716149b8a495cd32cca9502e7509ed91a45752d06b2935ab"
+          },
+          {
+            "path": "src/edara/framework/p1a/docling_child.py",
+            "sha256": "50bf6a467302a62f78b88856af39e6865a1d2445ff3ac836ba586025a1f3bf6e"
+          }
+        ],
+        "input_bundle_sha256": "17bfedec24cce03d53ffa24a3fb391b44ba61515f6eb33634e78da110cd63ec8",
+        "observation": "Registered before implementation. Baseline input bytes match HEAD; pre-existing AGENTS.md edits are user-owned. Live research remains read only."
+      },
+      "implementation": {
+        "boundary": "Reuse the child-owned cross-process parser lock. Wait locally before importing parser models, with separate bounded queue and parse deadlines and cooperative execution cancellation. Downloads and model work remain bounded by the existing worker pool; waiting does not purchase another Policy decision or retry a source.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/p1a/parser.py",
+          "src/edara/framework/p1a/docling_child.py",
+          "tests/framework/test_parser_queue.py",
+          "src/edara/framework/p1a/ingest.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_parser_queue.py::test_three_processes_queue_at_single_slot_and_release_after_exit",
+          "tests/framework/test_parser_queue.py::test_pause_cancels_real_queued_child_without_a_call"
+        ],
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline fixed-provider and local-process validation; real research is not resumed."
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/source-recovery-parser-20261030.json#offline_validation",
+          "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb",
+          "real_model_calls": 0
+        }
       }
     }
   ],

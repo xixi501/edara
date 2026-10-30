@@ -110,6 +110,7 @@ def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path, *,
         workspace=parser_workspace,
         resources_sha256=parser_config["resources_sha256"],
         timeout=int(parser_config.get("timeout", 600)),
+        queue_timeout=parser_config.get("queue_timeout", 1800),
         workspace_lock=workspace_lock,
     )
     parsed = parser.parse(raw)

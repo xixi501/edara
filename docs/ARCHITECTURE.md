@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+X123 的 `core-source-recovery/v1` 是原 CoreSources 提案及独立 ReviewPacket 的技术访问约束。系统把前一已接受清单、Review、不可访问候选与下载回执摘要绑定到新提案；新 Review 接受前继续保留旧清单，接受后由原 `approved_sources` 读取最新合格成员。只在 CoreSet 冻结前开放，每轮最多 3 个恢复提案，不修改旧科学记录、来源 URL 或费用。研究树复用 `_resolved_source_failure`，仅对已审核排除且回执匹配的纯下载任务解除当前阻断；这不是把失败改成完成。
+
+X124 继续使用 Docling child 持有的 workspace 单槽文件锁。轻量子进程等待锁，取得锁后发布启动标记并加载解析器；父进程分别限制排队和转换时长，并通过原 RuntimeService 控制/租约检查取消等待或转换。下载、解析后的模型调用及批次 fan-in 仍走原 Admission 和 R2，不增加调度器或模型调用。
+
 来源待处理查询先从prepared/dispatching/unknown/received_raw调用反向定位可能的来源动作，再沿用原_source_jobs精确decision及同execution后代核验。候选预选本身不赋予恢复权限；保留原顺序、全部未决调用及完整回执，不加载无关已完成来源树，不增加缓存或控制器。
 
 R2的json-empty-members/v1仅解释完整响应中重复集合字段的无效空占位：非空值必须是同一个非空列表或对象，其余差异值仅可为null/空字符串，且逐个替换回去都不符合原冻结字段/容器结构。沿用结构schema投影，忽略枚举、长度、范围及集合成员选择约束，禁止按科学值挑选；标量判词、合法null、空集合、两个不同非空值仍不能选择。证明保存所有重复成员、保留值、路径、原文/结果/结构摘要，原失败和费用不改。完整schema、准确来源引用、关系Critic及后续Core Gate仍正常执行；旧处理器保留原算法。

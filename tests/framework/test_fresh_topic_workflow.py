@@ -12,6 +12,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 from edara.framework.execution.batch import BatchService
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
@@ -46,7 +48,7 @@ CAPTION='Figure 1. A comparison of the bounded response across conditions.'
 EXTRA_TEXT='# Threshold measurement\n\n'+QUOTE+'\n\n'+CAPTION
 
 
-def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
+def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recover_sources=False):
     profile=_profile();monkeypatch.setenv(profile.credential_env,'offline-fixture')
     resources=tmp_path/'parser-resources';resources.mkdir()
     manifest=resources/'resource-manifest.json';manifest.write_text('{}')
@@ -60,6 +62,13 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
         cached.write_bytes(value.model_dump_json().encode());return value
     monkeypatch.setattr(DoclingParser,'_convert',convert)
     def download(url,target,**kwargs):
+        if recover_sources and url=='https://example.org/unavailable.pdf':
+            from edara.framework.domain.contracts import FrameworkError
+            from edara.framework.scout.admission import public_http_receipt
+            receipt=public_http_receipt(url,url,403,{'Content-Type':'text/html'})
+            kwargs['receipt_sink'](receipt)
+            trace.append({'event':'source_unavailable','url':url})
+            raise FrameworkError('public_source_blocked','Fixed inaccessible source; do not retry')
         assert url=='https://example.org/direct.pdf'
         target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(EXTRA_RAW)
         trace.append({'event':'download','path':str(target)});return target
@@ -141,6 +150,10 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                     'reason':'This synthetic source covers all three conditional mechanisms without redundancy',
                     'technical_approach':'Three separately measured source mechanisms',
                     'rq_ids':packet['review_packet']['allowed_rq_ids'],'limitations':[]}],'coverage_gaps':[]}
+                if recover_sources and not material.get('source_recovery'):
+                    unavailable=next(c for c in material['candidates'] if c.get('url')=='https://example.org/unavailable.pdf')
+                    value['items'].append({**value['items'][0],'candidate_id':unavailable['candidate_id'],
+                        'reason':'Independent candidate mechanism to compare with the original source'})
             elif kind=='core_sources_review':
                 chosen=[item['candidate_id'] for item in material['core_sources']['items'] if item['role']=='core']
                 value={'verdict':'accepted','findings':[{'criterion':criterion,'candidate_ids':chosen,
@@ -563,9 +576,10 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch):
+@pytest.mark.parametrize('recover_sources',[False,True],ids=['ordinary','source-recovery'])
+def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     trace=[];instances=[]
-    profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace)
+    profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources)
     def worker_clients(db, config, budget):
         live=LiveModelClient(db,profile,budget_microusd=budget,phase='p2')
         return {'cross':MixedEvidence(db,live),'critic':live,
@@ -578,7 +592,9 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch):
                 title='Threshold evidence',authors='Fixture',year='2026',
                 url='https://example.org/direct.pdf',
                 abstract='A condition-dependent reversal directly measures the target.')]
-        return []
+        return ([WorkItem(source='fixture',external_id='unavailable-source',title='Independent source candidate',
+            authors='Fixture',year='2026',url='https://example.org/unavailable.pdf',
+            abstract='A separate candidate for the conditional mechanism.') ] if recover_sources else [])
     monkeypatch.setattr(Search, 'search', focused_search)
     workspace,receipt,baseline=prepare_fresh_case(tmp_path/'focused',profile,focused=True)
     config=fresh_config(receipt,profile)
@@ -588,6 +604,19 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch):
                         budget_microusd=CAP,audit_model=runtime.audit,config=config)
         result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if recover_sources:
+            records=topic_core.records(runtime.memory.conn,kind='core_sources_draft')
+            reviews=topic_core.records(runtime.memory.conn,kind='core_sources_review')
+            assert len(records)==len(reviews)==2 and all(r['status']=='accepted' for r in reviews)
+            assert len(records[0]['result']['items'])==2 and len(records[1]['result']['items'])==1
+            assert records[1]['packet']['review_packet']['artifact']['source_recovery']['previous_draft_id']==records[0]['record_id']
+            assert sum(x['event']=='source_unavailable' for x in trace)==1
+            from edara.framework.policy.source_reading import public_source_waits
+            assert any(x['status']=='access_blocked' for x in public_source_waits(runtime.memory.conn))
+            for table,original in baseline['protected'].items():
+                current=[dict(r) for r in runtime.memory.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                assert current[:len(original)]==original
+            assert RuntimeService(runtime.memory.conn).budget()['limit_microusd']==CAP
         projection=topic_core.projection(runtime.memory.conn)
         assert 0 < projection['counts']['required'] <= 20
         assert projection['counts']['required'] < 10
@@ -608,6 +637,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch):
             'core_count':projection['counts']['required'],'portfolio_gap':True,
             'per_core_queries_min':4,'per_core_queries_max':8,'per_core_reads_max':4,
             'parallel_task_cap':3,'status':'plan_reviewed','real_model_calls':0,
+            'source_recovery':recover_sources,
         })
     finally:
         runtime.close()

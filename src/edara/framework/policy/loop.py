@@ -852,6 +852,13 @@ reservation. These checks cannot authorize unknown retries or new spending.
                         and not required_source_work_available(fresh)):
                     result=self._run_status('needs_resources','Required selected sources have no executable reading action')
                     result['source_access_waits']=fresh['source_access_waits']
+                    recovery=(fresh.get('topic_core') or {}).get('source_recovery')
+                    if recovery:
+                        result['source_recovery']=recovery
+                        result['resource_boundary']={'code':'source_recovery_'+recovery['status'],
+                            'required_source_refs':[w['source_ref'] for w in required_source_waits(fresh)],
+                            'user_material_required':False,
+                            'reason':'No executable source alternative remains within the current candidate pool and bounded reviewed revisions.'}
                     return result
                 from ..research.policy import is_light
                 from .light import work_available

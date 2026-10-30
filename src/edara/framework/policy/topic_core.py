@@ -137,7 +137,7 @@ def _source_review_for(conn, draft):
     same = {r['record_id'] for r in values if r['kind']=='core_sources_draft'
             and r['result']==draft['result']
             and all(_material(r).get(key)==_material(draft).get(key)
-                    for key in ('candidates','paper_selection','source_selection_policy','source_equivalences'))}
+                    for key in ('candidates','paper_selection','source_selection_policy','source_equivalences','source_recovery'))}
     return next((r for r in reversed(values) if r['kind']=='core_sources_review'
                  and r['target_id'] in same), None)
 
@@ -249,10 +249,19 @@ def action_packet(conn, operation, target_id=None):
     if operation in {'core_sources_draft','core_sources_review'}:
         if not policy:
             raise FrameworkError('topic_core_source_policy_required','Freeze the authorized source-selection policy before using this operation')
-        if core or source_selection:
+        recovery = materials.source_recovery(conn,identity,source_selection)
+        if core or source_selection and not recovery:
             raise FrameworkError('topic_core_sources_frozen','Accepted core sources stay bound for the round')
         latest = _latest(conn,'core_sources_draft',round_id=identity)
         feedback = _source_review_for(conn,latest) if latest else None
+        pending_recovery = bool(latest and recovery and
+            _material(latest).get('source_recovery',{}).get('previous_draft_id') == source_selection['record_id'])
+        if recovery:
+            if operation == 'core_sources_draft' and (recovery['status'] != 'revision_available'
+                    or pending_recovery and not feedback):
+                raise FrameworkError('source_recovery_unavailable','Review the pending proposal or inspect the exhausted source recovery boundary')
+            if operation == 'core_sources_review' and not pending_recovery:
+                raise FrameworkError('topic_core_sources_draft_required','Propose a replacement before independent Review')
         context = {'packet':selection['packet'],'result':selection['result']}
         if operation=='core_sources_draft':
             reviewed_draft = next((r for r in records(conn,round_id=identity,kind='core_sources_draft')
@@ -260,7 +269,8 @@ def action_packet(conn, operation, target_id=None):
             return contracts.build_packet(kind=operation,topic=topic,round_id=identity,
                 paper_selection=context,source_selection_policy=policy,
                 source_equivalences=materials.source_equivalences(conn,identity),
-                source_revision_context={**reviewed_draft,'review':feedback} if feedback and
+                source_recovery=recovery['context'] if recovery else None,
+                source_revision_context={**reviewed_draft,'review':feedback} if feedback and feedback['status']=='needs_revision' and
                     _material(latest).get('paper_selection',{}).get('packet_sha256')==selection['packet_sha256'] else None)
         if not latest or target_id and target_id!=latest['record_id']:
             raise FrameworkError('topic_core_sources_draft_required','Review the exact current source proposal')
@@ -330,7 +340,9 @@ You may explicitly list a few auxiliary/reserve sources when that explains the c
 Unlisted candidates retain their original paper_selection dispositions as unselected material; omission is not a rejection.
 Select one to the frozen max_sources (never above twelve) papers; use fewer when coverage needs fewer. Never fill a quota, take the first twelve,
 favor already processed papers, or reserve a slot for original/seed inputs. A selected seed counts within the same twelve.
-Do not use availability, processing progress or an imagined Idea as scientific selection criteria.
+Do not favor processing progress or an imagined Idea. When source_recovery is present, exclude its unavailable
+sources from core membership and choose alternatives from the remaining pool, or use fewer sources with explicit
+coverage gaps. Access failure is a technical constraint, never a scientific rejection. Preserve the old selection history.
 All unselected papers remain available for later target-specific evidence searches; they need not be read before CoreDraft.
 State unresolved coverage gaps. This is a paper limit, never an atom limit or a cap on later supplementary sources.
 If revising, address the original independent findings with concrete changes; never resample an unchanged rejection.""",
@@ -340,6 +352,8 @@ All four criteria must explicitly cover each selected core source; cite other ca
 Do not repeat every candidate identity or reissue every original relevance disposition. Do not accept the first sources or processed ones.
 Seed/original input is not automatically core and counts if selected. Do not require exactly twelve; reject unjustified filler.
 Check that unselected relevant papers remain available under their original dispositions and that technical gaps are disclosed.
+For source_recovery, review the replacement or reduced selection against the recorded access constraints;
+do not waive scientific coverage because a source is unavailable, and never require users to procure papers.
 Return accepted only if the selected set is scientifically justified; otherwise needs_revision with actionable findings.
 This source-selection acceptance does not accept atoms, CoreSet semantics, evidence relations or scientific sufficiency.""",
 'paper_selection': """Assess this round's source candidates against the supplied Topic and research questions.
@@ -486,11 +500,24 @@ def _projection(conn, identity, *, detail=False):
                     stage='core_review';blockers=['topic_core_review_required']
                 elif review['status']!='accepted':
                     stage='core_revision';blockers=['topic_core_revision_required']
+        recovery = materials.source_recovery(conn,identity,source_selection) if source_selection else None
+        if recovery:
+            base['source_recovery'] = recovery
+            source_draft = _latest(conn,'core_sources_draft',round_id=identity)
+            pending_recovery = bool(source_draft and
+                _material(source_draft).get('source_recovery',{}).get('previous_draft_id') == source_selection['record_id'])
+            source_review = _source_review_for(conn,source_draft) if pending_recovery else None
+            if pending_recovery and not source_review:
+                stage='core_sources_review';blockers=['topic_core_sources_review_required']
+            elif recovery['status']=='revision_available':
+                stage='core_sources_revision';blockers=['source_access_revision_required']
+            else:
+                stage='source_reading';blockers=['source_recovery_'+recovery['status']]
         base.update(status='not_created' if not selection else 'selecting',stage=stage,blocking_reasons=blockers,pending_sources=pending)
         if searched['completed'] and not source_selection:
             base['operations'].append({'operation':'paper_selection','summary':'Screen every current Topic source candidate; preserve accepted/supporting/rejected/deferred reasons'})
         if stage in {'core_sources_selection','core_sources_revision'}:
-            base['operations'].append({'operation':'core_sources_draft','summary':'Select up to twelve source papers by Topic coverage and redundancy; preserve all other candidates'})
+            base['operations'].append({'operation':'core_sources_draft','summary':f"Select at most {policy['max_sources']} source papers by Topic coverage and redundancy; respect recorded access constraints and preserve all other candidates"})
         if stage=='core_sources_review':
             base['operations'].append({'operation':'core_sources_review','target_id':source_draft['record_id'],'summary':'Independently review the exact source selection before source processing'})
         from . import research_scope as scope_module

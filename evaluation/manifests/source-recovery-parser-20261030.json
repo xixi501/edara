@@ -1,0 +1,222 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "validation_id": "source-recovery-parser-20261030",
+  "generated_on": "2026-10-30",
+  "status": "passed",
+  "feature_ids": [
+    "P333-X123",
+    "P333-X124"
+  ],
+  "source_base_commit": "50c770547d9fc7bbea8781d0416a1399494baa82",
+  "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb",
+  "real_model_calls": 0,
+  "additional_inputs": [
+    {
+      "path": "src/edara/framework/ui/static/rounds.js",
+      "sha256": "bac539da2b2e6343f81a43896736047d312b045f450053849814015d450ea110"
+    },
+    {
+      "path": "tests/framework/test_core_source_recovery.py",
+      "sha256": "c80cc4e058b310aa4d9e1f875a35d949b1739aeae387ad6b364bc27bb9a3b2d4"
+    },
+    {
+      "path": "tests/framework/test_parser_queue.py",
+      "sha256": "545e497a3eb10263e0f30d0e909d02ae2b53f1a9042dd906ded8c00605b47edc"
+    },
+    {
+      "path": "tests/framework/test_fresh_topic_workflow.py",
+      "sha256": "a9b910a8d6ea38e60a5a8f1b655b962c8fb74c9a03a55483c58d4c81275fc940"
+    },
+    {
+      "path": "tests/framework/test_topic_core_round_browser.py",
+      "sha256": "8da86004942eef99026ef2daadd1ad2068702f9ca1600e439102b5f331c4c4b9"
+    }
+  ],
+  "offline_validation": {
+    "status": "passed",
+    "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb",
+    "real_model_calls": 0,
+    "checks": {
+      "history_preserved": true,
+      "costs_and_unknown_holds_preserved": true,
+      "independent_source_review_required": true,
+      "frozen_core_immutable": true,
+      "bounded_revisions_per_round": 3,
+      "user_material_required": false,
+      "retry_after_uses_existing_protocol": true,
+      "reviewed_http_receipt_required_to_ignore_failed_download": true,
+      "three_real_processes_serialize_on_existing_parser_lock": true,
+      "queue_and_parse_deadlines_separate": true,
+      "pause_cancels_real_waiting_parser_child": true,
+      "waiting_makes_no_model_call": true,
+      "read_only_browser_projection": true,
+      "focused_source_recovery_reached_plan_reviewed": true
+    },
+    "final_targeted_suite": {
+      "result": "316 passed in 82.03s (0:01:22)",
+      "exit_code": 0,
+      "log_name": "final-suite.log",
+      "log_sha256": "4cb28e1b107fa494d1c8a4dc7061b43e620c8304217c74ff013bad8fae385a30",
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_core_source_recovery.py tests/framework/test_parser_queue.py tests/framework/test_core_source_selection.py tests/framework/test_public_source_wait.py tests/framework/test_policy_source_admission.py tests/framework/test_policy_science.py tests/framework/test_selected_source_wait_recovery.py tests/framework/test_topic_core_contracts.py tests/framework/test_topic_core_gate.py tests/framework/test_policy_offers.py tests/framework/test_parser_environment.py tests/framework/test_fresh_source_processing.py tests/framework/test_feature_registry.py tests/framework/test_topic_core_round_browser.py tests/framework/test_retained_liabilities.py tests/framework/test_research_dfs.py tests/framework/test_dfs_superseded_preparation.py -q",
+      "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb"
+    },
+    "final_source_recovery_workflow": {
+      "result": "1 passed in 185.89s (0:03:05)",
+      "exit_code": 0,
+      "log_name": "final-flow.log",
+      "log_sha256": "bfa921fa749cd9f44d3ed837d05b1a79caa02020ee7adcd8b34b7c1a432a1176",
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan[source-recovery] -q",
+      "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb"
+    }
+  },
+  "checks": {
+    "history_preserved": true,
+    "costs_and_unknown_holds_preserved": true,
+    "independent_source_review_required": true,
+    "frozen_core_immutable": true,
+    "bounded_revisions_per_round": 3,
+    "user_material_required": false,
+    "retry_after_uses_existing_protocol": true,
+    "reviewed_http_receipt_required_to_ignore_failed_download": true,
+    "three_real_processes_serialize_on_existing_parser_lock": true,
+    "queue_and_parse_deadlines_separate": true,
+    "pause_cancels_real_waiting_parser_child": true,
+    "waiting_makes_no_model_call": true,
+    "read_only_browser_projection": true,
+    "focused_source_recovery_reached_plan_reviewed": true
+  },
+  "prior_attempts": [
+    {
+      "result": "44 passed in 22.14s",
+      "exit_code": 0,
+      "log_name": "unit1.log",
+      "log_sha256": "2e8d2fd39edfd82a84b621d969929ef7b3b035e69892ecb26b9a1dd2723bdd4a",
+      "note": "Initial source recovery and parser checks.",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation."
+    },
+    {
+      "result": "223 passed in 36.05s",
+      "exit_code": 0,
+      "log_name": "adjacent1.log",
+      "log_sha256": "d322eb821cf7ac9039f10a44d9c9a455db836389c0ad3f5d832ecacf7c87bf39",
+      "note": "Adjacent admission, contracts, policy, parser, registry and browser checks.",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation."
+    },
+    {
+      "result": "1 failed, 1 passed in 212.53s (0:03:32)",
+      "exit_code": 1,
+      "log_name": "e2e1.log",
+      "log_sha256": "86e47dc2419172de1be24f24fee972a1aed1afd7e1c2c70579f0234a81baaa8a",
+      "note": "Ordinary flow passed; source recovery flow failed because the original pure download failure still blocked the research tree.",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation."
+    },
+    {
+      "result": "55 passed in 30.58s",
+      "exit_code": 0,
+      "log_name": "fix2.log",
+      "log_sha256": "e291e77fcf0db3439da78170cab2434973dee478288b59847c052db0c857bdcd",
+      "note": "Added reviewed source exclusion to the existing research-tree failure resolution; retained liabilities remain blocking.",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation."
+    },
+    {
+      "result": "2 passed in 360.99s (0:06:00)",
+      "exit_code": 0,
+      "log_name": "e2e2.log",
+      "log_sha256": "dffdfe87088724f7820efbde66973e8e756bd32d645ca3caf8099e3c2720c61f",
+      "note": "Ordinary and source-recovery full workflows passed after that fix, before the final menu wording/docstring adjustment.",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation."
+    }
+  ],
+  "live_readonly_verification": {
+    "source_version": "f2b301e5fb7914144d45b26288e15b681209adc4beee5491de3e30b3985e7feb",
+    "executions": [
+      {
+        "execution_id": "exec-d6b9d32c4d7242e28d033f38d7162fd3",
+        "status": "paused",
+        "desired_control": "pause",
+        "control_revision": 39,
+        "acknowledged_revision": 39,
+        "inflight": 0
+      },
+      {
+        "execution_id": "exec-1cb92abd25434188a68839101c229f5f",
+        "status": "waiting",
+        "desired_control": "run",
+        "control_revision": 12,
+        "acknowledged_revision": 12,
+        "inflight": 0
+      }
+    ],
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5394306,
+      "outstanding_hold_microusd": 771860,
+      "unknown_hold_microusd": 771860,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 13833834,
+      "budget_revision": "b90d8fc026a44583e6f00451165f31bd76f7bc52f737fe00c55b1f48be98693a"
+    },
+    "projected_stage": "core_sources_revision",
+    "operations": [
+      {
+        "operation": "core_sources_draft",
+        "summary": "Select at most 8 source papers by Topic coverage and redundancy; respect recorded access constraints and preserve all other candidates"
+      }
+    ],
+    "source_recovery": {
+      "context": {
+        "protocol": "core-source-recovery/v1",
+        "previous_draft_id": "core-record-e0e61664284d65170af2edc6237b0da2",
+        "previous_review_id": "core-record-6c34f84fb2ed75252ee89b78b8475815",
+        "previous_core_candidate_ids": [
+          "input-document:79c5237e3f63953a73f2b0d6894327702ee1f7e981450c251bb1b5cb4f8d7b8f",
+          "input-document:fbd170e2042c32950c3fe97d3a558d89e8a8dffaadc942e774ccb4b751abc123",
+          "sh-69e595eb6a3b333cf927",
+          "sh-8b11431e9455dea26ff3",
+          "sh-9136a09ebc71249b174b",
+          "sh-dc4c0f73ec4f9d0ba0a2",
+          "sh-eec7367226ab6a439efd",
+          "sh-f2c2ee5700e69a9ae0ef"
+        ],
+        "blocked_sources": [
+          {
+            "candidate_id": "sh-69e595eb6a3b333cf927",
+            "status": "access_blocked",
+            "requested_url": "https://arxiv.org/pdf/2603.15377.pdf",
+            "download_job_id": "job-528ed275320a41c8a908b533e1d985b2",
+            "receipt_sha256": "5e3e8ccb2375922435ad96f43b702d9762dfcba7e2e6cfdfb3538d372e0a96cc"
+          },
+          {
+            "candidate_id": "sh-feaf1d2fbe753eb0f178",
+            "status": "access_blocked",
+            "requested_url": "https://doi.org/10.2139/ssrn.6562298",
+            "download_job_id": "job-9b67be59d5ea43138740414b020b7f98",
+            "receipt_sha256": "066d86b7c5aa022baefd4b68e4e72384f75360c09ee9acce603900637e07f596"
+          }
+        ]
+      },
+      "attempts": 0,
+      "max_attempts": 3,
+      "available_candidate_count": 74,
+      "status": "revision_available",
+      "scientific_acceptance": false
+    },
+    "candidate_count": 76,
+    "source_recovery_packet_valid": true,
+    "calls_count": 782,
+    "core_records_count": 21,
+    "database_changes": 0,
+    "real_run_resumed": false
+  },
+  "limitations": [
+    "Only offline fixtures and local subprocesses were exercised; real research was not resumed and no live model call was sent.",
+    "The full workflow uses fixed model, download and parser conversion boundaries; parser concurrency tests use actual child processes and the real workspace lock without loading parser models.",
+    "Replacement is limited to the current candidate pool and three reviewed source proposals per round before CoreSet acceptance.",
+    "Engineering checks do not establish scientific validity or live-provider behavior.",
+    "Test logs and failed fixture artifacts remain in external task staging; only summaries, input bindings and log digests are stored here."
+  ]
+}

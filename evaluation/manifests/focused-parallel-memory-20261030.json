@@ -132,5 +132,16 @@
     "Passing engineering checks do not establish scientific validity.",
     "The saved step-41 empty-key response was not consumed or modified as part of these checks.",
     "The focused live run stopped at a source-access boundary with seven of eight selected core sources processed; no blocked source was retried automatically."
-  ]
+  ],
+  "offline_validation": {
+    "status": "passed",
+    "source_version": "fd568c7902c3e7649da17a32b6b81936eccf49e7589af20a7c06b8e53fd7962c",
+    "real_model_calls": 0,
+    "checks": [
+      "live_fix_regression_suite",
+      "focused_fresh_to_plan_reviewed",
+      "legacy_twelve_source_full_round"
+    ],
+    "scope": "Saved offline validation only; focused_live_run is a separate real-run boundary."
+  }
 }

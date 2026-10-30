@@ -95,6 +95,25 @@ def test_round_switch_keeps_old_reading_and_drafts_out_of_current_round(page,wor
     assert workbench.db.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
 
 
+def test_source_recovery_boundary_explains_autonomous_selection_without_upload(page,workbench,monkeypatch):
+    actual=topic_core.projection
+    def projection(conn,**kwargs):
+        value=actual(conn,**kwargs)
+        return {**value,'stage':'core_sources_revision','status':'selecting',
+            'source_recovery':{'status':'revision_available','attempts':1,'max_attempts':3,
+                'available_candidate_count':7,'context':{'blocked_sources':[
+                    {'requested_url':'https://example.org/unavailable.pdf','status':'access_blocked'}]}}}
+    monkeypatch.setattr(topic_core,'projection',projection)
+    count=workbench.db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+    page.goto(workbench.route())
+    panel=page.get_by_test_id('source-recovery')
+    expect(panel).to_contain_text('系统可通过来源重选与独立审核')
+    expect(panel).to_contain_text('来源修订 1 / 3')
+    expect(panel).to_contain_text('无需手工提供论文')
+    expect(panel).to_contain_text('https://example.org/unavailable.pdf')
+    assert workbench.db.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
+
+
 def test_core_counts_and_full_detail_are_distinct_and_loaded_on_demand(page,workbench,monkeypatch,tmp_path):
     actual=topic_core.projection
     # Render-contract fixture only; no accepted scientific state is written.

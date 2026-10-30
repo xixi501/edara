@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import difflib
+import errno
 import hashlib
 import importlib.metadata
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 import socket
 import sys
 import threading
+import time
 from contextlib import contextmanager
 
 
@@ -201,7 +203,7 @@ def digital_source_view(text, provenance, pages, page_cells, *, key, kind):
 
 
 @contextmanager
-def parser_slot(directory):
+def parser_slot(directory, timeout=1800):
     """The child owns the slot until its own process exits, including orphans."""
     with (directory / "owner.lock").open("a+b") as handle:
         handle.seek(0, os.SEEK_END)
@@ -209,15 +211,22 @@ def parser_slot(directory):
             handle.write(b"0")
             handle.flush()
         handle.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            raise ParserBusy("Another Docling child owns the workspace parser slot") from exc
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in {errno.EACCES, errno.EAGAIN}:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise ParserBusy("The workspace parser queue exceeded its time limit") from exc
+                time.sleep(min(0.1, max(0, deadline-time.monotonic())))
         try:
             yield
         finally:
@@ -353,7 +362,7 @@ if __name__ == "__main__":
     try:
         request = json.loads((directory / "request.json").read_text(encoding="utf-8"))
         threading.Thread(target=parent_lifetime, args=(request,), daemon=True).start()
-        with parser_slot(Path(request["slot"])):
+        with parser_slot(Path(request["slot"]), request.get('queue_timeout',1800)):
             (directory / "child.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
             value = convert(directory)
     except ParserBusy as error:

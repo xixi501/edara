@@ -360,6 +360,76 @@ def reading_priority(conn):
 
 
 
+SOURCE_RECOVERY_LIMIT = 3
+
+
+def reviewed_source_exclusion(conn, job_id):
+    """A preserved failed GET can cease blocking after an accepted replacement."""
+    from .topic_core import approved_sources, records
+    job = row(conn,'SELECT * FROM jobs WHERE job_id=?',(job_id,))
+    if not job or job['kind'] != 'admission_download' or not research_rounds.job_in_round(conn,job_id):
+        return False
+    # This exception is for a pure GET, never a model task or its descendants.
+    if (row(conn,'SELECT 1 FROM jobs WHERE parent_job_id=? LIMIT 1',(job_id,))
+            or row(conn,'SELECT 1 FROM calls WHERE job_id=? LIMIT 1',(job_id,))):
+        return False
+    if has_table(conn,'execution_operations') and row(conn,'SELECT 1 FROM execution_operations WHERE job_id=? LIMIT 1',(job_id,)):
+        return False
+    accepted = approved_sources(conn)
+    if not accepted:
+        return False
+    current = {x['candidate_id'] for x in accepted['result']['items'] if x['role']=='core'}
+    values = records(conn)
+    drafts = {r['record_id']:r for r in values if r['kind']=='core_sources_draft'}
+    reviewed = {r['target_id'] for r in values if r['kind']=='core_sources_review' and r['status']=='accepted'}
+    receipts = [json.loads(r['payload']) for r in rows(conn,
+        "SELECT payload FROM events WHERE kind='public_source_http_receipt' AND reference=?",(job_id,))]
+    seen = set()
+    while accepted and accepted['record_id'] not in seen and accepted['record_id'] in reviewed:
+        seen.add(accepted['record_id'])
+        recovery = accepted['packet']['review_packet']['artifact'].get('source_recovery',{})
+        for proof in recovery.get('blocked_sources',[]):
+            if proof['download_job_id'] != job_id or proof['candidate_id'] in current:
+                continue
+            if any(r.get('job_id')==job_id and r.get('execution_id')==job['execution_id']
+                   and digest(r)==proof['receipt_sha256'] for r in receipts):
+                return True
+        accepted = drafts.get(recovery.get('previous_draft_id'))
+    return False
+
+
+def source_recovery(conn, round_id, accepted):
+    """Technical eligibility for a new source proposal; never a scientific vote."""
+    if not accepted:
+        return None
+    from .source_reading import public_source_waits, source_wait_for
+    from .topic_core import records
+    selected = {x['candidate_id'] for x in accepted['result']['items'] if x['role'] == 'core'}
+    waits = public_source_waits(conn)
+    candidates = selection_candidates(conn, round_id)
+    blocked = []
+    for candidate in candidates:
+        wait = source_wait_for(waits, candidate['candidate_id'], url=candidate.get('url'))
+        if wait and not wait.get('retry_eligible'):
+            blocked.append({'candidate_id':candidate['candidate_id'], 'status':wait['status'],
+                'requested_url':wait['requested_url'], 'download_job_id':wait.get('download_job_id'),
+                'receipt_sha256':digest(wait.get('receipt') or {'request_ids':wait.get('request_ids',[])})})
+    unavailable = {x['candidate_id'] for x in blocked}
+    if not selected & unavailable:
+        return None
+    attempts = sum(bool(r['packet']['review_packet']['artifact'].get('source_recovery'))
+                   for r in records(conn, round_id=round_id, kind='core_sources_draft'))
+    available = [c['candidate_id'] for c in candidates if c['candidate_id'] not in unavailable]
+    context = {'protocol':'core-source-recovery/v1', 'previous_draft_id':accepted['record_id'],
+        'previous_review_id':accepted['review']['record_id'],
+        'previous_core_candidate_ids':sorted(selected), 'blocked_sources':blocked}
+    return {'context':context, 'attempts':attempts, 'max_attempts':SOURCE_RECOVERY_LIMIT,
+        'available_candidate_count':len(available),
+        'status':'no_accessible_candidates' if not available else
+                 'exhausted' if attempts >= SOURCE_RECOVERY_LIMIT else 'revision_available',
+        'scientific_acceptance':False}
+
+
 def source_selection_projection(conn, round_id, selection, policy, *, detail=False):
     from .topic_core import _latest, _source_review_for, approved_sources
     from .source_reading import public_source_waits, source_wait_for
@@ -369,7 +439,9 @@ def source_selection_projection(conn, round_id, selection, policy, *, detail=Fal
         draft = None
     review = _source_review_for(conn,draft) if draft else None
     accepted = approved_sources(conn,round_id=round_id)
-    if accepted:
+    pending_recovery = bool(draft and accepted and draft['record_id'] != accepted['record_id']
+                            and draft['packet']['review_packet']['artifact'].get('source_recovery',{}).get('previous_draft_id') == accepted['record_id'])
+    if accepted and not pending_recovery:
         draft, review = accepted, accepted['review']
     candidates = {c['candidate_id']:c for c in selection_candidates(conn,round_id)}
     choices = draft['result']['items'] if draft else []
@@ -378,7 +450,7 @@ def source_selection_projection(conn, round_id, selection, policy, *, detail=Fal
     counts['unselected'] = len(frozen_candidates)-len(choices) if draft else len(frozen_candidates)
     selected = [item['candidate_id'] for item in choices if item['role']=='core']
     value = {'policy':policy,'limit':policy['max_sources'],
-        'status':'accepted' if accepted else 'needs_revision' if review else 'drafted' if draft else 'not_created',
+        'status':'accepted' if accepted and not pending_recovery else 'needs_revision' if review else 'drafted' if draft else 'not_created',
         'draft_id':draft['record_id'] if draft else None,'review_id':review['record_id'] if review else None,
         'review_status':review['status'] if review else None,'counts':counts,
         'candidate_count':len(selection['result']['items']) if selection else len(candidates),
@@ -387,7 +459,7 @@ def source_selection_projection(conn, round_id, selection, policy, *, detail=Fal
         'unselected_count':counts['unselected'],'noncore_count':len(frozen_candidates)-counts['core'],
         'selected_candidate_ids':selected,'processing':None}
     facts = {}
-    if accepted:
+    if accepted and not pending_recovery:
         material = selection_materials(conn,round_id,selection['packet'],selection['result'],core_sources=accepted)
         pending = {item.get('candidate_id') for item in material['pending_refs']}
         waits = public_source_waits(conn)

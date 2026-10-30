@@ -367,6 +367,8 @@ def snapshot(conn, *, review_configured=False):
             'candidate_count','relevant_count','selected_count','auxiliary_count','reserve_count','unselected_count','noncore_count',
             'draft_id','review_id','review_status','counts','processing') if key in sources}
     selector = metadata['round_id'] or 'legacy'
+    if projected_core.get('source_recovery'):
+        core['source_recovery'] = projected_core['source_recovery']
     core = {**core, 'detail_url':prefix(conn)+'/topic-core?round_id='+quote(selector, safe='')}
     if metadata['historical']:
         actions = []

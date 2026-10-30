@@ -293,7 +293,7 @@ def _exploration(value, target_hash):
 def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
                  core_set=None, target=None, exploration=None, paper_selection=None, revision_context=None,
                  source_selection_policy=None, core_sources=None, source_revision_context=None,
-                 source_equivalences=(), core_portfolio=None):
+                 source_equivalences=(), core_portfolio=None, source_recovery=None):
     if kind not in KINDS or not isinstance(round_id, str) or not round_id.strip():
         _fail("A known task kind and explicit round identity are required")
     contract = _topic(topic)
@@ -325,6 +325,22 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
         artifact["source_selection_policy"] = deepcopy(_source_policy(source_selection_policy))
     if kind in {"core_sources_draft", "core_sources_review"} and (paper_selection is None or source_selection_policy is None):
         _fail("Core source selection needs frozen candidate dispositions and an explicit policy")
+    if source_recovery is not None:
+        if kind != 'core_sources_draft' or source_recovery.get('protocol') != 'core-source-recovery/v1':
+            _fail('Source recovery belongs to a new source proposal')
+        known = {item['candidate_id'] for item in artifact['candidates']}
+        blocked = source_recovery.get('blocked_sources',[])
+        _subset([item['candidate_id'] for item in blocked],known,'Unavailable source candidates')
+        previous = source_recovery.get('previous_core_candidate_ids',[])
+        _subset(previous,known,'Previous core source candidates')
+        if (not set(previous) & {item['candidate_id'] for item in blocked}
+                or not source_recovery.get('previous_draft_id') or not source_recovery.get('previous_review_id')
+                or any(item.get('status') not in {'access_blocked','retry_exhausted'} for item in blocked)):
+            _fail('Source recovery requires a prior reviewed selection and unavailable selected sources')
+        artifact['source_recovery'] = {key:deepcopy(source_recovery[key]) for key in
+            ('protocol','previous_draft_id','previous_review_id','previous_core_candidate_ids')}
+        artifact['source_recovery']['blocked_sources'] = [
+            _pick(item,('candidate_id','status','requested_url','download_job_id','receipt_sha256')) for item in blocked]
     if source_equivalences:
         if kind != "core_sources_draft":
             _fail("Source equivalence facts belong to their frozen selection draft")
@@ -352,6 +368,8 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
             _fail("Core source choice belongs to another round, scope or candidate selection")
         if kind == "core_sources_review" and source_packet["review_packet"]["artifact"].get("source_equivalences"):
             artifact["source_equivalences"] = deepcopy(source_packet["review_packet"]["artifact"]["source_equivalences"])
+        if kind == 'core_sources_review' and source_packet['review_packet']['artifact'].get('source_recovery'):
+            artifact['source_recovery'] = deepcopy(source_packet['review_packet']['artifact']['source_recovery'])
         artifact["core_sources"] = {"record_id": saved_sources["record_id"],
             "packet_sha256": source_packet["packet_sha256"], **source_draft.model_dump(mode="json")}
         if kind in {"core_draft", "core_review"}:
@@ -525,6 +543,9 @@ def _validate_core_source_choices(raw, material, allowed_rq_ids):
     _unique([digest(value) if isinstance(value, dict) else value for value in source_ids],
             "Selected source identities")
     chosen = {item.candidate_id for item in selected}
+    unavailable = {item['candidate_id'] for item in material.get('source_recovery',{}).get('blocked_sources',[])}
+    if chosen & unavailable:
+        _fail('Unavailable sources cannot remain core in the recovery proposal; choose alternatives or disclose reduced coverage')
     if any(len(chosen & set(group["candidate_ids"]))>1 for group in material.get("source_equivalences", [])):
         _fail("The same paper cannot take multiple core source slots through different candidate identities")
     allowed = set(allowed_rq_ids)

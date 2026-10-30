@@ -1,12 +1,28 @@
 # 操作、恢复与安全边界
 
+## X123–X124：不可访问来源自动重选与 parser 排队
+
+来源获取失败由系统处理，不要求用户寻找或上传论文。CoreSet 尚未通过独立审核时，已接受清单中的来源出现 `access_blocked` 或 `retry_exhausted`，系统通过原 `core_sources_draft` 提出放弃该来源、保留较少来源，或从本轮冻结候选池选择替代来源；随后必须通过新的独立 `core_sources_review`。所有旧清单、Review、下载回执、失败、模型操作及累计费用保留。已冻结 CoreSet 不适用此修订路径；普通 Retry-After 等待继续按原来源重试协议处理。
+
+`core-source-recovery/v1` 把前一清单与 Review ID、不可访问候选、原下载 job 和回执摘要放入系统构造的作者及 Reviewer 作用域。访问状态只约束可选来源，不能变成科学否决；新清单仍须说明问题覆盖与缺口。未通过新 Review 前不采用新成员，也不能直接进入 CoreDraft。最多 3 个恢复提案计入同轮累计额度，重启或派生 execution 不归零；重复未改变的科学提议继续复用原审核意见，不购买另一次投票。
+
+若没有可选候选，或恢复提案额度耗尽且必要读取均不可执行，原 Policy 停在 `needs_resources`，返回 `source_recovery` 和 `resource_boundary`：具体必要来源、`no_accessible_candidates` / `exhausted`、已用/最大修订次数与 `user_material_required=false`。Workbench 核心来源面板显示同一原因及来源 URL。它不自动扩大候选池、预算或研究方向；已有 execution 的控制入口继续生效，补丁安装本身不恢复运行。
+
+研究树复用原来源失败消解检查：只有已接受来源修订链明确绑定原下载 job 与 HTTP 回执摘要、该来源不在当前核心清单、且下载任务没有模型操作或子任务时，才允许保留该失败并继续切换研究路线。原 blocked 状态不改，其他任务和 unknown 仍经过原阻断检查。
+
+parser 复用原 child 持有的 workspace 文件锁，容量仍为 1；争用该槽位的子进程排队，取得锁后才加载解析模型。`parser_config.queue_timeout` 默认 1800 秒，`timeout` 默认 600 秒，分别限制等待与实际解析，均须为正数且不超过一天。父进程等待期间复查原执行的控制与租约，pause/stop/租约失效会取消子进程；子进程退出释放锁。排队不重开下载、Admission 或 Policy step，也不增加模型调用；其他来源的下载和模型工作仍由原 worker 上限约束。
+
+复用边界：本次扩展现有来源提案/独立审核、public-source-wait 和执行控制，不新建恢复控制器或费用账本。已检查归档的 `storage/user_materials.py`：其导入表绑定已退役 Repository，且依赖用户提供材料，不符合当前自动放弃/替换要求，因此不恢复该实现。实验准备的 ResourceBindingService 继续只服务实验资源。
+
+真实 focused execution 保持原 `waiting / revision 12`，旧 execution 保持 `paused / revision 39`；本次仅做离线验证。运行时目录中的原数据和费用不因代码提交而变化。
+
 ## X120–X122：聚焦范围、并行批次与科研记忆
 
 新轮次显式冻结 `edara.research-scope/focused-v1` 与 `source_selection_policy.max_sources=8`。执行配置必须同时冻结 `max_parallel_tasks=3`；实际并发取本地上限、冻结账户 `concurrent` 和任务数的较小值。旧 execution 没有该 scope 时保持原 12 篇、原 need 上限和串行路径，不能把新字段注入旧冻结配置。
 
 核心来源 Review 通过后，系统生成 `process_core_sources` 批次，由既有 AdmissionRunner 处理每篇来源。原子证据批次必须由 Policy 从系统给出的 eligible target 中选择，每个 member 保留 exact target、need、scope 和 queries；worker 使用独立 SQLite connection/context，子任务按稳定 identity fan-in。单个技术失败不取消其他已发送任务，unknown 或未消费原始响应停在对应恢复边界，不自动重发。
 
-`process_core_sources` 的成本预检不得构造普通 CoreDraft/Review packet；它只验证当前 round 的已审核来源清单。读取未筛查来源时必须绑定当前 exact `organize_evidence` Policy action、PolicyRun、action job 和已审核 batch，并与 ordinary `admit_evidence` 授权分开。batch 只返回当前没有 blocking source wait 的成员；access-blocked 来源保留原请求、回执、尝试次数和等待状态，不自动重试，也不长期占用后续 batch。全部必要来源都没有可执行读取动作时，Policy 返回 `needs_resources`，不能改写成 scientific gap。
+`process_core_sources` 的成本预检不得构造普通 CoreDraft/Review packet；它只验证当前 round 的已审核来源清单。读取未筛查来源时必须绑定当前 exact `organize_evidence` Policy action、PolicyRun、action job 和已审核 batch，并与 ordinary `admit_evidence` 授权分开。batch 只返回当前没有 blocking source wait 的成员；access-blocked 来源保留原请求、回执、尝试次数和等待状态，不自动重试，也不长期占用后续 batch。X123 优先提供独立审核的来源修订；修订和必要读取均不可执行时才返回 `needs_resources`，不能把访问失败改写成 scientific gap。
 
 2026-10-30 真实 focused round `round-c464a27b297660d183de4b5d38898a4f` 已处理 7/8 个已选核心来源，实际并发使用 3 个 worker。最终两个公开来源被记录为 `access_blocked` 且不可自动重试，execution `exec-1cb92abd25434188a68839101c229f5f` 停在 `needs_resources`；Topic 结算 5,394,306 microUSD，保留原 unknown 771,860，新增 unknown 为 0。该边界不构成计划审核或科学完成。
 

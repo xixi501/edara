@@ -8,13 +8,13 @@ import os
 from pathlib import Path
 import subprocess
 import stat
+import sqlite3
 import tempfile
 import time
 import uuid
 
 from ..domain.contracts import FrameworkError
 from ..domain.science import ParsedDocument, ParsedSpan, ParserIdentity
-from ..domain.workspace import AdmissionWait
 
 DOCLING_VERSION = "2.113.0"
 
@@ -86,7 +86,7 @@ class DoclingParser:
     The resource manifest binds both installed package versions and all model
     files. Cached parsed documents bind raw bytes and this entire identity.
     """
-    def __init__(self, python, resources, workspace, resources_sha256, timeout=600, workspace_lock=None):
+    def __init__(self, python, resources, workspace, resources_sha256, timeout=600, workspace_lock=None, queue_timeout=1800):
         # Resolving a venv executable symlink bypasses its pyvenv.cfg on POSIX.
         self.python = Path(python).absolute()
         self.python.stat()  # Keep the explicit interpreter existence check.
@@ -97,6 +97,9 @@ class DoclingParser:
         self.slot.mkdir(parents=True, exist_ok=True)
         self.resources_sha256 = resources_sha256
         self.timeout = timeout
+        if any(type(value) not in (int,float) or not 0 < value <= 86400 for value in (timeout,queue_timeout)):
+            raise FrameworkError('parser_timeout_invalid','Parser and queue timeouts must be positive and at most one day')
+        self.queue_timeout = queue_timeout
         self.identity = ParserIdentity(name="docling", version=DOCLING_VERSION,
             config={"ocr": "rapidocr-onnxruntime", "languages": ["english"], "table_mode": "accurate",
                     "device": "cpu", "threads": 4, "complete_document": True, "generate_parsed_pages": True,
@@ -154,12 +157,45 @@ class DoclingParser:
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             raise FrameworkError("parser_environment_invalid", "Parser environment differs from its locked manifest") from exc
 
+    def _wait_for_child(self, process, work):
+        """Queue time and parse time are separate; control checks never dispatch."""
+        from ..execution.context import current_context_token
+        from ..execution.service import RuntimeService
+        context = current_context_token()
+        conn = None
+        if context:
+            conn = sqlite3.connect(Path(context['database']).as_uri()+'?mode=ro',uri=True)
+            conn.row_factory = sqlite3.Row
+            conn.execute('PRAGMA query_only=ON')
+        queued = time.monotonic()
+        started = None
+        try:
+            while True:
+                if conn:
+                    RuntimeService(conn).assert_dispatch(context['execution_id'],context['owner_token'],context['control_revision'])
+                if process.poll() is not None:
+                    return
+                if started is None and (work/'child.json').exists():
+                    started = time.monotonic()
+                if started is None and time.monotonic()-queued > self.queue_timeout+5:
+                    raise FrameworkError('parser_queue_timeout','The workspace parser queue exceeded its time limit')
+                if started is not None and time.monotonic()-started > self.timeout:
+                    raise FrameworkError('parse_timeout','Docling did not complete within the configured time')
+                try:
+                    process.wait(timeout=0.2)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if conn:
+                conn.close()
+
     def _convert(self, raw, identity, cached):
         with tempfile.TemporaryDirectory(prefix="docling-", dir=self.root) as work, cancellation_event() as (event, cancel):
             work = Path(work)
             (work / "input.pdf").write_bytes(raw)
             request = {"resources": str(self.resources), "manifest_sha256": self.resources_sha256,
-                       "identity": identity, "slot": str(self.slot), "parent_pid": os.getpid(), "cancel_event": event}
+                       "identity": identity, "slot": str(self.slot), "parent_pid": os.getpid(), "cancel_event": event,
+                       "queue_timeout": self.queue_timeout}
             (work / "request.json").write_text(json.dumps(request), encoding="utf-8")
             environment = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "PATH") if key in os.environ}
             environment.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
@@ -174,7 +210,7 @@ class DoclingParser:
                         stdin=subprocess.DEVNULL if event else subprocess.PIPE, stdout=stdout, stderr=stderr, env=environment,
                         creationflags=0x08000000 if os.name == "nt" else 0) as process:
                         try:
-                            process.wait(timeout=self.timeout)
+                            self._wait_for_child(process,work)
                         finally:
                             if process.stdin:
                                 process.stdin.close()
@@ -192,7 +228,7 @@ class DoclingParser:
                 raise FrameworkError("parse_failed", f"Docling child failed: {detail}")
             result = json.loads(result_path.read_text(encoding="utf-8"))
             if result.get("error") == "parser_busy":
-                raise AdmissionWait("The workspace parser slot is occupied", time.time() + 1)
+                raise FrameworkError('parser_queue_timeout',result['detail'])
             if "error" in result:
                 raise FrameworkError(result["error"], result["detail"])
             document = ParsedDocument.model_validate(result)

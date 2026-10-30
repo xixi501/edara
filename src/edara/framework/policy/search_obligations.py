@@ -299,6 +299,8 @@ def core_phase_errors(view, action, operation):
             or action == 'seek_evidence' and operation == 'atom_evidence'):
         return []
     stage = core.get('stage')
+    if core.get('source_recovery') and stage in {'core_sources_revision','core_sources_review'}:
+        return list(core.get('blocking_reasons') or ['source_access_revision_required'])
     searched = core.get('topic_search') or (view.get('search_obligations') or {}).get('topic_search') or {}
     if stage in {'topic_search','startup_required','core_revision','core_sources_revision'}:
         return []

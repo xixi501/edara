@@ -299,7 +299,10 @@ def sync(conn):
 
 
 def _resolved_source_failure(conn, job):
-    """Consume X99's exact completed repair; old source errors remain stored."""
+    """Recognize completed repair or reviewed exclusion; retain original errors."""
+    if job['kind'] == 'admission_download':
+        from .topic_core_materials import reviewed_source_exclusion
+        return reviewed_source_exclusion(conn,job['job_id'])
     if job['kind'] not in {'link', 'policy_admit_evidence'}:
         return False
     descendants = rows(conn, 'WITH RECURSIVE owned(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j JOIN owned p ON j.parent_job_id=p.job_id) SELECT j.* FROM jobs j JOIN owned o ON o.job_id=j.job_id', (job['job_id'],))

@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.engineering-validation/v1",
   "feature_id": "P333-X129",
-  "status": "in_progress",
+  "status": "accepted",
   "source_version": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
   "boundary": "Fixed offline providers through the independent plan Gate; saved actual results on an isolated database copy. Live recovery is separate.",
   "checks": {
@@ -51,6 +51,13 @@
       "failed": 0,
       "seconds": 263.83,
       "coverage": "Final source: full recovery through plan_reviewed, original scientific verdicts, all paid row prefixes, one Core Review, no correction repurchase, terminal replay, stale empty slots and directory scope equivalence."
+    },
+    {
+      "log": "resolution.log",
+      "passed": 9,
+      "failed": 0,
+      "seconds": 6.93,
+      "coverage": "Other Core roles: immutable published selection/source drafts resolve only their original technical wait, without accepting the science; unpublished or scientifically edited outputs stay unresolved."
     }
   ],
   "failure_history": [
@@ -92,8 +99,115 @@
     }
   ],
   "isolated_replay": {
-    "status": "running",
-    "source_version": "d84de2da3772cb045a07e2423d51cf0df6e4120aac77a00c9ae0289383f58505"
+    "source_version": "d84de2da3772cb045a07e2423d51cf0df6e4120aac77a00c9ae0289383f58505",
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "policy_run_id": "policy-6fdb4f9daced1d30",
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5986853,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12469427,
+      "budget_revision": "72b3d9303868893b96d02b92aa4d6ba92c9948e5faeeb112d11a608a6c79512e"
+    },
+    "history": {
+      "calls": {
+        "count": 871,
+        "sha256": "01261dc88116d34b834735155caa76a0fb5ef14b419200bce3e46efe32916c54"
+      },
+      "execution_operations": {
+        "count": 871,
+        "sha256": "523ac328de65471239026bdfe3d23889d58ccc82e83669620a702456dad95d1b"
+      },
+      "execution_raw_responses": {
+        "count": 872,
+        "sha256": "23d74455898c3201caf01c2e17fabe3007325ce2acb30055b6bfbad666d57624"
+      },
+      "execution_response_selections": {
+        "count": 870,
+        "sha256": "11f4ed5957b3f2ba8e6a493a401c495a6f1dcb3db233a8325f6edd8858ebaf0e"
+      },
+      "execution_attempts": {
+        "count": 872,
+        "sha256": "6e3e738d7d733507639047deda8f7e2a941fdeaec9790a179f47ff4ca25e6f49"
+      },
+      "execution_settlements": {
+        "count": 872,
+        "sha256": "894741fe512aac63a5c76785f9d9393b9867bdb5a75b6ec053e8ff4fae63c6a0"
+      },
+      "execution_processing": {
+        "count": 1779,
+        "sha256": "37dd53a56aba35121dc698df2074615ed11d9325d5a5764ffffeaa42455120da"
+      },
+      "reviews": {
+        "count": 1084,
+        "sha256": "53ac507848d1cdc0fd15dcb69a956bfd9118838d4d9a66f8171d7e0341341f27"
+      },
+      "policy_topic_core_records": {
+        "count": 26,
+        "sha256": "9ea959c7ddd48929e7df878dc37344e05d7ef21a3a2cde4356e780017f0c30d4"
+      }
+    },
+    "status": "passed",
+    "records": [
+      {
+        "record_id": "core-record-ed50d470bd343e25e95168134649c41c",
+        "call_id": "call-d3ff85065e985bf4e447d877",
+        "status": "needs_more"
+      },
+      {
+        "record_id": "core-record-4dfbd082e2846f76341560af3b8aac4c",
+        "call_id": "call-ca3ce5c3e29a475d7531f3d6",
+        "status": "gap"
+      },
+      {
+        "record_id": "core-record-8e12d8b555eaa8fb86583cb4a26de9a7",
+        "call_id": "call-8d7a354cc6146e4d67bb4a9d",
+        "status": "needs_more"
+      },
+      {
+        "record_id": "core-record-15c8fcdb07aa9314bd75596d69195d1c",
+        "call_id": "call-1c63c7a2f63a4b38182372d1",
+        "status": "needs_more"
+      }
+    ],
+    "steps": [
+      {
+        "step": 3,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 4,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 5,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 6,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      }
+    ],
+    "history_preserved": true,
+    "budget_unchanged": true,
+    "real_model_calls": 0,
+    "new_core_reviews": 0,
+    "original_explorations_replayed": 4,
+    "source_unchanged": true
   },
   "replay_source_delta": {
     "only_file": "src/edara/framework/policy/research_observation.py",
@@ -191,6 +305,323 @@
     {
       "name": "saved-output-preview.json",
       "sha256": "33bd431f277563dd76407d6732b7dc8d38922756e6b5fc4f97c7d016010dbb04"
+    },
+    {
+      "name": "offline-replay-3.json",
+      "sha256": "ab786dc04c25282348990c142061a09cfc041d1d6fc94fb0deef80b0605d8c53"
+    },
+    {
+      "name": "replay-baseline-3.json",
+      "sha256": "905982f2fed87932934c3ce25771e803c9fe2a9cd63e31240dd3c10b31b017b9"
+    },
+    {
+      "name": "resolution.log",
+      "sha256": "4f9e7d779b8ef1f05df688eeb4b372f042a1ec12894f65dcc0b8967f98a8948c"
+    },
+    {
+      "name": "directory-benchmark.json",
+      "sha256": "e2b0a97d41e50315515e7fc38b19da7e5298b36af4f38c85e63cad132b07446d"
+    },
+    {
+      "name": "live-start.json",
+      "sha256": "14f872a3f6be426b832ba38795a274cd0a2d6affb35c1fa2ed1d0d2ce51169e9"
+    },
+    {
+      "name": "live-verification.json",
+      "sha256": "71e2628baf65ff1a753acad7e0482330c8985fe37a4ec3b90bca7623f395f391"
+    },
+    {
+      "name": "backup.json",
+      "sha256": "52b3cddda6c257bbd3f073a421ed9c86763e2f9cf0ffddbe1df639bf9f47ea6c"
+    },
+    {
+      "name": "replay-3.log",
+      "sha256": "607f4fdcc34b5b69230d8c88c2e57c6bf46036eda9c186549398cd7ef1475088"
+    },
+    {
+      "name": "live-current-status.json",
+      "sha256": "cd85c9c3cce8d22be51beb26ff45ef715ec23475d753032f84ae2a0443aa72ad"
     }
-  ]
+  ],
+  "directory_read_benchmark": {
+    "status": "passed",
+    "source_version": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
+    "before": {
+      "seconds": 6.976627357304096,
+      "sql_statements": 414
+    },
+    "after": {
+      "seconds": 0.005638323724269867,
+      "sql_statements": 6
+    },
+    "count": 5,
+    "collection_hash": "2da9dcd0b4b837cb750784a0a1107be9d5dd21fd6db4cd6ffe51c920b4256647",
+    "same_identities_order_scope": true,
+    "database_changes": 0,
+    "scope": "Only execution-directory construction; not an end-to-end recovery speed claim."
+  },
+  "live_continuation": {
+    "status": "passed",
+    "as_of": "2026-10-30T14:23:06.510117+00:00",
+    "source_version": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "policy_run_id": "policy-6fdb4f9daced1d30",
+    "runtime_status": "running",
+    "control_revision": 5,
+    "records": [
+      {
+        "record_id": "core-record-ed50d470bd343e25e95168134649c41c",
+        "call_id": "call-d3ff85065e985bf4e447d877",
+        "status": "needs_more"
+      },
+      {
+        "record_id": "core-record-4dfbd082e2846f76341560af3b8aac4c",
+        "call_id": "call-ca3ce5c3e29a475d7531f3d6",
+        "status": "gap"
+      },
+      {
+        "record_id": "core-record-8e12d8b555eaa8fb86583cb4a26de9a7",
+        "call_id": "call-8d7a354cc6146e4d67bb4a9d",
+        "status": "needs_more"
+      },
+      {
+        "record_id": "core-record-15c8fcdb07aa9314bd75596d69195d1c",
+        "call_id": "call-1c63c7a2f63a4b38182372d1",
+        "status": "needs_more"
+      }
+    ],
+    "steps": [
+      {
+        "step": 3,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 4,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 5,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 6,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      }
+    ],
+    "latest_step": {
+      "step": 8,
+      "status": "paused",
+      "action": "decide",
+      "error": null
+    },
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5986853,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12469427,
+      "budget_revision": "72b3d9303868893b96d02b92aa4d6ba92c9948e5faeeb112d11a608a6c79512e"
+    },
+    "history_preserved": true,
+    "preserved_tables": {
+      "calls": {
+        "count": 871,
+        "sha256": "01261dc88116d34b834735155caa76a0fb5ef14b419200bce3e46efe32916c54"
+      },
+      "execution_operations": {
+        "count": 871,
+        "sha256": "523ac328de65471239026bdfe3d23889d58ccc82e83669620a702456dad95d1b"
+      },
+      "execution_raw_responses": {
+        "count": 872,
+        "sha256": "23d74455898c3201caf01c2e17fabe3007325ce2acb30055b6bfbad666d57624"
+      },
+      "execution_response_selections": {
+        "count": 870,
+        "sha256": "11f4ed5957b3f2ba8e6a493a401c495a6f1dcb3db233a8325f6edd8858ebaf0e"
+      },
+      "execution_attempts": {
+        "count": 872,
+        "sha256": "6e3e738d7d733507639047deda8f7e2a941fdeaec9790a179f47ff4ca25e6f49"
+      },
+      "execution_settlements": {
+        "count": 872,
+        "sha256": "894741fe512aac63a5c76785f9d9393b9867bdb5a75b6ec053e8ff4fae63c6a0"
+      },
+      "execution_processing": {
+        "count": 1779,
+        "sha256": "37dd53a56aba35121dc698df2074615ed11d9325d5a5764ffffeaa42455120da"
+      },
+      "reviews": {
+        "count": 1084,
+        "sha256": "53ac507848d1cdc0fd15dcb69a956bfd9118838d4d9a66f8171d7e0341341f27"
+      },
+      "policy_topic_core_records": {
+        "count": 26,
+        "sha256": "9ea959c7ddd48929e7df878dc37344e05d7ef21a3a2cde4356e780017f0c30d4"
+      }
+    },
+    "original_verdicts_preserved": true,
+    "new_core_reviews": 0,
+    "original_attempts_unchanged": true,
+    "core_records": [
+      {
+        "kind": "core_draft",
+        "status": "recorded",
+        "count": 1
+      },
+      {
+        "kind": "core_exploration",
+        "status": "gap",
+        "count": 1
+      },
+      {
+        "kind": "core_exploration",
+        "status": "needs_more",
+        "count": 4
+      },
+      {
+        "kind": "core_review",
+        "status": "accepted",
+        "count": 1
+      },
+      {
+        "kind": "core_sources_draft",
+        "status": "recorded",
+        "count": 2
+      },
+      {
+        "kind": "core_sources_review",
+        "status": "accepted",
+        "count": 2
+      },
+      {
+        "kind": "paper_selection",
+        "status": "recorded",
+        "count": 1
+      }
+    ],
+    "database_changes": 0,
+    "recovery_model_calls": 0,
+    "original_exploration_cost_microusd": 10798,
+    "scientific_boundary": "Original needs_more judgments remain incomplete. The live research has not yet been claimed to pass its final plan Gate."
+  },
+  "live_worker": {
+    "as_of": "2026-10-30T14:00:44.225691+00:00",
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "control_revision": 5,
+    "status": "running",
+    "source_version": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
+    "tmux_session": "edara-focused-core-recovery",
+    "log": "live-worker.log",
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5986853,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12469427,
+      "budget_revision": "72b3d9303868893b96d02b92aa4d6ba92c9948e5faeeb112d11a608a6c79512e"
+    }
+  },
+  "continued_research": {
+    "as_of": "2026-10-30T14:26:29.790683+00:00",
+    "execution": {
+      "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+      "status": "running",
+      "desired_control": "run",
+      "control_revision": 5,
+      "inflight": 0,
+      "error": null
+    },
+    "steps": [
+      {
+        "step": 9,
+        "status": "validated",
+        "action": "seek_evidence",
+        "error": null
+      },
+      {
+        "step": 8,
+        "status": "stale",
+        "action": "decide",
+        "error": null
+      },
+      {
+        "step": 7,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 6,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      }
+    ],
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 6060605,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12395675,
+      "budget_revision": "5f11d03637fd647211c26d252d8cef1f1160b25818cd0a3375afdf301703cba8"
+    },
+    "core_records": {
+      "paper_selection": 1,
+      "core_sources_draft": 2,
+      "core_sources_review": 2,
+      "core_draft": 1,
+      "core_review": 1,
+      "core_exploration": 5
+    },
+    "new_research_calls": [
+      {
+        "call_id": "call-4efc032a5e47c1ff4d4450c8",
+        "kind": "policy_selection",
+        "phase": "received",
+        "cost_microusd": 34293
+      },
+      {
+        "call_id": "call-11975962c296e26f5eb75df2",
+        "kind": "output_correction",
+        "phase": "received",
+        "cost_microusd": 39459
+      }
+    ],
+    "worker_count": 1,
+    "policy_correction": {
+      "classification": "task_contract",
+      "field_paths": [
+        "research_task.members.0.search_scope"
+      ],
+      "correction_number": 1,
+      "status": "validated",
+      "original_selection_reused": true,
+      "new_core_reviews": 0
+    }
+  }
 }

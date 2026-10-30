@@ -37651,7 +37651,7 @@
     {
       "feature_id": "P333-X129",
       "title": "Saved Core Exploration consumption and source-access gap continuity",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37704,7 +37704,10 @@
       },
       "implementation": {
         "boundary": "Consume original paid independent verdicts under exact material and receipt bindings; distinguish unresolved coverage from positive acceptance and verified unavailable sources from unprocessed work.",
-        "commits": [],
+        "commits": [
+          "d4f6c39e9804ca7e5f561f8e47a24c5de9ee316c",
+          "ae24e390db8b9f4a5987b5a38aa1ff1acd470415"
+        ],
         "paths": [
           "src/edara/framework/policy/topic_core_contracts.py",
           "src/edara/framework/policy/topic_core.py",
@@ -37713,7 +37716,8 @@
           "tests/framework/test_core_exploration_recovery.py",
           "tests/framework/test_policy_scope_reobserve.py",
           "src/edara/framework/policy/research_observation.py",
-          "tests/framework/test_policy_material_window.py"
+          "tests/framework/test_policy_material_window.py",
+          "tests/framework/test_core_output_consumption.py"
         ]
       },
       "acceptance": {
@@ -37723,7 +37727,8 @@
           "tests/framework/test_core_exploration_recovery.py::test_gap_needs_exact_access_disposition_and_cannot_turn_failure_into_evidence",
           "tests/framework/test_core_exploration_recovery.py::test_paid_exploration_recovery_reaches_independent_plan_gate",
           "tests/framework/test_policy_scope_reobserve.py::test_unstarted_observation_is_rechecked_before_buying_a_selection",
-          "tests/framework/test_policy_material_window.py::test_execution_directory_matches_full_pages_in_active_and_historical_scopes"
+          "tests/framework/test_policy_material_window.py::test_execution_directory_matches_full_pages_in_active_and_historical_scopes",
+          "tests/framework/test_core_output_consumption.py::test_unpublished_sparse_source_response_is_published_without_another_send"
         ],
         "metrics": [
           {
@@ -37760,10 +37765,21 @@
           "reason": null
         }
       },
-      "result": null,
+      "result": {
+        "bound_commit": "ae24e390db8b9f4a5987b5a38aa1ff1acd470415",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/core-exploration-recovery-20261030.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "46373eaaccfd2e68249659fb76b07d928062ca001894dd63d968897d6c737735",
+        "verdict": "accepted",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "d4f6c39e9804ca7e5f561f8e47a24c5de9ee316c",
+          "ae24e390db8b9f4a5987b5a38aa1ff1acd470415"
+        ],
         "preserve_evidence": true
       }
     }

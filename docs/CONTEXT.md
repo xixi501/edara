@@ -1,5 +1,9 @@
 # E-DARA 上下文与决策记录
 
+X129 真实续跑核验（2026-10-30 14:23 UTC）：最终 53 项补验、9 项相邻 Core 消费检查及 155 项相关回归通过，完整夹具到达 plan_reviewed。隔离副本恢复四份真实响应并在下一次新调用前暂停，模型调用为 0；最终源码仅比该副本多一处经范围/顺序/摘要等价核验的执行目录读取优化。真实同一 execution/run 通过普通 resume 进入 revision 5，第 3–6 步全部 done，原判词仍为三份 needs_more、一份 gap；原先第 7 步的 needs_more 也保留。全部原调用、872 份 raw、attempt、settlement、失败 processing 和独立审核逐表摘要不变，原 Core Review 仍只有一份 accepted。四份评估原费用合计 10,798 microUSD，恢复新增调用/费用均为 0；Topic 累计 5,986,853，历史 unknown 占用 1,543,720，上限仍为 20,000,000。worker 正常继续，5 分钟只读监测已恢复；这不表示 needs_more 已变充分或真实研究已通过最终 Plan Gate。目录读取的单次只读测量从 6.98 秒/414 条 SQL 降到 0.006 秒/6 条，整体大库恢复仍需执行完整科研观察与回执核验。证据见下方验收清单。
+
+14:26 UTC 后续核验：原第 8 步空规划槽已保留为 stale，第 9 步 seek_evidence 已 validated 并继续补证。新的 Policy 选择再次偏移 search_scope，X128 的既有有界纠错完成一轮修正，未形成停止条件；原选择 34,293 microUSD 与纠错 39,459 microUSD 均保留。这两笔属于后续新研究，累计变为 6,060,605，unknown 占用仍为 1,543,720；四份旧评估的恢复仍为零新增调用，未重做 Core Review。
+
 X129（2026-10-30）针对四份已付 Core Exploration：两份 needs_more 漏覆盖引用，一份 needs_more 引用包内原论文却被 trace-only 目录排除，一份明确带访问限制的 gap 被旧“相关候选全部读到”硬条件挡住。修复消费条件，保留三份 needs_more 与一份 gap；不补审、不造引用、不要求用户补论文。完整链路另发现兄弟评估发布导致全局快照变化、空 Policy job 旧观察、旧任务技术阻塞消解三个衔接点，均复用现有 pending-output、scope supersession 和 Core 回执验证机制。已检查归档 `runtime/evidence_selection.py`：它只做授权证据配对，不负责独立评估消费，故不迁回旧执行器。具体离线与真实续跑证据见 [X129 验收](../evaluation/manifests/core-exploration-recovery-20261030.json)。
 
 X128 真实续跑核验（2026-10-30 12:28 UTC）：127 项最终离线回归通过；隔离副本复用原付费选择完成一次固定纠错，并进入正常 dispatcher，在首次外部搜索前暂停。真实同一 execution/run 已由普通 resume 进入 revision 3；第 2 步一次纠错通过，状态 validated / seek_evidence，worker 继续运行。原选择 30,638 microUSD 和单次 attempt 保留，新增纠错 32,742 microUSD；累计 5,813,122 microUSD，unknown 占用 1,543,720，Topic 上限 20,000,000。原六个成功成员、所有原始响应/processing/费用与独立审核保留，当前轮 Core Review 仍为一份，没有重新补审；后续状态以运行记录为准。

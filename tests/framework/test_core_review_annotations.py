@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from edara.framework.execution.output import apply_recovery, preview_recovery
+from edara.framework.execution.output import preview_recovery
 from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
 from edara.framework.execution.output_projection import recover_projection
 from edara.framework.execution.context import job_scope
@@ -40,14 +40,17 @@ def test_captured_review_explanation_recovers_and_remains_visible(harness, monke
         preview = preview_recovery(h.db.conn, call)
         assert h.db.conn.total_changes == changes and preview['status'] == 'ready'
         assert preview['allowed_actions'] == ['apply_local_recovery']
-        receipt = apply_recovery(h.db.conn, call, job_id=job)
-        assert receipt['result'] == scientific
-        notes = receipt['metadata']['explanatory_annotations']
+        notes = preview['metadata']['explanatory_annotations']
         assert notes[0]['value'] == NOTE and notes[0]['grants_authority'] is False
         pending = core.unpublished_output(h.db.conn, 'core_exploration', packet)
         assert pending['result'] == scientific and pending['model_calls_required'] == 0
-        result = core.record_output(h.db.conn, operation='core_exploration', packet=packet,
-                                    result=pending['result'], job_id=job, call_id=call)
+        assert pending['local_recovery_required']
+        # Exercise the production action consumer; no fixture applies recovery.
+        from edara.framework.policy.actions import ResearchActions
+        from edara.framework.policy.dispatch import Dispatcher
+        result = ResearchActions(Dispatcher(h.db.path.parent), h.db)._organize_evidence(
+            {'parameters': {'core_operation': 'core_exploration', 'round_id': packet['round_id'],
+                            'core_target': 'e1'}}, job)
         finish_job(h.db, job, result=result)
     assert result['status'] == verdict
     assert RuntimeService(h.db.conn).budget() == budget

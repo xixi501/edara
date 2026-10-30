@@ -541,6 +541,9 @@ class ResearchActions:
             operations = OperationService(self.db.conn)
             with transaction(self.db.conn):
                 operations._binding(operations.get(pending['call_id']),job,publish=True)
+            if pending.get('local_recovery_required'):
+                from ..execution.output import process_captured
+                process_captured(self.db.conn, pending['call_id'], job_id=job)
             return topic_core.record_output(self.db.conn,operation=operation,packet=packet,result=pending['result'],
                                             job_id=job,call_id=pending['call_id'])
         client = self._core_client(operation)

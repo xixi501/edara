@@ -94,12 +94,29 @@ def unpublished_output(conn, operation, packet):
     validator = {'paper_selection':contracts.validate_selection,'core_sources_draft':contracts.validate_core_sources,
                  'core_sources_review':contracts.validate_core_sources_review,'core_draft':contracts.validate_core_set,
                  'core_review':contracts.validate_core_review,'core_exploration':contracts.validate_exploration}[operation]
+    local_recovery = False
     try:
-        receipt = consumed_output_receipt(conn,call_id)
+        try:
+            receipt = consumed_output_receipt(conn,call_id)
+        except FrameworkError as error:
+            if error.code not in {'output_not_processed', 'operation_not_processed'}:
+                raise
+            # An accepted paid correction remains authoritative. A missing
+            # child receipt must never fall back to the original opinion.
+            from ..execution.correction import PROTOCOL as correction_protocol
+            if row(conn, "SELECT 1 FROM execution_processing WHERE operation_id=? AND status='valid' "
+                   "AND processor_version LIKE ? LIMIT 1", (call_id, correction_protocol + ':%')):
+                raise
+            from ..execution.output import _preview_recovery
+            receipt = _preview_recovery(conn, call_id)
+            if receipt['status'] != 'ready':
+                raise error
+            local_recovery = True
         result = validator(_scientific_body(receipt['result'],packet,contract),packet).model_dump(mode='json')
     except (FrameworkError,ValueError) as error:
         raise FrameworkError('topic_core_output_pending','Original Core output '+call_id+' requires recovery: '+str(error)) from error
-    return {'call_id':call_id,'result':result,'round_id':packet['round_id'],'model_calls_required':0}
+    return {'call_id':call_id,'result':result,'round_id':packet['round_id'],'model_calls_required':0,
+            'local_recovery_required':local_recovery}
 
 
 def _review_for(conn, draft):

@@ -364,19 +364,11 @@ def pending_outputs(conn):
                     and not correction.get("budget_blockers")):
                 status = "ready"
         if core_state == 'current':
-            from .correction import consumed_output_receipt
-            from ..policy import topic_core_contracts
+            from ..policy import topic_core
             kind = decision['parameters']['core_operation']
-            validator = {'paper_selection': topic_core_contracts.validate_selection,
-                'core_sources_draft': topic_core_contracts.validate_core_sources,
-                'core_sources_review': topic_core_contracts.validate_core_sources_review,
-                'core_draft': topic_core_contracts.validate_core_set,
-                'core_review': topic_core_contracts.validate_core_review,
-                'core_exploration': topic_core_contracts.validate_exploration}[kind]
             try:
-                receipt = consumed_output_receipt(conn, operation['operation_id'])
-                validator(receipt['result'], json.loads(operation['request']['user']))
-                status = 'ready'
+                original = topic_core.unpublished_output(conn, kind, json.loads(operation['request']['user']))
+                status = 'ready' if original and original['call_id'] == operation['operation_id'] else 'blocked'
             except FrameworkError:
                 status = 'blocked'
         stale_reasons = ['core_scope_changed'] if core_state == 'stale' else []

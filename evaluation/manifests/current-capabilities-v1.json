@@ -11182,5 +11182,41 @@
       ],
       "report": "mainchain-fresh-20261029/registry-39.json"
     }
+  },
+  "core_saved_local_consumption_20261030": {
+    "feature_ids": [
+      "P333-X54",
+      "P333-X105"
+    ],
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "8b92be4f847fbcdf6a2973d2ff2cac5bc0810049",
+    "source_version": "418b1bef0c98d873b1d554d4f7e34f7ccf099364d8736a8ae0d0a8261f6b4dc3",
+    "tests": {
+      "before": "4 failed, 11 passed; tests no longer manually apply recovery",
+      "targeted": "67 passed in 33.97s",
+      "report": "mainchain-fresh-20261029/local-consumer-tests-01.log"
+    },
+    "live_preview": {
+      "status": "ready",
+      "same_current_packet": true,
+      "writes": 0,
+      "model_calls": 0,
+      "path": "mainchain-fresh-20261029/local-consumer-live-preview.json"
+    },
+    "live_duplicate_policy_cost_microusd": 55794,
+    "boundary": "Only deterministic local interpretation through existing R2 preview and process_captured in the owned original consumer. Accepted paid correction retains priority. Unknown, stale or scientifically invalid outputs remain blocked; all original failures/calls/costs remain.",
+    "full_workflow": {
+      "passed": 1,
+      "seconds": 217.31,
+      "normal_resume_without_manual_apply": true,
+      "all_core_before_author": true,
+      "plan_reviewed": true,
+      "terminal_replay_new_calls": 0,
+      "experiments": 0,
+      "original_core_model_calls": 3,
+      "report": "mainchain-fresh-20261029/fresh-18.log",
+      "sha256": "260de9aa7431193134ca54aa017814fb364696e86dac420d887a5ba156bf9766",
+      "preceding_run": "Reached plan_reviewed with original response preserved; old assertion expected 3 action dispatches instead of 4 including the local consumer continuation. Corrected fixture assertion; no production-source change."
+    }
   }
 }

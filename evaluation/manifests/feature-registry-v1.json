@@ -26096,6 +26096,15 @@
           "problem": "A captured core exploration reviewer supplies a supplemental textual verdict reason alongside the canonical reason and verdict. Strict schema interpretation blocks the original paid opinion; discarding the text would hide a potentially important qualification.",
           "expected_behavior": "Reuse existing scoped explanatory annotations and append-only R2 local recovery for explicitly named top-level narrative explanations in topic core exploration opinions. Preserve the canonical verdict, reason, references and all scientific fields exactly. Retain complete original supplemental text in the verified receipt and expose it in current and version-bound core assessment context. Unknown operative fields, untyped annotations, absent canonical judgment or reason, wrong references and scientific gates remain strict. No new model call, schema table, controller or changed scientific verdict.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_review_annotations_20261030"
+        },
+        "core_saved_local_consumption_20261030": {
+          "status": "accepted",
+          "baseline_commit": "8b92be4f847fbcdf6a2973d2ff2cac5bc0810049",
+          "registered_before_code": true,
+          "input_sha256": "2401d26af8b2d8d318e394cd34d8cad5adda89e2557bbebaca9641da77f03d00",
+          "problem": "A complete original Core output is locally recoverable but has no processing receipt for the current deterministic projection. Pending work and unpublished consumption require that receipt before admitting the zero-call consumer, leaving normal resume blocked and permitting another paid dependent search. Earlier annotation tests applied R2 recovery explicitly and did not cover this boundary.",
+          "expected_behavior": "Use the same Core unpublished validator for pending work and action preflight. When the only missing authority is an unrecorded deterministic local interpretation, preview existing R2 recovery read-only, then let the original action bind its owned job and append the processing receipt through process_captured before normal record_output. Never bypass an accepted correction, fabricate a receipt, send a model request, treat unknown as local repair or weaken scientific/round/stale checks. Test the actual PolicyLoop/Dispatcher resume without manually applying recovery.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_saved_local_consumption_20261030"
         }
       }
     },
@@ -34805,6 +34814,15 @@
           "problem": "A captured core exploration reviewer supplies a supplemental textual verdict reason alongside the canonical reason and verdict. Strict schema interpretation blocks the original paid opinion; discarding the text would hide a potentially important qualification.",
           "expected_behavior": "Reuse existing scoped explanatory annotations and append-only R2 local recovery for explicitly named top-level narrative explanations in topic core exploration opinions. Preserve the canonical verdict, reason, references and all scientific fields exactly. Retain complete original supplemental text in the verified receipt and expose it in current and version-bound core assessment context. Unknown operative fields, untyped annotations, absent canonical judgment or reason, wrong references and scientific gates remain strict. No new model call, schema table, controller or changed scientific verdict.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_review_annotations_20261030"
+        },
+        "core_saved_local_consumption_20261030": {
+          "status": "accepted",
+          "baseline_commit": "8b92be4f847fbcdf6a2973d2ff2cac5bc0810049",
+          "registered_before_code": true,
+          "input_sha256": "2401d26af8b2d8d318e394cd34d8cad5adda89e2557bbebaca9641da77f03d00",
+          "problem": "A complete original Core output is locally recoverable but has no processing receipt for the current deterministic projection. Pending work and unpublished consumption require that receipt before admitting the zero-call consumer, leaving normal resume blocked and permitting another paid dependent search. Earlier annotation tests applied R2 recovery explicitly and did not cover this boundary.",
+          "expected_behavior": "Use the same Core unpublished validator for pending work and action preflight. When the only missing authority is an unrecorded deterministic local interpretation, preview existing R2 recovery read-only, then let the original action bind its owned job and append the processing receipt through process_captured before normal record_output. Never bypass an accepted correction, fabricate a receipt, send a model request, treat unknown as local repair or weaken scientific/round/stale checks. Test the actual PolicyLoop/Dispatcher resume without manually applying recovery.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#core_saved_local_consumption_20261030"
         }
       }
     },

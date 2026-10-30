@@ -90,6 +90,24 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                 trace.append({'event':'correction_pause','operation_id':origin['operation_id']})
             return child(conn,origin,number,material,job_id)
         monkeypatch.setattr(correction,'_child',pause_before_correction)
+        processed = LiveModelClient._processed
+        def old_core_interpretation(self, operations, operation_id, *, job_id, kind):
+            if kind != 'topic_core_exploration' or any(x['event']=='core_local_pause' for x in trace):
+                return processed(self, operations, operation_id, job_id=job_id, kind=kind)
+            from edara.framework.execution.output_contract import decode_output, OutputIssue
+            with monkeypatch.context() as old:
+                old.setattr('edara.framework.execution.output._decode_proof',
+                    lambda proof, contract, request=None: decode_output(proof['result'], contract))
+                try:
+                    return processed(self, operations, operation_id, job_id=job_id, kind=kind)
+                except OutputIssue:
+                    service=RuntimeService(self.db.conn)
+                    identity=operations.get(operation_id)['execution_id'];state=service.get_execution(identity)
+                    service.control(identity,'pause',expected_control_revision=state['control_revision'],
+                        idempotency_key='fixture-pause-core-local-interpretation')
+                    trace.append({'event':'core_local_pause','operation_id':operation_id})
+                    raise
+        monkeypatch.setattr(LiveModelClient,'_processed',old_core_interpretation)
     async def send(prepared,configured):
         packet=json.loads(prepared.body['messages'][-1]['content'])
         assert OLD not in json.dumps(packet) and OLD_SOURCE not in json.dumps(packet)
@@ -345,7 +363,7 @@ def verify_fresh(workspace,receipt,baseline,instances,trace):
         dispatches=[d for item in instances if item['workspace']==workspace for d in item['dispatcher'].dispatched]
         first_author=next(i for i,d in enumerate(dispatches) if d['action']=='author_artifact')
         assessments=[i for i,d in enumerate(dispatches) if d['parameters'].get('core_operation')=='core_exploration']
-        assert len(assessments)==3 and max(assessments)<first_author
+        assert len(assessments)==3+sum(x['event']=='core_local_pause' for x in trace) and max(assessments)<first_author
         targets=[d['parameters']['evidence_target'] for d in dispatches[:first_author] if d['parameters'].get('evidence_target')]
         assert len({t['need_id'] for t in targets})==3
         assert len(targets)==3+sum(x['event']=='correction_pause' for x in trace)
@@ -389,6 +407,17 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
                         idempotency_key='fixture-resume-task-bound-source')
         result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
             audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+        assert result['status']=='paused' and any(x['event']=='core_local_pause' for x in trace),result
+        original_core=next(x['operation_id'] for x in trace if x['event']=='core_local_pause')
+        original_call=dict(runtime.memory.fetchone('SELECT * FROM calls WHERE call_id=?',(original_core,)))
+        state=service.get_execution(loop.execution_id)
+        service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
+                        idempotency_key='fixture-resume-core-local-interpretation')
+        result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+            audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+        assert dict(runtime.memory.fetchone('SELECT * FROM calls WHERE call_id=?',(original_core,)))==original_call
+        assert runtime.memory.fetchone('SELECT COUNT(*) n FROM policy_topic_core_records WHERE call_id=?',(original_core,))['n']==1
+        assert runtime.memory.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='topic_core_exploration'")['n']==3
         assert result['status']=='plan_reviewed',result
         for table,old in frozen.items():
             current=[dict(r) for r in runtime.memory.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]

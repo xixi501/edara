@@ -1,5 +1,7 @@
 # 操作、恢复与安全边界
 
+Core本地预览ready但尚无新processing时，正常resume应自动追加回执并消费原响应，无需先人工output-recover。核验原step由output_waiting正常完成、原call/attempt/费用不变，以及新增的processing与科学记录。不能以单独apply成功代替完整恢复入口验收；旧失败与已付重复选择继续保留。
+
 已捕获核心探索意见若只因额外叙述字段阻塞，普通resume沿用本地R2解释和原unpublished消费者恢复。先用现有预览核对ready、原request/raw绑定及当前科学包；原回应、失败、费用和明确判词保持，补充理由进入可见的explanatory_annotations。此恢复不购买模型，也不能把needs_more/technical_wait变成合格。未知操作字段、缺少正式理由或判词、引用错误仍停在原校验边界。
 
 尚未完成全核心阶段时，Policy提示先处理未合格核心；合格gap保留问题和限制，不要求先证明正面结果。新观察的可补证目标目录暂时排除已合格核心，全核心通过后恢复后续补证；完整历史和查看入口保留。已付选择仍按原冻结观察恢复，材料实际变化后原资格按原规则重新审核，不强制核心次序。

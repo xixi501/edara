@@ -99,6 +99,8 @@ def initialize(conn):
         for name in ("execution_id", "parent_job_id", "command_id", "action_scope_id", "origin", "input_bindings_json"):
             if name not in columns:
                 conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
+        # Descendant recovery must not rescan large saved job payloads per node.
+        conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_parent ON jobs(parent_job_id)")
         for table in ("execution_commands", "execution_grants", "execution_control_events"):
             for action in ("UPDATE", "DELETE"):
                 conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action.lower()} "

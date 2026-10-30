@@ -43,6 +43,26 @@ def _action(db, number, result=None):
     db.conn.commit()
 
 
+def test_retained_material_order_survives_process_restart(research):
+    import os
+    import subprocess
+    import sys
+    db, _, _ = research
+    _seed(db, hits=0, sources=0, evidence=80)
+    script = '''import json,sqlite3,sys
+from edara.framework.policy.research_observation import _material_views
+c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True);c.row_factory=sqlite3.Row;c.execute('PRAGMA query_only=ON')
+v,_=_material_views(c,protected={'evidence_refs':['e-%03d'%i for i in range(20)]})
+print(json.dumps([e['evidence_id'] for e in v['evidence']]))
+assert c.total_changes==0
+'''
+    values = [json.loads(subprocess.check_output([sys.executable, '-B', '-c', script, str(db.path)],
+        text=True, env={**os.environ, 'PYTHONHASHSEED': seed})) for seed in ('1', '2')]
+    assert values[0] == values[1]
+    assert values[0][:60] == [f'e-{i:03}' for i in reversed(range(20, 80))]
+    assert set(values[0]) == {f'e-{i:03}' for i in range(80)}
+
+
 def test_latest_page_replaces_prior_expansion_and_new_rows_mark_cursor_stale(research):
     db, _, _ = research
     _seed(db)

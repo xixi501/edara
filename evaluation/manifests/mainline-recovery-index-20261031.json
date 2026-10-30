@@ -1,0 +1,136 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X130",
+  "status": "accepted",
+  "source_version": "fdf415af1f01be1e3ae18f74b27a3bf90d40b54c9b726c299b826555a14aaa32",
+  "scope": "Internal recovery read performance and deterministic retained-material order; no new recovery mechanism or scientific authority.",
+  "prior_acceptance": {
+    "location": "evaluation/manifests/mainline-recovery-20261031.json",
+    "sha256": "35c506396a67833b90303421ee41f2199c02a2b85700b0289f29ba69ec67ac4e",
+    "bound_commit": "4ccfdcb37acfa27837953d7d8198017c6446ffde",
+    "unchanged_implementation_claims_retained": true
+  },
+  "checks": {
+    "shared_bounds": true,
+    "bounded_recovery": true,
+    "reviewed_core_revision": true,
+    "history_preserved": true,
+    "independent_gate_complete": true
+  },
+  "tests": [
+    {
+      "log": "index-tests.log",
+      "passed": 36,
+      "seconds": 2.3,
+      "sha256": "88553e98f4324ec0db76d19ec1a7b3141c586ed4f9d364a21d6a875070d4ba01"
+    },
+    {
+      "log": "index-chain.log",
+      "passed": 34,
+      "seconds": 425.61,
+      "sha256": "c9ca38b93902c2050535b10cc8ac786e28f19c94aff5a2b14c7c1559c16bf9a5"
+    }
+  ],
+  "read_only_index_comparison": {
+    "baseline_seconds": 44.36457185819745,
+    "indexed_seconds": 12.263418398797512,
+    "whole_observation_identical": true,
+    "changes": [],
+    "data_changes": 0
+  },
+  "current_source_receipt_verification": {
+    "passed": true,
+    "source_version": "fdf415af1f01be1e3ae18f74b27a3bf90d40b54c9b726c299b826555a14aaa32",
+    "read_only": true,
+    "three_original_consumer_receipts_valid": true,
+    "gap_full_scope_valid": true,
+    "corrected_selection_with_actual_allowance_valid": true,
+    "real_model_calls": 0,
+    "budget_unchanged": true
+  },
+  "historical_replay": {
+    "passed": true,
+    "steps": [
+      {
+        "step": 11,
+        "status": "done",
+        "action": "organize_evidence",
+        "error": null
+      },
+      {
+        "step": 12,
+        "status": "done",
+        "action": "assess_evidence",
+        "error": null
+      },
+      {
+        "step": 13,
+        "status": "done",
+        "action": "seek_evidence",
+        "error": null
+      }
+    ],
+    "old_history_preserved": true,
+    "real_model_calls": 0,
+    "fixture_correction_calls": 1,
+    "new_core_reviews": 0,
+    "queries": 4,
+    "original_budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 6258721,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12197559,
+      "budget_revision": "4e97467c2fdbf250e7369ccf7a58c53787c162f7c650f0d2f54755f48e1e6f2c"
+    },
+    "copy_budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 6258736,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12197544,
+      "budget_revision": "3791e1e2ab4142f03090ae79cabe10af5676d33d2d85d3e1d098335538ffec45"
+    },
+    "verification_note": "Active round has one CoreReview; the whole topic retains three. Live may have appended the paid step-11 publication since the snapshot; the exact original prefix and budget remain unchanged."
+  },
+  "validation_notes": [
+    "Initial replay harness used whole-Topic CoreReview count one, while three historical reviews exist. Read-only post-verification checks the active-round count and all original Review rows; preserved failure log is not a scientific or code failure.",
+    "Historical snapshot predates the first live paid step-11 publication. Prefix fingerprints prove original records unchanged while retaining subsequent additions.",
+    "The index-only comparison used the same process and frozen snapshot; different-process list ordering separately motivated the retained-material restart regression."
+  ],
+  "inputs": [
+    {
+      "path": "src/edara/framework/execution/store.py",
+      "sha256": "fe6c8b121d5d4d2c9bd361a4eb2a581f739313c694fcfc27adfe23b472013aba"
+    },
+    {
+      "path": "src/edara/framework/policy/research_observation.py",
+      "sha256": "2056fd9ab7034ffc44c991d6dc9b8146a59306c2814eedcad2e5263497a2001d"
+    },
+    {
+      "path": "tests/framework/test_execution_service.py",
+      "sha256": "d1f92b97cbd82691973a32e4ef59f811c39ba0fb046612eaeae9a0a8a9854c98"
+    },
+    {
+      "path": "tests/framework/test_policy_material_window.py",
+      "sha256": "845844ba34273c6e9ea67349529e143d79addc1c2dc0f27f079a97242b0f86e6"
+    }
+  ],
+  "live_boundary": {
+    "current_control_revision": 8,
+    "status": "paused",
+    "worker_started_by_validation": false,
+    "budget_increase": false,
+    "real_model_calls": 0
+  }
+}

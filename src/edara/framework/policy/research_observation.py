@@ -215,7 +215,7 @@ def _material_views(conn, *, protected=(), compact=False):
             pages[name]["item_ids"] = [item[COLLECTION_KEYS[name]] for item in full[name][:limits[name]]]
     indexed = {name: {item[COLLECTION_KEYS[name]]: item for item in values} for name, values in full.items()}
     def retain(identities):
-        for identity in identities:
+        for identity in sorted(identities):
             for name in visible:
                 item = indexed[name].get(identity)
                 if item is not None:

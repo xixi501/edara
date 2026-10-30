@@ -40,6 +40,30 @@ def test_read_only_snapshot_does_not_initialize_schema(database):
     assert database.conn.execute("SELECT 1 FROM sqlite_master WHERE name='execution_state'").fetchone() is None
 
 
+def test_existing_job_graph_migration_preserves_rows_and_uses_index(database):
+    service, execution = submitted(database)
+    root = execution['execution_id']
+    service.bind_job(job(database, 'child'), root, parent_job_id=root)
+    service.bind_job(job(database, 'grandchild'), root, parent_job_id='child')
+    # Simulate an existing R2 database from before the job-graph index.
+    database.conn.execute('DROP INDEX execution_jobs_parent')
+    original = [tuple(r) for r in database.conn.execute('SELECT * FROM jobs ORDER BY rowid')]
+    budget = service.budget()
+    changed = database.conn.total_changes
+    service.initialize()
+    service.initialize()
+    assert database.conn.total_changes == changed
+    assert [tuple(r) for r in database.conn.execute('SELECT * FROM jobs ORDER BY rowid')] == original
+    assert service.budget() == budget
+    query = ('WITH RECURSIVE branch(job_id) AS (SELECT ? UNION ALL '
+             'SELECT j.job_id FROM jobs j JOIN branch b ON j.parent_job_id=b.job_id) '
+             'SELECT job_id FROM branch ORDER BY job_id')
+    assert [r[0] for r in database.conn.execute(query, (root,))] == sorted([root, 'child', 'grandchild'])
+    plan = [r[3] for r in database.conn.execute('EXPLAIN QUERY PLAN ' + query, (root,))]
+    assert any('USING INDEX execution_jobs_parent' in detail for detail in plan)
+    assert not any('SCAN j' in detail for detail in plan)
+
+
 def test_submission_idempotency_and_new_run_does_not_grant(database):
     service, first = submitted(database)
     again = service.submit({"kind": "author"}, idempotency_key="start", budget_microusd=100)

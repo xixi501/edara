@@ -119,6 +119,7 @@ def test_historical_metadata_read_requires_exact_original_audit(research, tmp_pa
 
 def test_core_source_batch_read_requires_exact_current_policy_action(research, monkeypatch):
     db, service, contract = research
+    ensure_schema(db)
     from edara.framework.policy import topic_core, topic_core_materials
     from edara.framework.policy.science import PolicyScienceService
     policy = PolicyScienceService(db.conn)

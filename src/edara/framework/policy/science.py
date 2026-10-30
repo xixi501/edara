@@ -750,7 +750,7 @@ class PolicyScienceService:
             if action == 'organize_evidence':
                 if parameters.get('core_operation') == 'process_core_sources':
                     from .topic_core import approved_sources
-                    accepted = approved_sources(self.conn, parameters.get('round_id'))
+                    accepted = approved_sources(self.conn, round_id=parameters.get('round_id'))
                     substantive['work_input'] = ({'kind':'process_core_sources','round_id':parameters.get('round_id'),
                         'record_id':accepted['record_id'],'review_id':accepted['review']['record_id'],
                         'candidate_ids':[item['candidate_id'] for item in accepted['result']['items']

@@ -426,14 +426,18 @@ def source_selection_projection(conn, round_id, selection, policy, *, detail=Fal
 def core_source_batch(conn, round_id, core_sources):
     """Unprocessed discovered core papers, in the exact independently reviewed order."""
     from ..scout.admission import source_state
+    from .source_reading import public_source_waits, source_wait_for
     if not core_sources:
         return []
     candidates = {item["candidate_id"]: item for item in selection_candidates(conn, round_id)}
+    waits = public_source_waits(conn)
     selected = [item["candidate_id"] for item in core_sources["result"]["items"] if item["role"] == "core"]
     result = []
     for identity in selected:
         candidate = candidates.get(identity)
         if candidate is None or candidate.get("source") in {"original_input", "carried_document", "carried_paper"}:
+            continue
+        if source_wait_for(waits, identity, url=candidate.get("url")):
             continue
         paper_id = _paper_for(conn, candidate, round_id)
         state = source_state(conn, source_ref=identity)

@@ -121,6 +121,20 @@ def test_reviewed_core_sources_process_in_bounded_parallel_batch(research, tmp_p
     assert research_rounds.source_admission_receipts(db.conn, 'p', round_id=round_id)[0]['kind'] == 'core_source_batch_item'
 
 
+def test_core_source_batch_excludes_recorded_access_block(monkeypatch):
+    from edara.framework.policy import source_reading, topic_core_materials
+    accepted = {'result':{'items':[{'candidate_id':'blocked-hit', 'role':'core'}]}}
+    monkeypatch.setattr(topic_core_materials, 'selection_candidates',
+        lambda *args, **kwargs: [{'candidate_id':'blocked-hit', 'source':'fixture',
+                                  'url':'https://example.org/blocked.pdf'}])
+    monkeypatch.setattr(topic_core_materials, '_paper_for', lambda *args, **kwargs: None)
+    monkeypatch.setattr(source_reading, 'public_source_waits',
+        lambda *args, **kwargs: [{'source_ref':'blocked-hit', 'blocking':True}])
+    monkeypatch.setattr(source_reading, 'source_wait_for',
+        lambda waits, source_ref, url=None: waits[0] if source_ref == 'blocked-hit' else None)
+    assert topic_core_materials.core_source_batch(object(), 'round-fixture', accepted) == []
+
+
 def test_core_source_batch_cost_preflight_does_not_require_a_core_draft(research, tmp_path, monkeypatch):
     db, _, _ = research
     round_id = 'round-source-cost-preflight'

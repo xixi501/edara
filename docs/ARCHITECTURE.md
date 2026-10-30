@@ -1,5 +1,7 @@
 # 架构与制品契约
 
+X128 将冻结 Policy 任务的条件校验接入现有 `action_contract.fail → output_diagnostics → R2 output_correction`。批次目标、需求、既有 search_scope、查询/结果上限，以及结论中误填的机器身份，均给出具体字段、原约束与允许修改范围。单成员仍沿用原 schema 常量和同一编译器校验；不把全部 invalid_policy_selection 错误都视为可重采样。纠错锁定原 Offer，保留原 wire request、raw、processing 与费用；程序供应的预算、版本、授权及科学 Gate 不变。历史无字段诊断的失败在原消费者重新校验时进入同一有界纠错，不另建恢复执行器。
+
 X127 把 CoreSet 冻结后的补证来源失败接入原 `policy_evidence_reads/rounds`。`atom-source-unavailable/v1` 是绑定下载 job、HTTP event 摘要、URL、轮次和目标的技术处置，保留失败并继续其他已筛选候选；它不创建科学事实。单成员和三成员批次共用 Admission、独立关系 Critic、Core Exploration 和终端 Gate。已完成 read/round 的精确处置可解除对应纯下载阻断，其他 unknown 或工程故障仍保持原边界。批次续跑按全部 frozen member 输入验证，并复用原搜索、screen、成功兄弟任务及费用。
 
 历史 failed 批次的授权沿用 `policy-technical-recovery/v1`，追加不可变原失败快照而不改冻结配置或重买 Policy。现有读取作用域可在调用者明确保证不结束事务的纯预检段内复用；默认仍禁用任意外部事务缓存，写入立即使缓存失效，控制和预算不缓存。DOI/arXiv 跳转继续使用原公开网络与 PDF 规范化机制，不增加另一套下载器。

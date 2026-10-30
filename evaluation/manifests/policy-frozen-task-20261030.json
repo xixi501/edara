@@ -1,0 +1,132 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X128",
+  "status": "accepted",
+  "source_version": "280d7a0d93d03b7748cdafba33c2f62a8cdafff1d19e2cab6297771bb18964d6",
+  "boundary": "Fixed offline providers and actual saved Policy selection on an isolated database backup; live continuation recorded separately.",
+  "checks": {
+    "history_preserved": true,
+    "frozen_task_correction": true,
+    "independent_gate_complete": true,
+    "original_paid_selection_reused": true
+  },
+  "implementation": "Typed failures from the existing Offer compiler activate original bounded R2 Policy correction; no new retry engine, rewritten request, replacement Offer or Core Review.",
+  "field_audit": [
+    "Existing need search_scope/requested_need",
+    "Batch distinct offered target and available need",
+    "Frozen query/result bounds and nonempty queries",
+    "Conclusion machine identity supplied by Offer",
+    "Existing schema rejects unknown budget/version/authorization fields; reference registry and dispatch revalidate bindings"
+  ],
+  "tests": [
+    {
+      "log": "targeted-3.log",
+      "passed": 51,
+      "failed": 0,
+      "seconds": 203.03,
+      "coverage": "Historical blocked batch through correction, dispatch, independent Core Exploration and plan Gate; existing correction contracts and immutable history"
+    },
+    {
+      "log": "fields.log",
+      "passed": 13,
+      "failed": 0,
+      "coverage": "Expanded field variants including frozen query/result bounds and historical requests"
+    },
+    {
+      "log": "conclusion.log",
+      "passed": 5,
+      "failed": 0,
+      "coverage": "All five conclusion identity fields; same Offer and one correction, no repurchase"
+    },
+    {
+      "log": "final-suite.log",
+      "passed": 127,
+      "failed": 0,
+      "seconds": 208.64,
+      "coverage": "Final frozen source: all new field cases, full historical recovery through independent plan Gate, Offer/action/search contracts, correction exhaustion/budget/control and registry fixtures"
+    }
+  ],
+  "failure_history": [
+    {
+      "log": "targeted.log",
+      "passed": 18,
+      "failed": 10,
+      "reason": "New test fixture omitted atom targets and used an incomplete focused configuration; fixed fixture only."
+    },
+    {
+      "log": "targeted-2.log",
+      "passed": 26,
+      "failed": 2,
+      "reason": "Single-member const schema already authorizes correction; historical bare-error simulation applies only to batch conditional rules. Corrected test matrix."
+    },
+    {
+      "log": "replay.log",
+      "reason": "Saved real response corrected and dispatched, all prior history checks passed; recorder referenced stale unknown_reserved_microusd. Completed independent read-only verification with current unknown_hold_microusd, no workflow rerun."
+    }
+  ],
+  "isolated_replay": {
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "policy_run_id": "policy-6fdb4f9daced1d30",
+    "original_operation_id": "call-50eecdec47fcee66fe079314",
+    "original_job_id": "job-7ac078ae5bba4741b101b03d19c948c4",
+    "history_preserved": true,
+    "paid_siblings_preserved": 6,
+    "new_core_reviews": 0,
+    "fixture_corrections": 1,
+    "real_model_calls": 0,
+    "dispatch_boundary": "first external search",
+    "source_unchanged": true
+  },
+  "live_preflight": {
+    "status": "ready",
+    "read_only": true,
+    "real_model_calls": 0,
+    "control_revision": 2,
+    "remaining_attempts": 2,
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5780380,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12675900,
+      "budget_revision": "9105176119f14ca73d41e2a610f7917262269f6cf949f37961aad50bc5bef372"
+    },
+    "as_of": "2026-10-30T12:24:29.057678+00:00"
+  },
+  "evidence": [
+    {
+      "name": "targeted-3.log",
+      "sha256": "91c8ac76752ba6e138c8670adb78426e3248fe842162e0f45b5e8418f63f2bce"
+    },
+    {
+      "name": "fields.log",
+      "sha256": "e6f93b447096c348b9b2958068b5ce3844186c75fefdcf4468b20dc73a1a7ac1"
+    },
+    {
+      "name": "conclusion.log",
+      "sha256": "c523be9713d702dbc1a2686170765237959244354cb7518596f38b188bcc2848"
+    },
+    {
+      "name": "offline-replay.json",
+      "sha256": "e9d62a6c62c7a3ce7becaa2260732244738beb2dc6da1302970b0d31258d4432"
+    },
+    {
+      "name": "verify-replay.log",
+      "sha256": "729e1f5732abb860fabaaf966d3974c7f08feb3bc1f136c0f7cd4a546e68c059"
+    },
+    {
+      "name": "live-preview.json",
+      "sha256": "dcc6312c56ca07cf0809df4997225d26997cf762f74e9a5c467f4407e43a9bee"
+    },
+    {
+      "name": "final-suite.log",
+      "sha256": "121c1d65b8c1bcbe5d785b2b26551d447137c39ac1456b443de4ef484b9f3477"
+    }
+  ],
+  "live_continuation": null
+}

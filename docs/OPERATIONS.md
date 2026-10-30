@@ -1,5 +1,11 @@
 # 操作、恢复与安全边界
 
+## X128：冻结任务校验后的有界纠错
+
+`search_scope` 必须继续原 need 的冻结范围。此前批次编译器只报普通错误，已有 `policy_task` 纠错授权无法据此启动；现在返回字段路径和原值，复用最多两次的原 R2 correction slots。相同诊断也覆盖批次目标/需求、查询数量/结果上限、空查询，以及结论任务误填的身份字段。纠错不能换 Offer 或改程序绑定；次数用尽、预算不足、控制中断和真正科学否决仍各走原流程。
+
+历史 run 若为 `waiting / output_blocked`，先只读核验原 job、request、预算、控制版本与纠错余量，离线复现后使用普通 resume。消费者复用原付费响应，只为必要的纠错 child 单独记账；旧失败 processing 不覆盖，已接受 Core Review 和补审不再调用。完成后继续原 Policy step、dispatcher 和独立科学 Gate。未经旧契约授权的响应不因本修复自动获得重试权限。
+
 ## X127：原子补证的来源失败与原批次恢复
 
 Core Review 之后的 `atom_evidence` / `atom_evidence_batch` 现在直接复用来源读取账和公开下载回执：单篇 HTML/残缺 PDF、拒绝访问、HTTP 错误、连接/读取失败或 Retry-After 延后，记为 `atom-source-unavailable/v1`，继续本次已筛选候选。全部候选不可读时仍完成这次查询处置，把获取限制交给独立 Core Exploration 决定后续检索或科学缺口；失败本身不证明论文已读、没有证据或科学否决，也不要求用户补论文。查询、候选、读取和评估上限仍按原冻结配置累计。

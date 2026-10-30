@@ -37525,6 +37525,116 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X128",
+      "title": "Frozen Policy task diagnostics and bounded correction continuity",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Frozen task scope mismatches are validated but lack field diagnostics, so paid Policy outputs block without using their existing correction authority.",
+      "expected_behavior": "Reuse existing typed task diagnostics and bounded R2 correction under the original Offer; preserve historical output, costs, completed evidence and independent Core Review.",
+      "non_goals": [
+        "No replacement Offer, rewritten historical responses or costs, new Core Review, budget/authorization bypass, scientific acceptance by resampling, or new retry engine."
+      ],
+      "authoritative_docs": [
+        "docs/OPERATIONS.md",
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "R2 execution",
+        "Policy",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X127"
+        ],
+        "components": [
+          "Existing typed action diagnostics, original Policy packet verification, bounded R2 correction slots, ordinary resume, dispatcher and independent scientific Gate."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "7ab18f1483401324580a1eece77e2f3ea2db0eb7",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "2772559f25dc2954877335d8b3fcac358517e754612747c951eeae48f983f20f"
+          },
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "dbd0797eea7e067e7514940dd4f4e74ced222539c4f2bfc0ce1b6ee73f49bf69"
+          },
+          {
+            "path": "src/edara/framework/execution/correction.py",
+            "sha256": "e964c037edc8ed71930cd560bc064a730a32a5a2d1ca90a023121b50aca168ed"
+          }
+        ],
+        "input_bundle_sha256": "4ab2c3fe8b5d4f1fc7180b40a6d0deb0ac496eadca81ed1f2c6c2a972846bb3a",
+        "observation": "Only the user AGENTS change exists; live execution waiting at step 2, original paid Policy output retained."
+      },
+      "implementation": {
+        "boundary": "Reuse existing typed task diagnostics and bounded R2 correction under the original Offer; preserve historical output, costs, completed evidence and independent Core Review.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/offers.py",
+          "tests/framework/test_policy_frozen_task.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_frozen_task.py::test_frozen_fields_correct_original_paid_selection_and_preserve_receipts",
+          "tests/framework/test_policy_frozen_task.py::test_conclusion_removes_task_identity_without_replacing_offer_binding",
+          "tests/framework/test_policy_frozen_task.py::test_blocked_frozen_batch_resumes_through_dispatch_and_independent_plan_gate",
+          "tests/framework/test_output_correction.py::test_two_extra_attempts_are_durable_not_recursive"
+        ],
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "frozen_task_correction",
+            "evidence_field": "checks.frozen_task_correction",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_gate_complete",
+            "evidence_field": "checks.independent_gate_complete",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "original_paid_selection_reused",
+            "evidence_field": "checks.original_paid_selection_reused",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Captured blocked Policy selection at step 2"
+          ],
+          "manifest": "evaluation/manifests/policy-frozen-task-20261030.json",
+          "reason": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

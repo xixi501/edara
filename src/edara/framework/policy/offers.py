@@ -492,7 +492,7 @@ def compile_selection(offer, selection):
     selection = OfferSelection.model_validate(selection) if isinstance(selection, dict) else selection
     if selection.offer_id != offer.offer_id or not offer.enabled:
         raise FrameworkError('invalid_offer', 'Selected action is unavailable in this frozen observation')
-    from .action_contract import validate_task
+    from .action_contract import validate_task, fail
     task = validate_task(selection.research_task, action=offer.action, operation=offer.operation,
                          kind=offer.artifact_kind, target=offer.target_version,
                          catalog=offer.catalog, input_contract=offer.input_contract_version,
@@ -509,6 +509,23 @@ def compile_selection(offer, selection):
     problems = refs(task.get('problem_refs', []), {'problem'})
     basis = refs(task.get('evidence_refs', []), {'evidence', 'version', 'source', 'outcome'} if offer.action == 'conclude' else {'evidence'})
     params = dict(offer.parameters)
+    def task_binding(path, expected, actual, message):
+        fail('invalid_policy_selection',message,field_path='research_task.'+path,
+             expected=expected,actual=actual,correctable=True,
+             allowed_changes=('task_fields_within_original_offer',))
+    def search_task(parameters, bounds, prefix=''):
+        from .search_contract import validate
+        try:
+            validate(parameters,bounds)
+        except FrameworkError:
+            queries=parameters.get('queries')
+            if (not isinstance(queries,(list,tuple)) or not queries or
+                    not all(isinstance(q,str) and q.strip() for q in queries) or
+                    len(queries)>bounds['max_queries']):
+                task_binding(prefix+'queries',{'min_items':1,'max_items':bounds['max_queries'],
+                    'items':'nonempty query strings'},queries,'Queries must fit the original search bounds')
+            task_binding(prefix+'max_results',{'minimum':1,'maximum':bounds['max_results_per_query']},
+                parameters.get('max_results'),'Result count must fit the original search bounds')
     if offer.action == 'author_artifact' and params.get('author_basis', {}).get('protocol') == 'author-basis/v1':
         readiness = params['author_basis']
         if readiness['blocking_reasons'] or not set(basis) <= set(readiness['ready_evidence_ids']):
@@ -516,20 +533,23 @@ def compile_selection(offer, selection):
     if offer.action == 'seek_evidence':
         if offer.operation == 'atom_evidence_batch':
             from .atom_evidence import make_target
-            from .search_contract import limits as search_limits, validate as validate_search
+            from .search_contract import limits as search_limits
             targets = {item['atom_id']: item for item in params.get('targets', [])}
             members = []
             seen = set()
-            for item in task['members']:
+            for index,item in enumerate(task['members']):
+                field='members.'+str(index)+'.'
                 reference = offer.catalog.get(item['target_ref'])
                 if reference is None or reference.get('kind') != 'evidence':
-                    raise FrameworkError('invalid_policy_selection',
+                    task_binding(field+'target_ref',sorted(k for k,v in offer.catalog.items()
+                        if v.get('kind')=='evidence' and v['id'] in targets),item['target_ref'],
                         'Batch target must use an evidence reference from the exact Offer')
                 identity = reference['id']
                 configured = targets.get(identity)
                 if configured is None or identity in seen:
-                    raise FrameworkError('invalid_policy_selection',
-                        'Batch members must name distinct offered core targets')
+                    task_binding(field+'target_ref',sorted(k for k,v in offer.catalog.items()
+                        if v.get('kind')=='evidence' and v['id'] in targets and v['id'] not in seen),
+                        item['target_ref'],'Batch members must name distinct offered core targets')
                 seen.add(identity)
                 allowed = list(configured.get('available_needs', []))
                 existing = {value['target']['requested_need']: value['target']
@@ -537,18 +557,18 @@ def compile_selection(offer, selection):
                 allowed.extend(value['target']['requested_need'] for value in configured.get('existing_needs', []))
                 allowed = list(dict.fromkeys(allowed))
                 if item['requested_need'] not in allowed:
-                    raise FrameworkError('invalid_policy_selection',
+                    task_binding(field+'requested_need',allowed,item['requested_need'],
                         'Batch member uses a need unavailable for its exact target')
                 target = existing.get(item['requested_need'])
                 if target is not None:
                     if target['search_scope'] != item['search_scope']:
-                        raise FrameworkError('invalid_policy_selection',
+                        task_binding(field+'search_scope',target['search_scope'],item['search_scope'],
                             'Continue the original frozen need and scope')
                 else:
                     target = make_target(configured['atom_binding'], item['requested_need'],
                         item['search_scope'], configured['atom_evidence_limits'])
                 checks = {'queries': item['queries'], 'max_results': item['max_results']}
-                validate_search(checks, search_limits(params))
+                search_task(checks, search_limits(params),field)
                 members.append({'evidence_target': target, 'queries': item['queries'],
                                 'max_results': item['max_results']})
             params.pop('targets', None)
@@ -558,19 +578,20 @@ def compile_selection(offer, selection):
         if offer.operation == 'atom_evidence':
             from .atom_evidence import make_target
             if params.get('evidence_target'):
-                if any(task[k] != params['evidence_target'][k] for k in ('requested_need', 'search_scope')):
-                    raise FrameworkError('invalid_policy_selection', 'Continue the original frozen need and scope')
+                for key in ('requested_need','search_scope'):
+                    if task[key]!=params['evidence_target'][key]:
+                        task_binding(key,params['evidence_target'][key],task[key],
+                            'Continue the original frozen need and scope')
             else:
-                if task['requested_need'] not in params.pop('available_needs'):
-                    raise FrameworkError('invalid_policy_selection', 'Use the existing need Offer for an already registered need')
+                if task['requested_need'] not in params['available_needs']:
+                    task_binding('requested_need',params['available_needs'],task['requested_need'],
+                        'Use a need available within this original Offer')
+                params.pop('available_needs')
                 params['evidence_target'] = make_target(params.pop('atom_binding'), task['requested_need'],
                     task['search_scope'], params.pop('atom_evidence_limits'))
         if offer.operation != 'atom_evidence_batch':
-            from .search_contract import limits, validate
-            try:
-                validate(params, limits(params))
-            except FrameworkError as error:
-                raise FrameworkError('invalid_policy_selection', str(error)) from error
+            from .search_contract import limits
+            search_task(params, limits(params))
     if offer.action == 'author_artifact':
         motivation = task.get('motivation')
         if offer.artifact_kind == 'idea' and not offer.target_version and not motivation:
@@ -628,7 +649,8 @@ def compile_selection(offer, selection):
         if errors:
             raise FrameworkError('invalid_policy_selection', '; '.join(errors))
         if isinstance(task['scope'], dict) and set(task['scope']) & {'family_id', 'artifact_id', 'version_id', 'strategy_window_id', 'route'}:
-            raise FrameworkError('invalid_policy_selection', 'Conclusion identity and route are fixed by its Offer')
+            task_binding('scope',{'omit_fields':sorted(set(task['scope']) & {'family_id','artifact_id','version_id','strategy_window_id','route'})},
+                task['scope'],'Conclusion identity and route are supplied by the original Offer; omit them from the task')
         params.update({k: v for k, v in task.items() if k != 'evidence_refs'})
         if offer.parameters.get('scope'):
             params['scope'] = {**(task['scope'] if isinstance(task['scope'], dict) else {'description': task['scope']}), **offer.parameters['scope']}

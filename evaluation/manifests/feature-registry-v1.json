@@ -37847,7 +37847,8 @@
       "implementation": {
         "boundary": "User-approved systemic recovery plan; offline acceptance precedes live continuation within the existing authorization.",
         "commits": [
-          "4ccfdcb37acfa27837953d7d8198017c6446ffde"
+          "4ccfdcb37acfa27837953d7d8198017c6446ffde",
+          "88f1994610fd0919e864136187e5c9f790d0a193"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -37896,7 +37897,10 @@
           "tests/framework/test_output_correction.py",
           "tests/framework/test_output_recovery_policy.py",
           "tests/framework/test_policy_frozen_task.py",
-          "tests/framework/test_topic_core_contracts.py"
+          "tests/framework/test_topic_core_contracts.py",
+          "src/edara/framework/execution/store.py",
+          "tests/framework/test_execution_service.py",
+          "tests/framework/test_policy_material_window.py"
         ]
       },
       "acceptance": {
@@ -37954,18 +37958,19 @@
         }
       },
       "result": {
-        "bound_commit": "4ccfdcb37acfa27837953d7d8198017c6446ffde",
+        "bound_commit": "88f1994610fd0919e864136187e5c9f790d0a193",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/mainline-recovery-20261031.json",
+        "location": "evaluation/manifests/mainline-recovery-index-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "35c506396a67833b90303421ee41f2199c02a2b85700b0289f29ba69ec67ac4e",
+        "sha256": "4550fc2fcefc50178871e3033e931128bb99ba21c0f88a18654798e6b2944707",
         "verdict": "accepted",
         "verdict_field": "status"
       },
       "rollback": {
         "strategy": "git_revert",
         "commits": [
-          "4ccfdcb37acfa27837953d7d8198017c6446ffde"
+          "4ccfdcb37acfa27837953d7d8198017c6446ffde",
+          "88f1994610fd0919e864136187e5c9f790d0a193"
         ],
         "preserve_evidence": true
       }

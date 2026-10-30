@@ -557,33 +557,34 @@ class AdmissionRunner:
         from ..execution.store import digest, has_table, row
         from ..policy.models import AuditDecision
 
-        def refused():
-            raise FrameworkError("metadata_read_not_authorized", "Reading an unscreened reference requires the current exact approved Policy action")
+        def refused(reason="binding_invalid"):
+            raise FrameworkError("metadata_read_not_authorized",
+                "Reading an unscreened reference requires the current exact approved Policy action: " + reason)
 
         conn = self.db.conn
         context = current_context(conn)
         if not context or not context.get("parent_job_id") or not has_table(conn, "policy_steps") or not has_table(conn, "policy_runs"):
-            refused()
+            refused("context_unbound")
         require_job(conn, context["parent_job_id"], publish=True)
         step = row(conn, "SELECT * FROM policy_steps WHERE step_id=?", (step_id,))
         if not step or step["action"] not in {"admit_evidence", "organize_evidence"} or not step.get("action_job_id"):
-            refused()
+            refused("step_unbound")
         from ..research.policy import active_policy, is_light
         decision = json.loads(step["decision_json"] or "{}")
         core_source = (step["action"] == "organize_evidence"
             and (decision.get("parameters") or {}).get("core_operation") == "process_core_sources")
         if step["action"] == "organize_evidence" and not core_source:
-            refused()
+            refused("core_operation_invalid")
         from ..policy.topic_core import approved_sources
         from ..policy.topic_core_materials import core_source_batch
         accepted = approved_sources(conn, round_id=(decision.get("parameters") or {}).get("round_id")) if core_source else None
         source_hits = ({task["hit_id"] for task in core_source_batch(
             conn, decision["parameters"]["round_id"], accepted)} if core_source and accepted else set())
         if core_source and hit_id not in source_hits:
-            refused()
+            refused("hit_not_in_core_batch")
         if is_light(decision.get("review_policy_version")):
             if decision["review_policy_version"] != active_policy(conn):
-                refused()
+                refused("review_policy_changed")
             from ..policy.run_requirements import _decision, _all
             from ..policy.science import PolicyScienceService
             from ..research.service import ResearchService
@@ -593,23 +594,23 @@ class AdmissionRunner:
             action_job = jobs.get(step["action_job_id"])
             if (not run or run.get("execution_id") != context["execution_id"] or run["status"] != "running"
                     or not action_job or action_job.get("status") not in {"running", "blocked"}):
-                refused()
+                refused("run_or_action_inactive")
             mandate = PolicyScienceService(conn).mandate() or {}
             contract = ResearchService(conn).current_contract() or {}
             verified = _decision(conn, step, jobs, runs, contract.get("version_id"), mandate.get("version_id"), run["mode"])
             targets = source_hits if core_source else {
                 x for x in (decision.get("target"), decision.get("parameters", {}).get("hit_id")) if x}
             if verified != decision or (core_source and source_hits != {hit_id}) or (not core_source and targets != {hit_id}):
-                refused()
+                refused("decision_binding_changed")
             ancestor, seen = context["parent_job_id"], set()
             while ancestor and ancestor not in seen and ancestor != action_job["job_id"]:
                 seen.add(ancestor)
                 parent = jobs.get(ancestor)
                 if not parent or parent.get("execution_id") != context["execution_id"]:
-                    refused()
+                    refused("action_ancestry_invalid")
                 ancestor = parent.get("parent_job_id")
             if ancestor != action_job["job_id"]:
-                refused()
+                refused("action_ancestry_missing")
             return {"metadata_step_id": step_id, "policy_run_id": run["policy_run_id"],
                     "execution_id": context["execution_id"], "action_job_id": action_job["job_id"],
                     "decision_sha256": digest(decision),
@@ -617,7 +618,7 @@ class AdmissionRunner:
                                       else "policy_program_verified_source_read"),
                     "audit_performed": False, "scientific_acceptance": False}
         if not step.get("audit_job_id"):
-            refused()
+            refused("audit_missing")
         run = row(conn, "SELECT * FROM policy_runs WHERE policy_run_id=?", (step["policy_run_id"],))
         audit_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (step["audit_job_id"],))
         action_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (step["action_job_id"],))
@@ -628,7 +629,7 @@ class AdmissionRunner:
                 or action_job["status"] not in {"running", "blocked"}
                 or not audit_job or audit_job.get("execution_id") != context["execution_id"]
                 or audit_job["phase"] != "policy_audit" or audit_job["kind"] != "policy_audit" or audit_job["status"] != "done"):
-            refused()
+            refused("history_action_or_audit_inactive")
         ancestor, seen = context["parent_job_id"], set()
         while ancestor and ancestor not in seen:
             seen.add(ancestor)
@@ -636,10 +637,10 @@ class AdmissionRunner:
                 break
             parent = row(conn, "SELECT parent_job_id,execution_id FROM jobs WHERE job_id=?", (ancestor,))
             if not parent or parent["execution_id"] != context["execution_id"]:
-                refused()
+                refused("history_action_ancestry_invalid")
             ancestor = parent["parent_job_id"]
         if ancestor != action_job["job_id"]:
-            refused()
+            refused("history_action_ancestry_missing")
         try:
             decision = json.loads(step["decision_json"])
             targets = source_hits if core_source else {
@@ -650,22 +651,22 @@ class AdmissionRunner:
             audit_input = json.loads(audit_job["payload"])
             action_input = json.loads(action_job["payload"])
         except (ValueError, TypeError):
-            refused()
+            refused("history_audit_unreadable")
         if (decision.get("action") != step["action"]
                 or (core_source and targets != {hit_id}) or (not core_source and targets != {hit_id})
                 or audit["verdict"] != "approve"
                 or audit != frozen or audit_input.get("decision") != decision
                 or audit_input.get("step_id") != step_id or audit_input.get("policy_run_id") != run["policy_run_id"]
                 or action_input.get("step_id") != step_id or action_input.get("decision") != decision):
-            refused()
+            refused("history_decision_or_audit_changed")
         if run["mode"] == "live" and not core_source:
             from ..policy.requirements import verified_source
             try:
                 _, verified, _, _ = verified_source(conn, job_id=context["parent_job_id"], step_id=step_id)
             except FrameworkError:
-                refused()
+                refused("history_source_receipt_missing")
             if verified != audit:
-                refused()
+                refused("history_source_audit_changed")
         return {"metadata_step_id": step_id, "policy_run_id": run["policy_run_id"],
                 "execution_id": context["execution_id"], "action_job_id": action_job["job_id"],
                 "audit_job_id": audit_job["job_id"], "audit_sha256": digest(audit),

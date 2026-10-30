@@ -2,6 +2,8 @@
 
 ## 2026-10-31 最新维护：X130
 
+同题多缺口修复已提交并同步（实现 `a86834fa4`，验收 `952f3aa36`）。原恢复 apply 到 revision 20，启动器正常接续到 running revision 21；费用仍为 7,777,889 microUSD，unknown 占用 1,543,720。具名会话 `edara-mainline-live-coverage-gaps`，日志 `mainline-recovery-20261031/live-coverage-gaps-worker.log`；worker PID 362181、epoch 79，Workbench 和五分钟只读监测已重启。先复用第 36 步原草案，再进行后续 Policy 和新清单的独立审核；原已通过 Review 不重买，实验仍禁止。以下为修复前现场。
+
 最新维护：第 31 步第一轮修订 Core Review 已接受并生成 4 项旧评估复用回执；第 32 步正常完成实际 PDF 下载／解析／独立关系审核，第 33–35 步完成探索评估。第 36 步第二轮草案因同一 RQ 有两条缺口说明被隔离，整体自动进入第 37 步；维护已暂停 revision 19、无 worker，第 37 步已付选择保留。小修复删除来源清单、Core 清单和冻结 ReviewPacket 的重复问题限制，保留全部理由。原测试 145 通过、2 条失效断言更新后来源套件 30 通过；新增完整 Plan Gate 1 通过（159.63 秒）。真实副本正式发布原第 36 步、零调用零新 Review，旧费用／原始响应／失败不变，后续第 37 步因新增草案转 stale。副本首次缺少 bootstrap 清单被正确拒绝；补齐后链路成功，另修正验证脚本的 recorded 状态断言，所有日志保留。只读真实预检通过，下一步按原回执接续；不启动实验。源码 `e2a95ca9`，证据 `evaluation/manifests/coverage-gap-contract-20261031.json`；部署 staging 的 `mainline-recovery-20261031/coverage-gaps`，快照 `mainline-recovery-20261031/before-coverage-gaps.sqlite`。累计 7,777,889 microUSD，unknown 占用 1,543,720，可用 10,678,391，总额仍为 20 美元。下列段落为较早现场。
 
 理由措辞复用修复已提交并同步（实现 `13e6c0f5c`，验收 `891f662ce`），只读预检确认原 20 美元预算、原 run 和 `research_plan`／`plan_reviewed` 授权后，已从 revision 17 正常恢复到 running revision 18。当前会话 `edara-mainline-live-core-reuse`，日志 `mainline-recovery-20261031/live-core-reuse-worker.log`，五分钟监测及 Workbench 已更新；第 31 步继续首次修订清单的独立审核，启动时费用未增加。以下为修复前现场。

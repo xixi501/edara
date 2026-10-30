@@ -1,7 +1,7 @@
 """Durable model operations over calls, with separate transport, billing and parsing facts.
 
 Adapted from archived storage/resources.py and storage/live_calls.py. This module
-does not retry uncertain sends and is not a second budget authority.
+uses explicit bounded pure-model recovery and is not a second budget authority.
 """
 from __future__ import annotations
 
@@ -47,8 +47,11 @@ CREATE TABLE IF NOT EXISTS execution_transport_receipts (
  status TEXT NOT NULL, evidence_json TEXT NOT NULL, created_at TEXT NOT NULL,
  UNIQUE(operation_id,attempt_number,status));
 CREATE TABLE IF NOT EXISTS execution_raw_responses (
- raw_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, attempt_number INTEGER NOT NULL,
- raw_hash TEXT NOT NULL, raw_json TEXT NOT NULL, created_at TEXT NOT NULL);
+ raw_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
+ raw_hash TEXT NOT NULL, raw_json TEXT NOT NULL, created_at TEXT NOT NULL,
+ UNIQUE(operation_id,attempt_number));
+CREATE TABLE IF NOT EXISTS execution_response_selections (
+ operation_id TEXT PRIMARY KEY, raw_id TEXT NOT NULL UNIQUE, attempt_number INTEGER NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS execution_settlements (
  settlement_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
  raw_id TEXT NOT NULL, status TEXT NOT NULL, metering_json TEXT NOT NULL,
@@ -67,11 +70,37 @@ CREATE TABLE IF NOT EXISTS execution_continuations (
 
 
 def ensure_schema(conn):
+    selection_backfill = not has_table(conn, 'execution_response_selections')
     for statement in SCHEMA.split(";"):
         if statement.strip():
             conn.execute(statement)
+    # Transactional, lossless migration of the old one-response-per-operation table.
+    unique_operation = any(index[2] and [column[2] for column in conn.execute(
+        'PRAGMA index_info("' + index[1].replace('"', '""') + '")')] == ['operation_id']
+        for index in conn.execute('PRAGMA index_list(execution_raw_responses)').fetchall())
+    if unique_operation:
+        def fingerprint(table):
+            checksum=hashlib.sha256();count=0
+            for value in conn.execute('SELECT * FROM '+table+' ORDER BY raw_id'):
+                checksum.update(canonical(list(value)).encode('utf-8'));checksum.update(b'\n');count+=1
+            return count,checksum.hexdigest()
+        original = fingerprint('execution_raw_responses')
+        conn.execute('CREATE TABLE execution_raw_responses_v2 (raw_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, '
+                     'attempt_number INTEGER NOT NULL, raw_hash TEXT NOT NULL, raw_json TEXT NOT NULL, created_at TEXT NOT NULL, '
+                     'UNIQUE(operation_id,attempt_number))')
+        conn.execute('INSERT INTO execution_raw_responses_v2 SELECT * FROM execution_raw_responses')
+        copied = fingerprint('execution_raw_responses_v2')
+        if original != copied:
+            raise FrameworkError('response_migration_invalid', 'Raw response migration must preserve every byte and identity')
+        conn.execute('DROP TABLE execution_raw_responses')
+        conn.execute('ALTER TABLE execution_raw_responses_v2 RENAME TO execution_raw_responses')
+    if selection_backfill or unique_operation:
+        conn.execute("INSERT OR IGNORE INTO execution_response_selections SELECT r.operation_id,r.raw_id,r.attempt_number,r.created_at "
+                     "FROM execution_raw_responses r JOIN execution_operations o ON o.operation_id=r.operation_id "
+                     "WHERE json_extract(r.raw_json,'$.status_code') BETWEEN 200 AND 299 "
+                     "OR json_extract(o.profile_json,'$.effect_type') IS NOT NULL ORDER BY r.rowid")
     for table in ("execution_operations", "execution_transport_receipts", "execution_raw_responses",
-                  "execution_settlements", "execution_processing", "execution_continuations"):
+                  "execution_settlements", "execution_processing", "execution_continuations", "execution_response_selections"):
         for operation in ("UPDATE", "DELETE"):
             conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{operation.lower()} "
                          f"BEFORE {operation} ON {table} BEGIN "
@@ -159,18 +188,29 @@ class OperationService:
                  "prepared": json.loads(operation["prepared_json"]), "profile": json.loads(operation["profile_json"]),
                  "recovery_policy": json.loads(operation["recovery_policy_json"])}
         value["attempts"] = rows(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
-        value["raw"] = row(self.conn, "SELECT * FROM execution_raw_responses WHERE operation_id=?", (operation_id,))
+        value['responses'] = rows(self.conn, 'SELECT * FROM execution_raw_responses WHERE operation_id=? ORDER BY attempt_number', (operation_id,))
+        selected = (row(self.conn, 'SELECT raw_id FROM execution_response_selections WHERE operation_id=?', (operation_id,))
+                    if has_table(self.conn, 'execution_response_selections') else None)
+        successful = next((r for r in value['responses'] if
+            (r['raw_id'] == selected['raw_id'] if selected else
+             value['profile'].get('effect_type') or 200 <= json.loads(r['raw_json']).get('status_code', 0) < 300)), None)
+        if selected and successful is None:
+            raise FrameworkError('raw_identity_conflict', 'Selected response is missing')
+        value['selected_raw_id'] = successful['raw_id'] if successful else None
+        value['raw'] = successful or (value['responses'][-1] if value['responses'] else None)
+        raw_id = value['raw']['raw_id'] if value['raw'] else None
         processor = "effect/v1" if value["profile"].get("effect_type") else PROCESSOR_VERSION
-        value["processing"] = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?",
-                                  (operation_id, processor))
+        value["processing"] = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
+                                  (operation_id, raw_id, processor))
         if processor == PROCESSOR_VERSION:
             value["original_processing"] = value["processing"]
-            recovered = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version IN (" +
+            recovered = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version IN (" +
                             ','.join('?' for _ in JSON_RECOVERY_PROCESSORS) + ") ORDER BY rowid DESC LIMIT 1",
-                            (operation_id, *JSON_RECOVERY_PROCESSORS))
+                            (operation_id, raw_id, *JSON_RECOVERY_PROCESSORS))
             if recovered:
                 value["processing"] = recovered
-        latest = value["attempts"][-1] if value["attempts"] else {}
+        latest = (next(a for a in value['attempts'] if a['number'] == successful['attempt_number']) if successful
+                  else value["attempts"][-1] if value["attempts"] else {})
         value.update(transport_status=latest.get("transport_status", "prepared"),
                      billing_status=latest.get("billing_status", "not_reserved"),
                      processing_status=(value["processing"] or {}).get("status", "pending"))
@@ -288,14 +328,9 @@ class OperationService:
             if ((profiles or config.get("runtime_config_schema") == "execution-config/v1") and
                     profile.model_dump(mode="json") not in profiles):
                 raise FrameworkError("operation_profile_not_authorized", "Actual model profile is absent from this execution's frozen configuration")
-            policy = (execution.get("config", {}).get("recovery_policy") or {}).get("confirmed_not_sent", {})
-            if not isinstance(policy, dict) or type(policy.get("enabled", False)) is not bool:
-                raise FrameworkError("invalid_recovery_policy", "Confirmed-unsent recovery requires an explicit boolean enabled flag")
-            if policy.get("enabled"):
-                attempts, delays = policy.get("max_attempts"), policy.get("backoff_seconds")
-                if (type(attempts) is not int or not 1 <= attempts <= 3 or not isinstance(delays, list) or
-                        len(delays) != attempts - 1 or any(type(delay) not in {int, float} or not 0 <= delay <= 300 for delay in delays)):
-                    raise FrameworkError("invalid_recovery_policy", "Confirmed-unsent recovery must have finite frozen limits")
+            from .model_recovery import execution_policy, validate_policy
+            recovery = execution_policy(self.conn, execution['execution_id'], config)
+            policy = validate_policy(recovery.get('model_transport', recovery.get('confirmed_not_sent', {})))
             stamp = now()
             self.conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,"
                               "cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -313,21 +348,21 @@ class OperationService:
         with transaction(self.conn):
             operation = self._operation(operation_id)
             context = self._binding(operation, job_id, publish=True)
-            if operation["raw"]:
+            from .model_recovery import state
+            recovery = state(self.conn, operation, clock=self.clock())
+            previous = operation["attempts"][-1] if operation["attempts"] else None
+            if operation['selected_raw_id'] or (operation['raw'] and recovery['status'] == 'not_retryable'
+                    and operation['raw']['attempt_number'] == previous['number']):
                 return {"status": "received", "operation_id": operation_id,
                         "attempt_number": operation["raw"]["attempt_number"]}
-            previous = operation["attempts"][-1] if operation["attempts"] else None
-            if previous and previous["transport_status"] != "not_sent":
-                raise FrameworkError("outcome_unknown", "A prior claim may have reached the provider; no resend")
             number = previous["number"] + 1 if previous else 1
             if previous:
-                policy = operation["recovery_policy"]
-                proof = row(self.conn, "SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? "
-                            "AND attempt_number=? AND status='not_sent'", (operation_id, previous["number"]))
-                if not policy.get("enabled") or not proof or number > policy["max_attempts"]:
-                    raise FrameworkError("not_sent_exhausted", "Confirmed-unsent recovery is disabled or exhausted")
-                if previous["retry_at"] is None or self.clock() < previous["retry_at"]:
-                    raise FrameworkError("retry_waiting", "The persisted confirmed-unsent backoff has not elapsed")
+                if recovery['status'] == 'retry_exhausted':
+                    raise FrameworkError('model_retry_exhausted' if operation['recovery_policy'].get('protocol') else 'not_sent_exhausted', canonical(recovery))
+                if recovery['status'] == 'not_retryable':
+                    raise FrameworkError('not_sent_exhausted' if previous['transport_status'] == 'not_sent' else 'outcome_unknown', canonical(recovery))
+                if previous['retry_at'] is None or self.clock() < previous['retry_at']:
+                    raise FrameworkError('retry_waiting', canonical(recovery))
             quote = int(operation["prepared"]["quote"]["cost_bound_microusd"])
             self.runtime.check_job_dependencies(context["job_id"])
             if row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"] == "output_correction":
@@ -343,11 +378,19 @@ class OperationService:
 
     def _project(self, operation_id):
         attempts = rows(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
-        latest = attempts[-1]
+        operation = self.get(operation_id)
+        raw = operation['raw']
+        latest = (next(a for a in attempts if a['number'] == raw['attempt_number'])
+                  if operation['selected_raw_id'] else attempts[-1])
+        if raw:
+            response = json.loads(raw['raw_json'])
+            self.conn.execute('UPDATE calls SET response_sha256=?,response_json=? WHERE call_id=?',
+                (hashlib.sha256(base64.b64decode(response['body_base64'])).hexdigest() if 'body_base64' in response else raw['raw_hash'],
+                 raw['raw_json'], operation_id))
         phase = {"dispatching": "dispatching", "not_sent": "not_sent", "outcome_unknown": "unknown",
                  "response_captured": "received" if latest["billing_status"] == "settled" else "received_raw"}[latest["transport_status"]]
         self.conn.execute("UPDATE calls SET phase=?,attempt=?,cost_microusd=?,held_microusd=?,updated_at=? WHERE call_id=?",
-                          (phase, latest["number"], sum(item["cost_microusd"] for item in attempts),
+                          (phase, attempts[-1]["number"], sum(item["cost_microusd"] for item in attempts),
                            sum(item["held_microusd"] for item in attempts), now(), operation_id))
 
     def record_failure(self, operation_id, attempt_number, error):
@@ -360,20 +403,22 @@ class OperationService:
                     "proof": proof, "transfer": getattr(error, "transfer_evidence", None)}
         with transaction(self.conn):
             operation = self._operation(operation_id)
-            if operation["raw"]:
-                return operation["raw"]
+            captured = next((r for r in operation['responses'] if r['attempt_number'] == attempt_number), None)
+            if captured:
+                return captured
             attempt = row(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? AND number=?", (operation_id, attempt_number))
             if attempt is None:
                 raise FrameworkError("attempt_missing", "Failure has no durable send claim")
-            prior = row(self.conn, "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=?",
+            prior = row(self.conn, "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status IN ('not_sent','outcome_unknown')",
                         (operation_id, attempt_number))
             if prior:
                 if prior["status"] != status or json.loads(prior["evidence_json"]) != evidence:
                     raise FrameworkError("attempt_identity_conflict", "A saved transport failure cannot be rewritten")
                 return prior
             retry_at = None
-            policy = operation["recovery_policy"]
-            if proof and policy.get("enabled") and attempt_number < policy["max_attempts"]:
+            from .model_recovery import operation_policy, PROTOCOL
+            policy = operation_policy(self.conn, operation)
+            if proof and policy.get('protocol') != PROTOCOL and policy.get("enabled") and attempt_number < policy["max_attempts"]:
                 retry_at = self.clock() + policy["backoff_seconds"][attempt_number - 1]
             self.conn.execute("INSERT INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
                               ("tr-" + digest([operation_id, attempt_number, status])[:32], operation_id,
@@ -395,19 +440,31 @@ class OperationService:
             attempt = row(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? AND number=?", (operation_id, attempt_number))
             if attempt is None or attempt["transport_status"] == "not_sent":
                 raise FrameworkError("attempt_missing", "Raw response requires a possibly-sent attempt")
-            if operation["raw"]:
-                if json.loads(operation["raw"]["raw_json"]) != value or operation["raw"]["attempt_number"] != attempt_number:
-                    raise FrameworkError("raw_identity_conflict", "A captured response cannot be replaced")
-                return operation["raw"]
-            raw_id = "raw-" + digest([operation_id, value])[:32]
+            captured = next((r for r in operation['responses'] if r['attempt_number'] == attempt_number), None)
+            if captured:
+                if json.loads(captured['raw_json']) != value:
+                    raise FrameworkError("raw_identity_conflict", "A captured attempt response cannot be replaced")
+                return captured
+            raw_id = "raw-" + digest([operation_id, attempt_number, value])[:32]
             self.conn.execute("INSERT INTO execution_raw_responses VALUES(?,?,?,?,?,?)",
                               (raw_id, operation_id, attempt_number, digest(value), canonical(value), now()))
             self.conn.execute("UPDATE execution_attempts SET transport_status='response_captured',billing_status='billing_unknown' "
                               "WHERE operation_id=? AND number=?", (operation_id, attempt_number))
-            self.conn.execute("UPDATE calls SET response_sha256=?,response_json=? WHERE call_id=?",
-                              (hashlib.sha256(base64.b64decode(response.body_base64, validate=True)).hexdigest(), canonical(value), operation_id))
+            if 200 <= response.status_code < 300:
+                self.conn.execute('INSERT OR IGNORE INTO execution_response_selections VALUES(?,?,?,?)',
+                                  (operation_id, raw_id, attempt_number, now()))
             self._project(operation_id)
-        return self._operation(operation_id)["raw"]
+        captured = row(self.conn, 'SELECT * FROM execution_raw_responses WHERE raw_id=?', (raw_id,))
+        latest = self._operation(operation_id)
+        if not 200 <= response.status_code < 300 or latest['selected_raw_id'] != raw_id:
+            self._settle(latest, captured)
+        return captured
+
+    def retry_state(self, operation_id, *, schedule=False):
+        from . import model_recovery
+        operation = self._operation(operation_id)
+        return (model_recovery.schedule(self.conn, operation, clock=self.clock()) if schedule else
+                model_recovery.state(self.conn, operation, clock=self.clock()))
 
     def _settle(self, operation, raw_record):
         from ..providers.live import meter_response

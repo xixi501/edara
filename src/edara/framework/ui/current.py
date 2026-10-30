@@ -177,8 +177,10 @@ def _execution_failure(conn, execution):
             operation.update(processed or {})
         if has_table(conn, 'execution_raw_responses'):
             response = row(conn, "SELECT json_extract(raw_json,'$.status_code') AS http_status FROM execution_raw_responses "
-                "WHERE operation_id=?", (operation['operation_id'],))
+                "WHERE operation_id=? AND attempt_number=?", (operation['operation_id'],operation['number']))
             operation.update(response or {})
+        from ..execution.model_recovery import state,transport_view
+        operation['transport_recovery'] = state(conn,transport_view(conn,operation['operation_id']))
         operation['detail_url'] = prefix(conn)+'/operations/'+operation['operation_id']
         value['latest_operation'] = operation
     return value
@@ -216,10 +218,10 @@ def _runtime(conn, research, science):
             current, failed_fallback = latest, True
     full = service.get_execution(current['execution_id'], _job_rows=[]) if current else None
     from .execution_api import http_execution_view
-    execution = http_execution_view(conn, full) if full else None
+    execution = http_execution_view(conn, full, recovery_detail=False) if full else None
     keep = ('execution_id','job_id','status','desired_control','control_revision','acknowledged_revision','worker_acknowledged_revision',
             'pending_control','owner_epoch','worker','budget','inflight','blocking_reasons','available_actions','runtime_available_actions',
-            'resume_channel','http_resume_supported','resume_target','error','created_at','started_at','finished_at')
+            'resume_channel','http_resume_supported','resume_target','error','created_at','started_at','finished_at','recovery_state')
     values = []
     if execution:
         values.append({k:execution[k] for k in keep if k in execution} | {'summary':True,

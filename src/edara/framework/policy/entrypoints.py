@@ -14,7 +14,7 @@ CONTROL_CODES = {"runtime_paused", "runtime_stopped", "runtime_lease_lost", "run
                  "identity_conflict", "settlement_conflict", "response_model_mismatch", "invalid_recovery_policy",
                  "invalid_budget", "invalid_control", "action_budget_conflict", "review_slot_missing",
                  "unsupported_evidence", "idempotency_required", "idempotency_conflict"}
-CONTROL_CODES.update({"resource_capacity_wait", "experiment_recovery_required"})
+CONTROL_CODES.update({"resource_capacity_wait", "experiment_recovery_required", "model_retry_exhausted", "provider_http_error", "core_review_completion_incomplete"})
 
 
 def raise_if_control(error):

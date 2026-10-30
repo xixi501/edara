@@ -454,6 +454,8 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
         target_hash = digest(target)
         artifact["target"] = target
         artifact["exploration"] = _exploration(_plain(exploration or {}), target_hash)
+    if kind == 'core_review' and core_set is not None:
+        artifact['review_checklist'] = core_review_checklist(artifact)
     if kind in {"core_review", "core_exploration"} and core_set is None:
         _fail("This task needs a frozen core set")
     if kind == "core_exploration" and target is None:
@@ -668,6 +670,17 @@ def _core_review_source_coverage(material, findings):
     return accepted, unresolved, atom_sources
 
 
+def core_review_checklist(material):
+    """The reviewer and validator share the same per-atom source obligations."""
+    _,_,sources=_core_review_source_coverage(material,[])
+    items=CoreSetDraft.model_validate(material['core_set']).items
+    return {'per_candidate':[{'atom_id':i.atom_id,'proposed_role':i.role,'criterion':'relevance'} for i in items],
+            'per_core':[{'atom_id':i.atom_id,'criterion':criterion,'source_material_refs':sorted(sources.get(i.atom_id,set()))}
+                        for i in items if i.role=='core' for criterion in ('source_semantics','unit_conditions')],
+            'portfolio_criteria':['deduplication','coverage'],
+            'unit_conditions_instruction':'For qualitative claims assess applicability and measurement boundaries; never invent numerical units.'}
+
+
 def validate_core_review(raw, packet):
     material = _material(packet, "core_review")
     result = CoreSetReview.model_validate(raw)
@@ -682,6 +695,9 @@ def validate_core_review(raw, packet):
         _subset(item.source_refs, allowed_refs, "Review source references")
         seen.update(item.atom_ids)
         criteria.add(item.criterion)
+    negative = any(item.verdict == 'needs_revision' for item in result.findings)
+    if result.verdict == 'needs_revision' and negative:
+        return result  # Independent negative evidence suffices to require revision, never acceptance.
     semantically_checked, unresolved, _ = _core_review_source_coverage(material, result.findings)
     if any(unresolved.values()):
         _fail("Source-semantic acceptance must cite each atom's corresponding source material")

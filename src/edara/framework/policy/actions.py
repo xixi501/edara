@@ -567,6 +567,9 @@ class ResearchActions:
                     'reused_from':saved['job_id'], 'replayed':True, 'scientific_acceptance':False}
         pending = topic_core.unpublished_output(self.db.conn,operation,packet)
         if pending:
+            if pending.get('review_completion_required'):
+                from .core_review_completion import recover_review
+                return recover_review(self.db,pending['call_id'],job)
             from ..execution.operations import OperationService
             from ..execution.store import transaction
             operations = OperationService(self.db.conn)
@@ -585,7 +588,17 @@ class ResearchActions:
             return topic_core.record_output(self.db.conn,operation=operation,packet=packet,result=raw,
                                            job_id=job,call_id=getattr(client,'last_call_id',None))
         except (FrameworkError,ValueError) as error:
-            raise semantic_failure(self.db,client,error,'topic-core-consumer/v1') from error
+            issue=semantic_failure(self.db,client,error,'topic-core-consumer/v1')
+            if operation=='core_review' and getattr(client,'last_call_id',None):
+                from ..execution.correction import core_completion_authority
+                try:
+                    authority=core_completion_authority(self.db.conn,owned['execution_id'],client.last_call_id)
+                except (FrameworkError,ValueError):
+                    raise issue from error
+                if authority.get('automatic'):
+                    from .core_review_completion import recover_review
+                    return recover_review(self.db,client.last_call_id,job,client=client)
+            raise issue from error
 
     def _process_core_sources(self, decision, job):
         from . import research_rounds, topic_core

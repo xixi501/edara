@@ -1,0 +1,179 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "validation_id": "model-recovery-20261030",
+  "generated_on": "2026-10-30",
+  "status": "passed",
+  "feature_ids": [
+    "P333-X125",
+    "P333-X126"
+  ],
+  "source_base_commit": "1b8c2c21ccaeabf0f7b199eada66b865241cb30a",
+  "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
+  "real_model_calls": 0,
+  "checks": {
+    "history_preserved": true,
+    "unknown_holds_preserved": true,
+    "shared_four_attempt_limit": true,
+    "retry_after_and_persistent_jitter": true,
+    "pause_cancel_and_reopen_checked": true,
+    "budget_and_concurrent_claim_checked": true,
+    "first_success_consumed_once": true,
+    "context_rejection_keeps_typed_cause": true,
+    "independent_review_without_prior_opinion_text": true,
+    "two_round_remaining_checklist": true,
+    "scientific_negative_requires_revision": true,
+    "legacy_response_migration_lossless": true,
+    "api_browser_apply_stays_paused": true,
+    "current_summary_and_liability_reads_bounded": true,
+    "full_recovery_workflow_reaches_plan_reviewed": true,
+    "real_model_calls": 0,
+    "real_database_writes": 0
+  },
+  "offline_validation": {
+    "status": "passed",
+    "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
+    "real_model_calls": 0,
+    "final_targeted_suite": {
+      "result": "209 passed in 192.15s (0:03:12)",
+      "exit_code": 0,
+      "log_name": "verify-final.log",
+      "log_sha256": "a400c07c5282d742759850026a4d609c5298f1eef68d7278d33cf8c68baac54b",
+      "source_version": "db14da6650f65c62e6f59b666a6751fdb886b8356ce4795e9a0f04d9363eadbd",
+      "note": "After this suite, two read-scope optimizations limited liability scans to unresolved operations and skipped loading completed operations for shared-capacity release. The final-source suite below covers both paths and repeats the full workflow."
+    },
+    "final_read_scope_and_workflow_suite": {
+      "result": "64 passed in 149.56s (0:02:29)",
+      "exit_code": 0,
+      "log_name": "verify-read-scope.log",
+      "log_sha256": "c37c304cbfc6c47475f032480bbe024c320435e587b0499ed67aa3899de595b9",
+      "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb"
+    },
+    "checks": {
+      "history_preserved": true,
+      "unknown_holds_preserved": true,
+      "shared_four_attempt_limit": true,
+      "retry_after_and_persistent_jitter": true,
+      "pause_cancel_and_reopen_checked": true,
+      "budget_and_concurrent_claim_checked": true,
+      "first_success_consumed_once": true,
+      "context_rejection_keeps_typed_cause": true,
+      "independent_review_without_prior_opinion_text": true,
+      "two_round_remaining_checklist": true,
+      "scientific_negative_requires_revision": true,
+      "legacy_response_migration_lossless": true,
+      "api_browser_apply_stays_paused": true,
+      "current_summary_and_liability_reads_bounded": true,
+      "full_recovery_workflow_reaches_plan_reviewed": true,
+      "real_model_calls": 0,
+      "real_database_writes": 0
+    }
+  },
+  "historical_replay": {
+    "status": "passed",
+    "source_version": "db14da6650f65c62e6f59b666a6751fdb886b8356ce4795e9a0f04d9363eadbd",
+    "legacy_migration_lossless": true,
+    "original_raw_ids_preserved": true,
+    "old_unknown_holds_preserved": true,
+    "transport_attempts": 2,
+    "review_missing_counts": [
+      8,
+      5
+    ],
+    "fixed_model_calls": 3,
+    "real_model_calls": 0,
+    "source_database_total_changes": 0,
+    "scientific_result": "synthetic fixture only",
+    "original_fact_counts": {
+      "execution_operations": 809,
+      "execution_raw_responses": 809,
+      "execution_processing": 1645,
+      "execution_transport_receipts": 0,
+      "execution_settlements": 809,
+      "execution_attempts": 809
+    },
+    "log_sha256": "7877241f52c9059161c40dae7fdddf81c10df2644f42b4c5d3713c5b6d5f5125"
+  },
+  "real_readonly_preflight": {
+    "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
+    "status": "paused",
+    "control_revision": 13,
+    "inflight": 0,
+    "worker_lease_valid": false,
+    "operation_count": 809,
+    "raw_count": 809,
+    "source_database_total_changes": 0,
+    "real_model_calls": 0,
+    "applicable": true,
+    "transport_attempts_used": 1,
+    "transport_attempts_remaining": 3,
+    "missing_review_checks": 8,
+    "recovery_applied": false,
+    "worker_started": false,
+    "topic_settled_microusd": 5624435,
+    "topic_unknown_hold_microusd": 1543720
+  },
+  "prior_attempts": [
+    {
+      "result": "4 failed, 348 passed in 482.94s (0:08:02)",
+      "exit_code": 1,
+      "log_name": "verify-1.log",
+      "log_sha256": "4223224bdbefc944e098b50a33bbdf6cb0fec9ffa9537675434c92172ae6755c",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation.",
+      "note": "Four context-rejection regressions were fixed by preserving the original provider-envelope processing path."
+    },
+    {
+      "result": "3 failed, 50 passed in 146.71s (0:02:26)",
+      "exit_code": 1,
+      "log_name": "verify-2.log",
+      "log_sha256": "1f0647829868e4968f012fc66b3a22998c46011c30e315363a344d43a10a3b23",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation.",
+      "note": "Found and fixed the stale failed-response concurrent-claim branch; fixed a repeated-job fixture and HTTP conflict mapping."
+    },
+    {
+      "result": "1 failed, 88 passed, 1 error in 41.48s",
+      "exit_code": 1,
+      "log_name": "verify-3.log",
+      "log_sha256": "774771808ca9d0ea2840365c946c99d3c2edfe631f3d71fbbd2e78f4992d4b63",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation.",
+      "note": "Restored lazy current-operation reads; browser environment required its existing installed browser path."
+    },
+    {
+      "result": "123 passed in 46.78s",
+      "exit_code": 0,
+      "log_name": "verify-4.log",
+      "log_sha256": "da1842cde72fa8924ba52d8a9a4d277853f76f3529540c29efb4f1eb746bce8a",
+      "source_binding": "Intermediate working tree; not claimed as final-source validation.",
+      "note": "All targeted recovery, original context classification, shared capacity and browser checks passed."
+    }
+  ],
+  "additional_inputs": [
+    {
+      "path": "src/edara/framework/ui/static/views.js",
+      "sha256": "322bc0b9b7cd00c071bd387db1e41ba56e4dc4645462b15d80a502f910ac36a0"
+    },
+    {
+      "path": "tests/framework/test_model_transport_recovery.py",
+      "sha256": "94b4cbd97ab0e00e744ba711d354b3983efc8fd28e0721109f1a1aca1616054b"
+    },
+    {
+      "path": "tests/framework/test_core_review_auto_completion.py",
+      "sha256": "d2584b211f0097ef79eaa3078f1ebfb49a98443ec12dcf85a3aa661b02caa03d"
+    },
+    {
+      "path": "tests/framework/test_model_recovery_workflow.py",
+      "sha256": "8f0c4351a21feef3998dbd21c755929224684cc7608d64446b82ed03f6134401"
+    },
+    {
+      "path": "tests/framework/test_model_recovery_browser.py",
+      "sha256": "8e741c1072513c68da547edb384f88d03098e697dff106523742fe7424526628"
+    },
+    {
+      "path": "tests/framework/test_execution_api.py",
+      "sha256": "cd2e06c4d47195d7cdf3d406e06e39135945813f1ee2c83017b67df996ac423a"
+    },
+    {
+      "path": "tests/framework/test_shared_execution_capacity.py",
+      "sha256": "d189b3ed7b7d590bd1837a1b06ea028df474a346cdd7585a1812e7f4cd1358da"
+    }
+  ]
+}

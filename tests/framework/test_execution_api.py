@@ -33,6 +33,40 @@ def test_execution_gets_do_not_initialize_or_write_legacy_schema(tmp_path):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
 
 
+def test_model_recovery_preview_and_apply_keep_paused_without_worker(tmp_path,monkeypatch):
+    from tests.framework.test_model_transport_recovery import http
+    workspace=_legacy(tmp_path);path=workspace/'research.db'
+    db=Database(path)
+    with execution_scope(db,kind='fixture',config={'recovery_policy':{}},budget_microusd=100_000) as execution:
+        operations,prepared=_prepare(db);operations.claim('op-1');operations.capture_raw('op-1',1,http(prepared))
+        RuntimeService(db.conn).finish(execution['execution_id'],'paused',error='Saved fixture HTTP 500')
+    original=operations.get('op-1');budget=RuntimeService(db.conn).budget();db.close()
+    async def forbidden(*args,**kwargs):
+        pytest.fail('Recovery preview/apply cannot send model requests')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw',forbidden)
+    client=TestClient(create_app([workspace]));run=client.get('/api/runs').json()['runs'][0]['run_id']
+    prefix=f"/api/runs/{run}/executions/{execution['execution_id']}"
+    before=hashlib.sha256(path.read_bytes()).hexdigest()
+    response=client.get(prefix+'/model-recovery-preview')
+    assert response.status_code==200,response.text
+    preview=response.json();assert preview['applicable'] and preview['transport'][0]['remaining_attempts']==3
+    assert hashlib.sha256(path.read_bytes()).hexdigest()==before
+    request={'idempotency_key':'adopt-model-recovery','actor':'user','reason':'Fixed offline recovery test',
+        'expected_preview_id':preview['preview_id'],'expected_control_revision':preview['control_revision']}
+    assert client.post(prefix+'/model-recovery',json={**request,'expected_preview_id':'stale'}).status_code==409
+    applied=client.post(prefix+'/model-recovery',json=request)
+    assert applied.status_code==200,applied.text
+    assert client.post(prefix+'/model-recovery',json=request).json()==applied.json()
+    state=client.get(prefix).json()
+    assert state['status']=='paused' and state['inflight']==0 and not (state.get('worker') or {}).get('lease_valid')
+    assert state['config']==execution['config']
+    db=Database(path)
+    try:
+        assert OperationService(db.conn).get('op-1')==original
+        assert RuntimeService(db.conn).budget()==budget
+    finally:db.close()
+
+
 @pytest.mark.parametrize("with_operation", [False, True])
 def test_ui_summary_counts_orphan_calls_and_operation_liabilities_once(tmp_path, with_operation):
     workspace = _legacy(tmp_path)

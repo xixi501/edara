@@ -37147,6 +37147,224 @@
           "real_model_calls": 0
         }
       }
+    },
+    {
+      "feature_id": "P333-X125",
+      "title": "Bounded transient model recovery with retained attempt liabilities",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A transient HTTP 500 and missing Core Review coverage currently block a recoverable research run.",
+      "expected_behavior": "One logical pure-model call has at most four attempts, persistent jittered backoff, exact per-attempt raw/settlement facts, one selected response, and explicit append-only recovery authority for historical calls. Unknown fees remain reserved; effects never inherit model retries.",
+      "non_goals": [
+        "No live calls or real-run mutation; no released unknown fees or scientific gate bypass."
+      ],
+      "authoritative_docs": [
+        "docs/OPERATIONS.md",
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "R2 execution",
+        "Policy",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing R2 attempts, shared capacity and correction completion. Archived model_recovery_adapter reused conceptually; retired storage is not restored."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "1b8c2c21ccaeabf0f7b199eada66b865241cb30a",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/operations.py",
+            "sha256": "f7608bce9b9cd829ec8f250129bb7bbf6fed60ba1e48e80f4981aed55f2404a0"
+          },
+          {
+            "path": "src/edara/framework/p1a/client.py",
+            "sha256": "387df87ac7828b8550247caa1b7b8a669c73c718767f19b13dceb984c2b6b953"
+          }
+        ],
+        "input_bundle_sha256": "98d30497bae5c4dd294d80c4808876a69e93bda6ce554bcb852ec82dcf8a6597",
+        "observation": "Registered before implementation. Existing AGENTS.md changes belong to the user; real research remains read only."
+      },
+      "implementation": {
+        "boundary": "One logical pure-model call has at most four attempts, persistent jittered backoff, exact per-attempt raw/settlement facts, one selected response, and explicit append-only recovery authority for historical calls. Unknown fees remain reserved; effects never inherit model retries.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/model_recovery.py",
+          "src/edara/framework/execution/operations.py",
+          "src/edara/framework/execution/shared_capacity.py",
+          "src/edara/framework/execution/retained_liabilities.py",
+          "src/edara/framework/p1a/client.py",
+          "src/edara/framework/execution/service.py",
+          "src/edara/framework/execution/output.py",
+          "src/edara/framework/policy/cli.py",
+          "src/edara/framework/policy/entrypoints.py",
+          "src/edara/framework/ui/current.py",
+          "src/edara/framework/ui/execution_api.py",
+          "src/edara/framework/ui/static/views.js"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_model_transport_recovery.py::test_http_failure_then_success_preserves_both_responses",
+          "tests/framework/test_model_transport_recovery.py::test_exhaustion_keeps_four_responses_and_does_not_reset_on_reentry",
+          "tests/framework/test_model_transport_recovery.py::test_parallel_retry_claims_share_one_durable_slot",
+          "tests/framework/test_model_transport_recovery.py::test_old_response_schema_migrates_without_changing_facts",
+          "tests/framework/test_model_transport_recovery.py::test_pause_during_backoff_prevents_second_send",
+          "tests/framework/test_model_transport_recovery.py::test_connection_http_and_unknown_failures_share_one_attempt_limit",
+          "tests/framework/test_model_recovery_browser.py::test_recovery_preview_apply_preserves_pause_and_shows_attempts",
+          "tests/framework/test_model_recovery_workflow.py::test_transient_model_then_two_completion_rounds_reach_qualified_plan"
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Saved HTTP 500 original operation; fixed response on isolated database copy",
+            "Saved Core Review eight missing checks; two fixed completion responses on isolated database copy"
+          ],
+          "manifest": "evaluation/manifests/model-recovery-20261030.json",
+          "reason": null
+        },
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/model-recovery-20261030.json#offline_validation",
+          "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
+          "real_model_calls": 0
+        }
+      }
+    },
+    {
+      "feature_id": "P333-X126",
+      "title": "Automatic two-round missing-check Core Review completion",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A transient HTTP 500 and missing Core Review coverage currently block a recoverable research run.",
+      "expected_behavior": "Reuse the original independent ReviewPacket and correction slots to complete only missing checks in at most two rounds, preserving valid findings and scientific rejections, with automatic Policy integration.",
+      "non_goals": [
+        "No live calls or real-run mutation; no released unknown fees or scientific gate bypass."
+      ],
+      "authoritative_docs": [
+        "docs/OPERATIONS.md",
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "R2 execution",
+        "Policy",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X125"
+        ],
+        "components": [
+          "Existing R2 attempts, shared capacity and correction completion. Archived model_recovery_adapter reused conceptually; retired storage is not restored."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "1b8c2c21ccaeabf0f7b199eada66b865241cb30a",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/core_review_completion.py",
+            "sha256": "8e0c6dc64db9d2e31a60cb8baf7bda09dd1f75c597374fbd5011889eaa56019b"
+          },
+          {
+            "path": "src/edara/framework/execution/correction.py",
+            "sha256": "492157fcb939a824e8bd0b3af343963314f4be69bec2a0fd7cc8626bb3836f71"
+          }
+        ],
+        "input_bundle_sha256": "c6d742a2ac1a49f59a9498583ec182093be33648de74c23727935adf23bb8d97",
+        "observation": "Registered before implementation. Existing AGENTS.md changes belong to the user; real research remains read only."
+      },
+      "implementation": {
+        "boundary": "Reuse the original independent ReviewPacket and correction slots to complete only missing checks in at most two rounds, preserving valid findings and scientific rejections, with automatic Policy integration.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/core_review_completion.py",
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/output_contract.py",
+          "src/edara/framework/ui/current.py",
+          "src/edara/framework/ui/execution_api.py",
+          "src/edara/framework/ui/static/views.js"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_core_review_auto_completion.py::test_two_round_completion_preserves_valid_findings",
+          "tests/framework/test_core_review_auto_completion.py::test_two_incomplete_rounds_stop_with_no_new_slots",
+          "tests/framework/test_core_review_auto_completion.py::test_valid_negative_requires_revision_without_resampling",
+          "tests/framework/test_core_review_auto_completion.py::test_wrong_source_reference_remains_in_next_round",
+          "tests/framework/test_core_review_auto_completion.py::test_missing_rubric_dimensions_receive_explicit_portfolio_checks",
+          "tests/framework/test_core_review_auto_completion.py::test_supplement_transport_exhaustion_never_allocates_a_second_review_round",
+          "tests/framework/test_model_recovery_workflow.py::test_transient_model_then_two_completion_rounds_reach_qualified_plan"
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Saved HTTP 500 original operation; fixed response on isolated database copy",
+            "Saved Core Review eight missing checks; two fixed completion responses on isolated database copy"
+          ],
+          "manifest": "evaluation/manifests/model-recovery-20261030.json",
+          "reason": null
+        },
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "in_progress",
+          "evidence": "evaluation/manifests/model-recovery-20261030.json#offline_validation",
+          "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
+          "real_model_calls": 0
+        }
+      }
     }
   ],
   "registry_id": "edara-public-features",

@@ -164,8 +164,13 @@ def test_grouped_missing_pairs_include_noncore_and_preserve_original_findings(co
     contracts.validate_core_review(combined,case["packet"])
     # A positive grouped claim about a noncore atom cannot silently disappear.
     incomplete=deepcopy(combined);incomplete["findings"].pop(6)
-    with pytest.raises(FrameworkError,match="corresponding source material"):
-        contracts.validate_core_review(incomplete,case["packet"])
+    if negative:
+        # A valid independent negative requires revision immediately. It never
+        # grants acceptance for the remaining unchecked positive claims.
+        assert contracts.validate_core_review(incomplete,case['packet']).verdict=='needs_revision'
+    else:
+        with pytest.raises(FrameworkError,match="corresponding source material"):
+            contracts.validate_core_review(incomplete,case["packet"])
 
 
 @pytest.mark.parametrize("atoms,refs",[

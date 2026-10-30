@@ -65,7 +65,10 @@ def _decode_proof(proof, contract, request=None):
 def preview_recovery(conn, operation_id, *, legacy_contract=None):
     from .correction import correction_preview
     value = _preview_recovery(conn, operation_id, legacy_contract=legacy_contract)
-    return {**value, "correction": correction_preview(conn, operation_id)}
+    operation = OperationService(conn).get(operation_id)
+    from .model_recovery import state
+    transport = state(conn, operation) if operation and not operation['profile'].get('effect_type') else None
+    return {**value, "correction": correction_preview(conn, operation_id), 'transport_recovery': transport}
 
 
 def _preview_recovery(conn, operation_id, *, legacy_contract=None):

@@ -18,8 +18,9 @@ class RuntimeControlError(FrameworkError):
     """A control boundary which agents must not turn into a scientific fallback."""
 
 
-DEFAULT_RECOVERY = {"confirmed_not_sent": {"enabled": True, "max_attempts": 3,
-                                          "backoff_seconds": [5, 30]}}
+from .model_recovery import DEFAULT_MODEL, DEFAULT_REVIEW
+
+DEFAULT_RECOVERY = {'model_transport': DEFAULT_MODEL, 'core_review_completion': DEFAULT_REVIEW}
 TERMINAL = {"completed", "stopped", "failed"}
 LOCAL_KINDS = {"research_version", "research_contract", "research_promotion", "research_rollback", "research_restore", "research_response", "research_policy_change", "experiment_authorize", "research_round_start"}
 
@@ -228,7 +229,10 @@ class RuntimeService:
                 value["blocking_reasons"].append({"code": "execution_error", "message": value["error"], "scope": "execution"})
             if has_table(self.conn, "execution_attempts"):
                 for attempt in rows(self.conn, "SELECT DISTINCT operation_id FROM execution_attempts WHERE execution_id=? AND transport_status='outcome_unknown'", (execution_id,)):
-                    value["blocking_reasons"].append({"code": "outcome_unknown", "operation_id": attempt["operation_id"], "scope": "dependency"})
+                    from .operations import OperationService
+                    from .model_recovery import retained_transport
+                    if not retained_transport(self.conn,OperationService(self.conn).get(attempt['operation_id'])):
+                        value["blocking_reasons"].append({"code": "outcome_unknown", "operation_id": attempt["operation_id"], "scope": "dependency"})
             job_rows = _job_rows if _job_rows is not None else rows(self.conn,
                 "SELECT job_id,parent_job_id,kind,phase,status,error FROM jobs WHERE execution_id=? AND job_id<>? ORDER BY rowid DESC LIMIT 101",
                 (execution_id, execution_id))

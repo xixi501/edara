@@ -160,13 +160,14 @@ SOURCE_DRAFT_ROLES = frozenset({"link", "atom_evidence_screen", "atom_evidence_s
 class CorrectionPolicy(Contract):
     """New, explicit authority for an uncommitted task; never inherited by children."""
     model_config = ConfigDict(extra="forbid", frozen=True)
-    version: Literal["output-correction/v1", "output-correction/v2", "output-correction/v3"] = "output-correction/v1"
+    version: Literal["output-correction/v1", "output-correction/v2", "output-correction/v3", "output-correction/v4"] = "output-correction/v1"
     mode: Literal["policy_task", "author_draft", "source_draft", "preparation_task", "item_completion", "review_completion"]
     max_attempts: Literal[1, 2] = 2
 
     @model_validator(mode="after")
     def bound_mode(self):
-        expected = (("output-correction/v3", 1) if self.mode == "review_completion" else
+        expected = (("output-correction/v4", 2) if self.mode == 'review_completion' and self.version == 'output-correction/v4' else
+                    ("output-correction/v3", 1) if self.mode == "review_completion" else
                     ("output-correction/v2", 1) if self.mode == "item_completion" else ("output-correction/v1", 2))
         if (self.version, self.max_attempts) != expected:
             raise ValueError("Item/review completion each has one explicit versioned attempt; original v1 modes retain two")

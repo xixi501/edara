@@ -23,6 +23,8 @@ RAW_REQUEST_PROTOCOL = "output-correction/v3"
 COMPLETION_REQUEST_PROTOCOL = "output-correction/v4"
 DELTA_COMPLETION_PROTOCOL = "output-correction/v5"
 REVIEW_COMPLETION_PROTOCOL = "output-correction/v6"
+AUTO_REVIEW_PROTOCOL = "output-correction/v7"
+REVIEW_PROTOCOLS = {REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL}
 REVIEW_COMPLETION_AUTHORITY = "core-review-completion/v1"
 REVIEW_COMPLETION_FIELD = "core_review_completion_authorization"
 COMPLETION_TRANSPORT_FIELD = "core_completion_transport"
@@ -54,7 +56,7 @@ RAW_AUTHOR_SYSTEM = SYSTEM + "\nA captured_text output is the complete received 
 
 
 def _system(contract, protocol=None):
-    if protocol == REVIEW_COMPLETION_PROTOCOL:
+    if protocol in REVIEW_PROTOCOLS:
         from ..policy.core_review_completion import SYSTEM as review_system
         return review_system
     if protocol == DELTA_COMPLETION_PROTOCOL:
@@ -105,7 +107,7 @@ def _previous_output(conn, operation_id, contract, *, protocol=RAW_REQUEST_PROTO
 
 def _request_protocol(proof, previous):
     if (proof.get('completion_authority') or {}).get('protocol') == REVIEW_COMPLETION_AUTHORITY:
-        return REVIEW_COMPLETION_PROTOCOL
+        return AUTO_REVIEW_PROTOCOL if proof['completion_authority'].get('automatic') else REVIEW_COMPLETION_PROTOCOL
     if proof.get('completion_authority'):
         return (DELTA_COMPLETION_PROTOCOL if proof['completion_authority'].get('transport') == DELTA_COMPLETION_TRANSPORT
                 else COMPLETION_REQUEST_PROTOCOL)
@@ -191,9 +193,9 @@ def _review_completion_diagnostics(basis):
             'missing_checks_sha256': digest(basis['missing_checks'])}
 
 
-def core_review_completion_preflight(conn, operation_id, *, authorization=None, completion_execution_id=None):
+def core_review_completion_preflight(conn, operation_id, *, authorization=None, completion_execution_id=None, automatic=False):
     """Quote a complete ReviewPacket without creating an execution, slot or request."""
-    from ..policy.core_review_completion import completion_basis
+    from ..policy.core_review_completion import completion_basis, AUTOMATIC_AUTHORITY
     basis = completion_basis(conn, operation_id)
     expected = basis['authority']
     if authorization is not None and not strict_equal(authorization, expected):
@@ -204,11 +206,15 @@ def core_review_completion_preflight(conn, operation_id, *, authorization=None, 
     authority = ({'protocol': REVIEW_COMPLETION_AUTHORITY, 'execution_id': 'exec-'+'0'*32,
                   'config_sha256': '0'*64, 'authorization': expected} if draft else
                  core_completion_authority(conn, completion_execution_id, operation_id))
+    if draft and automatic:
+        from .model_recovery import DEFAULT_REVIEW
+        authority.update(automatic=True,recovery_policy_sha256=digest(DEFAULT_REVIEW),
+            authorization={**expected,'protocol':AUTOMATIC_AUTHORITY,'max_attempts':2})
     contract = _completion_contract(conn, operation_id, authority)
     proof = {**basis['origin_receipt'], 'completion_authority': authority, 'review_completion_basis': basis}
     quoted = _preview_quote(conn, basis['operation'], contract, proof, {}, [], 0,
                             consumer_diagnostics=_review_completion_diagnostics(basis))
-    return {**quoted, 'authorization': expected, 'authority_is_draft': draft,
+    return {**quoted, 'authorization': authority['authorization'], 'authority_is_draft': draft,
             'execution_or_slot_created': False, 'missing_check_count': len(basis['missing_checks']),
             'scientific_qualification': 'not_granted', 'real_model_calls': 0}
 
@@ -260,6 +266,18 @@ def core_completion_authority(conn, execution_id, operation_id):
     config = json.loads(saved['config_json']);command = json.loads(saved['payload'])
     if digest(config) != saved['config_sha256']:
         raise FrameworkError('output_completion_authority_invalid','The authorizing frozen configuration changed')
+    if config.get(REVIEW_COMPLETION_FIELD) is None and config.get(COMPLETION_FIELD) is None:
+        from .model_recovery import execution_policy
+        from ..policy.core_review_completion import completion_basis, AUTOMATIC_AUTHORITY
+        policy = execution_policy(conn,execution_id,config).get('core_review_completion')
+        if command.get('kind') != 'policy' or policy != {'enabled':True,'max_rounds':2}:
+            raise FrameworkError('output_correction_forbidden','Automatic Core Review completion needs its frozen Policy authority')
+        basis=completion_basis(conn,operation_id)
+        if config.get('round_id') != basis['authority']['round_id']:
+            raise FrameworkError('review_completion_authority_invalid','Automatic completion belongs to its original research round')
+        return {'protocol':REVIEW_COMPLETION_AUTHORITY,'execution_id':execution_id,'config_sha256':saved['config_sha256'],
+                'authorization':{**basis['authority'],'protocol':AUTOMATIC_AUTHORITY,'max_attempts':2},
+                'automatic':True,'recovery_policy_sha256':digest(policy)}
     review = config.get(REVIEW_COMPLETION_FIELD) is not None
     validate = validate_core_review_completion_authorization if review else validate_core_completion_authorization
     authority = validate(conn,command,config,source=saved['source'],require_active=False)
@@ -291,11 +309,15 @@ def _completion_contract(conn, operation_id, authority):
     if authority.get('protocol') == REVIEW_COMPLETION_AUTHORITY:
         from ..policy.core_review_completion import completion_basis
         basis = completion_basis(conn, operation_id)
-        if not strict_equal(authority['authorization'], basis['authority']):
+        from ..policy.core_review_completion import AUTOMATIC_AUTHORITY
+        expected=({**basis['authority'],'protocol':AUTOMATIC_AUTHORITY,'max_attempts':2}
+                  if authority.get('automatic') else basis['authority'])
+        if not strict_equal(authority['authorization'], expected):
             raise FrameworkError('review_completion_authority_invalid', 'The original Review or missing-check set changed')
         data = dict(basis['operation']['request']['output_contract'])
         data.update(version='structured-output/v2',
-                    correction_policy={'version':'output-correction/v3','mode':'review_completion','max_attempts':1})
+                    correction_policy={'version':'output-correction/v4' if authority.get('automatic') else 'output-correction/v3',
+                                       'mode':'review_completion','max_attempts':expected['max_attempts']})
         return OutputContract.model_validate(data)
     _, original, _, value, expected, _ = _completion_basis(conn,operation_id)
     if authority['authorization'] != expected:
@@ -324,7 +346,7 @@ def _completion_transport_contract(contract):
 
 
 def _completion_value(value, contract, proof, protocol):
-    if protocol == REVIEW_COMPLETION_PROTOCOL:
+    if protocol in REVIEW_PROTOCOLS:
         from ..policy.core_review_completion import completion_result
         basis = proof['review_completion_basis']
         combined = completion_result(basis['original_report'], value, basis)
@@ -469,15 +491,23 @@ def _explanations(proof, receipt):
     return list(merged.values())
 
 
+def _review_round_proof(conn, proof, number):
+    if (proof.get('completion_authority') or {}).get('automatic'):
+        from ..policy.core_review_completion import round_basis
+        return {**proof,'review_completion_basis':round_basis(conn,proof['review_completion_basis'],number)}
+    return proof
+
+
 def _material(origin, contract, proof, locked, number, previous, issue, *, protocol=REQUEST_PROTOCOL):
-    if protocol == REVIEW_COMPLETION_PROTOCOL:
+    if protocol in REVIEW_PROTOCOLS:
         from ..policy.core_review_completion import completion_schema, model_packet
         basis = proof['review_completion_basis']
         return {'protocol':protocol, 'origin_operation_id':origin['operation_id'], 'correction_number':number,
                 'mode':'review_completion', 'completion_authority':proof['completion_authority'],
                 'effective_contract_sha256':digest(contract.model_dump(mode='json',by_alias=True)),
                 'review_task':model_packet(basis),
-                'original_output_sha256':digest(proof['result']), 'previous_output_sha256':digest(previous),
+                'original_output_sha256':digest(proof['result']), 'previous_output_sha256':digest(proof['result'] if protocol == AUTO_REVIEW_PROTOCOL else previous),
+                **({'prior_receipts':basis.get('prior_receipts',[])} if protocol == AUTO_REVIEW_PROTOCOL else {}),
                 'source_raw_id':proof['raw_id'], 'source_raw_hash':proof['raw_hash'],
                 'diagnostics':_review_completion_diagnostics(basis), 'locked_fields':{},
                 'output_schema':completion_schema(basis)}
@@ -518,9 +548,9 @@ def _material(origin, contract, proof, locked, number, previous, issue, *, proto
 
 
 def _child_contract(contract, origin, number, *, protocol=REQUEST_PROTOCOL, inherit=None, proof=None):
-    if protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL}:
+    if protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL}:
         raise FrameworkError("output_correction_unbound", "Unknown frozen correction protocol")
-    if (protocol == REVIEW_COMPLETION_PROTOCOL) != bool(contract.correction_policy and contract.correction_policy.mode == 'review_completion'):
+    if (protocol in REVIEW_PROTOCOLS) != bool(contract.correction_policy and contract.correction_policy.mode == 'review_completion'):
         raise FrameworkError('output_correction_unbound','Core Review completion requires its dedicated v6 authority')
     if (protocol in {COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL}) != bool(contract.correction_policy and contract.correction_policy.mode == 'item_completion'):
         raise FrameworkError('output_correction_unbound','Item completion must retain its explicit v4 material')
@@ -536,13 +566,13 @@ def _child_contract(contract, origin, number, *, protocol=REQUEST_PROTOCOL, inhe
             raise FrameworkError("output_correction_metadata_conflict", "Conflicting original and correction metadata: " + key)
         metadata[key] = value
     schema = _completion_transport_contract(contract).output_schema if protocol == DELTA_COMPLETION_PROTOCOL else contract.output_schema
-    if protocol == REVIEW_COMPLETION_PROTOCOL:
+    if protocol in REVIEW_PROTOCOLS:
         from ..policy.core_review_completion import completion_schema
         if not proof or 'review_completion_basis' not in proof:
             raise FrameworkError('review_completion_authority_invalid','Missing original Review proof')
         schema = completion_schema(proof['review_completion_basis'])
     return OutputContract(role="output_correction", schema=schema,
-                          semantic_validator="topic_core_review_completion/v1" if protocol == REVIEW_COMPLETION_PROTOCOL else contract.semantic_validator, representation_rules=contract.representation_rules,
+                          semantic_validator="topic_core_review_completion/v1" if protocol in REVIEW_PROTOCOLS else contract.semantic_validator, representation_rules=contract.representation_rules,
                           max_format_repairs=contract.max_format_repairs if inherited else 1,
                           list_note_aliases=contract.list_note_aliases if inherited else {},
                           wire_version=contract.wire_version if inherited else None,
@@ -838,6 +868,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
     history = []
     try:
         for number in range(1, contract.correction_policy.max_attempts + 1):
+            proof = _review_round_proof(conn, proof, number)
             material = _slot_material(conn, origin, contract, proof, locked, number, previous_raw, previous, issue)
             protocol = material["protocol"]
             child_contract = _child_contract(contract, operation_id, number, protocol=protocol, proof=proof)
@@ -870,7 +901,8 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                 if (child_op == operation_id or op["request"].get("system") != _system(contract,protocol)
                         or op["request"].get("user") != canonical(material)):
                     raise  # A preflight error must not be attached to an earlier response.
-                if isinstance(failure, FrameworkError) and failure.code.startswith(("runtime_", "operation_", "budget_", "execution_")):
+                from .service import RuntimeControlError
+                if isinstance(failure, RuntimeControlError) or isinstance(failure, FrameworkError) and failure.code.startswith(("runtime_", "operation_", "budget_", "execution_", "model_retry", "provider_http_error", "model_context_exceeded")):
                     raise
                 fact = {"original_error": initial, "diagnostics": diagnostics(failure), "number": number}
                 _append(conn, origin, number, child_op, fact, error=failure)
@@ -878,6 +910,11 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                     conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=? AND status NOT IN ('done','failed')",
                                  (canonical(diagnostics(failure)), now(), child))
                 history.append({"number": number, "operation_id": child_op, "diagnostics": diagnostics(failure)})
+                if protocol == AUTO_REVIEW_PROTOCOL:
+                    # The next round reconstructs only independently valid checks
+                    # from this saved response; it never receives old review prose.
+                    issue = failure
+                    continue
                 try:
                     previous = _previous_output(conn, child_op, contract)
                     previous_raw = (previous if isinstance(previous,str) else OperationService(conn).saved_result(child_op)["result"])
@@ -995,10 +1032,10 @@ saved decision. A recorded correction is not scientific acceptance.
     initial_diagnostics = material["diagnostics"]
     previous_origin = proof["result"] if material["protocol"] == PROTOCOL else _project_source(proof, contract)
     previous_matches = (material.get('previous_output_sha256') == digest(previous_origin)
-                        if material['protocol'] in {DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL} else material.get('previous_output') == previous_origin)
+                        if material['protocol'] in {DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL} else material.get('previous_output') == previous_origin)
     if number == 1 and not previous_matches:
         raise FrameworkError("output_correction_receipt_conflict", "First correction lost the original draft")
-    if number == 2:
+    if number == 2 and material['protocol'] != AUTO_REVIEW_PROTOCOL:
         first = row(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?",
                     (origin_operation_id, PROTOCOL + ":1"))
         previous = json.loads(first["result_json"])
@@ -1010,6 +1047,7 @@ saved decision. A recorded correction is not scientific acceptance.
                 or first_material["previous_output"] != (proof["result"] if first_material["protocol"] == PROTOCOL else _project_source(proof, contract))
                 or material["previous_output"] != _previous_output(conn,failed['operation_id'],contract,protocol=material['protocol'])):
             raise FrameworkError("output_correction_receipt_conflict", "Second correction lost the first captured failure")
+    proof = _review_round_proof(conn, proof, number)
     receipt = processed_receipt(conn, child_id, job_id=child["job_id"])
     value, completion_projection = _completion_value(receipt["result"],contract,proof,material["protocol"])
     value = decode_output(value, contract)["payload"]
@@ -1095,6 +1133,10 @@ def correction_preview(conn, operation_id, *, completion_execution_id=None):
     if not op or not op["request"].get("output_contract"):
         return base
     contract = OutputContract.model_validate(op["request"]["output_contract"])
+    if contract.role=='topic_core_review' and completion_execution_id is None:
+        # The operation's saved Policy authority also applies to read-only views
+        # before its first correction slot exists. This creates no authority.
+        completion_execution_id=op['execution_id']
     if not contract.correction_policy:
         try:
             _,contract,_,_=_origin(conn,operation_id,completion_execution_id=completion_execution_id)
@@ -1106,6 +1148,9 @@ def correction_preview(conn, operation_id, *, completion_execution_id=None):
     base.update(mode=contract.correction_policy.mode, remaining_attempts=max(0, contract.correction_policy.max_attempts-used),
                 existing_attempt_pending=used > len(history),
                 history=[{**h, "result": json.loads(h["result_json"])} for h in history])
+    if contract.correction_policy.mode=='review_completion':
+        from ..policy.core_review_completion import progress
+        base['review_completion']=progress(conn,operation_id)
     from .correction_recovery import recovered_original
     try:
         recovered = recovered_original(conn, operation_id)
@@ -1188,9 +1233,11 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
     if history:
         last = json.loads(history[-1]["result_json"])
         issue = last.get("diagnostics", issue)
-        previous = _previous_output(conn, last["correction_operation_id"], contract)
+        if not (proof.get('completion_authority') or {}).get('automatic'):
+            previous = _previous_output(conn, last["correction_operation_id"], contract)
     number = len(history) + 1
     protocol = _request_protocol(proof,previous)
+    proof = _review_round_proof(conn, proof, number)
     material = _material(op, contract, proof, locked, number, previous, issue,protocol=protocol)
     child_contract = _child_contract(contract, op["operation_id"], number,protocol=protocol,proof=proof)
     client = LiveModelClient(SimpleNamespace(conn=conn), _completion_profile(op,(proof.get('completion_authority') or {}).get('capacity')), budget_microusd=0)
@@ -1212,7 +1259,7 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
     capacity = (_completion_capacity(prepared,client.profile)
                 if protocol in {COMPLETION_REQUEST_PROTOCOL,DELTA_COMPLETION_PROTOCOL} else
                 dict((prepared.capacity_decision or {}).get('context_preflight') or {})
-                if protocol == REVIEW_COMPLETION_PROTOCOL else None)
+                if protocol in REVIEW_PROTOCOLS else None)
     if protocol == DELTA_COMPLETION_PROTOCOL and capacity['status'] != 'fits_conservative_wire_bound':
         return {'quote':quote,'quote_status':'blocked','capacity':capacity,'budget_blockers':['context_capacity']}
     return {**({'capacity':capacity} if capacity else {}), "quote": quote, "quote_status": "preview_recheck_at_dispatch",
@@ -1226,16 +1273,17 @@ def validate_correction_request(conn, job_id, request):
     origin_id, number = material.get("origin_operation_id"), material.get("correction_number")
     protocol=material.get('protocol')
     systems = {SYSTEM, PREPARATION_SYSTEM, RAW_AUTHOR_SYSTEM, SOURCE_SYSTEM, SOURCE_SELECTION_SYSTEM, COMPLETION_SYSTEM, DELTA_COMPLETION_SYSTEM}
-    if protocol == REVIEW_COMPLETION_PROTOCOL:
+    if protocol in REVIEW_PROTOCOLS:
         systems.add(_system(None, protocol))
-    if request["system"] not in systems or protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL} or type(number) is not int or number not in (1, 2):
+    if request["system"] not in systems or protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL} or type(number) is not int or number not in (1, 2):
         raise FrameworkError("output_correction_unbound", "No registered correction request")
     origin, contract, proof, locked = _origin(conn, origin_id)
+    proof = _review_round_proof(conn, proof, number)
     if material.get("contract_evolution") != proof.get("contract_evolution"):
         raise FrameworkError("output_correction_unbound", "Correction lost its delivered/effective contract provenance")
     if number > contract.correction_policy.max_attempts:
         raise FrameworkError('output_correction_unbound','The original completion limit cannot be renewed')
-    if protocol in {COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL}:
+    if protocol in {COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL}:
         if protocol != _request_protocol(proof,_project_source(proof,contract)):
             raise FrameworkError("output_completion_authority_invalid","Completion transport must match its frozen authority")
         if (material.get('completion_authority') != proof.get('completion_authority') or
@@ -1260,7 +1308,7 @@ def validate_correction_request(conn, job_id, request):
         "raw_hash": origin["raw"]["raw_hash"], "material": material})
     job = row(conn, "SELECT payload FROM jobs WHERE job_id=?", (job_id,))
     payload = json.loads(job["payload"]) if job else {}
-    if protocol in {DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL}:
+    if protocol in {DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL}:
         expected_material = _material(origin,contract,proof,locked,number,_project_source(proof,contract),
                                       material.get('diagnostics'),protocol=protocol)
         expected_contract = _child_contract(contract,origin_id,number,protocol=protocol,proof=proof)

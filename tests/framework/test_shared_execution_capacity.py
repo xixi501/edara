@@ -48,7 +48,7 @@ class ManualWorkers:
 
 
 def batch(tmp_path, count=3, *, account_capacity=1, engine_capacity=1, workers=None,
-          registry_path=None, batch_id='fixed-shared'):
+          registry_path=None, batch_id='fixed-shared', recovery_policy=None):
     registry = registry_path or tmp_path / 'registry.db'
     entries = []
     for number in range(count):
@@ -56,7 +56,7 @@ def batch(tmp_path, count=3, *, account_capacity=1, engine_capacity=1, workers=N
         Database(workspace / 'research.db').close()
         profile = _profile().model_copy(update={'account_id':'alias-' + str(number)})
         config = {'mode':'fake', 'authorization_scope':'research_preparation',
-            'recovery_policy':{'confirmed_not_sent':{'enabled':False}},
+            'recovery_policy':recovery_policy or {'confirmed_not_sent':{'enabled':False}},
             'research_tree':{'protocol':'priority-dfs/v1','completion_target':'preparation_ready'},
             'preparation':policy(), 'fixture_model_config':profile.model_dump(mode='json'),
             'experiment':{'endpoint':'unix:///shared.sock','image_id':'sha256:'+'a'*64,'environment_id':'fixed','cost_per_hour_microusd':0}}
@@ -441,3 +441,22 @@ def test_two_batches_cannot_expand_shared_engine_or_account_capacity(tmp_path):
             'credential_env':'DEEPSEEK_API_KEY','capacity':9}], 'resources':[]})
     assert conflict.value.code == 'shared_capacity_conflict'
     assert sql(first.path, "SELECT * FROM sc_aliases WHERE alias='account:another-alias'") == []
+
+
+def test_authorized_closed_model_retry_releases_capacity_but_retains_fee(tmp_path,monkeypatch):
+    from tests.framework.test_model_transport_recovery import config, unknown
+    service,workers,_=batch(tmp_path,count=1,recovery_policy=config()['recovery_policy'])
+    sent=[]
+    async def send(prepared,profile):
+        sent.append(prepared)
+        if len(sent)==1:raise unknown(prepared)
+        return _raw(prepared,content='{"atoms":[],"statements":[]}',model=profile.model)
+    monkeypatch.setenv('DEEPSEEK_API_KEY','offline-only')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
+    assert model_call(workers.entries['0'])=={'atoms':[],'statements':[]}
+    assert len(sent)==2
+    tickets=sql(service.path,'SELECT phase,release_reason FROM sc_tickets ORDER BY sequence')
+    assert [x['phase'] for x in tickets]==['released','released']
+    assert tickets[0]['release_reason']=='authorized_closed_model_transfer'
+    holds=sql(workers.entries['0']['workspace']/'research.db','SELECT held_microusd FROM execution_attempts ORDER BY number')
+    assert holds[0]['held_microusd']>0 and holds[1]['held_microusd']==0

@@ -1,5 +1,19 @@
 # 操作、恢复与安全边界
 
+## X125–X126：模型服务恢复与自动补审
+
+新执行冻结 `recovery_policy.model_transport`（`model-transport-recovery/v1`）和 `core_review_completion`。纯模型调用最多 4 次 attempt，连接失败、临时 HTTP 和已关闭传输的读取/写入超时共用上限；默认等待 10/30/90 秒，±20% 抖动，合法 Retry-After 作为最短等待。HTTP 覆盖 408/409/429/500/502/503/504/529；明确认证、额度、参数、上下文错误不重发。等待持久化、释放容量、检查控制，execution 原心跳继续；provider transport 不另设重试。
+
+结果不明只在原请求指纹、已关闭本地传输和明确网络异常均可核验时进入上述范围。远端可能已经生成并计费，旧 hold 全额保留，每次新 attempt 再检查 Topic/run/action 预算。取消、失主且无关闭证明、外部 Effect/远程任务不继承此权限。首个完整 HTTP 成功响应锁定为唯一消费响应，后来的响应继续留存并核算；JSON/schema/科学问题不触发传输重采样。原 response 表按 operation/attempt 唯一，迁移保留旧 ID、内容、hash、处理和结算，并保留不可变触发器。
+
+新 Policy 在正常 Core Review 消费失败后，或购买下一条新 Policy 决策前，自动处理原轮次当前 CoreDraft 的缺项。`output-correction/v7` 复用原 correction slots，最多两轮，仅补漏项与引用不匹配项；第二轮只接收仍未完成的检查。原请求、原 Reviewer profile、系统构造的 ReviewPacket、原 findings 及每轮有效判断保留，旧 Reviewer 意见文字不发给补审模型。接受仍要求完整来源、单位/适用条件、候选与整体覆盖；有效独立负评足以要求修订，不必先补齐正面覆盖，更不能重审到通过。定性结论检查适用边界，不编造数值单位。v6 手动补审的旧授权仍保留原一轮额度。
+
+历史 execution 不原地改冻结 config。先运行 `edara-policy model-recovery-preview --workspace <topic-workspace> --execution-id <execution-id>`；预检是只读、零模型调用，给出精确旧 operation、已用/剩余次数、8 类临时 HTTP 范围、缺项、单次费用上界和原预算。确认预检后用 `model-recover`，另传 `--expected-preview-id`、`--expected-control-revision`、`--idempotency-key`、`--reason`。它追加 `execution-model-recovery/v1` 命令回执并保持暂停；随后使用原 resume。恢复次数按原 operation 累计，重复 apply/resume 不刷新次数或释放资金。额度耗尽后不能通过再次采用同一策略重新开始。
+
+Workbench 执行详情提供“模型故障与补审恢复预检”；GET `/executions/{id}/model-recovery-preview` 与 POST `/executions/{id}/model-recovery` 位于原 `/api/runs/{run_id}` 下，POST 使用原控制版本、预检摘要与幂等键。调用详情展示全部 responses、selected_raw_id、等待时间、剩余尝试和费用。临时服务故障、补审失败、科学修订和预算不足分别解释，不要求用户提供论文。安装补丁和只读预检均不启动研究。 补审缺失整个 rubric 维度时，检查清单会包含逐核心/候选检查或整体组合检查；两轮后仍缺项时，执行详情列出对象、维度和允许引用。首页只读取当前传输小投影，完整审核材料按需读取。
+
+复用检查：已查看归档 `storage/model_recovery_adapter.py` 与 `storage/live_calls.py`，沿用“关闭传输不等于免费、按 attempt 保留不确定费用”的语义；不恢复退休 metadata 账本。实现落在现有 R2 operations/shared capacity/correction/Policy/Workbench，旧失败始终可审计。离线验证结果、失败补验记录与源码绑定见 [X125–X126 验收记录](../evaluation/manifests/model-recovery-20261030.json)。
+
 ## X123–X124：不可访问来源自动重选与 parser 排队
 
 来源获取失败由系统处理，不要求用户寻找或上传论文。CoreSet 尚未通过独立审核时，已接受清单中的来源出现 `access_blocked` 或 `retry_exhausted`，系统通过原 `core_sources_draft` 提出放弃该来源、保留较少来源，或从本轮冻结候选池选择替代来源；随后必须通过新的独立 `core_sources_review`。所有旧清单、Review、下载回执、失败、模型操作及累计费用保留。已冻结 CoreSet 不适用此修订路径；普通 Retry-After 等待继续按原来源重试协议处理。
@@ -14,17 +28,17 @@ parser 复用原 child 持有的 workspace 文件锁，容量仍为 1；争用�
 
 复用边界：本次扩展现有来源提案/独立审核、public-source-wait 和执行控制，不新建恢复控制器或费用账本。已检查归档的 `storage/user_materials.py`：其导入表绑定已退役 Repository，且依赖用户提供材料，不符合当前自动放弃/替换要求，因此不恢复该实现。实验准备的 ResourceBindingService 继续只服务实验资源。
 
-真实 focused execution 保持原 `waiting / revision 12`，旧 execution 保持 `paused / revision 39`；本次仅做离线验证。运行时目录中的原数据和费用不因代码提交而变化。
+X123–X124 验证当时，真实 focused execution 为 `waiting / revision 12`，旧 execution 为 `paused / revision 39`；这是历史快照。当前现场见 CONTEXT 的 X125–X126。运行时目录中的原数据和费用不因代码提交而变化。
 
 ## X120–X122：聚焦范围、并行批次与科研记忆
 
 新轮次显式冻结 `edara.research-scope/focused-v1` 与 `source_selection_policy.max_sources=8`。执行配置必须同时冻结 `max_parallel_tasks=3`；实际并发取本地上限、冻结账户 `concurrent` 和任务数的较小值。旧 execution 没有该 scope 时保持原 12 篇、原 need 上限和串行路径，不能把新字段注入旧冻结配置。
 
-核心来源 Review 通过后，系统生成 `process_core_sources` 批次，由既有 AdmissionRunner 处理每篇来源。原子证据批次必须由 Policy 从系统给出的 eligible target 中选择，每个 member 保留 exact target、need、scope 和 queries；worker 使用独立 SQLite connection/context，子任务按稳定 identity fan-in。单个技术失败不取消其他已发送任务，unknown 或未消费原始响应停在对应恢复边界，不自动重发。
+核心来源 Review 通过后，系统生成 `process_core_sources` 批次，由既有 AdmissionRunner 处理每篇来源。原子证据批次必须由 Policy 从系统给出的 eligible target 中选择，每个 member 保留 exact target、need、scope 和 queries；worker 使用独立 SQLite connection/context，子任务按稳定 identity fan-in。单个技术失败不取消其他已发送任务，未消费的完整成功响应优先本地消费；unknown 仅在 X125 的原请求、关闭证明和纯模型权限同时成立时有界重试，其余保持原恢复边界。
 
 `process_core_sources` 的成本预检不得构造普通 CoreDraft/Review packet；它只验证当前 round 的已审核来源清单。读取未筛查来源时必须绑定当前 exact `organize_evidence` Policy action、PolicyRun、action job 和已审核 batch，并与 ordinary `admit_evidence` 授权分开。batch 只返回当前没有 blocking source wait 的成员；access-blocked 来源保留原请求、回执、尝试次数和等待状态，不自动重试，也不长期占用后续 batch。X123 优先提供独立审核的来源修订；修订和必要读取均不可执行时才返回 `needs_resources`，不能把访问失败改写成 scientific gap。
 
-2026-10-30 真实 focused round `round-c464a27b297660d183de4b5d38898a4f` 已处理 7/8 个已选核心来源，实际并发使用 3 个 worker。最终两个公开来源被记录为 `access_blocked` 且不可自动重试，execution `exec-1cb92abd25434188a68839101c229f5f` 停在 `needs_resources`；Topic 结算 5,394,306 microUSD，保留原 unknown 771,860，新增 unknown 为 0。该边界不构成计划审核或科学完成。
+X120–X122 验证时的历史快照：2026-10-30 真实 focused round `round-c464a27b297660d183de4b5d38898a4f` 已处理 7/8 个已选核心来源，实际并发使用 3 个 worker。最终两个公开来源被记录为 `access_blocked` 且不可自动重试，execution `exec-1cb92abd25434188a68839101c229f5f` 停在 `needs_resources`；Topic 结算 5,394,306 microUSD，保留原 unknown 771,860，新增 unknown 为 0。该边界不构成计划审核或科学完成。
 
 每一轮 atom search 完成后先开放独立 Core Exploration。只有最新 verdict 为 `needs_more` 才能继续下一轮；`sufficient`、`gap` 或预算耗尽后不能再扩搜。每核最多 2 轮、8 个新查询、4 次完整读取和 2 次独立评估；整个 core evidence 阶段最多 120 个新查询、60 次完整读取。缓存复用不增加计数，失败查询和新提交按实际提交计数。
 
@@ -115,7 +129,7 @@ round-preview用SQLite mode=ro/query_only核对契约、mandate、预算、租�
 
 当原完整settled响应只把声明的limitations列表写成非空singular limitation且plural缺省，使用现有output-recovery-preview/output-recover与原operation/raw/request hash绑定，追加output-atomizer-limitations/v1本地解释。原字符串全文成为一个列表元素，不选择双字段、不补科学内容、不发送模型；section_title仅沿用既有冻结metadata echo处理。当前只读preview保留3 atoms/1 statement及全部限制，实际apply/消费另留回执。证据new-round/atomize-field-recovery；新测试引用在current-capabilities-v1.json#atomize_field_recovery，X54历史验收不变。
 
-## CoreSet Review专属补缺（P333-X113）
+## 历史 v6 单轮 CoreSet Review 补缺（P333-X113）
 
 使用core_review_completion.completion_basis/build_authorization核对原完整settled响应与准确缺项，通过既有R2 correction提交独立core_review_completion_authorization，wire为output-correction/v6。冻结原request/raw/contract/profile/round/CoreSet/报告、原findings和missing_checks摘要及一个child；不能用paper_selection授权、改已有判断、重买整份意见或因unknown再开槽。补充仍可needs_revision，组合任一负评即needs_revision，所有原Core Review Gate照常执行。
 
@@ -223,7 +237,7 @@ Linker引用类型错误不能通过人工换ID或丢边修成成功。新合同
 
 采用已登记DeepSeek作者/Policy与GLM审核/证据角色，Proposal沿用三个Reviewer槽位、Plan单人Review。模型凭据只从明确机器侧文件加载，不进Git、参数日志或报告。Semantic Scholar/OpenAlex/arXiv共同检索，Crossref用于metadata；2024年至运行日优先，允许回溯经典，完整公开正文可读取。每个平台的失败和限制都保留，不把多平台返回量误作独立证据数量。
 
-独立tmux薄runner只调用现有bootstrap→runtime build→PolicyLoop。真实启动前检查配置/价格/凭据引用与材料摘要；源码修复后优先恢复原响应或使用有前驱的工程续跑，保留同Topic预算。unknown不盲重发，not_sent仅按冻结策略有界恢复；达到预算或不可核实付费状态时保存等待，不追加授权。单题成功后停止；本轮不启动真实多题或完整benchmark外评。
+独立tmux薄runner只调用现有bootstrap→runtime build→PolicyLoop。真实启动前检查配置/价格/凭据引用与材料摘要；源码修复后优先恢复原响应或使用有前驱的工程续跑，保留同Topic预算。unknown 不盲重发，纯模型临时故障按 X125 的冻结/追加策略有界恢复；达到预算或不可核实付费状态时保存等待，不追加授权。单题成功后停止；本轮不启动真实多题或完整benchmark外评。
 
 ## 计划评审目标的原离线阶段（P333-X97，历史）
 
@@ -384,7 +398,7 @@ Policy实验委派的live客户端必须绑定当前动作服务的同一SQLite�
 
 执行规格草案、合成算术dry-run及条件报价均不授予执行权限，不修改已完成Plan或旧run。模型角色配置只可作为报价参考；实验subject须显式绑定不可变配置，不能把两个同模型别名当作不同身份。报价保留原capacity policy，不默默降低输出上限。完整报价未知时列出已知部分、未知变量与课题余额，不能把旧run剩余额度当作新授权或额外资金。
 
-Bridge新槽位由R2先prepare后claim；已有槽位使用冻结请求/报价与原raw。unknown仍阻断重发。暂停后恢复在同一授权上下文消费原回执，提交前再核对控制、依赖；旧失败不清除。普通JSON对象传输不替代实现的科学字段校验，subject调用不增加隐式付费修正。
+Bridge新槽位由R2先prepare后claim；已有槽位使用冻结请求/报价与原raw。未被 X125 精确纯模型权限覆盖的 unknown 仍阻断重发。暂停后恢复在同一授权上下文消费原回执，提交前再核对控制、依赖；旧失败不清除。普通JSON对象传输不替代实现的科学字段校验，subject调用不增加隐式付费修正。
 
 X76已离线验证首次登记、暂停/原raw恢复、重复消费和预算边界。真实Plan仍有compute前置证明、条件及多模型多轮展开、资源隔离和实际环境验证待办；在这些项及独立授权完成前，不调用被试模型、不启动Docker。旧Plan-only保持completed。
 
@@ -500,7 +514,7 @@ edara-policy review-policy-apply --workspace <workspace> --preview-file <saved-p
 |---|---|
 | 真实调用 | 只有显式授权才发起；P0 不发付费请求 |
 | 预算 | 整数微美元；reserve/settle/unknown；不刷新、不重设 |
-| unknown | 不盲重发；保留 hold；只按可核验证据对账，新增授权不释放旧预留 |
+| unknown | 保留 hold；纯模型且有关闭证明时按 X125 继续原 attempt 额度；其他 unknown 仅按证据对账 |
 | not_sent | 只有账本证明 HTTP 前失败时，同 operation 有界重试 |
 | 阶段资格 | 只由精确绑定的独立 Review 产生；`eligible` 不等于科学证明或执行许可 |
 | 来源 | exact quote/span/hash；不伪造/不猜来源 |
@@ -638,7 +652,7 @@ R2 新冻结策略允许 HTTP 前连接失败最多 3 次总 attempt（含首次
 | 情况 | 行为 | 禁止 |
 |---|---|---|
 | not_sent + 原策略 + HTTP 前连接失败证明 | 同 operation 有界重试，每次重新原子预留 | 重置计数、换 ID 逃逸 |
-| outcome_unknown | 保留 hold，阻塞依赖链，其他工作仍受累计预算约束 | 超时释放预留、普通 resume 或换 run 重发 |
+| outcome_unknown | 保留 hold；仅受 X125 权限约束且传输已关闭的纯模型可继续原 attempt，其他仍阻塞 | 超时释放预留、无策略的 resume 或换 run 重发 |
 | billing_unknown | 保留 raw 与 hold；独立检查响应和审核有效性 | 把未确定费用当零，或把费用未知等同科学否决 |
 | 完整 raw 已保存 | 本地重放计量、解析、幂等消费 | 为恢复同一结果再次调用模型 |
 | 格式/字段错 | 保留失败；仅确定性本地结构恢复，作者付费修复另记 child operation | 补造 reviewer 内容或重抽科学意见 |
@@ -894,7 +908,7 @@ Policy 启动请求可指定 `execution_profile_version`；独立审核使用 `/
 
 ### 原子补证的离线与恢复边界（P333-X92）
 
-新 `research/offers-v2` 配置冻结 `atom_evidence_limits`；恢复已有执行不补写该字段。需求的范围和停止边界一经保存即保持固定。停止需求仍可检查历史，不能用新查询或新 job 重新开户；未完成轮次只能恢复原 action/operation。原始 HTTP、失败、Review 与费用留存，unknown 不重发。模型格式恢复沿用已有输出恢复路径；缺访问、预算和服务不可用保留等待，不记科学无新增。
+新 `research/offers-v2` 配置冻结 `atom_evidence_limits`；恢复已有执行不补写该字段。需求的范围和停止边界一经保存即保持固定。停止需求仍可检查历史，不能用新查询或新 job 重新开户；未完成轮次只能恢复原 action/operation。原始 HTTP、失败、Review 与费用留存；unknown 仅适用 X125 的精确纯模型恢复，外部动作不继承该权限。模型格式恢复沿用已有输出恢复路径；缺访问、预算和服务不可用保留等待，不记科学无新增。
 
 当前验收只使用固定 HTTP、临时 SQLite 与合成来源。暂停的 revision8 历史课题不恢复，也不自动成为批次成员；真实小批运行需另外授权 Topic、资源和预算。
 

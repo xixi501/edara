@@ -162,9 +162,11 @@ def resume_worker(app, workspace, execution):
         raise HTTPException(422, {"code": "execution_command_invalid", "message": "No resumable worker is registered for this command"})
 
 
-def http_execution_view(conn, execution):
+def http_execution_view(conn, execution, *, recovery_detail=True):
     """Advertise only controls for which this HTTP host has a concrete worker."""
     value = dict(execution)
+    from ..execution.model_recovery import execution_status
+    value['recovery_state']=execution_status(conn,execution,detail=recovery_detail)
     command = value.get("command") or {}
     kind = command.get("kind")
     supported, target = False, None
@@ -225,7 +227,9 @@ def operation_view(conn, operation):
     history = [dict(item) for item in conn.execute(
         "SELECT * FROM execution_processing WHERE operation_id=? ORDER BY rowid LIMIT 101",
         (operation["operation_id"],))]
-    return {**operation, "processing_history": [
+    from ..execution.model_recovery import state
+    transport = None if operation['profile'].get('effect_type') else state(conn,operation)
+    return {**operation, 'transport_recovery': transport, "processing_history": [
         {**item, "result": json.loads(item["result_json"]) if item["result_json"] else None}
         for item in history[:100]], "processing_history_truncated": len(history) > 100,
         "output_recovery": output_recovery_view(conn, operation)}
@@ -270,6 +274,24 @@ def register_execution_routes(app, get_workspace):
                 conn.row_factory = sqlite3.Row
                 # No schema initialization, new execution or resume_worker.
                 return apply(conn, execution_id, **request.model_dump())
+        except FrameworkError as error:
+            raise _http_error(error) from error
+
+    @app.get('/api/runs/{run_id}/executions/{execution_id}/model-recovery-preview')
+    def model_recovery_preview(run_id: str, execution_id: str):
+        from ..execution.model_recovery import preview
+        with execution_connection(get_workspace(run_id)) as runtime:
+            return preview(runtime.conn,execution_id)
+
+    @app.post('/api/runs/{run_id}/executions/{execution_id}/model-recovery')
+    def model_recover(run_id: str, execution_id: str, request: TechnicalRecoveryCommand):
+        from ..execution.model_recovery import apply
+        from contextlib import closing
+        import sqlite3
+        try:
+            with closing(sqlite3.connect(get_workspace(run_id).db_path.as_uri()+'?mode=rw',uri=True)) as conn:
+                conn.row_factory=sqlite3.Row
+                return apply(conn,execution_id,**request.model_dump())
         except FrameworkError as error:
             raise _http_error(error) from error
 

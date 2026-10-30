@@ -834,6 +834,10 @@ reservation. These checks cannot authorize unknown retries or new spending.
         for number in self._step_numbers():
             context = current_context(self.db.conn)
             self.runtime.assert_dispatch(self.execution_id, context["owner_token"], context["control_revision"])
+            existing_decision = self.db.fetchone('SELECT decision_job_id FROM policy_steps WHERE policy_run_id=? AND step=?', (self.run_id,number))
+            if not existing_decision or not existing_decision['decision_job_id']:
+                from .core_review_completion import drain_pending
+                drain_pending(self.db,self.execution_id)
             science.sync_families()
             unresolved_step = self.db.fetchone("SELECT 1 FROM policy_steps WHERE policy_run_id=? AND status NOT IN ('done','done_recovered','audit_revise','audit_reject','stale','dry_run') LIMIT 1", (self.run_id,))
             tree_state = None if unresolved_step else science.advance_research_tree()

@@ -83,7 +83,7 @@ def unpublished_output(conn, operation, packet):
         request = json.loads(item['request_json'])
         if json.loads(request.get('user','null')) != packet:
             continue
-        if request.get('system') != SYSTEMS[operation] or (request.get('output_contract') or {}).get('role') != ROLES[operation]:
+        if request.get('system') not in ({SYSTEMS[operation],LEGACY_CORE_REVIEW_SYSTEM} if operation=='core_review' else {SYSTEMS[operation]}) or (request.get('output_contract') or {}).get('role') != ROLES[operation]:
             raise FrameworkError('topic_core_output_pending','The original Core output needs explicit contract recovery')
         matches.append((item['operation_id'],request['output_contract']))
     if not matches:
@@ -114,6 +114,15 @@ def unpublished_output(conn, operation, packet):
             local_recovery = True
         result = validator(_scientific_body(receipt['result'],packet,contract),packet).model_dump(mode='json')
     except (FrameworkError,ValueError) as error:
+        if operation == 'core_review':
+            from ..execution.correction import _origin
+            try:
+                _,effective,proof,_ = _origin(conn,call_id)
+                if (proof.get('completion_authority') or {}).get('automatic'):
+                    return {'call_id':call_id,'round_id':packet['round_id'],'model_calls_required':effective.correction_policy.max_attempts,
+                            'review_completion_required':True,'error':str(error)}
+            except FrameworkError:
+                pass
         raise FrameworkError('topic_core_output_pending','Original Core output '+call_id+' requires recovery: '+str(error)) from error
     return {'call_id':call_id,'result':result,'round_id':packet['round_id'],'model_calls_required':0,
             'local_recovery_required':local_recovery}
@@ -313,6 +322,12 @@ def action_packet(conn, operation, target_id=None):
             raise FrameworkError('topic_core_selection_changed','Propose a core set using the current paper selection before Review')
         for atom in material['atoms']:
             _target(conn,draft,atom['atom_id'])
+        if has_table(conn,'execution_operations'):
+            for old in rows(conn,"SELECT request_json FROM execution_operations WHERE json_extract(request_json,'$.output_contract.role')='topic_core_review' ORDER BY rowid"):
+                original=json.loads(json.loads(old['request_json'])['user'])
+                if original.get('round_id')==identity and original.get('core_set_id')==draft['record_id']:
+                    contracts.binding(original)
+                    return original  # An unfinished historical Review keeps its original packet and prompt.
         return contracts.build_packet(kind=operation,topic=topic,round_id=identity,
             atoms=material['atoms'],sources=material['sources'],
             core_set={'core_set_id':draft['record_id'],'draft':draft['result']},
@@ -383,6 +398,9 @@ state the unresolved question and what must NOT be asserted as established; a ga
 Use needs_more for scientifically incomplete exploration and technical_wait for unresolved necessary work or unknown delivery.
 Do not hide negative/insufficient assessments or confuse shared data with independent replication. Never claim experiments occurred."""}
 
+
+LEGACY_CORE_REVIEW_SYSTEM = SYSTEMS['core_review']
+SYSTEMS['core_review'] += '\nUse the system-built review_checklist: return explicit source_semantics and unit_conditions findings for every selected core, with its corresponding source material; cover every candidate disposition and both portfolio criteria. For qualitative claims, check applicability boundaries without inventing numerical units.'
 
 ROLES = {kind:'topic_'+kind for kind in SYSTEMS}
 

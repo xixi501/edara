@@ -185,6 +185,13 @@ def carryover_preview(conn, authorization, predecessor_execution_id):
 def unresolved(conn, *, covered=(), include_not_sent=False):
     """State-based checks include zero-cost unknowns; money is never the predicate."""
     covered = set(covered);result = []
+    if has_table(conn, 'execution_operations'):
+        from .operations import OperationService
+        from .model_recovery import retained_transport
+        for item in rows(conn,"SELECT DISTINCT operation_id FROM execution_attempts WHERE billing_status='billing_unknown' "
+                              "OR transport_status IN ('dispatching','outcome_unknown')"):
+            if retained_transport(conn,OperationService(conn).get(item['operation_id'])):
+                covered.add(item['operation_id'])
     if has_table(conn, 'execution_attempts'):
         statuses = "'dispatching','outcome_unknown'" + (",'not_sent'" if include_not_sent else '')
         for item in rows(conn, 'SELECT operation_id,number,transport_status,billing_status,held_microusd FROM execution_attempts WHERE transport_status IN (' + statuses + ") OR billing_status='billing_unknown'"):

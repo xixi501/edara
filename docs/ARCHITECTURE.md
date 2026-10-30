@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## 当前恢复契约：X125–X126
+
+模型传输由现有 R2 operation/attempt 统一恢复。新冻结纯模型策略最多四次尝试；可证明未发送、临时 HTTP、可核验已关闭传输的网络中断共用次数及持久退避。外部 Effect 和没有关闭证明的 unknown 不适用。共享容量按关闭证明和恢复权限释放本地槽位，费用责任仍按 attempt 保留；独立预算检查不能被恢复覆盖。
+
+`execution_raw_responses` 由 operation 唯一演进为 `(operation_id, attempt_number)` 唯一；`execution_response_selections` 不可变地选择首个完整 HTTP 成功响应。消费者和处理器绑定具体 raw_id，失败响应、旧解析失败、迟到响应和费用全保留。历史策略通过原命令账本追加精确恢复授权，原冻结配置和已用次数不改。
+
+Core Review 的系统检查清单与验证器共用来源覆盖定义。正常 Policy 接入原补审机制：最多两轮，每轮仅检查尚未有效完成的项，独立 Reviewer 使用原材料，不看旧审核判断文字。有效正面检查与负评保留；接受必须完整过原科学 Gate，真实负评进入修订。历史 v6 单轮补审仍按其冻结权限解释；新 v7 两轮能力由 Policy 的冻结策略或追加授权授予，不由输出 schema 自行授予。
+
 X123 的 `core-source-recovery/v1` 是原 CoreSources 提案及独立 ReviewPacket 的技术访问约束。系统把前一已接受清单、Review、不可访问候选与下载回执摘要绑定到新提案；新 Review 接受前继续保留旧清单，接受后由原 `approved_sources` 读取最新合格成员。只在 CoreSet 冻结前开放，每轮最多 3 个恢复提案，不修改旧科学记录、来源 URL 或费用。研究树复用 `_resolved_source_failure`，仅对已审核排除且回执匹配的纯下载任务解除当前阻断；这不是把失败改成完成。
 
 X124 继续使用 Docling child 持有的 workspace 单槽文件锁。轻量子进程等待锁，取得锁后发布启动标记并加载解析器；父进程分别限制排队和转换时长，并通过原 RuntimeService 控制/租约检查取消等待或转换。下载、解析后的模型调用及批次 fan-in 仍走原 Admission 和 R2，不增加调度器或模型调用。
@@ -697,7 +705,7 @@ R1 改造复用归档 `archive/pre-legacy-retirement-20261020` 的 `proposal_fac
 
 `execution/batch.py` 只协调显式清单和启动/控制回执，继续调用正式 `PolicyWorkerManager`、`RuntimeService` 和 PolicyLoop。每Topic保留独立研究库、owner和原预算；默认最多2个活跃Topic，配置可提高且清单不限2项。静态Topic额度之和不能超过本批授权，已有额度必须匹配，换批次/进程/registry不能重新开户或绕过未知责任。未显式列出的Topic不加入，已有paused/waiting执行不能被新批次接管。批次清单先保存启动意图，丢回执和重启查回原execution，不重新购买响应。
 
-共享账号与资源采用同一registry中的持久FIFO、别名与占用事实；模型发送和Effect claim前都检查容量。账号按明确account_id及endpoint/credential引用归并，429冷却可由原raw重建；计算涵盖engine、build、GPU及准备阶段image/probe/preflight，嵌套效果复用原容量组。unknown不按TTL或进程退出释放；只有原raw、confirmed_not_sent或证实尚无attempt的失主intent可以结束占用。共享排队不先占R2费用hold；只有原票据真正可派发时才自动唤醒其原execution。其他资源/用户/预算等待保持原等待，独立Topic继续推进。
+共享账号与资源采用同一registry中的持久FIFO、别名与占用事实；模型发送和Effect claim前都检查容量。账号按明确account_id及endpoint/credential引用归并，429冷却可由原raw重建；计算涵盖engine、build、GPU及准备阶段image/probe/preflight，嵌套效果复用原容量组。unknown不按TTL或进程退出释放；只有原 raw、confirmed_not_sent、X125 授权且原指纹一致的纯模型传输关闭证明，或证实尚无 attempt 的失主 intent 可以结束容量占用；结束占用不释放未知费用。共享排队不先占R2费用hold；只有原票据真正可派发时才自动唤醒其原execution。其他资源/用户/预算等待保持原等待，独立Topic继续推进。
 
 旧 `agent/batch.py/account_queue.py` 的启动身份、进程锁、FIFO与共享冷却被窄复用；固定1–2项、固定并发2、旧状态库及失主自动释放规则不迁移。registry不保存第二套结算。工作台提供显式课题清单、固定额度、单项控制、当前路径/阶段/等待/费用/准备交付物，并进入真实研究树。共享容量预览仅从明确执行profile推导默认1的账号及资源；缺身份、未解析配置或泛指GPU只给诊断，不读凭据、不探测机器或启动任务。
 

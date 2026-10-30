@@ -35,11 +35,11 @@ def _parser():
             command.add_argument('--expected-control-revision', type=int, required=True)
             command.add_argument('--idempotency-key', required=True)
             command.add_argument('--reason', required=True)
-    for name in ("technical-recovery-preview", "technical-recover"):
+    for name in ("technical-recovery-preview", "technical-recover", "model-recovery-preview", "model-recover"):
         command = c.add_parser(name)
         command.add_argument("--workspace", type=Path, required=True)
         command.add_argument("--execution-id", required=True)
-        if name == "technical-recover":
+        if name in {"technical-recover", "model-recover"}:
             command.add_argument("--expected-preview-id", required=True)
             command.add_argument("--expected-control-revision", type=int, required=True)
             command.add_argument("--idempotency-key", required=True)
@@ -333,9 +333,12 @@ def main(argv=None) -> int:
                         expected_control_revision=args.expected_control_revision,idempotency_key=args.idempotency_key,reason=args.reason)
             print(json.dumps(result,ensure_ascii=False,indent=2))
             return 0
-        if args.command in {"technical-recovery-preview", "technical-recover"}:
+        if args.command in {"technical-recovery-preview", "technical-recover", "model-recovery-preview", "model-recover"}:
             import sqlite3
-            from .technical_recovery import preview, apply
+            if args.command.startswith('model-'):
+                from ..execution.model_recovery import preview, apply
+            else:
+                from .technical_recovery import preview, apply
             path = (args.workspace / "research.db").resolve()
             # No constructor/schema initialization: this command requires an
             # existing execution and changes only its verified control records.

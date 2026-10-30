@@ -291,9 +291,20 @@ class SharedCapacity:
             execution = conn.execute('SELECT s.desired_control,j.status FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE s.execution_id=?', (ticket['execution_id'],)).fetchone()
             saved_owner = json.loads(ticket['owner_json'])
             owned = bool(owner and owner['owner_id'] == saved_owner['owner_id'] and owner['epoch'] == saved_owner['epoch'] and owner['expires_at'] > time.time())
+            from .operations import OperationService
+            from .model_recovery import operation_policy, failure, PROTOCOL
+            closed_model = False
+            if not raw and attempt and attempt['transport_status'] == 'outcome_unknown':
+                operation = OperationService(conn).get(ticket['operation_id'])
+                policy = operation_policy(conn, operation)
+                # Inspect this ticket's attempt, including after a later attempt succeeds.
+                scoped = {**operation, 'attempts': [a for a in operation['attempts'] if a['number'] <= ticket['attempt_number']]}
+                detail = failure(conn, scoped, policy)
+                closed_model = bool(policy.get('protocol') == PROTOCOL and policy.get('enabled') and
+                                    detail and detail.get('retryable') and detail.get('transport_closed'))
             captured = json.loads(raw['raw_json']) if raw else {}
             headers = {str(k).lower(): v for k, v in captured.get('headers', {}).items()}
-            return {'raw': raw['raw_id'] if raw else None, 'status_code': captured.get('status_code'),
+            return {'raw': raw['raw_id'] if raw else None, 'closed_model': closed_model, 'status_code': captured.get('status_code'),
                     'retry_after': headers.get('retry-after'), 'captured_at': raw['created_at'] if raw else None,
                     'not_sent': bool(attempt and attempt['transport_status'] == 'not_sent' and proof and json.loads(proof[0]).get('proof')),
                     'attempt': bool(attempt), 'owned': owned, 'cancelled': bool(execution and (execution['desired_control'] in {'pause', 'stop'} or execution['status'] in {'completed', 'stopped', 'failed'}))}
@@ -316,7 +327,7 @@ class SharedCapacity:
                         until = _retry_at(facts['retry_after'], captured, descriptor['cooldown_seconds'])
                         conn.execute('INSERT INTO sc_cooldowns VALUES(?,?) ON CONFLICT(resource_key) DO UPDATE SET until_time=max(until_time,excluded.until_time)', (key, until))
             reason = ('raw_captured' if facts['raw'] else 'confirmed_not_sent' if facts['not_sent'] else
-                      'unclaimed_owner_left' if not facts['attempt'] and not facts['owned'] and (ticket['phase'] == 'active' or facts['cancelled']) else None)
+                      'authorized_closed_model_transfer' if facts.get('closed_model') else 'unclaimed_owner_left' if not facts['attempt'] and not facts['owned'] and (ticket['phase'] == 'active' or facts['cancelled']) else None)
             if reason:
                 conn.execute("UPDATE sc_tickets SET phase='released',released=?,release_reason=? WHERE ticket_id=?", (self.clock(), reason, ticket['ticket_id']))
                 conn.execute('INSERT INTO sc_ticket_events(ticket_id,phase,reason,proof_json,created) VALUES(?,?,?,?,?)',

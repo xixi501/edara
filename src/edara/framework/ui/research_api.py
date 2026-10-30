@@ -21,7 +21,7 @@ from ..research.models import (PromotionRequest, ReviewRequest, VersionRequest,
 
 def _http_error(error: FrameworkError) -> HTTPException:
     status = 409 if error.code in {"conflict", "stale_snapshot", "idempotency_conflict", "runtime_owned",
-                                  "execution_terminal", "runtime_control_changed"} else 422
+                                  "execution_terminal", "runtime_control_changed", "recovery_preview_conflict"} else 422
     return HTTPException(status, {"code": error.code, "message": str(error)})
 
 

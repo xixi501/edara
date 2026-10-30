@@ -3,6 +3,7 @@ from copy import deepcopy
 
 import pytest
 from edara.framework.policy import topic_core as core
+from edara.framework.policy.core_review_completion import resolved_job
 from edara.framework.policy.entrypoints import start_job,finish_job
 from edara.framework.execution.context import job_scope
 from edara.framework.execution.store import canonical,transaction
@@ -34,6 +35,7 @@ def test_restored_packet_metadata_is_not_a_scientific_field(harness):
     assert before['raw']==after['raw'] and before['request_json']==after['request_json']
     saved=core.records(harness.db.conn,kind='paper_selection')[-1]
     assert saved['result']==expected and 'packet_id' not in saved['result']
+    assert resolved_job(harness.db.conn,job)
 
 
 def test_verified_new_consumer_can_publish_saved_unpublished_core_output(harness):
@@ -88,6 +90,7 @@ def test_unpublished_sparse_source_response_is_published_without_another_send(se
     budget=RuntimeService(h.db.conn).budget()
     pending=core.unpublished_output(h.db.conn,"core_sources_draft",packet)
     assert pending["call_id"]==call and pending["model_calls_required"]==0
+    assert not resolved_job(h.db.conn,original_job)
     assert all(item["limitations"]==[] for item in pending["result"]["items"])
     consumer=start_job(h.db,kind=core.ROLES["core_sources_draft"],phase="topic_core",
                        payload={"recovery_of":original_job})
@@ -106,6 +109,7 @@ def test_unpublished_sparse_source_response_is_published_without_another_send(se
     assert saved["status"]=="recorded" and saved["scientific_acceptance"] is False
     assert core.projection(h.db.conn)["stage"]=="core_sources_review"
     assert core.approved_sources(h.db.conn) is None
+    assert resolved_job(h.db.conn,original_job)  # Technical recovery does not approve the source draft.
     assert liability_rows(h.db.conn,call)==originals
     assert dict(h.db.fetchone("SELECT * FROM jobs WHERE job_id=?",(original_job,)))==failed_job
     assert h.db.fetchone("SELECT COUNT(*) n FROM calls")["n"]==calls
@@ -144,6 +148,7 @@ def test_normalized_source_publication_still_rejects_scientific_edits(selected_r
         assert rejected.value.code==("topic_core_contract_invalid" if field=="rq_ids" else "topic_core_output_mismatch")
         finish_job(h.db,consumer,status="failed",error="Expected scientific edit rejection")
     assert core.records(h.db.conn,kind="core_sources_draft")==[]
+    assert not resolved_job(h.db.conn,original_job)
     assert liability_rows(h.db.conn,call)==originals
     assert h.db.fetchone("SELECT COUNT(*) n FROM calls")["n"]==calls
     assert RuntimeService(h.db.conn).budget()==budget

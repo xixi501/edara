@@ -600,7 +600,7 @@ class AdmissionRunner:
             verified = _decision(conn, step, jobs, runs, contract.get("version_id"), mandate.get("version_id"), run["mode"])
             targets = source_hits if core_source else {
                 x for x in (decision.get("target"), decision.get("parameters", {}).get("hit_id")) if x}
-            if verified != decision or (core_source and source_hits != {hit_id}) or (not core_source and targets != {hit_id}):
+            if verified != decision or (not core_source and targets != {hit_id}):
                 refused("decision_binding_changed")
             ancestor, seen = context["parent_job_id"], set()
             while ancestor and ancestor not in seen and ancestor != action_job["job_id"]:
@@ -653,7 +653,7 @@ class AdmissionRunner:
         except (ValueError, TypeError):
             refused("history_audit_unreadable")
         if (decision.get("action") != step["action"]
-                or (core_source and targets != {hit_id}) or (not core_source and targets != {hit_id})
+                or (not core_source and targets != {hit_id})
                 or audit["verdict"] != "approve"
                 or audit != frozen or audit_input.get("decision") != decision
                 or audit_input.get("step_id") != step_id or audit_input.get("policy_run_id") != run["policy_run_id"]

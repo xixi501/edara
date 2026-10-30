@@ -138,7 +138,9 @@ def test_core_source_batch_read_requires_exact_current_policy_action(research, m
                 "result":{"items":[{"candidate_id":"source-hit", "role":"core"}]}}
     monkeypatch.setattr(topic_core, "approved_sources", lambda *args, **kwargs: accepted)
     monkeypatch.setattr(topic_core_materials, "core_source_batch",
-        lambda *args, **kwargs: [{"candidate_id":"source-hit", "hit_id":"source-hit"}])
+        lambda *args, **kwargs: [
+            {"candidate_id":"source-hit", "hit_id":"source-hit"},
+            {"candidate_id":"another-valid-hit", "hit_id":"another-valid-hit"}])
     with execution_scope(db, kind="policy", config={"mode":"fake"}, budget_microusd=100_000) as execution:
         run_id, step_id = "policy-core-source", "step-core-source"
         db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,budget_microusd,config_sha256,status,started_at,execution_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",

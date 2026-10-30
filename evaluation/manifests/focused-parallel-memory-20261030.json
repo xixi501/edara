@@ -15,7 +15,7 @@
     "focused_fresh_to_plan_reviewed": {
       "command": "python -B tools/test_runner.py run -- tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan -q",
       "result": "1 passed",
-      "seconds": 172.78,
+      "seconds": 174.10,
       "checks": {
         "core_count_between_10_target_and_20_hard_ceiling_or_explicit_gap": true,
         "per_core_queries_between_4_and_8": true,
@@ -39,6 +39,16 @@
       "command": "python -B tools/test_runner.py run -- tests/framework/test_policy_offers.py tests/framework/test_policy_offer_integration.py tests/framework/test_compact_policy_packet.py tests/framework/test_json_recovery_operations.py tests/framework/test_execution_operations.py tests/framework/test_execution_service.py tests/framework/test_research_rounds.py -q",
       "result": "128 passed",
       "seconds": 65.68
+    },
+    "browser_read_only_suite": {
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_topic_core_round_browser.py tests/framework/test_workbench_browser.py -q",
+      "result": "17 passed",
+      "seconds": 26.35,
+      "checks": {
+        "fixed_fixture_server": true,
+        "browser_reads_only": true,
+        "real_model_calls_disabled": true
+      }
     },
     "step41_empty_key_preview": {
       "command": "read-only OperationService.preview_json_recovery(call-d68c0827e7235fe9f5ee1ee4)",

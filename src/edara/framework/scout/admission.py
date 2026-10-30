@@ -431,7 +431,14 @@ def source_pending(conn):
     if not pending_calls:
         return []
     results = []
-    for action in _records(conn, "SELECT * FROM jobs WHERE kind='policy_admit_evidence' AND phase='policy_actions'"):
+    # Preselect possible owners; _source_jobs still checks the exact decision and
+    # same-execution descendant boundary. Historical unrelated calls must not
+    # require expanding every completed source tree on each observation.
+    for action in _records(conn, "WITH RECURSIVE ancestors(job_id) AS ("
+            "SELECT job_id FROM calls WHERE phase IN ('prepared','dispatching','unknown','received_raw') UNION "
+            "SELECT j.parent_job_id FROM jobs j JOIN ancestors a ON a.job_id=j.job_id WHERE j.parent_job_id IS NOT NULL) "
+            "SELECT j.* FROM jobs j JOIN ancestors a ON a.job_id=j.job_id "
+            "WHERE j.kind='policy_admit_evidence' AND j.phase='policy_actions' ORDER BY j.rowid"):
         decision = json.loads(action["payload"] or "{}").get("decision")
         if not decision:
             continue

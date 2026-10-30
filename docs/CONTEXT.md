@@ -1,5 +1,7 @@
 # E-DARA 上下文与决策记录
 
+523ea68已正常恢复第38步17项关系响应，原调用、单次attempt、失败及2182 microUSD保持，恢复模型调用0；独立关系Critic随后完成。第40步又完成另一核心补证，目前2/15 sufficient，第41步已付Policy响应正常暂停保存。Topic已结算4998151 microUSD，历史unknown占用771860未变。X75简化source_pending：先定位未决调用的可能所属动作，再执行原归属核验；39项定向通过，真实只读结果一致，10.715秒/172条SQL降为0.008秒/4条，无数据库写入。证据pending_source_ancestors_20261030。
+
 42df9dd真实恢复已正常发布call-bb1c原sufficient，全部原call/operation/attempt/失败保留，新增模型调用0，当前2/15 sufficient。旧第37步已付选择由系统判stale，第38步转向另一核心ev-7ec22。补证期间系统自行完成一次关系draft有界纠错（3791 microUSD），随后另一份17项关系响应的limitations重复为空字符串和非空列表，2182 microUSD已结算；已暂停到revision35。X54新结构证明只处理不合法空容器占位，148项相关测试通过，真实只读预览/pending ready，无数据库写入。完整来源暂停/正常resume恢复到plan_reviewed通过（216.15秒），原调用不重买，终态重放无新增调用；证据empty_duplicate_members_20261030。
 
 额外理由的本地解释通过后，真实resume暴露另一处接线缺陷：Core待消费检查要求新processing已经存在，导致原可恢复响应仍blocked，第37步又支付55794 microUSD选择同核心补证。已在实际补证派发前暂停，原科学包未变。现复用同一unpublished验证，正常动作自动记录确定性processing后发布；67项定向检查通过，真实只读pending已ready。完整resume回归到plan_reviewed，217.31秒；原3次模型评估保持，额外派发仅消费原响应。先前一轮已到终点但旧派发计数断言失败，修正后通过。取消测试中手工apply才能继续的前置条件。证据core_saved_local_consumption_20261030。

@@ -11229,7 +11229,7 @@
   },
   "empty_duplicate_members_20261030": {
     "feature_id": "P333-X54",
-    "status": "accepted_offline_and_read_only",
+    "status": "accepted_offline_and_live_consumption",
     "baseline_commit": "42df9ddbf493bc82885d8b354a85a0521cddd150",
     "source_version": "a2e30f57607cf05d78b8c12c538e091a39ff9f6b8e7588c1bf8082dc09107045",
     "targeted_validation": {
@@ -11260,6 +11260,41 @@
       "experiments": 0,
       "report": "mainchain-fresh-20261029/fresh-19.log",
       "sha256": "2697313e8caa86c794c57a7550b9e5bdee5c4e794289302f7ef49e15aeb956fe"
+    },
+    "live_consumption": {
+      "proof": "mainchain-fresh-20261029/empty-duplicates-live-consumption-proof.json",
+      "original_call": "call-90dd222f3891dcc579d79f43",
+      "assessments": 17,
+      "recovery_model_calls": 0,
+      "original_attempts": 1,
+      "original_failure_retained": true,
+      "source_step_completed": 38,
+      "independent_relation_critics_completed": true
     }
+  },
+  "pending_source_ancestors_20261030": {
+    "feature_id": "P333-X75",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "523ea681da7b18247a1c06060206769ca0df2b39",
+    "source_version": "ff02145a7c4ad0bb03ca24f1307d24b74a270ec84354b2c85ee292f0295ae505",
+    "targeted_validation": {
+      "passed": 39,
+      "seconds": 2.23,
+      "report": "mainchain-fresh-20261029/source-ancestors-tests.log"
+    },
+    "live_read_only": {
+      "baseline_seconds": 10.714779041707516,
+      "current_seconds": 0.008186791092157364,
+      "sql_statements": [
+        172,
+        4
+      ],
+      "identical_result": true,
+      "pending_actions": 0,
+      "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "database_writes": 0
+    },
+    "boundary": "Ancestor preselection only. Original exact decision and same-execution descendant checks remain; all four unresolved call phases and row order preserved. No new cache, schema, model calls or scientific authority.",
+    "full_workflow": "Previous frozen-source full workflow remains historical evidence; this internal query-only change is covered by actual source timeout/unknown, receipts, observation and read-scope tests; no repeat of the complete historical audit."
   }
 }

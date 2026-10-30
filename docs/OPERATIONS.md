@@ -1,5 +1,7 @@
 # 操作、恢复与安全边界
 
+来源待处理性能诊断应区分历史unknown与当前来源所属调用。反向祖先预选只减少无关历史读取，不能清除unknown或允许重发；正常pause排空后更新源码，再按原control_revision恢复已捕获响应。X75本次定向39项通过，真实只读结果等同，172条SQL减至4条。
+
 完整settled响应若重复写入集合字段，先用原output-recovery-preview核对json-empty-members/v1的结构证明及pending状态，再由普通resume消费；不得通过json.loads的默认覆盖行为手工重写响应。仅在空占位结构不合法且剩余集合值唯一时追加本地回执。unknown、截断、不同非空值、兼容空值及标量判词冲突仍拒绝。单次原attempt与费用保留，后续模型Critic照常独立评审。
 
 Core本地预览ready但尚无新processing时，正常resume应自动追加回执并消费原响应，无需先人工output-recover。核验原step由output_waiting正常完成、原call/attempt/费用不变，以及新增的processing与科学记录。不能以单独apply成功代替完整恢复入口验收；旧失败与已付重复选择继续保留。

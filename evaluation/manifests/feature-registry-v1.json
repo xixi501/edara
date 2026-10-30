@@ -29143,6 +29143,15 @@
           "problem": "The pure core action_packet builder lacks an outer existing read_scope: one real packet takes 29.77 seconds and repeats source admission reads 105 times. The identical packet inside one read_scope takes 6.82 seconds.",
           "expected_behavior": "Wrap only the pure packet builder in the existing scoped_read mechanism. Share lower-level reads within one SQLite snapshot, with no cross-call cache, new controller or change to dispatch/control/financial/scientific authority. Verify exact real packet equality and existing read invalidation boundaries.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_packet_reads_20261030"
+        },
+        "pending_source_ancestors_20261030": {
+          "status": "accepted",
+          "registered_before_code": true,
+          "baseline_commit": "523ea681da7b18247a1c06060206769ca0df2b39",
+          "input_sha256": "1ad849219bebde6643239941fa6899a024b18868932c511aef06b1c0a45c66b6",
+          "problem": "Historical unresolved calls cause source_pending to expand every completed source tree on each observation. Same-snapshot read-only comparison: 10.745 seconds and 172 SQL statements versus 0.009 seconds and 4 statements; identical result.",
+          "expected_behavior": "Select possible action ancestors of unresolved calls before the unchanged exact source ownership check. Preserve all unresolved phases, descendants, same-execution boundary, decision matching, action order and read-only receipts. No cache, authority, schema, model or control change.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#pending_source_ancestors_20261030"
         }
       }
     },

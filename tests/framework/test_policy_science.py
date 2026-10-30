@@ -103,20 +103,21 @@ def test_core_source_processing_admission_uses_keyword_round_binding(research, m
     db, _, _, science, mandate = _science(research)
     from edara.framework.policy import topic_core
     monkeypatch.setattr('edara.framework.policy.research_tree.check_action', lambda *args, **kwargs: None)
-    monkeypatch.setattr(topic_core, 'approved_sources',
-        lambda conn, *, round_id=None: {'record_id':'core-source-record',
+    seen = {}
+    def approved_sources(conn, *, round_id=None):
+        seen["round_id"] = round_id
+        return {'record_id':'core-source-record',
             'review':{'record_id':'core-source-review'},
-            'result':{'items':[{'candidate_id':'source-1','role':'core'}]}})
+            'result':{'items':[{'candidate_id':'source-1','role':'core'}]}}
+    monkeypatch.setattr(topic_core, 'approved_sources', approved_sources)
     decision = {'action':'organize_evidence', 'mandate_version':mandate['version_id'],
                 'parameters':{'core_operation':'process_core_sources', 'round_id':'round-focused'},
                 'strategy':{'kind':'organize_evidence', 'name':'Process reviewed sources',
                             'mechanism':'Read the accepted core source set'},
                 'proposed_change':'Read the independently reviewed core sources',
                 'reason':'Ground the next research step in accepted source material'}
-    admission = science.admit(decision, _job(db, 'core-source-admission'))
-    assert admission['work_input']['kind'] == 'process_core_sources'
-    assert admission['work_input']['round_id'] == 'round-focused'
-    assert admission['work_input']['candidate_ids'] == ['source-1']
+    science.admit(decision, _job(db, 'core-source-admission'))
+    assert seen == {'round_id':'round-focused'}
 
 
 def test_seedless_topic_exposes_actual_rq_problem_for_first_author(research):

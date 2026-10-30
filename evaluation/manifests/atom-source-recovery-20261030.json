@@ -133,7 +133,43 @@
     "control_revision": 0
   },
   "live_continuation": {
-    "status": "not_started"
+    "status": "running",
+    "observed_at": "2026-10-30T11:54:02.917512+00:00",
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "same_execution_and_policy_run": true,
+    "control_revision": 2,
+    "recovery_model_calls": 0,
+    "recovery_budget_unchanged": true,
+    "prior_failure_preserved_by": "policy-technical-recovery/v1 immutable command receipt",
+    "database_snapshot_created": true,
+    "worker_verified": true,
+    "worker_tmux": "edara-atom-source-recovery",
+    "monitor_interval_seconds": 300,
+    "monitor_tmux": "edara-atom-source-monitor",
+    "scientific_completion_claimed": false,
+    "note": "Resume is inside the original post-Core-Review evidence batch; later new source/model work is charged within the unchanged topic cap.",
+    "original_paid_history_unchanged": true,
+    "original_core_reviews_unchanged": true,
+    "original_successful_batch_members_unchanged": 2,
+    "original_download_failure_preserved": true,
+    "source_disposition_counts": {
+      "source_unavailable": 2,
+      "admitted": 1
+    },
+    "budget_at_observation": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5715489,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12740791,
+      "budget_revision": "0379c5c2eff01efe2f7d0141a6f852ad554f9049f422ec85267a3baaaacbd0ee"
+    },
+    "preservation_verification": "live-preservation.json"
   },
   "evidence_directory": "staging/atom-source-recovery-20261030",
   "file_sha256": {

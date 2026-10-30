@@ -37390,7 +37390,7 @@
     {
       "feature_id": "P333-X127",
       "title": "Source-local acquisition failure and original evidence batch recovery",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37443,7 +37443,9 @@
       },
       "implementation": {
         "boundary": "Record verified public acquisition failures as bounded source-local dispositions, continue other candidates and batch members, preserve technical limitations for independent Review, and recover the exact historical batch through existing technical recovery receipts.",
-        "commits": [],
+        "commits": [
+          "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170"
+        ],
         "paths": [
           "src/edara/framework/execution/read_scope.py",
           "src/edara/framework/policy/actions.py",
@@ -37507,10 +37509,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/atom-source-recovery-20261030.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "df7cf4b1c7b73825679b2e795bf6a08f6c0cd6297e4540c1c044d1ed646387f5",
+        "verdict": "accepted",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170"
+        ],
         "preserve_evidence": true
       }
     }

@@ -589,15 +589,29 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
+    from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
+    redirect_recovery = recover_sources == 'arxiv_redirect'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
     profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources,
                                          atom_source_recovery=atom_source_recovery)
+    if redirect_recovery:
+        import httpx
+        from tests.framework.test_public_pdf_admission import fixed_http
+        def public_pdf(request):
+            if request.url.host == 'example.org':
+                return httpx.Response(302, headers={'location': 'https://arxiv.org/abs/2601.01234v2.pdf'})
+            if request.url.path.endswith('.pdf'):
+                return httpx.Response(301, headers={'location': request.url.path[:-4]})
+            assert str(request.url) == 'https://arxiv.org/pdf/2601.01234v2'
+            return httpx.Response(200, content=EXTRA_RAW)
+        _, public_requests, _ = fixed_http(monkeypatch, public_pdf)
+        monkeypatch.setattr('edara.framework.scout.admission.download_pdf', download_pdf)
     def worker_clients(db, config, budget):
         live=LiveModelClient(db,profile,budget_microusd=budget,phase='p2')
         return {'cross':MixedEvidence(db,live),'critic':live,
@@ -696,6 +710,11 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if redirect_recovery:
+            urls = [str(r.url) for r in public_requests]
+            assert 'https://arxiv.org/pdf/2601.01234v2.pdf' in urls
+            assert 'https://arxiv.org/pdf/2601.01234v2' in urls
+            assert not any(d['action']=='request_user_input' for d in instances[0]['dispatcher'].dispatched)
         if atom_source_recovery:
             from edara.framework.policy.source_reading import resolved_acquisition_failure
             db=runtime.memory
@@ -744,6 +763,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
             'per_core_queries_min':4,'per_core_queries_max':8,'per_core_reads_max':4,
             'parallel_task_cap':3,'status':'plan_reviewed','real_model_calls':0,
             'source_recovery':recover_sources,'atom_source_recovery':atom_source_recovery,'failed_batch_recovery':historical_failure,
+            'server_pdf_redirect_preserved':redirect_recovery,
         })
     finally:
         runtime.close()

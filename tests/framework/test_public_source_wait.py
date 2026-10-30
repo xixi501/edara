@@ -83,6 +83,57 @@ class Policy:
     def audit(self,*args,**kwargs):return AuditDecision(verdict='approve',risk='low',reason='Fixed source-read fixture.')
 
 
+@pytest.mark.parametrize('recovered', [True, False])
+def test_completed_source_failure_gets_one_new_technical_basis_after_rewrite_fix(sources, monkeypatch, recovered):
+    import urllib.parse
+    import edara.framework.scout.admission as admission
+    from edara.framework.execution.context import current_context
+    from edara.framework.execution.service import RuntimeControlError
+    c=sources; db=c['db']; requested=[]; repaired=False
+    def http(request):
+        requested.append(str(request.url))
+        if request.url.path == '/first.pdf':
+            return httpx.Response(301, headers={'location': '/first'})
+        if request.url.path == '/first' and repaired and not recovered:
+            return httpx.Response(403, content=b'Unavailable')
+        return httpx.Response(200, content=PDF)
+    fixed_http(monkeypatch, http)
+    normalize=admission._pdf_url
+    def old_rewrite(url, **kwargs):
+        value=urllib.parse.urlsplit(normalize(url, **kwargs))
+        return urllib.parse.urlunsplit(value._replace(path='/first.pdf')) if value.path=='/first' else url
+    policy=Policy()
+    with monkeypatch.context() as old:
+        old.setattr(admission, '_pdf_url', old_rewrite)
+        result, loop=run(c, policy)
+    assert result['status']=='source_alternatives_exhausted'
+    wait=next(w for w in public_source_waits(db.conn) if w['source_ref']==c['selected']['first'])
+    assert wait['status']=='retry_ready' and wait['attempt_count']==1
+    original=dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(wait['download_job_id'],)))
+    receipts=[dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")]
+    calls=[dict(r) for r in db.fetchall('SELECT * FROM calls ORDER BY rowid')]
+    class ResumingPolicy(Policy):
+        def select(self, offers, view, **kwargs):
+            if not any(o['enabled'] and o['action']=='admit_evidence' and o['parameters'].get('hit_id') for o in offers):
+                service=RuntimeService(db.conn); identity=current_context(db.conn)['execution_id']
+                state=service.get_execution(identity)
+                service.control(identity,'pause',expected_control_revision=state['control_revision'],idempotency_key='fixture-source-recovered')
+                raise RuntimeControlError('runtime_paused','Source recovery reached the next scientific stage')
+            return super().select(offers,view,**kwargs)
+    runtime=RuntimeService(db.conn); state=runtime.get_execution(loop.execution_id)
+    runtime.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],idempotency_key='repair-redirect')
+    repaired=True; next_policy=ResumingPolicy(); before=len(requested)
+    result,_=run(c,next_policy,execution_id=loop.execution_id,run_id=loop.run_id)
+    assert result['status']==('paused' if recovered else 'source_alternatives_exhausted'),result
+    assert len(requested)==before+2 and next_policy.choices==[c['selected']['first']]
+    assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(wait['download_job_id'],)))==original
+    assert [dict(r) for r in db.fetchall('SELECT * FROM calls ORDER BY rowid')][:len(calls)]==calls
+    assert [dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")][:len(receipts)]==receipts
+    final=next(w for w in public_source_waits(db.conn) if w['source_ref']==c['selected']['first'])
+    assert final['attempt_count']==2 and not final['retry_eligible']
+    assert final['status']==('material_available' if recovered else 'access_blocked')
+
+
 def run(case,policy,*,execution_id=None,run_id=None):
     config=policy_config(case['record'])
     dispatcher=Dispatcher(case['db'].path.parent,mode='fake',admission_mode='fake',parser_config=case['config'])
@@ -101,7 +152,7 @@ def test_one_source_wait_keeps_other_selected_reads_and_retry_bound(sources,monk
             return httpx.Response(202,headers=headers,content=b'')
         return httpx.Response(200,content=PDF)
     fixed_http(monkeypatch,http);policy=Policy();result,loop=run(c,policy)
-    assert result['status']=='needs_resources',result
+    assert result['status']=='source_alternatives_exhausted',result
     assert RuntimeService(db.conn).get_execution(loop.execution_id)['status']=='waiting'
     expected=3 if mode=='retry_after' else 1
     assert sum('/first.pdf' in x for x in requested)==expected and sum('/second.pdf' in x for x in requested)==1
@@ -120,7 +171,7 @@ def test_one_source_wait_keeps_other_selected_reads_and_retry_bound(sources,monk
     state=RuntimeService(db.conn).get_execution(loop.execution_id)
     RuntimeService(db.conn).control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],idempotency_key='recheck-local-wait')
     again,_=run(c,policy,execution_id=loop.execution_id,run_id=loop.run_id)
-    assert again['status']=='needs_resources' and len(requested)==expected+1
+    assert again['status']=='source_alternatives_exhausted' and len(requested)==expected+1
     assert [dict(x) for x in db.fetchall('SELECT * FROM events WHERE kind=?',('public_source_http_receipt',))]==original
 
 
@@ -143,7 +194,7 @@ def test_legacy_202_request_stays_unanswered_and_other_source_can_continue(sourc
     runtime=RuntimeService(db.conn);state=runtime.get_execution(loop.execution_id)
     runtime.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],idempotency_key='continue-other-source')
     result,_=run(c,policy,execution_id=loop.execution_id,run_id=loop.run_id)
-    assert result['status']=='needs_resources' and len(gets)==1 and '/second.pdf' in gets[0]
+    assert result['status']=='source_alternatives_exhausted' and len(gets)==1 and '/second.pdf' in gets[0]
     assert db.fetchone('SELECT admission_status FROM scout_hits WHERE hit_id=?',(c['selected']['second'],))['admission_status']=='admitted'
     assert [dict(x) for x in db.fetchall('SELECT * FROM policy_science_requests')]==before
     assert db.fetchone('SELECT COUNT(*) n FROM policy_science_responses')['n']==0

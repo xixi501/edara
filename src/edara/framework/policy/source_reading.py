@@ -212,7 +212,7 @@ def _source_action(jobs, identity):
 def public_source_waits(conn, *, at=None):
     """Source-local GET waits from original receipts; no retries or state writes."""
     from . import research_rounds
-    from ..scout.admission import _pdf_url
+    from ..scout.admission import _pdf_url, legacy_redirect_retry, PDF_REDIRECT_RECOVERY
     from ..scout.landing import PROTOCOL as discovery_protocol, legacy_doi_html_retry
     if not has_table(conn,'jobs') or not has_table(conn,'execution_state'): return []
     stamp = time.time() if at is None else at
@@ -270,15 +270,16 @@ def public_source_waits(conn, *, at=None):
         available=material['processed'] or receipt.get('classification')=='downloaded'
         retry_at=receipt.get('retry_at')
         discovery=legacy_doi_html_retry(receipt)
-        retry=discovery or bool(receipt.get('retry_eligible') and not receipt.get('challenge') and type(retry_at) in {int,float})
-        ready=retry and (discovery or stamp>=retry_at) and used<PUBLIC_SOURCE_MAX_ATTEMPTS
+        repair=PDF_REDIRECT_RECOVERY if legacy_redirect_retry(receipt) else discovery_protocol if discovery else None
+        retry=bool(repair) or bool(receipt.get('retry_eligible') and not receipt.get('challenge') and type(retry_at) in {int,float})
+        ready=retry and (repair or stamp>=retry_at) and used<PUBLIC_SOURCE_MAX_ATTEMPTS
         status=('material_available' if available else 'retry_exhausted' if retry and used>=PUBLIC_SOURCE_MAX_ATTEMPTS
                 else 'retry_ready' if ready else 'waiting' if retry else 'access_blocked')
         result.append({**value,'protocol':PUBLIC_SOURCE_WAIT,'round_id':scope,'requested_url':url,
             'final_url':receipt.get('final_url'),'status':status,'blocking':not available and not ready,
             'retry_at':retry_at if retry else None,'retry_eligible':retry and used<PUBLIC_SOURCE_MAX_ATTEMPTS,
             'attempt_count':used,'max_attempts':PUBLIC_SOURCE_MAX_ATTEMPTS,'request_ids':requests.get(identity,[]),
-            **({'recovery_protocol':discovery_protocol} if discovery else {}),
+            **({'recovery_protocol':repair} if repair else {}),
             'scientific_acceptance':False})
     return result
 

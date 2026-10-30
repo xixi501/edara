@@ -2,6 +2,10 @@
 
 ## 2026-10-31 最新维护：X130
 
+后续最新维护（优先于下列 revision 11 启动快照）：真实第 24 步对三个历史短查询核心继续补证并完成，第 25 步普通候选失败后自动继续；第 26 步已选择 Core Exploration。检查失败 HTTP 回执发现 arXiv 重定向被客户端追加 `.pdf` 改回原地址，已合作式暂停到 revision 12、无 worker。X127 小修复将身份规范化与实际重定向分开，并通过旧回执证明恢复资格，仍共用每来源三次上限。第 26 步原付费选择在真实副本复用到下一个未付评估边界，零调用、零费用变化；16 个来源重新可有界尝试。90 项相关检查和实际下载器到 Plan Gate 的完整测试通过。原同篇公开 PDF 探测成功约 12 MB，仅在 staging 保存，未写研究库或作科学准入。
+
+源码 `ee1b04cf` 的验收见 `evaluation/manifests/public-pdf-redirect-recovery-20261031.json`；快照 `mainline-recovery-20261031/before-redirect-recovery.sqlite`，检查和探测保存在 staging 的 `mainline-recovery-20261031/redirect-recovery`。暂停时已结算 6,963,984 microUSD，unknown 占用 1,543,720，可用 11,492,296，总额 20 美元不变。原来源失败和原 Core Review 保留；下一次正常接续须使用当前控制 revision，不能重复旧启动命令。
+
 本节优先于下面的 2026-10-30 历史现场。用户已授权实施通用主链恢复，并在离线验收及只读预检通过后继续原 execution；预算仍为 Topic 20 美元，禁止重买已接受 Core Review，普通论文不可获取不向用户索要。
 
 原现场：`exec-cbf8653c72264266a875f942f74e322a` / `policy-6fdb4f9daced1d30`，第 13 步失败，control revision 5、无 worker。第 11 步 gap 和第 12 步评估均有已付原始输出；第 13 步选择已消耗一个纠错槽位。累计已结算 6,258,721 microUSD，未知预留 1,543,720 microUSD 保留。

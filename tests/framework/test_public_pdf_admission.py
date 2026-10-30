@@ -37,9 +37,9 @@ def fixed_http(monkeypatch, handler):
 
 
 @pytest.mark.parametrize("source,target", [
-    ("http://arxiv.org/abs/2601.01234v2", "https://arxiv.org/pdf/2601.01234v2.pdf"),
-    ("https://export.arxiv.org/pdf/2601.01234v2?download=1", "https://export.arxiv.org/pdf/2601.01234v2.pdf?download=1"),
-    ("https://arxiv.org/pdf/2601.01234v2.pdf", "https://arxiv.org/pdf/2601.01234v2.pdf"),
+    ("http://arxiv.org/abs/2601.01234v2", "https://arxiv.org/pdf/2601.01234v2"),
+    ("https://export.arxiv.org/pdf/2601.01234v2?download=1", "https://export.arxiv.org/pdf/2601.01234v2?download=1"),
+    ("https://arxiv.org/pdf/2601.01234v2.pdf", "https://arxiv.org/pdf/2601.01234v2"),
     ("https://papers.example.org/article.pdf?version=2", "https://papers.example.org/article.pdf?version=2"),
     ("https://papers.example.org/abs/article", "https://papers.example.org/abs/article"),
     ("https://arxiv.org.example.org/pdf/article", "https://arxiv.org.example.org/pdf/article"),
@@ -72,11 +72,38 @@ def test_doi_redirect_to_arxiv_uses_existing_pdf_normalization(tmp_path,monkeypa
     def send(request):
         if request.url.host=='doi.org':
             return httpx.Response(302,headers={'location':'https://arxiv.org/abs/2601.01234v2'})
-        assert str(request.url)=='https://arxiv.org/pdf/2601.01234v2.pdf'
+        assert str(request.url)=='https://arxiv.org/pdf/2601.01234v2'
         return httpx.Response(200,content=PDF)
     _,requests,_=fixed_http(monkeypatch,send)
     assert download_pdf('https://doi.org/10.48550/arxiv.2601.01234',tmp_path/'doi.pdf').read_bytes()==PDF
     assert len(requests)==2
+
+
+def test_server_pdf_redirect_is_not_rewritten_to_its_previous_address(tmp_path, monkeypatch):
+    bare = 'https://arxiv.org/pdf/2601.01234v2'
+    def send(request):
+        if str(request.url) == bare:
+            return httpx.Response(301, headers={'location': bare+'.pdf'})
+        assert str(request.url) == bare+'.pdf'
+        return httpx.Response(200, content=PDF)
+    _, requests, _ = fixed_http(monkeypatch, send)
+    assert download_pdf(bare, tmp_path/'paper.pdf').read_bytes() == PDF
+    assert [str(r.url) for r in requests] == [bare, bare+'.pdf']
+
+
+@pytest.mark.parametrize('fault', [None, 'challenge', 'single', 'real_loop', 'different_hops', 'status'])
+def test_only_receipt_proven_client_rewrite_gets_bounded_recovery(fault):
+    from edara.framework.scout.admission import legacy_redirect_retry
+    origin = 'https://arxiv.org/pdf/2601.01234v2.pdf'
+    receipt = {'classification': 'http_error', 'error_code': 'resource_unavailable', 'final_url': origin,
+        'redirects': [{'url': origin, 'status_code': 301, 'location': '/pdf/2601.01234v2'} for _ in range(5)]}
+    if fault == 'challenge': receipt['challenge'] = True
+    if fault == 'single': receipt['redirects'] = receipt['redirects'][:1]
+    if fault == 'real_loop':
+        for h in receipt['redirects']: h['location'] = origin
+    if fault == 'different_hops': receipt['redirects'][0]['url'] = origin+'?other'
+    if fault == 'status': receipt['redirects'][0]['status_code'] = 403
+    assert legacy_redirect_retry(receipt) is (fault is None)
 
 
 @pytest.mark.parametrize("location", ["https://private.invalid/file.pdf", "http://public.invalid/file.pdf",
@@ -156,7 +183,7 @@ def test_download_connects_only_to_validated_address_preserving_tls_sni(tmp_path
     assert connected == [("93.184.216.34", 443)] and tls == ["rebind.example.org"]
 
 
-@pytest.mark.parametrize('source_kind',['direct','doi_landing','doi_invalid','skip_html','skip_403','skip_429','skip_404','skip_timeout','skip_all'])
+@pytest.mark.parametrize('source_kind',['direct','arxiv_redirect','doi_landing','doi_invalid','skip_html','skip_403','skip_429','skip_404','skip_timeout','skip_all'])
 def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(research, tmp_path, monkeypatch, source_kind):
     from edara.framework.execution.service import RuntimeService
     from edara.framework.p1a.client import LiveModelClient
@@ -192,9 +219,12 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
     monkeypatch.setattr("edara.framework.p1a.parser.DoclingParser", FixedParser)
     downloads = []
     source_url = ('https://doi.org/10.1234/fixture' if source_kind.startswith('doi_')
+                  else 'http://arxiv.org/abs/2601.01234v2' if source_kind == 'arxiv_redirect'
                   else 'https://papers.example.org/conference-paper.pdf')
     def download(request):
         downloads.append(str(request.url))
+        if request.url.host == 'arxiv.org' and request.url.path.endswith('.pdf'):
+            return httpx.Response(301, headers={'location': request.url.path[:-4]})
         if source_kind.startswith('skip_') and (source_kind=='skip_all' or request.url.path=='/unavailable.pdf'):
             if source_kind=='skip_timeout':raise httpx.ReadTimeout('Fixed unavailable source')
             status={'skip_403':403,'skip_429':429,'skip_404':404}.get(source_kind,200)
@@ -286,34 +316,56 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
         return
     def legacy_url(url):
         raise FrameworkError("pdf_url_missing", "Fixed original direct-PDF limitation")
+    normalize = admission._pdf_url
+    def legacy_rewrite(url, **kwargs):
+        import urllib.parse
+        value = urllib.parse.urlsplit(normalize(url))
+        return urllib.parse.urlunsplit(value._replace(path=value.path+'.pdf'))
+    dispatch = dispatcher.dispatch
+    def pause_after_failed_acquisition(decision):
+        from edara.framework.execution.service import RuntimeControlError
+        try:
+            return dispatch(decision)
+        except FrameworkError as error:
+            runtime = RuntimeService(db.conn); state = runtime.get_execution(loop.execution_id)
+            runtime.control(loop.execution_id, 'pause', expected_control_revision=state['control_revision'],
+                idempotency_key='pause-old-downloader')
+            raise RuntimeControlError('runtime_paused', 'Retain the paid task before downloader maintenance') from error
     with monkeypatch.context() as old_code:
         old_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
+        old_code.setattr(dispatcher, 'dispatch', pause_after_failed_acquisition)
         if source_kind=='direct':old_code.setattr(admission, "_pdf_url", legacy_url)
+        elif source_kind=='arxiv_redirect':old_code.setattr(admission, "_pdf_url", legacy_rewrite)
         else:
             old_code.setattr(admission, 'resolve_doi_pdf', lambda *args:None)
             old_code.setattr(admission, 'PDF_DISCOVERY_PROTOCOL', None)
         first = loop.run()
     runtime = RuntimeService(db.conn)
     original = runtime.get_execution(loop.execution_id)
-    assert first["status"] == "needs_resources" and original["status"] == "waiting"
-    assert original["desired_control"] == "run" and original["control_revision"] == 0
+    assert first["status"] == "paused" and original["status"] == "paused"
+    assert original["desired_control"] == "pause" and original["control_revision"] == 1
     assert sends == ["screen"] and len(search.queries) == 1
-    assert len(downloads)==(2 if source_kind.startswith('doi_') else 0)
+    assert len(downloads)==(2 if source_kind.startswith('doi_') else 6 if source_kind=='arxiv_redirect' else 0)
     failures_before=[dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")]
     if source_kind.startswith('doi_'):
         assert len(failures_before)==1 and json.loads(failures_before[0]['payload'])['classification']=='invalid_pdf'
+    if source_kind=='arxiv_redirect':
+        from edara.framework.policy.source_reading import public_source_waits
+        wait=public_source_waits(db.conn)[0]
+        assert wait['status']=='retry_ready' and wait['attempt_count']==1
+        assert wait['recovery_protocol']=='public-pdf-redirect/v1'
     round_before = dict(db.fetchone("SELECT * FROM policy_evidence_rounds"))
     read_before = dict(db.fetchone("SELECT * FROM policy_evidence_reads"))
     jobs_before = {row["kind"]: row["job_id"] for row in db.fetchall("SELECT kind,job_id FROM jobs WHERE kind IN ('scout_query','atom_evidence_screen','atom_evidence_source','admission_download')")}
     calls_before = {row["call_id"]: row["cost_microusd"] for row in db.fetchall("SELECT call_id,cost_microusd FROM calls")}
     assert round_before["status"] == "running" and read_before["result_json"] is None
     assert runtime.budget()["outstanding_hold_microusd"] == 0
-    runtime.control(loop.execution_id, "resume", expected_control_revision=0, idempotency_key="resume-fixed-public-pdf",
+    runtime.control(loop.execution_id, "resume", expected_control_revision=1, idempotency_key="resume-fixed-public-pdf",
                     reason="The compatible downloader now accepts explicit public HTTPS PDFs.")
     resumed = PolicyLoop(tmp_path, policy, dispatcher, mode="fake", execute=True, budget_microusd=1_000_000,
         audit_model=policy, config=original["config"], run_id=loop.run_id, resume=True, execution_id=loop.execution_id).run()
     after = runtime.get_execution(loop.execution_id)
-    assert after["config_sha256"] == original["config_sha256"] and after["control_revision"] == 1
+    assert after["config_sha256"] == original["config_sha256"] and after["control_revision"] == 2
     if source_kind=='doi_invalid':
         assert resumed['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
         assert db.fetchone('SELECT status FROM policy_evidence_rounds')['status']=='done'
@@ -322,7 +374,7 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
         wait=public_source_waits(db.conn)[0]
         assert wait['status']=='access_blocked' and not wait['retry_eligible'] and wait['attempt_count']==2
         assert wait['receipt']['pdf_discovery_protocol']=='doi-pdf-declaration/v1'
-        runtime.control(loop.execution_id,'resume',expected_control_revision=1,idempotency_key='verify-discovery-exhausted')
+        runtime.control(loop.execution_id,'resume',expected_control_revision=2,idempotency_key='verify-discovery-exhausted')
         again=PolicyLoop(tmp_path,policy,dispatcher,mode='fake',execute=True,budget_microusd=1_000_000,
             audit_model=policy,config=original['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
         assert again['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
@@ -330,7 +382,7 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
             assert db.fetchone('SELECT cost_microusd FROM calls WHERE call_id=?',(identity,))['cost_microusd']==amount
         assert all(r in [dict(x) for x in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")] for r in failures_before)
         return
-    assert len(search.queries) == 1 and sends.count("screen") == 1 and len(downloads)==(5 if source_kind=='doi_landing' else 1)
+    assert len(search.queries) == 1 and sends.count("screen") == 1 and len(downloads)==(5 if source_kind=='doi_landing' else 7 if source_kind=='arxiv_redirect' else 1)
     assert all(r in [dict(x) for x in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")] for r in failures_before)
     assert sends == ["screen", "sections", "extract", "relate", "critic"]
     for identity, amount in calls_before.items():

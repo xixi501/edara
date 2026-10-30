@@ -1,0 +1,107 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X127",
+  "status": "accepted",
+  "source_version": "ee1b04cf79d4a94a350e25884ad8180c1c9a016da0fdb7097048598ae39c9abb",
+  "scope": "Preserve server PDF redirect destinations and reuse existing receipt-bound public-source recovery; no new scheduler or retry ledger.",
+  "prior_acceptance": {
+    "location": "evaluation/manifests/atom-source-recovery-20261030.json",
+    "sha256": "df7cf4b1c7b73825679b2e795bf6a08f6c0cd6297e4540c1c044d1ed646387f5",
+    "bound_commit": "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170",
+    "unchanged_implementation_claims_retained": true
+  },
+  "checks": {
+    "history_preserved": true,
+    "source_local_skip": true,
+    "independent_gate_complete": true,
+    "original_batch_recovery": true,
+    "unrelated_controls_preserved": true
+  },
+  "tests": [
+    {
+      "log": "final.log",
+      "passed": 90,
+      "seconds": 22.23,
+      "sha256": "40a642761baf343c0ed1c434a0cb63393f92e0ad09e4b8e9a3f8cf4a327951ec"
+    },
+    {
+      "log": "chain.log",
+      "passed": 1,
+      "seconds": 158.76,
+      "sha256": "31443184c5687edc854626824b82859aa932767e845998d9ff162beabd93acc2"
+    }
+  ],
+  "historical_replay": {
+    "passed": true,
+    "source_version": "ee1b04cf79d4a94a350e25884ad8180c1c9a016da0fdb7097048598ae39c9abb",
+    "real_model_calls": 0,
+    "new_reviews": 0,
+    "paid_history_unchanged": true,
+    "budget_unchanged": true,
+    "step": 26,
+    "next_boundary": "topic_core_exploration",
+    "retry_ready_sources": 16,
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 6963984,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 11492296,
+      "budget_revision": "3c947236f76dfd3be9f66d6697ef9fdd73d40481eee3661b2e5229e406a8f8df"
+    }
+  },
+  "historical_replay_sha256": "648a7cad40ebea45fc9ab5c4d9783b2a62d019dcc2a47dbcc0a9d43d0583ace2",
+  "public_transport_probe": {
+    "downloaded": true,
+    "bytes": 11986732,
+    "sha256": "703d8cc893fdcb4a9d30011dc0b171e6cb7e3b70e81a4b3352ee59678fa4fa06",
+    "research_db_writes": 0,
+    "model_calls": 0
+  },
+  "public_probe_scientific_admission": false,
+  "validation_notes": [
+    "Initial related suite: 80 passed, 8 failed. Four source-wait assertions still expected user material requests after sources were exhausted; updated to the authorized source-alternatives result. Four historical downloader fixtures depended on the removed blanket resource-wait branch; use a real cooperative maintenance pause after the saved failure to verify the original pending paid task, rather than reintroduce that obsolete production branch.",
+    "Final 90-case suite covers original failed GET recovery without repurchasing search/screen, ordinary completed failed-read retry through its new technical basis, subsequent failure becoming blocked, redirect limits, address pinning, credential isolation, source counts and failed-record preservation.",
+    "The full fresh fixture uses the actual downloader through server redirects, bounded parallel evidence work, independent Core/Idea/Method/Proposal/Plan review, and reaches plan_reviewed. All model responses are offline fixtures.",
+    "Historical database replay denies socket/provider I/O, reaches the unpaid Core Exploration call from the saved step-26 selection, preserves every paid record and budget, and makes 16 receipt-proven sources eligible within the unchanged per-source attempt cap.",
+    "A separate bounded public GET successfully downloaded the same previously looping PDF to staging. No research database write or model call occurred, and those bytes are not a scientific admission."
+  ],
+  "retained_failed_check": {
+    "log": "transport.log",
+    "sha256": "6a6d0cebd929a67d1ace701ee522cb2dc0ec04f0365dbdf678a0305244900fcd"
+  },
+  "inputs": [
+    {
+      "path": "src/edara/framework/scout/admission.py",
+      "sha256": "4437beef4689221189c4193715aed5f76c2008cb70fc8ba2a8caefb04949c68c"
+    },
+    {
+      "path": "src/edara/framework/policy/source_reading.py",
+      "sha256": "b454c832418bdf9dcef74560317e1a7cf8279ec943b65c47cef8e3cb8a7bc846"
+    },
+    {
+      "path": "tests/framework/test_public_pdf_admission.py",
+      "sha256": "0c7cbd4ccaa8fc58cddc4602799d7747f2542fc0be67611fb423c408faf7e3e9"
+    },
+    {
+      "path": "tests/framework/test_public_source_wait.py",
+      "sha256": "d8e55e876a3f629d634662a30f4209d44a993c9d63011925e891fdef6f5bbcd7"
+    },
+    {
+      "path": "tests/framework/test_fresh_topic_workflow.py",
+      "sha256": "ffa24599a865b8ea6d6de00deea81e35758e2c533cc7e0422f4e71ce44e3d5a2"
+    }
+  ],
+  "live_boundary": {
+    "status": "paused",
+    "control_revision": 12,
+    "worker_started_by_validation": false,
+    "budget_increase": false,
+    "real_model_calls": 0
+  }
+}

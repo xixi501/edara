@@ -26,8 +26,8 @@ def _sha(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _pdf_url(url: str) -> str:
-    """Normalize only arXiv identifiers; other explicit URLs keep their meaning."""
+def _pdf_url(url: str, *, redirect=False) -> str:
+    """Canonical arXiv identity, preserving the server's explicit PDF redirect."""
     try:
         address = urllib.parse.urlsplit(url)
         host = address.hostname
@@ -38,10 +38,28 @@ def _pdf_url(url: str) -> str:
     path = address.path
     if path.startswith("/abs/"):
         path = "/pdf/" + path[len("/abs/"):]
-    if path.startswith("/pdf/") and not path.endswith(".pdf"):
-        path += ".pdf"
+    if not redirect and path.startswith("/pdf/") and path.endswith(".pdf"):
+        path = path[:-4]
     return urllib.parse.urlunsplit(address._replace(
         scheme="https" if address.scheme == "http" else address.scheme, path=path))
+
+
+PDF_REDIRECT_RECOVERY = 'public-pdf-redirect/v1'
+
+
+def legacy_redirect_retry(receipt):
+    """A captured loop rewritten by the old client is new technical retry input."""
+    hops = receipt.get('redirects') or []
+    if (receipt.get('classification') != 'http_error' or receipt.get('challenge')
+            or receipt.get('error_code') != 'resource_unavailable' or len(hops) < 2):
+        return False
+    try:
+        origin = receipt['final_url']
+        destinations = {_pdf_url(urllib.parse.urljoin(h['url'], h['location']), redirect=True) for h in hops}
+        return (all(h['url'] == origin and h['status_code'] in {301, 302, 303, 307, 308} for h in hops)
+                and len(destinations) == 1 and origin not in destinations)
+    except (KeyError, TypeError, ValueError, FrameworkError):
+        return False
 
 
 HTTP_RECEIPT_PROTOCOL = "public-source-http/v1"
@@ -142,7 +160,7 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                         if redirect == 5 or not location:
                             raise FrameworkError("resource_unavailable", "Public PDF redirect chain is missing a destination or exceeds five redirects")
                         redirects.append({'url':current,'status_code':response.status_code,'location':location})
-                        current = _pdf_url(urllib.parse.urljoin(current, location))
+                        current = _pdf_url(urllib.parse.urljoin(current, location), redirect=True)
                         continue
                     if response.status_code != 200:
                         raise FrameworkError("resource_unavailable", "Public PDF source returned HTTP " + str(response.status_code))

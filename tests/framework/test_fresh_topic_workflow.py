@@ -592,18 +592,35 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
     redirect_recovery = recover_sources == 'arxiv_redirect'
     empty_recovery = recover_sources == 'empty_collection'
+    multiple_gaps = recover_sources == 'multiple_gaps'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
     profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources,
                                          atom_source_recovery=atom_source_recovery or empty_recovery)
+    gap_outputs = {}
+    if multiple_gaps:
+        import base64
+        from edara.framework.providers import live as provider
+        original_send = provider.send_raw
+        async def preserve_gaps(prepared, configured):
+            packet = json.loads(prepared.body['messages'][-1]['content'])
+            response = await original_send(prepared, configured)
+            if packet.get('kind') in {'core_sources_draft', 'core_draft'}:
+                value = json.loads(json.loads(base64.b64decode(response.body_base64))['choices'][0]['message']['content'])
+                value['coverage_gaps'] = [{'rq_id': packet['review_packet']['allowed_rq_ids'][0], 'reason': reason}
+                    for reason in ('A separate mechanism remains unrepresented.', 'Cost measurements remain incomplete.')]
+                gap_outputs[packet['kind']] = value['coverage_gaps']
+                return _raw(prepared, model=configured.model, content=json.dumps(value))
+            return response
+        monkeypatch.setattr(provider, 'send_raw', preserve_gaps)
     empty_outputs = []
     if empty_recovery:
         import base64
@@ -747,6 +764,17 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if multiple_gaps:
+            assert set(gap_outputs) == {'core_sources_draft', 'core_draft'}
+            db = runtime.memory
+            assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n'] == 0
+            for kind, container in (('core_sources', 'core_sources'), ('core', 'core_set')):
+                draft = topic_core.records(db.conn, kind=kind+'_draft')[-1]
+                review = topic_core.records(db.conn, kind=kind+'_review')[-1]
+                expected = gap_outputs[kind+'_draft']
+                assert draft['result']['coverage_gaps'] == expected
+                assert review['packet']['review_packet']['artifact'][container]['coverage_gaps'] == expected
+                assert review['status'] == 'accepted'
         if empty_recovery:
             assert len(empty_outputs) == 1
             db = runtime.memory

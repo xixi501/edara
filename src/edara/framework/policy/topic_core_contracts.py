@@ -437,7 +437,7 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
         draft = CoreSetDraft.model_validate(saved.get("draft", saved)).model_dump(mode="json")
         for item in draft["items"]:
             _subset(item["rq_ids"], contract.scope_rq_ids, "Frozen core RQ references")
-        _subset([g["rq_id"] for g in draft["coverage_gaps"]], contract.scope_rq_ids, "Frozen coverage gaps")
+        _subset({g["rq_id"] for g in draft["coverage_gaps"]}, contract.scope_rq_ids, "Frozen coverage gaps")
         core_hash = digest(draft)
         core_id = saved.get("core_set_id", "core-set-" + digest([round_id, draft])[:24])
         candidate_ids = {a["atom_id"] for a in artifact["atoms"]}
@@ -562,7 +562,9 @@ def _validate_core_source_choices(raw, material, allowed_rq_ids):
             if not item.rq_ids:
                 _fail("Every selected source needs explicit Topic question coverage")
             covered.update(item.rq_ids)
-    gaps = _unique([gap.rq_id for gap in result.coverage_gaps], "Source coverage gaps")
+    # Question IDs group findings; several distinct gaps can concern one RQ.
+    # Keep every reason in the draft and review packet, using sets only for coverage.
+    gaps = _unique({gap.rq_id for gap in result.coverage_gaps}, "Source coverage gaps")
     if gaps | covered != allowed:
         _fail("Source choice must cover or explicitly disclose every scoped question")
     return result
@@ -618,7 +620,7 @@ def validate_core_set(raw, packet):
             if not item.rq_ids:
                 _fail("Every core needs an explicit RQ justification")
             covered.update(item.rq_ids)
-    gaps = _unique([v.rq_id for v in result.coverage_gaps], "Coverage gaps")
+    gaps = _unique({v.rq_id for v in result.coverage_gaps}, "Coverage gaps")
     if gaps | covered != allowed:
         _fail("Every in-scope RQ must be covered or explicitly unresolved")
     merged = set()

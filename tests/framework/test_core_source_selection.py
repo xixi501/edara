@@ -74,8 +74,26 @@ def test_model_can_choose_tail_source_without_seed_or_processed_preference():
     assert "OUTSIDE QUESTION" not in str(packet)
     reviewed=review_packet(packet,choices)
     assert contracts.validate_core_sources_review(source_review(reviewed),reviewed).verdict=="accepted"
-    assert "maxItems" not in str(contracts.output_schema("core_draft",
-        contracts.build_packet(kind="core_draft",topic=topic(),round_id="round-1")))
+    # Core choices match the actual frozen atoms, not the source-paper ceiling.
+    from tests.framework.test_topic_core_contracts import atom, source
+    core_packet=contracts.build_packet(kind='core_draft',topic=topic(),round_id='round-1',
+        atoms=[atom('a'+str(i)) for i in range(14)],sources=[source()])
+    items=contracts.output_schema('core_draft',core_packet)['properties']['items']
+    assert items['minItems']==items['maxItems']==14
+
+
+@pytest.mark.parametrize('verdict', ['accepted', 'needs_revision'])
+def test_multiple_source_gaps_preserve_each_reason_through_independent_review(verdict):
+    packet=source_packet(); choices=source_choices(packet,{'candidate-13'})
+    choices['coverage_gaps']=[{'rq_id':'rq-1','reason':reason} for reason in
+        ('No source covers the second mechanism.', 'Cost measurement is incomplete.')]
+    assert contracts.validate_core_sources(choices,packet).model_dump(mode='json')==choices
+    reviewed=review_packet(packet,choices)
+    assert reviewed['review_packet']['artifact']['core_sources']['coverage_gaps']==choices['coverage_gaps']
+    assert contracts.validate_core_sources_review(source_review(reviewed,verdict),reviewed).verdict==verdict
+    for identity in ('rq-outside',' '):
+        invalid=deepcopy(choices);invalid['coverage_gaps'][1]['rq_id']=identity
+        with pytest.raises(FrameworkError):contracts.validate_core_sources(invalid,packet)
 
 
 def test_reviewed_core_sources_process_in_bounded_parallel_batch(research, tmp_path, monkeypatch):
@@ -437,13 +455,13 @@ def test_source_partial_coverage_gap_is_retained_for_independent_review():
     assert contracts.validate_core_sources_review(source_review(reviewed,"needs_revision"),reviewed).verdict=="needs_revision"
 
 
-@pytest.mark.parametrize("fault",["foreign_gap","duplicate_gap","foreign_core","empty_core_rq","uncovered_question"])
+@pytest.mark.parametrize("fault",["foreign_gap","empty_gap","foreign_core","empty_core_rq","uncovered_question"])
 def test_source_partial_coverage_does_not_allow_invalid_question_bindings(fault):
     packet=source_packet()
     result=source_choices(packet,{"candidate-13"})
     result["coverage_gaps"]=[{"rq_id":"rq-1","reason":"A remaining source boundary"}]
     if fault=="foreign_gap":result["coverage_gaps"][0]["rq_id"]="rq-outside"
-    elif fault=="duplicate_gap":result["coverage_gaps"].append(deepcopy(result["coverage_gaps"][0]))
+    elif fault=="empty_gap":result["coverage_gaps"][0]['rq_id']=' '
     elif fault=="foreign_core":result["items"][0]["rq_ids"]=["rq-outside"]
     elif fault=="empty_core_rq":result["items"][0]["rq_ids"]=[]
     else:

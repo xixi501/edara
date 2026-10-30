@@ -548,9 +548,12 @@ def test_invalid_packet_identity_is_a_framework_error(identity):
                      candidates=[{"candidate_id":identity,"title":"Invalid identity fixture"}])
 
 
-def test_core_partial_coverage_gap_survives_independent_review_packet():
+@pytest.mark.parametrize('repeated', [False, True])
+def test_core_partial_coverage_gap_survives_independent_review_packet(repeated):
     value=draft()
     value["coverage_gaps"]=[{"rq_id":"rq-1","reason":"This atom covers one condition but leaves another boundary unresolved."}]
+    if repeated:
+        value['coverage_gaps'].append({'rq_id':'rq-1','reason':'Independent cost measurement is also missing.'})
     assert validate_core_set(value,packet()).coverage_gaps[0].rq_id=="rq-1"
     scoped=packet("core_review",core_set={"core_set_id":"partial-core","draft":value})
     assert scoped["review_packet"]["artifact"]["core_set"]["coverage_gaps"]==value["coverage_gaps"]
@@ -560,13 +563,13 @@ def test_core_partial_coverage_gap_survives_independent_review_packet():
     assert validate_core_review(rejected,scoped).verdict=="needs_revision"
 
 
-@pytest.mark.parametrize("fault",["foreign_gap","duplicate_gap","foreign_core","empty_core_rq","uncovered_question"])
+@pytest.mark.parametrize("fault",["foreign_gap","empty_gap","foreign_core","empty_core_rq","uncovered_question"])
 def test_core_partial_coverage_keeps_scope_and_explicit_gap_requirements(fault):
     value=draft()
     value["coverage_gaps"]=[{"rq_id":"rq-1","reason":"A remaining technical boundary"}]
     bound=packet()
     if fault=="foreign_gap":value["coverage_gaps"][0]["rq_id"]="rq-outside"
-    elif fault=="duplicate_gap":value["coverage_gaps"].append(deepcopy(value["coverage_gaps"][0]))
+    elif fault=="empty_gap":value["coverage_gaps"][0]['rq_id']=' '
     elif fault=="foreign_core":value["items"][0]["rq_ids"]=["rq-outside"]
     elif fault=="empty_core_rq":value["items"][0]["rq_ids"]=[]
     else:

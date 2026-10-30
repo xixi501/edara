@@ -37390,7 +37390,7 @@
     {
       "feature_id": "P333-X127",
       "title": "Source-local acquisition failure and original evidence batch recovery",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37444,7 +37444,8 @@
       "implementation": {
         "boundary": "Record verified public acquisition failures as bounded source-local dispositions, continue other candidates and batch members, preserve technical limitations for independent Review, and recover the exact historical batch through existing technical recovery receipts.",
         "commits": [
-          "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170"
+          "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170",
+          "819c90a7d3c3d2fa21179c468195ef3a608dee7a"
         ],
         "paths": [
           "src/edara/framework/execution/read_scope.py",
@@ -37476,9 +37477,10 @@
         "historical_backtest": {
           "applicable": true,
           "cases": [
-            "Failed three-member atom batch with four paid source results and nineteen relation reviews"
+            "Failed three-member atom batch with four paid source results and nineteen relation reviews",
+            "Original step 26 paid selection and sixteen receipt-proven source retries at the unpaid scientific call boundary"
           ],
-          "manifest": "evaluation/manifests/atom-source-recovery-20261030.json",
+          "manifest": "evaluation/manifests/public-pdf-redirect-recovery-20261031.json",
           "reason": null
         },
         "metrics": [
@@ -37515,18 +37517,19 @@
         ]
       },
       "result": {
-        "bound_commit": "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170",
+        "bound_commit": "819c90a7d3c3d2fa21179c468195ef3a608dee7a",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/atom-source-recovery-20261030.json",
+        "location": "evaluation/manifests/public-pdf-redirect-recovery-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "df7cf4b1c7b73825679b2e795bf6a08f6c0cd6297e4540c1c044d1ed646387f5",
+        "sha256": "ccc1b7b982b3ec3da77d758ca025fbe4b6df0c6e6488146cd14e071f148d2346",
         "verdict": "accepted",
         "verdict_field": "status"
       },
       "rollback": {
         "strategy": "git_revert",
         "commits": [
-          "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170"
+          "7f4ad4d5d34efb3dbb9a59b63b93835f7e7ca170",
+          "819c90a7d3c3d2fa21179c468195ef3a608dee7a"
         ],
         "preserve_evidence": true
       }

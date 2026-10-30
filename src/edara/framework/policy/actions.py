@@ -831,6 +831,11 @@ class ResearchActions:
             from . import topic_core
             params = decision.get('parameters') or {}
             operation = params.get('core_operation')
+            if operation == 'process_core_sources':
+                if not topic_core.approved_sources(self.db.conn, round_id=params.get('round_id')):
+                    raise FrameworkError('topic_core_sources_review_required',
+                        'Core source processing requires an accepted source list')
+                return
             packet = topic_core.action_packet(self.db.conn, operation, params.get('core_target'))
             if (not topic_core.saved_output(self.db.conn, operation, packet)
                     and not topic_core.unpublished_output(self.db.conn,operation,packet)):

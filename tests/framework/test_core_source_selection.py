@@ -121,6 +121,20 @@ def test_reviewed_core_sources_process_in_bounded_parallel_batch(research, tmp_p
     assert research_rounds.source_admission_receipts(db.conn, 'p', round_id=round_id)[0]['kind'] == 'core_source_batch_item'
 
 
+def test_core_source_batch_cost_preflight_does_not_require_a_core_draft(research, tmp_path, monkeypatch):
+    db, _, _ = research
+    round_id = 'round-source-cost-preflight'
+    monkeypatch.setattr(core, 'approved_sources',
+        lambda *args, **kwargs: {'record_id':'accepted', 'review':{'record_id':'review'}})
+    monkeypatch.setattr(core, 'action_packet',
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('process_core_sources has no model packet')))
+    dispatcher = Dispatcher(tmp_path, mode='fake', admission_mode='fake')
+    actions = ResearchActions(dispatcher, db)
+    decision = {'action':'organize_evidence', 'budget_microusd':100_000,
+                'parameters':{'core_operation':'process_core_sources', 'round_id':round_id}}
+    assert actions._preflight_cost(decision, 'job-source-cost-preflight') is None
+
+
 def test_focused_source_limit_keeps_frozen_legacy_replay():
     policy = {**contracts.SOURCE_POLICY, "max_sources": 8}
     focused = source_packet(policy=policy)

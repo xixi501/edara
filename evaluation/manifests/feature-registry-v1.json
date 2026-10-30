@@ -37794,7 +37794,7 @@
     {
       "feature_id": "P333-X130",
       "title": "Unified task constraints, bounded recovery and reviewed CoreSet revisions",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37858,7 +37858,8 @@
           "4ccfdcb37acfa27837953d7d8198017c6446ffde",
           "88f1994610fd0919e864136187e5c9f790d0a193",
           "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
-          "6b62728133d544a632cf14c757affbbdc00274a0"
+          "6b62728133d544a632cf14c757affbbdc00274a0",
+          "13e6c0f5ce42967cd1cca2e8340468b592a9b466"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -37973,18 +37974,19 @@
           "applicable": true,
           "cases": [
             "Saved current Policy step 11,12,13 outputs",
-            "Original isolated step 28 with two impossible empty-enum repairs; zero-call publication through the immutable recovery command"
+            "Original isolated step 28 with two impossible empty-enum repairs; zero-call publication through the immutable recovery command",
+            "Pending first revised CoreSet: exact target comparison identifies four reusable paid assessments after independent acceptance"
           ],
-          "manifest": "evaluation/manifests/empty-collection-recovery-20261031.json",
+          "manifest": "evaluation/manifests/core-reuse-rationale-20261031.json",
           "reason": null
         }
       },
       "result": {
-        "bound_commit": "6b62728133d544a632cf14c757affbbdc00274a0",
+        "bound_commit": "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/empty-collection-recovery-20261031.json",
+        "location": "evaluation/manifests/core-reuse-rationale-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "830a907115fe523c54e13ee5e4d7fff9aaefdb9800de20239d5de985e696251b",
+        "sha256": "a0faed35aa1d29025681547f7d18da4361dd0f4d611fde9884f08210098b6287",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -37994,7 +37996,8 @@
           "4ccfdcb37acfa27837953d7d8198017c6446ffde",
           "88f1994610fd0919e864136187e5c9f790d0a193",
           "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
-          "6b62728133d544a632cf14c757affbbdc00274a0"
+          "6b62728133d544a632cf14c757affbbdc00274a0",
+          "13e6c0f5ce42967cd1cca2e8340468b592a9b466"
         ],
         "preserve_evidence": true
       }

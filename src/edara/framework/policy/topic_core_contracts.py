@@ -56,6 +56,12 @@ class CoverageGap(Contract):
     reason: str = Field(min_length=1)
 
 
+class PortfolioGap(Contract):
+    dimension: Literal["core_count"]
+    target_min: int = Field(ge=1)
+    reason: str = Field(min_length=1)
+
+
 class CoreSourceChoice(Contract):
     candidate_id: str = Field(min_length=1)
     role: Literal["core", "auxiliary", "reserve"]
@@ -86,6 +92,8 @@ class CoreSetDraft(Contract):
     items: tuple[CoreChoice, ...]
     merges: tuple[SemanticMerge, ...] = ()
     coverage_gaps: tuple[CoverageGap, ...] = ()
+    portfolio_gaps: tuple[PortfolioGap, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
 
 class CoreFinding(Contract):
@@ -108,6 +116,13 @@ class ExplorationGap(Contract):
     not_established: tuple[str, ...] = Field(min_length=1)
 
 
+class RelationCoverage(Contract):
+    relation: Literal["support", "counterexample", "boundary", "extension"]
+    status: Literal["found", "not_observed", "not_applicable", "insufficient"]
+    evidence_refs: tuple[str, ...] = ()
+    reason: str = Field(min_length=1)
+
+
 class CoreExplorationAssessment(Contract):
     atom_id: str = Field(min_length=1)
     verdict: Literal["sufficient", "gap", "needs_more", "technical_wait"]
@@ -121,6 +136,8 @@ class CoreExplorationAssessment(Contract):
     limitations: tuple[str, ...] = ()
     gap: ExplorationGap | None = None
     next_searches: tuple[str, ...] = ()
+    relation_coverage: tuple[RelationCoverage, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
 
 MODELS = dict(zip(KINDS, (TopicPaperSelection, CoreSetDraft, CoreSetReview, CoreExplorationAssessment, CoreSourcesDraft, CoreSourcesReview)))
@@ -276,13 +293,15 @@ def _exploration(value, target_hash):
 def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
                  core_set=None, target=None, exploration=None, paper_selection=None, revision_context=None,
                  source_selection_policy=None, core_sources=None, source_revision_context=None,
-                 source_equivalences=()):
+                 source_equivalences=(), core_portfolio=None):
     if kind not in KINDS or not isinstance(round_id, str) or not round_id.strip():
         _fail("A known task kind and explicit round identity are required")
     contract = _topic(topic)
     artifact = {"candidates": [_candidate(_plain(v)) for v in candidates],
                 "atoms": [_atom(_plain(v)) for v in atoms],
                 "sources": [_source(_plain(v)) for v in sources]}
+    if core_portfolio is not None:
+        artifact["core_portfolio"] = deepcopy(core_portfolio)
     if core_sources is None:
         for source in artifact["sources"]:
             source.pop("selection_candidate_ids", None)
@@ -377,12 +396,13 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
             _fail("Core revision needs its exact same-round predecessor")
         previous_packet = build_packet(kind="core_draft", topic=topic, round_id=round_id,
             candidates=candidates, atoms=atoms, sources=sources, paper_selection=paper_selection, core_sources=core_sources,
-            source_selection_policy=source_selection_policy)
+            source_selection_policy=source_selection_policy, core_portfolio=core_portfolio)
         previous_draft = validate_core_set(context["previous_draft"], previous_packet).model_dump(mode="json")
         review_packet = build_packet(kind="core_review", topic=topic, round_id=round_id,
             candidates=candidates, atoms=atoms, sources=sources, paper_selection=paper_selection,
             core_set={"core_set_id": context["previous_core_set_id"], "draft": previous_draft},
-            core_sources=core_sources, source_selection_policy=source_selection_policy)
+            core_sources=core_sources, source_selection_policy=source_selection_policy,
+            core_portfolio=core_portfolio)
         previous_review = validate_core_review(context["review"], review_packet)
         if previous_review.verdict != "needs_revision":
             _fail("An accepted frozen core set cannot be revised by resampling")
@@ -439,6 +459,8 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
         contract = SimpleNamespace(rq_ids=contract.rq_ids, scope_rq_ids=scoped,
                                    primary_rq_ids=tuple(q for q in contract.primary_rq_ids if q in scoped) or scoped[:1],
                                    brief=contract.brief)
+        if core_portfolio is not None:
+            artifact["exploration_contract"] = "core-exploration/v2"
     packet = project(contract, artifact, kind=kind,
                      rubric=tuple({"criterion": item} for item in (CRITERIA if kind == "core_review" else SOURCE_CRITERIA))
                      if kind in {"core_review", "core_sources_review"} else ())
@@ -549,6 +571,16 @@ def validate_core_set(raw, packet):
     core = {v.atom_id for v in result.items if v.role == "core"}
     if not core:
         _fail("The independent core set must be nonempty")
+    portfolio = material.get("core_portfolio")
+    if portfolio is not None:
+        if len(core) > portfolio["max_core_atoms"]:
+            _fail("The focused core portfolio exceeds its hard atom ceiling")
+        gaps = [item for item in result.portfolio_gaps if item.dimension == "core_count"]
+        if len(core) < portfolio["target_min_core_atoms"]:
+            if len(gaps) != 1 or gaps[0].target_min != portfolio["target_min_core_atoms"]:
+                _fail("A core portfolio below its target floor needs one explicit core_count gap")
+        elif result.portfolio_gaps:
+            _fail("A core portfolio at or above its target floor cannot claim a core_count gap")
     allowed = set(packet["review_packet"]["allowed_rq_ids"])
     covered = set()
     for item in result.items:
@@ -654,6 +686,19 @@ def validate_exploration(raw, packet):
     material = _material(packet, "core_exploration")
     result = CoreExplorationAssessment.model_validate(raw)
     target, trace = material["target"], material["exploration"]
+    if material.get("exploration_contract") == "core-exploration/v2":
+        if result.verdict == "technical_wait":
+            _fail("Technical waiting belongs to execution state, not scientific exploration")
+        relations = [item.relation for item in result.relation_coverage]
+        if len(relations) != 4 or set(relations) != {"support", "counterexample", "boundary", "extension"}:
+            _fail("Core Exploration v2 needs one coverage decision for every relation dimension")
+        visible = {v["query_ref"] for v in trace.get("queries", [])}
+        visible |= {v["read_ref"] for v in trace.get("reads", [])}
+        visible |= {v["fact_ref"] for v in trace.get("facts", [])}
+        if any(not set(item.evidence_refs) <= visible for item in result.relation_coverage):
+            _fail("Relation coverage evidence must come from this exact exploration trace")
+        if any(item.status == "found" and not item.evidence_refs for item in result.relation_coverage):
+            _fail("A found relation dimension needs exact evidence references")
     core = {v["atom_id"] for v in material["core_set"]["items"] if v["role"] == "core"}
     if result.atom_id != target["atom_id"] or result.atom_id not in core:
         _fail("Assessment must concern this exact selected core")
@@ -710,6 +755,13 @@ def validate_exploration(raw, packet):
 def output_schema(kind, packet):
     material = _material(packet, kind)
     schema = MODELS[kind].model_json_schema()
+    portfolio = material.get("core_portfolio")
+    if kind == "core_draft" and portfolio is not None:
+        schema["properties"]["items"]["maxItems"] = portfolio["max_core_atoms"]
+    if kind == "core_exploration" and material.get("exploration_contract") == "core-exploration/v2":
+        schema["properties"]["verdict"]["enum"] = ["sufficient", "gap", "needs_more"]
+        coverage = schema["properties"]["relation_coverage"]
+        coverage["minItems"] = coverage["maxItems"] = 4
     trace = material.get("exploration", {})
     refs = {"candidate_id": [v["candidate_id"] for v in material["candidates"]],
             "candidate_ids": [v["candidate_id"] for v in material["candidates"]],

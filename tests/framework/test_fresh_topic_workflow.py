@@ -19,7 +19,7 @@ from edara.framework.p1a.client import LiveModelClient, heuristic_fake_linker
 from edara.framework.p1a.db import Database
 from edara.framework.p1a.parser import DoclingParser, FixtureParser
 from edara.framework.p1b.models import WorkItem
-from edara.framework.policy import research_rounds, topic_core
+from edara.framework.policy import research_rounds, research_scope, topic_core
 from edara.framework.policy.bootstrap import bootstrap
 from edara.framework.policy.loop import PolicyLoop
 from edara.framework.policy.offers import OfferSelection
@@ -150,6 +150,11 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                 value={'items':[{'atom_id':a['atom_id'],'role':'core','reason':'A distinct conditional source mechanism',
                     'rq_ids':packet['review_packet']['allowed_rq_ids'],'limitations':[]} for a in material['atoms']],
                     'merges':[],'coverage_gaps':[]}
+                portfolio=material.get('core_portfolio')
+                if portfolio and len(material['atoms'])<portfolio['target_min_core_atoms']:
+                    value['portfolio_gaps']=[{'dimension':'core_count',
+                        'target_min':portfolio['target_min_core_atoms'],
+                        'reason':'The fixed source fixture supports fewer nonredundant core atoms than the target floor'}]
             elif kind=='core_review':
                 value={'verdict':'accepted','findings':[{'criterion':c,'atom_ids':[a['atom_id'] for a in material['atoms']],
                     'verdict':'accepted','reason':'Independently checked newly parsed exact source quotes and conditions',
@@ -174,12 +179,25 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                         'unresolved_question':'Whether the effect transfers beyond these conditions',
                         'not_established':['No population effect or transfer outcome is established']},
                     'next_searches':[]}
+                if material.get('exploration_contract')=='core-exploration/v2':
+                    fact_refs=[x['fact_ref'] for x in evidence['facts']]
+                    value['relation_coverage']=[
+                        {'relation':'support','status':'found' if fact_refs else 'insufficient',
+                         'evidence_refs':fact_refs[:1],'reason':'Exact reviewed relation evidence for the mechanism'},
+                        {'relation':'counterexample','status':'not_observed','evidence_refs':[],
+                         'reason':'No reviewed counterexample in this bounded fixture'},
+                        {'relation':'boundary','status':'found','evidence_refs':[x['read_ref'] for x in evidence['reads'][:1]],
+                         'reason':'Only the measured source conditions are supported'},
+                        {'relation':'extension','status':'not_applicable','evidence_refs':[],
+                         'reason':'The fixture does not establish transfer beyond its scope'},
+                    ]
         elif 'section_text' in packet:
             text=packet['section_text'].strip()
             if packet.get('evidence_target'):
+                atom_count=int(packet['evidence_target']['limits'].get('max_atoms_per_section',4))
                 value={'atoms':[{'claim':'Evidence unit '+str(i),'mechanism':'Conditional variant '+str(i),
                     'conditions':['Changed threshold'],'effect':'A bounded reversal','limitations':['Fixed source unit'],'quote':QUOTE}
-                    for i in range(16)],'statements':[{'claim':text,'quote':text,'metric':'bounded response',
+                    for i in range(atom_count)],'statements':[{'claim':text,'quote':text,'metric':'bounded response',
                         'conditions':['changed threshold']} for text in (QUOTE,CAPTION)]}
             else:
                 value={'atoms':[{'claim':text,'mechanism':'Mechanism '+str(QUOTES.index(text)+1),
@@ -219,7 +237,7 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
     return profile,parser_config
 
 
-def prepare_fresh_case(parent,profile):
+def prepare_fresh_case(parent,profile,*,focused=False):
     parent.mkdir(parents=True)
     generator=research.__wrapped__(parent);db,service,contract=next(generator)
     try:
@@ -236,7 +254,11 @@ def prepare_fresh_case(parent,profile):
         protected={t:[dict(x) for x in db.conn.execute('SELECT * FROM '+t+' ORDER BY rowid')]
             for t in ('papers','sections','evidence','relations','reviews','research_versions','research_review_bundles','research_review_attempts')}
         request=make_round_request(db,service,contract,predecessor=previous['execution_id'],paper_ids=())
-        request.update(processing_policy=research_rounds.FRESH_PROCESSING,input_document_sha256s=[sha],fresh_search_allowance={'max_rounds':3,'max_sections':1,'max_atoms_per_section':16})
+        request.update(processing_policy=research_rounds.FRESH_PROCESSING,input_document_sha256s=[sha])
+        if focused:
+            request['research_scope'] = research_scope.focused()
+        else:
+            request['fresh_search_allowance'] = {'max_rounds':3,'max_sections':1,'max_atoms_per_section':16}
         receipt=start_round(db,research_rounds.preview(db.conn,request))
         before=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
         calls=[]
@@ -282,21 +304,47 @@ class FreshCoreThenPlan(PlanWorkflowPolicy):
                 offer=next(o for o in enabled if o['action']=='organize_evidence' and o['parameters']['core_operation']==operation)
                 task={'purpose':'Complete the independent new-round portfolio stage.'}
             elif core['stage']=='source_reading':
-                assert observation['staged_documents'], 'Frozen original PDFs must stay visible before fresh parsing'
-                matching=[o for o in enabled if o['action']=='admit_evidence' and o['parameters'].get('source')=='uploads']
-                assert matching, 'The frozen original PDF must have a source-admission Offer'
-                offer=matching[0]
-                task={'purpose':'Parse and extract the retained original PDF anew in this round.'}
+                batch=next((o for o in enabled if o['action']=='organize_evidence'
+                            and o['parameters'].get('core_operation')=='process_core_sources'),None)
+                if batch:
+                    offer=batch
+                    task={'purpose':'Process every independently reviewed core source in bounded parallel batches.'}
+                else:
+                    assert observation['staged_documents'], 'Frozen original PDFs must stay visible before fresh parsing'
+                    matching=[o for o in enabled if o['action']=='admit_evidence' and o['parameters'].get('source')=='uploads']
+                    assert matching, 'The frozen original PDF must have a source-admission Offer'
+                    offer=matching[0]
+                    task={'purpose':'Parse and extract the retained original PDF anew in this round.'}
             else:
                 assessment=next((o for o in enabled if o['action']=='organize_evidence' and o['parameters']['core_operation']=='core_exploration'),None)
                 if assessment:offer=assessment;task={'purpose':'Independently assess this exact core using new-round exploration.'}
                 else:
                     pending={m['atom_id'] for m in core['members'] if m['state'] not in {'sufficient','gap'}}
-                    offer=next(o for o in enabled if o['operation']=='atom_evidence' and o['parameters']['identity'] in pending)
-                    task={'problem_refs':[],'queries':['mechanism query'],'max_results':2,'requested_need':'support',
-                        'search_scope':'Explore the precise mechanism and its measured boundary across papers',
-                        'approach':'Obtain fresh source readings and independent relationship assessments.',
-                        'expected_information':'A source-bound cross-paper relation with explicit restrictions.'}
+                    batch=next((o for o in enabled if o['operation']=='atom_evidence_batch'),None)
+                    if batch:
+                        offer=batch;members=[]
+                        aliases={item['id']:alias for alias,item in batch['catalog'].items() if item['kind']=='evidence'}
+                        for target in batch['parameters']['targets']:
+                            identity=target['atom_id']
+                            if identity not in pending or len(members)>=3:continue
+                            existing=target.get('existing_needs') or []
+                            need=existing[0]['target']['requested_need'] if existing else (target['available_needs'][0] if target['available_needs'] else None)
+                            if need is None:continue
+                            scope=(existing[0]['target']['search_scope'] if existing
+                                   else 'Explore the precise mechanism and its measured boundary across papers')
+                            members.append({'target_ref':aliases[identity],'requested_need':need,
+                                'search_scope':scope,
+                                'queries':[f'mechanism query {index}' for index in range(4)],
+                                'max_results':1,'problem_refs':[],
+                                'approach':'Obtain fresh source readings and independent relationship assessments.',
+                                'expected_information':'A source-bound cross-paper relation with explicit restrictions.'})
+                        task={'members':members}
+                    else:
+                        offer=next(o for o in enabled if o['operation']=='atom_evidence' and o['parameters']['identity'] in pending)
+                        task={'problem_refs':[],'queries':['mechanism query'],'max_results':2,'requested_need':'support',
+                            'search_scope':'Explore the precise mechanism and its measured boundary across papers',
+                            'approach':'Obtain fresh source readings and independent relationship assessments.',
+                            'expected_information':'A source-bound cross-paper relation with explicit restrictions.'}
             selected=OfferSelection(offer_id=offer['offer_id'],reason='Rebuild every core before any new scientific draft.',research_task=task)
             self.selections.append(selected.model_dump(mode='json'));return selected
         selected=super().select(offers,observation,**kwargs)
@@ -341,8 +389,15 @@ def factory_for(profile,parser_config,trace,instances,*,parallel=False):
 
 
 def fresh_config(receipt,profile):
-    return {**config_for(receipt,profile),'processing_policy':research_rounds.FRESH_PROCESSING,
+    result={**config_for(receipt,profile),'processing_policy':research_rounds.FRESH_PROCESSING,
         'atom_evidence_limits':receipt['fresh_search_allowance']}
+    scope=(receipt.get('request') or {}).get('research_scope')
+    if scope is not None:
+        result.update(research_scope=scope,max_parallel_tasks=3,
+            source_selection_policy={'protocol':'topic-core-sources/v1',
+                                     'max_sources':scope['max_core_sources']},
+            account_limits={profile.account_id:{'concurrent':3}})
+    return result
 
 
 def verify_fresh(workspace,receipt,baseline,instances,trace):
@@ -506,3 +561,53 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
             'candidate_count':len(candidates),'unselected_initial_sources_not_read':True,'core_atoms':3,
             'all_core_reviewed_before_idea':True,'status':'plan_reviewed','implementation_or_experiment_dispatches':0,'real_model_calls':0})
     finally:db.close()
+
+
+def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch):
+    trace=[];instances=[]
+    profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace)
+    def worker_clients(db, config, budget):
+        live=LiveModelClient(db,profile,budget_microusd=budget,phase='p2')
+        return {'cross':MixedEvidence(db,live),'critic':live,
+                'atomize':live,'canonical':live,'gap':live,'idea':live,'method':live}
+    monkeypatch.setattr('edara.framework.policy.runtime._p2_clients', worker_clients)
+    def focused_search(self, query, **kwargs):
+        self.requests.append(query)
+        if query.startswith('mechanism query'):
+            return [WorkItem(source='crossref',external_id='10.1000/direct',
+                title='Threshold evidence',authors='Fixture',year='2026',
+                url='https://example.org/direct.pdf',
+                abstract='A condition-dependent reversal directly measures the target.')]
+        return []
+    monkeypatch.setattr(Search, 'search', focused_search)
+    workspace,receipt,baseline=prepare_fresh_case(tmp_path/'focused',profile,focused=True)
+    config=fresh_config(receipt,profile)
+    runtime=factory_for(profile,parser_config,trace,instances)(workspace,config)
+    try:
+        loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,
+                        budget_microusd=CAP,audit_model=runtime.audit,config=config)
+        result=loop.run()
+        assert result['status']=='plan_reviewed',result
+        projection=topic_core.projection(runtime.memory.conn)
+        assert 0 < projection['counts']['required'] <= 20
+        assert projection['counts']['required'] < 10
+        draft=topic_core.records(runtime.memory.conn,kind='core_draft')[-1]['result']
+        assert draft['portfolio_gaps'][0]['dimension']=='core_count'
+        for member in projection['members']:
+            usage=research_scope.core_usage(runtime.memory.conn,member['atom_id'])
+            assert 4 <= usage['queries'] <= 8
+            assert usage['reads'] <= 4
+            assert usage['evaluations'] <= 2
+            assert member['state'] in {'sufficient','gap'}
+        decisions=[json.loads(row['decision_json']) for row in runtime.memory.fetchall(
+            "SELECT decision_json FROM policy_steps WHERE action='seek_evidence'")]
+        assert any(decision.get('parameters',{}).get('members') for decision in decisions)
+        assert all(len(decision.get('parameters',{}).get('members',[])) <= 3 for decision in decisions)
+        assert any(item['event']=='fixed_http' and item.get('thread') for item in trace)
+        write_proof(tmp_path,'focused-parallel-fresh-proof.json',{
+            'core_count':projection['counts']['required'],'portfolio_gap':True,
+            'per_core_queries_min':4,'per_core_queries_max':8,'per_core_reads_max':4,
+            'parallel_task_cap':3,'status':'plan_reviewed','real_model_calls':0,
+        })
+    finally:
+        runtime.close()

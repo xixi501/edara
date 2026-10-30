@@ -4,7 +4,10 @@ import json
 
 import pytest
 
-from edara.framework.policy.observation_projection import compact_observation, compact_policy_observation
+from edara.framework.policy.observation_projection import (
+    RESEARCH_ONLY_PROJECTION, compact_decision_observation, compact_observation,
+    compact_policy_observation,
+)
 
 
 def query(index=1, abstract_size=50_000):
@@ -423,3 +426,64 @@ def test_new_runtime_detail_refs_resolve_original_configuration_read_only(tmp_pa
         assert db.conn.total_changes == changed
     finally:
         db.close()
+
+
+def test_research_memory_omits_resolved_execution_errors():
+    target = {"atom_id": "e1", "atom_sha256": "hash", "proposition": "A bounded mechanism",
+              "mechanism": "m", "conditions": ["c"], "measurement": ["x"],
+              "requested_need": "boundary", "search_scope": "scope", "limits": {"max_queries": 8}}
+    view = {
+        "schema_version": "policy-research/v1",
+        "research_scope": {"protocol": "edara.research-scope/focused-v1"},
+        "technical_pending": [
+            {"code": "old_output_block", "error": "Traceback: raw internal failure"},
+            {"status": "old", "error": "resolved provider stack"},
+        ],
+        "source_pending": [{"paper_id": "p1", "status": "waiting",
+            "required_action": "recover_original_source_operation",
+            "error_code": "received_raw", "sections": ["secret body"]}],
+        "output_pending": [{"step_id": "s1", "status": "blocked",
+            "required_action": "recover_original_output", "classification": "model_json_shape",
+            "error_code": "model_json_shape", "raw": "malformed provider body"}],
+        "runtime": {"executions": [{"execution_id": "x", "status": "paused", "error": "provider stack",
+            "blocking_reasons": [{"code": "control_pause", "message": "raw reason"},
+                                 {"message": "not actionable"}],
+            "budget": {"remaining_microusd": 1}}]},
+        "search_history": [{"job_id": "q1", "query": "scientific query", "status": "partial",
+                            "work_count": 2, "error_code": "HTTP403", "errors": [{"status_code": 403}]}],
+        "recent_steps": [{"step_id": "old", "status": "failed", "error": "raw failure"}],
+        "atom_evidence_needs": [{
+            "need_id": "n1", "target": target, "rounds": 1, "queries": 4, "reads": 1,
+            "scientific_sufficiency": "not_determined",
+            "history": [{"job_id": "j1", "ordinal": 1, "status": "done", "result": {
+                "new_fact_count": 1, "search_outcome": "results_returned",
+                "search_failures": [{"error": "semantic scholar failed"}],
+                "acquisition_failures": [{"error": "download failed"}],
+                "search": {"query_results": [{"job_id": "q1", "errors": [{"status_code": 403}]}]},
+                "reads": [{"paper_id": "p1", "status": "admitted", "error": "old"}],
+                "cards": [{"evidence_id": "x1", "actual_relation": "bounds",
+                           "reason": "Only the measured condition", "limitations": ["single source"],
+                           "review_verdict": "accepted_with_limits", "error": "ignored"}]}}],
+        }],
+        "topic_core": {"members": [{"atom_id": "e1", "assessment": {
+            "verdict": "needs_more",
+            "relation_coverage": [{"relation": "boundary", "status": "found",
+                                   "evidence_refs": ["fact1"], "reason": "Measured boundary"}]}}]},
+    }
+    before = deepcopy(view)
+    projected = compact_decision_observation(view)
+    wire = json.dumps(projected, ensure_ascii=False)
+    assert view == before
+    assert projected["model_projection"]["version"] == RESEARCH_ONLY_PROJECTION
+    assert "Traceback" not in wire and "provider stack" not in wire
+    assert "malformed provider body" not in wire
+    assert projected["technical_pending"] == [{"code": "old_output_block"}]
+    assert projected["search_history"] == [{"job_id": "q1", "query": "scientific query",
+                                             "status": "partial", "work_count": 2}]
+    assert projected["recent_steps"] == []
+    need = projected["atom_evidence_needs"][0]
+    assert need["projection"] == "atom-research-memory/v1"
+    assert need["history"][0]["cards"][0]["actual_relation"] == "bounds"
+    assert "search_failures" not in need["history"][0]
+    assert "errors" not in need["history"][0]["reads"][0]
+    assert need["relation_coverage"][0]["status"] == "found"

@@ -167,11 +167,13 @@ def build_legacy(workspace: str | Path, *, budget_microusd: int, allow_new_versi
 
 
 def build(workspace, *, budget_microusd=0, allow_new_version=False, recent_steps=None,
-          spent_microusd=None, skip_optional=False, research_protocol=True, protocol="research/offers-v2", search_limits=None, search_sources=None):
+          spent_microusd=None, skip_optional=False, research_protocol=True, protocol="research/offers-v2",
+          search_limits=None, search_sources=None, research_scope=None):
     if not research_protocol:
         return build_legacy(workspace, budget_microusd=budget_microusd,
                             allow_new_version=allow_new_version, recent_steps=recent_steps,
                             spent_microusd=spent_microusd, skip_optional=skip_optional)
     from .research_observation import build as research_build
     return research_build(workspace, budget_microusd=budget_microusd, recent_steps=recent_steps,
-                          spent_microusd=spent_microusd, protocol=protocol, search_limits=search_limits, search_sources=search_sources)
+                          spent_microusd=spent_microusd, protocol=protocol, search_limits=search_limits,
+                          search_sources=search_sources, research_scope=research_scope)

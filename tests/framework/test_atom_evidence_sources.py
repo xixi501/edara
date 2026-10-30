@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope, job_scope
+from edara.framework.execution.context import require_job
+from edara.framework.execution.parallel import ParallelTask, run_bounded
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import now
 from edara.framework.p1b.agents import Critic
@@ -14,6 +17,7 @@ from edara.framework.p1b.fake import FixtureJsonClient
 from edara.framework.p1b.models import WorkItem
 from edara.framework.p2.agents import CrossLinker, P2GapFinder
 from edara.framework.policy.atom_evidence import atom_binding, limits, make_target
+from edara.framework.policy import research_rounds, research_scope, topic_core
 from edara.framework.policy.entrypoints import start_job
 from edara.framework.scout.admission import AdmissionRunner
 from edara.framework.scout.runner import ScoutRunner, source_identity
@@ -45,6 +49,36 @@ def _evidence(db, paper, identity, *, claim=None):
         conn.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,quote_start,quote_end,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, paper, section["section_id"], "statement", claim or section["text"], '{"metric":"bounded response","conditions":["changed threshold"]}',
              section["text"], 0, len(section["text"]), "admitted", "accepted_with_limits", now()))
+
+
+def test_focused_core_evidence_budget_and_evaluation_first(research, monkeypatch):
+    db, _, _ = research
+    research_rounds._initialize(db.conn)
+    round_id = 'round-focused'
+    stored = {'round_id': round_id, 'request': {'research_scope': research_scope.focused()}}
+    db.execute("INSERT INTO policy_research_rounds VALUES(?,?,?,?,?)",
+        (round_id, 'focused-scope', 'scope', json.dumps(stored), now()))
+    from edara.framework.policy.atom_evidence import initialize as initialize_atoms
+    initialize_atoms(db.conn)
+    topic_core.initialize(db.conn)
+    monkeypatch.setattr(research_rounds, 'allows_evidence', lambda *args, **kwargs: True)
+    target = {'atom_id':'e1', 'limits':limits(), 'need_id':'need-focused'}
+    db.execute("INSERT INTO policy_evidence_needs VALUES(?,?,?)", ('need-focused', json.dumps(target), now()))
+    db.execute("INSERT INTO policy_evidence_rounds VALUES(?,?,?,?,?,?,?,?)",
+        ('round-focused', 'need-focused', 1, json.dumps({'target':target,'queries':['q']*4}), 4, 'done', '{}', now()))
+    db.conn.commit()
+    assert research_scope.search_allowed(db.conn, 'e1') is False
+    assert research_scope.evaluation_allowed(db.conn, 'e1') is True
+    db.execute("INSERT INTO policy_topic_core_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ('assessment-focused', round_id, 'core_exploration', 'e1', 'packet',
+         '{}', json.dumps({'verdict':'needs_more'}), 'job', 'call', 'needs_more', now()))
+    db.conn.commit()
+    assert research_scope.search_allowed(db.conn, 'e1') is True
+    with pytest.raises(FrameworkError, match="at most four"):
+        research_scope.query_gate(db.conn, 'e1', ['q'] * 5)
+    db.execute("UPDATE policy_evidence_rounds SET query_count=8 WHERE job_id='round-focused'")
+    db.conn.commit()
+    assert research_scope.search_allowed(db.conn, 'e1') is False
 
 
 def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(research, tmp_path, monkeypatch):
@@ -177,6 +211,44 @@ def test_multiple_source_relations_keep_distinct_children_and_reuse_completed_re
             assert linker.run_target(target, ["one-evidence"], parent) == first
             assert linker.run_target(target, ["two-evidence"], parent) == second
     assert len(calls) == 2
+
+
+def test_atom_evidence_batch_runs_concurrently_and_caps_workers(research):
+    db, _, _ = research
+    threads, barrier = [], threading.Barrier(3)
+    with execution_scope(db, kind="parallel-batch", budget_microusd=0):
+        parent = start_job(db, kind="parallel-batch", phase="fixture", payload={})
+        with job_scope(db, parent):
+            def work(worker):
+                require_job(worker.conn, parent)
+                threads.append(threading.get_ident())
+                barrier.wait(timeout=5)
+                return threading.get_ident()
+            bundle = run_bounded(db.conn, [
+                ParallelTask(f"target-{index}", lambda worker: work(worker)) for index in range(3)
+            ], max_workers=3)
+    assert bundle["max_workers"] == 3
+    assert len(set(threads)) == 3
+    assert [item["status"] for item in bundle["results"].values()] == ["done", "done", "done"]
+
+
+def test_atom_evidence_batch_partial_failure_preserves_other_results(research):
+    db, _, _ = research
+    with execution_scope(db, kind="parallel-batch", budget_microusd=0):
+        parent = start_job(db, kind="parallel-batch", phase="fixture", payload={})
+        with job_scope(db, parent):
+            def work(worker, *, fail):
+                require_job(worker.conn, parent)
+                if fail:
+                    raise FrameworkError("fixture_failure", "one isolated worker failed")
+                return {"scientific": "preserved"}
+            bundle = run_bounded(db.conn, [
+                ParallelTask("failed", lambda worker: work(worker, fail=True)),
+                ParallelTask("kept", lambda worker: work(worker, fail=False)),
+            ], max_workers=1)
+    assert bundle["max_workers"] == 1
+    assert bundle["results"]["failed"]["code"] == "fixture_failure"
+    assert bundle["results"]["kept"] == {"status": "done", "result": {"scientific": "preserved"}}
 
 
 def test_empty_target_section_selection_stops_without_extraction(research, tmp_path):

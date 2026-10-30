@@ -214,7 +214,9 @@ def need_state(conn, target):
 def begin_round(conn, target, job_id, queries):
     validate_target(conn, target)
     from .topic_core import require_exploration_target
+    from . import research_scope
     require_exploration_target(conn, target['atom_id'], job_id=job_id)
+    research_scope.query_gate(conn, target['atom_id'], queries)
     initialize(conn)
     request = canonical({"target": target, "queries": queries})
     with transaction(conn):
@@ -259,6 +261,8 @@ def reserve_read(conn, target, hit, job_id):
         count = conn.execute("SELECT COUNT(*) FROM policy_evidence_reads WHERE need_id=?", (target["need_id"],)).fetchone()[0]
         lineage=_responsibility(conn,target)
         if lineage:count=_group_reads(conn,lineage['current_need_ids'])
+        from . import research_scope
+        research_scope.reserve_read(conn, target['atom_id'])
         if count >= target["limits"]["max_reads"]:
             raise FrameworkError("atom_evidence_read_limit", "Read capacity is cumulative for this need")
         conn.execute("INSERT INTO policy_evidence_reads VALUES(?,?,?,?,NULL)", (target["need_id"], key, job_id, hit["hit_id"]))
@@ -482,22 +486,24 @@ def run(actions, decision, job_id):
                 raise FrameworkError("atom_evidence_recovery_required", "Recover the original source operation before another round")
             reused.append(hit["hit_id"])
             continue
-        with nullcontext() if (current_context(db.conn) or {}).get('parent_job_id') == job_id else job_scope(db, job_id):
-            child = start_job(db, kind="atom_evidence_source", phase="policy_actions",
-                payload={"evidence_target": target, "hit_id": hit["hit_id"]}, reuse_terminal=True)
-        saved = db.fetchone("SELECT status,result FROM jobs WHERE job_id=?", (child,))
-        if saved["status"] == "done" and saved["result"]:
-            source = json.loads(saved["result"])
-        else:
-            with job_scope(db, child):
-                admission = AdmissionRunner(dispatcher.workspace)
-                try:
-                    source = admission.run(hit["hit_id"], document=dispatcher.supplement_document,
-                        mode=dispatcher.admission_mode, model_config=dispatcher.admission_model_config,
-                        parser_config=dispatcher.parser_config, budget_microusd=decision["budget_microusd"], evidence_target=target)
-                finally:
-                    admission.close()
-                finish_job(db, child, result=source)
+        from ..execution.parallel import keyed_lock
+        with keyed_lock(db.conn, reservation["source_key"]):
+            with nullcontext() if (current_context(db.conn) or {}).get('parent_job_id') == job_id else job_scope(db, job_id):
+                child = start_job(db, kind="atom_evidence_source", phase="policy_actions",
+                    payload={"evidence_target": target, "hit_id": hit["hit_id"]}, reuse_terminal=True)
+            saved = db.fetchone("SELECT status,result FROM jobs WHERE job_id=?", (child,))
+            if saved["status"] == "done" and saved["result"]:
+                source = json.loads(saved["result"])
+            else:
+                with job_scope(db, child):
+                    admission = AdmissionRunner(dispatcher.workspace)
+                    try:
+                        source = admission.run(hit["hit_id"], document=dispatcher.supplement_document,
+                            mode=dispatcher.admission_mode, model_config=dispatcher.admission_model_config,
+                            parser_config=dispatcher.parser_config, budget_microusd=decision["budget_microusd"], evidence_target=target)
+                    finally:
+                        admission.close()
+                    finish_job(db, child, result=source)
         db.execute("UPDATE policy_evidence_reads SET result_json=? WHERE need_id=? AND source_key=?",
             (canonical(source), target["need_id"], reservation["source_key"]))
         db.conn.commit()
@@ -540,3 +546,87 @@ def run(actions, decision, job_id):
               "search_failures": search.get('errors', []),
               "search_outcome": "no_hits" if not hits else "results_returned", "scientific_acceptance": False}
     return finish_round(db.conn, target, job_id, result)
+
+
+def run_batch(actions, decision, job_id):
+    """Execute Policy-selected atom needs as isolated, bounded child jobs."""
+    from ..execution.context import current_context, job_scope
+    from ..execution.parallel import ParallelTask, run_bounded
+    from ..execution.service import RuntimeControlError, RuntimeService
+    from .actions import ResearchActions
+    from .dispatch import Dispatcher
+    from .entrypoints import finish_job, raise_if_control, start_job
+    from .runtime import _p2_clients, _search
+    from . import research_scope as scope_policy
+
+    members = list((decision.get('parameters') or {}).get('members') or [])
+    if not members or len(members) > 3:
+        raise FrameworkError('atom_evidence_batch_invalid', 'Select between one and three atom evidence members')
+    identities = [item['evidence_target']['atom_id'] for item in members]
+    if len(identities) != len(set(identities)):
+        raise FrameworkError('atom_evidence_batch_invalid', 'Batch targets must be distinct')
+    context = current_context(actions.db.conn)
+    execution = RuntimeService(actions.db.conn).get_execution(context['execution_id'])
+    max_workers = scope_policy.parallel_workers(execution['config'])
+    config = execution['config']
+
+    def worker(worker_db, member):
+        budget = int(config.get('budget_microusd', 50_000))
+        clients = _p2_clients(worker_db, config, budget)
+        fake = config.get('mode', 'fake') == 'fake'
+        dispatcher = Dispatcher(actions.dispatcher.workspace, mode=config.get('mode', 'fake'),
+            scout_search=(actions.dispatcher.scout_search if fake else _search(config)),
+            supplement_search=(actions.dispatcher.supplement_search if fake else _search(config)),
+            admission_mode=config.get('supplement_admission_mode', actions.dispatcher.admission_mode),
+            admission_model_config=(config.get('supplement_admission_model_config')
+                                    or actions.dispatcher.admission_model_config),
+            parser_config=config.get('parser_config') or actions.dispatcher.parser_config,
+            supplement_document=config.get('supplement_document') or actions.dispatcher.supplement_document,
+            p2_clients=clients,
+            evidence_assessor=clients.get('cross'))
+        child = start_job(worker_db, kind='atom_evidence_batch_item', phase='policy_actions',
+                          payload={'evidence_target':member['evidence_target'],
+                                   'queries':member['queries'],
+                                   'max_results':member.get('max_results', 4)}, reuse_terminal=True)
+        saved = worker_db.fetchone('SELECT status,result FROM jobs WHERE job_id=?', (child,))
+        if saved['status'] == 'done' and saved['result']:
+            return {'status':'done','job_id':child,'result':json.loads(saved['result'])}
+        member_decision = {**decision, 'parameters': {**member,
+            'evidence_target': member['evidence_target'],
+            'queries': member['queries'],
+            'max_results': member.get('max_results', 4)}}
+        try:
+            with job_scope(worker_db, child):
+                worker_actions = ResearchActions(dispatcher, worker_db)
+                result = run(worker_actions, member_decision, child)
+            finish_job(worker_db, child, result=result)
+            return {'status':'done','job_id':child,'result':result}
+        except Exception as error:
+            raise_if_control(error)
+            finish_job(worker_db, child,
+                status='blocked' if getattr(error, 'code', None) == 'output_contract_blocked' else 'failed',
+                error=error, result={'diagnostics':getattr(error, 'diagnostics', None)})
+            raise
+            if 'owned_db' in locals() and owned_db and worker_db is not None:
+                worker_db.close()
+
+    bundle = run_bounded(actions.db.conn,
+        [ParallelTask(item['evidence_target']['atom_id'], lambda db, item=item: worker(db, item)) for item in members],
+        max_workers=max_workers)
+    results = []
+    for identity, outcome in bundle['results'].items():
+        if outcome['status'] != 'done':
+            code = outcome.get('code')
+            if code:
+                raise FrameworkError(code, outcome.get('error') or 'Atom evidence worker failed')
+            raise FrameworkError('atom_evidence_batch_failed', 'An atom evidence worker failed')
+        wrapped = outcome['result']
+        value = wrapped['result']
+        results.append({'atom_id':identity, 'job_id':wrapped['job_id'],
+                        'status':value.get('status'), 'protocol':value.get('protocol'),
+                        'new_fact_count':value.get('new_fact_count', 0),
+                        'support_gap_closed':value.get('support_gap_closed', False),
+                        'scientific_sufficiency':value.get('scientific_sufficiency')})
+    return {'status':'done','protocol':'atom-evidence-batch/v1','members':results,
+            'parallel':{'max_workers':bundle['max_workers'],'tasks':len(members)},
+            'scientific_acceptance':False}

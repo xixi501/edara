@@ -13,6 +13,7 @@ SHAPE_RULE_VERSION = "json-contract-closure/v1"
 REDUNDANT_RULE_VERSION = "json-redundant-closures/v1"
 IDENTICAL_RULE_VERSION = "json-identical-members/v1"
 EMPTY_RULE_VERSION = "json-empty-members/v1"
+EMPTY_KEY_RULE_VERSION = "json-empty-key-array-member/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_CANDIDATES = 4096
 MAX_CONTENT_BYTES = 256 * 1024
@@ -240,6 +241,62 @@ def recover_empty_members(content, schema):
         'original_sha256': hashlib.sha256(raw).hexdigest(), 'result_sha256': hashlib.sha256(encode(result)).hexdigest(),
         'shape_schema_sha256': hashlib.sha256(encode(shape)).hexdigest(), 'duplicate_members': duplicates,
         'value_constraints_used': False, 'scientific_content_equal': True}}
+
+
+def recover_empty_key_array_member(content):
+    """Join one split array object with an identical ``evidence_id``.
+
+    The malformed delivery has the form
+    ``{"": {"evidence_id": X}, "evidence_id": X, ...}``. Only the exact same
+    JSON string on both sides is accepted; every position is tested and exactly
+    one repaired strict-JSON structure must result.
+    """
+    if not isinstance(content, str):
+        raise _error("Empty-key recovery requires captured text")
+    try:
+        original = content.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _error("Captured content is not valid UTF-8") from error
+    if len(original) > MAX_CONTENT_BYTES:
+        raise _error("Empty-key recovery exceeds its text bound", "json_recovery_resource_limit")
+    start, end, wrapper = _body_span(content)
+    body = content[start:end]
+    try:
+        _strict_object(body)
+    except (ValueError, TypeError, RecursionError):
+        pass
+    else:
+        raise _error("Complete JSON needs no empty-key recovery")
+    string = r'("(?:[^"\\]|\\.)*")'
+    pattern = re.compile(
+        r'(?<=,)\s*""\s*:\s*\{\s*"evidence_id"\s*:\s*' + string +
+        r'\s*\}\s*,\s*"evidence_id"\s*:\s*\1\s*,')
+    matches = list(pattern.finditer(body))
+    if not matches or len(matches) > 64:
+        raise _error("No bounded empty-key array member can be recovered")
+    candidates = []
+    for match in matches:
+        candidate = body[:match.start()] + '{"evidence_id":' + match.group(1) + ',' + body[match.end():]
+        try:
+            value = _strict_object(candidate)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        candidates.append((match, candidate, value))
+    if len(candidates) != 1:
+        raise _error("Empty-key recovery has no unique structural result",
+                     "json_recovery_ambiguous" if candidates else "json_recovery_ineligible")
+    match, candidate, value = candidates[0]
+    absolute_start, absolute_end = start + match.start(), start + match.end()
+    repaired = content[:absolute_start] + content[absolute_end:]
+    return {"result": value, "repaired_content": repaired, "proof": {
+        "rule_version": EMPTY_KEY_RULE_VERSION, "operation": "join_split_evidence_member",
+        "original_sha256": hashlib.sha256(original).hexdigest(),
+        "repaired_sha256": hashlib.sha256(repaired.encode("utf-8")).hexdigest(),
+        "offset": absolute_start, "end_offset": absolute_end,
+        "offset_unit": "unicode_codepoint", "removed": content[absolute_start:absolute_end],
+        "retained_evidence_id": json.loads(match.group(1)),
+        "structural_candidates": 1, "syntactic_candidates": len(matches),
+        "exhaustive": True, "wrapper": wrapper, "value_constraints_used": False}}
 
 
 def _source(content):

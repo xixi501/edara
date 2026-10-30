@@ -154,18 +154,25 @@ def validate_research(decision, observation, *, remaining_microusd):
                      and decision.parameters.get('reopen_contract')=='qualified-plan-reopen/v1'
                      and bool(decision.parameters.get('reopen_basis')))
         atom_bound = False
-        target = decision.parameters.get('evidence_target') if decision.action == 'seek_evidence' else None
-        if target:
+        batch_targets = decision.parameters.get('members', []) if decision.action == 'seek_evidence' else []
+        single_target = decision.parameters.get('evidence_target')
+        targets = ([item.get('evidence_target') for item in batch_targets]
+                   if batch_targets else
+                   [single_target] if decision.action == 'seek_evidence' and isinstance(single_target, dict) else [])
+        if targets:
             from .atom_evidence import make_target
             bindings = list(observation.get('atom_evidence_targets', []))
             bindings.extend({k: n['target'][k] for k in ('atom_id', 'atom_sha256', 'proposition', 'mechanism', 'conditions', 'measurement')}
                             for n in observation.get('atom_evidence_needs', []))
-            binding = next((b for b in bindings if b['atom_id'] == target.get('atom_id')), None)
-            try:
-                atom_bound = bool(binding and target == make_target(binding, target.get('requested_need'),
-                    target.get('search_scope'), observation.get('atom_evidence_limits')))
-            except FrameworkError:
-                pass
+            checked = []
+            for target in targets:
+                binding = next((b for b in bindings if b['atom_id'] == target.get('atom_id')), None)
+                try:
+                    checked.append(bool(binding and target == make_target(binding, target.get('requested_need'),
+                        target.get('search_scope'), observation.get('atom_evidence_limits'))))
+                except FrameworkError:
+                    checked.append(False)
+            atom_bound = bool(checked) and all(checked)
             if not atom_bound:
                 errors.append('atom evidence must bind the supplied exact atom and frozen limits')
         if not decision.problem_ids and not reopening and not atom_bound:

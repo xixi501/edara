@@ -8,7 +8,14 @@ from ..domain.contracts import FrameworkError
 
 
 def limits(config=None):
-    values = (config or {}).get("search_limits", {})
+    config = config or {}
+    values = config.get("search_limits", {})
+    scope = config.get("research_scope")
+    if scope is not None:
+        values = {
+            "max_queries": scope["max_initial_queries"],
+            "max_results_per_query": scope["max_results_per_query"],
+        }
     result = {"max_queries": values.get("max_queries", 8),
               "max_results_per_query": values.get("max_results_per_query", 20)}
     if any(type(v) is not int or v < 1 for v in result.values()):

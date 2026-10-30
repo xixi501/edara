@@ -25,8 +25,10 @@ JSON_CONTRACT_RECOVERY_PROCESSOR = "model-json-contract-closure/v1"
 JSON_REDUNDANT_RECOVERY_PROCESSOR = "model-json-redundant-closures/v1"
 JSON_IDENTICAL_RECOVERY_PROCESSOR = "model-json-identical-members/v1"
 JSON_EMPTY_RECOVERY_PROCESSOR = "model-json-empty-members/v1"
+JSON_EMPTY_KEY_RECOVERY_PROCESSOR = "model-json-empty-key-member/v1"
 JSON_RECOVERY_PROCESSORS = (JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR,
-                            JSON_REDUNDANT_RECOVERY_PROCESSOR, JSON_IDENTICAL_RECOVERY_PROCESSOR, JSON_EMPTY_RECOVERY_PROCESSOR)
+                            JSON_REDUNDANT_RECOVERY_PROCESSOR, JSON_IDENTICAL_RECOVERY_PROCESSOR,
+                            JSON_EMPTY_RECOVERY_PROCESSOR, JSON_EMPTY_KEY_RECOVERY_PROCESSOR)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS execution_operations (
  operation_id TEXT PRIMARY KEY REFERENCES calls(call_id), job_id TEXT NOT NULL,
@@ -566,7 +568,8 @@ class OperationService:
 
     def preview_json_recovery(self, operation_id, request=None):
         """Read-only proof using syntax first, then original field shape if needed."""
-        from .json_syntax import recover_container_syntax, recover_contract_closure, recover_redundant_closures, recover_identical_members, recover_empty_members
+        from .json_syntax import (recover_container_syntax, recover_contract_closure, recover_redundant_closures,
+                                  recover_identical_members, recover_empty_members, recover_empty_key_array_member)
         operation = self._operation(operation_id)
         original = operation.get("original_processing")
         if not original or original["status"] != "invalid" or original["error_code"] != "model_json_shape":
@@ -578,6 +581,7 @@ class OperationService:
         processor_version = JSON_RECOVERY_PROCESSOR
         frozen = operation['request'].get('output_contract')
         identical = None
+        empty_key = None
         if saved_processor not in JSON_RECOVERY_PROCESSORS or saved_processor == JSON_IDENTICAL_RECOVERY_PROCESSOR:
             try:
                 identical = recover_identical_members(captured['content'])
@@ -588,14 +592,26 @@ class OperationService:
                     processor_version = JSON_EMPTY_RECOVERY_PROCESSOR
                 elif saved_processor == JSON_IDENTICAL_RECOVERY_PROCESSOR or error.code != 'json_recovery_ineligible':
                     raise
+        if identical is None and saved_processor not in JSON_RECOVERY_PROCESSORS:
+            try:
+                empty_key = recover_empty_key_array_member(captured['content'])
+            except FrameworkError as error:
+                if error.code != 'json_recovery_ineligible':
+                    raise
         if identical is not None:
             repaired = identical
             if processor_version != JSON_EMPTY_RECOVERY_PROCESSOR:
                 processor_version = JSON_IDENTICAL_RECOVERY_PROCESSOR
+        elif empty_key is not None:
+            repaired = empty_key
+            processor_version = JSON_EMPTY_KEY_RECOVERY_PROCESSOR
         elif saved_processor == JSON_EMPTY_RECOVERY_PROCESSOR:
             from .output_contract import OutputContract
             repaired = recover_empty_members(captured['content'], OutputContract.model_validate(frozen).output_schema)
             processor_version = JSON_EMPTY_RECOVERY_PROCESSOR
+        elif saved_processor == JSON_EMPTY_KEY_RECOVERY_PROCESSOR:
+            repaired = recover_empty_key_array_member(captured['content'])
+            processor_version = JSON_EMPTY_KEY_RECOVERY_PROCESSOR
         elif saved_processor == JSON_REDUNDANT_RECOVERY_PROCESSOR:
             repaired = recover_redundant_closures(captured['content'])
             processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
@@ -616,11 +632,18 @@ class OperationService:
                     repaired = recover_contract_closure(captured['content'],contract.model_dump(mode='json',by_alias=True)['schema'])
                     processor_version = JSON_CONTRACT_RECOVERY_PROCESSOR
                 elif error.code == 'json_recovery_ineligible':
-                    repaired = recover_redundant_closures(captured['content'])
-                    processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
+                    try:
+                        repaired = recover_redundant_closures(captured['content'])
+                        processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
+                    except FrameworkError as redundant:
+                        if redundant.code != 'json_recovery_ineligible':
+                            raise
+                        repaired = recover_empty_key_array_member(captured['content'])
+                        processor_version = JSON_EMPTY_KEY_RECOVERY_PROCESSOR
                 else:
                     raise
-        interpretation = ('empty_members_interpretation' if processor_version == JSON_EMPTY_RECOVERY_PROCESSOR else
+        interpretation = ('empty_key_member_interpretation' if processor_version == JSON_EMPTY_KEY_RECOVERY_PROCESSOR else
+                          'empty_members_interpretation' if processor_version == JSON_EMPTY_RECOVERY_PROCESSOR else
                           'identical_members_interpretation' if processor_version == JSON_IDENTICAL_RECOVERY_PROCESSOR else
                           'redundant_closures_interpretation' if processor_version == JSON_REDUNDANT_RECOVERY_PROCESSOR
                           else 'single_closure_interpretation')
@@ -649,7 +672,8 @@ class OperationService:
             if not preview["existing_processing"]:
                 self.conn.execute("INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)", (
                     preview["processing_id"], operation_id, preview["raw_id"], preview["json_processor_version"], "valid",
-                    canonical(preview["json_recovery"]), ('empty_members_interpretation'
+                    canonical(preview["json_recovery"]), ('empty_key_member_interpretation'
+                        if preview['json_processor_version'] == JSON_EMPTY_KEY_RECOVERY_PROCESSOR else 'empty_members_interpretation'
                         if preview['json_processor_version'] == JSON_EMPTY_RECOVERY_PROCESSOR else 'identical_members_interpretation'
                         if preview['json_processor_version'] == JSON_IDENTICAL_RECOVERY_PROCESSOR else 'redundant_closures_interpretation'
                         if preview['json_processor_version'] == JSON_REDUNDANT_RECOVERY_PROCESSOR else 'single_closure_interpretation'),

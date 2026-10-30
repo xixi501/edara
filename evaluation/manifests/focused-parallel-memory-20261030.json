@@ -1,0 +1,68 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "validation_id": "focused-parallel-memory-20261030",
+  "generated_on": "2026-10-30",
+  "status": "passed",
+  "source_base_commit": "82d0bbaa248f3c830181d5abf598f888e1778759",
+  "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+  "real_model_calls": 0,
+  "checks": {
+    "related_unit_and_registry_suite": {
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_topic_core_contracts.py tests/framework/test_core_source_selection.py tests/framework/test_atom_evidence_sources.py tests/framework/test_json_syntax.py tests/framework/test_policy_observation_projection.py tests/framework/test_feature_registry.py tests/framework/test_json_recovery_operations.py -q",
+      "result": "264 passed",
+      "seconds": 8.12
+    },
+    "focused_fresh_to_plan_reviewed": {
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan -q",
+      "result": "1 passed",
+      "seconds": 172.78,
+      "checks": {
+        "core_count_between_10_target_and_20_hard_ceiling_or_explicit_gap": true,
+        "per_core_queries_between_4_and_8": true,
+        "per_core_reads_at_most_4": true,
+        "parallel_task_cap_3": true,
+        "relation_coverage_ledger_present": true,
+        "reached_plan_reviewed": true
+      }
+    },
+    "legacy_twelve_source_full_round": {
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_fresh_topic_workflow.py::test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan -q",
+      "result": "1 passed",
+      "seconds": 221.23,
+      "checks": {
+        "legacy_twelve_source_policy_replayed": true,
+        "original_core_gate_retained": true,
+        "reached_plan_reviewed": true
+      }
+    },
+    "adjacent_execution_and_context_suite": {
+      "command": "python -B tools/test_runner.py run -- tests/framework/test_policy_offers.py tests/framework/test_policy_offer_integration.py tests/framework/test_compact_policy_packet.py tests/framework/test_json_recovery_operations.py tests/framework/test_execution_operations.py tests/framework/test_execution_service.py tests/framework/test_research_rounds.py -q",
+      "result": "128 passed",
+      "seconds": 65.68
+    },
+    "step41_empty_key_preview": {
+      "command": "read-only OperationService.preview_json_recovery(call-d68c0827e7235fe9f5ee1ee4)",
+      "result": "passed",
+      "checks": {
+        "processor_version": "model-json-empty-key-member/v1",
+        "processing_status": "preview",
+        "assessments": 13,
+        "retained_evidence_id": "ev-c08a0fc56ce0903aa207c96c",
+        "database_changes": 0
+      }
+    }
+  },
+  "real_run_boundary": {
+    "execution_id": "exec-d6b9d32c4d7242e28d033f38d7162fd3",
+    "status": "paused",
+    "control_revision": 39,
+    "resumed": false,
+    "new_round_started": false,
+    "history_or_fees_rewritten": false
+  },
+  "notes": [
+    "Focused and legacy full flows use the fixed fake provider and repository test runner.",
+    "Passing engineering checks do not establish scientific validity.",
+    "The saved step-41 empty-key response was not consumed or modified as part of these checks."
+  ]
+}

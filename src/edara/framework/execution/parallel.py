@@ -1,0 +1,61 @@
+"""Bounded workers with independent SQLite connections and execution context."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+import threading
+from typing import Callable
+
+from ..p1a.db import Database
+from .context import database_path, execution_snapshot, inherited_execution_context
+from .service import RuntimeControlError
+
+_keyed_locks = {}
+_keyed_guard = threading.Lock()
+
+
+@contextmanager
+def keyed_lock(conn, key):
+    """Serialize one external source identity across bounded workers."""
+    identity = (database_path(conn), str(key))
+    with _keyed_guard:
+        lock = _keyed_locks.setdefault(identity, threading.Lock())
+    with lock:
+        yield
+
+
+@dataclass(frozen=True)
+class ParallelTask:
+    key: str
+    run: Callable[[Database], object]
+
+
+def run_bounded(conn, tasks, *, max_workers=3):
+    """Run independent callables under one existing execution authority."""
+    values = list(tasks)
+    keys = [item.key for item in values]
+    if len(keys) != len(set(keys)):
+        raise RuntimeControlError("parallel_task_duplicate", "Parallel task keys must be distinct")
+    snapshot = execution_snapshot(conn)
+    if snapshot is None:
+        raise RuntimeControlError("execution_context_missing", "Parallel work requires an execution owner")
+    path = Path(database_path(conn))
+    workers = max(1, min(int(max_workers), len(values))) if values else 1
+
+    def execute(task):
+        database = Database(path, initialize=False)
+        try:
+            with inherited_execution_context(snapshot):
+                return {"status": "done", "result": task.run(database)}
+        except Exception as error:
+            return {"status": "failed", "code": getattr(error, "code", "parallel_worker_failed"),
+                    "error": str(error), "error_type": type(error).__name__}
+        finally:
+            database.conn.close()
+
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="edara-worker") as pool:
+        futures = [(item.key, pool.submit(execute, item)) for item in values]
+        ordered = {key: future.result() for key, future in futures}
+    return {"max_workers": workers, "results": ordered}

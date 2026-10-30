@@ -188,7 +188,7 @@ def offers_from_view(view):
     families = {identity: f['family_id'] for f in view.get('families', []) for identity in f.get('version_ids', [])}
     selected = (research.get('current_selection') or {}).get('version_id')
     tree = view.get('research_tree') or {}
-    def add(action, *, kind=None, op='', target=None, parents=(), params=None, summary='', blocked=()):
+    def add(action, *, kind=None, op='', target=None, parents=(), params=None, summary='', blocked=(), catalog_override=None):
         if action not in allowed or kind and kind not in mandate.get('allowed_artifact_kinds', []):
             return
         reasons = [*blocked, *binding_errors(action, kind, op, target, parents, view)]
@@ -231,7 +231,7 @@ def offers_from_view(view):
             key = conclusion_key(op, target, (params or {}).get('scope'))
             if any(r['action_key'] == key and not r.get('reporting_correction_required') for r in view.get('rejected_conclusions', [])):
                 reasons.append('unchanged_conclusion_rejected')
-        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op == 'atom_evidence'
+        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
         if paid and remaining <= 0:
             reasons.append('budget_unavailable')
         from .action_contract import task_schema
@@ -241,7 +241,7 @@ def offers_from_view(view):
             disposition_contract = None
         if disposition_contract and (op in {'design_ready', 'proposal_reviewed', 'inconclusive'} or plan_tree and op == 'plan_reviewed'):
             params = {**(params or {}), 'search_disposition_inputs': view['run_requirements'].get('disposition_inputs', [])}
-        action_catalog = catalog
+        action_catalog = catalog_override or catalog
         if action == 'author_artifact':
             from .search_obligations import author_offer_basis
             basis = author_offer_basis(view, target=target, parents=parents)
@@ -259,10 +259,14 @@ def offers_from_view(view):
             schema['properties']['target_rq_refs']['items'] = {'type': 'string', 'enum': aliases} if aliases else False
         if action == 'seek_evidence':
             from .search_contract import limits
-            bounds = limits({'search_limits': view.get('search_limits', {})})
+            bounds = limits({'search_limits': view.get('search_limits', {}),
+                             'research_scope': view.get('research_scope')})
             params = {**(params or {}), 'search_limits': bounds}
-            schema['properties']['queries']['maxItems'] = bounds['max_queries']
-            schema['properties']['max_results']['maximum'] = bounds['max_results_per_query']
+            if op == 'atom_evidence_batch':
+                schema['properties']['members']['maxItems'] = 3
+            else:
+                schema['properties']['queries']['maxItems'] = bounds['max_queries']
+                schema['properties']['max_results']['maximum'] = bounds['max_results_per_query']
             if not view.get('search_availability', {}).get('available', True):
                 reasons.append('search_rate_limited')
             if op == 'atom_evidence':
@@ -302,6 +306,9 @@ def offers_from_view(view):
                     **({'identity':core_task['identity']} if core_task.get('identity') else {})},
             summary=core_task['summary'])
     add('seek_evidence', op='search', summary='Search for evidence relevant to selected research problems')
+    scoped = view.get('research_scope') is not None
+    search_allowed = (view.get('core_evidence_budget') or {}).get('search_allowed', {})
+    batch_targets, batch_aliases = [], {}
     for target in view.get('atom_evidence_targets', []):
         from .atom_evidence import NEEDS
         core = view.get('topic_core') or {}
@@ -309,16 +316,32 @@ def offers_from_view(view):
                 not core.get('core_set_id') or not core.get('usable_for_idea')
                 and target['atom_id'] not in {m['atom_id'] for m in core.get('members', [])}):
             continue
+        search_ready = search_allowed.get(target['atom_id'], True) if scoped else True
         existing = [n for n in view.get('atom_evidence_needs', []) if n['target']['atom_id'] == target['atom_id']]
         remaining_needs = [n for n in NEEDS if n not in {e['target']['requested_need'] for e in existing}]
-        if remaining_needs:
+        if scoped and search_ready and (remaining_needs or existing):
+            alias = next((key for key, item in catalog.items()
+                          if item.get('kind') == 'evidence' and item.get('id') == target['atom_id']), None)
+            if alias:
+                batch_aliases[alias] = catalog[alias]
+                batch_targets.append({'atom_id': target['atom_id'], 'atom_binding': target,
+                    'atom_evidence_limits': view['atom_evidence_limits'],
+                    'available_needs': remaining_needs,
+                    'existing_needs': [{key: need[key] for key in ('need_id','target')} for need in existing]})
+        elif remaining_needs and search_ready:
             add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'],
                 'atom_binding': target, 'atom_evidence_limits': view['atom_evidence_limits'], 'available_needs': remaining_needs},
                 summary='Supplement this exact atom with independently reviewed evidence: '+target['proposition'])
         for need in existing:
-            add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'], 'evidence_target': need['target']},
-                blocked=(need['stop_reason'],) if need['stop_reason'] else (),
-                summary='Continue the original '+need['target']['requested_need']+' need: '+target['proposition'])
+            if search_ready and not scoped:
+                add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'], 'evidence_target': need['target']},
+                    blocked=(need['stop_reason'],) if need['stop_reason'] else (),
+                    summary='Continue the original '+need['target']['requested_need']+' need: '+target['proposition'])
+    if scoped and batch_targets:
+        add('seek_evidence', op='atom_evidence_batch',
+            params={'targets':batch_targets},
+            summary='Advance up to three independent core evidence chains in one bounded batch',
+            catalog_override=batch_aliases)
     for query in view.get('run_requirements', {}).get('searches', []):
         add('inspect', op='search_results', params={'identity': query['job_id']}, summary='Read complete query results: '+query.get('query', ''))
     for name, page in view.get('pagination', {}).items():
@@ -348,9 +371,11 @@ def offers_from_view(view):
                 summary='Read the exact stored atom evidence '+reference['kind']+' record')
     for item in view.get('evidence', []):
         add('inspect', op='evidence', params={'identity': item['evidence_id']}, summary='Inspect evidence: '+item.get('claim', ''))
+    batch = (view.get('topic_core') or {}).get('core_source_batch') or {}
+    batched_hits, batched_papers = set(batch.get('hit_ids', [])), set(batch.get('paper_ids', []))
     for hit in view.get('literature_hits', []):
         add('inspect', op='source', params={'identity': hit['hit_id']}, summary='Inspect source: '+hit.get('title', ''))
-        if not hit.get('admission_status'):
+        if not hit.get('admission_status') and hit['hit_id'] not in batched_hits:
             add('admit_evidence', op='read_source', params={'hit_id': hit['hit_id']}, summary='Read source: '+hit.get('title', ''), blocked=('recover_original_source_operation',) if hit.get('recovery_pending') else ())
     for item in view.get('staged_documents', []):
         add('inspect', op='upload', params={'identity': item['document_sha256']}, summary='Inspect upload: '+item.get('title', ''))
@@ -363,7 +388,7 @@ def offers_from_view(view):
         for section in paper.get('sections', []):
             add('inspect', op='section', params={'identity': paper['paper_id'], 'paper_id': paper['paper_id'],
                 'section_ids': [section['section_id']]}, summary='Read section: '+section.get('title', ''))
-            if not section.get('atomized'):
+            if not section.get('atomized') and paper.get('paper_id') not in batched_papers:
                 add('admit_evidence', op='read_sections', params={'source': 'sections', 'paper_id': paper['paper_id'], 'section_ids': [section['section_id']]}, summary='Extract unread section: '+section.get('title', ''), blocked=('recover_original_source_operation',) if paper.get('recovery_pending') else ())
     add('assess_evidence', op='assess', summary='Assess content against selected problems', blocked=() if any(r['kind']=='evidence' for r in catalog.values()) else ('body_evidence_required',))
     add('author_artifact', kind='idea', op='create', summary='Create a distinct evidence-grounded candidate')
@@ -489,7 +514,47 @@ def compile_selection(offer, selection):
         if readiness['blocking_reasons'] or not set(basis) <= set(readiness['ready_evidence_ids']):
             raise FrameworkError('invalid_policy_selection', 'Select only references whose source-atom search obligations are ready')
     if offer.action == 'seek_evidence':
-        params.update(queries=task['queries'], max_results=task['max_results'])
+        if offer.operation == 'atom_evidence_batch':
+            from .atom_evidence import make_target
+            from .search_contract import limits as search_limits, validate as validate_search
+            targets = {item['atom_id']: item for item in params.get('targets', [])}
+            members = []
+            seen = set()
+            for item in task['members']:
+                reference = offer.catalog.get(item['target_ref'])
+                if reference is None or reference.get('kind') != 'evidence':
+                    raise FrameworkError('invalid_policy_selection',
+                        'Batch target must use an evidence reference from the exact Offer')
+                identity = reference['id']
+                configured = targets.get(identity)
+                if configured is None or identity in seen:
+                    raise FrameworkError('invalid_policy_selection',
+                        'Batch members must name distinct offered core targets')
+                seen.add(identity)
+                allowed = list(configured.get('available_needs', []))
+                existing = {value['target']['requested_need']: value['target']
+                            for value in configured.get('existing_needs', [])}
+                allowed.extend(value['target']['requested_need'] for value in configured.get('existing_needs', []))
+                allowed = list(dict.fromkeys(allowed))
+                if item['requested_need'] not in allowed:
+                    raise FrameworkError('invalid_policy_selection',
+                        'Batch member uses a need unavailable for its exact target')
+                target = existing.get(item['requested_need'])
+                if target is not None:
+                    if target['search_scope'] != item['search_scope']:
+                        raise FrameworkError('invalid_policy_selection',
+                            'Continue the original frozen need and scope')
+                else:
+                    target = make_target(configured['atom_binding'], item['requested_need'],
+                        item['search_scope'], configured['atom_evidence_limits'])
+                checks = {'queries': item['queries'], 'max_results': item['max_results']}
+                validate_search(checks, search_limits(params))
+                members.append({'evidence_target': target, 'queries': item['queries'],
+                                'max_results': item['max_results']})
+            params.pop('targets', None)
+            params['members'] = members
+        else:
+            params.update(queries=task['queries'], max_results=task['max_results'])
         if offer.operation == 'atom_evidence':
             from .atom_evidence import make_target
             if params.get('evidence_target'):
@@ -500,11 +565,12 @@ def compile_selection(offer, selection):
                     raise FrameworkError('invalid_policy_selection', 'Use the existing need Offer for an already registered need')
                 params['evidence_target'] = make_target(params.pop('atom_binding'), task['requested_need'],
                     task['search_scope'], params.pop('atom_evidence_limits'))
-        from .search_contract import limits, validate
-        try:
-            validate(params, limits(params))
-        except FrameworkError as error:
-            raise FrameworkError('invalid_policy_selection', str(error)) from error
+        if offer.operation != 'atom_evidence_batch':
+            from .search_contract import limits, validate
+            try:
+                validate(params, limits(params))
+            except FrameworkError as error:
+                raise FrameworkError('invalid_policy_selection', str(error)) from error
     if offer.action == 'author_artifact':
         motivation = task.get('motivation')
         if offer.artifact_kind == 'idea' and not offer.target_version and not motivation:

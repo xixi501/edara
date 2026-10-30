@@ -44,6 +44,17 @@ class AtomEvidenceTask(SearchTask):
     requested_need: Literal['support', 'counterexample', 'boundary', 'extension']
     search_scope: str = Field(min_length=3)
 
+
+class AtomEvidenceBatchMember(SearchTask):
+    target_ref: str = Field(min_length=1)
+    problem_refs: tuple[str, ...] = ()
+    requested_need: Literal['support', 'counterexample', 'boundary', 'extension']
+    search_scope: str = Field(min_length=3)
+
+
+class AtomEvidenceBatchTask(Contract):
+    members: tuple[AtomEvidenceBatchMember, ...] = Field(min_length=1, max_length=3)
+
 class ReadTask(Contract):
     purpose: str = Field(min_length=3)
     problem_refs: tuple[str, ...] = ()
@@ -305,6 +316,8 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
         raise FrameworkError("offer_contract_invalid", "Unsupported frozen Offer input contract")
     if action == 'seek_evidence' and operation == 'atom_evidence':
         return AtomEvidenceTask
+    if action == 'seek_evidence' and operation == 'atom_evidence_batch':
+        return AtomEvidenceBatchTask
     if action == 'focus_candidate' and operation in {'activate_path', 'backtrack'}:
         return ResearchBacktrackTask if operation == 'backtrack' else ResearchRouteTask
     if action == "conclude" and operation in {"plan_reviewed", "preparation_ready"} and disposition_contract is None:
@@ -326,6 +339,9 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
 
 
 def reference_fields(action, operation="", *, input_contract=None, disposition_contract=None, artifact_kind=None):
+    if action == 'seek_evidence' and operation == 'atom_evidence_batch':
+        return (ReferenceField('members.*.target_ref', ('evidence',),
+                               ('$defs','AtomEvidenceBatchMember','properties','target_ref')),)
     if action == 'focus_candidate' and operation == 'activate_path':
         return (PROBLEMS, ReferenceField('candidate_refs.*', ('version',), ('properties', 'candidate_refs', 'items')))
     if action == "conclude" and operation in {"plan_reviewed", "preparation_ready"} and disposition_contract is None:
@@ -681,7 +697,8 @@ def decision_diagnostics(value, view):
     operation = ("withdraw" if value.get("parameters", {}).get("operation") == "withdraw" else
                  "fork" if value.get("parameters", {}).get("fork") else value.get("parameters", {}).get('tree_operation') or value.get("parameters", {}).get("status", ""))
     if value['action'] == 'seek_evidence':
-        operation = 'atom_evidence' if value.get('parameters',{}).get('evidence_target') else 'search'
+        operation = ('atom_evidence_batch' if value.get('parameters',{}).get('members') else
+                     'atom_evidence' if value.get('parameters',{}).get('evidence_target') else 'search')
     if spec.required_target and not value.get("target") and operation != "withdraw":
         failures.append({"code": "action_target_required", "field_path": "target", "expected": list(spec.target_kinds),
                          "actual_ref_kind": None, "correctable": False, "allowed_changes": []})

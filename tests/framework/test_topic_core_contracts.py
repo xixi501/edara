@@ -41,10 +41,10 @@ def source():
             "idea": {"hypothesis": "OLD IDEA MUST NOT ENTER"}}
 
 
-def draft(ids=("a1",)):
+def draft(ids=("a1",), *, portfolio_gaps=()):
     return {"items": [{"atom_id": identity, "role": "core", "reason": "Answers the scoped question",
                        "rq_ids": ["rq-1"], "limitations": []} for identity in ids],
-            "merges": [], "coverage_gaps": []}
+            "merges": [], "coverage_gaps": [], "portfolio_gaps": list(portfolio_gaps)}
 
 
 def packet(kind="core_draft", *, atoms=None, core_set=None, **kwargs):
@@ -86,6 +86,13 @@ def exploration_packet(target, trace):
                   target=target, exploration=trace)
 
 
+def _coverage_packet(target, trace):
+    return packet("core_exploration", core_set={"core_set_id": "set-1", "draft": draft()},
+                  target=target, exploration=trace,
+                  core_portfolio={"protocol":"edara.research-scope/focused-v1",
+                                  "target_min_core_atoms":10, "max_core_atoms":20})
+
+
 def test_system_packet_excludes_old_artifacts_and_out_of_scope_questions():
     p = packet()
     text = str(p)
@@ -125,10 +132,21 @@ def test_reading_selection_preserves_every_paper_disposition(fault):
         Draft202012Validator(output_schema("paper_selection", p)).validate(raw)
 
 
-def test_core_count_is_not_truncated_by_a_fixed_portfolio_limit():
-    ids = tuple("a" + str(i) for i in range(41))
-    p = packet(atoms=[atom(identity) for identity in ids])
-    assert len(validate_core_set(draft(ids), p).items) == 41
+def test_core_count_has_soft_floor_and_hard_ceiling():
+    portfolio = {"protocol": "edara.research-scope/focused-v1",
+                 "target_min_core_atoms": 10, "max_core_atoms": 20}
+    ids = tuple("a" + str(i) for i in range(20))
+    p = packet(atoms=[atom(identity) for identity in ids], core_portfolio=portfolio)
+    assert len(validate_core_set(draft(ids), p).items) == 20
+    with pytest.raises(FrameworkError, match="hard atom ceiling"):
+        validate_core_set(draft(tuple([*ids, "a20"])), packet(
+            atoms=[atom(identity) for identity in [*ids, "a20"]], core_portfolio=portfolio))
+    low = tuple("a" + str(i) for i in range(9))
+    low_packet = packet(atoms=[atom(identity) for identity in low], core_portfolio=portfolio)
+    with pytest.raises(FrameworkError, match="target floor"):
+        validate_core_set(draft(low), low_packet)
+    gap = {"dimension": "core_count", "target_min": 10, "reason": "Only nine nonredundant sources"}
+    assert len(validate_core_set(draft(low, portfolio_gaps=[gap]), low_packet).items) == 9
 
 
 @pytest.mark.parametrize("fault", ["empty_core", "missing_atom", "duplicate", "outside_rq", "uncovered_rq"])
@@ -250,6 +268,22 @@ def test_fact_review_binding_does_not_infer_missing_or_invalid_independent_revie
         raw['review_refs'] = ['foreign']
     with pytest.raises(FrameworkError):
         validate_exploration(raw, exploration_packet(target, trace))
+
+
+def test_core_exploration_requires_relation_coverage_ledger():
+    target, trace, raw = exploration_fixture()
+    with pytest.raises(FrameworkError, match="every relation dimension"):
+        validate_exploration(raw, _coverage_packet(target, trace))
+    raw["relation_coverage"] = [
+        {"relation":"support", "status":"found", "evidence_refs":["q1"], "reason":"Direct support"},
+        {"relation":"counterexample", "status":"not_observed", "evidence_refs":[], "reason":"None found"},
+        {"relation":"boundary", "status":"found", "evidence_refs":["read1"], "reason":"Observed boundary"},
+        {"relation":"extension", "status":"not_applicable", "evidence_refs":[], "reason":"Outside claim"},
+    ]
+    assert len(validate_exploration(raw, _coverage_packet(target, trace)).relation_coverage) == 4
+    raw["relation_coverage"][0]["evidence_refs"] = []
+    with pytest.raises(FrameworkError, match="found relation"):
+        validate_exploration(raw, _coverage_packet(target, trace))
 
 
 @pytest.mark.parametrize("fault", ["wrong_target", "unknown", "pending", "missing_queries",

@@ -422,6 +422,30 @@ def source_selection_projection(conn, round_id, selection, policy, *, detail=Fal
         value.update(draft=draft,review=review,coverage_gaps=draft['result']['coverage_gaps'] if draft else [],items=items)
     return value
 
+
+def core_source_batch(conn, round_id, core_sources):
+    """Unprocessed discovered core papers, in the exact independently reviewed order."""
+    from ..scout.admission import source_state
+    if not core_sources:
+        return []
+    candidates = {item["candidate_id"]: item for item in selection_candidates(conn, round_id)}
+    selected = [item["candidate_id"] for item in core_sources["result"]["items"] if item["role"] == "core"]
+    result = []
+    for identity in selected:
+        candidate = candidates.get(identity)
+        if candidate is None or candidate.get("source") in {"original_input", "carried_document", "carried_paper"}:
+            continue
+        paper_id = _paper_for(conn, candidate, round_id)
+        state = source_state(conn, source_ref=identity)
+        if paper_id and not research_rounds.allows_paper(conn, paper_id, round_id=round_id):
+            continue
+        if state.get("processed"):
+            continue
+        result.append({"candidate_id": identity, "hit_id": identity,
+                       "paper_id": paper_id, "title": candidate.get("title"),
+                       "source": candidate.get("source")})
+    return result
+
 def _descendants(conn, roots):
     if not roots:
         return {}

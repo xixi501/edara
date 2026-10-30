@@ -22,7 +22,7 @@ _ACTIVE_SCOPE = object()
 REQUEST_FIELDS = {'expected_round_id', 'expected_topic_contract_version', 'expected_mandate_version',
     'predecessor_execution_id', 'expected_control_revision', 'evidence_search_policy',
     'material_carryover', 'retained_billing_liabilities', 'reason',
-    'processing_policy', 'input_document_sha256s', 'fresh_search_allowance'}
+    'processing_policy', 'input_document_sha256s', 'fresh_search_allowance', 'research_scope'}
 
 
 _read_scope = ContextVar('research_round_read_scope', default=None)
@@ -160,7 +160,8 @@ def source_admission_receipts(conn, paper_id, *, round_id=_ACTIVE_SCOPE):
         "json_extract(j.result,'$.source_state.paper_id') AS state_paper_id,"
         "COALESCE(json_extract(j.result,'$.source_state.document_sha256'),json_extract(j.result,'$.paper_sha256'),json_extract(j.result,'$.document_sha256')) AS raw_sha256 "
         "FROM jobs j JOIN execution_state e ON e.execution_id=j.execution_id WHERE j.status='done' "
-        "AND j.kind IN ('policy_admit_evidence','atom_evidence_source') AND json_extract(e.config_json,'$.round_id')=? "
+        "AND j.kind IN ('policy_admit_evidence','atom_evidence_source','core_source_batch_item') "
+        "AND json_extract(e.config_json,'$.round_id')=? "
         "AND json_extract(j.result,'$.paper_id')=? ORDER BY j.rowid", (identity, paper_id))
     receipts = []
     for job in jobs:
@@ -178,8 +179,14 @@ def source_admission_receipts(conn, paper_id, *, round_id=_ACTIVE_SCOPE):
             if not event:
                 continue
         else:
-            parent = row(conn, 'SELECT kind,execution_id FROM jobs WHERE job_id=?', (job['parent_job_id'],))
-            if not parent or parent['kind'] != 'policy_seek_evidence' or execution_round(conn,parent['execution_id']) != identity:
+            parent = row(conn, "WITH RECURSIVE ancestors(job_id,parent_job_id,kind,execution_id) AS ("
+                "SELECT job_id,parent_job_id,kind,execution_id FROM jobs WHERE job_id=? "
+                "UNION SELECT j.job_id,j.parent_job_id,j.kind,j.execution_id "
+                "FROM jobs j JOIN ancestors a ON j.job_id=a.parent_job_id) "
+                "SELECT kind,execution_id FROM ancestors "
+                "WHERE kind IN ('policy_seek_evidence','policy_organize_evidence') "
+                "AND execution_id IN (SELECT execution_id FROM ancestors) LIMIT 1", (job['parent_job_id'],))
+            if not parent or execution_round(conn,parent['execution_id']) != identity:
                 continue
         pending = row(conn, "WITH RECURSIVE owned(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j JOIN owned p ON j.parent_job_id=p.job_id) "
             "SELECT 1 FROM calls c JOIN owned j ON j.job_id=c.job_id WHERE c.phase IN ('prepared','dispatching','unknown','received_raw','not_sent') LIMIT 1", (job['job_id'],))
@@ -484,7 +491,16 @@ def source_selection_policy(conn, round_id=None):
     return _latest_source_policy(conn,identity)
 
 def validate_config(config, *, require_round=False):
-    validate_source_selection_policy(config.get("source_selection_policy"))
+    from . import research_scope
+    scope = research_scope.validate(config.get("research_scope"))
+    source_policy = validate_source_selection_policy(config.get("source_selection_policy"))
+    if scope is not None:
+        if source_policy is None or source_policy["max_sources"] != scope["max_core_sources"]:
+            raise FrameworkError('research_round_scope_conflict',
+                'Focused research scope must match the frozen core source limit')
+        if config.get('max_parallel_tasks') != 3:
+            raise FrameworkError('research_round_scope_conflict',
+                'Focused research scope freezes three parallel tasks')
     identity = config.get(FIELD)
     if identity is not None and (not isinstance(identity, str) or not identity.startswith('round-')):
         raise FrameworkError('research_round_invalid', 'A round identity must name its exact stored start receipt')
@@ -517,6 +533,8 @@ def validate_submission(conn, command, config):
             raise FrameworkError('research_round_processing_invalid','The execution must retain its frozen processing policy')
         if config.get('evidence_search_policy') != stored['evidence_search_policy']:
             raise FrameworkError('research_round_policy_conflict', 'The new execution must retain its round search policy')
+        if config.get('research_scope') != stored.get('request', {}).get('research_scope'):
+            raise FrameworkError('research_round_scope_conflict', 'The execution must retain its exact focused research scope')
         if config.get('authorization_scope') != 'research_plan' or config.get('research_tree', {}).get('completion_target') != 'plan_reviewed':
             raise FrameworkError('research_round_scope_conflict', 'This round authorizes research only through plan_reviewed')
         frozen_source_policy=_latest_source_policy(conn,identity)
@@ -553,6 +571,7 @@ def _request(value):
     value.setdefault('predecessor_execution_id', None)
     value.setdefault('expected_control_revision', None)
     value.setdefault('evidence_search_policy', POLICY)
+    value.setdefault('research_scope', None)
     value.setdefault('retained_billing_liabilities', None)
     value.setdefault('material_carryover', {'paper_ids': [], 'document_sha256s': []})
     if value['evidence_search_policy'] != POLICY:
@@ -576,9 +595,21 @@ def _request(value):
             raise FrameworkError('research_round_input_invalid','Freeze distinct raw input SHA256 identities')
         value['input_document_sha256s']=sorted(inputs)
         from .atom_evidence import limits
-        value['fresh_search_allowance']=limits(value.get('fresh_search_allowance'))
+        from . import research_scope
+        scope = research_scope.validate(value.get('research_scope'))
+        if scope:
+            value['research_scope'] = scope
+            expected = research_scope.atom_limits(scope)
+            if value.get('fresh_search_allowance') is not None and limits(value['fresh_search_allowance']) != expected:
+                raise FrameworkError('research_round_scope_conflict',
+                    'Focused research scope owns the atom evidence allowance')
+            value['fresh_search_allowance'] = expected
+        else:
+            value['fresh_search_allowance']=limits(value.get('fresh_search_allowance'))
     elif 'input_document_sha256s' in value or 'fresh_search_allowance' in value:
         raise FrameworkError('research_round_processing_invalid','Fresh input/allowance fields require explicit full recomputation')
+    if value.get('research_scope') is not None and policy != FRESH_PROCESSING:
+        raise FrameworkError('research_round_scope_invalid', 'Focused research scope requires fresh-derived processing')
     return value
 
 

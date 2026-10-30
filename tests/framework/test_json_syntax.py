@@ -228,3 +228,22 @@ def test_identical_member_interpretation_keeps_values_and_paths(content, expecte
 def test_identical_member_interpretation_cannot_choose_conflicting_or_partial_objects(content):
     from edara.framework.execution.json_syntax import recover_identical_members
     with pytest.raises(FrameworkError):recover_identical_members(content)
+
+
+def test_empty_object_key_member_is_unambiguously_repaired():
+    from edara.framework.execution.json_syntax import (
+        EMPTY_KEY_RULE_VERSION, recover_empty_key_array_member,
+    )
+    content = ('{"assessments":[{"evidence_id":"a","reason":"ok"},'
+               '"":{"evidence_id":"b"},"evidence_id":"b","reason":"ok"}]}')
+    recovered = recover_empty_key_array_member(content)
+    assert recovered["result"]["assessments"][1] == {"evidence_id":"b", "reason":"ok"}
+    assert recovered["proof"]["rule_version"] == EMPTY_KEY_RULE_VERSION
+    assert recovered["proof"]["syntactic_candidates"] == 1
+    assert recovered["proof"]["exhaustive"] is True
+    assert '""' not in recovered["repaired_content"]
+    with pytest.raises(FrameworkError, match="Complete JSON"):
+        recover_empty_key_array_member('{"assessments":[]}')
+    with pytest.raises(FrameworkError, match="empty-key"):
+        recover_empty_key_array_member(
+            '{"items":["":{"evidence_id":"a"},"evidence_id":"b","reason":"different"]}')

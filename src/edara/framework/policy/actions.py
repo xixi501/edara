@@ -212,6 +212,11 @@ class ResearchActions:
             from . import topic_core
             params = decision.get('parameters') or {}
             operation = params.get('core_operation')
+            if operation == 'process_core_sources':
+                if not topic_core.approved_sources(self.db.conn, round_id=params.get('round_id')):
+                    raise FrameworkError('topic_core_sources_review_required',
+                        'Core source processing requires an accepted source list')
+                return
             packet = topic_core.action_packet(self.db.conn,operation,params.get('core_target'))
             if topic_core.saved_output(self.db.conn,operation,packet) or topic_core.unpublished_output(self.db.conn,operation,packet):
                 return
@@ -239,10 +244,17 @@ class ResearchActions:
             if arbiter and not attempted:
                 self._credential_available(arbiter.client)
         elif action == "seek_evidence":
-            self._search_configuration(decision)
-            if (decision.get('parameters') or {}).get('evidence_target'):
+            params = decision.get('parameters') or {}
+            members = params.get('members') or []
+            probes = ([{**decision, 'parameters': member} for member in members] if members else [decision])
+            for probe in probes:
+                self._search_configuration(probe)
+                target = (probe.get('parameters') or {}).get('evidence_target')
+                if not target:
+                    continue
                 from .atom_evidence import validate_target
-                validate_target(self.db.conn, decision['parameters']['evidence_target'])
+                validate_target(self.db.conn, target)
+            if any((probe.get('parameters') or {}).get('evidence_target') for probe in probes):
                 for client in (self.dispatcher.evidence_assessor or self.dispatcher.p2_clients.get('cross'),
                                self.dispatcher.p2_clients.get('critic')):
                     if client is None:
@@ -402,8 +414,22 @@ class ResearchActions:
         from ..execution.service import RuntimeService
         runtime = RuntimeService(self.db.conn).get_execution(current_context(self.db.conn)["execution_id"])
         from .search_contract import limits, validate, availability
+        from . import research_scope
         from ..scout.runner import search_history
         bounds = limits(runtime["config"])
+        scope = research_scope.from_config(runtime["config"])
+        if scope is not None and not params.get("evidence_target"):
+            round_id = runtime["config"].get("round_id")
+            used = 0
+            if round_id and self.db.fetchone("SELECT 1 FROM sqlite_master WHERE name='jobs'"):
+                used = self.db.fetchone(
+                    "SELECT COUNT(*) n FROM jobs WHERE kind='scout_query' "
+                    "AND json_extract(input_bindings_json,'$.round_id')=? "
+                    "AND json_type(payload,'$.search_input.evidence_target') IS NULL",
+                    (round_id,))["n"]
+            if used + len(queries) > scope["max_initial_queries"]:
+                raise FrameworkError('search_bounds_invalid',
+                    'Focused Topic discovery has consumed its query allowance')
         if params.get('evidence_target'):
             from .atom_evidence import limits as atom_limits
             configured = runtime['config'].get('atom_evidence_limits')
@@ -421,6 +447,9 @@ class ResearchActions:
         return client, queries, requested_results
 
     def _seek_evidence(self, decision, job):
+        if (decision.get('parameters') or {}).get('members'):
+            from .atom_evidence import run_batch
+            return run_batch(self, decision, job)
         if (decision.get('parameters') or {}).get('evidence_target'):
             from .atom_evidence import run
             return run(self, decision, job)
@@ -523,6 +552,8 @@ class ResearchActions:
         from . import topic_core
         params = decision.get('parameters') or {}
         operation = params.get('core_operation')
+        if operation == 'process_core_sources':
+            return self._process_core_sources(decision, job)
         if params.get('round_id') != __import__('edara.framework.policy.research_rounds',fromlist=['active_id']).active_id(self.db.conn):
             raise FrameworkError('research_round_inactive','The exact round owns this core task')
         from .research_rounds import execution_round
@@ -555,6 +586,84 @@ class ResearchActions:
                                            job_id=job,call_id=getattr(client,'last_call_id',None))
         except (FrameworkError,ValueError) as error:
             raise semantic_failure(self.db,client,error,'topic-core-consumer/v1') from error
+
+    def _process_core_sources(self, decision, job):
+        from . import research_rounds, topic_core
+        from .topic_core_materials import core_source_batch
+        from ..execution.context import current_context, job_scope
+        from ..execution.parallel import ParallelTask, run_bounded
+        from ..execution.service import RuntimeService
+        from ..scout.admission import AdmissionRunner, record_source_receipt
+        from .entrypoints import finish_job, raise_if_control, start_job
+
+        params = decision.get('parameters') or {}
+        round_id = params.get('round_id')
+        if round_id != research_rounds.active_id(self.db.conn):
+            raise FrameworkError('research_round_inactive', 'The exact round owns this core source batch')
+        accepted = topic_core.approved_sources(self.db.conn, round_id=round_id)
+        if not accepted:
+            raise FrameworkError('topic_core_sources_review_required',
+                                 'Core source processing requires the independently accepted source list')
+        tasks = core_source_batch(self.db.conn, round_id, accepted)
+        if not tasks:
+            return {'status':'done','sources':[],'reused':True,'scientific_acceptance':False}
+        context = current_context(self.db.conn)
+        runtime = RuntimeService(self.db.conn).get_execution(context['execution_id'])
+        from . import research_scope
+        max_workers = research_scope.parallel_workers(runtime['config'])
+        max_sections = 2
+
+        def worker(db, task):
+            child = start_job(db, kind='core_source_batch_item', phase='policy_actions',
+                              payload={'round_id':round_id, 'candidate_id':task['candidate_id'],
+                                       'hit_id':task['hit_id']}, reuse_terminal=True)
+            saved = db.fetchone('SELECT status,result FROM jobs WHERE job_id=?', (child,))
+            if saved['status'] == 'done' and saved['result']:
+                return json.loads(saved['result'])
+            with job_scope(db, child):
+                runner = AdmissionRunner(self.dispatcher.workspace)
+                try:
+                    result = runner.run(task['hit_id'], document=self.dispatcher.supplement_document,
+                        mode=self.dispatcher.admission_mode,
+                        model_config=self.dispatcher.admission_model_config,
+                        parser_config=self.dispatcher.parser_config,
+                        budget_microusd=decision['budget_microusd'], max_sections=max_sections,
+                        metadata_step_id=(self.dispatcher.execution_context or {}).get('policy_step_id'))
+                except Exception as error:
+                    raise_if_control(error)
+                    finish_job(db, child, status='failed', error=error)
+                    raise
+                finally:
+                    runner.close()
+                recorded = record_source_receipt(db, child, result)
+                finish_job(db, child, result=recorded)
+                if recorded.get('status') == 'admitted':
+                    paper = db.fetchone('SELECT * FROM papers WHERE paper_id=?', (recorded['paper_id'],))
+                    db.execute("INSERT OR IGNORE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                        ('scout-' + task['hit_id'], paper['paper_id'], paper['title'], paper['raw_sha256'],
+                         paper['source_path'], 'admitted', now()))
+                    db.conn.commit()
+                return recorded
+
+        bundle = run_bounded(self.db.conn,
+            [ParallelTask(item['candidate_id'], lambda db, item=item: worker(db, item)) for item in tasks],
+            max_workers=max_workers)
+        sources = []
+        for identity, outcome in bundle['results'].items():
+            if outcome['status'] == 'done':
+                result = outcome['result']
+                sources.append({'candidate_id':identity, 'status':result.get('status'),
+                                'paper_id':result.get('paper_id'), 'reused':result.get('reused', False)})
+            else:
+                sources.append({'candidate_id':identity, 'status':'failed',
+                                'error_code':outcome.get('code')})
+                if outcome.get('code') == 'outcome_unknown':
+                    raise FrameworkError('outcome_unknown',
+                        'Core source batch has an unresolved original operation')
+        return {'status':'done' if all(item['status'] != 'failed' for item in sources) else 'partial',
+                'core_operation':'process_core_sources', 'sources':sources,
+                'parallel': {'max_workers':bundle['max_workers'], 'tasks':len(tasks)},
+                'scientific_acceptance':False}
 
     def _assess_evidence(self, decision, job):
         client = self.dispatcher.evidence_assessor or getattr(self.dispatcher.coverage_judge, "client", None)

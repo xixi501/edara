@@ -79,6 +79,42 @@ class ScientificValidation(Contract):
         return self
 
 
+class CoreEvidencePolicy(Contract):
+    min_queries: int = Field(default=4, ge=1)
+    max_queries: int = Field(default=8, ge=1)
+    max_rounds: int = Field(default=2, ge=1)
+    max_reads: int = Field(default=4, ge=1)
+    max_evaluations: int = Field(default=2, ge=1)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if self.min_queries > self.max_queries:
+            raise ValueError("Minimum core queries cannot exceed the maximum")
+        return self
+
+
+class FocusedResearchScope(Contract):
+    protocol: Literal["edara.research-scope/focused-v1"] = "edara.research-scope/focused-v1"
+    max_initial_queries: int = Field(default=6, ge=1)
+    max_results_per_query: int = Field(default=12, ge=1)
+    max_core_sources: int = Field(default=8, ge=1, le=12)
+    target_min_core_atoms: int = Field(default=10, ge=1)
+    max_core_atoms: int = Field(default=20, ge=1)
+    max_core_evidence_queries: int = Field(default=120, ge=1)
+    max_core_evidence_reads: int = Field(default=60, ge=1)
+    per_core: CoreEvidencePolicy = Field(default_factory=CoreEvidencePolicy)
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.target_min_core_atoms > self.max_core_atoms:
+            raise ValueError("Core atom target floor cannot exceed the hard ceiling")
+        if self.per_core.max_queries > self.max_core_evidence_queries:
+            raise ValueError("Per-core query allowance cannot exceed the stage ceiling")
+        if self.per_core.max_reads > self.max_core_evidence_reads:
+            raise ValueError("Per-core read allowance cannot exceed the stage ceiling")
+        return self
+
+
 class LiveRunConfig(Contract):
     schema_version: Literal["edara.live-proposal-config/v1"] = "edara.live-proposal-config/v1"
     case_id: str
@@ -100,6 +136,9 @@ class LiveRunConfig(Contract):
         description="Explicit concurrency and rate limits per account, including literature:<provider>; empty uses the legacy constants.")
     max_parallel_tasks: int = Field(default=2, ge=1, le=8,
         description="Host task graph parallelism for this run; the legacy fixed limit is 2.")
+    research_scope: FocusedResearchScope | None = Field(
+        default=None,
+        description="Explicit new-round research scope; absent preserves frozen legacy behavior.")
     memory_contract: Literal["edara.research-memory/v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
         description="Explicit new-run memory and context contract; absent preserves the frozen legacy behavior.")

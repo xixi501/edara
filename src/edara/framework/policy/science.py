@@ -748,19 +748,35 @@ class PolicyScienceService:
                 substantive['round_id'] = research_rounds.active_id(self.conn)
             parameters = decision.get("parameters") or {}
             if action == 'organize_evidence':
-                from .topic_core import action_packet
-                packet = action_packet(self.conn,parameters.get('core_operation'),parameters.get('core_target'))
-                substantive['work_input'] = {key:packet.get(key) for key in ('kind','round_id','core_set_id','target_sha256','packet_sha256')}
+                if parameters.get('core_operation') == 'process_core_sources':
+                    from .topic_core import approved_sources
+                    accepted = approved_sources(self.conn, parameters.get('round_id'))
+                    substantive['work_input'] = ({'kind':'process_core_sources','round_id':parameters.get('round_id'),
+                        'record_id':accepted['record_id'],'review_id':accepted['review']['record_id'],
+                        'candidate_ids':[item['candidate_id'] for item in accepted['result']['items']
+                                         if item['role']=='core']} if accepted else None)
+                else:
+                    from .topic_core import action_packet
+                    packet = action_packet(self.conn,parameters.get('core_operation'),parameters.get('core_target'))
+                    substantive['work_input'] = {key:packet.get(key) for key in ('kind','round_id','core_set_id','target_sha256','packet_sha256')}
             if snapshot["experimental_facts"]:
                 substantive["experimental_facts"] = [value["content_hash"] for value in snapshot["experimental_facts"]]
             if action == "seek_evidence":
-                queries = parameters.get("queries") or ([decision["target"]] if decision.get("target") else [])
-                substantive["work_input"] = {"queries": sorted({" ".join(query.split()) for query in queries}),
-                                             "max_results": parameters.get("max_results", 4)}
-                if parameters.get("evidence_target"):
-                    target = parameters["evidence_target"]
-                    substantive["work_input"]["evidence_target"] = {key: target[key] for key in
-                        ("atom_id", "atom_sha256", "need_id", "requested_need")}
+                if parameters.get('members'):
+                    substantive['work_input'] = {'members': sorted([
+                        {'evidence_target': {key:item['evidence_target'][key] for key in
+                            ('atom_id','atom_sha256','need_id','requested_need')},
+                         'queries': sorted({' '.join(query.split()) for query in item['queries']}),
+                         'max_results': item.get('max_results', 4)} for item in parameters['members']],
+                        key=lambda item: item['evidence_target']['atom_id'])}
+                else:
+                    queries = parameters.get("queries") or ([decision["target"]] if decision.get("target") else [])
+                    substantive["work_input"] = {"queries": sorted({" ".join(query.split()) for query in queries}),
+                                                 "max_results": parameters.get("max_results", 4)}
+                    if parameters.get("evidence_target"):
+                        target = parameters["evidence_target"]
+                        substantive["work_input"]["evidence_target"] = {key: target[key] for key in
+                            ("atom_id", "atom_sha256", "need_id", "requested_need")}
             elif action == "admit_evidence":
                 identity = decision.get("target") or parameters.get("hit_id")
                 hit = row(self.conn, "SELECT * FROM scout_hits WHERE hit_id=?", (identity,)) if identity and has_table(self.conn, "scout_hits") else None

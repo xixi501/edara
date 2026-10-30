@@ -1,5 +1,19 @@
 # 操作、恢复与安全边界
 
+## X120–X122：聚焦范围、并行批次与科研记忆
+
+新轮次显式冻结 `edara.research-scope/focused-v1` 与 `source_selection_policy.max_sources=8`。执行配置必须同时冻结 `max_parallel_tasks=3`；实际并发取本地上限、冻结账户 `concurrent` 和任务数的较小值。旧 execution 没有该 scope 时保持原 12 篇、原 need 上限和串行路径，不能把新字段注入旧冻结配置。
+
+核心来源 Review 通过后，系统生成 `process_core_sources` 批次，由既有 AdmissionRunner 处理每篇来源。原子证据批次必须由 Policy 从系统给出的 eligible target 中选择，每个 member 保留 exact target、need、scope 和 queries；worker 使用独立 SQLite connection/context，子任务按稳定 identity fan-in。单个技术失败不取消其他已发送任务，unknown 或未消费原始响应停在对应恢复边界，不自动重发。
+
+每一轮 atom search 完成后先开放独立 Core Exploration。只有最新 verdict 为 `needs_more` 才能继续下一轮；`sufficient`、`gap` 或预算耗尽后不能再扩搜。每核最多 2 轮、8 个新查询、4 次完整读取和 2 次独立评估；整个 core evidence 阶段最多 120 个新查询、60 次完整读取。缓存复用不增加计数，失败查询和新提交按实际提交计数。
+
+CoreSet 使用 10 个 core 为科学目标、20 个 core 为硬上限。少于 10 个时 CoreSet Draft 必须带 `core_count_gap`，独立 Review 接受后才可继续；超过 20 个直接拒绝。Core Exploration v2 的四类覆盖账使用 `found / not_observed / not_applicable / insufficient`，其中 `found` 必须引用本包 trace 中的查询、读文或事实。
+
+Policy 默认科研记忆不重复列出完整 round、provider error、重试、stale 或格式恢复过程；只保留仍未解决且阻止下一步的稳定动作码。原始 jobs/calls/raws/processing 仍是恢复与费用权威，历史或细节通过 inspect 按需读取。旧 observation 不迁移、不改写。
+
+`model-json-empty-key-member/v1` 只接受“逗号后空键冒号包裹一个对象数组元素”的单一结构候选；删除冗余 `"":` 后必须恰好形成一个完整 JSON 对象。完整 JSON、多个候选、非数组位置和仍不合法的结构拒绝。原 raw、processing failure、attempt 和费用保持。
+
 来源待处理性能诊断应区分历史unknown与当前来源所属调用。反向祖先预选只减少无关历史读取，不能清除unknown或允许重发；正常pause排空后更新源码，再按原control_revision恢复已捕获响应。X75本次定向39项通过，真实只读结果等同，172条SQL减至4条。
 
 完整settled响应若重复写入集合字段，先用原output-recovery-preview核对json-empty-members/v1的结构证明及pending状态，再由普通resume消费；不得通过json.loads的默认覆盖行为手工重写响应。仅在空占位结构不合法且剩余集合值唯一时追加本地回执。unknown、截断、不同非空值、兼容空值及标量判词冲突仍拒绝。单次原attempt与费用保留，后续模型Critic照常独立评审。

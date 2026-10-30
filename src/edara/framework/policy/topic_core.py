@@ -123,7 +123,8 @@ def _review_for(conn, draft):
     """Do not buy another vote for unchanged rejected content and source scope."""
     values = records(conn,round_id=draft['round_id'])
     same = {r['record_id'] for r in values if r['kind']=='core_draft' and r['result']==draft['result']
-            and all(_material(r).get(k)==_material(draft).get(k) for k in ('atoms','sources','paper_selection','core_sources'))}
+            and all(_material(r).get(k)==_material(draft).get(k)
+                    for k in ('atoms','sources','paper_selection','core_sources','core_portfolio'))}
     return next((r for r in reversed(values) if r['kind']=='core_review' and r['target_id'] in same),None)
 
 
@@ -189,6 +190,16 @@ def _topic(conn):
     value = saved['payload']
     return {'topic':value['topic'],'questions':value['questions'],
             'scope_rq_ids':value['scope_rq_ids'],'required_rq_ids':value['scope_rq_ids']}
+
+
+def _core_portfolio(conn):
+    from . import research_scope
+    scope = research_scope.current(conn)
+    if scope is None:
+        return None
+    return {'protocol': scope['protocol'],
+            'target_min_core_atoms': scope['target_min_core_atoms'],
+            'max_core_atoms': scope['max_core_atoms']}
 
 
 def _scope_sources(sources, atoms):
@@ -276,7 +287,8 @@ def action_packet(conn, operation, target_id=None):
         return contracts.build_packet(kind=operation,topic=topic,round_id=identity,
             atoms=material['atoms'],sources=_scope_sources(material['sources'],material['atoms']),
             paper_selection={'packet':selection['packet'],'result':selection['result']}, revision_context=revision,
-            core_sources=source_selection,source_selection_policy=policy)
+            core_sources=source_selection,source_selection_policy=policy,
+            core_portfolio=_core_portfolio(conn))
     draft = core or _latest(conn,'core_draft',round_id=identity)
     if not draft or target_id and operation=='core_review' and target_id!=draft['record_id']:
         raise FrameworkError('topic_core_draft_required','Review the exact current core proposal')
@@ -295,7 +307,8 @@ def action_packet(conn, operation, target_id=None):
             atoms=material['atoms'],sources=material['sources'],
             core_set={'core_set_id':draft['record_id'],'draft':draft['result']},
             paper_selection={'packet':selection['packet'],'result':selection['result']} if frozen_selection else None,
-            core_sources=source_selection,source_selection_policy=policy)
+            core_sources=source_selection,source_selection_policy=policy,
+            core_portfolio=_core_portfolio(conn))
     if operation=='core_exploration':
         if not core or target_id not in {x['atom_id'] for x in _members(core)}:
             raise FrameworkError('topic_core_member_required','Assess an independently selected core, not any newly extracted unit')
@@ -304,7 +317,8 @@ def action_packet(conn, operation, target_id=None):
         material = _material(core)
         return contracts.build_packet(kind=operation,topic=topic,round_id=identity,
             atoms=material['atoms'],sources=material['sources'],
-            core_set={'core_set_id':core['record_id'],'draft':core['result']},target=target,exploration=trace)
+            core_set={'core_set_id':core['record_id'],'draft':core['result']},target=target,exploration=trace,
+            core_portfolio=_core_portfolio(conn))
     raise FrameworkError('topic_core_action_invalid','Unknown evidence-organization operation')
 
 
@@ -479,6 +493,15 @@ def _projection(conn, identity, *, detail=False):
             base['operations'].append({'operation':'core_sources_draft','summary':'Select up to twelve source papers by Topic coverage and redundancy; preserve all other candidates'})
         if stage=='core_sources_review':
             base['operations'].append({'operation':'core_sources_review','target_id':source_draft['record_id'],'summary':'Independently review the exact source selection before source processing'})
+        from . import research_scope as scope_module
+        if stage == 'source_reading' and scope_module.current(conn, round_id=identity) is not None:
+            batch = materials.core_source_batch(conn, identity, source_selection) if source_selection else []
+            if batch:
+                base['core_source_batch'] = {'candidate_ids': [item['candidate_id'] for item in batch],
+                                             'hit_ids': [item['hit_id'] for item in batch],
+                                             'paper_ids': [item['paper_id'] for item in batch if item.get('paper_id')]}
+                base['operations'].append({'operation':'process_core_sources',
+                    'summary':'Process the independently reviewed core source papers in bounded parallel batches'})
         if stage in {'core_selection','core_revision'}:
             base['operations'].append({'operation':'core_draft','summary':'Propose the nonredundant Topic core set before any Idea'})
         if stage=='core_review':
@@ -487,6 +510,9 @@ def _projection(conn, identity, *, detail=False):
         # queries, reading or a concrete revision can expose a different packet.
         available = []
         for task in base['operations']:
+            if task['operation'] == 'process_core_sources':
+                available.append(task)
+                continue
             try:
                 packet = action_packet(conn,task['operation'],task.get('target_id'))
                 if not saved_output(conn,task['operation'],packet):
@@ -499,10 +525,13 @@ def _projection(conn, identity, *, detail=False):
         return base
     base['core_set_id']=core['record_id']
     members=_members(core);counts['required']=len(members)
+    from . import research_scope
+    focused = research_scope.current(conn) is not None
     for item in members:
         assessment=_latest(conn,'core_exploration',round_id=identity,target_id=item['atom_id'])
         valid=bool(assessment and assessment['packet'].get('core_set_id')==core['record_id'])
         state=assessment['status'] if valid else 'unreviewed'
+        budget = research_scope.core_usage(conn,item['atom_id'],round_id=identity) if focused else None
         limits=[];blocking=[];trace={};current_packet=None
         try:
             target=_target(conn,core,item['atom_id'])
@@ -514,7 +543,8 @@ def _projection(conn, identity, *, detail=False):
                 material=_material(core)
                 current_packet=build_packet(kind='core_exploration',topic=_topic(conn),round_id=identity,
                     atoms=material['atoms'],sources=material['sources'],
-                    core_set={'core_set_id':core['record_id'],'draft':core['result']},target=target,exploration=trace)
+                    core_set={'core_set_id':core['record_id'],'draft':core['result']},target=target,exploration=trace,
+                    core_portfolio=_core_portfolio(conn))
                 if current_packet['packet_sha256']!=assessment['packet_sha256']:
                     state='unreviewed';valid=False;blocking=['core_exploration_changed']
             limits=trace.get('limitations',[])
@@ -526,13 +556,15 @@ def _projection(conn, identity, *, detail=False):
         else:counts['pending']+=1
         member={'atom_id':item['atom_id'],'role':'core','reason':item['reason'],'rq_ids':item['rq_ids'],
             'state':state,'limitations':list({canonical(v):v for v in [*item.get('limitations',[]),*limits]}.values()),
-            'assessment_id':assessment['record_id'] if assessment else None,'blocking_reasons':blocking}
+            'assessment_id':assessment['record_id'] if assessment else None,'blocking_reasons':blocking,
+            **({'evidence_budget':budget} if budget is not None else {})}
         if valid:
             context = _assessment_context(conn, assessment)
             member['assessment']={k:context[k] for k in ('verdict','reason','developments','applicability','limitations','gap','next_searches',
-                'explanatory_annotations','explanation_operation_id','explanation_processing_id') if k in context}
+                'relation_coverage','explanatory_annotations','explanation_operation_id','explanation_processing_id') if k in context}
         base['members'].append(member)
         if (state not in {'sufficient','gap','technical_wait'} and trace.get('queries')
+                and (not focused or research_scope.evaluation_allowed(conn,item['atom_id'],round_id=identity))
                 and not (valid and assessment)):
             base['operations'].append({'operation':'core_exploration','target_id':item['atom_id'],
                 'identity':item['atom_id'],

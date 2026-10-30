@@ -1,28 +1,33 @@
 """Bounded source selection preserves candidates and needs two independent gates."""
 from copy import deepcopy
 import json
+import threading
 
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.execution.context import execution_scope
+from edara.framework.execution.context import execution_scope, job_scope
+from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.output_catalog import contract_for_call
 from edara.framework.execution.store import canonical
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import now
 from edara.framework.policy import research_rounds, topic_core as core, topic_core_contracts as contracts
+from edara.framework.policy.actions import ResearchActions
+from edara.framework.policy.dispatch import Dispatcher
+from edara.framework.policy.entrypoints import start_job
 from edara.framework.policy.topic_core_materials import reading_priority
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_p1a_live_ledger import _profile
 from tests.framework.test_policy_run_requirements import NoHits, choose
 from tests.framework.test_policy_research_loop import ObservingPolicy, run_policy
-from tests.framework.test_research_rounds import research, make_round_request, start_round, policy_config
+from tests.framework.test_research_rounds import research, make_round_request, start_round, policy_config, CAP
 from tests.framework.test_topic_core_contracts import topic
 from tests.framework.test_topic_core_gate import Harness, _prepare_sources, _trace, ATOMS
 from edara.framework.policy.atom_evidence import atom_binding
 
 
-def source_packet(count=14):
+def source_packet(count=14, *, policy=None):
     candidates = [{"candidate_id":"candidate-"+str(i),"source_identity":"source-"+str(i),
                    "title":"Distinct technical source "+str(i),"abstract":"A source approach",
                    "source":"original_input" if i==0 else "fixture",
@@ -31,7 +36,8 @@ def source_packet(count=14):
     result = {"items":[{"candidate_id":c["candidate_id"],"verdict":"accepted","reason":"Topic relevance"}
                        for c in candidates]}
     return contracts.build_packet(kind="core_sources_draft",topic=topic(),round_id="round-1",
-        paper_selection={"packet":selection,"result":result},source_selection_policy=contracts.SOURCE_POLICY)
+        paper_selection={"packet":selection,"result":result},
+        source_selection_policy=policy or contracts.SOURCE_POLICY)
 
 
 def source_choices(packet, selected):
@@ -70,6 +76,63 @@ def test_model_can_choose_tail_source_without_seed_or_processed_preference():
     assert contracts.validate_core_sources_review(source_review(reviewed),reviewed).verdict=="accepted"
     assert "maxItems" not in str(contracts.output_schema("core_draft",
         contracts.build_packet(kind="core_draft",topic=topic(),round_id="round-1")))
+
+
+def test_reviewed_core_sources_process_in_bounded_parallel_batch(research, tmp_path, monkeypatch):
+    db, _, contract = research
+    research_rounds._initialize(db.conn)
+    round_id = 'round-source-batch'
+    from edara.framework.p1a.db import now
+    stored = {'round_id':round_id, 'evidence_search_policy':research_rounds.POLICY,
+              'processing_policy':None, 'request':{},
+              'topic_contract_version':contract['version_id']}
+    db.execute("INSERT INTO policy_research_rounds VALUES(?,?,?,?,?)",
+        (round_id, 'source-batch', 'scope', json.dumps(stored), now()))
+    db.conn.commit()
+    tasks = [{'candidate_id':'hit-'+str(i), 'hit_id':'hit-'+str(i),
+              'paper_id':None, 'title':'Source '+str(i), 'source':'fixture'} for i in range(3)]
+    monkeypatch.setattr(core, 'approved_sources',
+        lambda *args, **kwargs: {'record_id':'accepted', 'review':{'record_id':'review'}})
+    monkeypatch.setattr('edara.framework.policy.topic_core_materials.core_source_batch',
+        lambda *args, **kwargs: tasks)
+    barrier = threading.Barrier(3)
+    from edara.framework.scout.admission import AdmissionRunner
+    def run(self, hit_id, **kwargs):
+        barrier.wait(timeout=5)
+        if hit_id == 'hit-0':
+            return {'status':'admitted', 'paper_id':'p', 'evidence':1,
+                    'source_state':{'paper_id':'p','document_sha256':'raw-hash'},
+                    'scientific_acceptance':False}
+        return {'status':'no_relevant_sections', 'paper_id':None, 'evidence':0,
+                'source_state':{'paper_id':None}, 'scientific_acceptance':False}
+    monkeypatch.setattr(AdmissionRunner, 'run', run)
+    dispatcher = Dispatcher(tmp_path, mode='fake', admission_mode='fake')
+    decision = {'budget_microusd':100_000, 'parameters':{'round_id':round_id}}
+    with execution_scope(db, kind='parallel-source-fixture', budget_microusd=CAP,
+            config={'mode':'fake','round_id':round_id,'evidence_search_policy':research_rounds.POLICY,
+                    'max_parallel_tasks':3}):
+        parent = start_job(db, kind='policy_seek_evidence', phase='policy_actions', payload={})
+        with job_scope(db, parent):
+            result = ResearchActions(dispatcher, db)._process_core_sources(decision, parent)
+    assert result['status'] == 'done'
+    assert result['parallel'] == {'max_workers':3, 'tasks':3}
+    assert [item['candidate_id'] for item in result['sources']] == ['hit-0','hit-1','hit-2']
+    assert [item['status'] for item in result['sources']] == ['admitted','no_relevant_sections','no_relevant_sections']
+    assert research_rounds.source_admission_receipts(db.conn, 'p', round_id=round_id)[0]['kind'] == 'core_source_batch_item'
+
+
+def test_focused_source_limit_keeps_frozen_legacy_replay():
+    policy = {**contracts.SOURCE_POLICY, "max_sources": 8}
+    focused = source_packet(policy=policy)
+    accepted = source_choices(focused, {"candidate-" + str(i) for i in range(8)})
+    assert len(contracts.validate_core_sources(accepted, focused).items) == 8
+    rejected = source_choices(focused, {"candidate-" + str(i) for i in range(9)})
+    with pytest.raises(FrameworkError, match="frozen limit"):
+        contracts.validate_core_sources(rejected, focused)
+    legacy = source_packet()
+    assert contracts.SOURCE_POLICY["max_sources"] == 12
+    assert len(contracts.validate_core_sources(
+        source_choices(legacy, {"candidate-" + str(i) for i in range(12)}), legacy).items) == 12
 
 
 @pytest.mark.parametrize("selected",[set(),{"candidate-"+str(i) for i in range(13)}])

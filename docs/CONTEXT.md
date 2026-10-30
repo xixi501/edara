@@ -1,5 +1,11 @@
 # E-DARA 上下文与决策记录
 
+X120–X122（2026-10-30）确定新的新轮次执行边界：检索预算按 core 而不是按四种关系分别累积；最多 8 篇核心来源和 20 个 core atom，目标软下限为 10。每核首轮至少 4 个新查询并在搜索后先做独立评估，只有 `needs_more` 才允许第二轮；整个 core evidence 阶段硬顶 120 个新查询和 60 次完整读取。四种关系仍是判断维度，Core Exploration v2 通过覆盖账逐项声明，不强制每类都有来源。
+
+来源 Review 通过后按最多 3 篇批处理；Policy 从系统提供的 eligible 目录中一次选择最多 3 个 atom need。worker 使用独立连接和 context，child job、R2 预算、terminal reuse、independent Critic 与 unknown 不重发边界保持。批次只 fan-in 科研摘要和 detail refs，不把 worker 全历史复制给 Policy。
+
+新 Policy 投影默认使用科研记忆：命题、条件、关系、负面/边界结果、Review findings、科学 gap、当前必要动作码和真实预算。provider/JSON/重试/stale 等原始流水继续保存在 jobs、calls、raws 与 processing receipts，供恢复和 inspect；解决后不再进入默认上下文。旧冻结请求继续按原 projection 精确回放。当前 `exec-d6b9...` 保持 `paused / revision 39`，新设计不恢复或改写该轮。
+
 523ea68已正常恢复第38步17项关系响应，原调用、单次attempt、失败及2182 microUSD保持，恢复模型调用0；独立关系Critic随后完成。第40步又完成另一核心补证，目前2/15 sufficient，第41步已付Policy响应正常暂停保存。Topic已结算4998151 microUSD，历史unknown占用771860未变。X75简化source_pending：先定位未决调用的可能所属动作，再执行原归属核验；39项定向通过，真实只读结果一致，10.715秒/172条SQL降为0.008秒/4条，无数据库写入。证据pending_source_ancestors_20261030。
 
 42df9dd真实恢复已正常发布call-bb1c原sufficient，全部原call/operation/attempt/失败保留，新增模型调用0，当前2/15 sufficient。旧第37步已付选择由系统判stale，第38步转向另一核心ev-7ec22。补证期间系统自行完成一次关系draft有界纠错（3791 microUSD），随后另一份17项关系响应的limitations重复为空字符串和非空列表，2182 microUSD已结算；已暂停到revision35。X54新结构证明只处理不合法空容器占位，148项相关测试通过，真实只读预览/pending ready，无数据库写入。完整来源暂停/正常resume恢复到plan_reviewed通过（216.15秒），原调用不重买，终态重放无新增调用；证据empty_duplicate_members_20261030。
@@ -502,6 +508,7 @@ git log -1 --oneline
 - 方向树 breadth/depth 与预算的最佳组合；P2 验证。
 - 不做抽象摘要是否会导致上下文超限；P1a/P1b 观察。
 - P3 只做可读性验收，科学有效性仍未证明；P4 可选人工盲评/baseline。
+- X120–X122 已完成实现与离线主链验证前，不把并发能力、紧凑上下文或批次通过当成真实科研完成。
 
 ## 11. 维护规则
 

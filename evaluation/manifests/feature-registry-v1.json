@@ -36608,6 +36608,340 @@
           "note": "194 distinct checks pass, including full fresh workflow to plan_reviewed. Real resume pending."
         }
       }
+    },
+    {
+      "feature_id": "P333-X120",
+      "title": "Focused core evidence scope with evaluation-first search",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Core source discovery and atom evidence exploration expanded to many sequential queries and needs; per-action limits did not bound a core or the whole evidence stage.",
+      "expected_behavior": "Freeze a focused new-round profile with at most eight core sources, a soft target floor of ten core atoms and a hard ceiling of twenty. Each started core gets four queries covering support, counterexample, boundary and extension, at most two rounds and eight queries in total, and at most four full source reads. Require independent exploration after each round; only needs_more reopens search. Cap the stage at 120 new queries and 60 reads. Require a four-dimension relation coverage ledger and an explicit core_count_gap below the soft floor. Preserve old frozen twelve-source and uncapped-core observations exactly.",
+      "non_goals": [
+        "No scientific acceptance, forced relation quota, manual status update or mutation of old runs."
+      ],
+      "authoritative_docs": [
+        "docs/CONTEXT.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "New-round configuration and source selection",
+        "CoreSet validation and independent Review",
+        "Atom evidence budgets and Policy orchestration"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X114",
+          "P333-X119"
+        ],
+        "components": [
+          "Extend existing topic-core contracts, atom evidence counters and Policy offers; no parallel controller."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "82d0bbaa248f3c830181d5abf598f888e1778759",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "b668b9365c887b11a5a8bd0ec0738d9e4ac621158d6de72d7943204aacb48dbf"
+          },
+          {
+            "path": "src/edara/framework/policy/research_rounds.py",
+            "sha256": "87f2f97d0002ba068c78f2e23ddd46a926db4b75c14111346a0173c3a1902680"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core_contracts.py",
+            "sha256": "731aa958bc45bf940b1949421f03904fe345e0a2483620c609cc24194e633c79"
+          },
+          {
+            "path": "src/edara/framework/policy/atom_evidence.py",
+            "sha256": "74ddb435e856f4b81e5d197d139e8a1d9db1ddeba4736a0e253e4e040b4e2d15"
+          }
+        ],
+        "input_bundle_sha256": "0456ae8377c3e00ac8d0ba5ad61ebae481696755a06468520a65a01e7045d8eb",
+        "observation": "Registered before implementation on a clean 82d0bba clone. Real execution exec-d6b9 remains paused at revision 39 and is not reused."
+      },
+      "implementation": {
+        "boundary": "Add a focused research-scope contract consumed by new rounds only. Reuse existing official records, source Review, Policy offers, need rounds and Core Exploration; old frozen observations replay without reinterpretation.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/policy/research_rounds.py",
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/topic_core_materials.py",
+          "src/edara/framework/policy/atom_evidence.py",
+          "src/edara/framework/policy/research_scope.py",
+          "src/edara/framework/policy/offers.py",
+          "tests/framework/test_core_source_selection.py",
+          "tests/framework/test_topic_core_contracts.py",
+          "tests/framework/test_atom_evidence_sources.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_core_source_selection.py::test_focused_source_limit_keeps_frozen_legacy_replay",
+          "tests/framework/test_topic_core_contracts.py::test_core_count_has_soft_floor_and_hard_ceiling",
+          "tests/framework/test_atom_evidence_sources.py::test_focused_core_evidence_budget_and_evaluation_first"
+        ],
+        "metrics": [
+          {
+            "metric_id": "focused_scope_enforced",
+            "evidence_field": "checks.focused_scope_enforced",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline configuration, contract and fixed-provider regression only; no science claim."
+        }
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "passed",
+          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
+          "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+          "real_model_calls": 0
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
+      "feature_id": "P333-X121",
+      "title": "Bounded parallel source processing and atom evidence batches",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Accepted core papers and independent atom evidence needs were processed by serial Python loops despite an unused max_parallel_tasks configuration.",
+      "expected_behavior": "Run approved core-source processing and Policy-selected atom evidence targets in batches of at most three isolated workers, respecting account capacity. Persist every child under the existing R2 job tree, reuse terminal results, preserve deterministic ordering and stop on unknown or unresolved operations without resending.",
+      "non_goals": [
+        "No new scheduler, financial ledger, scientific acceptance route or unbounded model-created agents."
+      ],
+      "authoritative_docs": [
+        "docs/CONTEXT.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Core source processing after independent Review",
+        "Policy atom evidence target selection",
+        "Existing execution context, operations and shared capacity"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X120"
+        ],
+        "components": [
+          "Reuse AdmissionRunner, atom_evidence.run, execution child jobs, account limits and bounded thread workers."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "82d0bbaa248f3c830181d5abf598f888e1778759",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/live.py",
+            "sha256": "b668b9365c887b11a5a8bd0ec0738d9e4ac621158d6de72d7943204aacb48dbf"
+          },
+          {
+            "path": "src/edara/framework/execution/context.py",
+            "sha256": "29cf56353c752a4342210f5ec039027f7a7494701cb977a8ac38fe51e9827128"
+          },
+          {
+            "path": "src/edara/framework/scout/admission.py",
+            "sha256": "56ca3f06a8b6336336b05f644f151ef8702c725ffdc1b9cd6e53738ff477188b"
+          },
+          {
+            "path": "src/edara/framework/policy/atom_evidence.py",
+            "sha256": "74ddb435e856f4b81e5d197d139e8a1d9db1ddeba4736a0e253e4e040b4e2d15"
+          }
+        ],
+        "input_bundle_sha256": "89e3f3b3478bc40129ee245f26cddcd74dc47eb5d5cb573ca613d52513f97b90",
+        "observation": "Registered before implementation. The only max_parallel_tasks occurrence is its declaration; source and atom loops are serial."
+      },
+      "implementation": {
+        "boundary": "Use one bounded thread fan-out helper with copied execution context and one SQLite connection per worker. Reuse existing child jobs, operation claims, budgets, terminal retry and Critic gates.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/context.py",
+          "src/edara/framework/execution/parallel.py",
+          "src/edara/framework/scout/admission.py",
+          "src/edara/framework/policy/atom_evidence.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/p1a/db.py",
+          "tests/framework/test_atom_evidence_sources.py",
+          "tests/framework/test_core_source_selection.py",
+          "tests/framework/test_execution_operations.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_atom_evidence_sources.py::test_atom_evidence_batch_runs_concurrently_and_caps_workers",
+          "tests/framework/test_atom_evidence_sources.py::test_atom_evidence_batch_partial_failure_preserves_other_results",
+          "tests/framework/test_core_source_selection.py::test_reviewed_core_sources_process_in_bounded_parallel_batch",
+          "tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan"
+        ],
+        "metrics": [
+          {
+            "metric_id": "bounded_parallelism_verified",
+            "evidence_field": "checks.bounded_parallelism_verified",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "no_duplicate_paid_send",
+            "evidence_field": "checks.no_duplicate_paid_send",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Fixed fake provider concurrency and recovery checks; no real scientific claim."
+        }
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "passed",
+          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
+          "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+          "real_model_calls": 0
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
+      "feature_id": "P333-X122",
+      "title": "Research-only context memory with execution diagnostics separated",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Policy model input repeatedly includes atom round history, stale technical records and raw failure strings, while an unambiguous empty-key JSON defect can keep a valid paid response blocked.",
+      "expected_behavior": "Keep complete execution history in persisted jobs, calls, raws and processing receipts, but project only scientific content and unresolved actionable codes into the default Policy context. Summarize atom needs into compact per-core relation coverage and detail references. Recover only an unambiguous empty-string object key wrapping an object member, preserving the original raw, failure and fee. Old frozen requests continue to replay their original projections.",
+      "non_goals": [
+        "No deletion or rewriting of execution history, no hidden scientific acceptance and no ambiguous model-output guessing."
+      ],
+      "authoritative_docs": [
+        "docs/CONTEXT.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy observation and selection packet",
+        "Core exploration summaries",
+        "Model JSON processing and audit detail inspection"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X120",
+          "P333-X121"
+        ],
+        "components": [
+          "Extend existing observation projection, atom need projection and model-json processing; no alternate memory store."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "82d0bbaa248f3c830181d5abf598f888e1778759",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/topic_core_contracts.py",
+            "sha256": "731aa958bc45bf940b1949421f03904fe345e0a2483620c609cc24194e633c79"
+          },
+          {
+            "path": "src/edara/framework/policy/observation_projection.py",
+            "sha256": "b7077a5237da25d06245cc613b40fb6b9ecb1879a0aadcc4b43dac8938163cf5"
+          },
+          {
+            "path": "src/edara/framework/execution/json_syntax.py",
+            "sha256": "5b9af8efdb0ef0da2dfcfa385eefd6c687c60e089bb0037e78f4be610b830d07"
+          }
+        ],
+        "input_bundle_sha256": "1fe95375c33a69900123cdbd8dcee0756e280a47dd62ad62e9904b1187305da4",
+        "observation": "Registered before implementation. Policy step 41 input was about 749k characters and its settled relation response failed at char 612 on an extra empty key."
+      },
+      "implementation": {
+        "boundary": "Projection changes are wire-only; original jobs and method JSON remain authoritative. JSON recovery accepts only the exact redundant empty-key object member shape and rejects ambiguous variants.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/json_syntax.py",
+          "src/edara/framework/execution/operations.py",
+          "src/edara/framework/policy/observation_projection.py",
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "tests/framework/test_json_syntax.py",
+          "tests/framework/test_policy_observation_projection.py",
+          "tests/framework/test_topic_core_contracts.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_json_syntax.py::test_empty_object_key_member_is_unambiguously_repaired",
+          "tests/framework/test_policy_observation_projection.py::test_research_memory_omits_resolved_execution_errors",
+          "tests/framework/test_topic_core_contracts.py::test_core_exploration_requires_relation_coverage_ledger"
+        ],
+        "metrics": [
+          {
+            "metric_id": "raw_execution_history_retained",
+            "evidence_field": "checks.raw_execution_history_retained",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "research_context_excludes_resolved_errors",
+            "evidence_field": "checks.research_context_excludes_resolved_errors",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Projection and parser regression; the saved step-41 response is read only."
+        }
+      },
+      "maintenance": {
+        "offline_validation": {
+          "status": "passed",
+          "evidence": "evaluation/manifests/focused-parallel-memory-20261030.json",
+          "source_version": "41d7984d403be2feba4d07827c2ba82468d63e573ae6c09f8211514701018e3e",
+          "real_model_calls": 0
+        }
+      },
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
     }
   ],
   "registry_id": "edara-public-features",

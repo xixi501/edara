@@ -454,6 +454,7 @@ def policy_detail_refs(view):
 
 DECISION_PROJECTION = "policy-observation/v2"
 ATOM_DECISION_PROJECTION = "policy-observation/v3"
+RESEARCH_ONLY_PROJECTION = "policy-observation/v4"
 
 
 def _fields(value, names):
@@ -477,18 +478,23 @@ def compact_decision_observation(view, *, atom_summary=False):
     findings and exact detail identities remain available without changing the
     authoritative snapshot or using model-generated summaries.
     """
-    projection_version = ATOM_DECISION_PROJECTION if atom_summary else DECISION_PROJECTION
+    research_only = view.get("research_scope") is not None
+    projection_version = (RESEARCH_ONLY_PROJECTION if research_only else
+                          ATOM_DECISION_PROJECTION if atom_summary else DECISION_PROJECTION)
     if view.get("model_projection", {}).get("version") == projection_version:
         return deepcopy(view)
     result = _fields(view, ("schema_version", "observation_id", "scientific_snapshot_token",
         "review_policy_version", "completion_target", "offer_contract_version", "mandate", "focus",
-        "active_candidate_artifact_ids", "budget", "search_availability", "search_limits",
+        "active_candidate_artifact_ids", "budget", "search_availability", "search_limits", "research_scope",
+        "core_evidence_budget",
         "atom_evidence_limits", "atom_evidence_targets", "atom_evidence_needs", "search_obligations", "literature_preferences", "retained_billing_liabilities",
         "research_tree", "round_id", "research_round", "topic_core",
         "coverage_scope", "coverage_unavailable", "research_blockers", "requests", "rejected_conclusions",
         "author_review_routing", "pending_author_reviews", "preparation_responsibility",
         "preparation_guidance", "preparation_design_tasks", "preparation_task_runtime", "preparation_tasks"))
-    if atom_summary:
+    if research_only:
+        result['atom_evidence_needs'] = [atom_research_memory(n, view) for n in view.get('atom_evidence_needs', [])]
+    elif atom_summary:
         result['atom_evidence_needs'] = [atom_need_summary(n) for n in view.get('atom_evidence_needs', [])]
     research = view.get("research") or {}
     result["research"] = _fields(research, ("topic_contract", "current_selection", "selection_revision", "review_policy_version"))
@@ -607,12 +613,86 @@ def compact_decision_observation(view, *, atom_summary=False):
     result["search_directions"] = deepcopy(view.get("search_directions", []))
     result["search_history"] = [_fields(item, ("job_id", "query", "status", "work_count", "error_code", "partial"))
                                   for item in view.get("search_history", [])]
+    if research_only:
+        result["technical_pending"] = [_actionable(item, (
+            "code", "error_code", "status", "version_id", "job_id", "operation_id", "required_action"))
+            for item in result["technical_pending"]]
+        result["technical_pending"] = [item for item in result["technical_pending"]
+                                        if item.get("code") or item.get("error_code") or item.get("required_action")]
+        result["source_pending"] = [_actionable(item, (
+            "status", "paper_id", "hit_id", "required_action", "error_code"))
+            for item in result["source_pending"]]
+        result["source_pending"] = [item for item in result["source_pending"]
+                                     if item.get("error_code") or item.get("required_action")]
+        result["output_pending"] = [_actionable(item, (
+            "step_id", "status", "required_action", "classification", "error_code"))
+            for item in result["output_pending"]]
+        result["output_pending"] = [item for item in result["output_pending"]
+                                     if item.get("error_code") or item.get("required_action")]
+        for execution in result["runtime"]["executions"]:
+            execution.pop("error", None)
+            execution["blocking_reasons"] = [_actionable(item, ("code", "scope"))
+                for item in execution.get("blocking_reasons", [])]
+        result["search_history"] = [_fields(item, ("job_id", "query", "status", "work_count", "partial"))
+                                    for item in result["search_history"]]
+        result["recent_steps"] = []
     result["model_projection"] = {"version": projection_version, "full_observation_sha256": _hash(view),
         "omitted": {"duplicate_artifacts": "One authoritative research.artifacts list; candidates contain references only",
                     "family_admissions": "Historical full inputs remain on the family and original action jobs",
                     "historical_outcomes": max(0, len(view.get("outcomes", [])) - len(result["outcomes"])),
                     "terminal_executions": "Inspect the executions directory for full history"},
         "detail_refs": [_page_reference(name) for name in pages]}
+    return result
+
+
+def _actionable(value, fields):
+    if not isinstance(value, dict):
+        return value
+    result = {key: deepcopy(value[key]) for key in fields if key in value and value[key] is not None}
+    return result
+
+
+def atom_research_memory(need, view):
+    """Compact scientific memory without search/provider/processing history."""
+    target = need.get('target') or {}
+    result = _fields(need, ('need_id', 'rounds', 'queries', 'reads',
+        'consecutive_no_progress', 'stop_reason', 'scientific_sufficiency', 'support_gap_closed'))
+    result['target'] = _fields(target, ('atom_id', 'atom_sha256', 'proposition', 'mechanism',
+                                        'conditions', 'measurement', 'requested_need', 'search_scope', 'limits'))
+    result['projection'] = 'atom-research-memory/v1'
+    result['history'] = []
+    relation_coverage = None
+    member = next((item for item in (view.get('topic_core') or {}).get('members', [])
+                   if item.get('atom_id') == target.get('atom_id')), None)
+    if member and isinstance(member.get('assessment'), dict):
+        relation_coverage = deepcopy(member['assessment'].get('relation_coverage'))
+    if relation_coverage is not None:
+        result['relation_coverage'] = relation_coverage
+    for record in need.get('history', []):
+        body = record.get('result') or {}
+        if not isinstance(body, dict):
+            continue
+        search = body.get('search') or {}
+        summary = {
+            'job_id': record.get('job_id'),
+            'ordinal': record.get('ordinal'),
+            'status': record.get('status'),
+            'new_fact_count': body.get('new_fact_count', 0),
+            'search_outcome': body.get('search_outcome'),
+            'queries': len(search.get('query_results', [])),
+            'duplicate_source_refs': body.get('duplicate_source_refs', []),
+            'reused_source_refs': body.get('reused_source_refs', []),
+            'detail_ref': _detail('job', record.get('job_id')),
+        }
+        summary['reads'] = [{key: deepcopy(item[key]) for key in
+            ('status','paper_id','source_ref','hit_id','evidence','scientific_acceptance') if key in item}
+            for item in body.get('reads', [])]
+        summary['cards'] = [_fields(card, (
+            'evidence_id','edge_id','actual_relation','reason','conditions','measurement',
+            'limitations','requested_need','source_ref','source_identity','source_family',
+            'paper_id','section_id','review_id','review_verdict','independence',
+            'scientific_acceptance','detail_ref')) for card in body.get('cards', [])]
+        result['history'].append(summary)
     return result
 
 

@@ -316,7 +316,10 @@ def _annotate_current_feedback(view):
 
 
 @scoped_read
-def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None, protocol="research/offers-v2", search_limits=None, search_sources=None, execution_id=None, include_action_menu=True, include_search_audit=True):
+def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
+             protocol="research/offers-v2", search_limits=None, search_sources=None,
+             execution_id=None, include_action_menu=True, include_search_audit=True,
+             research_scope=None):
     from .science import PolicyScienceService
     owns = not conn.in_transaction
     if owns:
@@ -574,7 +577,9 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             view["source_states"].extend(s for s in sources(conn) if s["paper_id"] in missing_sources)
         from .search_contract import limits, availability
         from ..scout.runner import search_history
-        view["search_limits"] = limits({"search_limits": search_limits or {}})
+        view["research_scope"] = research_scope
+        view["search_limits"] = limits({"search_limits": search_limits or {},
+                                        "research_scope": research_scope})
         atom_config = {}
         if execution_id and has_table(conn, 'execution_state'):
             config_row = conn.execute('SELECT config_json FROM execution_state WHERE execution_id=?', (execution_id,)).fetchone()
@@ -618,6 +623,15 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             view['atom_evidence_needs'] = evidence_needs(conn)
             if research_rounds.active_id(conn) is not None:
                 view['atom_evidence_needs'] = [n for n in view['atom_evidence_needs'] if research_rounds.allows_evidence(conn,n['target']['atom_id'],round_id=research_rounds.scope_id(conn))]
+            if research_scope is not None:
+                from . import research_scope as scope_module
+                atoms = [item["atom_id"] for item in view["atom_evidence_targets"]]
+                view["core_evidence_budget"] = {
+                    "usage": {atom: scope_module.core_usage(conn, atom) for atom in atoms},
+                    "stage": scope_module.stage_usage(conn),
+                    "search_allowed": {atom: scope_module.search_allowed(conn, atom) for atom in atoms},
+                    "evaluation_allowed": {atom: scope_module.evaluation_allowed(conn, atom) for atom in atoms},
+                }
         if search_sources is None and has_table(conn, "policy_runs"):
             latest = conn.execute("SELECT config_json FROM policy_runs ORDER BY rowid DESC LIMIT 1").fetchone()
             search_sources = json.loads(latest[0] or "{}").get("supplement_source") if latest else None

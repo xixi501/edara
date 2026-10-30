@@ -28,6 +28,28 @@ def current_context(conn):
     return context if context and context["database"] == database_path(conn) else None
 
 
+def execution_snapshot(conn):
+    """Capture the immutable authority fields copied into a bounded worker."""
+    context = current_context(conn)
+    return dict(context) if context is not None else None
+
+
+@contextmanager
+def inherited_execution_context(snapshot):
+    """Install one execution snapshot in a fresh worker thread/connection."""
+    if not snapshot:
+        raise RuntimeControlError("execution_context_missing", "A worker requires the current execution context")
+    token = _current.set(dict(snapshot))
+    try:
+        yield current_context_token()
+    finally:
+        _current.reset(token)
+
+
+def current_context_token():
+    return _current.get()
+
+
 @contextmanager
 def effect_precondition(conn, check):
     """Internal read-only scientific check, re-evaluated inside each R2 claim.

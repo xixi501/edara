@@ -27,7 +27,7 @@ from tests.framework.test_topic_core_gate import Harness,_prepare_sources
 def completion_factory(research,monkeypatch):
     db,service,contract=research
     used=False
-    def create(*,mutate=None):
+    def create(*,mutate=None,metadata_echo=False):
         nonlocal used
         assert not used
         used=True
@@ -57,6 +57,7 @@ def completion_factory(research,monkeypatch):
                 "verdict":"accepted","reason":"ORIGINAL_REPORT_FINDING_"+criterion,"source_refs":["s"]}
                 for criterion in contracts.CRITERIA]}
             if mutate:mutate(original)
+            if metadata_echo:original['packet_id']=packet['packet_id']
             responses.append(original)
             job=start_job(db,kind="topic_core_review",phase="topic_core",payload={"packet":packet})
             with job_scope(db,job):

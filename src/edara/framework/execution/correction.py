@@ -1030,7 +1030,10 @@ saved decision. A recorded correction is not scientific acceptance.
     if not slot or _slot_operations(conn, slot["job_id"]) != [{"operation_id": child_id}]:
         raise FrameworkError("output_correction_receipt_conflict", "Correction operation does not uniquely match its registered slot")
     initial_diagnostics = material["diagnostics"]
-    previous_origin = proof["result"] if material["protocol"] == PROTOCOL else _project_source(proof, contract)
+    # v7 freezes the captured original JSON, including verified metadata echoes.
+    # Match _material exactly; v6/delta retain their projected-payload binding.
+    previous_origin = (proof["result"] if material["protocol"] in {PROTOCOL, AUTO_REVIEW_PROTOCOL}
+                       else _project_source(proof, contract))
     previous_matches = (material.get('previous_output_sha256') == digest(previous_origin)
                         if material['protocol'] in {DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL} else material.get('previous_output') == previous_origin)
     if number == 1 and not previous_matches:

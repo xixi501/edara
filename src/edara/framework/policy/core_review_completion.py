@@ -239,8 +239,8 @@ def round_basis(conn, basis, number):
     if raw['finish_reason']!='stop':
         _fail('An incomplete transport cannot acquire a second completion slot')
     try:
-        receipt=OperationService(conn).saved_result(child['operation_id'])
-        findings,completed=supplemental_progress(receipt['result'],{**basis,'round_number':1})
+        value=correction._payload_projection(conn,child['operation_id'])
+        findings,completed=supplemental_progress(value,{**basis,'round_number':1})
     except FrameworkError as error:
         if error.code!='operation_not_processed':
             raise
@@ -297,7 +297,7 @@ def progress(conn, operation_id):
         remaining=_bound(round_scope)[2]
         correction.validate_correction_request(conn,current['job_id'],current['request'])
         try:
-            result=OperationService(conn).saved_result(current['operation_id'])['result']
+            result=correction._payload_projection(conn,current['operation_id'])
         except FrameworkError as error:
             if error.code!='operation_not_processed':
                 raise
@@ -406,9 +406,12 @@ def resolved_job(conn, job_id):
                 return False
             try:
                 result=consumed_output_receipt(conn,call['operation_id'])['result']
-                if result!=json.loads(saved['result_json']):
+                # Publication stores the original Gate's normalized model (for
+                # example, omitted optional source_refs becomes []). Compare the
+                # same validated form without rewriting either captured report.
+                validated=contracts.validate_core_review(result,json.loads(saved['packet_json'])).model_dump(mode='json')
+                if validated!=json.loads(saved['result_json']):
                     return False
-                contracts.validate_core_review(result,json.loads(saved['packet_json']))
             except (FrameworkError,ValueError):
                 return False
             reviewed=True

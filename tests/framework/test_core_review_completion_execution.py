@@ -134,6 +134,11 @@ def test_review_completion_authority_cannot_be_widened(completion_case,field,val
     assert len(c['sent'])==before
 
 
+def test_v6_metadata_echoes_keep_the_original_projected_receipt_contract(completion_factory):
+    case=completion_factory(metadata_echo=True)
+    test_original_profile_completion_preserves_science_and_reaches_exact_core_gate(case,False)
+
+
 @pytest.mark.parametrize('negative',[False,True])
 def test_grouped_completion_preserves_original_response_and_normal_gate(completion_factory,negative):
     case=completion_factory(mutate=grouped_report)

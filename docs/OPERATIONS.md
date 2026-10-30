@@ -14,6 +14,8 @@ Workbench 执行详情提供“模型故障与补审恢复预检”；GET `/exec
 
 复用检查：已查看归档 `storage/model_recovery_adapter.py` 与 `storage/live_calls.py`，沿用“关闭传输不等于免费、按 attempt 保留不确定费用”的语义；不恢复退休 metadata 账本。实现落在现有 R2 operations/shared capacity/correction/Policy/Workbench，旧失败始终可审计。离线验证结果、失败补验记录与源码绑定见 [X125–X126 验收记录](../evaluation/manifests/model-recovery-20261030.json)。
 
+补审已付费且合格、但回执消费或正式发布发生工程故障时，先只读核对 `consumed_output_receipt` 和 `core_review_completion.progress`，再在隔离副本禁用发送、验证正式发布。`review_ready_for_gate` 表示检查已齐，不能当作已发布；只有原 `record_output` 和科学 Gate 成功才成为正式 Core Review。前驱已 `failed` 时使用既有 `--continuation-from` 工程接续语义，新 execution 保持同一 round、预算、来源策略及已授权恢复策略；不得改失败前驱状态、改旧 config、重开补审槽位或重买审核。消费重入使用原 child operation/attempt，确认费用、raw、请求、旧失败和原判断不变。单轮带回显、两轮部分补齐及发布中断接续的补验见 [回执维护证据](../evaluation/manifests/core-review-receipt-20261030.json)。
+
 ## X123–X124：不可访问来源自动重选与 parser 排队
 
 来源获取失败由系统处理，不要求用户寻找或上传论文。CoreSet 尚未通过独立审核时，已接受清单中的来源出现 `access_blocked` 或 `retry_exhausted`，系统通过原 `core_sources_draft` 提出放弃该来源、保留较少来源，或从本轮冻结候选池选择替代来源；随后必须通过新的独立 `core_sources_review`。所有旧清单、Review、下载回执、失败、模型操作及累计费用保留。已冻结 CoreSet 不适用此修订路径；普通 Retry-After 等待继续按原来源重试协议处理。

@@ -8,6 +8,8 @@
 
 Core Review 的系统检查清单与验证器共用来源覆盖定义。正常 Policy 接入原补审机制：最多两轮，每轮仅检查尚未有效完成的项，独立 Reviewer 使用原材料，不看旧审核判断文字。有效正面检查与负评保留；接受必须完整过原科学 Gate，真实负评进入修订。历史 v6 单轮补审仍按其冻结权限解释；新 v7 两轮能力由 Policy 的冻结策略或追加授权授予，不由输出 schema 自行授予。
 
+v7 的 `previous_output_sha256` 按冻结请求绑定原始解析结果，包括契约允许的身份回显；v6 仍绑定原投影结果。消费回执逐项重建请求、raw、处理记录和组合判断，不把两种摘要混比。补审进度及下一轮检查清单复用已验证的字段投影，合法回显不导致漏算已完成判断。已保存合格补审在发布中断后沿既有 engineering continuation 重用原 operation/slot，零发送重验并通过 `record_output` 唯一发布；失败前驱和费用不重写。历史失败任务的解除检查按同一 Gate 规范化比较，默认空 source_refs 等表示差异不再导致正式发布后仍阻塞。
+
 X123 的 `core-source-recovery/v1` 是原 CoreSources 提案及独立 ReviewPacket 的技术访问约束。系统把前一已接受清单、Review、不可访问候选与下载回执摘要绑定到新提案；新 Review 接受前继续保留旧清单，接受后由原 `approved_sources` 读取最新合格成员。只在 CoreSet 冻结前开放，每轮最多 3 个恢复提案，不修改旧科学记录、来源 URL 或费用。研究树复用 `_resolved_source_failure`，仅对已审核排除且回执匹配的纯下载任务解除当前阻断；这不是把失败改成完成。
 
 X124 继续使用 Docling child 持有的 workspace 单槽文件锁。轻量子进程等待锁，取得锁后发布启动标记并加载解析器；父进程分别限制排队和转换时长，并通过原 RuntimeService 控制/租约检查取消等待或转换。下载、解析后的模型调用及批次 fan-in 仍走原 Admission 和 R2，不增加调度器或模型调用。

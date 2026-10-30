@@ -37337,7 +37337,10 @@
           "tests/framework/test_core_review_auto_completion.py::test_wrong_source_reference_remains_in_next_round",
           "tests/framework/test_core_review_auto_completion.py::test_missing_rubric_dimensions_receive_explicit_portfolio_checks",
           "tests/framework/test_core_review_auto_completion.py::test_supplement_transport_exhaustion_never_allocates_a_second_review_round",
-          "tests/framework/test_model_recovery_workflow.py::test_transient_model_then_two_completion_rounds_reach_qualified_plan"
+          "tests/framework/test_model_recovery_workflow.py::test_transient_model_then_two_completion_rounds_reach_qualified_plan",
+          "tests/framework/test_core_review_auto_completion.py::test_metadata_echoes_preserve_one_or_two_round_publication",
+          "tests/framework/test_core_review_auto_completion.py::test_paid_complete_review_survives_publication_failure_and_new_consumer",
+          "tests/framework/test_core_review_completion_execution.py::test_v6_metadata_echoes_keep_the_original_projected_receipt_contract"
         ],
         "historical_backtest": {
           "applicable": true,
@@ -37372,6 +37375,15 @@
           "fc927d4499fa156527973a910b59dbe98653b239"
         ],
         "preserve_evidence": true
+      },
+      "maintenance": {
+        "receipt_publication": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/core-review-receipt-20261030.json#receipt_publication",
+          "baseline_commit": "4aef759cf2982f4454986e4c9bd7898eed4605fd",
+          "contract_change": "Honor frozen v7 captured-result hashes and v6 projected hashes; reuse validated metadata projection for progress and remaining checks; replay paid completion through the original Gate after engineering failure.",
+          "source_version": "caab31ff02559dc9efdc7825eb0f269d86e761e1eaf4fd87abcd35acf6b45c26"
+        }
       }
     }
   ],

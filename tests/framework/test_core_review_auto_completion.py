@@ -16,23 +16,94 @@ from tests.framework.test_execution_operations import _raw
 from tests.framework.test_research_rounds import research, CAP
 
 
-def install(case, monkeypatch, *, missing_twice=False, negative=False, wrong_reference=False):
+def install(case, monkeypatch, *, missing_twice=False, negative=False, wrong_reference=False,
+            first_complete=False,metadata_echo=False):
     packets=[]
     async def send(prepared,profile):
         case['sent'].append(prepared)
         packet=json.loads(prepared.body['messages'][-1]['content'])
         packets.append(packet)
         checks=packet['review_task']['missing_checks']
-        selected=checks[:1] if len(packets)==1 else checks
+        selected=checks[:1] if len(packets)==1 and not first_complete else checks
         if missing_twice:selected=[]
         result={'findings':[{'check_id':c['check_id'],'verdict':'needs_revision' if negative else 'accepted',
                             'reason':'Independent supplementary finding','source_refs':c['source_material_refs']}
                            for c in selected]}
         if wrong_reference and len(packets)==1:
             result['findings'][0]['source_refs']=[]
+        if metadata_echo:
+            result.update(packet_id=case['packet']['packet_id'],protocol=packet['protocol'],
+                          origin_operation_id=case['origin'])
         return _raw(prepared,model=profile.model,content=json.dumps(result))
     monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
     return packets
+
+
+@pytest.mark.parametrize('first_complete',[True,False])
+def test_metadata_echoes_preserve_one_or_two_round_publication(completion_factory,monkeypatch,first_complete):
+    c=completion_factory(metadata_echo=True);db=c['db']
+    packets=install(c,monkeypatch,first_complete=first_complete,metadata_echo=True)
+    with execution_scope(db,kind='policy',config=c['config'],budget_microusd=CAP):
+        result=recover(c)
+        assert result['status']=='accepted'
+        assert len(packets)==(1 if first_complete else 2)
+        if not first_complete:
+            assert packets[1]['review_task']['missing_checks']==packets[0]['review_task']['missing_checks'][1:]
+        receipt=consumed_output_receipt(db.conn,c['origin'])
+        assert receipt['result']['findings'][:5]==c['original_report']['findings']
+        assert len(receipt['result']['findings'])==8
+        assert topic_core.approved_set(db.conn) is not None
+
+
+def test_paid_complete_review_survives_publication_failure_and_new_consumer(completion_factory,monkeypatch):
+    from edara.framework.execution import correction
+    from edara.framework.execution.service import RuntimeService
+    from tests.framework.test_core_review_completion_execution import original_evidence
+    def omitted_defaults(report):
+        for finding in report['findings']:
+            if finding['criterion'] in {'relevance','deduplication','coverage'}:
+                finding.pop('source_refs')
+    c=completion_factory(metadata_echo=True,mutate=omitted_defaults);db=c['db'];old=original_evidence(c)
+    packets=install(c,monkeypatch,first_complete=True,metadata_echo=True)
+    with execution_scope(db,kind='policy',config=c['config'],budget_microusd=CAP) as failed:
+        with monkeypatch.context() as crash:
+            def fail_publish(*args,**kwargs):
+                raise FrameworkError('fixture_publication_interrupted','Saved supplement awaiting consumer')
+            crash.setattr(topic_core,'record_output',fail_publish)
+            with pytest.raises(FrameworkError,match='Saved supplement'):
+                completion.drain_pending(db,failed['execution_id'])
+        RuntimeService(db.conn).finish(failed['execution_id'],'failed')
+    assert len(packets)==1 and topic_core.approved_set(db.conn) is None
+    state=completion.progress(db.conn,c['origin'])
+    assert state['status']=='review_ready_for_gate' and state['remaining_checks']==[]
+    proof=consumed_output_receipt(db.conn,c['origin'])
+    child=OperationService(db.conn).get(proof['correction_operation_id'])
+    money=RuntimeService(db.conn).budget()
+    count=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+    for field in ('previous_output_sha256','source_raw_hash','review_task'):
+        forged=deepcopy(child['request']);material=json.loads(forged['user'])
+        material[field]={} if field=='review_task' else '0'*64
+        forged['user']=correction.canonical(material)
+        with pytest.raises(FrameworkError):
+            correction.validate_correction_request(db.conn,child['job_id'],forged)
+    async def no_send(*args,**kwargs):
+        pytest.fail('Paid completion must never be sent again')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw',no_send)
+    config={**c['config'],'engineering_predecessor_execution_id':failed['execution_id']}
+    with execution_scope(db,kind='policy',config=config,budget_microusd=CAP) as resumed:
+        assert completion.drain_pending(db,resumed['execution_id'])[0]['status']=='accepted'
+        assert completion.drain_pending(db,resumed['execution_id'])==[]
+    assert topic_core.approved_set(db.conn) is not None
+    blocked=db.fetchone("SELECT job_id FROM jobs WHERE kind='core_review_completion_consumer' AND status='blocked'")
+    assert completion.resolved_job(db.conn,blocked['job_id'])
+    assert consumed_output_receipt(db.conn,c['origin'])==proof
+    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
+    assert RuntimeService(db.conn).budget()==money
+    assert RuntimeService(db.conn).get_execution(failed['execution_id'])['status']=='failed'
+    after=original_evidence(c)
+    original_processing=old['operation'].pop('processing');new_processing=after['operation'].pop('processing')
+    assert all(item in new_processing for item in original_processing)
+    assert after==old
 
 
 def recover(case):

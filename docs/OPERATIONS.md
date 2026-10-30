@@ -1,5 +1,15 @@
 # 操作、恢复与安全边界
 
+## X127：原子补证的来源失败与原批次恢复
+
+Core Review 之后的 `atom_evidence` / `atom_evidence_batch` 现在直接复用来源读取账和公开下载回执：单篇 HTML/残缺 PDF、拒绝访问、HTTP 错误、连接/读取失败或 Retry-After 延后，记为 `atom-source-unavailable/v1`，继续本次已筛选候选。全部候选不可读时仍完成这次查询处置，把获取限制交给独立 Core Exploration 决定后续检索或科学缺口；失败本身不证明论文已读、没有证据或科学否决，也不要求用户补论文。查询、候选、读取和评估上限仍按原冻结配置累计。
+
+来源处置必须匹配原 download job、原 HTTP event、URL、研究轮次和具体 evidence target；没有模型操作或子任务的下载失败才可使用此路径。研究树只有核实所属 read/round 已完成，才解除该下载对后续 Gate 的阻挡。原下载保持 blocked，原事件、错误、已付费筛选和独立关系审核均保留。parser 配置、模型服务、预算、暂停和未授权 unknown 不会被当作单篇获取失败吞掉。DOI 重定向至 arXiv 摘要页时，每一跳复用原 PDF URL 规范化及公开网络校验。
+
+历史单成员 `resource_waiting` 沿原 resume 继续。旧并行批次已使根执行 failed 时，复用下面的 `technical-recovery-preview` / `technical-recover`，新增窄范围 `recovery_kind=atom_source_acquisition`。预检必须核验原已结算 Policy 选择、每个成员的 frozen target/query、已完成兄弟任务、明确的下载失败、科学绑定和费用责任；已有不相关失败、未授权 unknown 或在途操作仍阻断。应用把完整原失败快照追加到不可变命令回执，保留 execution/run/action 身份、冻结配置和费用；完成成员不改写，原失败成员恢复为可复用状态，随后走普通 resume。恢复入口的只读科学预检在同一不间断事务中复用现有读取缓存，写入前结束缓存作用域；控制和预算始终实时核验。
+
+完整单成员、三成员并行、旧失败批次恢复及真实库副本的零发送重放见 [X127 验证记录](../evaluation/manifests/atom-source-recovery-20261030.json)。X123 继续处理 CoreSet 冻结前的核心来源重选，两条路径共享原 Admission、来源回执和科学 Gate。
+
 ## X125–X126：模型服务恢复与自动补审
 
 新执行冻结 `recovery_policy.model_transport`（`model-transport-recovery/v1`）和 `core_review_completion`。纯模型调用最多 4 次 attempt，连接失败、临时 HTTP 和已关闭传输的读取/写入超时共用上限；默认等待 10/30/90 秒，±20% 抖动，合法 Retry-After 作为最短等待。HTTP 覆盖 408/409/429/500/502/503/504/529；明确认证、额度、参数、上下文错误不重发。等待持久化、释放容量、检查控制，execution 原心跳继续；provider transport 不另设重试。
@@ -388,9 +398,9 @@ Policy实验委派的live客户端必须绑定当前动作服务的同一SQLite�
 
 历史Policy菜单按原请求的冻结schema回放。P333-X115把既有已交付schema恢复从单一preparation协议推广到所有已冻结OutputContract的Policy请求：先验证原包生成的完整输出schema与保存的合同一致，再恢复同一Offer的原schema；整个菜单、引用、观察和repair输入仍需完全相等。没有OutputContract的历史QuestionTask仍只接受完整匹配的旧schema（无requirements）。新请求使用当前schema；旧请求不能借恢复获得新字段权限。organize_evidence的problem_refs现在与其他ReadTask共用引用目录和字段诊断，错误引用只能通过原合同已授权的有界policy_task纠正，offer_id保持锁定。原失败、响应和费用保留；恢复后仍执行正常行动审计和科学Gate。原检索与处置须重新核对实际回执，不能把schema兼容直接当作完成证明。
 
-恢复预览必须区分paused/waiting与failed终态。普通RuntimeService.control和execution_scope仍拒绝failed执行直接resume；不得手工改jobs状态、清除失败或暗中新建执行。P333-X83新增正式的`policy-technical-recovery/v1`：仅适用于原Policy决定已捕获并结算、preparation因本地客户端绑定失败、原动作尚无operation/提交的情况，不开放通用失败重试。
+恢复预览必须区分paused/waiting与failed终态。普通RuntimeService.control和execution_scope仍拒绝failed执行直接resume；不得手工改jobs状态、清除失败或暗中新建执行。P333-X83 的 `policy-technical-recovery/v1` 处理原 Policy 决定已捕获并结算、preparation 本地客户端绑定失败且尚无 action operation/提交的情况；X127 复用同一协议处理上文精确核验的来源获取失败。它不开放通用失败重试。
 
-只读入口：`edara-policy technical-recovery-preview --workspace <workspace> --execution-id <id>`，或GET `/api/runs/{run_id}/executions/{execution_id}/technical-recovery-preview`。显式应用：`edara-policy technical-recover --workspace <workspace> --execution-id <id> --expected-preview-id <hash> --expected-control-revision <revision> --idempotency-key <key> --reason <reason>`，或POST同execution下的`technical-recovery`，body为同名下划线字段及actor。应用在事务内重验完整预览；失效preview、科学/配置变化、未释放owner、用户stop、unknown/在途或已有作者operation均阻断。只读预览与应用均不启动worker。
+只读入口：`edara-policy technical-recovery-preview --workspace <workspace> --execution-id <id>`，或GET `/api/runs/{run_id}/executions/{execution_id}/technical-recovery-preview`。显式应用：`edara-policy technical-recover --workspace <workspace> --execution-id <id> --expected-preview-id <hash> --expected-control-revision <revision> --idempotency-key <key> --reason <reason>`，或POST同execution下的`technical-recovery`，body为同名下划线字段及actor。应用在事务内重验完整预览；失效preview、科学/配置变化、未释放owner、用户stop、未授权unknown/在途均阻断。preparation 分支仍拒绝已有作者 operation；来源恢复仅复用已完成操作，历史费用保留权限须通过原 retained-liability 校验。只读预览与应用均不启动worker。
 
 恢复复用原execution_commands与控制事件，追加不可变回执保存root/Policy/step/子job的原失败状态、错误、结果和时间，以及原响应hash、科学绑定和预算。应用仅把同一root置paused、原step置technical_recovery_ready、原失败子job置blocked；不改config、scope/grant、operation、raw、处理回执、科学版本或处置。随后仍需单独显式resume。恢复期间丢回执、原决定/packet/科学绑定变化会阻断，不转为重新购买Policy决定；重复apply只返回原回执，不能覆盖后来用户pause/stop。
 

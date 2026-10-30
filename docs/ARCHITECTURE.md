@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+X127 把 CoreSet 冻结后的补证来源失败接入原 `policy_evidence_reads/rounds`。`atom-source-unavailable/v1` 是绑定下载 job、HTTP event 摘要、URL、轮次和目标的技术处置，保留失败并继续其他已筛选候选；它不创建科学事实。单成员和三成员批次共用 Admission、独立关系 Critic、Core Exploration 和终端 Gate。已完成 read/round 的精确处置可解除对应纯下载阻断，其他 unknown 或工程故障仍保持原边界。批次续跑按全部 frozen member 输入验证，并复用原搜索、screen、成功兄弟任务及费用。
+
+历史 failed 批次的授权沿用 `policy-technical-recovery/v1`，追加不可变原失败快照而不改冻结配置或重买 Policy。现有读取作用域可在调用者明确保证不结束事务的纯预检段内复用；默认仍禁用任意外部事务缓存，写入立即使缓存失效，控制和预算不缓存。DOI/arXiv 跳转继续使用原公开网络与 PDF 规范化机制，不增加另一套下载器。
+
 ## 当前恢复契约：X125–X126
 
 模型传输由现有 R2 operation/attempt 统一恢复。新冻结纯模型策略最多四次尝试；可证明未发送、临时 HTTP、可核验已关闭传输的网络中断共用次数及持久退避。外部 Effect 和没有关闭证明的 unknown 不适用。共享容量按关闭证明和恢复权限释放本地槽位，费用责任仍按 attempt 保留；独立预算检查不能被恢复覆盖。

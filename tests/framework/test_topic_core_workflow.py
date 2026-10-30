@@ -10,6 +10,8 @@ from pathlib import Path
 import threading
 import time
 
+import pytest
+
 from edara.framework.execution.batch import BatchService
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
@@ -230,7 +232,7 @@ def config_for(receipt,profile):
         'supplement_admission_model_config':profile.model_dump(mode='json')}
 
 
-def check_complete(workspace,instances,old_id):
+def check_complete(workspace,instances,old_id,*,source_dispatches=3):
     proof=verify_topic(workspace,instances)
     db=Database(workspace/'research.db')
     try:
@@ -244,7 +246,7 @@ def check_complete(workspace,instances,old_id):
         first_author=next(i for i,d in enumerate(calls) if d['action']=='author_artifact')
         assessments=[i for i,d in enumerate(calls) if d['parameters'].get('core_operation')=='core_exploration']
         assert len(assessments)==3 and max(assessments)<first_author
-        assert len([d for d in calls[:first_author] if d['parameters'].get('evidence_target')])==3
+        assert len([d for d in calls[:first_author] if d['parameters'].get('evidence_target')])==source_dispatches
         proof.update(core_counts=core['counts'],all_core_assessments_before_author=True,old_scientific_history_preserved=True)
         return proof
     finally:db.close()
@@ -265,6 +267,104 @@ def test_single_new_round_all_core_exploration_precedes_first_qualified_plan(tmp
             audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True).run()
         assert repeated['status']=='completed' and runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']==count
         write_proof(tmp_path,'topic-core-single-proof.json',{**proof,'replay_new_calls':0,'real_model_calls':0})
+    finally:runtime.close()
+
+
+@pytest.mark.parametrize('historical_failure',[False,True],ids=['automatic','waiting-execution-recovery'])
+def test_unavailable_source_replacement_reaches_independent_reviews_and_plan_gate(tmp_path,monkeypatch,historical_failure):
+    """A bad public PDF is a read limitation, including at the terminal Gate."""
+    import httpx
+    from tests.framework.test_public_pdf_admission import fixed_http as public_http
+    from edara.framework.providers import live as provider
+    from edara.framework.policy.source_reading import resolved_acquisition_failure,verify_acquisition_failure
+    trace=[];instances=[];profile=fixed_http(monkeypatch,trace)
+    pending_selection=None
+    original_send=provider.send_raw
+    async def send(prepared,configured):
+        packet=json.loads(prepared.body['messages'][-1]['content'])
+        if 'offers' in packet:
+            return _raw(prepared,model=configured.model,content=pending_selection.model_dump_json())
+        if packet.get('candidates') and 'hit_id' in packet['candidates'][0]:
+            return _raw(prepared,model=configured.model,content=json.dumps({'assessments':[
+                {'hit_id':h['hit_id'],'relevant':True,'reason':'A source reporting the target mechanism','limitations':[]}
+                for h in packet['candidates']]}))
+        return await original_send(prepared,configured)
+    monkeypatch.setattr(provider,'send_raw',send)
+    original_search=Search.search
+    def search(client,query,**kwargs):
+        result=original_search(client,query,**kwargs)
+        return ([WorkItem(source='fixture',external_id='unavailable',title='Unavailable measurement',authors='Fixture',year='2026',
+            url='https://papers.example.org/unavailable.pdf',abstract='A measurement of the same bounded mechanism.')]+result
+            if query=='mechanism query' else result)
+    monkeypatch.setattr(Search,'search',search)
+    downloads=[]
+    def download(request):
+        downloads.append(str(request.url))
+        assert str(request.url)=='https://papers.example.org/unavailable.pdf'
+        return httpx.Response(200,headers={'content-type':'text/html'},content=b'<html>Paper is unavailable</html>')
+    public_http(monkeypatch,download)
+    workspace,receipt,old=prepare_case(tmp_path/'source-replacement')
+    policy_profile=profile.model_copy(update={'context_window':1_000_000})
+    config={**config_for(receipt,profile),'policy_model_config':policy_profile.model_dump(mode='json')}
+    runtime=factory_for(profile,trace,instances)(workspace,config)
+    fixed_policy=runtime.policy
+    if historical_failure:
+        from edara.framework.policy.model import PolicyModel
+        paid=PolicyModel(LiveModelClient(runtime.memory,policy_profile,budget_microusd=CAP,phase='policy'))
+        class PaidSourcePolicy:
+            def select(self,offers,observation,**kwargs):
+                nonlocal pending_selection
+                if any(o['enabled'] and o['operation']=='atom_evidence' for o in offers):
+                    # Only evidence searches need a real saved selection for this recovery fixture.
+                    core=observation['topic_core']
+                    if core['stage']=='core_exploration' and not any(o['enabled'] and o['parameters'].get('core_operation')=='core_exploration' for o in offers):
+                        pending_selection=fixed_policy.select(offers,observation,**kwargs)
+                        return paid.select(offers,observation,**kwargs)
+                return fixed_policy.select(offers,observation,**kwargs)
+            def audit(self,*args,**kwargs):return fixed_policy.audit(*args,**kwargs)
+        runtime.policy=PaidSourcePolicy()
+    try:
+        loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+            audit_model=runtime.audit,config=config)
+        if historical_failure:
+            with monkeypatch.context() as original_code:
+                original_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
+                failed=loop.run()
+            assert failed['status']=='needs_resources',failed
+            db=runtime.memory;service=RuntimeService(db.conn)
+            before={table:[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                    for table in ('calls','execution_raw_responses','execution_attempts','execution_settlements')}
+            money=service.budget();state=service.get_execution(loop.execution_id)
+            assert state['status']=='waiting'
+            assert service.budget()==money
+            assert service.get_execution(loop.execution_id)['config_sha256']==state['config_sha256']
+            service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
+                idempotency_key='resume-captured-source')
+            loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+                audit_model=runtime.audit,config=state['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id)
+            result=loop.run()
+            for table,original in before.items():
+                current=[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                assert current[:len(original)]==original,table
+        else:
+            result=loop.run()
+        assert result['status']=='plan_reviewed',result
+        proof=check_complete(workspace,instances,old,source_dispatches=4 if historical_failure else 3)
+        db=runtime.memory
+        failures=[json.loads(r['result_json']) for r in db.fetchall('SELECT result_json FROM policy_evidence_reads')
+                  if json.loads(r['result_json']).get('status')=='source_unavailable']
+        assert len(failures)==3 and len(downloads)==1
+        for failure in failures:
+            assert verify_acquisition_failure(db.conn,failure)==failure
+            assert resolved_acquisition_failure(db.conn,failure['download_job_id'])
+            assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(failure['download_job_id'],))['status']=='blocked'
+        assert not any(d['action']=='request_user_input' for d in instances[0]['dispatcher'].dispatched)
+        before=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+        repeated=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+            audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True).run()
+        assert repeated['status']=='completed' and db.fetchone('SELECT COUNT(*) n FROM calls')['n']==before
+        write_proof(tmp_path,'source-replacement-plan-proof.json',{**proof,'source_failures_retained':3,
+            'download_attempts':len(downloads),'replay_new_calls':0,'real_model_calls':0})
     finally:runtime.close()
 
 

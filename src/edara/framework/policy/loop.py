@@ -609,7 +609,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                                 (step["action_job_id"],)) is not None
 
     def _continuing_source(self, step, decision, original, current):
-        if decision.action == 'seek_evidence' and decision.parameters.get('evidence_target') and step.get('action_job_id'):
+        if decision.action == 'seek_evidence' and (decision.parameters.get('evidence_target') or decision.parameters.get('members')) and step.get('action_job_id'):
             from .atom_evidence import continuation
             return continuation(self.db.conn, step['action_job_id'], decision.model_dump(mode='json'), original, current)
         if decision.action != "admit_evidence" or not step.get("action_job_id"):

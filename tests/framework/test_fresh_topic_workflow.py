@@ -48,7 +48,7 @@ CAPTION='Figure 1. A comparison of the bounded response across conditions.'
 EXTRA_TEXT='# Threshold measurement\n\n'+QUOTE+'\n\n'+CAPTION
 
 
-def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recover_sources=False):
+def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recover_sources=False,atom_source_recovery=False):
     profile=_profile();monkeypatch.setenv(profile.credential_env,'offline-fixture')
     resources=tmp_path/'parser-resources';resources.mkdir()
     manifest=resources/'resource-manifest.json';manifest.write_text('{}')
@@ -62,7 +62,7 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
         cached.write_bytes(value.model_dump_json().encode());return value
     monkeypatch.setattr(DoclingParser,'_convert',convert)
     def download(url,target,**kwargs):
-        if recover_sources and url=='https://example.org/unavailable.pdf':
+        if (recover_sources or atom_source_recovery) and url=='https://example.org/unavailable.pdf':
             from edara.framework.domain.contracts import FrameworkError
             from edara.framework.scout.admission import public_http_receipt
             receipt=public_http_receipt(url,url,403,{'Content-Type':'text/html'})
@@ -576,10 +576,15 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True],ids=['ordinary','source-recovery'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     trace=[];instances=[]
-    profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources)
+    historical_failure=recover_sources=='atom_legacy'
+    atom_source_recovery=recover_sources in {'atom','atom_legacy'}
+    recover_sources=recover_sources is True
+    profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources,
+                                         atom_source_recovery=atom_source_recovery)
     def worker_clients(db, config, budget):
         live=LiveModelClient(db,profile,budget_microusd=budget,phase='p2')
         return {'cross':MixedEvidence(db,live),'critic':live,
@@ -588,6 +593,10 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     def focused_search(self, query, **kwargs):
         self.requests.append(query)
         if query.startswith('mechanism query'):
+            if atom_source_recovery and query.endswith('unavailable' if historical_failure else '0'):
+                return [WorkItem(source='fixture',external_id='unavailable-source',title='Unavailable measurement',
+                    authors='Fixture',year='2026',url='https://example.org/unavailable.pdf',
+                    abstract='A separate source reporting the conditional mechanism.')]
             return [WorkItem(source='crossref',external_id='10.1000/direct',
                 title='Threshold evidence',authors='Fixture',year='2026',
                 url='https://example.org/direct.pdf',
@@ -599,11 +608,83 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     workspace,receipt,baseline=prepare_fresh_case(tmp_path/'focused',profile,focused=True)
     config=fresh_config(receipt,profile)
     runtime=factory_for(profile,parser_config,trace,instances)(workspace,config)
+    if historical_failure:
+        from edara.framework.providers import live as provider
+        from edara.framework.policy.model import PolicyModel
+        fixed_policy=runtime.policy;original_send=provider.send_raw;pending_selection=None
+        config['policy_model_config']=profile.model_dump(mode='json')
+        paid=PolicyModel(LiveModelClient(runtime.memory,profile,budget_microusd=CAP,phase='policy'))
+        async def send(prepared,configured):
+            packet=json.loads(prepared.body['messages'][-1]['content'])
+            if 'offers' in packet:
+                return _raw(prepared,model=configured.model,content=pending_selection.model_dump_json())
+            return await original_send(prepared,configured)
+        monkeypatch.setattr(provider,'send_raw',send)
+        class PaidBatchPolicy:
+            def select(self,offers,observation,**kwargs):
+                nonlocal pending_selection
+                pending_selection=fixed_policy.select(offers,observation,**kwargs)
+                selected=next(o for o in offers if o['offer_id']==pending_selection.offer_id)
+                if selected['operation']=='atom_evidence_batch':
+                    task=deepcopy(pending_selection.research_task)
+                    task['members'][0]['queries'][0]='mechanism query unavailable'
+                    pending_selection=pending_selection.model_copy(update={'research_task':task})
+                return paid.select(offers,observation,**kwargs) if selected['operation']=='atom_evidence_batch' else pending_selection
+            def audit(self,*args,**kwargs):return fixed_policy.audit(*args,**kwargs)
+        runtime.policy=PaidBatchPolicy()
     try:
         loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,
                         budget_microusd=CAP,audit_model=runtime.audit,config=config)
-        result=loop.run()
+        if historical_failure:
+            from edara.framework.policy import technical_recovery
+            from edara.framework.domain.contracts import FrameworkError
+            # Reproduce the old batch with a source error while preserving every actual ledger write.
+            with monkeypatch.context() as original_code:
+                original_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
+                result=loop.run()
+            assert result['status']=='dispatch_failed',result
+            db=runtime.memory;service=RuntimeService(db.conn);state=service.get_execution(loop.execution_id)
+            before={table:[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                    for table in ('calls','execution_raw_responses','execution_attempts','execution_settlements')}
+            siblings=[dict(r) for r in db.fetchall("SELECT * FROM jobs WHERE kind='atom_evidence_batch_item' AND status='done'")]
+            assert len(siblings)==2
+            money=service.budget();view=technical_recovery.preview(db.conn,loop.execution_id)
+            assert view['applicable'],view
+            assert view['recovery_kind']=='atom_source_acquisition'
+            args=dict(expected_preview_id=view['preview_id'],expected_control_revision=state['control_revision'],
+                idempotency_key='recover-original-source-batch',reason='Reuse the original paid search batch')
+            with pytest.raises(FrameworkError,match='preview changed'):
+                technical_recovery.apply(db.conn,loop.execution_id,**{**args,'expected_control_revision':99})
+            recovered=technical_recovery.apply(db.conn,loop.execution_id,**args)
+            assert technical_recovery.apply(db.conn,loop.execution_id,**args)==recovered
+            assert recovered['prior_failure']['root_job']['status']=='failed'
+            assert service.budget()==money and service.get_execution(loop.execution_id)['config_sha256']==state['config_sha256']
+            service.control(loop.execution_id,'resume',expected_control_revision=recovered['control_revision'],
+                idempotency_key='resume-original-source-batch')
+            result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+                audit_model=runtime.audit,config=state['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+            for table,original in before.items():
+                current=[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                assert current[:len(original)]==original,table
+            for original in siblings:
+                assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(original['job_id'],)))==original
+        else:
+            result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if atom_source_recovery:
+            from edara.framework.policy.source_reading import resolved_acquisition_failure
+            db=runtime.memory
+            rounds=[json.loads(r['result_json']) for r in db.fetchall('SELECT result_json FROM policy_evidence_rounds')]
+            assert len(rounds)==3 and all(r['new_fact_count']>0 for r in rounds)
+            failures=[f['outcome'] for r in rounds for f in r['acquisition_failures']]
+            assert len(failures)==(1 if historical_failure else 3)
+            assert sum(x['event']=='source_unavailable' for x in trace)==1
+            for failure in failures:
+                assert failure['user_material_required'] is False
+                assert resolved_acquisition_failure(db.conn,failure['download_job_id'])
+            assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atom_evidence_batch_item' AND status='done'")['n']==3
+            assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='atom_evidence_screen'")['n']==3
+            assert not any(d['action']=='request_user_input' for d in instances[0]['dispatcher'].dispatched)
         if recover_sources:
             records=topic_core.records(runtime.memory.conn,kind='core_sources_draft')
             reviews=topic_core.records(runtime.memory.conn,kind='core_sources_review')
@@ -637,7 +718,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
             'core_count':projection['counts']['required'],'portfolio_gap':True,
             'per_core_queries_min':4,'per_core_queries_max':8,'per_core_reads_max':4,
             'parallel_task_cap':3,'status':'plan_reviewed','real_model_calls':0,
-            'source_recovery':recover_sources,
+            'source_recovery':recover_sources,'atom_source_recovery':atom_source_recovery,'failed_batch_recovery':historical_failure,
         })
     finally:
         runtime.close()

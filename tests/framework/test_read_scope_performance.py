@@ -85,6 +85,27 @@ def test_scope_does_not_reuse_uncommitted_values_after_rollback():
     conn.close()
 
 
+def test_recovery_preflight_shares_only_its_uninterrupted_transaction_reads():
+    conn=sqlite3.connect(':memory:')
+    conn.execute('CREATE TABLE value(v INTEGER)');conn.execute('INSERT INTO value VALUES(1)');conn.commit()
+    queries=[]
+    @memoized_read
+    def value(c):
+        queries.append(1)
+        return c.execute('SELECT v FROM value').fetchone()[0]
+    conn.execute('BEGIN IMMEDIATE')
+    with read_scope(conn,stable_transaction=True):
+        assert value(conn)==value(conn)==1 and len(queries)==1
+        conn.execute('UPDATE value SET v=2')
+        assert value(conn)==2 and len(queries)==2
+        assert value(conn)==2 and len(queries)==3  # Writes disable reuse.
+    assert conn.in_transaction  # Caller still owns commit/rollback.
+    conn.rollback();conn.execute('BEGIN IMMEDIATE')
+    with read_scope(conn,stable_transaction=True):
+        assert value(conn)==1 and len(queries)==4
+    conn.rollback();conn.close()
+
+
 def test_external_changes_visible_at_next_read_scope_and_connections_are_isolated(tmp_path):
     path = tmp_path / 'read.db'
     one = sqlite3.connect(path); two = sqlite3.connect(path)

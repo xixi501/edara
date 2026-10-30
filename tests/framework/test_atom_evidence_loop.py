@@ -23,7 +23,8 @@ from tests.framework.test_research_versions import research
 from tests.framework.test_scout_multi_transport import opener
 
 
-@pytest.mark.parametrize('source_case', ['accepted', 'mixed', 'all_rejected', 'saved_source', 'saved_review'])
+@pytest.mark.parametrize('source_case', ['accepted', 'mixed', 'all_rejected', 'saved_source', 'saved_review',
+    'abort_parser_config_required','abort_runtime_paused','abort_budget_exceeded','abort_outcome_unknown','abort_provider_http_error'])
 def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(research, tmp_path, monkeypatch, source_case):
     db, _, contract = research
     quote = _source(db, mode='live')
@@ -124,6 +125,18 @@ def test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence(rese
                 'reason': 'Resolve a bounded atomic evidence need', 'problem_ids': [],
                 'parameters': {'queries': ['mechanism query'], 'max_results': 5, 'evidence_target': target}}
             actions = ResearchActions(dispatcher, db)
+            if source_case.startswith('abort_'):
+                from edara.framework.scout.admission import AdmissionRunner
+                code=source_case.removeprefix('abort_')
+                error=FrameworkError(code,'A non-source acquisition boundary must remain blocking')
+                def fail(*args,**kwargs):raise error
+                monkeypatch.setattr(AdmissionRunner,'run',fail)
+                with pytest.raises(FrameworkError) as caught:actions.dispatch(command)
+                assert caught.value is error and caught.value.code==code
+                assert db.fetchone('SELECT status FROM policy_evidence_rounds')['status']=='running'
+                assert db.fetchone('SELECT result_json FROM policy_evidence_reads')['result_json'] is None
+                assert not db.fetchone("SELECT 1 FROM jobs WHERE kind='atom_evidence_source' AND status='done'")
+                return
             history = {}
             saved_source = None
             if source_case in {'saved_source', 'saved_review'}:

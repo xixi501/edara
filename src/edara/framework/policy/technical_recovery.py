@@ -1,7 +1,7 @@
-"""Explicit pre-send preparation recovery in the original R2 execution.
+"""Explicit, receipt-bound technical recovery in the original R2 execution.
 
-This is not a generic terminal-run retry. It recognizes a verified Policy
-decision followed by a local client-binding failure with no action operation.
+Recognizes a verified Policy decision followed by a local preparation binding
+failure, or captured source acquisition failures with reusable paid siblings.
 The command preserves failure evidence and leaves the execution paused.
 """
 from __future__ import annotations
@@ -46,16 +46,17 @@ def _checked(conn, execution_id):
     _require(not owner or not owner['owner_id'], 'runtime_owned', 'The previous owner must be released')
     config = execution['config']
     _require(digest(config) == execution['config_sha256'], 'technical_recovery_binding', 'Frozen execution configuration identity differs')
-    _require(execution['command'].get('kind') == 'policy' and config.get('authorization_scope') == 'preparation'
-             and config.get('preparation', {}).get('schema_version') == 'experiment-preparation/v1',
-             'technical_recovery_scope', 'Only the bounded Policy preparation protocol is supported')
+    source_recovery=config.get('authorization_scope')=='research_plan'
+    _require(execution['command'].get('kind') == 'policy' and (source_recovery or config.get('authorization_scope') == 'preparation'
+             and config.get('preparation', {}).get('schema_version') == 'experiment-preparation/v1'),
+             'technical_recovery_scope', 'Only bounded Policy preparation or source acquisition recovery is supported')
     runs = rows(conn, 'SELECT * FROM policy_runs WHERE execution_id=?', (execution_id,))
     _require(len(runs) == 1, 'technical_recovery_binding', 'Exactly one original Policy run is required')
     run = runs[0]
     step = row(conn, 'SELECT * FROM policy_steps WHERE policy_run_id=? ORDER BY step DESC LIMIT 1', (run['policy_run_id'],))
-    _require(step and step['status'] == 'failed' and step['action'] == 'implement_experiment'
-             and step['error'] in CLIENT_FAILURES and not step['audit_job_id'],
-             'technical_recovery_failure', 'No verified pre-send client-binding failure is available')
+    _require(step and step['status'] == 'failed' and (step['action']=='seek_evidence' if source_recovery else
+             step['action'] == 'implement_experiment' and step['error'] in CLIENT_FAILURES) and not step['audit_job_id'],
+             'technical_recovery_failure', 'No supported local failure is available for the original Policy action')
     root = row(conn, 'SELECT * FROM jobs WHERE job_id=?', (execution_id,))
     result = json.loads(root['result'] or '{}')
     _require(result.get('status') == 'dispatch_failed' and result.get('error') == step['error'],
@@ -70,13 +71,14 @@ def _checked(conn, execution_id):
     def uncommitted(j):
         state=json.loads(j['result'] or '{}')
         return not j['result'] or j['kind']=='experiment_preparation' and state.get('task_state')=='waiting' and state.get('wait_reason')=='technical'
-    _require(branch and all(j['execution_id'] == execution_id and j['status'] in {'failed', 'blocked','waiting'} and uncommitted(j) for j in branch),
-             'technical_recovery_action_started', 'Action descendants must contain only uncommitted failed work')
+    _require(branch and all(j['execution_id'] == execution_id and (j['status'] not in {'running','queued'} if source_recovery else
+             j['status'] in {'failed', 'blocked','waiting'} and uncommitted(j)) for j in branch),
+             'technical_recovery_action_started', 'Action descendants are not quiescent or exceed the supported recovery scope')
     ids = {j['job_id'] for j in branch}
     operations = rows(conn, 'SELECT operation_id,job_id FROM execution_operations WHERE execution_id=?', (execution_id,))
-    _require(not any(o['job_id'] in ids for o in operations), 'technical_recovery_action_started',
+    _require(source_recovery or not any(o['job_id'] in ids for o in operations), 'technical_recovery_action_started',
              'Existing action operations require original-response recovery, not pre-send recovery')
-    if has_table(conn, 'execution_continuations'):
+    if not source_recovery and has_table(conn, 'execution_continuations'):
         _require(not any(row(conn, 'SELECT 1 FROM execution_continuations WHERE job_id=?', (identity,)) for identity in ids),
                  'technical_recovery_action_started', 'Continued action operations require their original recovery path')
     job = row(conn, 'SELECT * FROM jobs WHERE job_id=?', (step['decision_job_id'],))
@@ -97,16 +99,40 @@ def _checked(conn, execution_id):
              'technical_recovery_decision', 'The decision must exactly compile from the original paid selection')
     current = snapshot(conn, protocol=config.get('policy_protocol'))
     binding = scientific_binding(observation)
-    _require(binding == scientific_binding(current), 'technical_recovery_science_changed',
+    if source_recovery:
+        from .atom_evidence import continuation
+        from .source_reading import acquisition_failure
+        from ..execution.retained_liabilities import preview as liability_preview
+        preserved=liability_preview(conn,{k:v for k,v in config.items() if k!='engineering_predecessor_execution_id'})
+        _require(preserved['valid'],'technical_recovery_liability','Unresolved delivery cannot be skipped as source acquisition')
+        download_failures=[j for j in branch if j['kind']=='admission_download' and j['status']=='blocked']
+        _require(download_failures,'technical_recovery_failure','No captured source-local failure is available')
+        allowed={j['job_id'] for j in branch if j['status'] in {'done','partial'}}
+        by_id={j['job_id']:j for j in branch}
+        for download in download_failures:
+            parent=by_id.get(download['parent_job_id'])
+            hit=json.loads((parent or {}).get('payload') or '{}').get('hit_id')
+            _require(parent and acquisition_failure(conn,parent['job_id'],hit,download_job_id=download['job_id']),
+                     'technical_recovery_failure','Only exact captured public download failures may be skipped')
+            cursor=download['job_id']
+            while cursor in by_id:
+                allowed.add(cursor);cursor=by_id[cursor]['parent_job_id']
+        _require(ids<=allowed,'technical_recovery_action_started','Another failed action requires its own recovery')
+        _require(any(j['error']==step['error'] for j in download_failures),'technical_recovery_failure',
+                 'Root failure must match its captured download failure')
+        binding_matches=continuation(conn,step['action_job_id'],decision,observation,current)
+    else:
+        binding_matches=binding == scientific_binding(current)
+    _require(binding_matches, 'technical_recovery_science_changed',
              'Scientific bindings changed; the old decision cannot be silently reused')
     from .validator import require_valid
     require_valid(offer_to_decision(json.loads(step['offer_json']), selection), observation,
                   allow_new_version=bool(config.get('allow_new_version', False)),
                   remaining_microusd=execution['budget']['available_microusd'])
     from .action_contract import require_decision
-    require_decision(decision, current)
+    require_decision(decision, observation if source_recovery else current)
     budget = {'topic': runtime.budget(), 'execution': execution['budget']}
-    _require(all(not b['blocked'] and b['outstanding_hold_microusd'] == 0 and b['available_microusd'] > 0 for b in budget.values()),
+    _require(all(not b['blocked'] and (source_recovery or b['outstanding_hold_microusd'] == 0) and b['available_microusd'] > 0 for b in budget.values()),
              'technical_recovery_liability', 'No unknown or in-flight liabilities may be bypassed')
     from ..experiments.bindings import effective_config
     effective = effective_config(conn, execution_id=execution_id)
@@ -118,7 +144,8 @@ def _checked(conn, execution_id):
     value = {'protocol': PROTOCOL, 'execution_id': execution_id, 'policy_run_id': run['policy_run_id'],
         'step_id': step['step_id'], 'control_revision': execution['control_revision'],
         'config_sha256': execution['config_sha256'], 'effective_config_sha256': digest(effective),
-        'decision_sha256': digest(decision), 'scientific_binding_sha256': digest(binding),
+        'decision_sha256': digest(decision), 'scientific_binding_sha256': digest(scientific_binding(current) if source_recovery else binding),
+        **({'recovery_kind':'atom_source_acquisition'} if source_recovery else {}),
         'policy_operation_id': operation['operation_id'], 'request_hash': operation['request_hash'],
         'raw_id': operation['raw']['raw_id'], 'raw_hash': operation['raw']['raw_hash'],
         'action_inputs': {j['job_id']: digest(json.loads(j['payload'])) for j in branch},
@@ -148,7 +175,11 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
         old = runtime._command(idempotency_key, request)
         if old is not None:
             return old
-        value = _checked(conn, execution_id)
+        from ..execution.read_scope import read_scope
+        # This complete preflight is read-only inside one uninterrupted write
+        # transaction; cache pure scientific projections only until it ends.
+        with read_scope(conn,stable_transaction=True):
+            value = _checked(conn, execution_id)
         _require(value['control_revision'] == expected_control_revision and value['preview_id'] == expected_preview_id,
                  'conflict', 'Recovery preview changed; inspect a fresh preview')
         revision = expected_control_revision + 1
@@ -161,7 +192,8 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
         conn.execute("UPDATE jobs SET status='paused' WHERE job_id=?", (execution_id,))
         conn.execute("UPDATE policy_steps SET status='technical_recovery_ready' WHERE step_id=?", (value['step_id'],))
         for job in value['prior_failure']['jobs']:
-            conn.execute("UPDATE jobs SET status='blocked' WHERE job_id=?", (job['job_id'],))
+            if value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed':
+                conn.execute("UPDATE jobs SET status='blocked' WHERE job_id=?", (job['job_id'],))
         conn.execute('INSERT INTO execution_control_events(execution_id,revision,action,reason,created_at) VALUES(?,?,?,?,?)',
                      (execution_id, revision, 'technical_recovery', reason, now()))
         runtime._event(KIND, execution_id, {'command_id': idempotency_key, 'preview_id': expected_preview_id, 'step_id': value['step_id']})

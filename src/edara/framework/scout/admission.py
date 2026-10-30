@@ -142,7 +142,7 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                         if redirect == 5 or not location:
                             raise FrameworkError("resource_unavailable", "Public PDF redirect chain is missing a destination or exceeds five redirects")
                         redirects.append({'url':current,'status_code':response.status_code,'location':location})
-                        current = urllib.parse.urljoin(current, location)
+                        current = _pdf_url(urllib.parse.urljoin(current, location))
                         continue
                     if response.status_code != 200:
                         raise FrameworkError("resource_unavailable", "Public PDF source returned HTTP " + str(response.status_code))

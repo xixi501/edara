@@ -113,6 +113,83 @@ def group_facts(hit_ids, sources):
 
 PUBLIC_SOURCE_WAIT = 'public-source-wait/v1'
 PUBLIC_SOURCE_MAX_ATTEMPTS = 3
+SOURCE_UNAVAILABLE = 'atom-source-unavailable/v1'
+
+
+def acquisition_failure(conn, source_job_id, hit_id, *, download_job_id=None):
+    """Verify a source-local HTTP failure; never classify a model/parse exception.
+
+    The read outcome cites the unchanged download job and captured HTTP event.
+    A source may be abandoned for this bounded search, including Retry-After
+    deferral, without asserting that it was read or scientifically rejected.
+    """
+    from ..execution.store import row, digest
+    from ..scout.admission import _pdf_url
+    source=row(conn,'SELECT * FROM jobs WHERE job_id=?',(source_job_id,))
+    hit=row(conn,'SELECT url FROM scout_hits WHERE hit_id=?',(hit_id,))
+    if not source or source['kind']!='atom_evidence_source' or not hit:
+        return None
+    payload=json.loads(source['payload'])
+    if payload.get('hit_id')!=hit_id or not payload.get('evidence_target'):
+        return None
+    if download_job_id is None:
+        wait=source_wait_for(public_source_waits(conn),hit_id,url=hit['url'])
+        download_job_id=(wait or {}).get('download_job_id')
+    download=row(conn,'SELECT * FROM jobs WHERE job_id=?',(download_job_id,))
+    if not download or download['kind']!='admission_download' or download['status']!='blocked':
+        return None
+    from . import research_rounds
+    if research_rounds.execution_round(conn,download['execution_id'])!=research_rounds.execution_round(conn,source['execution_id']):
+        return None
+    # No paid/model/effect work is covered by this disposition.
+    if row(conn,'SELECT 1 FROM jobs WHERE parent_job_id=?',(download_job_id,)):
+        return None
+    if has_table(conn,'execution_operations') and row(conn,'SELECT 1 FROM execution_operations WHERE job_id=?',(download_job_id,)):
+        return None
+    receipt=json.loads(download['result'] or '{}').get('public_source_receipt')
+    if (not receipt or receipt.get('protocol')!='public-source-http/v1'
+            or receipt.get('job_id')!=download_job_id or receipt.get('execution_id')!=download['execution_id']
+            or receipt.get('pdf_validated') is not False or receipt.get('scientific_acceptance') is not False
+            or receipt.get('classification') not in {'invalid_pdf','transport_failed','http_error','access_blocked','waiting','http_not_ready'}):
+        return None
+    original_url=json.loads(download['payload']).get('url','')
+    if (_pdf_url(original_url)!=_pdf_url(hit['url']) or _pdf_url(original_url)!=_pdf_url(receipt.get('requested_url',''))):
+        return None
+    if not any(json.loads(e['payload'])==receipt for e in rows(conn,
+            "SELECT payload FROM events WHERE kind='public_source_http_receipt' AND reference=?",(download_job_id,))):
+        return None
+    return {'protocol':SOURCE_UNAVAILABLE,'status':'source_unavailable','source_job_id':source_job_id,
+        'source_ref':hit_id,'download_job_id':download_job_id,'receipt_sha256':digest(receipt),
+        'evidence_target':payload['evidence_target'],'classification':receipt['classification'],
+        'error_code':receipt.get('error_code'),'retry_at':receipt.get('retry_at'),
+        'disposition':'skip_for_this_search','user_material_required':False,'scientific_acceptance':False}
+
+
+def verify_acquisition_failure(conn, value):
+    from ..domain.contracts import FrameworkError
+    if not isinstance(value,dict) or value!=acquisition_failure(conn,value.get('source_job_id'),value.get('source_ref'),
+                                                              download_job_id=value.get('download_job_id')):
+        raise FrameworkError('source_failure_receipt_invalid','Source disposition lost its original HTTP failure binding')
+    return value
+
+
+def resolved_acquisition_failure(conn, job_id):
+    """Only a completed, verified read disposition releases its old local block."""
+    if not has_table(conn,'policy_evidence_reads'):
+        return False
+    for read in rows(conn,"SELECT r.result_json,r.need_id,r.hit_id,r.job_id,t.status,t.request_json FROM policy_evidence_reads r JOIN policy_evidence_rounds t ON t.job_id=r.job_id AND t.need_id=r.need_id "
+                    "WHERE json_extract(r.result_json,'$.download_job_id')=?",(job_id,)):
+        if read['status']!='done':continue
+        try:
+            value=verify_acquisition_failure(conn,json.loads(read['result_json']))
+            target=json.loads(read['request_json'])['target']
+        except (ValueError,TypeError):continue
+        if (value['source_ref']==read['hit_id'] and value['evidence_target']==target
+                and target['need_id']==read['need_id'] and conn.execute(
+                    'SELECT 1 FROM jobs WHERE job_id=? AND parent_job_id=?',
+                    (value['source_job_id'],read['job_id'])).fetchone()):
+            return True
+    return False
 
 
 def _source_action(jobs, identity):

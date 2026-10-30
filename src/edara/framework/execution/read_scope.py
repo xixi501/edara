@@ -59,7 +59,13 @@ class _ReadScope:
 
 
 @contextmanager
-def read_scope(conn):
+def read_scope(conn, *, stable_transaction=False):
+    """Share pure reads; an explicit stable transaction must not end in scope.
+
+    Recovery preflight can opt in while holding its write transaction, before
+    any mutation. Arbitrary caller transactions remain uncached by default.
+    No budget, ownership or dispatch-control read uses this memoization.
+    """
     active = _current.get()
     if active is not None and active.conn is conn:
         yield active
@@ -67,10 +73,9 @@ def read_scope(conn):
     owns = not conn.in_transaction
     if owns:
         conn.execute("BEGIN")
-    # An arbitrary caller-owned transaction may contain uncommitted writes.
-    # We cannot safely infer its generation across rollback/rebegin, so only
-    # scopes whose read transaction we own enable memoization.
-    token = _current.set(_ReadScope(conn, enabled=owns))
+    # A caller must explicitly guarantee no rollback/rebegin in this scope.
+    # Local writes still invalidate and disable memoization immediately.
+    token = _current.set(_ReadScope(conn, enabled=owns or stable_transaction))
     try:
         yield _current.get()
     finally:

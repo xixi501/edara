@@ -37386,6 +37386,133 @@
           "git_commit": "0504db3f99b5a07f2ff83aaee2ee21ff1ef2dc26"
         }
       }
+    },
+    {
+      "feature_id": "P333-X127",
+      "title": "Source-local acquisition failure and original evidence batch recovery",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "After Core Review, one failed public PDF aborts the atom evidence batch and strands paid sibling work.",
+      "expected_behavior": "Record verified public acquisition failures as bounded source-local dispositions, continue other candidates and batch members, preserve technical limitations for independent Review, and recover the exact historical batch through existing technical recovery receipts.",
+      "non_goals": [
+        "No user-supplied papers, scientific acceptance from inaccessible sources, hidden retries, new budgets, or blanket handling of model/parse/control failures."
+      ],
+      "authoritative_docs": [
+        "docs/OPERATIONS.md",
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "R2 execution",
+        "Policy",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X123",
+          "P333-X121"
+        ],
+        "components": [
+          "Existing public-source HTTP receipts, evidence read/round ledger, technical-recovery preview/apply and independent scientific Gate."
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "57538493705c87b2b26efab7263e239f3de10a44",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/source_reading.py",
+            "sha256": "8e782ccbcab92584cbdc2790a0e6006fe81fd4b5aae221e194127939665e1d42"
+          },
+          {
+            "path": "src/edara/framework/policy/atom_evidence.py",
+            "sha256": "ca5df1593ff2c61fdb902335a73bbba118cc5a9fec14a47d70e2e0bf26108220"
+          },
+          {
+            "path": "src/edara/framework/policy/technical_recovery.py",
+            "sha256": "b0b2b35d9f573fde11dc69a9c1d5354142ad8c6a7279e2cc06299dd326162d4f"
+          }
+        ],
+        "input_bundle_sha256": "e46940ee748126abe2c37face0179e9d29c8e111a15465247b8fb35652926371",
+        "observation": "Registered before edits; user AGENTS changes preserved; failed live run is read-only until offline acceptance."
+      },
+      "implementation": {
+        "boundary": "Record verified public acquisition failures as bounded source-local dispositions, continue other candidates and batch members, preserve technical limitations for independent Review, and recover the exact historical batch through existing technical recovery receipts.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/read_scope.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/atom_evidence.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/source_reading.py",
+          "src/edara/framework/policy/technical_recovery.py",
+          "src/edara/framework/policy/topic_core_materials.py",
+          "src/edara/framework/scout/admission.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_public_pdf_admission.py::test_doi_redirect_to_arxiv_uses_existing_pdf_normalization",
+          "tests/framework/test_public_pdf_admission.py::test_original_policy_atom_round_resumes_without_rebuying_search_or_screen",
+          "tests/framework/test_topic_core_workflow.py::test_unavailable_source_replacement_reaches_independent_reviews_and_plan_gate",
+          "tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan",
+          "tests/framework/test_atom_evidence_loop.py::test_atom_policy_round_fixed_http_replays_and_preserves_counterevidence",
+          "tests/framework/test_read_scope_performance.py::test_recovery_preflight_shares_only_its_uninterrupted_transaction_reads",
+          "tests/framework/test_atom_evidence.py::test_acquisition_failure_is_not_a_scientific_no_progress_judgment"
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Failed three-member atom batch with four paid source results and nineteen relation reviews"
+          ],
+          "manifest": "evaluation/manifests/atom-source-recovery-20261030.json",
+          "reason": null
+        },
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "source_local_skip",
+            "evidence_field": "checks.source_local_skip",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_gate_complete",
+            "evidence_field": "checks.independent_gate_complete",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "original_batch_recovery",
+            "evidence_field": "checks.original_batch_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "unrelated_controls_preserved",
+            "evidence_field": "checks.unrelated_controls_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

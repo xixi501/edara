@@ -197,7 +197,7 @@ class ResearchActions:
                 return result
         except Exception as error:
             raise_if_control(error)
-            recoverable_atom = action == 'seek_evidence' and bool(value.get('parameters', {}).get('evidence_target'))
+            recoverable_atom = action == 'seek_evidence' and bool(value.get('parameters', {}).get('evidence_target') or value.get('parameters', {}).get('members'))
             finish_job(self.db, job, status="blocked" if recoverable_atom or getattr(error, "code", None) == "output_contract_blocked" else "failed",
                        error=error, result={"diagnostics": error.diagnostics} if hasattr(error, "diagnostics") else None)
             raise

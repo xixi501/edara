@@ -328,25 +328,28 @@ def pending_source_step(conn, step):
     if not saved or not saved['action_job_id']:
         return False
     decision = json.loads(saved['decision_json'])
-    target = decision.get('parameters', {}).get('evidence_target')
-    if decision.get('action') != 'seek_evidence' or not target:
+    params=decision.get('parameters', {})
+    members=params.get('members') or [params]
+    if decision.get('action') != 'seek_evidence' or not all(m.get('evidence_target') for m in members):
         return False
-    original = _owned_round(conn, saved['action_job_id'], target)
-    return bool(original and original['status'] != 'done' and
-                json.loads(original['request_json']) == {'target': target, 'queries': decision['parameters']['queries']})
+    original=[_owned_round(conn,saved['action_job_id'],m['evidence_target']) for m in members]
+    return all(r and json.loads(r['request_json'])=={'target':m['evidence_target'],'queries':m['queries']}
+               for m,r in zip(members,original)) and any(r['status']!='done' for r in original)
 
 
 def continuation(conn, action_job, decision, before, after):
     """Bind an unfinished source task to its inputs, not the global inventory."""
-    target = (decision.get('parameters') or {}).get('evidence_target')
-    if not target:
+    params=decision.get('parameters') or {}
+    members=params.get('members') or [params]
+    if not all(m.get('evidence_target') for m in members):
         return False
-    validate_target(conn, target)
-    original = _owned_round(conn, action_job, target)
-    if not original or json.loads(original['request_json']) != {'target': target, 'queries': decision['parameters']['queries']}:
-        return False
+    for member in members:
+        target=member['evidence_target'];validate_target(conn,target)
+        original = _owned_round(conn, action_job, target)
+        if not original or json.loads(original['request_json']) != {'target': target, 'queries': member['queries']}:
+            return False
     origin, current = before.get('evidence_bindings', {}), after.get('evidence_bindings', {})
-    references = {target['atom_id'], *decision.get('evidence_refs', [])}
+    references = {m['evidence_target']['atom_id'] for m in members} | set(decision.get('evidence_refs', []))
     if any(key not in origin or current.get(key) != origin[key] for key in references):
         return False
     from .research_observation import scientific_binding
@@ -496,14 +499,27 @@ def run(actions, decision, job_id):
                 source = json.loads(saved["result"])
             else:
                 with job_scope(db, child):
-                    admission = AdmissionRunner(dispatcher.workspace)
-                    try:
-                        source = admission.run(hit["hit_id"], document=dispatcher.supplement_document,
-                            mode=dispatcher.admission_mode, model_config=dispatcher.admission_model_config,
-                            parser_config=dispatcher.parser_config, budget_microusd=decision["budget_microusd"], evidence_target=target)
-                    finally:
-                        admission.close()
+                    from .source_reading import acquisition_failure
+                    source = acquisition_failure(db.conn,child,hit['hit_id'])
+                    if source is None:
+                        admission = AdmissionRunner(dispatcher.workspace)
+                        try:
+                            source = admission.run(hit["hit_id"], document=dispatcher.supplement_document,
+                                mode=dispatcher.admission_mode, model_config=dispatcher.admission_model_config,
+                                parser_config=dispatcher.parser_config, budget_microusd=decision["budget_microusd"], evidence_target=target)
+                        except FrameworkError as error:
+                            from .entrypoints import raise_if_control
+                            raise_if_control(error)
+                            receipt=getattr(error,'public_source_receipt',None)
+                            source=acquisition_failure(db.conn,child,hit['hit_id'],
+                                download_job_id=receipt.get('job_id')) if receipt else None
+                            if source is None:raise
+                        finally:
+                            admission.close()
                     finish_job(db, child, result=source)
+            if source.get('protocol') == 'atom-source-unavailable/v1':
+                from .source_reading import verify_acquisition_failure
+                verify_acquisition_failure(db.conn,source)
         db.execute("UPDATE policy_evidence_reads SET result_json=? WHERE need_id=? AND source_key=?",
             (canonical(source), target["need_id"], reservation["source_key"]))
         db.conn.commit()
@@ -604,11 +620,9 @@ def run_batch(actions, decision, job_id):
         except Exception as error:
             raise_if_control(error)
             finish_job(worker_db, child,
-                status='blocked' if getattr(error, 'code', None) == 'output_contract_blocked' else 'failed',
+                status='blocked',
                 error=error, result={'diagnostics':getattr(error, 'diagnostics', None)})
             raise
-            if 'owned_db' in locals() and owned_db and worker_db is not None:
-                worker_db.close()
 
     bundle = run_bounded(actions.db.conn,
         [ParallelTask(item['evidence_target']['atom_id'], lambda db, item=item: worker(db, item)) for item in members],

@@ -740,6 +740,9 @@ def exploration_materials(conn, round_id, target):
             if value.get("evidence_target") not in (None, original):
                 _fail("Source reservation changed its original target")
             if value.get("status", "admitted" if value.get("paper_id") else None) != "admitted":
+                if value.get('protocol') == 'atom-source-unavailable/v1':
+                    from .source_reading import verify_acquisition_failure
+                    verify_acquisition_failure(conn,value)
                 result["limitations"].append({"read_ref": ref, "reason": "source_read_failed", "outcome": value})
                 continue
             if read["job_id"] not in jobs:

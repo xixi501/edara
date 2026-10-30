@@ -68,6 +68,17 @@ def test_public_redirect_is_checked_each_hop_and_carries_no_credentials(tmp_path
     assert len(requests) == 2 and len(pins) == 1
 
 
+def test_doi_redirect_to_arxiv_uses_existing_pdf_normalization(tmp_path,monkeypatch):
+    def send(request):
+        if request.url.host=='doi.org':
+            return httpx.Response(302,headers={'location':'https://arxiv.org/abs/2601.01234v2'})
+        assert str(request.url)=='https://arxiv.org/pdf/2601.01234v2.pdf'
+        return httpx.Response(200,content=PDF)
+    _,requests,_=fixed_http(monkeypatch,send)
+    assert download_pdf('https://doi.org/10.48550/arxiv.2601.01234',tmp_path/'doi.pdf').read_bytes()==PDF
+    assert len(requests)==2
+
+
 @pytest.mark.parametrize("location", ["https://private.invalid/file.pdf", "http://public.invalid/file.pdf",
     "https://name:password@public.invalid/file.pdf", "https://public.invalid/file.pdf#fragment",
     "https://127.0.0.1/file.pdf", "https://169.254.169.254/latest/meta-data"])
@@ -145,7 +156,7 @@ def test_download_connects_only_to_validated_address_preserving_tls_sni(tmp_path
     assert connected == [("93.184.216.34", 443)] and tls == ["rebind.example.org"]
 
 
-@pytest.mark.parametrize('source_kind',['direct','doi_landing','doi_invalid'])
+@pytest.mark.parametrize('source_kind',['direct','doi_landing','doi_invalid','skip_html','skip_403','skip_429','skip_404','skip_timeout','skip_all'])
 def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(research, tmp_path, monkeypatch, source_kind):
     from edara.framework.execution.service import RuntimeService
     from edara.framework.p1a.client import LiveModelClient
@@ -184,6 +195,10 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
                   else 'https://papers.example.org/conference-paper.pdf')
     def download(request):
         downloads.append(str(request.url))
+        if source_kind.startswith('skip_') and (source_kind=='skip_all' or request.url.path=='/unavailable.pdf'):
+            if source_kind=='skip_timeout':raise httpx.ReadTimeout('Fixed unavailable source')
+            status={'skip_403':403,'skip_429':429,'skip_404':404}.get(source_kind,200)
+            return httpx.Response(status,headers={'content-type':'text/html',**({'retry-after':'60'} if status==429 else {})},content=b'<html>not a PDF</html>')
         if request.url.host=='doi.org':
             return httpx.Response(302,headers={'location':'https://papers.example.org/article'})
         if request.url.path=='/article':
@@ -218,6 +233,12 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
     search = FakeSearchClient({"mechanism query": [WorkItem(source="openalex", external_id="direct-public-source",
         title="An independent threshold measurement", authors="Fixture", year="2026",
         url=source_url, abstract=quote)]})
+    if source_kind.startswith('skip_'):
+        search=FakeSearchClient({'mechanism query':[
+            WorkItem(source='fixture',external_id='unavailable',title='Unavailable source',authors='Fixture',year='2026',
+                     url='https://papers.example.org/unavailable.pdf',abstract=quote),
+            WorkItem(source='fixture',external_id='alternative',title='Accessible source',authors='Fixture',year='2026',
+                     url='https://papers.example.org/alternative.pdf',abstract=quote)]})
     client = LiveModelClient(db, profile, budget_microusd=1_000_000)
     dispatcher = Dispatcher(tmp_path, mode="fake", scout_search=search, evidence_assessor=client,
         p2_clients={"cross": client, "critic": client}, admission_mode="live",
@@ -244,9 +265,29 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
               "profile": profile.model_dump(mode="json")}
     loop = PolicyLoop(tmp_path, policy, dispatcher, mode="fake", execute=True, budget_microusd=1_000_000,
                       audit_model=policy, config=config)
+    if source_kind.startswith('skip_'):
+        first=loop.run()
+        assert first['status']=='needs_resources'  # Explicit fixture finish, after the source action completed.
+        step=db.fetchone("SELECT status FROM policy_steps WHERE action='seek_evidence'")
+        assert step['status']=='done'
+        outcome=json.loads(db.fetchone('SELECT result_json FROM policy_evidence_rounds')['result_json'])
+        assert outcome['status']=='done' and outcome['search_outcome']=='results_returned'
+        assert len(outcome['acquisition_failures'])==(2 if source_kind=='skip_all' else 1)
+        assert outcome['new_fact_count']==(0 if source_kind=='skip_all' else 1)
+        from edara.framework.policy.source_reading import verify_acquisition_failure,resolved_acquisition_failure
+        for failure in outcome['acquisition_failures']:
+            value=failure['outcome'];assert value['user_material_required'] is False
+            assert verify_acquisition_failure(db.conn,value)==value
+            assert resolved_acquisition_failure(db.conn,value['download_job_id'])
+            altered={**value,'receipt_sha256':'0'*64}
+            with pytest.raises(FrameworkError):verify_acquisition_failure(db.conn,altered)
+        assert len(downloads)==2 and len(search.queries)==1
+        assert sends==(['screen'] if source_kind=='skip_all' else ['screen','sections','extract','relate','critic'])
+        return
     def legacy_url(url):
         raise FrameworkError("pdf_url_missing", "Fixed original direct-PDF limitation")
     with monkeypatch.context() as old_code:
+        old_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
         if source_kind=='direct':old_code.setattr(admission, "_pdf_url", legacy_url)
         else:
             old_code.setattr(admission, 'resolve_doi_pdf', lambda *args:None)
@@ -275,6 +316,8 @@ def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(re
     assert after["config_sha256"] == original["config_sha256"] and after["control_revision"] == 1
     if source_kind=='doi_invalid':
         assert resumed['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
+        assert db.fetchone('SELECT status FROM policy_evidence_rounds')['status']=='done'
+        assert json.loads(db.fetchone('SELECT result_json FROM policy_evidence_reads')['result_json'])['status']=='source_unavailable'
         from edara.framework.policy.source_reading import public_source_waits
         wait=public_source_waits(db.conn)[0]
         assert wait['status']=='access_blocked' and not wait['retry_eligible'] and wait['attempt_count']==2

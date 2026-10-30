@@ -37529,7 +37529,7 @@
     {
       "feature_id": "P333-X128",
       "title": "Frozen Policy task diagnostics and bounded correction continuity",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37581,7 +37581,9 @@
       },
       "implementation": {
         "boundary": "Reuse existing typed task diagnostics and bounded R2 correction under the original Offer; preserve historical output, costs, completed evidence and independent Core Review.",
-        "commits": [],
+        "commits": [
+          "2522d45683187d67515bfa6b1eabc53c8ecb2b4f"
+        ],
         "paths": [
           "src/edara/framework/policy/offers.py",
           "tests/framework/test_policy_frozen_task.py"
@@ -37629,10 +37631,20 @@
           "reason": null
         }
       },
-      "result": null,
+      "result": {
+        "bound_commit": "2522d45683187d67515bfa6b1eabc53c8ecb2b4f",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/policy-frozen-task-20261030.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "b9ef209ff03ca4dfe402e4f73ce042fce3bf922c9217a2904d394e983fa59911",
+        "verdict": "accepted",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "2522d45683187d67515bfa6b1eabc53c8ecb2b4f"
+        ],
         "preserve_evidence": true
       }
     }

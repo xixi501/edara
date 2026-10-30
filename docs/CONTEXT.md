@@ -1,5 +1,7 @@
 # E-DARA 上下文与决策记录
 
+X128 真实续跑核验（2026-10-30 12:28 UTC）：127 项最终离线回归通过；隔离副本复用原付费选择完成一次固定纠错，并进入正常 dispatcher，在首次外部搜索前暂停。真实同一 execution/run 已由普通 resume 进入 revision 3；第 2 步一次纠错通过，状态 validated / seek_evidence，worker 继续运行。原选择 30,638 microUSD 和单次 attempt 保留，新增纠错 32,742 microUSD；累计 5,813,122 microUSD，unknown 占用 1,543,720，Topic 上限 20,000,000。原六个成功成员、所有原始响应/processing/费用与独立审核保留，当前轮 Core Review 仍为一份，没有重新补审；后续状态以运行记录为准。
+
 X128（2026-10-30）修复后续第 2 步批次选择的 `search_scope` 校验与纠错脱节：既有 need 被模型改写范围后，编译器抛普通错误而未给 R2 可纠错字段诊断。扩查补齐目标、需求、搜索上限与结论身份字段；不放宽冻结约束。复用当前 action_contract 的 typed failures、已有两轮 policy_task correction 和普通 resume；归档 model_recovery_adapter 只处理调用传输/元数据，不提供本层任务诊断，因此不迁回或另造恢复器。原 Core Review、已付补审、原选择和费用均保留。离线与真实续跑证据分别见 [X128 验收](../evaluation/manifests/policy-frozen-task-20261030.json)，仅该清单中的实际记录代表完成状态。
 
 X127（2026-10-30）：19:11 北京时间，已成功发布 Core Review 的同轮接续在第 0 步三成员补证批次失败。某 DOI 重定向至 arXiv 摘要页后被按 HTML 拒绝；两名兄弟已完成，原搜索、筛选、关系审核和费用均保存。X123 的来源重选只覆盖 CoreSet 冻结前，这次是冻结后的 atom evidence 链，另有批次续跑与终端 Gate 未消解旧下载阻断。当前修复复用读取账、下载回执和 technical recovery，单篇失败自动跳过并继续已筛选来源，不要求用户补论文；逐跳 arXiv 规范化也已补齐。旧归档 user_material_imports 面向用户导入，无法替代本次自主处置，因此不复活该账本。恢复入口大型历史库的事务内重复扫描一并修正，仍完整重验科学绑定和预算。测试、真实副本重放与继续运行状态见 [X127 验证记录](../evaluation/manifests/atom-source-recovery-20261030.json)。以下状态均为当次维护的历史快照。

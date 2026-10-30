@@ -62,6 +62,10 @@
     {
       "log": "replay.log",
       "reason": "Saved real response corrected and dispatched, all prior history checks passed; recorder referenced stale unknown_reserved_microusd. Completed independent read-only verification with current unknown_hold_microusd, no workflow rerun."
+    },
+    {
+      "log": "live-verification.log",
+      "reason": "First preservation verifier counted Core Review across historical rounds; all original-row checks passed. Scoped the count to the active round and reran read-only verification successfully."
     }
   ],
   "isolated_replay": {
@@ -126,7 +130,70 @@
     {
       "name": "final-suite.log",
       "sha256": "121c1d65b8c1bcbe5d785b2b26551d447137c39ac1456b443de4ef484b9f3477"
+    },
+    {
+      "name": "live-verification.json",
+      "sha256": "5b5e724985c4c81e3c7cb0b5e539c642e625ab70f7208293bcbd459db5e6b818"
+    },
+    {
+      "name": "live-verification-final.log",
+      "sha256": "177fa358aae816980a834066f54e36413b04c6e8969f26ae79dbd07adc806a87"
+    },
+    {
+      "name": "live-start.json",
+      "sha256": "61d2d8956a2174ea33d4f530706046744eb3d141579590c00db17ba24d212228"
     }
   ],
-  "live_continuation": null
+  "live_continuation": {
+    "status": "passed",
+    "as_of": "2026-10-30T12:28:20.705120+00:00",
+    "source_version": "280d7a0d93d03b7748cdafba33c2f62a8cdafff1d19e2cab6297771bb18964d6",
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "policy_run_id": "policy-6fdb4f9daced1d30",
+    "runtime_status": "running",
+    "control_revision": 3,
+    "step": {
+      "step": 2,
+      "status": "validated",
+      "action": "seek_evidence",
+      "error": null
+    },
+    "latest_step": {
+      "step": 2,
+      "status": "validated",
+      "action": "seek_evidence",
+      "error": null
+    },
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5813122,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12643158,
+      "budget_revision": "058014c3155270b44ece1b7f6bd379ca7b08a3eedc39867b5469d7b6918e5668"
+    },
+    "history_preserved": true,
+    "original_policy_attempts": 1,
+    "original_policy_cost_microusd": 30638,
+    "correction": {
+      "call_id": "call-7fb1eda6dca272a8d24626fd",
+      "kind": "output_correction",
+      "phase": "received",
+      "cost_microusd": 32742
+    },
+    "new_core_reviews": 0,
+    "core_records": {
+      "core_draft": 1,
+      "core_review": 1,
+      "core_sources_draft": 2,
+      "core_sources_review": 2,
+      "paper_selection": 1
+    },
+    "database_changes": 0
+  }
 }

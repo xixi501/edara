@@ -37786,7 +37786,7 @@
     {
       "feature_id": "P333-X130",
       "title": "Unified task constraints, bounded recovery and reviewed CoreSet revisions",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37848,7 +37848,8 @@
         "boundary": "User-approved systemic recovery plan; offline acceptance precedes live continuation within the existing authorization.",
         "commits": [
           "4ccfdcb37acfa27837953d7d8198017c6446ffde",
-          "88f1994610fd0919e864136187e5c9f790d0a193"
+          "88f1994610fd0919e864136187e5c9f790d0a193",
+          "d0cb7f22c527b9990a7efb5d82c676378d3b7894"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -37964,11 +37965,11 @@
         }
       },
       "result": {
-        "bound_commit": "88f1994610fd0919e864136187e5c9f790d0a193",
+        "bound_commit": "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/mainline-recovery-index-20261031.json",
+        "location": "evaluation/manifests/mainline-stage-recovery-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "4550fc2fcefc50178871e3033e931128bb99ba21c0f88a18654798e6b2944707",
+        "sha256": "574f4608ce5ebaf297722a672dd14d23902a515a900b4dbc0576044789904542",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -37976,7 +37977,8 @@
         "strategy": "git_revert",
         "commits": [
           "4ccfdcb37acfa27837953d7d8198017c6446ffde",
-          "88f1994610fd0919e864136187e5c9f790d0a193"
+          "88f1994610fd0919e864136187e5c9f790d0a193",
+          "d0cb7f22c527b9990a7efb5d82c676378d3b7894"
         ],
         "preserve_evidence": true
       }

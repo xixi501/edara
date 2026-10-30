@@ -25,7 +25,8 @@ def isolate(h):
 
 
 @pytest.mark.parametrize('accepted', [True, False])
-def test_revision_keeps_old_review_and_compatible_assessments(harness, monkeypatch, accepted):
+@pytest.mark.parametrize('wording', [False, True])
+def test_revision_keeps_old_review_and_compatible_assessments(harness, monkeypatch, accepted, wording):
     h = harness
     h.portfolio()
     h.publish('core_exploration', 'e1', verdict='needs_more')
@@ -40,6 +41,9 @@ def test_revision_keeps_old_review_and_compatible_assessments(harness, monkeypat
         if operation == 'core_draft' and packet['review_packet']['artifact'].get('core_recovery'):
             value['items'][0]['role'] = 'supporting'
             value['items'][0]['reason'] = 'Keep source evidence but remove an unresolved technical dependency; this is not refutation'
+            if wording:
+                for item in value['items'][1:]:
+                    item['reason'] = 'Retained in the reviewed revised portfolio; the scientific target is unchanged'
         return value
     monkeypatch.setattr(h, 'response', revised)
     draft = h.publish('core_draft')
@@ -55,11 +59,49 @@ def test_revision_keeps_old_review_and_compatible_assessments(harness, monkeypat
         assert h.db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='core_assessment_reuse'")['n'] == 2
         assert len(core.records(h.db.conn, kind='core_exploration')) == 3
         assert core.approved_set(h.db.conn, core_set_id=old['record_id'])['review'] == old['review']
+        # A restart reads the same explicit reuse receipts and original votes.
+        receipts = [dict(r) for r in h.db.fetchall("SELECT * FROM execution_commands WHERE kind='core_assessment_reuse'")]
+        assert core.require_ready(h.db.conn) == ready
+        assert [dict(r) for r in h.db.fetchall("SELECT * FROM execution_commands WHERE kind='core_assessment_reuse'")] == receipts
     else:
         assert context(h.db.conn, old)['remaining_proposals'] == 1
         with pytest.raises(FrameworkError): core.require_ready(h.db.conn)
     with pytest.raises(FrameworkError, match='membership'):
         validate_change(old['result'], {'previous_draft': old['result'], 'proposal_number': 2})
+
+
+def test_changed_member_limitations_require_a_new_assessment(harness, monkeypatch):
+    h = harness; h.portfolio()
+    h.publish('core_exploration', 'e1', verdict='needs_more')
+    for atom in ('e2', 'e3'): h.publish('core_exploration', atom)
+    old = core.approved_set(h.db.conn); isolate(h); response = h.response
+    def revised(operation, packet, **kw):
+        value = response(operation, packet, **kw)
+        if operation == 'core_draft' and packet['review_packet']['artifact'].get('core_recovery'):
+            value['items'][0]['role'] = 'supporting'
+            value['items'][1]['limitations'] = ['A new scientific restriction changes the permitted use']
+            value['items'][2]['reason'] = 'Reviewed portfolio explanation changed, with the same science'
+        return value
+    monkeypatch.setattr(h, 'response', revised)
+    draft = h.publish('core_draft'); h.publish('core_review', draft['record_id'])
+    view = core.projection(h.db.conn)
+    assert {m['atom_id']:m['state'] for m in view['members']} == {'e2':'unreviewed','e3':'sufficient'}
+    assert len(core.records(h.db.conn, kind='core_exploration')) == 3
+    assert core.approved_set(h.db.conn, core_set_id=old['record_id'])['review'] == old['review']
+    with pytest.raises(FrameworkError): core.require_ready(h.db.conn)
+
+
+@pytest.mark.parametrize('change', ['target', 'exploration', 'source', 'topic', 'questions', 'portfolio'])
+def test_reuse_still_rejects_changed_scientific_material(harness, change):
+    from edara.framework.policy.core_revision import _compatible
+    h = harness; h.portfolio(); h.publish('core_exploration', 'e2')
+    original = core.records(h.db.conn, kind='core_exploration')[0]['packet']
+    altered = deepcopy(original); packet = altered['review_packet']; material = packet['artifact']
+    if change == 'questions': packet['allowed_rq_ids'] = ['changed-question']
+    elif change == 'topic': packet['topic'] = {'topic':'changed-topic'}
+    elif change == 'source': material['sources'][0]['sections'][0]['text'] += ' Changed content.'
+    else: material[{'portfolio':'core_portfolio'}.get(change,change)] = {'changed':True}
+    assert not _compatible(original, altered)
 
 
 def test_revision_count_and_uncovered_question_are_hard_boundaries():

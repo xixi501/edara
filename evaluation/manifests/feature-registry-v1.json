@@ -37794,12 +37794,12 @@
     {
       "feature_id": "P333-X130",
       "title": "Unified task constraints, bounded recovery and reviewed CoreSet revisions",
-      "status": "accepted",
+      "status": "in_progress",
       "stages": [
         "cross-stage"
       ],
       "problem": "Duplicated task bounds, role-specific recovery opt-ins and frozen core dead ends turn recoverable task failures into workflow stops.",
-      "expected_behavior": "Share task bounds from Offers through atomic dispatch; recover structured outputs without resampling valid science; isolate exhausted tasks, retain paid work and permit two independently reviewed pre-Idea CoreSet revisions. Defer downstream problem assessments until the required Core gate is ready; preserve earlier frozen menus and paid consumers. Complete historical initial-query deficits within the original round and query limits before independent evaluation. When a frozen collection admits no members, retain supplied members as non-operative metadata and use the only valid empty collection; combined defects must request satisfiable repairs, with original correction slots and science unchanged.",
+      "expected_behavior": "Share task bounds from Offers through atomic dispatch; recover structured outputs without resampling valid science; isolate exhausted tasks, retain paid work and permit two independently reviewed pre-Idea CoreSet revisions. Defer downstream problem assessments until the required Core gate is ready; preserve earlier frozen menus and paid consumers. Complete historical initial-query deficits within the original round and query limits before independent evaluation. When a frozen collection admits no members, retain supplied members as non-operative metadata and use the only valid empty collection; combined defects must request satisfiable repairs, with original correction slots and science unchanged. Reviewed portfolio rationale wording alone does not invalidate an otherwise identical target assessment; membership, question coverage, limitations and exact material still bind reuse.",
       "non_goals": [
         "No replacement scheduler, budget reset, historical rewriting, blind external-write retries, unreviewed science or real experiments."
       ],
@@ -37933,7 +37933,9 @@
           "tests/framework/test_initial_search_recovery.py::test_short_historical_search_reaches_independent_plan_gate",
           "tests/framework/test_mainline_recovery.py::test_exhausted_empty_collection_repairs_reuse_raw_without_resetting_slots",
           "tests/framework/test_mainline_recovery.py::test_empty_collection_projection_cannot_remove_required_or_possible_evidence",
-          "tests/framework/test_core_exploration_recovery.py::test_empty_reference_projection_retains_opinion_but_cannot_establish_support"
+          "tests/framework/test_core_exploration_recovery.py::test_empty_reference_projection_retains_opinion_but_cannot_establish_support",
+          "tests/framework/test_core_revision_recovery.py::test_changed_member_limitations_require_a_new_assessment",
+          "tests/framework/test_core_revision_recovery.py::test_reuse_still_rejects_changed_scientific_material"
         ],
         "metrics": [
           {

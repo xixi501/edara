@@ -141,7 +141,11 @@ def activate(conn, draft, review_id):
              'round_id': draft['round_id'], 'reset_allowances': False}
     runtime._receipt('core-set-activation:' + draft['record_id'], value, 'core_set_activation', execution, value)
     for atom in before.keys() & after.keys():
-        if before[atom] != after[atom]:
+        # Portfolio rationale is independently reviewed with the new CoreSet.
+        # It is not new target evidence. All scientific member constraints and
+        # the exact target/material comparison below still bind reuse.
+        if ({k: v for k, v in before[atom].items() if k != 'reason'} !=
+                {k: v for k, v in after[atom].items() if k != 'reason'}):
             continue
         assessment = tc._latest(conn, 'core_exploration', round_id=draft['round_id'], target_id=atom)
         if not assessment or assessment['status'] not in {'sufficient', 'gap', 'needs_more'}:

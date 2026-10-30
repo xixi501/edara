@@ -211,12 +211,19 @@ def need_state(conn, target):
     return result
 
 
+def query_contract(target, state):
+    """Per-need allowance shared by single-task menus and atomic reservation."""
+    bounds = state.get('cumulative_limits', target['limits'])
+    return {'min_queries': 1, 'max_queries': max(0, bounds['max_queries'] - state.get('queries', 0)),
+            'max_results_per_query': target['limits']['max_results_per_query'],
+            'blocking_reason': 'atom_evidence_stopped' if state.get('stop_reason') else None}
+
+
 def begin_round(conn, target, job_id, queries):
     validate_target(conn, target)
     from .topic_core import require_exploration_target
     from . import research_scope
     require_exploration_target(conn, target['atom_id'], job_id=job_id)
-    research_scope.query_gate(conn, target['atom_id'], queries)
     initialize(conn)
     request = canonical({"target": target, "queries": queries})
     with transaction(conn):
@@ -225,11 +232,17 @@ def begin_round(conn, target, job_id, queries):
             if saved["request_json"] != request:
                 raise FrameworkError("atom_evidence_round_conflict", "Recovery must retain its exact round inputs")
             return saved
+        # The persisted round is the reservation. Check under the same write
+        # transaction, after idempotent replay, so sibling workers cannot overspend.
+        research_scope.query_gate(conn, target['atom_id'], queries)
         state = need_state(conn, target)
         if state["stop_reason"]:
             raise FrameworkError("atom_evidence_stopped", state["stop_reason"])
-        if not queries or state["queries"] + len(queries) > state.get('cumulative_limits',target['limits'])["max_queries"]:
-            raise FrameworkError("atom_evidence_query_limit", "Queries accumulate within the original need")
+        defects = research_scope.query_failure(queries, query_contract(target, state))
+        if defects:
+            error = FrameworkError('atom_evidence_query_limit', 'Queries accumulate within the original need')
+            error.diagnostics = {'classification': 'task_contract', 'failures': defects, 'correctable': True}
+            raise error
         _bind_responsibility(conn,target)
         conn.execute("INSERT OR IGNORE INTO policy_evidence_needs VALUES(?,?,?)", (target["need_id"], canonical(target), now()))
         conn.execute("INSERT INTO policy_evidence_rounds VALUES(?,?,?,?,?,'running',NULL,?)",
@@ -603,10 +616,14 @@ def run_batch(actions, decision, job_id):
         child = start_job(worker_db, kind='atom_evidence_batch_item', phase='policy_actions',
                           payload={'evidence_target':member['evidence_target'],
                                    'queries':member['queries'],
-                                   'max_results':member.get('max_results', 4)}, reuse_terminal=True)
+                                   'max_results':member.get('max_results', 4)}, reuse_terminal=True, reuse_isolated=True)
         saved = worker_db.fetchone('SELECT status,result FROM jobs WHERE job_id=?', (child,))
         if saved['status'] == 'done' and saved['result']:
             return {'status':'done','job_id':child,'result':json.loads(saved['result'])}
+        if saved['status'] == 'blocked' and saved['result']:
+            failure = json.loads(saved['result']).get('failure')
+            if failure:
+                return {'status':'isolated','job_id':child,'failure':failure}
         member_decision = {**decision, 'parameters': {**member,
             'evidence_target': member['evidence_target'],
             'queries': member['queries'],
@@ -619,10 +636,15 @@ def run_batch(actions, decision, job_id):
             return {'status':'done','job_id':child,'result':result}
         except Exception as error:
             raise_if_control(error)
+            from .failure_recovery import capture
+            from .research_observation import snapshot
+            view = snapshot(worker_db.conn, research_scope=config.get('research_scope'),
+                            include_action_menu=False, include_search_audit=False)
+            failure = capture(worker_db.conn, member_decision, view, error, job_id=child)
             finish_job(worker_db, child,
                 status='blocked',
-                error=error, result={'diagnostics':getattr(error, 'diagnostics', None)})
-            raise
+                error=error, result={'failure':failure})
+            return {'status':'isolated', 'job_id':child, 'failure':failure}
 
     bundle = run_bounded(actions.db.conn,
         [ParallelTask(item['evidence_target']['atom_id'], lambda db, item=item: worker(db, item)) for item in members],
@@ -635,12 +657,17 @@ def run_batch(actions, decision, job_id):
                 raise FrameworkError(code, outcome.get('error') or 'Atom evidence worker failed')
             raise FrameworkError('atom_evidence_batch_failed', 'An atom evidence worker failed')
         wrapped = outcome['result']
+        if wrapped.get('status') == 'isolated':
+            if wrapped['failure']['next_action'] == 'pause_for_reconciliation':
+                raise RuntimeControlError('runtime_integrity_wait', 'A batch member requires reconciliation of its effects')
+            results.append({'atom_id': identity, **wrapped})
+            continue
         value = wrapped['result']
         results.append({'atom_id':identity, 'job_id':wrapped['job_id'],
                         'status':value.get('status'), 'protocol':value.get('protocol'),
                         'new_fact_count':value.get('new_fact_count', 0),
                         'support_gap_closed':value.get('support_gap_closed', False),
                         'scientific_sufficiency':value.get('scientific_sufficiency')})
-    return {'status':'done','protocol':'atom-evidence-batch/v1','members':results,
+    return {'status':'partial' if any(v.get('status') == 'isolated' for v in results) else 'done','protocol':'atom-evidence-batch/v1','members':results,
             'parallel':{'max_workers':bundle['max_workers'],'tasks':len(members)},
             'scientific_acceptance':False}

@@ -1020,7 +1020,14 @@ class PolicyScienceService:
                 if value["result"] != result:
                     raise FrameworkError("idempotency_conflict", "A recorded scientific outcome is immutable")
                 return value
-            admission = row(self.conn, "SELECT * FROM policy_science_admissions WHERE step_id=?", (step_id,))
+            # A recovered selection may have a new dispatch under the same
+            # Policy step. Retain the old admission, but consume only the one
+            # bound to the step's actual action job.
+            active = (row(self.conn, 'SELECT action_job_id FROM policy_steps WHERE step_id=?', (step_id,))
+                      if has_table(self.conn, 'policy_steps') else None)
+            admission = (row(self.conn, 'SELECT * FROM policy_science_admissions WHERE step_id=? AND job_id=?',
+                             (step_id, active['action_job_id'])) if active else
+                         row(self.conn, 'SELECT * FROM policy_science_admissions WHERE step_id=?', (step_id,)))
             if not admission:
                 raise FrameworkError("scientific_admission_missing", step_id)
             bound = json.loads(admission["data_json"])

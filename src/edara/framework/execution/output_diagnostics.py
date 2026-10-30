@@ -21,10 +21,10 @@ def task_failure_diagnostics(error, task, *, action):
         explanation = (extra and action == "select_candidate" and is_explanatory_selection_path(path)
                        and is_explanatory_selection_value(value))
         failures.append({"code": "task_shape_invalid", "field_path": ".".join(map(str, path)),
-            "expected": item["msg"], "actual_ref_kind": None, "correctable": not extra,
+            "expected": item["msg"], "actual_ref_kind": None, "correctable": True,
             "local_recovery": explanation,
             "allowed_changes": ["task_fields_declared_by_frozen_offer"] if not extra else
-                               ["preserve_scoped_explanation"] if explanation else []})
+                               ["preserve_scoped_explanation"] if explanation else ["preserve_undeclared_metadata"]})
     local = bool(failures) and all(f["local_recovery"] for f in failures)
     permitted = bool(failures) and all(f["correctable"] for f in failures)
     return {"classification": "task_contract", "failures": failures,
@@ -131,6 +131,23 @@ def project_explanations(value, contract):
     return payload, annotations, changes
 
 
+def project_undeclared(value, contract):
+    """Retain unknown members as data; only declared members can be consumed."""
+    payload, annotations = deepcopy(value), []
+    if not isinstance(payload, dict):
+        return payload, annotations
+    for path, child in unknown_fields(payload, contract.output_schema):
+        if path[0] in {*contract.metadata_echoes, 'contract', 'channel'}:
+            continue
+        parent = payload
+        for part in path[:-1]:
+            parent = parent[part]
+        del parent[path[-1]]
+        annotations.append({'path': path, 'value': deepcopy(child), 'grants_authority': False,
+                            'interpretation': 'unconsumed_undeclared', 'scope': {'role': contract.role}})
+    return payload, annotations
+
+
 def schema_issues(value, contract):
     from .output_contract import _project, _errors
     projected, _, _ = _project(value, contract)
@@ -154,10 +171,10 @@ def correction_diagnostic(error, value, contract):
         details = details["original_error"]
     failures = details.get("failures", []) if isinstance(details, dict) else []
     if unknown:
-        return {"classification": "contract", "correctable": False,
+        return {"classification": "schema", "correctable": True,
                 "failures": [{"code": "undeclared_non_explanatory_content", "field_path": path,
-                              "correctable": False} for path, _ in unknown],
-                "next_action": "inspect_contract", "explanatory_annotations": annotations}
+                              "correctable": True} for path, _ in unknown],
+                "next_action": "retain_undeclared_fields", "explanatory_annotations": annotations}
     if any(f.get("correctable") is False for f in failures) or details.get("correctable") is False:
         return {**details, "correctable": False, "next_action": "inspect_contract"}
     branch = selected_schema(projected, contract.output_schema)

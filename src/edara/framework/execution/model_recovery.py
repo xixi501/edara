@@ -252,7 +252,29 @@ def execution_status(conn, execution, *, detail=True):
     if transport['status'] in {'retry_ready','retry_waiting','retry_exhausted'}:
         budget=attempt_budget(conn,operation)
         return {**transport,**budget,'status':'budget_exceeded' if budget['budget_blockers'] else transport['status']}
+    if has_table(conn, 'execution_commands'):
+        from ..policy.failure_recovery import resolved
+        failures = rows(conn, "SELECT result_json FROM execution_commands WHERE execution_id=? AND kind='task_failure' ORDER BY rowid DESC",
+                        (execution['execution_id'],))
+        failure = next((f for f in failures if not resolved(conn, json.loads(f['result_json']))), None)
+        if failure and execution.get('status') in {'waiting', 'failed', 'paused'}:
+            value = json.loads(failure['result_json'])
+            return {**value, 'status': 'waiting_reconciliation' if value['next_action'] == 'pause_for_reconciliation' else
+                    'waiting_engineering' if value['category'] == 'engineering' else 'rerouting',
+                    'held_microusd': transport['held_microusd']}
     role=operation['role']
+    if role in {'topic_core_draft', 'topic_core_review'}:
+        revision = row(conn, "SELECT json_extract(json_extract(request_json,'$.user'),'$.review_packet.artifact.core_recovery') AS context FROM execution_operations WHERE operation_id=?",
+                       (operation['operation_id'],))
+        if revision and revision['context']:
+            return {'status': 'revising_core', 'revision': json.loads(revision['context']),
+                    'held_microusd': transport['held_microusd'], 'cost_microusd': transport['cost_microusd']}
+    if role == 'output_correction':
+        correction = row(conn, "SELECT json_extract(json_extract(request_json,'$.user'),'$.mode') AS mode FROM execution_operations WHERE operation_id=?",
+                         (operation['operation_id'],))
+        if correction and correction['mode'] == 'schema_repair':
+            return {'status': 'correcting_output', 'operation_id': operation['operation_id'],
+                    'held_microusd': transport['held_microusd'], 'cost_microusd': transport['cost_microusd']}
     if role in {'topic_core_review','output_correction'}:
         origin=(row(conn,"SELECT json_extract(json_extract(request_json,'$.user'),'$.origin_operation_id') AS origin "
                     "FROM execution_operations WHERE operation_id=?",(operation['operation_id'],))['origin']

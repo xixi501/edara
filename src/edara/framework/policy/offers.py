@@ -231,6 +231,12 @@ def offers_from_view(view):
             key = conclusion_key(op, target, (params or {}).get('scope'))
             if any(r['action_key'] == key and not r.get('reporting_correction_required') for r in view.get('rejected_conclusions', [])):
                 reasons.append('unchanged_conclusion_rejected')
+        from .failure_recovery import blocked as task_blocked
+        target_ids = [x for x in [target, (params or {}).get('core_target'), (params or {}).get('identity'),
+                                  (params or {}).get('hit_id')] if x]
+        failure_operation = (params or {}).get('core_operation') or (params or {}).get('operation') or (params or {}).get('status') or kind
+        if task_blocked(view, action, failure_operation, target_ids):
+            reasons.append('task_isolated_after_recovery')
         paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
         if paid and remaining <= 0:
             reasons.append('budget_unavailable')
@@ -262,8 +268,39 @@ def offers_from_view(view):
             bounds = limits({'search_limits': view.get('search_limits', {}),
                              'research_scope': view.get('research_scope')})
             params = {**(params or {}), 'search_limits': bounds}
+            if op == 'atom_evidence' and view.get('task_constraint_protocol') == 'mainline-task/v1':
+                configured_target = params.get('evidence_target')
+                target_bounds = (configured_target or {}).get('limits') or params.get('atom_evidence_limits')
+                if target_bounds:
+                    bounds = {key: target_bounds[key] for key in ('max_queries', 'max_results_per_query')}
+                    if configured_target:
+                        from .atom_evidence import query_contract as need_query_contract
+                        state = next((n for n in view.get('atom_evidence_needs', [])
+                            if n['need_id'] == configured_target['need_id']), {})
+                        bounds = need_query_contract(configured_target, state)
+                    params['query_contract'] = bounds
             if op == 'atom_evidence_batch':
                 schema['properties']['members']['maxItems'] = 3
+                member = schema['$defs']['AtomEvidenceBatchMember']
+                for configured in params.get('targets', []):
+                    query_bounds = configured.get('query_contract')
+                    if query_bounds is None:
+                        continue
+                    alias = next(k for k, v in action_catalog.items() if v['id'] == configured['atom_id'])
+                    member.setdefault('allOf', []).append({
+                        'if': {'properties': {'target_ref': {'const': alias}}, 'required': ['target_ref']},
+                        'then': {'properties': {'queries': {'minItems': query_bounds['min_queries'],
+                            'maxItems': query_bounds['max_queries']},
+                            'max_results': {'maximum': query_bounds['max_results_per_query']}}}})
+                    needs = configured.get('existing_needs', [])
+                    allowed_needs = list(dict.fromkeys([*configured.get('available_needs', []),
+                        *(n['target']['requested_need'] for n in needs)]))
+                    member['allOf'][-1]['then']['properties']['requested_need'] = {'enum': allowed_needs}
+                    for need in needs:
+                        member['allOf'].append({'if': {'properties': {'target_ref': {'const': alias},
+                            'requested_need': {'const': need['target']['requested_need']}},
+                            'required': ['target_ref', 'requested_need']}, 'then': {'properties': {
+                                'search_scope': {'enum': [need['target']['search_scope'], None]}}}})
             else:
                 schema['properties']['queries']['maxItems'] = bounds['max_queries']
                 schema['properties']['max_results']['maximum'] = bounds['max_results_per_query']
@@ -272,7 +309,10 @@ def offers_from_view(view):
             if op == 'atom_evidence':
                 if (params or {}).get('evidence_target'):
                     schema['properties']['requested_need']['const'] = params['evidence_target']['requested_need']
-                    schema['properties']['search_scope']['const'] = params['evidence_target']['search_scope']
+                    if view.get('task_constraint_protocol') == 'mainline-task/v1':
+                        schema['properties']['search_scope']['enum'] = [params['evidence_target']['search_scope'], None]
+                    else:
+                        schema['properties']['search_scope']['const'] = params['evidence_target']['search_scope']
                 elif (params or {}).get('available_needs'):
                     schema['properties']['requested_need']['enum'] = params['available_needs']
         fields = dict(action=action, operation=op, artifact_kind=kind, target_version=target, expected_head=target,
@@ -317,6 +357,9 @@ def offers_from_view(view):
                 and target['atom_id'] not in {m['atom_id'] for m in core.get('members', [])}):
             continue
         search_ready = search_allowed.get(target['atom_id'], True) if scoped else True
+        from .failure_recovery import blocked as task_blocked
+        if task_blocked(view, 'seek_evidence', None, [target['atom_id']]):
+            search_ready = False
         existing = [n for n in view.get('atom_evidence_needs', []) if n['target']['atom_id'] == target['atom_id']]
         remaining_needs = [n for n in NEEDS if n not in {e['target']['requested_need'] for e in existing}]
         if scoped and search_ready and (remaining_needs or existing):
@@ -328,6 +371,11 @@ def offers_from_view(view):
                     'atom_evidence_limits': view['atom_evidence_limits'],
                     'available_needs': remaining_needs,
                     'existing_needs': [{key: need[key] for key in ('need_id','target')} for need in existing]})
+                usage = (view.get('core_evidence_budget') or {}).get('usage', {}).get(target['atom_id'])
+                if usage is not None and view.get('task_constraint_protocol') == 'mainline-task/v1':
+                    from .research_scope import query_contract
+                    batch_targets[-1]['query_contract'] = query_contract(view['research_scope'], usage,
+                        view['core_evidence_budget']['stage'])
         elif remaining_needs and search_ready:
             add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'],
                 'atom_binding': target, 'atom_evidence_limits': view['atom_evidence_limits'], 'available_needs': remaining_needs},
@@ -471,6 +519,10 @@ def independent_output_work(view):
     for offer in offers_from_view(view):
         if not offer.enabled:
             continue
+        if offer.action == 'organize_evidence' and offer.operation in {'core_draft', 'core_review', 'core_exploration', 'process_core_sources'}:
+            return True
+        if offer.action == 'seek_evidence' and offer.operation in {'atom_evidence', 'atom_evidence_batch'}:
+            return True
         if offer.action in {'author_artifact', 'review_version'} and (offer.target_version or offer.parent_versions):
             return True
         if offer.action == 'admit_evidence' and any(offer.parameters.get(key) for key in ('hit_id', 'document_sha256', 'paper_id')):
@@ -561,17 +613,27 @@ def compile_selection(offer, selection):
                         'Batch member uses a need unavailable for its exact target')
                 target = existing.get(item['requested_need'])
                 if target is not None:
-                    if target['search_scope'] != item['search_scope']:
+                    if item.get('search_scope') is not None and target['search_scope'] != item['search_scope']:
                         task_binding(field+'search_scope',target['search_scope'],item['search_scope'],
                             'Continue the original frozen need and scope')
                 else:
+                    if not item.get('search_scope'):
+                        task_binding(field+'search_scope','new need scope',None,'A new need requires its search scope')
                     target = make_target(configured['atom_binding'], item['requested_need'],
                         item['search_scope'], configured['atom_evidence_limits'])
                 checks = {'queries': item['queries'], 'max_results': item['max_results']}
-                search_task(checks, search_limits(params),field)
+                contract = configured.get('query_contract')
+                if contract:
+                    from .research_scope import require_queries
+                    require_queries(item['queries'], contract, field_path='research_task.'+field+'queries')
+                search_task(checks, contract or search_limits(params),field)
                 members.append({'evidence_target': target, 'queries': item['queries'],
                                 'max_results': item['max_results']})
             params.pop('targets', None)
+            contracts = [value['query_contract'] for value in targets.values() if value.get('query_contract')]
+            if contracts and sum(len(item['queries']) for item in members) > min(c['stage_remaining'] for c in contracts):
+                task_binding('members', {'max_total_queries': min(c['stage_remaining'] for c in contracts)},
+                             sum(len(item['queries']) for item in members), 'Batch members share the remaining stage allowance')
             params['members'] = members
         else:
             params.update(queries=task['queries'], max_results=task['max_results'])
@@ -579,10 +641,12 @@ def compile_selection(offer, selection):
             from .atom_evidence import make_target
             if params.get('evidence_target'):
                 for key in ('requested_need','search_scope'):
-                    if task[key]!=params['evidence_target'][key]:
+                    if task.get(key) is not None and task[key]!=params['evidence_target'][key]:
                         task_binding(key,params['evidence_target'][key],task[key],
                             'Continue the original frozen need and scope')
             else:
+                if not task.get('search_scope'):
+                    task_binding('search_scope','new need scope',None,'A new need requires its search scope')
                 if task['requested_need'] not in params['available_needs']:
                     task_binding('requested_need',params['available_needs'],task['requested_need'],
                         'Use a need available within this original Offer')
@@ -591,7 +655,7 @@ def compile_selection(offer, selection):
                     task['search_scope'], params.pop('atom_evidence_limits'))
         if offer.operation != 'atom_evidence_batch':
             from .search_contract import limits
-            search_task(params, limits(params))
+            search_task(params, params.get('query_contract') or limits(params))
     if offer.action == 'author_artifact':
         motivation = task.get('motivation')
         if offer.artifact_kind == 'idea' and not offer.target_version and not motivation:

@@ -437,6 +437,8 @@ class ResearchActions:
                 raise FrameworkError('atom_evidence_bounds_invalid', 'Atom evidence limits must match this frozen execution')
         if params.get("search_limits") and params["search_limits"] != bounds:
             raise FrameworkError("search_bounds_invalid", "The selected Offer differs from the frozen execution limits")
+        if params.get('evidence_target'):
+            bounds = limits({**runtime['config'], 'evidence_target': params['evidence_target']})
         validate({**params, "queries": queries}, bounds)
         source = availability(search_history(self.db.conn), sources=runtime["config"].get("supplement_source"))
         if hasattr(client, "disabled_sources"):
@@ -565,8 +567,37 @@ class ResearchActions:
         if saved:
             return {'record_id':saved['record_id'], 'status':saved['status'], 'round_id':saved['round_id'],
                     'reused_from':saved['job_id'], 'replayed':True, 'scientific_acceptance':False}
+        def publish(raw, call_id, client=None):
+            # New calls and paid pending results use the same consumer boundary.
+            # Replaying a raw response must not turn its typed output failure
+            # back into an unrelated program error or a new scientific action.
+            try:
+                return topic_core.record_output(self.db.conn, operation=operation, packet=packet,
+                    result=raw, job_id=job, call_id=call_id)
+            except (FrameworkError, ValueError) as error:
+                raise_if_control(error)
+                from ..execution.output import record_semantic_failure
+                issue = record_semantic_failure(self.db.conn, call_id, error, 'topic-core-consumer/v1') if call_id else error
+                if operation == 'core_review' and call_id:
+                    from ..execution.correction import core_completion_authority
+                    try:
+                        authority = core_completion_authority(self.db.conn, owned['execution_id'], call_id)
+                    except (FrameworkError, ValueError):
+                        raise issue from error
+                    if authority.get('automatic'):
+                        from .core_review_completion import recover_review
+                        return recover_review(self.db, call_id, job, client=client)
+                raise issue from error
+
         pending = topic_core.unpublished_output(self.db.conn,operation,packet)
         if pending:
+            if pending.get('schema_recovery_required'):
+                from ..execution.operations import OperationService
+                original = OperationService(self.db.conn).get(pending['call_id'])
+                client = self._core_client(operation)
+                raw = client.complete_json(original['request']['system'], original['request']['user'],
+                    job_id=job, kind=topic_core.ROLES[operation], operation_id=original['operation_id'])
+                return publish(raw, original['operation_id'], client)
             if pending.get('review_completion_required'):
                 from .core_review_completion import recover_review
                 return recover_review(self.db,pending['call_id'],job)
@@ -578,27 +609,12 @@ class ResearchActions:
             if pending.get('local_recovery_required'):
                 from ..execution.output import process_captured
                 process_captured(self.db.conn, pending['call_id'], job_id=job)
-            return topic_core.record_output(self.db.conn,operation=operation,packet=packet,result=pending['result'],
-                                            job_id=job,call_id=pending['call_id'])
+            return publish(pending['result'], pending['call_id'])
         client = self._core_client(operation)
         self._credential_available(client,decision=decision)
         raw = client.complete_json(topic_core.SYSTEMS[operation],json.dumps(packet,ensure_ascii=False,sort_keys=True),
                                    job_id=job,kind=topic_core.ROLES[operation])
-        try:
-            return topic_core.record_output(self.db.conn,operation=operation,packet=packet,result=raw,
-                                           job_id=job,call_id=getattr(client,'last_call_id',None))
-        except (FrameworkError,ValueError) as error:
-            issue=semantic_failure(self.db,client,error,'topic-core-consumer/v1')
-            if operation=='core_review' and getattr(client,'last_call_id',None):
-                from ..execution.correction import core_completion_authority
-                try:
-                    authority=core_completion_authority(self.db.conn,owned['execution_id'],client.last_call_id)
-                except (FrameworkError,ValueError):
-                    raise issue from error
-                if authority.get('automatic'):
-                    from .core_review_completion import recover_review
-                    return recover_review(self.db,client.last_call_id,job,client=client)
-            raise issue from error
+        return publish(raw, getattr(client, 'last_call_id', None), client)
 
     def _process_core_sources(self, decision, job):
         from . import research_rounds, topic_core

@@ -74,8 +74,9 @@ def test_focused_core_evidence_budget_and_evaluation_first(research, monkeypatch
          '{}', json.dumps({'verdict':'needs_more'}), 'job', 'call', 'needs_more', now()))
     db.conn.commit()
     assert research_scope.search_allowed(db.conn, 'e1') is True
-    with pytest.raises(FrameworkError, match="at most four"):
+    with pytest.raises(FrameworkError) as rejected:
         research_scope.query_gate(db.conn, 'e1', ['q'] * 5)
+    assert rejected.value.diagnostics['failures'][0]['expected'] == {'min_queries': 1, 'max_queries': 4}
     db.execute("UPDATE policy_evidence_rounds SET query_count=8 WHERE job_id='round-focused'")
     db.conn.commit()
     assert research_scope.search_allowed(db.conn, 'e1') is False

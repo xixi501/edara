@@ -108,25 +108,87 @@ def stage_usage(conn, *, round_id=None):
     return {"queries": queries, "reads": reads}
 
 
+def query_contract(scope, usage, stage):
+    """One pure query allowance for menus, correction and transactional dispatch."""
+    core = scope['per_core']
+    remaining = min(core['max_queries'] - usage['queries'],
+                    scope['max_core_evidence_queries'] - stage['queries'])
+    minimum = core['min_queries'] if usage['rounds'] == 0 else 1
+    reason = None
+    if usage['latest_verdict'] in {'sufficient', 'gap'}:
+        reason = 'atom_evidence_closed'
+    elif usage['evaluations'] >= core['max_evaluations']:
+        reason = 'atom_evidence_evaluation_limit'
+    elif usage['rounds'] >= core['max_rounds']:
+        reason = 'atom_evidence_core_round_limit'
+    elif usage['rounds'] and usage['latest_verdict'] != 'needs_more':
+        reason = 'atom_evidence_evaluation_required'
+    elif remaining < minimum:
+        reason = 'atom_evidence_query_limit'
+    return {'protocol': 'core-query-contract/v1', 'min_queries': minimum,
+            'max_queries': max(0, remaining), 'max_results_per_query': min(10, scope['max_results_per_query']),
+            'stage_remaining': max(0, scope['max_core_evidence_queries'] - stage['queries']),
+            'blocking_reason': reason}
+
+
+def query_failure(requested, bounds, *, field_path='queries'):
+    """Return all shape/bound failures rather than throwing the first one."""
+    failures = []
+    if bounds.get('blocking_reason'):
+        failures.append({'code': bounds['blocking_reason'], 'field_path': field_path,
+                         'correctable': False, 'allowed_changes': [], 'expected': 'observe_again'})
+    if (not isinstance(requested, (list, tuple)) or
+            not bounds.get('min_queries', 1) <= len(requested) <= bounds['max_queries'] or
+            not all(isinstance(q, str) and q.strip() for q in requested)):
+        failures.append({'code': 'query_bounds', 'field_path': field_path, 'correctable': True,
+                         'expected': {k: bounds[k] for k in ('min_queries', 'max_queries') if k in bounds},
+                         'actual': requested, 'allowed_changes': ['queries_within_original_target']})
+    return failures
+
+
+def require_queries(requested, bounds, *, field_path='queries'):
+    failures = query_failure(requested, bounds, field_path=field_path)
+    if failures:
+        error = FrameworkError('invalid_policy_selection', 'Queries must fit the target remaining allowance')
+        error.diagnostics = {'classification': 'task_contract', 'failures': failures,
+                             'correctable': all(f['correctable'] for f in failures)}
+        raise error
+
+
+def validate_decision_queries(decision, observation):
+    """Also validate historical menus against their frozen actual usage."""
+    scope = observation.get('research_scope')
+    budgets = observation.get('core_evidence_budget') or {}
+    if not scope or not budgets or decision.action != 'seek_evidence':
+        return
+    members = decision.parameters.get('members') or [decision.parameters]
+    failures, total = [], 0
+    for index, member in enumerate(members):
+        target = member.get('evidence_target')
+        usage = budgets.get('usage', {}).get((target or {}).get('atom_id'))
+        if usage is None:
+            continue
+        failures.extend(query_failure(member.get('queries'), query_contract(scope, usage, budgets['stage']),
+            field_path=f'research_task.members.{index}.queries' if 'members' in decision.parameters else 'research_task.queries'))
+        total += len(member.get('queries') or [])
+    remaining = max(0, scope['max_core_evidence_queries'] - budgets['stage']['queries'])
+    if total > remaining:
+        failures.append({'code': 'stage_query_limit', 'field_path': 'research_task.members',
+                         'expected': {'max_total_queries': remaining}, 'correctable': True})
+    if failures:
+        error = FrameworkError('invalid_policy_selection', 'Selected queries exceed the frozen remaining allowance')
+        error.diagnostics = {'classification': 'task_contract', 'correctable': all(f['correctable'] for f in failures),
+                             'failures': failures}
+        raise error
+
+
 def query_gate(conn, atom_id, requested, *, round_id=None):
     scope = current(conn, round_id=round_id)
     if scope is None:
         return None
     usage = core_usage(conn, atom_id, round_id=round_id)
     stage = stage_usage(conn, round_id=round_id)
-    core = scope["per_core"]
-    if usage["latest_verdict"] == "needs_more" and usage["evaluations"] >= core["max_evaluations"]:
-        raise FrameworkError("atom_evidence_evaluation_limit", "This core has consumed its independent evaluations")
-    if usage["evaluations"] and usage["latest_verdict"] != "needs_more":
-        raise FrameworkError("atom_evidence_closed", "A sufficient or gap core cannot reopen search")
-    if usage["rounds"] >= core["max_rounds"]:
-        raise FrameworkError("atom_evidence_core_round_limit", "The core has consumed its search rounds")
-    if len(requested) > core["min_queries"]:
-        raise FrameworkError("atom_evidence_round_size", "A focused core round may submit at most four queries")
-    if usage["queries"] + len(requested) > core["max_queries"]:
-        raise FrameworkError("atom_evidence_core_query_limit", "The core has consumed its query budget")
-    if stage["queries"] + len(requested) > scope["max_core_evidence_queries"]:
-        raise FrameworkError("atom_evidence_stage_query_limit", "The evidence stage has consumed its query budget")
+    require_queries(requested, query_contract(scope, usage, stage))
     return usage
 
 
@@ -136,16 +198,7 @@ def search_allowed(conn, atom_id, *, round_id=None):
         return True
     usage = core_usage(conn, atom_id, round_id=round_id)
     stage = stage_usage(conn, round_id=round_id)
-    if usage["latest_verdict"] in {"sufficient", "gap"}:
-        return False
-    if usage["latest_verdict"] == "needs_more" and usage["evaluations"] >= scope["per_core"]["max_evaluations"]:
-        return False
-    if usage["evaluations"] and usage["latest_verdict"] != "needs_more":
-        return False
-    if usage["queries"] >= scope["per_core"]["min_queries"] and usage["evaluations"] == 0:
-        return False
-    return usage["rounds"] < scope["per_core"]["max_rounds"] and usage["queries"] < scope["per_core"]["max_queries"] \
-        and stage["queries"] < scope["max_core_evidence_queries"]
+    return query_contract(scope, usage, stage)['blocking_reason'] is None
 
 
 def evaluation_allowed(conn, atom_id, *, round_id=None):

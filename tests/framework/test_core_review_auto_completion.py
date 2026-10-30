@@ -112,6 +112,23 @@ def recover(case):
         return completion.recover_review(case['db'],case['origin'],job,client=case['client'])
 
 
+def test_shape_completion_and_coverage_share_two_original_slots(completion_factory,monkeypatch):
+    c=completion_factory(mutate=lambda report:report['findings'][0].pop('reason'),repair_field=True)
+    db=c['db']
+    from edara.framework.execution.shape_recovery import receipt as shape_receipt
+    shaped=shape_receipt(db.conn,c['origin'])
+    assert shaped['correction_number']==1
+    packets=install(c,monkeypatch,first_complete=True)
+    with execution_scope(db,kind='policy',config=c['config'],budget_microusd=CAP):
+        assert recover(c)['status']=='accepted'
+        proof=consumed_output_receipt(db.conn,c['origin'])
+        assert proof['correction_number']==2
+        assert proof['result']['findings'][:5]==shaped['result']['findings']
+        assert len(packets)==1 and packets[0]['correction_number']==2
+        assert 'ORIGINAL_REPORT_FINDING_' not in json.dumps(packets)
+        assert topic_core.approved_set(db.conn) is not None
+
+
 def test_two_round_completion_preserves_valid_findings(completion_case,monkeypatch):
     c=completion_case;db=c['db'];packets=install(c,monkeypatch)
     original=deepcopy(OperationService(db.conn).get(c['origin'])['responses'])

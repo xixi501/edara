@@ -171,20 +171,47 @@ def test_correction_cannot_switch_offer(env):
 
 
 @pytest.mark.parametrize("field,value", [("requirement", "must preserve"), ("extra", ["scientific content"])])
-def test_nonempty_unknown_is_never_silently_dropped(env, field, value):
-    _, client, responses, sent, _ = env
+def test_nonempty_unknown_is_retained_without_scientific_authority(env, field, value):
+    db, client, responses, sent, _ = env
     responses.append({**GOOD, field: value})
-    with pytest.raises(OutputIssue, match="undeclared"):
-        run(client)
+    assert run(client) == GOOD
+    assert client.last_output_receipt['metadata']['unconsumed_fields'][0]['value'] == value
+    assert OperationService(db.conn).saved_result(client.last_call_id)['result'][field] == value
     assert len(sent) == 1
 
 
-def test_legacy_output_has_no_new_permission(env):
-    _, client, responses, sent, _ = env
-    responses.append({"evidence_refs": ["e1"]})
-    with pytest.raises(OutputIssue, match="no correction authority"):
-        run(client, legacy=True)
-    assert len(sent) == 1
+def test_later_consumer_failure_uses_last_slot_and_retains_first_success(env):
+    from edara.framework.execution.correction import consumed_output_receipt
+    db, client, responses, sent, _ = env
+    responses.extend([{'evidence_refs': ['e1']}, GOOD])
+    assert run(client) == GOOD
+    origin = client.last_call_id
+    before = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+    amended = {**GOOD, 'evidence_refs': ['e2']}
+    responses.append(amended)
+    def validate(value):
+        if value['evidence_refs'] != ['e2']:
+            error = FrameworkError('invalid_policy_selection', 'Consumer requires current frozen reference e2')
+            error.diagnostics = {'correctable': True, 'failures': [{'field_path': 'evidence_refs', 'expected': ['e2']}]}
+            raise error
+        return value
+    assert run(client, validate=validate) == amended
+    assert run(client, validate=validate) == amended and len(sent) == 3
+    assert consumed_output_receipt(db.conn, origin)['result'] == amended
+    after = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+    assert all(r in after for r in before)
+    assert len([r for r in after if r['status'] == 'valid' and r['processor_version'].startswith('output-correction/')]) == 2
+    assert any(r['processor_version'] == 'output-revalidation/v1:1' for r in after)
+
+
+def test_legacy_output_uses_bounded_field_completion_without_replacing_request(env):
+    db, client, responses, sent, _ = env
+    responses.extend([{"evidence_refs": ["e1"]}, {'repairs': [
+        {'field': '/claim', 'operation': 'set', 'value': GOOD['claim']}]}])
+    assert run(client, legacy=True) == GOOD
+    assert len(sent) == 2
+    assert OperationService(db.conn).saved_result(client.last_call_id)['result'] == {'evidence_refs': ['e1']}
+    assert run(client, legacy=True) == GOOD and len(sent) == 2
 
 
 def test_unknown_correction_never_opens_second_slot(env):

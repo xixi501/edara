@@ -67,7 +67,7 @@ _SCHEMA_MAPS = {"properties", "patternProperties", "$defs", "definitions", "depe
 _SCHEMA_LISTS = {"allOf", "anyOf", "oneOf", "prefixItems"}
 _SCHEMA_VALUES = {"additionalProperties", "items", "contains", "propertyNames", "not", "if", "then",
                   "else", "unevaluatedProperties", "unevaluatedItems"}
-_RULES = {"unknown_top_level_null", "singleton_array"}
+_RULES = {"unknown_top_level_null", "singleton_array", "frozen_constant_fields"}
 _FORMATS = FormatChecker()
 
 
@@ -111,7 +111,9 @@ def _compile_schema(schema):
             return
         if not isinstance(node, dict):
             raise ValueError("Output subschema must be an object or boolean")
-        supported = (set(Draft202012Validator.VALIDATORS) - {"$dynamicRef"}) | _ANNOTATIONS | _SCHEMA_VALUES
+        # The contains validator consumes these sibling keywords itself.
+        supported = ((set(Draft202012Validator.VALIDATORS) - {"$dynamicRef"}) | _ANNOTATIONS | _SCHEMA_VALUES
+                     | {'minContains', 'maxContains'})
         unknown = set(node) - supported
         if unknown:
             raise ValueError(f"Unsupported output schema keywords: {sorted(unknown)}")
@@ -328,6 +330,13 @@ def _project(raw, contract):
     except ValueError as error:
         raise OutputIssue(str(error), classification="json") from error
     payload, metadata, changes = deepcopy(raw), {}, []
+    if 'frozen_constant_fields' in contract.representation_rules:
+        for key, field in contract.output_schema.get('properties', {}).items():
+            if isinstance(field, dict) and 'const' in field and key not in payload:
+                payload[key] = _json_copy(field['const'])
+                changes.append({'rule': 'frozen_constant_field', 'path': [key], 'value': payload[key]})
+        if changes:
+            metadata['system_bindings'] = deepcopy(changes)
     for key, value in raw.items():
         if _declared(key, contract.output_schema, contract.output_schema):
             continue

@@ -1,6 +1,17 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
-> 本文是给新对话的当前状态交接，不是新的研究授权。先读部署根目录和源码仓库的 `AGENTS.md`，再读本文。当前没有研究 worker 或研究 tmux 会话在运行。
+## 2026-10-31 最新维护：X130
+
+本节优先于下面的 2026-10-30 历史现场。用户已授权实施通用主链恢复，并在离线验收及只读预检通过后继续原 execution；预算仍为 Topic 20 美元，禁止重买已接受 Core Review，普通论文不可获取不向用户索要。
+
+原现场：`exec-cbf8653c72264266a875f942f74e322a` / `policy-6fdb4f9daced1d30`，第 13 步失败，control revision 5、无 worker。第 11 步 gap 和第 12 步评估均有已付原始输出；第 13 步选择已消耗一个纠错槽位。累计已结算 6,258,721 microUSD，未知预留 1,543,720 microUSD 保留。
+
+已在隔离副本把第 11、12 步原输出正式消费，第 13 步仅用最后一次固定 HTTP 纠错 fixture 后派发 4 条查询；未调用真实模型，没有新增 Core Review。全 Topic 的 3 份历史 Core Review 与当前轮的 1 份不能混淆。逐表前缀摘要核验旧调用、operation、raw、attempt、settlement、processing 和科学记录不变。真实库仍只读，尚未以此固定夹具宣称真实研究完成。
+
+旧系统复用：归档的 policy feedback／failure 分类提供设计线索；不恢复旧存储。新字段修复、任务故障和核心修订只扩展当前 correction slots、execution_commands、科学记录及原 Gate。`needs_resources` 继续用于实际授权／资源条件，不用于普通论文下载失败。
+
+开发和验收日志在部署 staging 的 `mainline-recovery-20261031`，具名会话 `edara-mainline-final` / `edara-mainline-fresh`；工作目录为源码仓库。最终验收、源码绑定和失败补验记录见 `evaluation/manifests/mainline-recovery-20261031.json`。真实启动和五分钟监测结果在验收后补记。tmux 不会在容器或宿主机重启后自动恢复。
+> 本文是给新对话的当前状态交接，不是新的研究授权。先读部署根目录和源码仓库的 `AGENTS.md`，再读本文。运行状态以最新维护节及实时只读核验为准。
 
 ## 0. 先看结论
 

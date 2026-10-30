@@ -167,7 +167,8 @@ class PolicyModel:
             chosen = next((item for item in frozen if item.offer_id == selection.offer_id), None)
             if chosen is None or selection.offer_id not in offered_ids:
                 raise FrameworkError("invalid_offer", "Selected offer is absent from the exact delivered menu")
-            offer_to_decision(chosen, selection)
+            from .research_scope import validate_decision_queries
+            validate_decision_queries(offer_to_decision(chosen, selection), observation)
             return selection
 
         if saved:

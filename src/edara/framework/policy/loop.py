@@ -206,6 +206,10 @@ class PolicyLoop:
         return blocked
 
     def _choose(self, step, observation):
+        from .technical_recovery import revalidate_selection
+        recovered = revalidate_selection(self, step, observation)
+        if recovered is not None:
+            return recovered
         saved = json.loads(step["decision_json"])
         if saved:
             from .author_review import verified_route
@@ -404,7 +408,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
 """
         seen_waiting = set()
         reconsidered = set()
-        closed = {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run"}
+        closed = {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run", "isolated"}
         while True:
             context = current_context(self.db.conn)
             self.runtime.assert_dispatch(self.execution_id, context["owner_token"], context["control_revision"])
@@ -668,6 +672,33 @@ reservation. These checks cannot authorize unknown retries or new spending.
             self.runtime.check_job_dependencies(child["job_id"])
         return True
 
+    def _continuing_assessment(self, step, decision):
+        """Unrelated publications cannot invalidate an exact frozen assessment."""
+        if (decision.action != 'assess_evidence' or not step.get('action_job_id')
+                or not has_table(self.db.conn, 'execution_operations')):
+            return False
+        from .actions import ResearchActions, ASSESS_SYSTEM
+        from ..execution.operations import OperationService
+        value = decision.model_dump(mode='json')
+        admission = self.db.fetchone('SELECT data_json FROM policy_science_admissions WHERE job_id=?',
+                                    (step['action_job_id'],))
+        if not admission or json.loads(admission['data_json'])['decision'] != value:
+            return False
+        packet = ResearchActions(self.dispatcher, self.db)._packet(value)
+        matched = []
+        for child in self.db.fetchall("SELECT job_id,payload FROM jobs WHERE parent_job_id=? AND kind='policy_assess_evidence'",
+                                     (step['action_job_id'],)):
+            if json.loads(child['payload']).get('decision') != value:
+                continue
+            for saved in self.db.fetchall('SELECT operation_id FROM execution_operations WHERE job_id=?', (child['job_id'],)):
+                operation = OperationService(self.db.conn).get(saved['operation_id'])
+                request = operation['request']
+                if (operation.get('raw') and request['system'] == ASSESS_SYSTEM
+                        and json.loads(request['user']) == packet):
+                    self.runtime.check_job_dependencies(child['job_id'])
+                    matched.append(operation['operation_id'])
+        return len(matched) == 1
+
     def _selection_explanations(self, step, job_id, catalog):
         """Retain non-operative notes beside the exact original selection receipt."""
         client = getattr(self.policy_model, "client", None)
@@ -873,7 +904,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 from .core_review_completion import drain_pending
                 drain_pending(self.db,self.execution_id)
             science.sync_families()
-            unresolved_step = self.db.fetchone("SELECT 1 FROM policy_steps WHERE policy_run_id=? AND status NOT IN ('done','done_recovered','audit_revise','audit_reject','stale','dry_run') LIMIT 1", (self.run_id,))
+            unresolved_step = self.db.fetchone("SELECT 1 FROM policy_steps WHERE policy_run_id=? AND status NOT IN ('done','done_recovered','audit_revise','audit_reject','stale','dry_run','isolated') LIMIT 1", (self.run_id,))
             tree_state = None if unresolved_step else science.advance_research_tree()
             from .research_tree import TERMINAL_TARGETS
             if tree_state and tree_state['status'] in TERMINAL_TARGETS | {'inconclusive'}:
@@ -888,7 +919,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 if ((fresh.get('topic_core') or {}).get('stage')=='source_reading'
                         and required_source_waits(fresh)
                         and not required_source_work_available(fresh)):
-                    result=self._run_status('needs_resources','Required selected sources have no executable reading action')
+                    result=self._run_status('source_alternatives_exhausted','Required selected sources have no executable reading action')
                     result['source_access_waits']=fresh['source_access_waits']
                     recovery=(fresh.get('topic_core') or {}).get('source_recovery')
                     if recovery:
@@ -907,7 +938,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     result["diagnostics"] = {"output_pending": pending}
                     return result
             step = self._step(number)
-            if step["status"] in {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run"}:
+            if step["status"] in {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run", "isolated"}:
                 continue
             observation = json.loads(step["observation_json"])
             committed = self._committed_action(step)
@@ -956,6 +987,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     continuing = (self._continuing_review(step, decision)
                                   or self._continuing_source(step, decision, observation, current)
                                   or self._continuing_author(step, decision, current)
+                                  or self._continuing_assessment(step, decision)
                                   or self._continuing_preparation(step, decision, current))
                 except RuntimeControlError as error:
                     if error.code != "runtime_inputs_changed":
@@ -991,7 +1023,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 self._update_step(step["step_id"], status="stale", error=str(error))
                 continue
             continuing_preparation = self._continuing_preparation(step, decision, fresh)
-            continuing = continuing_review or continuing_source or continuing_author or continuing_preparation
+            continuing = (continuing_review or continuing_source or continuing_author or continuing_preparation
+                          or self._continuing_assessment(step, decision))
             if fresh["scientific_snapshot_token"] != observation["scientific_snapshot_token"] and not continuing:
                 self._update_step(step["step_id"], status="stale", error="Scientific inputs changed; observe again")
                 continue
@@ -1060,19 +1093,19 @@ reservation. These checks cannot authorize unknown retries or new spending.
                             raise_if_control(error)
                             if getattr(error, "code", None) == "output_contract_blocked":
                                 from .offers import independent_output_work
+                                from .failure_recovery import capture
+                                failure = capture(self.db.conn, decision, observation, error, job_id=action_job,
+                                    step_id=step['step_id'], decision_job_id=step.get('decision_job_id'))
                                 blocked = self._block_output(step, action_job, error, "action", raise_error=False)
+                                if failure['next_action'] == 'isolate_and_replan':
+                                    self._update_step(step['step_id'], status='isolated', result_json=_json(failure))
+                                    if independent_output_work(self._research_snapshot()):
+                                        continue
+                                    return self._run_status('waiting_engineering', error)
                                 if independent_output_work(self._research_snapshot()):
                                     self._update_step(step["step_id"], status="output_waiting")
                                     continue
                                 raise blocked from error
-                            if decision.action == 'seek_evidence' and decision.parameters.get('evidence_target'):
-                                code = getattr(error, 'code', 'action_failed')
-                                if code not in {'atom_evidence_stopped', 'atom_evidence_need_conflict', 'atom_evidence_target_stale', 'atom_evidence_bounds_invalid'}:
-                                    result = {'status': 'needs_resources', 'code': code, 'error': str(error),
-                                              'original_action_job_id': action_job, 'next_action': 'recover_original_round'}
-                                    finish_job(self.db, action_job, status='waiting', result=result, error=error)
-                                    self._update_step(step['step_id'], status='resource_waiting', result_json=_json(result), error=str(error))
-                                    return self._run_status('needs_resources', error)
                             finish_job(self.db, action_job, status="failed", error=error)
                             code = getattr(error, "code", "action_failed")
                             if decision.action=='admit_evidence' and (getattr(error,'public_source_receipt',None) or getattr(error,'source_wait',None)):
@@ -1105,8 +1138,19 @@ reservation. These checks cannot authorize unknown retries or new spending.
                                 result = {"status": "not_executed", "code": code, "error": str(error),
                                           "next_action": "observe_and_choose"}
                             else:
-                                self._update_step(step["step_id"], status="failed", error=str(error))
-                                raise
+                                from .failure_recovery import capture
+                                failure = capture(self.db.conn, decision, observation, error, job_id=action_job,
+                                    step_id=step['step_id'], decision_job_id=step.get('decision_job_id'))
+                                if failure['next_action'] == 'pause_for_reconciliation':
+                                    self._update_step(step['step_id'], status='failed', error=str(error), result_json=_json(failure))
+                                    return self._run_status('waiting_reconciliation', error)
+                                if failure['next_action'] == 'isolate_and_replan':
+                                    self._update_step(step['step_id'], status='isolated', error=str(error), result_json=_json(failure))
+                                    from .offers import independent_output_work
+                                    if independent_output_work(self._research_snapshot()):
+                                        continue
+                                    return self._run_status('waiting_engineering', error)
+                                result = {'status': 'not_executed', **failure}
             self._complete_research_step(science, step, decision, result, observation)
             if result.get("status") == "not_executed":
                 from .light import remember_rejection

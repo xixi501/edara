@@ -1,0 +1,455 @@
+"""Schema-directed completion using the existing immutable correction slots.
+
+Only failing fields are requested. In particular, an independent reviewer never
+receives the earlier report's valid judgments or prose. The original response,
+including unconsumed fields, stays in the raw ledger.
+"""
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+
+from ..domain.contracts import FrameworkError
+from .output_contract import OutputContract, OutputIssue, _errors, _project, strict_equal
+from .output_diagnostics import unknown_fields, selected_schema, _resolved
+from .store import canonical, digest, row, rows, has_table
+
+PROTOCOL = 'output-correction/v8'
+SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
+Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
+Do not repeat the prior report, change valid scientific judgments, invent evidence, or treat formatting as scientific acceptance.
+For a missing scientific check, independently assess only that check using the original materials. Negative findings are valid.
+An undeclared field may be removed from the executable object; its original content remains permanently recorded.'''
+
+
+def _pointer(path):
+    return '/' + '/'.join(str(x).replace('~', '~0').replace('/', '~1') for x in path)
+
+
+def _get(value, path):
+    for part in path:
+        value = value[part]
+    return value
+
+
+def _node(schema, path):
+    root = schema
+    for part in path:
+        schema = _resolved(schema, root)
+        schema = schema.get('items', {}) if isinstance(part, int) else schema.get('properties', {}).get(part, {})
+    return json.loads(json.dumps(_resolved(schema, root)))
+
+
+def specification(value, contract):
+    schema = selected_schema(value, contract.output_schema)
+    unknown = unknown_fields(value, schema)
+    specs = {tuple(path): {'path': list(path), 'operation': 'remove'} for path, _ in unknown}
+    errors = list(_errors(value, contract))
+    completions = {}
+    for error in errors:
+        if error.validator == 'contains' and isinstance(error.instance, list):
+            path = tuple(error.absolute_path)
+            node = deepcopy(_node(schema, [*path, 0]))
+            for key, field in error.validator_value.get('properties', {}).items():
+                node.setdefault('properties', {})[key] = deepcopy(field)
+            completions.setdefault(path, []).append(node)
+    for error in errors:
+        path = tuple(error.absolute_path)
+        if error.validator == 'minItems' and isinstance(error.instance, list) and path not in completions:
+            completions[path] = [deepcopy(_node(schema, [*path, 0]))
+                                 for _ in range(error.validator_value - len(error.instance))]
+    for path, nodes in completions.items():
+        start = len(_get(value, path))
+        for index, node in enumerate(nodes, start):
+            specs[(*path, index)] = {'path': [*path, index], 'operation': 'set', 'schema': node}
+    for error in errors:
+        path = list(error.absolute_path)
+        if tuple(path) in completions and error.validator in {'contains', 'minItems'}:
+            continue
+        if error.validator in {'additionalProperties', 'unevaluatedProperties'}:
+            continue
+        if error.validator == 'required' and isinstance(error.instance, dict):
+            for key in error.validator_value:
+                if key not in error.instance:
+                    p = [*path, key]
+                    specs[tuple(p)] = {'path': p, 'operation': 'set', 'schema': deepcopy(_node(schema, p))}
+        else:
+            specs[tuple(path)] = {'path': path, 'operation': 'set', 'schema': deepcopy(_node(schema, path))}
+    # A parent repair owns its subtree; never apply a stale child array index.
+    paths = sorted(specs, key=lambda p: (len(p), repr(p)))
+    selected = []
+    for path in paths:
+        if not any(path[:len(parent)] == parent for parent in selected):
+            selected.append(path)
+    return [dict(specs[path], field=_pointer(path)) for path in selected]
+
+
+def repair_schema(specs, contract):
+    choices = []
+    for item in specs:
+        props = {'field': {'const': item['field']}, 'operation': {'const': item['operation']}}
+        if item['operation'] == 'set':
+            props['value'] = item['schema']
+        choices.append({'type': 'object', 'properties': props, 'required': list(props), 'additionalProperties': False})
+    return {'type': 'object', 'properties': {'repairs': {'type': 'array', 'minItems': len(specs),
+        'maxItems': len(specs), 'items': {'oneOf': choices}}}, 'required': ['repairs'],
+        'additionalProperties': False, '$defs': deepcopy(contract.output_schema.get('$defs', {}))}
+
+
+def _judgments(value, schema, path=(), root=None):
+    """Valid existing decisions cannot be discarded by replacing an ancestor."""
+    from jsonschema import Draft202012Validator
+    root = schema if root is None else root
+    schema = _resolved(schema, root)
+    result = {}
+    if isinstance(value, dict) and isinstance(schema, dict):
+        for key, child in value.items():
+            node = schema.get('properties', {}).get(key)
+            if node is None:
+                continue
+            rule = {**node, '$defs': root.get('$defs', {})} if isinstance(node, dict) else node
+            if Draft202012Validator(rule).is_valid(child):
+                result[(*path, key)] = child
+            result.update(_judgments(child, node, (*path, key), root))
+    elif isinstance(value, list) and isinstance(schema, dict) and isinstance(schema.get('items'), dict):
+        for index, child in enumerate(value):
+            result.update(_judgments(child, schema['items'], (*path, index), root))
+    return result
+
+
+def apply_fields(original, patches, specs, contract):
+    expected = {s['field']: s for s in specs}
+    repairs = patches.get('repairs', [])
+    if len(repairs) != len(expected) or {p.get('field') for p in repairs} != set(expected):
+        raise OutputIssue('Each failed field needs exactly one repair')
+    result = deepcopy(original)
+    # Delete array positions from the end; ordinary removals are object extras.
+    def order(patch):
+        remove = patch.get('operation') == 'remove'
+        return (0 if remove else 1, tuple((0, part) if isinstance(part, str) else
+                (1, -part if remove else part) for part in expected[patch['field']]['path']))
+    for patch in sorted(repairs, key=order):
+        spec = expected[patch['field']]
+        if patch.get('operation') != spec['operation']:
+            raise OutputIssue('Repair changed its allowed field operation')
+        path = spec['path']
+        if not path:
+            result = deepcopy(patch['value'])
+        else:
+            parent = _get(result, path[:-1])
+            if spec['operation'] == 'remove':
+                del parent[path[-1]]
+            else:
+                if isinstance(parent, list) and path[-1] == len(parent):
+                    parent.append(deepcopy(patch['value']))
+                else:
+                    parent[path[-1]] = deepcopy(patch['value'])
+    author = contract.role.startswith('policy_author_') or contract.role in {'topic_core_draft', 'topic_core_sources_draft'}
+    retained = {} if author else _judgments(original, selected_schema(original, contract.output_schema))
+    for path, prior in retained.items():
+        try:
+            current = _get(result, path)
+        except (KeyError, IndexError, TypeError):
+            current = object()
+        if not strict_equal(prior, current):
+            raise OutputIssue('Structural recovery cannot replace a valid scientific judgment', classification='scientific_revision')
+    return result
+
+
+def eligible(contract):
+    if contract.role == 'output_correction' or contract.correction_policy:
+        return False
+    from .output_catalog import _MODELS, _AUTHORS
+    return (contract.role in _MODELS or contract.role.startswith('topic_') or
+            contract.role in {'research_reviewer', 'research_arbiter', 'policy_audit'} or
+            contract.role in {'policy_author_' + kind for kind in _AUTHORS})
+
+
+def _origin(conn, operation_id):
+    from .operations import OperationService
+    operations = OperationService(conn)
+    operation = operations.get(operation_id)
+    contract = OutputContract.model_validate(operation['request']['output_contract'])
+    if not eligible(contract):
+        raise OutputIssue('This role uses its existing bounded correction policy')
+    captured = operations.captured_response(operation_id)
+    if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
+        raise OutputIssue('Schema completion requires a complete settled response')
+    proof = operations.saved_result(operation_id)
+    return operation, contract, proof, _project(proof['result'], contract)[0]
+
+
+def repair_material(origin, contract, proof, previous, number):
+    specs = specification(previous, contract)
+    return {'protocol': PROTOCOL, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
+        'correction_number': number, 'source_raw_id': proof['raw_id'],
+        'original_output_sha256': digest(proof['result']), 'previous_output_sha256': digest(previous),
+        'original_request': {k: origin['request'][k] for k in ('system', 'user')},
+        'repair_specification': specs, 'output_schema': repair_schema(specs, contract)}
+
+
+def correct(client, operation_id, *, job_id, error):
+    from .correction import _child, _append, _history
+    from .context import job_scope, require_job
+    from .output import processed_receipt
+    from .operations import OperationService
+    conn = client.db.conn
+    origin, contract, proof, previous = _origin(conn, operation_id)
+    saved = receipt(conn, operation_id, job_id=job_id)
+    if saved:
+        client.last_output_receipt = saved
+        return saved['result']
+    OperationService(conn)._binding(origin, job_id, publish=False)
+    try:
+        for number in range(1, 3):
+            specs = specification(previous, contract)
+            if not specs:
+                raise OutputIssue('No structural defect remains; the scientific consumer must handle this output')
+            material = repair_material(origin, contract, proof, previous, number)
+            # Existing slot requests are immutable even after a process restart.
+            old = next((r for n, r in _history(conn, operation_id) if n == number), None)
+            if old:
+                from .correction import _slot_operations
+                calls = _slot_operations(conn, json.loads(old['result_json'])['job_id'])
+                if calls:
+                    material = json.loads(OperationService(conn).get(calls[0]['operation_id'])['request']['user'])
+                    if material.get('protocol') != PROTOCOL or material['previous_output_sha256'] != digest(previous):
+                        raise OutputIssue('Original correction slots are already consumed by another recovery')
+            child, saved_op = _child(conn, origin, number, material, job_id)
+            child_contract = OutputContract(role='output_correction', schema=material['output_schema'],
+                                            semantic_validator='schema-fields/v1')
+            candidate = previous
+            try:
+                with job_scope(client.db, child, reference_existing=True):
+                    patches = client.complete_json(SYSTEM, canonical(material), job_id=child,
+                        kind='output_correction', operation_id=saved_op, output_contract=child_contract)
+                child_id = client.last_call_id
+                candidate = apply_fields(previous, patches, specs, contract)
+                from .output_contract import decode_output
+                decoded = decode_output(candidate, contract)['payload']
+            except OutputIssue as failure:
+                child_id = client.last_call_id
+                child_op = OperationService(conn).get(child_id) if child_id else None
+                if not child_op or child_op['request'].get('user') != canonical(material) or not child_op.get('raw'):
+                    raise
+                candidate = failed_candidate(conn, child_op, previous, contract, material)
+                _append(conn, origin, number, child_id, {'protocol': PROTOCOL, 'number': number,
+                    'before': previous, 'candidate': candidate, 'diagnostics': failure.diagnostics}, error=failure)
+                from .store import transaction, now
+                with transaction(conn):
+                    conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=? AND status!='failed'",
+                                 (str(failure), now(), child))
+                previous = candidate
+                continue
+            require_job(conn, job_id, publish=True)
+            from .service import RuntimeService
+            RuntimeService(conn).check_job_dependencies(job_id)
+            payload = {'protocol': PROTOCOL, 'number': number, 'before': previous, 'after': decoded,
+                       'repair_specification': specs, 'original_output_sha256': digest(proof['result'])}
+            processing_id = _append(conn, origin, number, child_id, payload)
+            from .store import transaction, now
+            with transaction(conn):
+                conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=? AND status!='done'",
+                             (canonical({'correction_receipt_id': processing_id, 'result': decoded}), now(), child))
+            client.last_output_receipt = receipt(conn, operation_id, job_id=job_id)
+            return decoded
+        raise OutputIssue('Two structural recovery attempts were exhausted', classification='correction_exhausted')
+    finally:
+        client.last_call_id = operation_id
+
+
+def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
+    from .correction import PROTOCOL as LEDGER, _slot_operations
+    from .operations import OperationService
+    from .output import processed_receipt
+    from .service import RuntimeService
+    if not has_table(conn, 'execution_processing'):
+        return None
+    history = rows(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version LIKE ? ORDER BY processor_version",
+                   (operation_id, LEDGER + ':%'))
+    values = [r for r in history if json.loads(r['result_json'] or '{}').get('protocol') == PROTOCOL]
+    if not any(r['status'] == 'valid' for r in values):
+        return None
+    if not include_superseded and any(r['status'] == 'valid' and r not in values and
+            r['processor_version'] > values[-1]['processor_version'] for r in history):
+        return None
+    origin, contract, proof, previous = _origin(conn, operation_id)
+    operations = OperationService(conn)
+    if job_id:
+        operations._binding(origin, job_id, publish=False)
+    accepted = None
+    for sequence, item in enumerate(values, 1):
+        fact = json.loads(item['result_json']); number = fact['number']
+        child = operations.get(fact['correction_operation_id'])
+        request = child['request']; material = json.loads(request['user'])
+        expected = repair_material(origin, contract, proof, previous, number)
+        slot = RuntimeService(conn)._command(f'output-correction:{operation_id}:{number}', {
+            'origin_operation_id': operation_id, 'request_hash': origin['request_hash'],
+            'raw_hash': origin['raw']['raw_hash'], 'material': material})
+        if (number != sequence or number > 2 or item['processor_version'] != f'{LEDGER}:{number}' or
+                item['processing_id'] != 'process-' + digest([operation_id, proof['raw_id'], f'{LEDGER}:{number}'])[:32] or
+                material != expected or request['system'] != SYSTEM or not slot or
+                _slot_operations(conn, slot['job_id']) != [{'operation_id': child['operation_id']}] or
+                item['raw_id'] != proof['raw_id'] or fact['before'] != previous):
+            raise FrameworkError('output_correction_receipt_conflict', 'Schema recovery lost its original field/slot binding')
+        if item['status'] == 'invalid':
+            candidate = failed_candidate(conn, child, previous, contract, expected)
+            if not strict_equal(candidate, fact['candidate']):
+                raise FrameworkError('output_correction_receipt_conflict', 'Failed repair differs from its captured field patch')
+            previous = candidate
+            continue
+        child_receipt = processed_receipt(conn, child['operation_id'], job_id=child['job_id'])
+        decoded = apply_fields(previous, child_receipt['result'], expected['repair_specification'], contract)
+        from .output_contract import decode_output
+        decoded = decode_output(decoded, contract)['payload']
+        expected_fact = {'correction_operation_id': child['operation_id'], 'protocol': PROTOCOL, 'number': number,
+            'before': previous, 'after': decoded, 'repair_specification': expected['repair_specification'],
+            'original_output_sha256': digest(proof['result'])}
+        if accepted is not None or not strict_equal(expected_fact, fact) or item['error_code'] is not None or item['error'] is not None:
+            raise FrameworkError('output_correction_receipt_conflict', 'Schema repair has conflicting accepted outputs')
+        accepted = {**child_receipt, 'result': decoded, 'raw_result': proof['result'],
+            'origin_operation_id': operation_id, 'correction_operation_id': child['operation_id'],
+            'correction_number': number, 'correction_receipt_id': item['processing_id'],
+            'semantic_validation_required': True, 'metadata': {'schema_recovery': PROTOCOL,
+                'unconsumed_fields': [{'path': p, 'value': v} for p, v in unknown_fields(previous, contract.output_schema)]}}
+    return accepted
+
+
+def failed_candidate(conn, child, previous, contract, material):
+    """Reconstruct retained partial repairs from raw, never trust stored merges."""
+    from .operations import OperationService
+    from .output_contract import decode_output
+    candidate = previous
+    raw = None
+    try:
+        raw = OperationService(conn).saved_result(child['operation_id'])['result']
+        patches = decode_output(raw,
+                                OutputContract.model_validate(child['request']['output_contract']))['payload']
+        candidate = apply_fields(previous, patches, material['repair_specification'], contract)
+        decode_output(candidate, contract)
+    except OutputIssue:
+        if candidate == previous and isinstance(raw, dict) and isinstance(raw.get('repairs'), list):
+            # A malformed sibling field does not erase an independently valid
+            # missing check. Only unique, fully validated field patches count.
+            from jsonschema import Draft202012Validator
+            specs = material['repair_specification']
+            choices = repair_schema(specs, contract)['properties']['repairs']['items']['oneOf']
+            kept, fields = [], []
+            for spec, schema in zip(specs, choices):
+                entries = [p for p in raw['repairs'] if isinstance(p, dict) and p.get('field') == spec['field']]
+                if len(entries) == 1 and Draft202012Validator({**schema, '$defs': contract.output_schema.get('$defs', {})}).is_valid(entries[0]):
+                    kept.append(entries[0]); fields.append(spec)
+            if kept:
+                try:
+                    partial = apply_fields(previous, {'repairs': kept}, fields, contract)
+                    # A complete output still needs a valid child receipt. This
+                    # lane retains partial progress without granting publication.
+                    if specification(partial, contract):
+                        candidate = partial
+                except OutputIssue:
+                    pass
+        return candidate
+    raise FrameworkError('output_correction_receipt_conflict', 'A failed field-repair receipt describes a successful output')
+
+
+def validate_request(conn, job_id, request):
+    """R2 calls the same binding check before a repair child can send."""
+    from .correction import _history
+    material = json.loads(request['user'])
+    origin, contract, proof, previous = _origin(conn, material['origin_operation_id'])
+    number = material.get('correction_number')
+    if number not in (1, 2) or request['system'] != SYSTEM:
+        raise FrameworkError('output_correction_unbound', 'Invalid schema recovery slot')
+    if number == 2:
+        prior = row(conn, "SELECT result_json FROM execution_processing WHERE operation_id=? AND processor_version=?",
+                    (origin['operation_id'], 'output-correction/v1:1'))
+        if prior is None:
+            raise FrameworkError('output_correction_unbound', 'Second repair needs its first retained failure')
+        from .operations import OperationService
+        fact = json.loads(prior['result_json'])
+        child = OperationService(conn).get(fact['correction_operation_id'])
+        validate_request(conn, child['job_id'], child['request'])
+        previous = failed_candidate(conn, child, previous, contract, json.loads(child['request']['user']))
+        if not strict_equal(previous, fact.get('candidate')):
+            raise FrameworkError('output_correction_unbound', 'Second repair must retain the verified first failure')
+    expected = repair_material(origin, contract, proof, previous, number)
+    expected_contract = OutputContract(role='output_correction', schema=expected['output_schema'],
+                                      semantic_validator='schema-fields/v1')
+    if material != expected or request['output_contract'] != expected_contract.model_dump(mode='json', by_alias=True):
+        raise FrameworkError('output_correction_unbound', 'Schema repair must retain exact original fields and materials')
+    from .service import RuntimeService
+    slot = RuntimeService(conn)._command(f"output-correction:{origin['operation_id']}:{number}", {
+        'origin_operation_id': origin['operation_id'], 'request_hash': origin['request_hash'],
+        'raw_hash': origin['raw']['raw_hash'], 'material': material})
+    job = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (job_id,))
+    payload = json.loads(job['payload']) if job else {}
+    if not slot or slot['job_id'] != job_id and payload.get('origin_correction_job') != slot['job_id']:
+        raise FrameworkError('output_correction_unbound', 'Schema repair must own its original correction slot')
+    return True
+
+
+def preview(conn, operation_id):
+    """A read-only projection for the existing pending-output and UI consumers."""
+    from .operations import OperationService
+    from .correction import _history, _slot_operations, PROTOCOL as LEDGER
+    operation = OperationService(conn).get(operation_id)
+    if not operation or not operation['request'].get('output_contract'):
+        return None
+    contract = OutputContract.model_validate(operation['request']['output_contract'])
+    if not eligible(contract):
+        return None
+    try:
+        saved = receipt(conn, operation_id)
+        origin, contract, proof, original = _origin(conn, operation_id)
+        if not saved:
+            from .output import _decode_proof
+            try:
+                _decode_proof(proof, contract, origin['request'])
+            except OutputIssue:
+                pass
+            else:
+                # Local interpretation has already resolved the shape. A
+                # semantic rejection must not advertise another shape repair
+                # and repeatedly schedule the same pending consumer.
+                return None
+        specs = specification(original, contract)
+    except FrameworkError:
+        return None
+    if not specs and not saved:
+        return None
+    history = _history(conn, operation_id)
+    used = len(history)
+    pending = False
+    saved_raw = False
+    if not saved:
+        for number, slot in history:
+            fact = row(conn, 'SELECT status,result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                       (operation_id, f'{LEDGER}:{number}'))
+            calls = _slot_operations(conn, json.loads(slot['result_json'])['job_id'])
+            if not fact:
+                pending = True
+                child = OperationService(conn).get(calls[0]['operation_id']) if len(calls) == 1 else None
+                saved_raw = bool(child and child.get('selected_raw_id'))
+                break
+            if fact['status'] == 'invalid' and len(calls) == 1:
+                child = OperationService(conn).get(calls[0]['operation_id'])
+                material = json.loads(child['request']['user'])
+                candidate = failed_candidate(conn, child, original, contract, material)
+                if not strict_equal(candidate, json.loads(fact['result_json'])['candidate']):
+                    return {'status': 'blocked', 'remaining_attempts': 0, 'reason': 'Repair candidate receipt mismatch'}
+                original = candidate
+        specs = specification(original, contract)
+    from ..policy.failure_recovery import correction_allowance
+    remaining = min(2-used, correction_allowance(conn, operation))
+    quote = {}
+    if not saved and not pending and remaining > 0:
+        from .correction import _request_quote
+        material = repair_material(origin, contract, proof, original, used+1)
+        child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')
+        quote = _request_quote(conn, origin, proof, material, child, SYSTEM, PROTOCOL)
+    return {**quote, 'mode': 'schema_repair', 'status': 'corrected_pending_consumer' if saved else
+            'available_to_original_consumer' if remaining > 0 or pending else 'exhausted',
+            'remaining_attempts': max(0, remaining), 'consumer_valid': bool(saved),
+            'consumer_correctable': bool(specs), 'repair_fields': [s['field'] for s in specs],
+            'existing_attempt_pending': pending,
+            'model_calls_required': 0 if saved or saved_raw else 1, 'semantic_validation_required': True}

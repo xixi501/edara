@@ -27,7 +27,7 @@ from tests.framework.test_topic_core_gate import Harness,_prepare_sources
 def completion_factory(research,monkeypatch):
     db,service,contract=research
     used=False
-    def create(*,mutate=None,metadata_echo=False):
+    def create(*,mutate=None,metadata_echo=False,repair_field=False):
         nonlocal used
         assert not used
         used=True
@@ -38,7 +38,12 @@ def completion_factory(research,monkeypatch):
         responses=[];sent=[]
         async def send(prepared,profile):
             sent.append(prepared)
-            return _raw(prepared,content=canonical(responses[-1]),model=profile.model)
+            request=json.loads(prepared.body['messages'][-1]['content'])
+            value=responses[-1]
+            if repair_field and request.get('mode')=='schema_repair':
+                value={'repairs':[{'field':'/findings/0/reason','operation':'set',
+                                  'value':'Independent explanation from the frozen source material'}]}
+            return _raw(prepared,content=canonical(value),model=profile.model)
         monkeypatch.setenv("DEEPSEEK_API_KEY","offline-core-review-completion")
         monkeypatch.setattr("edara.framework.providers.live.send_raw",send)
         client=LiveModelClient(db,_profile(),budget_microusd=CAP,phase="topic_core")
@@ -180,8 +185,9 @@ def test_grouped_missing_pairs_include_noncore_and_preserve_original_findings(co
 ])
 def test_partial_group_never_hides_incorrect_source_binding(completion_factory,atoms,refs):
     if "foreign-atom" in atoms or "foreign-source" in refs:
-        # The immutable wire contract rejects foreign IDs before publication.
-        with pytest.raises(OutputIssue,match="enum"):
+        # Invalid references enter bounded correction. This fixture keeps
+        # returning the same malformed report, so no scientific result passes.
+        with pytest.raises(OutputIssue,match="exhausted"):
             completion_factory(mutate=lambda body:body["findings"][0].update(atom_ids=atoms,source_refs=refs))
         return
     case=completion_factory(mutate=lambda body:body["findings"][0].update(atom_ids=atoms,source_refs=refs))

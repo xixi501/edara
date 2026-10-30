@@ -42,14 +42,16 @@ class SearchTask(Inquiry):
 class AtomEvidenceTask(SearchTask):
     problem_refs: tuple[str, ...] = ()
     requested_need: Literal['support', 'counterexample', 'boundary', 'extension']
-    search_scope: str = Field(min_length=3)
+    search_scope: str | None = Field(default=None, min_length=3,
+        description='Required only when opening a new need; existing need scope is supplied by the system.')
 
 
 class AtomEvidenceBatchMember(SearchTask):
     target_ref: str = Field(min_length=1)
     problem_refs: tuple[str, ...] = ()
     requested_need: Literal['support', 'counterexample', 'boundary', 'extension']
-    search_scope: str = Field(min_length=3)
+    search_scope: str | None = Field(default=None, min_length=3,
+        description='Omit for an existing need; its original scope is supplied by the system.')
 
 
 class AtomEvidenceBatchTask(Contract):
@@ -407,6 +409,16 @@ def task_schema(action, operation, kind, target, catalog, *, input_contract=None
 
 
 def validate_task(task, *, action, operation, kind, target, catalog, input_contract=None, disposition_contract=None, frozen_schema=None):
+    if frozen_schema:
+        from jsonschema import Draft202012Validator
+        errors = list(Draft202012Validator(frozen_schema).iter_errors(task))
+        if errors:
+            failure = FrameworkError('invalid_policy_selection', 'Scientific task violates its frozen action contract')
+            failure.diagnostics = {'classification': 'task_contract', 'correctable': True, 'failures': [
+                {'code': 'task_shape_invalid', 'field_path': '.'.join(map(str, ['research_task', *error.absolute_path])),
+                 'expected': error.message, 'correctable': True,
+                 'allowed_changes': ['task_fields_declared_by_frozen_offer']} for error in errors]}
+            raise failure
     typ = task_type(action, operation, kind, target, input_contract=input_contract, disposition_contract=disposition_contract)
     if action == 'request_user_input' and frozen_schema == legacy_question_schema():
         typ = LegacyQuestionTask

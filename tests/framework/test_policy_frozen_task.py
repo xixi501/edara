@@ -128,6 +128,14 @@ def test_blocked_frozen_batch_resumes_through_dispatch_and_independent_plan_gate
         if packet.get('mode')=='policy_task' or 'offers' in packet:
             correction=packet.get('mode')=='policy_task';sent.append('correction' if correction else 'policy')
             return _raw(prepared,model=configured.model,content=json.dumps(selected if correction else bad))
+        if packet.get('kind') == 'core_exploration' and len(packet['review_packet']['artifact']['exploration']['queries']) == 4:
+            import base64
+            raw = await original_send(prepared, configured)
+            body = json.loads(base64.b64decode(raw.body_base64))
+            value = json.loads(body['choices'][0]['message']['content'])
+            value.update(verdict='needs_more', next_searches=['Check the unresolved applicability boundary'])
+            body['choices'][0]['message']['content'] = json.dumps(value)
+            return raw.model_copy(update={'body_base64': base64.b64encode(json.dumps(body).encode()).decode()})
         return await original_send(prepared,configured)
     monkeypatch.setattr(provider,'send_raw',send)
     class Policy:
@@ -141,7 +149,7 @@ def test_blocked_frozen_batch_resumes_through_dispatch_and_independent_plan_gate
             if chosen['operation']!='atom_evidence_batch':return result
             batch_count+=1;selected=result.model_dump(mode='json')
             for member in selected['research_task']['members']:
-                member['queries']=member['queries'][:2] if batch_count==1 else member['queries'][2:]
+                member['queries']=[q if batch_count==1 else q+' followup' for q in member['queries']]
             bad=deepcopy(selected)
             if batch_count==2:bad['research_task']['members'][0]['search_scope']='An unauthorized change to the original search scope.'
             return paid.select(offers,observation,**kwargs)
@@ -150,11 +158,18 @@ def test_blocked_frozen_batch_resumes_through_dispatch_and_independent_plan_gate
     try:
         loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,
             budget_microusd=flow.CAP,audit_model=runtime.audit,config=config)
-        def old_failure(code,message,**kwargs):raise FrameworkError(code,message)
+        from edara.framework.execution import correction
+        original_child=correction._child
+        def pause_before_repair(conn,origin,number,material,job_id):
+            if material.get('mode')=='policy_task':
+                service=RuntimeService(conn);state=service.get_execution(origin['execution_id'])
+                service.control(origin['execution_id'],'pause',expected_control_revision=state['control_revision'],
+                                idempotency_key='fixture-pause-frozen-task')
+            return original_child(conn,origin,number,material,job_id)
         with monkeypatch.context() as historical:
-            historical.setattr('edara.framework.policy.action_contract.fail',old_failure)
+            historical.setattr(correction,'_child',pause_before_repair)
             blocked=loop.run()
-        assert blocked['status']=='output_blocked',blocked
+        assert blocked['status']=='paused',blocked
         assert sent==['policy','policy']
         db=runtime.memory;service=RuntimeService(db.conn);state=service.get_execution(loop.execution_id)
         saved={t:[dict(r) for r in db.fetchall('SELECT * FROM '+t+' ORDER BY rowid')]
@@ -168,7 +183,7 @@ def test_blocked_frozen_batch_resumes_through_dispatch_and_independent_plan_gate
             assert [dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')][:len(original)]==original
         assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atom_evidence_batch_item' AND status='done'")['n']==6
         assert db.fetchone("SELECT COUNT(*) n FROM policy_topic_core_records WHERE kind='core_review'")['n']==1
-        assert db.fetchone("SELECT COUNT(*) n FROM policy_topic_core_records WHERE kind='core_exploration'")['n']==3
+        assert db.fetchone("SELECT COUNT(*) n FROM policy_topic_core_records WHERE kind='core_exploration'")['n']==6
         calls=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
         again=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=flow.CAP,
             audit_model=runtime.audit,config=state['config'],execution_id=loop.execution_id,run_id=loop.run_id,resume=True).run()

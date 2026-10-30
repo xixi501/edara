@@ -170,14 +170,22 @@ class LiveModelClient:
     def _processed(self, operations, operation_id, *, job_id: str, kind: str) -> dict:
         from ..execution.output import process_captured
         from ..execution.output_contract import OutputIssue
+        from ..execution.shape_recovery import receipt as shape_receipt, eligible, correct
+        from ..execution.output_contract import OutputContract
         try:
-            self.last_output_receipt = process_captured(self.db.conn, operation_id, job_id=job_id)
-        except OutputIssue:
+            self.last_output_receipt = shape_receipt(self.db.conn, operation_id, job_id=job_id)
+            if self.last_output_receipt is None:
+                self.last_output_receipt = process_captured(self.db.conn, operation_id, job_id=job_id)
+        except OutputIssue as error:
             try:
                 self.last_raw_result = operations.saved_result(operation_id)["result"]
             except FrameworkError:
-                pass  # Invalid JSON has no unambiguous projection; its complete raw is still saved.
-            raise
+                raise error  # Ambiguous JSON stays with the existing syntax recovery.
+            contract = OutputContract.model_validate(operations.get(operation_id)['request']['output_contract'])
+            if not eligible(contract):
+                raise
+            result = correct(self, operation_id, job_id=job_id, error=error)
+            return self._consume(result, job_id=job_id, kind=kind)
         self.last_raw_result = self.last_output_receipt["raw_result"]
         return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
 

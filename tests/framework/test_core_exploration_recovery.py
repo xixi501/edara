@@ -162,6 +162,10 @@ def test_paid_exploration_recovery_reaches_independent_plan_gate(tmp_path,monkey
             budget_microusd=flow.CAP,audit_model=runtime.audit,config=config)
         with monkeypatch.context() as old:
             old.setattr(contracts,'validate_exploration',historical)
+            # This saved run predates task isolation and automatic CoreSet
+            # revisions. Reproduce its old waiting boundary before replaying.
+            old.setattr('edara.framework.policy.failure_recovery.capture',
+                        lambda *a,**kw:{'next_action':'bounded_replan'})
             result=loop.run()
         phase['historical']=False
         assert result['status'] in {'paused','output_blocked'},result

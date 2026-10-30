@@ -321,7 +321,7 @@ def pending_outputs(conn):
                 (header['execution_id'],preparation))
         # Only unfinished action consumers influence the scientific task menu.
         # Planner/audit failures remain on their own current step, not new work.
-        if not step or step["status"] in {"done", "done_recovered"}:
+        if not step or step["status"] in {"done", "done_recovered", "isolated"}:
             continue
         decision = json.loads(step["decision_json"])
         if step['status'] == 'stale' and decision.get('action') != 'organize_evidence':
@@ -375,6 +375,11 @@ def pending_outputs(conn):
                 status = 'ready' if original and original['call_id'] == operation['operation_id'] else 'blocked'
             except FrameworkError:
                 status = 'blocked'
+        from .shape_recovery import preview as shape_preview
+        shape = shape_preview(conn, operation['operation_id'])
+        if shape and shape['status'] in {'corrected_pending_consumer', 'available_to_original_consumer'}:
+            correction = shape
+            status = 'ready'
         stale_reasons = ['core_scope_changed'] if core_state == 'stale' else []
         if has_table(conn, "research_heads"):
             from ..research.service import ResearchService

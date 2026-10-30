@@ -102,7 +102,13 @@ def completion_basis(conn, operation_id):
         _fail("The original response must be complete and settled")
     proof=operations.saved_result(operation_id)
     packet=json.loads(operation["request"]["user"]);contracts.binding(packet)
-    report=decode_output(proof["result"],contract)["payload"]
+    from ..execution.shape_recovery import receipt as shape_receipt
+    from ..execution.output import _preview_recovery
+    shaped = shape_receipt(conn, operation_id, include_superseded=True)
+    interpreted = shaped or _preview_recovery(conn, operation_id)
+    if 'result' not in interpreted:
+        _fail('Original Review needs its bounded field correction before coverage completion')
+    report = interpreted['result']
     missing=_missing_checks(packet,report)
     try:contracts.validate_core_review(report,packet)
     except FrameworkError as error:

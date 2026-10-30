@@ -536,7 +536,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                     search_directions.append(direction)
                     search_queries.extend(direction.get("queries", []))
         search_queries = list(dict.fromkeys(search_queries))
-        view = {"schema_version": "policy-research/v1", "offer_protocol": protocol, "observation_id": "obs-" + token[:24],
+        view = {"schema_version": "policy-research/v1", "task_constraint_protocol": "mainline-task/v1",
+                "offer_protocol": protocol, "observation_id": "obs-" + token[:24],
                 "material_window_version": "material-window/v1",
                 "search_queries": search_queries, "search_directions": search_directions,
                 "search_history": material_views["search_history"], "source_states": material_views["sources"], "pagination": pagination,
@@ -671,6 +672,14 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
         if display_tree:
             view['research_tree'] = tree_projection(conn)
             view['completion_target'] = view['research_tree'].get('completion_target', 'preparation_ready')
+        from .failure_recovery import current as current_failures
+        view['task_failures'] = current_failures(conn, view)
+        view['recovery_guidance'] = (
+            'Treat task failures as planning input. Preserve valid paid results, scientific judgments and cumulative budgets. '
+            'Use remaining bounded correction or an independent executable alternative. Do not repeat isolated tasks. '
+            'Public-paper acquisition failure calls for another source or abandoning that source, never user-supplied papers. '
+            'An authorized CoreSet revision requires a new independent review and disclosure of uncovered questions. '
+            'Pause only when no legal path remains, or budget, authorization or uncertain side effects require it.')
         if protocol == "research/offers-v2" and include_action_menu:
             from .offers import legal_action_projection
             view["allowed"] = view["legal_actions"] = legal_action_projection(view)

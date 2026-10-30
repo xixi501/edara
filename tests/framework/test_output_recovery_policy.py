@@ -56,8 +56,12 @@ def test_conflicting_protocol_echo_blocks_without_a_second_scientific_opinion():
 
 def test_current_blocked_audit_resumes_the_original_job_and_raw_without_sending(research, monkeypatch):
     db, _, _ = research
-    original, step, result, sends, dispatcher, profile = run_original(
-        research, monkeypatch, fault="nonempty", automatic=True)
+    with monkeypatch.context() as historical:
+        historical.setattr('edara.framework.execution.output_diagnostics.project_undeclared',
+                           lambda value, contract: (value, []))
+        historical.setattr('edara.framework.execution.shape_recovery.eligible', lambda contract: False)
+        original, step, result, sends, dispatcher, profile = run_original(
+            research, monkeypatch, fault="nonempty", automatic=True)
     assert result["status"] == "output_blocked" and dispatcher.dispatched == []
     runtime = RuntimeService(db.conn)
     waiting = runtime.get_execution(original.execution_id)
@@ -69,8 +73,8 @@ def test_current_blocked_audit_resumes_the_original_job_and_raw_without_sending(
     count = db.conn.total_changes
     db.conn.execute("PRAGMA query_only=ON")
     view = operation_view(db.conn, OperationService(db.conn).get(operation))
-    assert view["output_recovery"]["status"] == "blocked"
-    assert view["output_recovery"]["allowed_actions"] == []
+    assert view["output_recovery"]["status"] == "ready"
+    assert view['output_recovery']['metadata']['unconsumed_fields'][0]['value'] == 'This nonempty note must not be discarded.'
     assert len(view["processing_history"]) == 2 and db.conn.total_changes == count
     db.conn.execute("PRAGMA query_only=OFF")
     runtime.control(original.execution_id, "resume", expected_control_revision=waiting["control_revision"],
@@ -82,9 +86,9 @@ def test_current_blocked_audit_resumes_the_original_job_and_raw_without_sending(
                          mode="live", audit_model=auditor, run_id=original.run_id, execution_id=original.execution_id)
     again = resumed.run()
     final = dict(db.fetchone("SELECT * FROM policy_steps WHERE step_id=?", (step["step_id"],)))
-    assert again["status"] == "output_blocked"
+    assert again["status"] == "inconclusive"
     assert final["audit_job_id"] == step["audit_job_id"] and final["decision_job_id"] == step["decision_job_id"]
-    assert final["error"] == step["error"]
+    assert final['status'] == 'done' and len(resumed.dispatcher.dispatched) == 1
     assert sends == ["selection", "audit"] and financial_state(db) == money
     assert [dict(item) for item in db.fetchall("SELECT * FROM execution_raw_responses ORDER BY rowid")] == before
     assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 2

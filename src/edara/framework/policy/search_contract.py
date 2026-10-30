@@ -18,6 +18,9 @@ def limits(config=None):
         }
     result = {"max_queries": values.get("max_queries", 8),
               "max_results_per_query": values.get("max_results_per_query", 20)}
+    if config.get('evidence_target'):
+        target = config['evidence_target']['limits']
+        result = {key: target[key] for key in ('max_queries', 'max_results_per_query')}
     if any(type(v) is not int or v < 1 for v in result.values()):
         raise FrameworkError("search_bounds_invalid", "Frozen search bounds must be positive integers")
     return result

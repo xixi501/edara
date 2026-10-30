@@ -13,6 +13,7 @@ PROJECTION_VERSION = "output-local-projection/v1"
 EVIDENCE_ALIAS_VERSION = "output-review-evidence-alias/v1"
 ATOMIZER_LIMITATION_VERSION = "output-atomizer-limitations/v1"
 REVIEW_PACKET_ECHO_VERSION = "output-review-packet-echo/v1"
+UNCONSUMED_VERSION = "output-undeclared-fields/v1"
 
 
 def _exact_members(value, expected):
@@ -190,6 +191,21 @@ def recover_projection(raw, contract, request):
     if annotations:
         metadata["explanatory_annotations"] = annotations
         changes.extend(annotated)
+    # An undeclared field grants no executable or scientific authority. Preserve
+    # it in the interpretation receipt instead of resampling a complete report.
+    # Frozen machine echoes remain subject to their exact binding checks.
+    from .output_catalog import _MODELS, _AUTHORS
+    from .output_diagnostics import unknown_fields
+    registered = (contract.role in _MODELS or contract.role in {'policy_selection', 'policy_audit',
+        'research_reviewer', 'research_arbiter', 'output_correction'} or contract.role.startswith('topic_') or
+        contract.role in {'policy_author_' + kind for kind in _AUTHORS})
+    unconsumed = []
+    if registered:
+        from .output_diagnostics import project_undeclared
+        candidate, unconsumed = project_undeclared(candidate, contract)
+        if unconsumed:
+            metadata['unconsumed_fields'] = unconsumed
+            changes.extend({'rule': 'undeclared_field_retained', **item} for item in unconsumed)
     if not changes:
         return None
     try:
@@ -198,7 +214,7 @@ def recover_projection(raw, contract, request):
         return None
     return {**value, "metadata": {**metadata, **value["metadata"]},
             "changes": [*changes, *value["changes"]],
-            "recovery_protocol": (REVIEW_PACKET_ECHO_VERSION if packet_echo else
+            "recovery_protocol": (UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
                                   ATOMIZER_LIMITATION_VERSION if limitation_changes else
                                   EVIDENCE_ALIAS_VERSION if short_alias_changes else
                                   "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}

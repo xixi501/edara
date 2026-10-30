@@ -94,7 +94,7 @@ def unpublished_output(conn, operation, packet):
         request = json.loads(item['request_json'])
         if json.loads(request.get('user','null')) != packet:
             continue
-        if request.get('system') not in ({SYSTEMS[operation],LEGACY_CORE_REVIEW_SYSTEM} if operation=='core_review' else {SYSTEMS[operation]}) or (request.get('output_contract') or {}).get('role') != ROLES[operation]:
+        if request.get('system') not in {SYSTEMS[operation], LEGACY_SYSTEMS[operation]} or (request.get('output_contract') or {}).get('role') != ROLES[operation]:
             raise FrameworkError('topic_core_output_pending','The original Core output needs explicit contract recovery')
         matches.append((item['operation_id'],request['output_contract']))
     if not matches:
@@ -125,6 +125,11 @@ def unpublished_output(conn, operation, packet):
             local_recovery = True
         result = validator(_scientific_body(receipt['result'],packet,contract),packet).model_dump(mode='json')
     except (FrameworkError,ValueError) as error:
+        from ..execution.shape_recovery import preview as shape_preview
+        shape = shape_preview(conn, call_id)
+        if shape and shape['status'] == 'available_to_original_consumer':
+            return {'call_id': call_id, 'round_id': packet['round_id'], 'schema_recovery_required': True,
+                    'model_calls_required': shape['model_calls_required'], 'error': str(error)}
         if operation == 'core_review':
             from ..execution.correction import _origin
             try:
@@ -171,13 +176,28 @@ def approved_sources(conn, *, round_id=None):
     return None
 
 
-def approved_set(conn, *, round_id=None):
+def approved_set(conn, *, round_id=None, core_set_id=None):
     values = records(conn, round_id=round_id)
     drafts = {r['record_id']:r for r in values if r['kind']=='core_draft'}
+    active = None
     for review in values:
         if review['kind']=='core_review' and review['status']=='accepted' and review['target_id'] in drafts:
-            return {**drafts[review['target_id']], 'review':review}
-    return None
+            draft = drafts[review['target_id']]
+            recovery = _material(draft).get('core_recovery')
+            if recovery:
+                activated = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
+                                ('core-set-activation:' + draft['record_id'],)) if has_table(conn, 'execution_commands') else None
+                if not active or recovery['previous_core_set_id'] != active['record_id'] or not activated:
+                    continue
+                fact = json.loads(activated['result_json'])
+                if fact['review_id'] != review['record_id'] or fact['core_set_id'] != draft['record_id']:
+                    raise FrameworkError('core_revision_binding', 'Activation differs from its independently accepted revision')
+            elif active:
+                continue
+            active = {**draft, 'review': review}
+            if core_set_id == active['record_id']:
+                return active
+    return active if core_set_id is None else None
 
 
 def _latest(conn, kind, *, round_id=None, target_id=None):
@@ -301,15 +321,19 @@ def action_packet(conn, operation, target_id=None):
     if policy and not source_selection:
         raise FrameworkError('topic_core_sources_review_required','Independent source selection must pass before Core formation')
     if operation=='core_draft':
+        from . import core_revision
+        recovery = core_revision.context(conn, core) if core else None
         if core:
-            raise FrameworkError('topic_core_frozen','Do not shrink a reviewed core portfolio to fit an Idea')
+            pending = core_revision.pending(conn, core)
+            if not recovery or recovery['remaining_proposals'] <= 0 or pending and not _review_for(conn, pending):
+                raise FrameworkError('topic_core_frozen','Review the pending revision or retain the accepted portfolio at this boundary')
         material = materials.selection_materials(conn,identity,selection['packet'],selection['result'],core_sources=source_selection)
         if material['pending_refs'] or not material['atoms']:
             raise FrameworkError('topic_source_reading_required','Read and extract the accepted sources before core selection')
         previous = _latest(conn,'core_draft',round_id=identity)
         feedback = _review_for(conn,previous) if previous else None
         revision = None
-        if feedback:
+        if feedback and not core:
             reviewed = next(r for r in records(conn,round_id=identity,kind='core_draft') if r['record_id']==feedback['target_id'])
             if {a['atom_id'] for a in material['atoms']} == {a['atom_id'] for a in _material(reviewed)['atoms']}:
                 revision = {'round_id':identity,'previous_core_set_id':reviewed['record_id'],
@@ -318,12 +342,13 @@ def action_packet(conn, operation, target_id=None):
             atoms=material['atoms'],sources=_scope_sources(material['sources'],material['atoms']),
             paper_selection={'packet':selection['packet'],'result':selection['result']}, revision_context=revision,
             core_sources=source_selection,source_selection_policy=policy,
-            core_portfolio=_core_portfolio(conn))
-    draft = core or _latest(conn,'core_draft',round_id=identity)
+            core_portfolio=_core_portfolio(conn), core_recovery=recovery)
+    from .core_revision import pending as pending_revision
+    draft = (pending_revision(conn, core) or core) if core else _latest(conn,'core_draft',round_id=identity)
     if not draft or target_id and operation=='core_review' and target_id!=draft['record_id']:
         raise FrameworkError('topic_core_draft_required','Review the exact current core proposal')
     if operation=='core_review':
-        if core:
+        if core and draft['record_id'] == core['record_id']:
             raise FrameworkError('topic_core_frozen','An accepted core review is not resampled')
         material = _material(draft)
         if _review_for(conn,draft):
@@ -344,7 +369,7 @@ def action_packet(conn, operation, target_id=None):
             core_set={'core_set_id':draft['record_id'],'draft':draft['result']},
             paper_selection={'packet':selection['packet'],'result':selection['result']} if frozen_selection else None,
             core_sources=source_selection,source_selection_policy=policy,
-            core_portfolio=_core_portfolio(conn))
+            core_portfolio=_core_portfolio(conn), core_recovery=material.get('core_recovery'))
     if operation=='core_exploration':
         if not core or target_id not in {x['atom_id'] for x in _members(core)}:
             raise FrameworkError('topic_core_member_required','Assess an independently selected core, not any newly extracted unit')
@@ -410,7 +435,11 @@ Use needs_more for scientifically incomplete exploration and technical_wait for 
 Do not hide negative/insufficient assessments or confuse shared data with independent replication. Never claim experiments occurred."""}
 
 
+LEGACY_SYSTEMS = dict(SYSTEMS)
 LEGACY_CORE_REVIEW_SYSTEM = SYSTEMS['core_review']
+SYSTEMS['core_draft'] += '\nWhen core_recovery is present, propose a changed portfolio within the same Topic and research questions. Explain retained, replaced and removed cores, disclose every uncovered question, and distinguish exhausted access or recovery from scientific refutation. Do not submit the unchanged portfolio or reset its research allowances.'
+SYSTEMS['core_exploration'] += '\nThe system binds every executed target query in exploration. Evaluate that entire scope and every candidate disposition, including queries you do not explicitly cite. Query IDs are optional explanatory references, not a second execution manifest. Scientific facts still require valid original source and independent relation references.'
+SYSTEMS['core_exploration'] += '\nThe target atom_id is bound by the system; you may omit that echo and focus on the scientific judgment.'
 SYSTEMS['core_review'] += '\nUse the system-built review_checklist: return explicit source_semantics and unit_conditions findings for every selected core, with its corresponding source material; cover every candidate disposition and both portfolio criteria. For qualitative claims, check applicability boundaries without inventing numerical units.'
 
 ROLES = {kind:'topic_'+kind for kind in SYSTEMS}
@@ -439,7 +468,14 @@ def record_output(conn, *, operation, packet, result, job_id, call_id):
     validator = {'paper_selection':contracts.validate_selection,'core_sources_draft':contracts.validate_core_sources,
                  'core_sources_review':contracts.validate_core_sources_review,'core_draft':contracts.validate_core_set,
                  'core_review':contracts.validate_core_review,'core_exploration':contracts.validate_exploration}[operation]
-    validated=validator(_scientific_body(result,packet,contract),packet).model_dump(mode='json')
+    try:
+        validated=validator(_scientific_body(result,packet,contract),packet).model_dump(mode='json')
+    except FrameworkError as error:
+        if (operation == 'core_draft' and error.code == 'revision_no_progress' and
+                _scientific_body(result,packet,contract) == _scientific_body(receipt['result'],packet,contract)):
+            from .core_revision import reject_unchanged
+            reject_unchanged(conn, packet, call_id, job_id)
+        raise
     consumed=validator(_scientific_body(receipt['result'],packet,contract),packet).model_dump(mode='json')
     if validated!=consumed:
         raise FrameworkError('topic_core_output_mismatch','Core scientific fields differ from the verified consumed output')
@@ -465,10 +501,14 @@ def record_output(conn, *, operation, packet, result, job_id, call_id):
             if previous['record_id']!=identity_key:
                 raise FrameworkError('topic_core_idempotency_conflict','The original core operation already published another result')
             return {'record_id':identity_key,'status':status,'round_id':identity,'replayed':True}
-        if operation in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review'} and approved_set(conn,round_id=identity):
+        recovery = packet['review_packet']['artifact'].get('core_recovery')
+        if operation in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review'} and approved_set(conn,round_id=identity) and not recovery:
             raise FrameworkError('topic_core_frozen','An accepted portfolio cannot be replaced inside its round')
         conn.execute('INSERT INTO '+TABLE+' VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             (identity_key,identity,operation,target,packet['packet_sha256'],canonical(packet),canonical(validated),job_id,call_id,status,now()))
+        if operation == 'core_review' and status == 'accepted' and recovery:
+            from .core_revision import activate
+            activate(conn, draft, identity_key)
     return {'record_id':identity_key,'status':status,'round_id':identity,'core_set_id':identity_key if operation=='core_draft' else packet.get('core_set_id'),
             'scientific_acceptance':False,'next':projection(conn)}
 
@@ -585,7 +625,9 @@ def _projection(conn, identity, *, detail=False):
     focused = research_scope.current(conn) is not None
     for item in members:
         assessment=_latest(conn,'core_exploration',round_id=identity,target_id=item['atom_id'])
-        valid=bool(assessment and assessment['packet'].get('core_set_id')==core['record_id'])
+        from .core_revision import reusable
+        reused = reusable(conn, core['record_id'], assessment)
+        valid=bool(assessment and (assessment['packet'].get('core_set_id')==core['record_id'] or reused))
         state=assessment['status'] if valid else 'unreviewed'
         budget = research_scope.core_usage(conn,item['atom_id'],round_id=identity) if focused else None
         limits=[];blocking=[];trace={};current_packet=None
@@ -601,7 +643,7 @@ def _projection(conn, identity, *, detail=False):
                     atoms=material['atoms'],sources=material['sources'],
                     core_set={'core_set_id':core['record_id'],'draft':core['result']},target=target,exploration=trace,
                     core_portfolio=_core_portfolio(conn))
-                if current_packet['packet_sha256']!=assessment['packet_sha256']:
+                if current_packet['packet_sha256']!=assessment['packet_sha256'] and not reusable(conn, core['record_id'], assessment, packet=current_packet):
                     state='unreviewed';valid=False;blocking=['core_exploration_changed']
             limits=trace.get('limitations',[])
         except FrameworkError as error:
@@ -635,6 +677,22 @@ def _projection(conn, identity, *, detail=False):
     base.update(status='ready' if ready else 'technical_wait' if counts['technical_wait'] else 'exploring',
                 stage='ready' if ready else 'core_exploration',usable_for_idea=ready,
                 blocking_reasons=[] if ready else ['topic_core_exploration_required'])
+    if not ready:
+        from .core_revision import context, pending
+        recovery, proposal = context(conn, core), pending(conn, core)
+        if recovery:
+            base['core_recovery'] = recovery
+            reviewed = _review_for(conn, proposal) if proposal else None
+            if proposal and not reviewed:
+                base['operations'].append({'operation': 'core_review', 'target_id': proposal['record_id'],
+                    'summary': 'Independently review the replacement portfolio, retained coverage and disclosed gaps'})
+                base.update(status='revising_core', stage='core_review')
+            elif recovery['remaining_proposals'] > 0:
+                base['operations'].append({'operation': 'core_draft',
+                    'summary': 'Propose an alternative or reduced CoreSet for exhausted paths; disclose gaps and preserve the original questions'})
+                base.update(status='revising_core', stage='core_revision')
+            else:
+                base['blocking_reasons'].append('core_revision_exhausted')
     if detail:base.update(core_set=core,paper_selection=selection,reviews=records(conn,round_id=identity,kind='core_exploration'))
     return base
 
@@ -666,7 +724,7 @@ def author_context(conn, version=None):
     if provenance.get('evidence_search_policy')!=PROTOCOL:
         return None
     rid=provenance.get('round_id');core_id=provenance.get('core_set_id')
-    core=approved_set(conn,round_id=rid)
+    core=approved_set(conn,round_id=rid,core_set_id=core_id)
     if not core or core['record_id']!=core_id:
         raise FrameworkError('topic_core_binding_invalid','The scientific version must retain its exact reviewed core set')
     bindings=provenance.get('core_assessment_ids') or {}
@@ -675,7 +733,8 @@ def author_context(conn, version=None):
     result=[]
     for item in _members(core):
         matches=[r for r in records(conn,round_id=rid,kind='core_exploration',target_id=item['atom_id']) if r['record_id']==bindings[item['atom_id']]]
-        if len(matches)!=1 or matches[0]['status'] not in {'sufficient','gap'} or matches[0]['packet'].get('core_set_id')!=core_id:
+        from .core_revision import reusable
+        if len(matches)!=1 or matches[0]['status'] not in {'sufficient','gap'} or (matches[0]['packet'].get('core_set_id')!=core_id and not reusable(conn,core_id,matches[0])):
             raise FrameworkError('topic_core_binding_invalid','The version cannot substitute a later or unrelated exploration assessment')
         result.append({**item,'assessment_id':matches[0]['record_id'],'state':matches[0]['status'],
                        'assessment':_assessment_context(conn, matches[0])})

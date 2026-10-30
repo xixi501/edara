@@ -291,6 +291,16 @@ def core_completion_authority(conn, execution_id, operation_id):
 
 def _completion_authority(conn, operation_id, execution_id=None):
     history = _history(conn,operation_id)
+    # A field repair consumes a slot, but grants no missing-check authority.
+    # Subsequent independent completion keeps its own frozen Policy authority.
+    completion_history = []
+    for number, command in history:
+        calls = _slot_operations(conn, json.loads(command['result_json'])['job_id'])
+        material = (json.loads(OperationService(conn).get(calls[0]['operation_id'])['request']['user'])
+                    if len(calls) == 1 else {})
+        if material.get('mode') != 'schema_repair':
+            completion_history.append((number, command))
+    history = completion_history
     if history:
         refs = [core_completion_authority(conn,json.loads(command['result_json'])['execution_id'],operation_id)
                 for _,command in history]
@@ -736,8 +746,10 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
         action = value.get('action')
         if action in contract.output_schema.get('properties', {}).get('action', {}).get('enum', []):
             locked['action'] = action
-    from .output_diagnostics import project_explanations
+    from .output_diagnostics import project_explanations, project_undeclared
     value, annotations, _ = project_explanations(value, contract)
+    value, undeclared = project_undeclared(value, contract)
+    annotations.extend(undeclared)
     if annotations:
         original = {**original, "result": value, "explanatory_annotations": annotations}
     _, unknown = _schema_issues(value, contract)
@@ -779,6 +791,35 @@ def _append(conn, origin, number, child, payload, *, error=None):
     return identity
 
 
+def _revalidation(conn, origin, number, *, failure=None):
+    """A later consumer may reject a prior format-valid interpretation.
+
+    Its old success stays immutable. This receipt permits only the remaining
+    original correction slot; a restart or a changed message creates no slots.
+    """
+    version = f'output-revalidation/v1:{number}'
+    identity = 'process-' + digest([origin['operation_id'], origin['raw']['raw_id'], version])[:32]
+    saved = row(conn, 'SELECT * FROM execution_processing WHERE processing_id=?', (identity,))
+    prior = row(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                (origin['operation_id'], f'{PROTOCOL}:{number}'))
+    if not prior or prior['status'] != 'valid':
+        return None
+    basis = {'accepted_processing_id': prior['processing_id'], 'accepted_result_sha256': digest(prior['result_json'])}
+    if saved:
+        value = json.loads(saved['result_json'])
+        if (saved['status'] != 'invalid' or saved['raw_id'] != origin['raw']['raw_id'] or
+                any(value.get(k) != v for k, v in basis.items())):
+            raise FrameworkError('output_correction_receipt_conflict', 'Late consumer rejection lost its accepted response')
+        return saved
+    if failure is None:
+        return None
+    with transaction(conn):
+        conn.execute('INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)',
+            (identity, origin['operation_id'], origin['raw']['raw_id'], version, 'invalid',
+             canonical({**basis, 'diagnostics': diagnostics(failure)}), getattr(failure, 'code', None), str(failure), now()))
+    return row(conn, 'SELECT * FROM execution_processing WHERE processing_id=?', (identity,))
+
+
 def _child(conn, origin, number, material, job_id):
     context = require_job(conn, job_id)
     runtime = RuntimeService(conn)
@@ -787,9 +828,19 @@ def _child(conn, origin, number, material, job_id):
                "raw_hash": origin["raw"]["raw_hash"], "material": material}
     with transaction(conn):
         slot = runtime._command(key, request)
-        if not slot and material.get('mode') in {'item_completion','review_completion'} and has_table(conn,'policy_topic_core_records'):
+        if not slot:
+            from ..policy.failure_recovery import correction_allowance
+            if correction_allowance(conn, origin) <= 0:
+                error = FrameworkError('output_contract_blocked', 'The original task consumed both correction/replanning turns')
+                error.diagnostics = {'classification': 'correction_exhausted', 'correctable': False,
+                                     'remaining_attempts': 0, 'next_action': 'isolate_and_replan'}
+                raise error
+        if not slot and material.get('mode') in {'item_completion','review_completion','schema_repair'} and has_table(conn,'policy_topic_core_records'):
             if row(conn,'SELECT 1 FROM policy_topic_core_records WHERE call_id=? LIMIT 1',(origin['operation_id'],)):
                 raise FrameworkError('output_correction_published','Published Core decisions cannot acquire another completion')
+        if not slot and material.get('mode') == 'schema_repair' and row(conn,
+                "SELECT 1 FROM jobs WHERE job_id=? AND status='done'", (origin['job_id'],)):
+            raise FrameworkError('output_correction_published', 'A published task cannot acquire another field completion')
         if not slot and material.get("mode") == "source_draft":
             published = (row(conn, "SELECT 1 FROM relations WHERE call_id=? LIMIT 1", (origin["operation_id"],))
                          if has_table(conn, "relations") else None)
@@ -828,7 +879,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
     # A representational extension needs no second opinion or paid correction.
     from .output import _preview_recovery, apply_recovery
     local = _preview_recovery(conn, operation_id)
-    if local.get("status") == "ready" and local.get("metadata", {}).get("explanatory_annotations"):
+    if local.get("status") == "ready" and local.get("changes"):
         receipt = apply_recovery(conn, operation_id, job_id=job_id)
         try:
             result = validator(receipt["result"])
@@ -871,6 +922,22 @@ def correct_output(client, operation_id, *, job_id, validator, error):
             proof = _review_round_proof(conn, proof, number)
             material = _slot_material(conn, origin, contract, proof, locked, number, previous_raw, previous, issue)
             protocol = material["protocol"]
+            prior = row(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                        (operation_id, f'{PROTOCOL}:{number}'))
+            if prior and prior['status'] == 'valid':
+                value = json.loads(prior['result_json'])['after']
+                try:
+                    result = validator(value)
+                except (OutputIssue, ValidationError, FrameworkError) as failure:
+                    if not _correctable(failure, value, contract):
+                        raise
+                    _revalidation(conn, origin, number, failure=failure)
+                    previous_raw = previous = value
+                    issue = failure
+                    initial = material.get('diagnostics', initial)
+                    continue
+                client.last_output_receipt = consumed_output_receipt(conn, operation_id, job_id=job_id)
+                return result
             child_contract = _child_contract(contract, operation_id, number, protocol=protocol, proof=proof)
             if protocol == DELTA_COMPLETION_PROTOCOL and not _history(conn, operation_id):
                 # Check complete final wire before even allocating the one C2 slot.
@@ -921,9 +988,6 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                 except FrameworkError:
                     raise _blocked("Correction cannot be safely interpreted", original=initial, reason=str(failure), history=history) from failure
                 issue = failure
-                if not isinstance(previous,str) and _schema_issues(previous, contract)[1]:
-                    raise _blocked("Correction introduced unknown content", original=initial,
-                                   reason="Nonempty undeclared content cannot be discarded by another attempt", history=history) from failure
                 if getattr(failure, "code", None) == "output_correction_scope":
                     raise _blocked("Correction exceeded original task", original=initial, reason=str(failure), history=history) from failure
                 if not _correctable(failure, previous, contract):
@@ -996,6 +1060,10 @@ def consumed_output_receipt(conn, origin_operation_id, *, job_id=None):
 Downstream domain services still check the returned payload against their exact
 saved decision. A recorded correction is not scientific acceptance.
 """
+    from .shape_recovery import receipt as shape_receipt
+    shaped = shape_receipt(conn, origin_operation_id, job_id=job_id)
+    if shaped:
+        return shaped
     from .output import processed_receipt
     from .correction_recovery import recovered_original
     recovered = recovered_original(conn, origin_operation_id, job_id=job_id)
@@ -1006,15 +1074,15 @@ saved decision. A recorded correction is not scientific acceptance.
                    "AND status='valid' ORDER BY processor_version", (origin_operation_id, PROTOCOL + ":%")) if has_table(conn, "execution_processing") else []
     if not history:
         return processed_receipt(conn, origin_operation_id, job_id=job_id)
-    if len(history) != 1:
-        raise FrameworkError("output_correction_receipt_conflict", "A logical output cannot have multiple accepted corrections")
     origin, contract, proof, locked = _origin(conn, origin_operation_id)
+    if len(history) > 1 and (len(history) != 2 or not _revalidation(conn, origin, 1)):
+        raise FrameworkError("output_correction_receipt_conflict", "Multiple accepted corrections require an exact late-consumer rejection")
     if job_id:
         if proof.get('source_format') == 'captured_text':
             operations._binding(origin,job_id,publish=False)
         else:
             operations.verify_receipt(origin_operation_id, job_id)
-    saved = history[0]
+    saved = history[-1]
     fact = json.loads(saved["result_json"])
     number, child_id = fact.get("number"), fact.get("correction_operation_id")
     child = operations.get(child_id) if isinstance(child_id, str) else None
@@ -1136,6 +1204,10 @@ def correction_preview(conn, operation_id, *, completion_execution_id=None):
     if not op or not op["request"].get("output_contract"):
         return base
     contract = OutputContract.model_validate(op["request"]["output_contract"])
+    from .shape_recovery import preview as shape_preview
+    shape = shape_preview(conn, operation_id)
+    if shape is not None:
+        return {**base, **shape}
     if contract.role=='topic_core_review' and completion_execution_id is None:
         # The operation's saved Policy authority also applies to read-only views
         # before its first correction slot exists. This creates no authority.
@@ -1243,6 +1315,14 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
     proof = _review_round_proof(conn, proof, number)
     material = _material(op, contract, proof, locked, number, previous, issue,protocol=protocol)
     child_contract = _child_contract(contract, op["operation_id"], number,protocol=protocol,proof=proof)
+    return _request_quote(conn, op, proof, material, child_contract, _system(contract, protocol), protocol)
+
+
+def _request_quote(conn, op, proof, material, child_contract, system, protocol):
+    """The same full-wire quote and budget scopes for every correction role."""
+    from types import SimpleNamespace
+    from ..p1a.client import LiveModelClient
+    from ..providers.capacity import BUDGET_SCHEMA, MAXIMUM_POLICIES
     client = LiveModelClient(SimpleNamespace(conn=conn), _completion_profile(op,(proof.get('completion_authority') or {}).get('capacity')), budget_microusd=0)
     scope_ids = ["topic", "run:" + op["execution_id"], op["action_scope_id"]]
     budgets = [RuntimeService(conn).budget(scope) for scope in scope_ids]
@@ -1254,7 +1334,7 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
                 "task_id": op["job_id"], "campaign_id": "topic", "available_microusd": max(0, available),
                 "task_calls_remaining": None, "action_scope_id": op["action_scope_id"], "scopes": budgets}
     try:
-        prepared = client.prepare_json(_system(contract,protocol), canonical(material), kind="output_correction", output_contract=child_contract,
+        prepared = client.prepare_json(system, canonical(material), kind="output_correction", output_contract=child_contract,
             capacity_budget=snapshot if client.profile.capacity_policy in MAXIMUM_POLICIES else None)
     except FrameworkError as error:
         return {"quote_status": "blocked", "budget_blockers": [{"code": error.code, "message": str(error)}]}
@@ -1273,6 +1353,9 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
 def validate_correction_request(conn, job_id, request):
     """R2's dispatch boundary rejects unregistered or recursively created slots."""
     material = json.loads(request["user"])
+    from .shape_recovery import PROTOCOL as SHAPE, validate_request as validate_shape_request
+    if material.get('protocol') == SHAPE:
+        return validate_shape_request(conn, job_id, request)
     origin_id, number = material.get("origin_operation_id"), material.get("correction_number")
     protocol=material.get('protocol')
     systems = {SYSTEM, PREPARATION_SYSTEM, RAW_AUTHOR_SYSTEM, SOURCE_SYSTEM, SOURCE_SELECTION_SYSTEM, COMPLETION_SYSTEM, DELTA_COMPLETION_SYSTEM}
@@ -1333,7 +1416,7 @@ def validate_correction_request(conn, job_id, request):
     if number == 2:
         previous = row(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?",
                        (origin_id, PROTOCOL + ":1"))
-        if not previous or previous["status"] != "invalid":
+        if not previous or (previous["status"] != "invalid" and not _revalidation(conn, origin, 1)):
             raise FrameworkError("output_correction_unbound", "Second correction requires the first saved failure")
         child = json.loads(previous["result_json"])["correction_operation_id"]
         expected_previous = _previous_output(conn,child,contract,protocol=protocol)

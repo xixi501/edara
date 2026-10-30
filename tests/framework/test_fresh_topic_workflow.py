@@ -109,6 +109,9 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
                 if event == 'core_local_pause':
                     old.setattr('edara.framework.execution.output._decode_proof',
                         lambda proof, contract, request=None: decode_output(proof['result'], contract))
+                    # Reproduce the historical stop before generic field
+                    # recovery existed, then resume under the current path.
+                    old.setattr('edara.framework.execution.shape_recovery.eligible',lambda contract:False)
                 else:
                     from edara.framework.domain.contracts import FrameworkError
                     def historical(*args, **kwargs):
@@ -129,7 +132,7 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
         assert OLD not in json.dumps(packet) and OLD_SOURCE not in json.dumps(packet)
         trace.append({'event':'fixed_http','packet':packet,'thread':threading.get_ident()})
         kind=packet.get('kind')
-        if packet.get('mode')=='source_draft':
+        if packet.get('mode') in {'source_draft', 'schema_repair'}:
             original=json.loads(packet['original_request']['user'])
             if 'hit_id' in original['candidates'][0]:
                 value={'assessments':[{'hit_id':c['hit_id'],'relevant':True,
@@ -138,6 +141,16 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
                 value={'assessments':[{'evidence_id':c['evidence_id'],'actual_relation':'contradicts',
                     'reason':'The measured direction reverses under the bounded condition','conditions':['changed threshold'],
                     'limitations':['No independent replication claim']} for c in original['candidates']]}
+            if packet.get('mode') == 'schema_repair':
+                repairs=[]
+                for spec in packet['repair_specification']:
+                    patch={'field':spec['field'],'operation':spec['operation']}
+                    if spec['operation']=='set':
+                        selected=value
+                        for part in spec['path']:selected=selected[part]
+                        patch['value']=selected
+                    repairs.append(patch)
+                value={'repairs':repairs}
         elif kind in {'paper_selection','core_sources_draft','core_sources_review','core_draft','core_review','core_exploration'}:
             material=packet['review_packet']['artifact']
             if kind=='paper_selection':
@@ -641,6 +654,18 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
             # Reproduce the old batch with a source error while preserving every actual ledger write.
             with monkeypatch.context() as original_code:
                 original_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
+                # Historical propagation predates the generic task isolation
+                # boundary as well as source-specific acquisition handling.
+                def propagate(conn, decision, view, error, **kwargs):
+                    from types import SimpleNamespace
+                    from edara.framework.policy.entrypoints import finish_job
+                    finish_job(SimpleNamespace(conn=conn,execute=conn.execute), kwargs['job_id'], status='blocked', error=error)
+                    if kwargs.get('step_id'):
+                        conn.execute("UPDATE policy_steps SET status='failed',error=? WHERE step_id=?",
+                                     (str(error),kwargs['step_id']))
+                        conn.commit()
+                    raise error
+                original_code.setattr('edara.framework.policy.failure_recovery.capture',propagate)
                 result=loop.run()
             assert result['status']=='dispatch_failed',result
             db=runtime.memory;service=RuntimeService(db.conn);state=service.get_execution(loop.execution_id)

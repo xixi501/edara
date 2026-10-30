@@ -242,7 +242,7 @@ export async function runtime(ctx){const data=ctx.data;const panel=h('div');cons
 }
 function recoveryNotice(value){
   if(!value)return null;
-  const labels={retry_waiting:'等待自动重试',retry_ready:'可继续原调用',retry_exhausted:'模型重试已用尽',budget_exceeded:'预算不足',not_retryable:'原调用需要处理',review_pending:'待补审',review_completing:'正在补审',review_incomplete:'两轮补审后仍有未完成项',review_ready_for_gate:'补审结果待原科学 Gate 核验',review_complete:'补审已完成',scientific_revision:'需要科学修订'};
+  const labels={correcting_output:'正在纠正输出字段',rerouting:'正在改走其他路径',revising_core:'正在修订核心清单',waiting_engineering:'等待工程修复',waiting_reconciliation:'等待状态对账',source_alternatives_exhausted:'来源替代路径已用尽',retry_waiting:'等待自动重试',retry_ready:'可继续原调用',retry_exhausted:'模型重试已用尽',budget_exceeded:'预算不足',not_retryable:'原调用需要处理',review_pending:'待补审',review_completing:'正在补审',review_incomplete:'两轮补审后仍有未完成项',review_ready_for_gate:'补审结果待原科学 Gate 核验',review_complete:'补审已完成',scientific_revision:'需要科学修订'};
   return h('div',{},notice((labels[value.status]||value.status)+(value.retry_at?' · 下次尝试 '+new Date(value.retry_at*1000).toLocaleString():'')+(value.held_microusd?' · 保留费用预留 '+money(value.held_microusd):'')),
     value.remaining_checks?.length?table(['未完成对象','检查维度','允许引用'],value.remaining_checks.map(c=>[c.atom_id||'整体组合',c.criterion,(c.source_material_refs||[]).join(', ')])):null);
 }

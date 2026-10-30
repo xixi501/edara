@@ -486,7 +486,7 @@ def compact_decision_observation(view, *, atom_summary=False):
     result = _fields(view, ("schema_version", "observation_id", "scientific_snapshot_token",
         "review_policy_version", "completion_target", "offer_contract_version", "mandate", "focus",
         "active_candidate_artifact_ids", "budget", "search_availability", "search_limits", "research_scope",
-        "core_evidence_budget",
+        "core_evidence_budget", "task_failures", "task_constraint_protocol", "recovery_guidance",
         "atom_evidence_limits", "atom_evidence_targets", "atom_evidence_needs", "search_obligations", "literature_preferences", "retained_billing_liabilities",
         "research_tree", "round_id", "research_round", "topic_core",
         "coverage_scope", "coverage_unavailable", "research_blockers", "requests", "rejected_conclusions",

@@ -35,6 +35,9 @@ def wire_schema(contract):
     from copy import deepcopy
     from .output_contract import scientific_field_declared
     schema = deepcopy(contract["schema"])
+    if 'frozen_constant_fields' in contract.get('representation_rules', []):
+        fixed = {key for key, field in schema.get('properties', {}).items() if isinstance(field, dict) and 'const' in field}
+        schema['required'] = [key for key in schema.get('required', []) if key not in fixed]
     echoes = {key: {"const": value} for key, value in contract.get("metadata_echoes", {}).items()
               if not scientific_field_declared(contract, key)}
     visited = set()

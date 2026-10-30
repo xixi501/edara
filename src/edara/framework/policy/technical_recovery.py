@@ -32,9 +32,23 @@ def _require(condition, code, message):
         raise FrameworkError(code, message)
 
 
+def task_binding(view, decision):
+    members = decision.get('parameters', {}).get('members') or [decision.get('parameters', {})]
+    targets = sorted({m['evidence_target']['atom_id'] for m in members if m.get('evidence_target')})
+    return {'topic': (view.get('research', {}).get('topic_contract') or {}).get('version_id'),
+        'core_set_id': (view.get('topic_core') or {}).get('core_set_id'),
+        'targets': {key: view.get('evidence_bindings', {}).get(key) for key in targets},
+        'usage': {key: (view.get('core_evidence_budget') or {}).get('usage', {}).get(key) for key in targets},
+        'stage': (view.get('core_evidence_budget') or {}).get('stage'),
+        'needs': [n for n in view.get('atom_evidence_needs', []) if n['target']['atom_id'] in targets]}
+
+
 def _checked(conn, execution_id):
     runtime = RuntimeService(conn)
     execution = runtime.get_execution(execution_id)
+    local = _task_failure_preview(conn, execution) if execution else None
+    if local is not None:
+        return local
     if execution and execution['status'] in {'paused','waiting'}:
         from ..experiments.tasks import recovery_preview
         return recovery_preview(conn,execution_id)
@@ -97,9 +111,31 @@ def _checked(conn, execution_id):
     selection = json.loads(step['selection_json']); decision = json.loads(step['decision_json'])
     _require(proof['result'] == selection and offer_to_decision(json.loads(step['offer_json']), selection).model_dump(mode='json') == decision,
              'technical_recovery_decision', 'The decision must exactly compile from the original paid selection')
-    current = snapshot(conn, protocol=config.get('policy_protocol'))
+    current = snapshot(conn, protocol=config.get('policy_protocol'), research_scope=config.get('research_scope'),
+                       search_limits=config.get('search_limits'), execution_id=execution_id)
     binding = scientific_binding(observation)
-    if source_recovery:
+    preflight = None
+    if source_recovery and not any(o['job_id'] in ids for o in operations) and not any(
+            row(conn, 'SELECT 1 FROM policy_evidence_rounds WHERE job_id=?', (identity,))
+            for identity in ids if has_table(conn, 'policy_evidence_rounds')):
+        from .research_scope import validate_decision_queries
+        try:
+            validate_decision_queries(offer_to_decision(json.loads(step['offer_json']), selection), observation)
+        except FrameworkError as error:
+            if getattr(error, 'diagnostics', {}).get('correctable'):
+                preflight = error.diagnostics
+    if preflight:
+        from ..execution.correction import _history, _origin, _preview_quote, PROTOCOL as CORRECTION_PROTOCOL
+        _require(len(_history(conn, operation['operation_id'])) < 2, 'technical_recovery_exhausted',
+                 'The original selection has exhausted its shared correction allowance')
+        binding_matches = task_binding(observation, decision) == task_binding(current, decision)
+        op, contract, original, locked = _origin(conn, operation['operation_id'])
+        history = rows(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND processor_version LIKE ? ORDER BY processor_version',
+                       (op['operation_id'], CORRECTION_PROTOCOL + ':%'))
+        correction_quote = _preview_quote(conn, op, contract, original, locked, history,
+                                         len(_history(conn, op['operation_id'])), consumer_diagnostics=preflight)
+        _require(not correction_quote.get('budget_blockers'), 'budget_exceeded', 'Remaining output correction does not fit the original budget scopes')
+    elif source_recovery:
         from .atom_evidence import continuation
         from .source_reading import acquisition_failure
         from ..execution.retained_liabilities import preview as liability_preview
@@ -139,13 +175,15 @@ def _checked(conn, execution_id):
     prior = {'root_job': {k: root[k] for k in ('status','error','result','finished_at')},
              'execution_error': execution['error'],
              'policy_run': {k: run[k] for k in ('status','error','ended_at')},
-             'step': {k: step[k] for k in ('step_id','status','error','result_json')},
+             'step': {k: step[k] for k in ('step_id','status','error','result_json','selection_json','decision_json','action_job_id')},
              'jobs': [{k: j[k] for k in ('job_id','status','error','result','finished_at')} for j in branch]}
     value = {'protocol': PROTOCOL, 'execution_id': execution_id, 'policy_run_id': run['policy_run_id'],
         'step_id': step['step_id'], 'control_revision': execution['control_revision'],
         'config_sha256': execution['config_sha256'], 'effective_config_sha256': digest(effective),
-        'decision_sha256': digest(decision), 'scientific_binding_sha256': digest(scientific_binding(current) if source_recovery else binding),
-        **({'recovery_kind':'atom_source_acquisition'} if source_recovery else {}),
+        'decision_sha256': digest(decision), 'scientific_binding_sha256': digest(task_binding(current, decision) if preflight else scientific_binding(current) if source_recovery else binding),
+        **({'recovery_kind':'task_preflight', 'diagnostics':preflight, 'remaining_corrections':2-len(_history(conn, operation['operation_id'])),
+            'correction_quote':correction_quote, 'next_action':'revalidate_original_selection'} if preflight else
+           {'recovery_kind':'atom_source_acquisition'} if source_recovery else {}),
         'policy_operation_id': operation['operation_id'], 'request_hash': operation['request_hash'],
         'raw_id': operation['raw']['raw_id'], 'raw_hash': operation['raw']['raw_hash'],
         'action_inputs': {j['job_id']: digest(json.loads(j['payload'])) for j in branch},
@@ -155,6 +193,57 @@ def _checked(conn, execution_id):
                               'scientific_content_changed': False},
         'worker_started': False, 'next_control': 'resume', 'applied_state': 'paused'}
     return {**value, 'preview_id': digest(value), 'applicable': True, 'blocking_reasons': []}
+
+
+def _task_failure_preview(conn, execution):
+    """Re-enter an isolated original consumer after an explicit repair command.
+
+    This grants no new correction slots or scientific vote. The original jobs,
+    exact bindings, raw responses and cumulative budgets stay authoritative.
+    """
+    if execution['status'] not in {'failed', 'waiting', 'paused'} or not has_table(conn, 'policy_steps'):
+        return None
+    step = row(conn, "SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id "
+        "WHERE r.execution_id=? AND s.status='isolated' ORDER BY s.step DESC LIMIT 1", (execution['execution_id'],))
+    if not step:
+        return None
+    from .failure_recovery import history
+    failures = [f for f in history(conn) if f['job_id'] == step['action_job_id']]
+    if not failures:
+        return None
+    failure = failures[-1]
+    _require(current_context(conn) is None, 'technical_recovery_human_required', 'Apply task recovery outside the worker')
+    runtime = RuntimeService(conn); runtime.assert_quiescent()
+    _require(failure['side_effects'] != 'unknown' and failure['next_action'] != 'pause_for_reconciliation',
+             'technical_recovery_integrity', 'Reconcile uncertain side effects before task recovery')
+    config = execution['config']; decision = json.loads(step['decision_json'])
+    observation = json.loads(step['observation_json'])
+    current = snapshot(conn, protocol=config.get('policy_protocol'), research_scope=config.get('research_scope'),
+                       search_limits=config.get('search_limits'), execution_id=execution['execution_id'])
+    _require(scientific_binding(observation) == scientific_binding(current), 'technical_recovery_science_changed',
+             'Task materials changed; replan under the current material instead of replaying the old consumer')
+    _require(not row(conn, 'SELECT 1 FROM policy_science_outcomes WHERE step_id=?', (step['step_id'],)),
+             'technical_recovery_published', 'A published outcome cannot be replaced')
+    branch = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION ALL SELECT j.job_id FROM jobs j JOIN b ON '
+                  'j.parent_job_id=b.job_id) SELECT j.* FROM jobs j JOIN b ON j.job_id=b.job_id', (step['action_job_id'],))
+    _require(branch and all(j['execution_id'] == execution['execution_id'] and j['status'] not in {'running','queued'} for j in branch),
+             'technical_recovery_action_started', 'All original task descendants must be quiescent')
+    for job in branch:
+        runtime.check_job_dependencies(job['job_id'])
+    budgets = {'topic': runtime.budget(), 'execution': execution['budget']}
+    _require(all(not b['blocked'] and b['available_microusd'] > 0 for b in budgets.values()),
+             'technical_recovery_liability', 'Budget or unresolved delivery prevents task recovery')
+    from ..experiments.bindings import effective_config
+    value = {'protocol': PROTOCOL, 'recovery_kind': 'task_failure', 'execution_id': execution['execution_id'],
+        'policy_run_id': step['policy_run_id'], 'step_id': step['step_id'], 'control_revision': execution['control_revision'],
+        'config_sha256': execution['config_sha256'], 'effective_config_sha256': digest(effective_config(conn,execution_id=execution['execution_id'])),
+        'decision_sha256': digest(decision), 'scientific_binding_sha256': digest(scientific_binding(current)),
+        'action_inputs': {j['job_id']:digest(json.loads(j['payload'])) for j in branch},
+        'budgets': budgets, 'remaining_corrections': failure['remaining_model_rounds'], 'diagnostics': failure,
+        'prior_failure': {'step': step, 'jobs': [{k:j[k] for k in ('job_id','status','error','result','finished_at')} for j in branch]},
+        'next_action':'resume_original_consumer_after_engineering_repair', 'worker_started':False,
+        'next_control':'resume', 'applied_state':'paused', 'reset_recovery_count':False}
+    return {**value, 'preview_id':digest(value), 'applicable':True, 'blocking_reasons':[]}
 
 
 @scoped_read
@@ -192,7 +281,7 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
         conn.execute("UPDATE jobs SET status='paused' WHERE job_id=?", (execution_id,))
         conn.execute("UPDATE policy_steps SET status='technical_recovery_ready' WHERE step_id=?", (value['step_id'],))
         for job in value['prior_failure']['jobs']:
-            if value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed':
+            if value.get('recovery_kind') != 'task_preflight' and (value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed'):
                 conn.execute("UPDATE jobs SET status='blocked' WHERE job_id=?", (job['job_id'],))
         conn.execute('INSERT INTO execution_control_events(execution_id,revision,action,reason,created_at) VALUES(?,?,?,?,?)',
                      (execution_id, revision, 'technical_recovery', reason, now()))
@@ -212,12 +301,57 @@ def continuing(conn, step, decision, view):
     receipt = json.loads(found['result_json'])
     from ..experiments.bindings import effective_config
     execution = RuntimeService(conn).get_execution(receipt['execution_id'])
-    valid = (receipt['step_id'] == step['step_id'] and receipt['decision_sha256'] == digest(decision.model_dump(mode='json'))
+    amendment = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
+                    ('task-preflight-selection:' + step['step_id'],))
+    amended = json.loads(amendment['result_json']) if amendment else {}
+    binding = task_binding(view, decision.model_dump(mode='json')) if receipt.get('recovery_kind') == 'task_preflight' else scientific_binding(view)
+    valid = (receipt['step_id'] == step['step_id'] and (receipt['decision_sha256'] == digest(decision.model_dump(mode='json')) or
+        amended.get('decision_sha256') == digest(decision.model_dump(mode='json')) and amended.get('preview_id') == receipt['preview_id'])
         and receipt['config_sha256'] == execution['config_sha256']
         and receipt['effective_config_sha256'] == digest(effective_config(conn, execution_id=execution['execution_id']))
-        and receipt['scientific_binding_sha256'] == digest(scientific_binding(view)))
+        and receipt['scientific_binding_sha256'] == digest(binding))
     for identity, expected in receipt['action_inputs'].items():
         job = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (identity,))
         valid = valid and job is not None and digest(json.loads(job['payload'])) == expected
     _require(valid, 'technical_recovery_binding_changed', 'Recovered decision bindings changed; do not purchase a replacement decision')
     return True
+
+
+def revalidate_selection(loop, step, observation):
+    """Use the paid original selection and its remaining slots, never a new vote."""
+    if step.get('status') != 'technical_recovery_ready':
+        return None
+    conn = loop.db.conn
+    saved = row(conn, 'SELECT result_json FROM execution_commands WHERE kind=? AND execution_id=? ORDER BY rowid DESC LIMIT 1',
+                (KIND, loop.execution_id))
+    receipt = json.loads(saved['result_json']) if saved else {}
+    if receipt.get('step_id') != step['step_id'] or receipt.get('recovery_kind') != 'task_preflight':
+        return None
+    from .models import PolicyDecision
+    from ..execution.context import job_scope
+    old = PolicyDecision.model_validate(json.loads(step['decision_json']))
+    continuing(conn, step, old, loop._research_snapshot())
+    key = 'task-preflight-selection:' + step['step_id']
+    amended = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?', (key,))
+    if amended:
+        value = json.loads(amended['result_json'])
+        return PolicyDecision.model_validate(value['decision'])
+    job = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (step['decision_job_id'],))
+    frozen = json.loads(job['payload'])
+    with job_scope(loop.db, step['decision_job_id'], reference_existing=True):
+        selection = loop.policy_model.select([o.model_dump(mode='json') for o in offers_from_view(frozen['observation'])],
+            frozen['observation'], repair_error=frozen.get('repair_error'), job_id=step['decision_job_id'])
+    selection = selection.model_dump(mode='json')
+    decision = offer_to_decision(json.loads(step['offer_json']), selection)
+    proof = consumed_output_receipt(conn, receipt['policy_operation_id'], job_id=step['decision_job_id'])
+    _require(proof['result'] == selection, 'technical_recovery_binding', 'Revalidated selection must consume its exact paid response')
+    value = {'preview_id': receipt['preview_id'], 'policy_operation_id': receipt['policy_operation_id'],
+        'correction_receipt_id': proof['correction_receipt_id'], 'selection': selection,
+        'decision': decision.model_dump(mode='json'), 'decision_sha256': digest(decision.model_dump(mode='json')),
+        'original_action_job_id': step['action_job_id']}
+    with transaction(conn):
+        RuntimeService(conn)._receipt(key, value, 'task_preflight_selection', loop.execution_id, value)
+        loop._update_step(step['step_id'], selection_json=canonical(selection), decision_json=canonical(value['decision']),
+                          action_job_id=None)
+    step.update(selection_json=canonical(selection), decision_json=canonical(value['decision']), action_job_id=None)
+    return decision

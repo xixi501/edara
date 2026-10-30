@@ -316,6 +316,8 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     if kind in core_roles:
         from ..policy.topic_core_contracts import output_schema
         schema = output_schema(core_roles[kind], packet)
+        if kind == 'topic_core_exploration':
+            schema['properties']['atom_id']['const'] = packet['review_packet']['artifact']['target']['atom_id']
     elif kind in _MODELS:
         schema = _model(*_MODELS[kind])
         if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL:
@@ -362,6 +364,10 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             if packet:
                 item["problem_id"] = {"enum": list(packet.get("task", {}).get("problem_ids", []))}
                 item["evidence_refs"] = _strings([e["evidence_id"] for e in packet.get("evidence", [])])
+                _exact_assessments(schema, 'EvidenceAssessmentItem', 'problem_id', list(packet.get('task', {}).get('problem_ids', [])))
+                schema['$defs']['EvidenceAssessmentItem']['allOf'] = [{
+                    'if': {'properties': {'verdict': {'enum': ['supports', 'contradicts', 'mixed']}}, 'required': ['verdict']},
+                    'then': {'properties': {'evidence_refs': {'minItems': 1}}}}]
     elif kind.startswith("policy_author_") and kind[len("policy_author_"):] in _AUTHORS:
         if kind == "policy_author_idea":
             from ..policy.author_contract import idea_output_schema, IDEA_AUTHOR_CONTRACT
@@ -434,6 +440,8 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                           wire_version="selection-catalog/v1" if kind == "policy_selection" and
                           packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
                           **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),
+                          **({'representation_rules': ['unknown_top_level_null', 'frozen_constant_fields']}
+                             if kind == 'topic_core_exploration' else {}),
                           **({"version": "structured-output/v2", "correction_policy": correction} if correction else {}))
 
 

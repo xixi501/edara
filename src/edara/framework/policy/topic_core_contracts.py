@@ -293,7 +293,7 @@ def _exploration(value, target_hash):
 def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
                  core_set=None, target=None, exploration=None, paper_selection=None, revision_context=None,
                  source_selection_policy=None, core_sources=None, source_revision_context=None,
-                 source_equivalences=(), core_portfolio=None, source_recovery=None):
+                 source_equivalences=(), core_portfolio=None, source_recovery=None, core_recovery=None):
     if kind not in KINDS or not isinstance(round_id, str) or not round_id.strip():
         _fail("A known task kind and explicit round identity are required")
     contract = _topic(topic)
@@ -302,6 +302,10 @@ def build_packet(*, kind, topic, round_id, candidates=(), atoms=(), sources=(),
                 "sources": [_source(_plain(v)) for v in sources]}
     if core_portfolio is not None:
         artifact["core_portfolio"] = deepcopy(core_portfolio)
+    if core_recovery is not None:
+        if kind not in {'core_draft', 'core_review'} or core_recovery.get('round_id') != round_id:
+            _fail('Portfolio recovery must belong to its same-round proposal and independent review')
+        artifact['core_recovery'] = deepcopy(core_recovery)
     if core_sources is None:
         for source in artifact["sources"]:
             source.pop("selection_candidate_ids", None)
@@ -594,6 +598,8 @@ def validate_core_set(raw, packet):
     core = {v.atom_id for v in result.items if v.role == "core"}
     if not core:
         _fail("The independent core set must be nonempty")
+    from .core_revision import validate_change
+    validate_change(result.model_dump(mode='json'), material.get('core_recovery'))
     portfolio = material.get("core_portfolio")
     if portfolio is not None:
         if len(core) > portfolio["max_core_atoms"]:
@@ -791,12 +797,14 @@ def validate_exploration(raw, packet):
     if technical and result.verdict != "technical_wait":
         _fail("Technical or unknown work cannot establish scientific exploration")
     if result.verdict in {"sufficient", "gap"}:
-        if not result.query_refs:
-            _fail("Exploration conclusions must cite actual target-bound searches")
+        # The frozen packet binds the entire exploration, independently of the
+        # model's optional citations. Never invent model-authored references.
+        if not collections['queries']:
+            _fail("Exploration conclusions require actual target-bound searches")
         if result.verdict == "gap":
             reads = [collections["reads"][identity] for identity in result.read_refs]
             unavailable = exploration_unavailable_sources(material)
-            for query_ref in result.query_refs:
+            for query_ref in collections['queries']:
                 for hit_id in collections["queries"][query_ref].get("hit_ids", []):
                     dispositions = [item for item in trace["candidate_dispositions"]
                                     if item.get("hit_id") == hit_id and query_ref in item.get("query_refs", [])]
@@ -835,8 +843,14 @@ def output_schema(kind, packet):
     material = _material(packet, kind)
     schema = MODELS[kind].model_json_schema()
     portfolio = material.get("core_portfolio")
-    if kind == "core_draft" and portfolio is not None:
-        schema["properties"]["items"]["maxItems"] = portfolio["max_core_atoms"]
+    if kind == 'core_draft':
+        identities = [a['atom_id'] for a in material['atoms']]
+        schema['properties']['items'].update(minItems=len(identities), maxItems=len(identities), allOf=[
+            {'contains': {'properties': {'atom_id': {'const': identity}}, 'required': ['atom_id'], 'additionalProperties': True}}
+            for identity in identities])
+        if portfolio is not None:
+            schema['properties']['items']['allOf'].append({'contains': {'properties': {'role': {'const': 'core'}},
+                'required': ['role'], 'additionalProperties': True}, 'minContains': 1, 'maxContains': portfolio['max_core_atoms']})
     if kind == "core_exploration" and material.get("exploration_contract") == "core-exploration/v2":
         schema['description'] = ('Independently assess this target. needs_more preserves an incomplete judgment and requires '
             'next_searches; missing citations in coverage remain unresolved and grant no support. For sufficient/gap, '
@@ -847,6 +861,8 @@ def output_schema(kind, packet):
         schema["properties"]["verdict"]["enum"] = ["sufficient", "gap", "needs_more"]
         coverage = schema["properties"]["relation_coverage"]
         coverage["minItems"] = coverage["maxItems"] = 4
+        coverage['allOf'] = [{'contains': {'properties': {'relation': {'const': name}}, 'required': ['relation'], 'additionalProperties': True}}
+                             for name in ('support', 'counterexample', 'boundary', 'extension')]
         trace = material['exploration']
         visible = exploration_origin_refs(material) | {item[field] for group,field in
             (('queries','query_ref'),('reads','read_ref'),('facts','fact_ref')) for item in trace.get(group,[])}
@@ -866,6 +882,8 @@ def output_schema(kind, packet):
         refs[field + "s"] = [v[field] for v in trace.get(plural, [])]
     if kind == "core_exploration":
         refs["atom_id"] = [material["target"]["atom_id"]]
+        schema['allOf'] = [{'if': {'properties': {'verdict': {'const': 'needs_more'}}, 'required': ['verdict']},
+                            'then': {'properties': {'next_searches': {'minItems': 1}}, 'required': ['next_searches']}}]
     def visit(value):
         if not isinstance(value, dict):
             return

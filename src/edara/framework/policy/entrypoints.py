@@ -208,7 +208,7 @@ def execute_stage(db, *, kind, budget_microusd, config, run, source="system", ac
 
 
 def start_job(db, *, kind, phase, payload, paper_id="execution", action_budget_microusd=None,
-              reuse_terminal=False):
+              reuse_terminal=False, reuse_isolated=False):
     from ..execution.context import current_context, require_job
     from ..execution.service import RuntimeService, RuntimeControlError
     context = current_context(db.conn)
@@ -220,11 +220,14 @@ def start_job(db, *, kind, phase, payload, paper_id="execution", action_budget_m
     fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     parent = context.get("parent_job_id") or context["execution_id"]
     statuses = "('running','blocked','done')" if reuse_terminal else "('running','blocked')"
-    previous = db.fetchone("SELECT job_id,status FROM jobs WHERE execution_id=? AND parent_job_id=? AND phase=? "
+    previous = db.fetchone("SELECT job_id,status,result FROM jobs WHERE execution_id=? AND parent_job_id=? AND phase=? "
                            "AND kind=? AND input_sha256=? AND status IN " + statuses + " ORDER BY rowid DESC LIMIT 1",
                            (context["execution_id"], parent, phase, kind, fingerprint))
     if previous:
         require_job(db.conn, previous["job_id"])
+        if (reuse_isolated and previous['status'] == 'blocked' and
+                json.loads(previous['result'] or '{}').get('failure', {}).get('protocol') == 'task-failure/v1'):
+            return previous['job_id']
         if previous["status"] != "done":
             db.execute("UPDATE jobs SET status='running',finished_at=NULL WHERE job_id=?", (previous["job_id"],))
             db.conn.commit()

@@ -37782,6 +37782,181 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X130",
+      "title": "Unified task constraints, bounded recovery and reviewed CoreSet revisions",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Duplicated task bounds, role-specific recovery opt-ins and frozen core dead ends turn recoverable task failures into workflow stops.",
+      "expected_behavior": "Share task bounds from Offers through atomic dispatch; recover structured outputs without resampling valid science; isolate exhausted tasks, retain paid work and permit two independently reviewed pre-Idea CoreSet revisions.",
+      "non_goals": [
+        "No replacement scheduler, budget reset, historical rewriting, blind external-write retries, unreviewed science or real experiments."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "R2 execution",
+        "Policy",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X125",
+          "P333-X126",
+          "P333-X127",
+          "P333-X128",
+          "P333-X129"
+        ],
+        "components": [
+          "Existing output correction slots, Policy feedback, immutable records, source access outcomes and scientific Gates"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "82939505c049bf6502fbcc4eaa23e6dec7e66696",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/research_scope.py",
+            "sha256": "f623ea4a42336bebd01e35951c0ebd441d0b9a44c28397e5ee3c1540e1e2c693"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "03788fd461da349b1ffb2971d6bd64d41caed56fa6593a93e8b016853e71e426"
+          },
+          {
+            "path": "src/edara/framework/execution/correction.py",
+            "sha256": "e964c037edc8ed71930cd560bc064a730a32a5a2d1ca90a023121b50aca168ed"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core.py",
+            "sha256": "4a455a300ff4f5a67357068d668789ac5e35850c21c2d1ccd38cdb2a42457efc"
+          }
+        ],
+        "input_bundle_sha256": "d317c7db9ed4af94c5ba6ae2aee6b02150b3883bdf38c65273ac6a12559734a2",
+        "observation": "Current run failed at step 13, revision 5; paid step 11/12 outputs retained, no worker. Only user AGENTS.md was dirty. Archived policy_feedback and domain/failures inspected: retain current R2 storage and consolidate their feedback principle rather than revive retired storage."
+      },
+      "implementation": {
+        "boundary": "User-approved systemic recovery plan; offline acceptance precedes live continuation within the existing authorization.",
+        "commits": [],
+        "paths": [
+          "CHANGELOG.md",
+          "docs/ARCHITECTURE.md",
+          "docs/CONTEXT.md",
+          "docs/OPERATIONS.md",
+          "docs/TASKS.md",
+          "docs/handoffs/focused-parallel-live-2026-10-30.md",
+          "docs/plan.md",
+          "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/model_recovery.py",
+          "src/edara/framework/execution/output.py",
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/execution/output_contract.py",
+          "src/edara/framework/execution/output_diagnostics.py",
+          "src/edara/framework/execution/output_projection.py",
+          "src/edara/framework/execution/output_wire.py",
+          "src/edara/framework/execution/shape_recovery.py",
+          "src/edara/framework/p1a/client.py",
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/atom_evidence.py",
+          "src/edara/framework/policy/core_review_completion.py",
+          "src/edara/framework/policy/core_revision.py",
+          "src/edara/framework/policy/entrypoints.py",
+          "src/edara/framework/policy/failure_recovery.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/model.py",
+          "src/edara/framework/policy/observation_projection.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/research_observation.py",
+          "src/edara/framework/policy/research_scope.py",
+          "src/edara/framework/policy/science.py",
+          "src/edara/framework/policy/search_contract.py",
+          "src/edara/framework/policy/technical_recovery.py",
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/ui/static/views.js",
+          "tests/framework/test_atom_evidence_sources.py",
+          "tests/framework/test_core_exploration_recovery.py",
+          "tests/framework/test_core_review_auto_completion.py",
+          "tests/framework/test_core_review_completion.py",
+          "tests/framework/test_core_revision_recovery.py",
+          "tests/framework/test_fresh_topic_workflow.py",
+          "tests/framework/test_mainline_recovery.py",
+          "tests/framework/test_output_correction.py",
+          "tests/framework/test_output_recovery_policy.py",
+          "tests/framework/test_policy_frozen_task.py",
+          "tests/framework/test_topic_core_contracts.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_mainline_recovery.py::test_menu_and_compiler_report_combined_frozen_target_defects",
+          "tests/framework/test_mainline_recovery.py::test_registered_consumers_repair_original_response_once",
+          "tests/framework/test_mainline_recovery.py::test_concurrent_query_reservations_share_core_and_stage_allowances",
+          "tests/framework/test_mainline_recovery.py::test_partial_fields_survive_pause_and_reopen_without_new_slots",
+          "tests/framework/test_mainline_recovery.py::test_unknown_local_fault_has_receipt_bound_resume_without_reset",
+          "tests/framework/test_mainline_recovery.py::test_batch_unknown_fault_isolated_and_successes_reused_after_restart",
+          "tests/framework/test_core_revision_recovery.py::test_revision_keeps_old_review_and_compatible_assessments",
+          "tests/framework/test_core_revision_recovery.py::test_unchanged_paid_proposals_cannot_restart_the_revision_counter",
+          "tests/framework/test_policy_frozen_task.py::test_blocked_frozen_batch_resumes_through_dispatch_and_independent_plan_gate",
+          "tests/framework/test_fresh_topic_workflow.py::test_focused_parallel_fresh_round_reaches_first_plan"
+        ],
+        "metrics": [
+          {
+            "metric_id": "shared_bounds",
+            "evidence_field": "checks.shared_bounds",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "bounded_recovery",
+            "evidence_field": "checks.bounded_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "reviewed_core_revision",
+            "evidence_field": "checks.reviewed_core_revision",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_gate_complete",
+            "evidence_field": "checks.independent_gate_complete",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Saved current Policy step 11,12,13 outputs"
+          ],
+          "manifest": "evaluation/manifests/mainline-recovery-20261031.json",
+          "reason": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

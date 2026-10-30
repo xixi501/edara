@@ -298,7 +298,7 @@ def test_exploration_cannot_bypass_exact_target_or_independent_relation_review(f
     if fault in {"unknown", "pending"}:
         trace[fault] = True
     elif fault == "missing_queries":
-        raw["query_refs"] = []
+        trace["queries"] = []
     elif fault == "missing_facts":
         raw["fact_refs"] = []
     elif fault == "wrong_review":
@@ -532,6 +532,8 @@ def test_exploration_reuse_provenance_keeps_counts_but_cannot_substitute_for_sea
     p = exploration_packet(target, trace)
     assert p["review_packet"]["artifact"]["exploration"]["reuse_manifest"] == trace["reuse_manifest"]
     raw["query_refs"] = []
+    trace["queries"] = []
+    p = exploration_packet(target, trace)
     with pytest.raises(FrameworkError):
         validate_exploration(raw, p)
     trace["reuse_manifest"]["target_sha256"] = digest("another core")

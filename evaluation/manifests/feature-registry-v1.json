@@ -37382,7 +37382,8 @@
           "evidence": "evaluation/manifests/core-review-receipt-20261030.json#receipt_publication",
           "baseline_commit": "4aef759cf2982f4454986e4c9bd7898eed4605fd",
           "contract_change": "Honor frozen v7 captured-result hashes and v6 projected hashes; reuse validated metadata projection for progress and remaining checks; replay paid completion through the original Gate after engineering failure.",
-          "source_version": "caab31ff02559dc9efdc7825eb0f269d86e761e1eaf4fd87abcd35acf6b45c26"
+          "source_version": "caab31ff02559dc9efdc7825eb0f269d86e761e1eaf4fd87abcd35acf6b45c26",
+          "git_commit": "0504db3f99b5a07f2ff83aaee2ee21ff1ef2dc26"
         }
       }
     }

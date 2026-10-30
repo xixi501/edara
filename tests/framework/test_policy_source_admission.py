@@ -131,6 +131,7 @@ def test_core_source_batch_read_requires_exact_current_policy_action(research, m
     mandate = policy.ensure_mandate(contract["version_id"])
     decision = PolicyDecision(action="organize_evidence", budget_microusd=100_000,
         reason="Read only the accepted core source batch.",
+            contract_version=contract["version_id"], mandate_version=mandate["version_id"],
         review_policy_version="research-stage/light-plan-v1",
         parameters={"core_operation":"process_core_sources", "round_id":"round-core-source"}).model_dump(mode="json")
     accepted = {"record_id":"core-source-record", "review":{"record_id":"core-source-review"},
@@ -152,6 +153,11 @@ def test_core_source_batch_read_requires_exact_current_policy_action(research, m
             (step_id, run_id, 0, step_id, "fixture", "organize_evidence", json.dumps(decision),
              "running", now(), decision_job, action_job))
         db.conn.commit()
+            from edara.framework.policy.run_requirements import _all, _decision
+            jobs = {item["job_id"]:item for item in _all(db.conn, "jobs")}
+            runs = {item["policy_run_id"]:item for item in _all(db.conn, "policy_runs")}
+            assert _decision(db.conn, dict(db.fetchone("SELECT * FROM policy_steps WHERE step_id=?", (step_id,))),
+                jobs, runs, contract["version_id"], mandate["version_id"], "fake") == decision
         runner = AdmissionRunner(db.path.parent)
         try:
             with job_scope(db, action_job):

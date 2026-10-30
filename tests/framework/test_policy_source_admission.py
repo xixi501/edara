@@ -119,9 +119,8 @@ def test_historical_metadata_read_requires_exact_original_audit(research, tmp_pa
 
 def test_core_source_batch_read_requires_exact_current_policy_action(research, monkeypatch):
     db, service, contract = research
-    from edara.framework.policy import topic_core
+    from edara.framework.policy import topic_core, topic_core_materials
     from edara.framework.policy.science import PolicyScienceService
-    from edara.framework.policy.topic_core_materials import core_source_batch
     policy = PolicyScienceService(db.conn)
     policy.initialize()
     mandate = policy.ensure_mandate(contract["version_id"])
@@ -132,7 +131,7 @@ def test_core_source_batch_read_requires_exact_current_policy_action(research, m
     accepted = {"record_id":"core-source-record", "review":{"record_id":"core-source-review"},
                 "result":{"items":[{"candidate_id":"source-hit", "role":"core"}]}}
     monkeypatch.setattr(topic_core, "approved_sources", lambda *args, **kwargs: accepted)
-    monkeypatch.setattr(core_source_batch,
+    monkeypatch.setattr(topic_core_materials, "core_source_batch",
         lambda *args, **kwargs: [{"candidate_id":"source-hit", "hit_id":"source-hit"}])
     with execution_scope(db, kind="policy", config={"mode":"fake"}, budget_microusd=100_000) as execution:
         run_id, step_id = "policy-core-source", "step-core-source"

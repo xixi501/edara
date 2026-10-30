@@ -574,8 +574,8 @@ class AdmissionRunner:
             and (decision.get("parameters") or {}).get("core_operation") == "process_core_sources")
         if step["action"] == "organize_evidence" and not core_source:
             refused()
-        from .topic_core import approved_sources
-        from .topic_core_materials import core_source_batch
+        from ..policy.topic_core import approved_sources
+        from ..policy.topic_core_materials import core_source_batch
         accepted = approved_sources(conn, round_id=(decision.get("parameters") or {}).get("round_id")) if core_source else None
         source_hits = ({task["hit_id"] for task in core_source_batch(
             conn, decision["parameters"]["round_id"], accepted)} if core_source and accepted else set())

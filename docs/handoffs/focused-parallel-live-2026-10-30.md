@@ -14,6 +14,10 @@
 
 2026-10-31（北京时间）只读预检通过后，已有 preview/apply 回执把原 execution 从 revision 5 恢复为 paused/revision 6；启动前快照保存在部署 snapshots 的 `mainline-recovery-20261031/before-same-execution-resume.sqlite`。原启动器随后接续到 running/revision 7，预算与未知费用占用未变。原第 11、12 步已付输出待正常消费，第 13 步仅剩一次纠错；是否消费、后续科学状态须看实时记录，不能据启动成功认定已通过。
 
+启动后第 11 步已复用原付费 gap 完成正式发布。随后发现历史任务图查询没有父任务索引，状态构建反复扫描大 payload；经原控制面暂停到 revision 8，补充一个父任务索引和材料窗口确定性排序。36 项升级／窗口检查、34 项冻结恢复／独立 Plan Gate 回归及三份历史付费结果重放通过；原全 Topic 有 3 份历史 CoreReview，当前轮 1 份，重放核验已按正确范围检查。源绑定补充证据为 `evaluation/manifests/mainline-recovery-index-20261031.json`，实现 `88f199461`、验收登记 `dc6722050` 已同步。仅索引的同进程只读快照对比内容完全一致，约 44 秒降到 12 秒。
+
+最新启动：原回执和材料只读预检仍有效、原纠错仅余 1 次、费用不变；`run-live-index.sh` 从 revision 8 接续到 running/revision 9，日志 `live-index-worker.log`。索引已由正常 R2 初始化安装。第 12、13 步在此次接续启动时仍待处理；监测与 Workbench 已重启，不把已保存的旧失败摘要当作当前状态。
+
 开发、验收、只读预检和启动记录在部署 staging 的 `mainline-recovery-20261031`。运行会话 `edara-mainline-live` 执行 `run-live.sh`，日志 `live-worker.log`，工作目录为源码仓库；五分钟只读监测会话 `edara-mainline-monitor` 运行 `monitor/watch.py`，保存 `monitor/reports.md` 与 `monitor/snapshots.jsonl`。监测只记录，不自动修改控制状态或购买调用，也不是聊天推送服务。恢复前先核对现有 worker、控制 revision 和回执，不能原样重复执行已消费的启动脚本。Workbench 已通过受管入口重新加载。
 
 用户最新授权：持续推进到实验启动前，遇错先诊断、作通用且尽量简化的修复，离线验证后继续；必要时可开启有历史关联的新 run。当前接续保留原 `research_plan/plan_reviewed` 停止条件及 Topic 20 美元总额；不得执行真实实验或把新 run 当作重置预算。tmux 不会在容器或宿主机重启后自动恢复。

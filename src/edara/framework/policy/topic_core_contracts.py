@@ -719,6 +719,46 @@ def validate_core_review(raw, packet):
     return result
 
 
+def exploration_origin_refs(material):
+    """Origin context is visible evidence, never independent replication."""
+    target = material['target']['atom_id']
+    papers = {atom['paper_id'] for atom in material['atoms'] if atom['atom_id'] == target}
+    return _source_refs({'sources': [source for source in material['sources'] if source.get('paper_id') in papers]})
+
+
+def exploration_coverage_diagnostics(result):
+    """Retain an incomplete opinion without promoting its ungrounded details."""
+    return [{'relation': item.relation, 'code': 'found_without_evidence_refs',
+             'scientific_support': False, 'next_action': 'continue_targeted_exploration'}
+            for item in result.relation_coverage if item.status == 'found' and not item.evidence_refs]
+
+
+def exploration_unavailable_sources(material):
+    """Use only target-bound, system-verified acquisition dispositions in the packet.
+
+    The material builder verifies the underlying HTTP receipt; publication also
+    compares this entire packet to fresh database materials. This is not a read
+    or scientific evidence and cannot resolve pending/unknown work.
+    """
+    target, trace = material['target'], material['exploration']
+    unavailable = set()
+    for item in trace.get('limitations', []):
+        value = item.get('outcome', {})
+        saved = value.get('evidence_target', {})
+        if (item.get('reason') == 'source_read_failed' and item.get('read_ref')
+                and value.get('protocol') == 'atom-source-unavailable/v1'
+                and value.get('status') == 'source_unavailable'
+                and value.get('disposition') == 'skip_for_this_search'
+                and value.get('scientific_acceptance') is False and value.get('user_material_required') is False
+                and value.get('source_ref') and value.get('download_job_id') and value.get('source_job_id') and value.get('receipt_sha256')
+                and all(saved.get(key) == expected for key, expected in target.items())
+                and any(need.get('need_id') == saved.get('need_id')
+                        and need.get('original_target_sha256') == digest(saved)
+                        for need in trace.get('reuse_manifest', {}).get('needs', []))):
+            unavailable.add(value['source_ref'])
+    return unavailable
+
+
 def validate_exploration(raw, packet):
     material = _material(packet, "core_exploration")
     result = CoreExplorationAssessment.model_validate(raw)
@@ -732,9 +772,10 @@ def validate_exploration(raw, packet):
         visible = {v["query_ref"] for v in trace.get("queries", [])}
         visible |= {v["read_ref"] for v in trace.get("reads", [])}
         visible |= {v["fact_ref"] for v in trace.get("facts", [])}
+        visible |= exploration_origin_refs(material)
         if any(not set(item.evidence_refs) <= visible for item in result.relation_coverage):
-            _fail("Relation coverage evidence must come from this exact exploration trace")
-        if any(item.status == "found" and not item.evidence_refs for item in result.relation_coverage):
+            _fail("Relation coverage evidence must come from this exact exploration trace or target's origin material")
+        if result.verdict != 'needs_more' and exploration_coverage_diagnostics(result):
             _fail("A found relation dimension needs exact evidence references")
     core = {v["atom_id"] for v in material["core_set"]["items"] if v["role"] == "core"}
     if result.atom_id != target["atom_id"] or result.atom_id not in core:
@@ -754,6 +795,7 @@ def validate_exploration(raw, packet):
             _fail("Exploration conclusions must cite actual target-bound searches")
         if result.verdict == "gap":
             reads = [collections["reads"][identity] for identity in result.read_refs]
+            unavailable = exploration_unavailable_sources(material)
             for query_ref in result.query_refs:
                 for hit_id in collections["queries"][query_ref].get("hit_ids", []):
                     dispositions = [item for item in trace["candidate_dispositions"]
@@ -761,7 +803,7 @@ def validate_exploration(raw, packet):
                     if len(dispositions) != 1:
                         _fail("A gap needs a verified complete disposition for each returned candidate")
                     disposition = dispositions[0]
-                    if disposition["relevant"] and not any(
+                    if disposition["relevant"] and not ({hit_id, disposition.get('canonical_hit_id')} & unavailable) and not any(
                             read.get("source_ref") in {hit_id, disposition.get("canonical_hit_id")}
                             or read.get("source_key") and read["source_key"] == disposition.get("source_key")
                             for read in reads):
@@ -796,9 +838,19 @@ def output_schema(kind, packet):
     if kind == "core_draft" and portfolio is not None:
         schema["properties"]["items"]["maxItems"] = portfolio["max_core_atoms"]
     if kind == "core_exploration" and material.get("exploration_contract") == "core-exploration/v2":
+        schema['description'] = ('Independently assess this target. needs_more preserves an incomplete judgment and requires '
+            'next_searches; missing citations in coverage remain unresolved and grant no support. For sufficient/gap, '
+            'every found dimension needs exact evidence_refs. Origin material is context, not independent replication. '
+            'Verified unavailable sources may limit a qualified gap; never treat them as read evidence or proof of absence, '
+            'and never request user-provided papers. Preserve access and partial-search limitations. '
+            'Unknown or unfinished work remains a technical blocker.')
         schema["properties"]["verdict"]["enum"] = ["sufficient", "gap", "needs_more"]
         coverage = schema["properties"]["relation_coverage"]
         coverage["minItems"] = coverage["maxItems"] = 4
+        trace = material['exploration']
+        visible = exploration_origin_refs(material) | {item[field] for group,field in
+            (('queries','query_ref'),('reads','read_ref'),('facts','fact_ref')) for item in trace.get(group,[])}
+        schema['$defs']['RelationCoverage']['properties']['evidence_refs']['items']['enum'] = sorted(visible)
     trace = material.get("exploration", {})
     refs = {"candidate_id": [v["candidate_id"] for v in material["candidates"]],
             "candidate_ids": [v["candidate_id"] for v in material["candidates"]],

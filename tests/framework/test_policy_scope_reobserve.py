@@ -20,13 +20,16 @@ from tests.framework.test_research_versions import research
 
 
 @pytest.mark.parametrize('change', ['scientific_state', 'history_only'])
-def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, change):
+@pytest.mark.parametrize('allocated_job', [False, True])
+def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, change, allocated_job):
     from edara.framework.execution.context import current_context
     from tests.framework.test_research_versions import idea_request
     db, service, contract = research
     policy = ObservingPolicy(lambda view: decision_for(view, 'inspect', target='e1'))
     class PauseBeforeSelection(PolicyLoop):
         def _choose(self, step, observation):
+            if allocated_job:
+                self._model_job(step,'decision_job_id','policy',{'observation':observation,'repair_error':None})
             context = current_context(self.db.conn)
             state = self.runtime.get_execution(self.execution_id)
             self.runtime.control(self.execution_id, 'pause', expected_control_revision=state['control_revision'],
@@ -36,7 +39,7 @@ def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, 
                                mode='fake', budget_microusd=100_000, max_steps=1)
     assert old.run()['status'] == 'paused'
     original = dict(db.fetchone('SELECT * FROM policy_steps WHERE policy_run_id=? AND step=0', (old.run_id,)))
-    assert original['decision_job_id'] is None and not policy.observations
+    assert bool(original['decision_job_id']) == allocated_job and not policy.observations
     if change == 'scientific_state':
         version = service.create_version(idea_request(contract))
     else:
@@ -60,7 +63,7 @@ def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, 
     after = dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?', (original['step_id'],)))
     assert after['observation_json'] == original['observation_json']
     if version:
-        assert after['status'] == 'stale' and after['decision_job_id'] is None
+        assert after['status'] == 'stale' and after['decision_job_id'] == original['decision_job_id']
         assert 'scientific_snapshot_token' in json.loads(after['result_json'])['scope_change']
     else:
         assert after['status'] == 'done' and after['decision_job_id']

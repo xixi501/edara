@@ -37647,6 +37647,125 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X129",
+      "title": "Saved Core Exploration consumption and source-access gap continuity",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Incomplete independent assessments and qualified gaps are blocked by coverage and unread-source rules despite preserved original decisions.",
+      "expected_behavior": "Consume original paid independent verdicts under exact material and receipt bindings; distinguish unresolved coverage from positive acceptance and verified unavailable sources from unprocessed work.",
+      "non_goals": [
+        "No new Core Review, invented evidence references, changed independent verdicts, user paper procurement, blanket failure suppression, or rewritten billing/history."
+      ],
+      "authoritative_docs": [
+        "docs/OPERATIONS.md",
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "R2 execution",
+        "Policy",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X127",
+          "P333-X128"
+        ],
+        "components": [
+          "Existing Core contracts, source access receipts, unpublished output lookup, original Policy output-wait recovery and independent scientific Gate"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "59693cb99e7f2055c4b479c878cf2498cc311073",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/topic_core_contracts.py",
+            "sha256": "d7926b5f8cd1e0c6a1106847e0999ff4481e102dd3368c0295b45bda2c3ead92"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core.py",
+            "sha256": "68866a4dc4d9c4cd981d6cd74ef9d753ba03bfd2c6771763a68f6ea31591d49a"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core_materials.py",
+            "sha256": "de81385694129a24a367c91f760b8bad97c87cd3330e851ac7cacf974133b605"
+          }
+        ],
+        "observation": "Only pre-existing user AGENTS change; original current run cooperatively paused at revision 4 for offline recovery of four paid exploration outputs.",
+        "input_bundle_sha256": "ad4b8dc736e45cf83b476a4aba05cb5a0f7ab032e4f24211665bc4541ecc96ac"
+      },
+      "implementation": {
+        "boundary": "Consume original paid independent verdicts under exact material and receipt bindings; distinguish unresolved coverage from positive acceptance and verified unavailable sources from unprocessed work.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/core_review_completion.py",
+          "src/edara/framework/policy/loop.py",
+          "tests/framework/test_core_exploration_recovery.py",
+          "tests/framework/test_policy_scope_reobserve.py",
+          "src/edara/framework/policy/research_observation.py",
+          "tests/framework/test_policy_material_window.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_core_exploration_recovery.py::test_missing_coverage_citation_can_only_publish_an_incomplete_opinion",
+          "tests/framework/test_core_exploration_recovery.py::test_exact_origin_reference_is_visible_but_does_not_establish_sufficiency",
+          "tests/framework/test_core_exploration_recovery.py::test_gap_needs_exact_access_disposition_and_cannot_turn_failure_into_evidence",
+          "tests/framework/test_core_exploration_recovery.py::test_paid_exploration_recovery_reaches_independent_plan_gate",
+          "tests/framework/test_policy_scope_reobserve.py::test_unstarted_observation_is_rechecked_before_buying_a_selection",
+          "tests/framework/test_policy_material_window.py::test_execution_directory_matches_full_pages_in_active_and_historical_scopes"
+        ],
+        "metrics": [
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "original_verdicts_preserved",
+            "evidence_field": "checks.original_verdicts_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "zero_reassessment_recovery",
+            "evidence_field": "checks.zero_reassessment_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_gate_complete",
+            "evidence_field": "checks.independent_gate_complete",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Four captured current-round Core Exploration outputs"
+          ],
+          "manifest": "evaluation/manifests/core-exploration-recovery-20261030.json",
+          "reason": null
+        }
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

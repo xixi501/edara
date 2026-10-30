@@ -131,6 +131,19 @@ def _page_info(collection, total, offset, limit, visible=0):
             "detail_ref": {"target": "collection:" + collection, "collection": collection, "cursor": "0", "limit": limit}}
 
 
+def _collection_identities(conn, collection):
+    # Directory hashes need scope and order, not every execution's jobs,
+    # budget and transport diagnostics. Detail pages still load full records.
+    if collection == "executions":
+        values = [{"execution_id": item["execution_id"], "config": json.loads(item["config_json"])}
+                  for item in _rows(conn, "execution_state",
+                      "SELECT execution_id,config_json FROM execution_state ORDER BY rowid DESC")]
+        values = research_rounds.filter_collection(conn, collection, values)
+    else:
+        values = _collection(conn, collection)
+    return [item[COLLECTION_KEYS[collection]] for item in values]
+
+
 def material_page(conn, collection, *, cursor=None, limit=50):
     from ..domain.contracts import FrameworkError
     if type(limit) is not int or not 1 <= limit <= 100 or cursor is not None and (not isinstance(cursor, str) or not cursor.isdigit()):
@@ -191,7 +204,7 @@ def _material_views(conn, *, protected=(), compact=False):
     visible = {name: {item[COLLECTION_KEYS[name]]: item for item in full[name][:limit]} for name, limit in limits.items()}
     pages = {name: _page_info(name, len(full[name]), 0, limit) for name, limit in limits.items()}
     for name, table in (("outcomes", "policy_science_outcomes"), ("executions", "execution_state"), ("policy_steps", "policy_steps")):
-        identities = [item[COLLECTION_KEYS[name]] for item in _collection(conn, name)]
+        identities = _collection_identities(conn, name)
         pages[name] = {**_page_info(name, len(identities), 0, 20), "collection_hash": digest(identities)}
         if compact:
             pages[name] = {**_page_info(name, len(identities), 0, 12), "collection_hash": digest(identities),

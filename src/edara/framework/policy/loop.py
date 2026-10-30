@@ -599,6 +599,30 @@ reservation. These checks cannot authorize unknown retries or new spending.
         return None
 
     def _continuing_review(self, step, decision):
+        if decision.action == 'organize_evidence' and step.get('action_job_id'):
+            # Publishing a sibling changes the portfolio observation, not this
+            # already-paid, independently frozen ReviewPacket. The existing
+            # pending-output proof rechecks exact current materials and raw.
+            from ..execution.output import pending_outputs
+            from . import topic_core
+            kind = decision.parameters.get('core_operation')
+            if kind not in topic_core.ROLES:
+                return False
+            matches = [item for item in pending_outputs(self.db.conn)
+                       if item.get('action_job_id') == step['action_job_id']
+                       and item.get('status') == 'ready'
+                       and item.get('decision') == decision.model_dump(mode='json')]
+            if len(matches) != 1:
+                return False
+            # Only Core Review's ready state can authorize a paid supplement;
+            # all other Core ready proofs already require a saved valid output.
+            if kind == 'core_review':
+                packet = topic_core.action_packet(self.db.conn,kind,decision.parameters.get('core_target'))
+                saved = topic_core.unpublished_output(self.db.conn,kind,packet)
+                if not saved or saved['call_id'] != matches[0]['operation_id'] or saved.get('model_calls_required') != 0:
+                    return False
+            self.runtime.check_job_dependencies(step['action_job_id'])
+            return True
         if decision.action not in {"review_version", "review_result"} or not step.get("action_job_id"):
             return False
         if step.get("recovered_review_output"):
@@ -772,8 +796,18 @@ reservation. These checks cannot authorize unknown retries or new spending.
                        if original is not None and original != current}
             from ..research.policy import active_policy, is_light
             prior_decision = json.loads(step.get("decision_json") or "{}")
-            if current_observation is not None and not prior_decision and not any(
-                    step.get(key) for key in ("decision_job_id", "audit_job_id", "action_job_id")):
+            selection_job = step.get('decision_job_id')
+            unstarted = not prior_decision and not step.get('audit_job_id') and not step.get('action_job_id')
+            if selection_job:
+                from ..execution.store import has_table
+                unstarted = unstarted and not any(has_table(self.db.conn,table) and self.db.fetchone(
+                    'SELECT 1 FROM '+table+' WHERE job_id=? LIMIT 1',(selection_job,))
+                    for table in ('execution_operations','calls'))
+            if unstarted and (current_observation is not None or selection_job):
+                # A persisted empty job is not a purchased decision. Recovery
+                # may have published new evidence while this slot was paused.
+                if current_observation is None:
+                    current_observation = self._research_snapshot()
                 original = observation.get("scientific_snapshot_token")
                 current = current_observation.get("scientific_snapshot_token")
                 if original is not None and current is not None and original != current:

@@ -383,7 +383,7 @@ def drain_pending(db, execution_id):
 
 
 def resolved_job(conn, job_id):
-    """A published, verified supplement resolves its old technical wait only."""
+    """A published, verified Core output resolves only its original technical wait."""
     from ..execution.store import has_table
     from ..execution.correction import consumed_output_receipt
     from ..execution.model_recovery import retained_transport
@@ -400,8 +400,15 @@ def resolved_job(conn, job_id):
     for call in calls:
         operation=OperationService(conn).get(call['operation_id'])
         role=(operation['request'].get('output_contract') or {}).get('role')
-        if role=='topic_core_review':
-            saved=row(conn,"SELECT result_json,packet_json FROM policy_topic_core_records WHERE kind='core_review' AND call_id=?",(call['operation_id'],))
+        validators = {'topic_paper_selection': ('paper_selection', contracts.validate_selection),
+            'topic_core_sources_draft': ('core_sources_draft', contracts.validate_core_sources),
+            'topic_core_sources_review': ('core_sources_review', contracts.validate_core_sources_review),
+            'topic_core_draft': ('core_draft', contracts.validate_core_set),
+            'topic_core_review': ('core_review', contracts.validate_core_review),
+            'topic_core_exploration': ('core_exploration', contracts.validate_exploration)}
+        if role in validators:
+            kind, validate = validators[role]
+            saved=row(conn,"SELECT result_json,packet_json FROM policy_topic_core_records WHERE kind=? AND call_id=?",(kind,call['operation_id']))
             if not saved:
                 return False
             try:
@@ -409,7 +416,11 @@ def resolved_job(conn, job_id):
                 # Publication stores the original Gate's normalized model (for
                 # example, omitted optional source_refs becomes []). Compare the
                 # same validated form without rewriting either captured report.
-                validated=contracts.validate_core_review(result,json.loads(saved['packet_json'])).model_dump(mode='json')
+                packet=json.loads(saved['packet_json'])
+                if packet != json.loads(operation['request']['user']):
+                    return False
+                from .topic_core import _scientific_body
+                validated=validate(_scientific_body(result,packet,operation['request']['output_contract']),packet).model_dump(mode='json')
                 if validated!=json.loads(saved['result_json']):
                     return False
             except (FrameworkError,ValueError):

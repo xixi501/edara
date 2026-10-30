@@ -1,5 +1,7 @@
 # E-DARA 上下文与决策记录
 
+X129（2026-10-30）针对四份已付 Core Exploration：两份 needs_more 漏覆盖引用，一份 needs_more 引用包内原论文却被 trace-only 目录排除，一份明确带访问限制的 gap 被旧“相关候选全部读到”硬条件挡住。修复消费条件，保留三份 needs_more 与一份 gap；不补审、不造引用、不要求用户补论文。完整链路另发现兄弟评估发布导致全局快照变化、空 Policy job 旧观察、旧任务技术阻塞消解三个衔接点，均复用现有 pending-output、scope supersession 和 Core 回执验证机制。已检查归档 `runtime/evidence_selection.py`：它只做授权证据配对，不负责独立评估消费，故不迁回旧执行器。具体离线与真实续跑证据见 [X129 验收](../evaluation/manifests/core-exploration-recovery-20261030.json)。
+
 X128 真实续跑核验（2026-10-30 12:28 UTC）：127 项最终离线回归通过；隔离副本复用原付费选择完成一次固定纠错，并进入正常 dispatcher，在首次外部搜索前暂停。真实同一 execution/run 已由普通 resume 进入 revision 3；第 2 步一次纠错通过，状态 validated / seek_evidence，worker 继续运行。原选择 30,638 microUSD 和单次 attempt 保留，新增纠错 32,742 microUSD；累计 5,813,122 microUSD，unknown 占用 1,543,720，Topic 上限 20,000,000。原六个成功成员、所有原始响应/processing/费用与独立审核保留，当前轮 Core Review 仍为一份，没有重新补审；后续状态以运行记录为准。
 
 X128（2026-10-30）修复后续第 2 步批次选择的 `search_scope` 校验与纠错脱节：既有 need 被模型改写范围后，编译器抛普通错误而未给 R2 可纠错字段诊断。扩查补齐目标、需求、搜索上限与结论身份字段；不放宽冻结约束。复用当前 action_contract 的 typed failures、已有两轮 policy_task correction 和普通 resume；归档 model_recovery_adapter 只处理调用传输/元数据，不提供本层任务诊断，因此不迁回或另造恢复器。原 Core Review、已付补审、原选择和费用均保留。离线与真实续跑证据分别见 [X128 验收](../evaluation/manifests/policy-frozen-task-20261030.json)，仅该清单中的实际记录代表完成状态。

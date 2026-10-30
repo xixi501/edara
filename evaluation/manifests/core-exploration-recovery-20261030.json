@@ -1,0 +1,196 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X129",
+  "status": "in_progress",
+  "source_version": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
+  "boundary": "Fixed offline providers through the independent plan Gate; saved actual results on an isolated database copy. Live recovery is separate.",
+  "checks": {
+    "history_preserved": true,
+    "original_verdicts_preserved": true,
+    "zero_reassessment_recovery": true,
+    "independent_gate_complete": true
+  },
+  "implementation": "Existing Core validators, exact packet consumption, original Policy resume and scientific Gate. No new reviewer, invented citation, user paper procurement or rewritten cost/history.",
+  "field_audit": [
+    "Uncited found coverage preserves needs_more only; no positive scientific authority.",
+    "Original target paper references are visible context, never independent replication.",
+    "Qualified gap accepts exact target/need-bound verified source-unavailable dispositions, never pending/unknown or arbitrary failures.",
+    "Sibling publication does not invalidate an unchanged paid packet.",
+    "Published Core outputs resolve only their own proven technical waits.",
+    "Unpaid empty Policy jobs reobserve changed science; frozen operations and calls remain protected.",
+    "Execution directory retains scope/order/hash without repeated full diagnostic expansion."
+  ],
+  "tests": [
+    {
+      "log": "initial.log",
+      "passed": 98,
+      "failed": 0,
+      "seconds": 10.56
+    },
+    {
+      "log": "regression.log",
+      "passed": 155,
+      "failed": 0,
+      "seconds": 41.04
+    },
+    {
+      "log": "final-suite.log",
+      "passed": 43,
+      "failed": 0,
+      "seconds": 277.33
+    },
+    {
+      "log": "directory.log",
+      "passed": 10,
+      "failed": 0,
+      "seconds": 1.12
+    },
+    {
+      "log": "final-suite-2.log",
+      "passed": 53,
+      "failed": 0,
+      "seconds": 263.83,
+      "coverage": "Final source: full recovery through plan_reviewed, original scientific verdicts, all paid row prefixes, one Core Review, no correction repurchase, terminal replay, stale empty slots and directory scope equivalence."
+    }
+  ],
+  "failure_history": [
+    {
+      "log": "recovery-tests.log",
+      "passed": 60,
+      "failed": 1,
+      "reason": "Initial full-workflow fixture did not force the intended access-limited gap; corrected fixture."
+    },
+    {
+      "log": "workflow-2.log",
+      "failed": 1,
+      "reason": "Sibling publication incorrectly invalidated remaining paid assessments. Fixed exact packet continuation."
+    },
+    {
+      "log": "workflow-3.log",
+      "failed": 1,
+      "reason": "An allocated but unpurchased Policy job retained an obsolete observation. Fixed existing scope supersession."
+    },
+    {
+      "log": "workflow-4.log",
+      "passed": 22,
+      "failed": 2,
+      "reason": "Full workflow passed; two legacy fixtures lacked execution_operations. Added table-existence checks."
+    },
+    {
+      "reason": "First directory assertion intercepted RuntimeService snapshot as well as directory loading; narrowed assertion to the directory boundary. Final ten tests passed."
+    },
+    {
+      "log": "preflight.log",
+      "reason": "Read-only recorder expected a status key absent from unpublished_output; corrected recorder to its result/model_calls_required contract, without workflow mutation."
+    },
+    {
+      "logs": [
+        "replay.log",
+        "replay-2.log"
+      ],
+      "reason": "Isolated-copy replays interrupted during development for continuation fixes and large-database read investigation; retained copies and logs. No live calls or writes."
+    }
+  ],
+  "isolated_replay": {
+    "status": "running",
+    "source_version": "d84de2da3772cb045a07e2423d51cf0df6e4120aac77a00c9ae0289383f58505"
+  },
+  "replay_source_delta": {
+    "only_file": "src/edara/framework/policy/research_observation.py",
+    "verified_source_version_before_directory_optimization": "d84de2da3772cb045a07e2423d51cf0df6e4120aac77a00c9ae0289383f58505",
+    "source_version_after": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
+    "semantic_equivalence": "Final directory tests compare identities/hash/order and active/historical round scopes; final full workflow passes."
+  },
+  "live_preflight": {
+    "status": "ready",
+    "as_of": "2026-10-30T13:43:24.037840+00:00",
+    "read_only": true,
+    "real_model_calls": 0,
+    "source_version": "bc851ee4396b3113490875872cd2a2e85397931aac3999bf4f6a916195ba1c59",
+    "execution_id": "exec-cbf8653c72264266a875f942f74e322a",
+    "control_revision": 4,
+    "budget": {
+      "scope_id": "topic",
+      "initialized": true,
+      "limit_microusd": 20000000,
+      "blocked": false,
+      "settled_cost_microusd": 5986853,
+      "outstanding_hold_microusd": 1543720,
+      "unknown_hold_microusd": 1543720,
+      "inflight_hold_microusd": 0,
+      "legacy_unattributed_microusd": 0,
+      "available_microusd": 12469427,
+      "budget_revision": "72b3d9303868893b96d02b92aa4d6ba92c9948e5faeeb112d11a608a6c79512e"
+    },
+    "outputs": [
+      {
+        "operation_id": "call-d3ff85065e985bf4e447d877",
+        "status": "ready",
+        "verdict": "needs_more",
+        "model_calls_required": 0,
+        "request_sha256": "d9739da38267ae1bd5137554e59eded280f3612e4351a937e305f0a4bc964679",
+        "cost_microusd": 1894,
+        "attempts": 1
+      },
+      {
+        "operation_id": "call-ca3ce5c3e29a475d7531f3d6",
+        "status": "ready",
+        "verdict": "gap",
+        "model_calls_required": 0,
+        "request_sha256": "7f57a1a36ade1914834755fa65f551ed61645ecfee55959c79f6f40ccb753cbc",
+        "cost_microusd": 3696,
+        "attempts": 1
+      },
+      {
+        "operation_id": "call-8d7a354cc6146e4d67bb4a9d",
+        "status": "ready",
+        "verdict": "needs_more",
+        "model_calls_required": 0,
+        "request_sha256": "9541052d5f13854676af755558ed9071915f02be7333609ec3dda3105c5d9c23",
+        "cost_microusd": 2235,
+        "attempts": 1
+      },
+      {
+        "operation_id": "call-1c63c7a2f63a4b38182372d1",
+        "status": "ready",
+        "verdict": "needs_more",
+        "model_calls_required": 0,
+        "request_sha256": "31ebdb973dce303c6bf581e66e8d896bb27f2e5554f7f6b9bdc0fedaf7d98ff7",
+        "cost_microusd": 2973,
+        "attempts": 1
+      }
+    ],
+    "database_changes": 0,
+    "config_sha256": "6ba520f8d92013fe10021854b5bfa1984b9005f75924e3f2cd0be547edc9c83f"
+  },
+  "evidence": [
+    {
+      "name": "initial.log",
+      "sha256": "a93030b39f670da90a3b3624bf1da83f54d940913512c6f112bf74e5a5cb0b80"
+    },
+    {
+      "name": "regression.log",
+      "sha256": "2f63c8a979125fa36958e7ff97bb179f5edb50a747270d6535b615d217ebbea9"
+    },
+    {
+      "name": "final-suite.log",
+      "sha256": "963cbb71ac3520ec4675a26f987bdab523865348757a7155ad3e5d24cfc15c02"
+    },
+    {
+      "name": "directory.log",
+      "sha256": "28a6af929b5b8a5626378731ea30addde5bac8137e29c69994f7ff24072a7fa1"
+    },
+    {
+      "name": "final-suite-2.log",
+      "sha256": "21332283373eb31fc6f78805996ce9242bd6d638af1f1716787eb478f3acb9fe"
+    },
+    {
+      "name": "live-preflight.json",
+      "sha256": "ef4f3f012815dfe82c54a354d2eab70a99833840fb86d2f6b338736baf5395a6"
+    },
+    {
+      "name": "saved-output-preview.json",
+      "sha256": "33bd431f277563dd76407d6732b7dc8d38922756e6b5fc4f97c7d016010dbb04"
+    }
+  ]
+}

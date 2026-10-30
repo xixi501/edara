@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from edara.framework.execution.service import RuntimeService
 from edara.framework.policy.db import ensure_schema
 from edara.framework.policy.research_observation import _material_views, detail, material_page, snapshot
@@ -131,7 +133,12 @@ def test_history_pages_and_old_execution_detail_are_discoverable_and_query_only(
     before, schema = db.conn.total_changes, db.conn.execute("SELECT name,sql FROM sqlite_master ORDER BY name").fetchall()
     monkeypatch.setattr(RuntimeService, "initialize", lambda *args: (_ for _ in ()).throw(AssertionError("Read APIs cannot initialize")))
     db.conn.execute("PRAGMA query_only=ON")
+    with monkeypatch.context() as directory:
+        directory.setattr(RuntimeService, "get_execution", lambda *args, **kw:
+                          (_ for _ in ()).throw(AssertionError("Directory cannot load all execution diagnostics")))
+        _, directory_pages = _material_views(db.conn)
     view = snapshot(db.conn)
+    assert directory_pages["executions"]["collection_hash"] == view["pagination"]["executions"]["collection_hash"]
     assert view["material_window_version"] == "material-window/v1"
     assert {"outcomes", "executions"} <= set(view["pagination"])
     for name in ("outcomes", "executions"):
@@ -150,6 +157,29 @@ def test_history_pages_and_old_execution_detail_are_discoverable_and_query_only(
     assert detail(db.conn, "collection:executions")["item"]["total"] == view["pagination"]["executions"]["total"]
     assert db.conn.total_changes == before
     assert db.conn.execute("SELECT name,sql FROM sqlite_master ORDER BY name").fetchall() == schema
+    db.conn.execute("PRAGMA query_only=OFF")
+
+
+@pytest.mark.parametrize("scoped,identity", [(False, None), (True, "round-a"), (True, "round-b"), (True, None)])
+def test_execution_directory_matches_full_pages_in_active_and_historical_scopes(research, monkeypatch, scoped, identity):
+    from edara.framework.policy import research_rounds
+    from edara.framework.policy.research_observation import _collection_identities
+    db, _, _ = research
+    runtime = RuntimeService(db.conn)
+    runtime.initialize()
+    for number, scope in enumerate((None, "round-a", "round-b", "round-a")):
+        runtime.submit({"kind": "fixture"}, idempotency_key=f"directory-{number}", source="test", actor="fixture",
+                       budget_microusd=0, config={"mode": "fake", **({"round_id": scope} if scope else {})})
+    if scoped:
+        monkeypatch.setattr(research_rounds, "active_id", lambda conn: "round-a")
+    before = db.conn.total_changes
+    db.conn.execute("PRAGMA query_only=ON")
+    with research_rounds.historical_scope(db.conn, identity):
+        page = material_page(db.conn, "executions")
+        monkeypatch.setattr(RuntimeService, "get_execution", lambda *args, **kw:
+                            (_ for _ in ()).throw(AssertionError("Directory requires only identity and scope")))
+        assert _collection_identities(db.conn, "executions") == [item["execution_id"] for item in page["items"]]
+    assert db.conn.total_changes == before
     db.conn.execute("PRAGMA query_only=OFF")
 
 

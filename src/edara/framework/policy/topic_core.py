@@ -35,6 +35,17 @@ def records(conn, *, round_id=None, kind=None, target_id=None):
 def _assessment_context(conn, assessment):
     """Expose preserved reviewer prose beside, never inside, its scientific vote."""
     result = dict(assessment['result'])
+    if assessment['kind'] == 'core_exploration':
+        from .topic_core_contracts import (CoreExplorationAssessment, exploration_coverage_diagnostics,
+                                          exploration_unavailable_sources, exploration_origin_refs)
+        material = _material(assessment)
+        result['coverage_diagnostics'] = exploration_coverage_diagnostics(CoreExplorationAssessment.model_validate(result))
+        result['evidence_qualification'] = {
+            'origin_material_refs': sorted(exploration_origin_refs(material)),
+            'origin_is_independent_replication': False,
+            'unavailable_source_refs': sorted(exploration_unavailable_sources(material)),
+            'unavailable_sources_are_evidence': False,
+        }
     # Most outputs have no annotations. Avoid replaying their potentially large
     # captured responses just to establish that an optional note is absent.
     annotated = row(conn, "SELECT 1 FROM execution_processing WHERE operation_id=? AND status='valid' "
@@ -606,7 +617,8 @@ def _projection(conn, identity, *, detail=False):
         if valid:
             context = _assessment_context(conn, assessment)
             member['assessment']={k:context[k] for k in ('verdict','reason','developments','applicability','limitations','gap','next_searches',
-                'relation_coverage','explanatory_annotations','explanation_operation_id','explanation_processing_id') if k in context}
+                'relation_coverage','coverage_diagnostics','evidence_qualification',
+                'explanatory_annotations','explanation_operation_id','explanation_processing_id') if k in context}
         base['members'].append(member)
         if (state not in {'sufficient','gap','technical_wait'} and trace.get('queries')
                 and (not focused or research_scope.evaluation_allowed(conn,item['atom_id'],round_id=identity))

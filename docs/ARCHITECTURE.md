@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+X129 修正 Core Exploration 消费边界：`needs_more` 的未引用 found 明细保留为未完成覆盖诊断，不授予科研支持；整体仍需后续探索，不能进入合格 Core Gate。关系覆盖可引用该目标在原 ReviewPacket 中的原始论文材料，但原论文不等于独立复现，sufficient 仍须有独立关系审核的事实。gap 可保留已核验的 target/need/HTTP 来源跳过处置并明确证据限制，不把访问失败写成读文或无证据事实；未处理候选、pending、unknown 和非来源技术失败仍阻断。
+
+恢复沿用 `unpublished_output → 原 Policy consumer → record_output`，不重新请求独立评估。发布兄弟项导致全局观察变化时，用原 operation、原决策和当前精确 ReviewPacket 证明继续消费零发送结果；材料变化仍失效。已有 Core 补审的旧任务消解机制扩展到已正式发布且回执重验一致的 Core 输出，保留旧失败。尚未生成 operation/call 的空 Policy job 在科研观察变化后先重新观察；任何已冻结调用或 unknown 不适用此空槽规则。
+
+观察中的执行目录仅按原顺序读取 execution 身份与轮次配置，复用相同范围过滤后计算目录摘要，避免为目录重复加载全部任务与费用诊断；完整执行页和实时控制检查保持原路径。
+
 X128 将冻结 Policy 任务的条件校验接入现有 `action_contract.fail → output_diagnostics → R2 output_correction`。批次目标、需求、既有 search_scope、查询/结果上限，以及结论中误填的机器身份，均给出具体字段、原约束与允许修改范围。单成员仍沿用原 schema 常量和同一编译器校验；不把全部 invalid_policy_selection 错误都视为可重采样。纠错锁定原 Offer，保留原 wire request、raw、processing 与费用；程序供应的预算、版本、授权及科学 Gate 不变。历史无字段诊断的失败在原消费者重新校验时进入同一有界纠错，不另建恢复执行器。
 
 X127 把 CoreSet 冻结后的补证来源失败接入原 `policy_evidence_reads/rounds`。`atom-source-unavailable/v1` 是绑定下载 job、HTTP event 摘要、URL、轮次和目标的技术处置，保留失败并继续其他已筛选候选；它不创建科学事实。单成员和三成员批次共用 Admission、独立关系 Critic、Core Exploration 和终端 Gate。已完成 read/round 的精确处置可解除对应纯下载阻断，其他 unknown 或工程故障仍保持原边界。批次续跑按全部 frozen member 输入验证，并复用原搜索、screen、成功兄弟任务及费用。

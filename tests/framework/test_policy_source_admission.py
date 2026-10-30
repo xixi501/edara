@@ -117,6 +117,49 @@ def test_historical_metadata_read_requires_exact_original_audit(research, tmp_pa
         runner.close()
 
 
+def test_core_source_batch_read_requires_exact_current_policy_action(research, monkeypatch):
+    db, service, contract = research
+    from edara.framework.policy import topic_core
+    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.policy.topic_core_materials import core_source_batch
+    policy = PolicyScienceService(db.conn)
+    policy.initialize()
+    mandate = policy.ensure_mandate(contract["version_id"])
+    decision = PolicyDecision(action="organize_evidence", budget_microusd=100_000,
+        reason="Read only the accepted core source batch.",
+        review_policy_version="research-stage/light-plan-v1",
+        parameters={"core_operation":"process_core_sources", "round_id":"round-core-source"}).model_dump(mode="json")
+    accepted = {"record_id":"core-source-record", "review":{"record_id":"core-source-review"},
+                "result":{"items":[{"candidate_id":"source-hit", "role":"core"}]}}
+    monkeypatch.setattr(topic_core, "approved_sources", lambda *args, **kwargs: accepted)
+    monkeypatch.setattr(core_source_batch,
+        lambda *args, **kwargs: [{"candidate_id":"source-hit", "hit_id":"source-hit"}])
+    with execution_scope(db, kind="policy", config={"mode":"fake"}, budget_microusd=100_000) as execution:
+        run_id, step_id = "policy-core-source", "step-core-source"
+        db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,budget_microusd,config_sha256,status,started_at,execution_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (run_id, str(db.path.parent), "fake", "fixture", "auditor", 1, 100_000,
+             "fixture", "running", now(), execution["execution_id"]))
+        decision_job = start_job(db, kind="policy", phase="policy",
+            payload={"policy_run_id":run_id, "step_id":step_id})
+        finish_job(db, decision_job, result=decision)
+        action_job = start_job(db, kind="policy_organize_evidence", phase="policy_dispatch",
+            payload={"step_id":step_id, "decision":decision})
+        db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,decision_json,status,created_at,decision_job_id,action_job_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (step_id, run_id, 0, step_id, "fixture", "organize_evidence", json.dumps(decision),
+             "running", now(), decision_job, action_job))
+        db.conn.commit()
+        runner = AdmissionRunner(db.path.parent)
+        try:
+            with job_scope(db, action_job):
+                proof = runner._metadata_read_authorization("source-hit", step_id)
+                assert proof["authorization"] == "policy_program_verified_core_source_read"
+                with pytest.raises(FrameworkError) as refused:
+                    runner._metadata_read_authorization("other-hit", step_id)
+                assert refused.value.code == "metadata_read_not_authorized"
+        finally:
+            runner.close()
+
+
 @pytest.mark.parametrize("step,code", [(None, "scout_hit_rejected"), ("invented-step", "metadata_read_not_authorized")])
 def test_unbound_step_cannot_rewrite_legacy_rejection(research, tmp_path, step, code):
     db, _, _ = research

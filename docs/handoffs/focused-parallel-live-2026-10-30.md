@@ -2,6 +2,8 @@
 
 ## 2026-10-31 最新维护：X130
 
+理由措辞复用修复已提交并同步（实现 `13e6c0f5c`，验收 `891f662ce`），只读预检确认原 20 美元预算、原 run 和 `research_plan`／`plan_reviewed` 授权后，已从 revision 17 正常恢复到 running revision 18。当前会话 `edara-mainline-live-core-reuse`，日志 `mainline-recovery-20261031/live-core-reuse-worker.log`，五分钟监测及 Workbench 已更新；第 31 步继续首次修订清单的独立审核，启动时费用未增加。以下为修复前现场。
+
 第 28 步已零调用恢复成功，第 29 步按材料变化失效并保留费用，第 30 步完成第一轮 CoreSet 修订草案（10 项中替换 2 项）。第 31 步已选择新清单的独立 Core Review，尚未发送；发现后续复用错误地比较入选理由原文，已暂停 revision 17、无 worker。小修复只排除 `reason` 比较，所有科学约束和材料继续校验。116 项检查通过，真实只读预检表明 4 项可在独立审核接受后沿用，3 项因限制变化不可复用。证据 `evaluation/manifests/core-reuse-rationale-20261031.json`，源码 `b10c1666`，staging 同组 `core-reuse`。累计 7,252,452 microUSD，unknown 1,543,720，可用 11,203,828；原审核保留、预算不变、仍禁止实验。以下为较早现场。
 
 空集合修复已提交并同步（实现 `6b6272813`，验收 `887e29106`）。真实库只读预检与副本一致，原技术恢复 apply 到 revision 15、正常 resume 到 running revision 16；费用仍为 7,109,681 microUSD，unknown 1,543,720。当前具名 worker 会话 `edara-mainline-live-collections`，日志 `mainline-recovery-20261031/live-collections-worker.log`，五分钟只读监测已重启。优先恢复第 28 步原消费者，再继续第 29 步及后续正常决策；不新建 run、不重审原 Core Review、不启动实验。

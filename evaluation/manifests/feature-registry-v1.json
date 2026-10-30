@@ -37151,7 +37151,7 @@
     {
       "feature_id": "P333-X125",
       "title": "Bounded transient model recovery with retained attempt liabilities",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37197,7 +37197,9 @@
       },
       "implementation": {
         "boundary": "One logical pure-model call has at most four attempts, persistent jittered backoff, exact per-attempt raw/settlement facts, one selected response, and explicit append-only recovery authority for historical calls. Unknown fees remain reserved; effects never inherit model retries.",
-        "commits": [],
+        "commits": [
+          "fc927d4499fa156527973a910b59dbe98653b239"
+        ],
         "paths": [
           "src/edara/framework/execution/model_recovery.py",
           "src/edara/framework/execution/operations.py",
@@ -37242,15 +37244,25 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "fc927d4499fa156527973a910b59dbe98653b239",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/model-recovery-20261030.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "9a114951d56ac4086df53356132253796ae1494fd982b2a8632a47eeb8970d0e",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "fc927d4499fa156527973a910b59dbe98653b239"
+        ],
         "preserve_evidence": true
       },
       "maintenance": {
         "offline_validation": {
-          "status": "in_progress",
+          "status": "accepted",
           "evidence": "evaluation/manifests/model-recovery-20261030.json#offline_validation",
           "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
           "real_model_calls": 0
@@ -37260,7 +37272,7 @@
     {
       "feature_id": "P333-X126",
       "title": "Automatic two-round missing-check Core Review completion",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -37308,7 +37320,9 @@
       },
       "implementation": {
         "boundary": "Reuse the original independent ReviewPacket and correction slots to complete only missing checks in at most two rounds, preserving valid findings and scientific rejections, with automatic Policy integration.",
-        "commits": [],
+        "commits": [
+          "fc927d4499fa156527973a910b59dbe98653b239"
+        ],
         "paths": [
           "src/edara/framework/policy/core_review_completion.py",
           "src/edara/framework/policy/topic_core_contracts.py",
@@ -37351,15 +37365,25 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "fc927d4499fa156527973a910b59dbe98653b239",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/model-recovery-20261030.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "9a114951d56ac4086df53356132253796ae1494fd982b2a8632a47eeb8970d0e",
+        "verdict": "passed",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "fc927d4499fa156527973a910b59dbe98653b239"
+        ],
         "preserve_evidence": true
       },
       "maintenance": {
         "offline_validation": {
-          "status": "in_progress",
+          "status": "accepted",
           "evidence": "evaluation/manifests/model-recovery-20261030.json#offline_validation",
           "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
           "real_model_calls": 0

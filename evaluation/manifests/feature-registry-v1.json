@@ -37259,14 +37259,6 @@
           "fc927d4499fa156527973a910b59dbe98653b239"
         ],
         "preserve_evidence": true
-      },
-      "maintenance": {
-        "offline_validation": {
-          "status": "accepted",
-          "evidence": "evaluation/manifests/model-recovery-20261030.json#offline_validation",
-          "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
-          "real_model_calls": 0
-        }
       }
     },
     {
@@ -37380,14 +37372,6 @@
           "fc927d4499fa156527973a910b59dbe98653b239"
         ],
         "preserve_evidence": true
-      },
-      "maintenance": {
-        "offline_validation": {
-          "status": "accepted",
-          "evidence": "evaluation/manifests/model-recovery-20261030.json#offline_validation",
-          "source_version": "c42ecfa1102fed85373205f5cb57a569adefbfd3654f4dce3bb46c65e1fb60cb",
-          "real_model_calls": 0
-        }
       }
     }
   ],

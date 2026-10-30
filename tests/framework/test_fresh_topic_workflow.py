@@ -92,20 +92,27 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
         monkeypatch.setattr(correction,'_child',pause_before_correction)
         processed = LiveModelClient._processed
         def old_core_interpretation(self, operations, operation_id, *, job_id, kind):
-            if kind != 'topic_core_exploration' or any(x['event']=='core_local_pause' for x in trace):
+            event = {'topic_core_exploration':'core_local_pause', 'atom_evidence_relations':'source_empty_pause'}.get(kind)
+            if event is None or any(x['event']==event for x in trace):
                 return processed(self, operations, operation_id, job_id=job_id, kind=kind)
             from edara.framework.execution.output_contract import decode_output, OutputIssue
             with monkeypatch.context() as old:
-                old.setattr('edara.framework.execution.output._decode_proof',
-                    lambda proof, contract, request=None: decode_output(proof['result'], contract))
+                if event == 'core_local_pause':
+                    old.setattr('edara.framework.execution.output._decode_proof',
+                        lambda proof, contract, request=None: decode_output(proof['result'], contract))
+                else:
+                    from edara.framework.domain.contracts import FrameworkError
+                    def historical(*args, **kwargs):
+                        raise FrameworkError('json_recovery_ineligible','Historical parser cannot interpret empty duplicates')
+                    old.setattr('edara.framework.execution.operations.OperationService.recover_json',historical)
                 try:
                     return processed(self, operations, operation_id, job_id=job_id, kind=kind)
                 except OutputIssue:
                     service=RuntimeService(self.db.conn)
                     identity=operations.get(operation_id)['execution_id'];state=service.get_execution(identity)
                     service.control(identity,'pause',expected_control_revision=state['control_revision'],
-                        idempotency_key='fixture-pause-core-local-interpretation')
-                    trace.append({'event':'core_local_pause','operation_id':operation_id})
+                        idempotency_key='fixture-pause-'+event)
+                    trace.append({'event':event,'operation_id':operation_id})
                     raise
         monkeypatch.setattr(LiveModelClient,'_processed',old_core_interpretation)
     async def send(prepared,configured):
@@ -200,6 +207,9 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False):
                 'findings':[{'code':'bounded','message':'Only the measured condition is supported'}],
                 'reason':'The exact new source quote supports this scoped relation'}
         content=json.dumps(value)
+        if relation_recovery and 'candidates' in packet and packet['candidates'] and 'evidence_id' in packet['candidates'][0] and not any(x['event']=='empty_members' for x in trace):
+            content=content.replace('"limitations": [', '"limitations": "", "limitations": [', 1)
+            trace.append({'event':'empty_members'})
         if (relation_recovery and 'candidates' in packet and packet['candidates'] and 'hit_id' in packet['candidates'][0]
                 and not any(x['event']=='identical_fields' for x in trace)):
             content='```json\n'+content.replace('"relevant": true','"relevant": true, "relevant": true')+'\n```'
@@ -366,7 +376,7 @@ def verify_fresh(workspace,receipt,baseline,instances,trace):
         assert len(assessments)==3+sum(x['event']=='core_local_pause' for x in trace) and max(assessments)<first_author
         targets=[d['parameters']['evidence_target'] for d in dispatches[:first_author] if d['parameters'].get('evidence_target')]
         assert len({t['need_id'] for t in targets})==3
-        assert len(targets)==3+sum(x['event']=='correction_pause' for x in trace)
+        assert len(targets)==3+sum(x['event'] in {'correction_pause','source_empty_pause'} for x in trace)
         assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='atom_evidence_relations'")['n']==3
         assert RuntimeService(db.conn).budget()['limit_microusd']==CAP
         return {**proof,'fresh_core_atom_ids':sorted(members),'parse_invocations':2,'old_history_unchanged':True,'all_core_before_author':True}
@@ -407,15 +417,16 @@ def test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan(tmp_path,m
                         idempotency_key='fixture-resume-task-bound-source')
         result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
             audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
-        assert result['status']=='paused' and any(x['event']=='core_local_pause' for x in trace),result
-        original_core=next(x['operation_id'] for x in trace if x['event']=='core_local_pause')
-        original_call=dict(runtime.memory.fetchone('SELECT * FROM calls WHERE call_id=?',(original_core,)))
-        state=service.get_execution(loop.execution_id)
-        service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
-                        idempotency_key='fixture-resume-core-local-interpretation')
-        result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
-            audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
-        assert dict(runtime.memory.fetchone('SELECT * FROM calls WHERE call_id=?',(original_core,)))==original_call
+        for event in ('source_empty_pause','core_local_pause'):
+            assert result['status']=='paused' and any(x['event']==event for x in trace),result
+            original_core=next(x['operation_id'] for x in trace if x['event']==event)
+            original_call=dict(runtime.memory.fetchone('SELECT * FROM calls WHERE call_id=?',(original_core,)))
+            state=service.get_execution(loop.execution_id)
+            service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],
+                            idempotency_key='fixture-resume-'+event)
+            result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+                audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+            assert dict(runtime.memory.fetchone('SELECT * FROM calls WHERE call_id=?',(original_core,)))==original_call
         assert runtime.memory.fetchone('SELECT COUNT(*) n FROM policy_topic_core_records WHERE call_id=?',(original_core,))['n']==1
         assert runtime.memory.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='topic_core_exploration'")['n']==3
         assert result['status']=='plan_reviewed',result

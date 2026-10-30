@@ -12,6 +12,7 @@ RULE_VERSION = "json-single-closure/v1"
 SHAPE_RULE_VERSION = "json-contract-closure/v1"
 REDUNDANT_RULE_VERSION = "json-redundant-closures/v1"
 IDENTICAL_RULE_VERSION = "json-identical-members/v1"
+EMPTY_RULE_VERSION = "json-empty-members/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_CANDIDATES = 4096
 MAX_CONTENT_BYTES = 256 * 1024
@@ -162,6 +163,85 @@ def recover_identical_members(content):
         "duplicate_members": repeated, "scientific_content_equal": True}}
 
 
+def recover_empty_members(content, schema):
+    """Prove an empty duplicate cannot occupy its frozen container position.
+
+    Scalar constraints never select a value. Every non-placeholder occurrence
+    must agree strictly; the full consumer still validates the retained value.
+    """
+    from copy import deepcopy
+    from jsonschema import Draft202012Validator, validators
+    from referencing import Registry
+    from referencing.exceptions import NoSuchResource
+    from .output_contract import strict_equal
+    if not isinstance(content, str):
+        raise _error('Duplicate-member interpretation requires text')
+    try:
+        raw = content.encode('utf-8')
+        if len(raw) > MAX_CONTENT_BYTES:
+            raise _error('Duplicate-member interpretation exceeds its text bound', 'json_recovery_resource_limit')
+        start, end, wrapper = _body_span(content)
+        tree = json.loads(content[start:end], object_pairs_hook=_Pairs, parse_constant=_reject_constant)
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _error('Empty-member interpretation requires a complete JSON object') from error
+    duplicates = []
+    def visit(node, path):
+        if isinstance(node, _Pairs):
+            groups = {}
+            for key, child in node:
+                groups.setdefault(key, []).append(visit(child, [*path, key]))
+            result = {}
+            for key, values in groups.items():
+                distinct = []
+                for value in values:
+                    if not any(strict_equal(value, previous) for previous in distinct):
+                        distinct.append(value)
+                populated = [v for v in distinct if v is not None and not (type(v) is str and v == '')]
+                if len(distinct) > 1:
+                    if len(populated) != 1 or not isinstance(populated[0], (dict, list)) or not populated[0]:
+                        raise _error('Conflicting populated duplicate members', 'json_recovery_ambiguous')
+                    duplicates.append({'path': [*path, key], 'occurrences': len(values),
+                        'members': values, 'retained': populated[0],
+                        'placeholders': [v for v in distinct if v is None or type(v) is str and v == '']})
+                result[key] = populated[0] if len(distinct) > 1 else distinct[0]
+            return result
+        if isinstance(node, list):
+            return [visit(child, [*path, i]) for i, child in enumerate(node)]
+        if isinstance(node, float) and not math.isfinite(node):
+            raise _error('Nonfinite JSON cannot be interpreted')
+        return node
+    try:
+        result = visit(tree, [])
+    except RecursionError as error:
+        raise _error('JSON nesting exceeds the local interpretation bound', 'json_recovery_resource_limit') from error
+    if not isinstance(tree, _Pairs) or not duplicates:
+        raise _error('No incompatible empty duplicate candidates')
+    if len(duplicates) > 64:
+        raise _error('Too many duplicate positions', 'json_recovery_resource_limit')
+    shape = _shape_schema(schema, collection_selection=False)
+    Draft202012Validator.check_schema(shape)
+    def no_remote(uri):
+        raise NoSuchResource(ref=uri)
+    validator_type = validators.extend(Draft202012Validator, {'oneOf': Draft202012Validator.VALIDATORS['anyOf']})
+    validator = validator_type(shape, registry=Registry(retrieve=no_remote))
+    if not validator.is_valid(result):
+        raise _error('Retained object does not fit the frozen field/container shape')
+    for item in duplicates:
+        for placeholder in item['placeholders']:
+            alternative = deepcopy(result)
+            parent = alternative
+            for part in item['path'][:-1]:
+                parent = parent[part]
+            parent[item['path'][-1]] = placeholder
+            if validator.is_valid(alternative):
+                raise _error('An explicit empty value also fits the frozen shape', 'json_recovery_ambiguous')
+    encode = lambda value: json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()
+    return {'result': result, 'proof': {'rule_version': EMPTY_RULE_VERSION, 'wrapper': wrapper,
+        'original_sha256': hashlib.sha256(raw).hexdigest(), 'result_sha256': hashlib.sha256(encode(result)).hexdigest(),
+        'shape_schema_sha256': hashlib.sha256(encode(shape)).hexdigest(), 'duplicate_members': duplicates,
+        'value_constraints_used': False, 'scientific_content_equal': True}}
+
+
 def _source(content):
     if not isinstance(content, str):
         raise _error("Recovery requires captured text")
@@ -304,7 +384,7 @@ def recover_redundant_closures(content: str) -> dict:
         'value_constraints_used':False}}
 
 
-def _shape_schema(schema):
+def _shape_schema(schema, *, collection_selection=True):
     """Relax scalar constraints; retain only declared fields and container shape.
 
     Conditional/not/pattern schemas are deliberately unsupported: deleting them
@@ -316,6 +396,12 @@ def _shape_schema(schema):
     values = {"enum", "const", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
               "multipleOf", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems",
               "uniqueItems", "minProperties", "maxProperties"}
+    if not collection_selection:
+        # Candidate membership is checked by the full output contract. Dropping
+        # these selection/closure restrictions only relaxes this shape proof;
+        # they cannot choose which populated duplicate survives. Historical
+        # closure processors retain their original supported schema set.
+        values |= {'contains', 'minContains', 'maxContains', 'unevaluatedProperties'}
     maps = {"properties", "$defs", "definitions"}
     lists = {"allOf", "anyOf", "oneOf", "prefixItems"}
     children = {"items", "additionalProperties"}

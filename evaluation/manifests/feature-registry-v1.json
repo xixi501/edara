@@ -26105,6 +26105,15 @@
           "problem": "A complete original Core output is locally recoverable but has no processing receipt for the current deterministic projection. Pending work and unpublished consumption require that receipt before admitting the zero-call consumer, leaving normal resume blocked and permitting another paid dependent search. Earlier annotation tests applied R2 recovery explicitly and did not cover this boundary.",
           "expected_behavior": "Use the same Core unpublished validator for pending work and action preflight. When the only missing authority is an unrecorded deterministic local interpretation, preview existing R2 recovery read-only, then let the original action bind its owned job and append the processing receipt through process_captured before normal record_output. Never bypass an accepted correction, fabricate a receipt, send a model request, treat unknown as local repair or weaken scientific/round/stale checks. Test the actual PolicyLoop/Dispatcher resume without manually applying recovery.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#core_saved_local_consumption_20261030"
+        },
+        "empty_duplicate_members_20261030": {
+          "status": "accepted",
+          "baseline_commit": "42df9ddbf493bc82885d8b354a85a0521cddd150",
+          "registered_before_code": true,
+          "input_sha256": "a8c2194304202b163dab148409c6525dc4fdc38f4250a9d318c7ede92aad544f",
+          "problem": "A complete settled source relation response repeats a collection field as an empty string placeholder followed by its populated list. Strict duplicate parsing correctly preserves the failure, but existing identical-member recovery cannot distinguish an impossible container placeholder using the frozen structural contract.",
+          "expected_behavior": "Extend existing versioned R2 local syntax interpretation, reusing its structural-only schema projection. A repeated key may retain its one strictly unique nonempty container value (array or object) only when every distinct discarded value is exactly null or empty string, the retained complete object fits frozen container/field shape, and each placeholder substitution fails that same structural shape. Never choose by enum, verdict, minLength, range or other scalar meaning; compatible empty values, empty arrays/objects, differing nonempty values, nonfinite/truncated/malformed/foreign content stay rejected. Preserve raw bytes, both original members, original failure, immutable versioned proof and all fees. Revalidate full output/consumer and independent scientific gates normally; old processor proofs retain their algorithms.",
+          "evidence": "evaluation/manifests/current-capabilities-v1.json#empty_duplicate_members_20261030"
         }
       }
     },

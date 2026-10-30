@@ -11217,6 +11217,49 @@
       "report": "mainchain-fresh-20261029/fresh-18.log",
       "sha256": "260de9aa7431193134ca54aa017814fb364696e86dac420d887a5ba156bf9766",
       "preceding_run": "Reached plan_reviewed with original response preserved; old assertion expected 3 action dispatches instead of 4 including the local consumer continuation. Corrected fixture assertion; no production-source change."
+    },
+    "live_publication": {
+      "record_id": "core-record-9d85056ad50dcf586a57d7b92b8ff37f",
+      "verdict": "sufficient",
+      "original_call_operation_attempt_and_failures_preserved": true,
+      "model_calls": 0,
+      "proof": "mainchain-fresh-20261029/core-annotation-publication-proof.json",
+      "old_paid_followup": "Step37 stale through normal dependency validation; step38 selected another unfinished core."
+    }
+  },
+  "empty_duplicate_members_20261030": {
+    "feature_id": "P333-X54",
+    "status": "accepted_offline_and_read_only",
+    "baseline_commit": "42df9ddbf493bc82885d8b354a85a0521cddd150",
+    "source_version": "a2e30f57607cf05d78b8c12c538e091a39ff9f6b8e7588c1bf8082dc09107045",
+    "targeted_validation": {
+      "passed": 148,
+      "seconds": 5.41,
+      "report": "mainchain-fresh-20261029/empty-duplicates-tests-03.log",
+      "preceding": [
+        "16 failed and 1 passed before implementation, including unavailable new helper",
+        "27 failed and 81 passed after new processor exposed fixed SQL placeholder count; changed query to derive placeholders from registered processors",
+        "108 passed after query correction; new nested source schema initially unsupported by historical shape proof; new processor explicitly relaxes collection selection without changing historical closure behavior"
+      ]
+    },
+    "live_preview": {
+      "status": "ready",
+      "pending": "ready",
+      "model_calls": 0,
+      "database_writes": 0,
+      "proof": "mainchain-fresh-20261029/empty-duplicates-live-preview-02.json"
+    },
+    "boundary": "Only complete nontruncated responses; one strictly unique nonempty container value, with structurally impossible null/empty-string duplicate placeholders. No scalar/value-driven selection, no last-wins parser, no different populated values, no compatible null/empty collection, no model retransmit, no scientific acceptance.",
+    "full_workflow": {
+      "passed": 1,
+      "seconds": 216.15,
+      "normal_source_resume_without_manual_apply": true,
+      "original_calls_and_failures_retained": true,
+      "plan_reviewed": true,
+      "terminal_replay_new_calls": 0,
+      "experiments": 0,
+      "report": "mainchain-fresh-20261029/fresh-19.log",
+      "sha256": "2697313e8caa86c794c57a7550b9e5bdee5c4e794289302f7ef49e15aeb956fe"
     }
   }
 }

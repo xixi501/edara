@@ -38285,6 +38285,14 @@
           "evidence": "evaluation/manifests/original-capacity-recovery-20261031.json#maintenance",
           "source_sha256": "590492c11d7029de2e094fc377a339936597e2a2691587cda15c25396fb34613",
           "source_version": "4b2d9614bd87fc3740b645519885c7eaef0bc39922cf1caca7f83547814fe0fb"
+        },
+        "candidate_query_projection": {
+          "status": "accepted",
+          "baseline_commit": "c736d9e2c",
+          "reason": "Actual Review repeated all 58 query work lists in source_results, adding 1187200 duplicate characters. Reuse the existing candidate projection; emit each complete provider result once and retain exact v1 packets, scientific fields, failed providers and immutable raw history.",
+          "evidence": "evaluation/manifests/candidate-query-projection-20261031.json#maintenance",
+          "source_sha256": "3f1ac8d7229c9b2cda794d2d69362b4da0e7b3d824523b5a16ce86e184e6af33",
+          "source_version": "7b30eb2abf860ed1161327b9d7c60b2b2853447bda8a3531591f0b5f96aacb22"
         }
       }
     }

@@ -1,0 +1,67 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "c736d9e2c026b905bdab622a24ba99890da4d593",
+    "source_files": [
+      {
+        "path": "src/edara/framework/policy/candidate_evidence.py",
+        "sha256": "1403d9b6bad9ea39fc0ac115c81f948b8515ef01826b37d8f789fbe762385420"
+      },
+      {
+        "path": "src/edara/framework/research/reviews.py",
+        "sha256": "c06e0f6c29008b10ecc68a3c231eae9953f8f68db9e70be6b46f569abd23a2b7"
+      },
+      {
+        "path": "tests/framework/test_candidate_query_projection.py",
+        "sha256": "bc4edce61ef9b844ad253104bcac11ffa27f8dd6365cd4cca5ad87e5d742e453"
+      }
+    ],
+    "source_sha256": "3f1ac8d7229c9b2cda794d2d69362b4da0e7b3d824523b5a16ce86e184e6af33",
+    "source_version": "7b30eb2abf860ed1161327b9d7c60b2b2853447bda8a3531591f0b5f96aacb22",
+    "changes": [
+      "Candidate v2 omits a top-level query works array only when every item is identically preserved in source_results in the same order.",
+      "Keep full provider results, failed providers, original receipts, candidate dispositions, counterevidence, limitations and scientific criteria.",
+      "Reuse the exact v1 projection when current material equals a frozen v1 Review; changed material has a new v2 packet and matching derived reference catalog."
+    ],
+    "tests": {
+      "passed": 114,
+      "seconds": 158.66,
+      "scope": "Lossless restoration and unmatched-result negative; immutable legacy bundle, candidate strategy conversion, injected capacity recovery through independent Plan Gate, research reviews/recovery and Core material contracts."
+    },
+    "historical_copy": {
+      "status": "passed",
+      "projections": [
+        {
+          "version_id": "rv-1a33d1919527b2be03d3166e79baef63e95b1d877ac7f74f6b792f8d9d06e93b",
+          "protocol": "candidate-evidence/v1",
+          "legacy_chars": 3142687,
+          "projected_chars": 3142687,
+          "losslessly_removed_characters": 0,
+          "queries_deduplicated": 0,
+          "full_packet_roundtrip_equal": true
+        },
+        {
+          "version_id": "rv-de46bb914c78cbb84cba3f4eaaf5333fe70605052024bc1ecfefe10d0ed15ff8",
+          "protocol": "candidate-evidence/v2",
+          "legacy_chars": 3520133,
+          "projected_chars": 2215489,
+          "losslessly_removed_characters": 1304644,
+          "queries_deduplicated": 67,
+          "full_packet_roundtrip_equal": true
+        }
+      ],
+      "legacy_completed_review_replayed": true,
+      "same_paid_raw": true,
+      "writes": 0,
+      "real_model_calls": 0,
+      "seconds": 16.462791372090578
+    },
+    "prior_failures_retained": [
+      "Test launcher initially replaced part of the EDARA_TEST_ROOT name; corrected invocation before tests ran.",
+      "First lossless whole-packet comparison exposed expected derived reference aliases; restoration now recomputes the existing catalog and asserts the entire packet equals the legacy packet. No scientific field was removed."
+    ],
+    "boundary": "No model calls during verification. Continue the paused original source action and paid work under the unchanged budget and plan_reviewed stop boundary. Historical Review records and all fees stay intact."
+  }
+}

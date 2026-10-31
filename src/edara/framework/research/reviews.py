@@ -276,10 +276,14 @@ def _freeze_prompts(policy: dict) -> dict:
     if is_light(policy.get("policy_version")):
         reviewer_system += LIGHT_REVIEW_SYSTEM
     if policy.get('candidate_evidence_protocol'):
-        from ..policy.candidate_evidence import PROTOCOL, SYSTEM
-        if policy['candidate_evidence_protocol'] != PROTOCOL:
+        from ..policy.candidate_evidence import PROTOCOL, LEGACY_PROTOCOL, SYSTEM
+        if policy['candidate_evidence_protocol'] not in {LEGACY_PROTOCOL, PROTOCOL}:
             _fail('review_policy_invalid', 'Unknown candidate evidence protocol')
         reviewer_system += SYSTEM
+        if policy['candidate_evidence_protocol'] == PROTOCOL:
+            reviewer_system += ('\nEach multi-provider query retains its complete results in source_results. '
+                'A top-level works list is omitted only when it exactly duplicates those results in provider order; '
+                'absence of that duplicate is not absence of search results. Failed providers remain explicit.\n')
     if policy.get('review_purpose') == 'plan_design/v1':
         reviewer_system += PLAN_DESIGN_SYSTEM
     if policy.get('review_change_protocol') == 'review-field-changes/v1':

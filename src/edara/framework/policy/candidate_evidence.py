@@ -12,7 +12,8 @@ from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table, rows
 from ..execution.read_scope import scoped_read
 
-PROTOCOL = 'candidate-evidence/v1'
+LEGACY_PROTOCOL = 'candidate-evidence/v1'
+PROTOCOL = 'candidate-evidence/v2'
 DIMENSIONS = ('semantics', 'units_conditions', 'applicability', 'counterevidence')
 SYSTEM = """
 The candidate_evidence checklist is system-derived from the entire actual source
@@ -136,8 +137,32 @@ def packet(conn, version):
         checks.extend({'criterion': 'source:' + target['atom_id'] + ':' + dimension,
                        'atom_id': target['atom_id'], 'dimension': dimension,
                        'allowed_evidence_ids': allowed} for dimension in required)
-    return {'protocol': PROTOCOL, 'dependencies': entries, 'checklist': checks,
-            'closure_sha256': digest(targets), 'scientific_acceptance': False}
+    material = {'protocol': LEGACY_PROTOCOL, 'dependencies': entries, 'checklist': checks,
+                'closure_sha256': digest(targets), 'scientific_acceptance': False}
+    return _query_projection(conn, version.get('version_id'), material)
+
+
+def _query_projection(conn, version_id, material):
+    # Keep an exactly matching frozen v1 packet, including its original wire
+    # shape. New/changed material uses v2; no stored request is rewritten.
+    if has_table(conn, 'research_review_bundles'):
+        for saved in rows(conn, "SELECT json_extract(packet_json,'$.candidate_evidence') AS material "
+                "FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? "
+                "AND json_extract(policy_json,'$.candidate_evidence_protocol')=?", (version_id, LEGACY_PROTOCOL)):
+            if json.loads(saved['material']) == material:
+                return material
+    result = {**material, 'protocol': PROTOCOL, 'dependencies': []}
+    for entry in material['dependencies']:
+        projected = []
+        for query in entry['exploration']['queries']:
+            parts = query.get('source_results')
+            if parts and query.get('works') == [work for part in parts for work in part.get('works', [])]:
+                # The query receipt already verifies provider order and full
+                # collection. Keep every title, abstract, failure and receipt.
+                query = {key: value for key, value in query.items() if key != 'works'}
+            projected.append(query)
+        result['dependencies'].append({**entry, 'exploration': {**entry['exploration'], 'queries': projected}})
+    return result
 
 
 def check_for(packet, criterion):

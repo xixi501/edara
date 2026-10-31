@@ -2,6 +2,10 @@
 
 ## 2026-10-31 最新维护：X130
 
+最新现场：原批次成功恢复，第 45 步评估 sufficient；共 3 sufficient、4 gap、4 个探索／评估耗尽。第二轮 Core 修订仅增加一个核心，保留了全部受阻项，原两次提案不能重置。已在第 46 步合作式暂停到 revision 24、无 worker／在途。新请求冻结必须降级／移出的核心，历史提案仍按原契约保留；全链测试发现候选激活仍被已隔离任务阻断，已接入原隔离回执及静止／费用检查。
+
+源码 `a5041adc` 最终 591 项通过（193.36 秒），含隔离、科学修订、独立 Review、候选激活到 Plan Gate；首次测试 125 通过、1 项发现研究树遗漏，补验 484 通过、1 项为测试初始化遗漏，失败记录均保留。历史副本沿原 `research_rounds.preview/start` 建立关联新轮，零模型调用，原 calls、raw、attempts、settlements、processing、reviews、Core、Policy、jobs 和命令前缀不变；旧轮仍无剩余修订机会。真实只读预检通过。证据位于 staging 的 `mainline-recovery-20261031/core-progress`，快照 `mainline-recovery-20261031/before-core-progress.sqlite`。Topic 仍为 20 美元：结算 8,458,830、unknown 1,543,720、可用 9,997,450 microUSD。按用户允许新 run 的授权，在同一 Topic 中沿已有新轮机制推进；新科学清单仍须独立审核，不改旧结论，不实验。下文为较早现场。
+
 任务边界修复已提交并同步（实现 `78fb014e6`、验收 `54d05b1c6`）。真实只读预检通过后，原批次恢复回执把 revision 21 接到 paused/revision 22，原启动器接续到 running/revision 23；预算、原第 39 步 partial outcome 和故障回执不变。具名会话 `edara-mainline-live-boundaries`，日志 `mainline-recovery-20261031/live-boundaries-worker.log`，worker PID 373756、epoch 80；Workbench 与五分钟只读监测已重启。启动先接回原失败成员，不能据此宣称科学完成；继续以 `plan_reviewed` 为目标，不启动实验。以下为修复前及离线验收现场。
 
 本段优先于下列旧启动快照：第 38 步第二轮 Core Review 已接受；第 39 步一个来源提取因完整 JSON 后附注被隔离，第 42 步另一核心评估 sufficient。第 43 步普通搜索菜单漏扣 Topic 已用额度，第 44 步分组检索准备审核时误用单条 ID，当前 failed/revision 21、无 worker。修复共用检索成员／额度契约，并把审核准备故障接入任务隔离；原技术恢复支持批次成员，旧 partial outcome 和成功成员保留。来源按同任务 HTTP 回执和字节哈希接回已解析文档，不重新下载；块外限制说明保留在处理回执，原科学判断不变。

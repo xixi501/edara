@@ -398,7 +398,9 @@ def _no_pending(conn):
                 if evaluate_bundle(conn, bundle['bundle_id']).get('review_completed'):
                     continue
             from .core_review_completion import resolved_job
-            if superseded_design_task(job) or _resolved_source_failure(conn, job) or resolved_job(conn,job['job_id']):
+            from .failure_recovery import isolated_branch
+            if (superseded_design_task(job) or _resolved_source_failure(conn, job)
+                    or resolved_job(conn,job['job_id']) or isolated_branch(conn,job['job_id'])):
                 continue
             raise FrameworkError('research_tree_waiting', 'A blocked original operation needs technical recovery')
 

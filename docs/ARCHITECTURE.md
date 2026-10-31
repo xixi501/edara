@@ -16,6 +16,10 @@ X130 收敛主链约束和恢复。`research_scope.query_contract` 同时供菜�
 
 探索范围由系统冻结的完整 trace 证明。`gap` 对所有目标查询及候选处置验证，模型的 `query_refs` 只是可选引用；不补写模型未给出的引用。来源事实、独立关系审核和科学负例仍严格核验。CoreSet 可在 Idea 形成前按 `core-set-revision/v1` 最多提出两轮替代或精简方案，沿用 CoreDraft／独立 CoreReview。审核通过后追加激活回执才切换活动版本，公开移出项和覆盖缺口，查询／费用／研究轮次不重置。未变化核心的兼容评估使用显式复用回执；历史作者按其原 CoreSet 和评估版本读取。
 
+新的 Core 恢复请求冻结 `required_noncore_ids`：额度耗尽或任务隔离的必需核心须降为 supporting 或 excluded，不能仅增加其他核心而保留阻塞。复用来源恢复已有的“受阻项不能继续必需”规则，由原 `validate_change`、CoreReview 和激活回执执行；未覆盖问题必须披露。旧冻结请求没有该字段时仍沿原契约核验，不撤销历史审核或返还提案次数。
+
+研究树切换路径同样读取现有任务隔离回执。只有原任务分支已静止、效果已记录、没有待结算或未知费用，且最新故障不涉及完整性时，局部隔离不再阻断独立路径。回执、失败任务和费用均不改写，科学 Gate 仍检查实际依赖；隔离不能视为任务完成，也不能作为科学回溯依据。
+
 X129 修正 Core Exploration 消费边界：`needs_more` 的未引用 found 明细保留为未完成覆盖诊断，不授予科研支持；整体仍需后续探索，不能进入合格 Core Gate。关系覆盖可引用该目标在原 ReviewPacket 中的原始论文材料，但原论文不等于独立复现，sufficient 仍须有独立关系审核的事实。gap 可保留已核验的 target/need/HTTP 来源跳过处置并明确证据限制，不把访问失败写成读文或无证据事实；未处理候选、pending、unknown 和非来源技术失败仍阻断。
 
 恢复沿用 `unpublished_output → 原 Policy consumer → record_output`，不重新请求独立评估。发布兄弟项导致全局观察变化时，用原 operation、原决策和当前精确 ReviewPacket 证明继续消费零发送结果；材料变化仍失效。已有 Core 补审的旧任务消解机制扩展到已正式发布且回执重验一致的 Core 输出，保留旧失败。尚未生成 operation/call 的空 Policy job 在科研观察变化后先重新观察；任何已冻结调用或 unknown 不适用此空槽规则。

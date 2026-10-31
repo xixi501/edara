@@ -53,6 +53,44 @@ def resolved(conn, failure):
                 outcome.get('status') not in {'not_executed', 'isolated'} and not outcome.get('failure'))
 
 
+def isolated_branch(conn, job_id):
+    """Recorded task isolation permits independent routing, never acceptance."""
+    from . import research_rounds
+    ancestors = rows(conn, 'WITH RECURSIVE a(job_id,parent_job_id,execution_id,depth) AS ('
+        'SELECT job_id,parent_job_id,execution_id,0 FROM jobs WHERE job_id=? UNION ALL '
+        'SELECT j.job_id,j.parent_job_id,j.execution_id,a.depth+1 FROM jobs j JOIN a ON j.job_id=a.parent_job_id) '
+        'SELECT * FROM a ORDER BY depth', (job_id,))
+    latest = {failure['job_id']: failure for failure in history(conn)}
+    owner = next((j for j in ancestors if j['job_id'] in latest), None)
+    if owner is None:
+        return False
+    failure = latest[owner['job_id']]
+    if (failure.get('round_id') != research_rounds.scope_id(conn) or failure.get('category') == 'integrity'
+            or failure.get('side_effects') != 'recorded' or failure.get('next_action') != 'isolate_and_replan'):
+        return False
+    branch = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION '
+        'SELECT j.job_id FROM jobs j JOIN b ON j.parent_job_id=b.job_id) '
+        'SELECT j.job_id,j.status,j.execution_id FROM jobs j JOIN b ON j.job_id=b.job_id', (owner['job_id'],))
+    if any(j['execution_id'] != owner['execution_id'] or j['status'] in {'running','queued','paused'} for j in branch):
+        return False
+    for job in branch:
+        nested = latest.get(job['job_id'])
+        if nested and not resolved(conn, nested) and (nested.get('category') == 'integrity'
+                or nested.get('side_effects') != 'recorded' or nested.get('next_action') == 'pause_for_reconciliation'):
+            return False
+    ids = tuple(j['job_id'] for j in branch)
+    marks = ','.join('?' for _ in ids)
+    if has_table(conn, 'execution_attempts') and row(conn,
+            "SELECT 1 FROM execution_attempts WHERE job_id IN (" + marks + ") AND "
+            "(held_microusd>0 OR transport_status IN ('dispatching','outcome_unknown') "
+            "OR billing_status='billing_unknown') LIMIT 1", ids):
+        return False
+    if has_table(conn, 'calls') and row(conn, 'SELECT 1 FROM calls WHERE job_id IN (' + marks +
+            ") AND (held_microusd>0 OR phase IN ('prepared','dispatching','unknown')) LIMIT 1", ids):
+        return False
+    return True
+
+
 def current(conn, view):
     result = []
     for value in history(conn):

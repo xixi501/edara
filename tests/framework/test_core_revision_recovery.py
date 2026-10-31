@@ -116,6 +116,52 @@ def test_revision_count_and_uncovered_question_are_hard_boundaries():
         validate_change(after, {'previous_draft': before, 'proposal_number': 3})
 
 
+def test_recovery_membership_must_discharge_all_frozen_blockers():
+    before = {'items': [{'atom_id': 'a', 'role': 'core', 'rq_ids': ['q1']},
+                        {'atom_id': 'b', 'role': 'core', 'rq_ids': ['q2']},
+                        {'atom_id': 'c', 'role': 'supporting', 'rq_ids': ['q1']}]}
+    after = deepcopy(before); after['items'][2]['role'] = 'core'; after['coverage_gaps'] = []
+    original = {'previous_draft': before, 'proposal_number': 2}
+    # Old accepted/frozen proposals keep their original contract; upgrading
+    # cannot invalidate their review or return their spent proposal slots.
+    validate_change(after, original)
+    current = {**original, 'required_noncore_ids': ['a', 'b']}
+    with pytest.raises(FrameworkError, match='Exhausted or isolated'):
+        validate_change(after, current)
+    after['items'][0]['role'] = 'supporting'
+    with pytest.raises(FrameworkError, match='Exhausted or isolated'):
+        validate_change(after, current)
+    after['items'][1]['role'] = 'excluded'
+    with pytest.raises(FrameworkError, match='question'):
+        validate_change(after, current)
+    after['coverage_gaps'] = [{'rq_id': 'q2', 'reason': 'No usable route; not a scientific refutation'}]
+    validate_change(after, current)
+
+
+def test_no_progress_receipt_survives_restart_without_new_scientific_review(harness, monkeypatch):
+    h = harness; h.portfolio(); isolate(h)
+    old = core.approved_set(h.db.conn)
+    assert context(h.db.conn, old)['required_noncore_ids'] == ['e1']
+    original = h.response
+    def unrelated_change(operation, packet, **kwargs):
+        result = original(operation, packet, **kwargs)
+        if operation == 'core_draft':
+            # A change to a healthy member leaves the frozen blocker required.
+            result['items'][1]['role'] = 'supporting'
+        return result
+    monkeypatch.setattr(h, 'response', unrelated_change)
+    for remaining in (1, 0):
+        with pytest.raises(FrameworkError, match='Exhausted or isolated'):
+            h.publish('core_draft')
+        assert context(h.db.conn, old)['remaining_proposals'] == remaining
+        assert core.approved_set(h.db.conn)['record_id'] == old['record_id']
+    assert len(core.records(h.db.conn, kind='core_review')) == 1
+    receipts = [dict(r) for r in h.db.fetchall("SELECT * FROM execution_commands WHERE kind='core_proposal_rejected'")]
+    assert len(receipts) == 2
+    with pytest.raises(FrameworkError): core.action_packet(h.db.conn, 'core_draft')
+    assert [dict(r) for r in h.db.fetchall("SELECT * FROM execution_commands WHERE kind='core_proposal_rejected'")] == receipts
+
+
 def test_unchanged_paid_proposals_cannot_restart_the_revision_counter(harness):
     h=harness;h.portfolio();isolate(h)
     old=core.approved_set(h.db.conn)

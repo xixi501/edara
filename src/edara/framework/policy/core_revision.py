@@ -57,6 +57,7 @@ def context(conn, core):
         return None
     return {'protocol': PROTOCOL, 'round_id': rid, 'previous_core_set_id': core['record_id'],
             'previous_draft': core['result'], 'reasons': reasons, 'proposal_number': len(proposals) + 1,
+            'required_noncore_ids': sorted({reason['atom_id'] for reason in reasons}),
             'remaining_proposals': max(0, 2-len(proposals)), 'retain_research_allowances': True}
 
 
@@ -76,6 +77,13 @@ def validate_change(result, recovery):
     new = {key for key, item in after.items() if item['role'] == 'core'}
     if old == new:
         raise FrameworkError('revision_no_progress', 'A CoreSet recovery must change membership, not resubmit the same portfolio')
+    # The packet, not today's code, owns the requirement. Previously frozen
+    # proposals remain readable under their original membership-only contract.
+    blocked = new & set(recovery.get('required_noncore_ids', []))
+    if blocked:
+        raise FrameworkError('revision_no_progress',
+            'Exhausted or isolated cores must become supporting or excluded; '
+            'adding other cores cannot restore their eligibility: ' + ', '.join(sorted(blocked)))
     if recovery['proposal_number'] > 2:
         raise FrameworkError('core_revision_exhausted', 'The original round already used both CoreSet revision proposals')
     covered = {rq for key in new for rq in after[key]['rq_ids']}

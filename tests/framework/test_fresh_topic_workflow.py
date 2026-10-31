@@ -592,8 +592,8 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
@@ -601,6 +601,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     empty_recovery = recover_sources == 'empty_collection'
     multiple_gaps = recover_sources == 'multiple_gaps'
     delivery_boundaries = recover_sources == 'delivery_boundaries'
+    core_progress = recover_sources == 'core_progress'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
@@ -608,6 +609,26 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
                                          atom_source_recovery=atom_source_recovery or empty_recovery)
     gap_outputs = {}
     fenced_outputs = []
+    removed_cores = []
+    if core_progress:
+        import base64
+        from edara.framework.providers import live as provider
+        original_send = provider.send_raw
+        async def revise_blocked_core(prepared, configured):
+            packet = json.loads(prepared.body['messages'][-1]['content'])
+            response = await original_send(prepared, configured)
+            material = packet.get('review_packet', {}).get('artifact', {})
+            if packet.get('kind') == 'core_draft' and material.get('core_recovery'):
+                value = json.loads(json.loads(base64.b64decode(response.body_base64))['choices'][0]['message']['content'])
+                required = material['core_recovery']['required_noncore_ids']
+                assert required and material['core_recovery']['remaining_proposals'] == 2
+                removed_cores.extend(required)
+                for member in value['items']:
+                    if member['atom_id'] in required:
+                        member.update(role='supporting', reason='Preserve the claim but remove an isolated required dependency; no scientific refutation is inferred')
+                return _raw(prepared, model=configured.model, content=json.dumps(value))
+            return response
+        monkeypatch.setattr(provider, 'send_raw', revise_blocked_core)
     if delivery_boundaries:
         import base64
         from edara.framework.providers import live as provider
@@ -826,6 +847,30 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
                 assert current[:len(original)]==original,table
             for original in siblings:
                 assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(original['job_id'],)))==original
+        elif core_progress:
+            from edara.framework.policy import atom_evidence
+            from edara.framework.domain.contracts import FrameworkError
+            original_member = atom_evidence.run
+            isolated = []
+            fault_lock = threading.Lock()
+            def isolate_paid_member(actions, decision, job_id):
+                result_ = original_member(actions, decision, job_id)
+                with fault_lock:
+                    if not isolated:
+                        isolated.append(job_id)
+                        raise FrameworkError('fixture_isolated_dependency', 'The original paid work is retained for engineering repair')
+                return result_
+            with monkeypatch.context() as fault:
+                fault.setattr(atom_evidence, 'run', isolate_paid_member)
+                result = loop.run()
+            assert len(isolated) == len(removed_cores) == 1
+            db = runtime.memory
+            assert db.fetchone('SELECT status FROM jobs WHERE job_id=?', (isolated[0],))['status'] == 'blocked'
+            assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='core_set_activation'")['n'] == 1
+            assert len(topic_core.records(db.conn, kind='core_review')) == 2
+            assert any(json.loads(r['data_json'])['execution_result'] == 'partial'
+                       for r in db.fetchall('SELECT data_json FROM policy_science_outcomes'))
+            assert not set(removed_cores) & {m['atom_id'] for m in topic_core.projection(db.conn)['members']}
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result

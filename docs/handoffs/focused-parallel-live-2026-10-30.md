@@ -1,5 +1,9 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
+## 2026-10-31 16:53 UTC：真实 worker 已恢复
+
+9c4c0c902 已提交并推送。原后继 execution 从 waiting/revision 4 显式 resume 到 running/revision 5；原 run、Topic 和科研轮次不变。edara-candidate-live 的 Python worker 已确认，edara-mainline-monitor 已重启并按 300 秒间隔记录。启动记录为 route-recovery/start-state.json；日志、现场和继续命令见下段。启动时 settled 9685423、unknown hold 2315580 不变，后续按现有 R2 预算调用原剩余字段纠错。旧 result 中的工程错误仍保留为历史，running 状态不能据此判断为再次失败。目标仍是独立 plan_reviewed 后停止，无实验授权。
+
 ## 2026-10-31 16:52 UTC：原审核到正常 Policy 决策的恢复链路验收
 
 容量恢复后，实际续跑暴露了两个相邻问题：路由回执的请求哈希不包含写入器后来附加的 round_id，验证器却按整个结果核验；原第 5 步审核未消费完成，但被当作已结束，后续新 Review 被重复科研准入保护拦截。修复统一三个程序路由的请求与轮次核验，继续原步骤、action job 和准入，绕过未完成的父子任务缓存。旧技术失败 outcome 不改写；复用既有 task_recovery_completion 回执，投影当前进度并沿用科研轮次与停滞计数。

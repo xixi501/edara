@@ -38048,7 +38048,7 @@
     {
       "feature_id": "P333-X131",
       "title": "Candidate-first scientific mainline with shared contracts and task recovery",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -38109,7 +38109,9 @@
       },
       "implementation": {
         "boundary": "Offline implementation and replay, followed by a read-only live preview. No live transition or resume.",
-        "commits": [],
+        "commits": [
+          "2b7aeec26673f8b9df717cd2fabcfb01c1af6aa6"
+        ],
         "paths": [
           "CHANGELOG.md",
           "docs/ARCHITECTURE.md",
@@ -38224,16 +38226,30 @@
           }
         ],
         "historical_backtest": {
-          "applicable": false,
-          "cases": [],
-          "manifest": null,
-          "reason": "Offline acceptance and read-only live preview are being completed."
+          "applicable": true,
+          "cases": [
+            "Original paid source responses consumed locally and idempotently in a same-round paused successor, with zero model calls and exact preservation of scientific versions, Core records, raw responses, attempts, settlements and Topic liabilities.",
+            "A complete inspection packet over 11 historical core dependencies retains 48 recorded queries and reuses exact source checks without converting needs_more or access limitations to acceptance.",
+            "Two historical Idea and six Method review packets replay read-only under their original contracts; the candidate entry is reachable without the global Core gate."
+          ],
+          "manifest": "evaluation/manifests/candidate-mainline-20261031.json",
+          "reason": null
         }
       },
-      "result": null,
+      "result": {
+        "bound_commit": "2b7aeec26673f8b9df717cd2fabcfb01c1af6aa6",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/candidate-mainline-20261031.json",
+        "schema_version": "edara.engineering-validation/v1",
+        "sha256": "c518969e9adab93910301669607a4c8b247058ea0be0c78b224b5ae34d9a4528",
+        "verdict": "accepted",
+        "verdict_field": "status"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "2b7aeec26673f8b9df717cd2fabcfb01c1af6aa6"
+        ],
         "preserve_evidence": true
       }
     }

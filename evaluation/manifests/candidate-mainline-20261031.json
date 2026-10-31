@@ -1,0 +1,382 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X131",
+  "status": "accepted",
+  "bound_commit": "2b7aeec26673f8b9df717cd2fabcfb01c1af6aa6",
+  "source_version": "029750935ec1d346d58dcf2ae7fa3f1df2885f5c0c08d094b15ec848569d574d",
+  "scope": "Candidate-first drafts with complete actual dependency review; shared need constraints and bounded task recovery; explicit same-round paused transition preserving paid history, limits and liabilities. Offline engineering acceptance only.",
+  "checks": {
+    "candidate_dependency_review": true,
+    "shared_contracts": true,
+    "bounded_recovery": true,
+    "history_preserved": true,
+    "independent_plan_gate": true,
+    "paused_transition": true
+  },
+  "test_runs": [
+    {
+      "name": "regression",
+      "passed": 613,
+      "failed": 6,
+      "seconds": 121.23,
+      "sha256": "abb444ad7be00ec17191d98b6be6e6cd9346bfb387d4c643838ed3f999ed625f"
+    },
+    {
+      "name": "boundaries",
+      "passed": 104,
+      "failed": 5,
+      "seconds": 731.13,
+      "sha256": "b0895bac1298f6777cded344417deb9eb1b2a20bbfea52b90ca74289a17746bf"
+    },
+    {
+      "name": "adjacent-fixes",
+      "passed": 42,
+      "failed": 1,
+      "seconds": 17.6,
+      "sha256": "89de751c7142832239ce34ae447222e771f9166cc3fadeae078bdb51ea1df6bd"
+    },
+    {
+      "name": "fix-check",
+      "passed": 495,
+      "failed": 0,
+      "seconds": 112.05,
+      "sha256": "9c4598f5599e42391ac0f957dbf59aaa17f6d5d48ec1af1384e296d0f0b17e4e"
+    },
+    {
+      "name": "isolation-final",
+      "passed": 496,
+      "failed": 1,
+      "seconds": 40.97,
+      "sha256": "6a5fee8d4ddbaa476457c422aae5ec36169b30a7beaa4eedf88e2f85569b7a64"
+    },
+    {
+      "name": "author-final",
+      "passed": 8,
+      "failed": 0,
+      "seconds": 6.15,
+      "sha256": "14142d797565092f86daec048ddae84f2018a10883d4b4772ad4fb6ed9f85d66"
+    },
+    {
+      "name": "status-final",
+      "passed": 54,
+      "failed": 0,
+      "seconds": 218.5,
+      "sha256": "1419b79b5716651badc326625a60e063a01314b0ede6efac88adb8b40c99da99"
+    },
+    {
+      "name": "recovery-chain",
+      "passed": 2,
+      "failed": 0,
+      "seconds": 197.48,
+      "sha256": "6d200c386bc57b3b6cc11c87bef43184b65c2a287dbf6e866efe2a10b1616dc5"
+    },
+    {
+      "name": "acceptance",
+      "passed": 557,
+      "failed": 0,
+      "seconds": 212.78,
+      "sha256": "7d12edc86c6d2dbda7f023b91501e8974bdaaa994ccdfd76acaefa88eab44a21"
+    }
+  ],
+  "final_test_files": [
+    "test_candidate_mainline.py",
+    "test_mainline_recovery.py",
+    "test_policy_offers.py",
+    "test_policy_search_contract.py",
+    "test_research_plan_tree.py",
+    "test_output_independent_loop.py",
+    "test_policy_authoring.py",
+    "test_search_obligations_browser.py",
+    "test_fresh_round_bootstrap.py",
+    "test_model_transport_recovery.py"
+  ],
+  "historical_replay": {
+    "passed": true,
+    "source_version": "029750935ec1d346d58dcf2ae7fa3f1df2885f5c0c08d094b15ec848569d574d",
+    "model_calls": 0,
+    "new_core_reviews": 0,
+    "real_database_modified": false,
+    "scientific_acceptance": false,
+    "successor_status": "paused",
+    "same_topic_and_round": true,
+    "transition_idempotent": true,
+    "captured_consumers": 2,
+    "consumer_publication_idempotent": true,
+    "empty_source_selection_is_not_support": true,
+    "inspection_packet": "Constructed from all 11 existing core atoms to check complete exploration and exact source-check reuse; no new live Idea was created.",
+    "candidate_dependencies": 11,
+    "relevant_query_receipts": 48,
+    "source_check_reuse_count": 11,
+    "history_digests_before": {
+      "raw": "1fb77ae8615ecaa8bb3938cd587f8a73355ebcc73e6bd1a55698ac76ab5866a7",
+      "attempts": "5baa4a8f59295430c63f787abdbd0b82e8d11ff06af27274d37383fc184e3053",
+      "scientific_versions": "e977df23996a5759f84d5d44c4241ca7078cb4e7b839a20464b9110dcd1e4004",
+      "core_records": "0fa45133a4f78758c7cf10b6207648511d2f8a42c328a05d5836546b3b5978fa",
+      "settlements": "f5a42a627957e98649eb8136bdcccf5235e89d421a8141a07e10f475cee1e275"
+    },
+    "history_digests_after": {
+      "raw": "1fb77ae8615ecaa8bb3938cd587f8a73355ebcc73e6bd1a55698ac76ab5866a7",
+      "attempts": "5baa4a8f59295430c63f787abdbd0b82e8d11ff06af27274d37383fc184e3053",
+      "scientific_versions": "e977df23996a5759f84d5d44c4241ca7078cb4e7b839a20464b9110dcd1e4004",
+      "core_records": "0fa45133a4f78758c7cf10b6207648511d2f8a42c328a05d5836546b3b5978fa",
+      "settlements": "f5a42a627957e98649eb8136bdcccf5235e89d421a8141a07e10f475cee1e275"
+    },
+    "historical_idea_method_paths": {
+      "counts": {
+        "method": 6,
+        "idea": 2
+      },
+      "read_only": true,
+      "historical_policy_unchanged": true,
+      "evidence_sha256": "3db12cf8ec78ff6a376c0ae01170386c79078a3ede1127766744ba49dbba4e23"
+    },
+    "old_completed_batch_members_preserved": true,
+    "unstarted_global_exploration_parked": true,
+    "unknown_holds_unchanged": true,
+    "recoveries_and_search_limits_not_reset": true
+  },
+  "budget": {
+    "limit_microusd": 20000000,
+    "settled_cost_microusd": 9211755,
+    "unknown_hold_microusd": 1543720,
+    "available_microusd": 9244525
+  },
+  "live_read_only_preview": {
+    "status": "passed",
+    "read_only": true,
+    "real_control_status": "paused",
+    "real_control_revision": 8,
+    "real_model_calls": 0,
+    "real_transition_applied": false,
+    "real_worker_started": false
+  },
+  "preview_effects": {
+    "model_calls_required": 0,
+    "holds_released": false,
+    "budget_granted": false,
+    "resume_required": true,
+    "scientific_acceptance": false,
+    "budget_microusd": 9244525
+  },
+  "snapshot_sha256": "fea26a9b129950477bd871aceb2a3fdc7400113aa5df89619940a63d097cf979",
+  "snapshot_wal_sha256": "b2612f5bc105e19a376b30a85cdeb5562d7c6bcb62bea97161258ccb67084803",
+  "replay_evidence_sha256": "76a6c590e08a6fc2991e5237af34377a01e37159c6237be2f39b4efae9983266",
+  "read_only_preflight_sha256": "d12f617ea6b183c48cab314a5bb841a9f03a0f30ff4ad8cf9b8c9f29c2bac07e",
+  "validation_notes": [
+    "Final frozen-source acceptance: 557 passed, including both new-policy and same-round successor fixture paths to independent plan_reviewed. It is a targeted suite, not the entire repository.",
+    "Earlier failed suites are retained above. Fixes cover old-round default selection, shared scope diagnostics, stale test expectations after task isolation, orphaned child projections, source pause/resume, and original-parent recovery identity. Final targeted checks and the final combined suite pass.",
+    "Existing v2 single/parallel workflows and recovery boundaries were checked in earlier suites. The failed source-recovery, author, child-isolation and browser expectations were corrected and rerun; successful unaffected long workflows were not repeatedly rerun.",
+    "Historical-copy attempts retained failures that exposed captured-client transaction binding and a read-only projection performance problem. The final copy uses the frozen source stamp and has no model-send or network authority; its predecessor scientific records and paid tables are unchanged.",
+    "The predecessor worker field is a live Topic lease projection. Taking the offline successor lease changes that projection only; original execution identity, frozen config, control and paid history remain unchanged.",
+    "Eight actual historical Idea/Method packets replay read-only under their original policies. No historical request is rewritten to the new candidate policy.",
+    "Both missing new-need scopes are diagnosed together. Schema defects, unrelated candidates, scientific negatives, uncited counterevidence, shared two-round recovery across pause/restart and unknown in-flight side effects are covered by fixed tests.",
+    "Source fidelity may be reused from exact accepted material; candidate applicability and counterevidence remain independent judgments. Missing source text, known counterevidence, required RQs and scientific rejection cannot be converted to acceptance by format recovery.",
+    "No live transition, worker, monitoring restart, model call or experiment was performed. Real execution remains paused at step 21 revision 8. Re-preview and a new startup instruction are required before applying and resuming."
+  ],
+  "inputs": [
+    {
+      "path": "src/edara/framework/domain/contracts.py",
+      "sha256": "dcd093860899a8ede716d8b253fd7efeb9c48c3618c1ee91f754f9a2a6f4a7e8"
+    },
+    {
+      "path": "src/edara/framework/domain/live.py",
+      "sha256": "07fe8b6a503f0630e3261fe09ff56c7ada53e05b73557a4247b1a3b16c441c3f"
+    },
+    {
+      "path": "src/edara/framework/execution/model_recovery.py",
+      "sha256": "ebb95e3c23cc246e5adfccee095d3ccf1f35afeba76f34f81038df774172549d"
+    },
+    {
+      "path": "src/edara/framework/execution/output.py",
+      "sha256": "e5615be774a58fa52c7e62fa28dfb75319b5617e0a225939e2cfbcda5804505d"
+    },
+    {
+      "path": "src/edara/framework/execution/output_catalog.py",
+      "sha256": "1f06048f51e4b6f16e2f5183efaae5305f8c1d9da3ee3f238b56dc683908e4bd"
+    },
+    {
+      "path": "src/edara/framework/execution/retained_liabilities.py",
+      "sha256": "70117d568bb3585b1296a40133c5241c6ba172dbb397b309f3e12f5501eee7e3"
+    },
+    {
+      "path": "src/edara/framework/execution/service.py",
+      "sha256": "54ebf4659d0c62436306546c430f841cda6a4c3f5d5b0a9e260cafe9f6c2f869"
+    },
+    {
+      "path": "src/edara/framework/policy/action_contract.py",
+      "sha256": "3109998478ea914333466b2394489d764d450054d5d5af2f6a813079318d2ef1"
+    },
+    {
+      "path": "src/edara/framework/policy/actions.py",
+      "sha256": "b11db5c86e8633e81e380870fbd2babf09d111a6ca595e72d1c04cde57acc662"
+    },
+    {
+      "path": "src/edara/framework/policy/bootstrap.py",
+      "sha256": "39fefaff46a8eb03ae804c0840829c378e8a85055c632dc439e8841ec98f357c"
+    },
+    {
+      "path": "src/edara/framework/policy/candidate_evidence.py",
+      "sha256": "c552580ddc8429b726e94585a6ee39a43ae56e45c2fbb9e51425c52405508bf2"
+    },
+    {
+      "path": "src/edara/framework/policy/cli.py",
+      "sha256": "51d08ab08448ce1a2701d650228823919e10da7d25ef0fd2571440dec9ad1f37"
+    },
+    {
+      "path": "src/edara/framework/policy/failure_recovery.py",
+      "sha256": "78f47fe799a5ad98bcf26ee7e9b7590d501f93b4b6a2154fb870d7ced06ab32f"
+    },
+    {
+      "path": "src/edara/framework/policy/loop.py",
+      "sha256": "4e558fde4aa6a9375636df1369fbff55e82e2858fb485f4935c0a59b1b75ced2"
+    },
+    {
+      "path": "src/edara/framework/policy/mainline_transition.py",
+      "sha256": "6339fad34ca1b32334345c930c4dc10e867cd75325f3ecc03bbbf97b8992c700"
+    },
+    {
+      "path": "src/edara/framework/policy/offers.py",
+      "sha256": "61f3cfc3826d2436b7fc62448856c7d6b3c6c556f831894e9c7b953d9dab69dd"
+    },
+    {
+      "path": "src/edara/framework/policy/research_observation.py",
+      "sha256": "d4f419456d572d67deac9c747da301d450509bfd9997caa693cb0e163a180149"
+    },
+    {
+      "path": "src/edara/framework/policy/research_rounds.py",
+      "sha256": "a86002ef64ef62fabe6a1c308db692c29b26e41f01d99fe03ca8920c6ceb6237"
+    },
+    {
+      "path": "src/edara/framework/policy/research_scope.py",
+      "sha256": "4a43dad47c2fdf1de4e535b363d50e0939e913b1b67cb9dbb054ed6b1ab083c2"
+    },
+    {
+      "path": "src/edara/framework/policy/research_tree.py",
+      "sha256": "8a0691e27e5747e676279612ac189133fa6a4611b9863114a56e16e33146babe"
+    },
+    {
+      "path": "src/edara/framework/policy/run_requirements.py",
+      "sha256": "1175570630037faeb9bf6850f72b73c60197c61831fee4c5dd64ed33b13c735a"
+    },
+    {
+      "path": "src/edara/framework/policy/science_models.py",
+      "sha256": "4e2d6fb9e573d9936faa35ec172d5160fdf4fcbd7e0f6388e3c574cf6bb0bab4"
+    },
+    {
+      "path": "src/edara/framework/policy/search_contract.py",
+      "sha256": "c1a99c3604c4804269b1b540a69bcd1770cddd6d3adad8d741e3073f91a8aaf3"
+    },
+    {
+      "path": "src/edara/framework/policy/search_obligations.py",
+      "sha256": "76194f1d3c9ae9d567ed06b582f113292496b86aeed2141202b4087e76fd4e37"
+    },
+    {
+      "path": "src/edara/framework/policy/technical_recovery.py",
+      "sha256": "29e860e1c80e849c4da33e68e07b5044fcf57685a95c4f678fed2015e95d3421"
+    },
+    {
+      "path": "src/edara/framework/policy/topic_core.py",
+      "sha256": "1d6105fbf697b5719b4b259251b472006b00c9ce7c79d56d5fe24463cfef30f1"
+    },
+    {
+      "path": "src/edara/framework/policy/topic_core_materials.py",
+      "sha256": "2da7c346fdd6c6317a38002aaef4b2239d4ae2e161ecb3d9a31994528ccf9bf1"
+    },
+    {
+      "path": "src/edara/framework/research/fake.py",
+      "sha256": "a1c61794bdca0e0af65bab62347b0d5d7ef390002e14e56cc8ab80a38561f8b9"
+    },
+    {
+      "path": "src/edara/framework/research/policy.py",
+      "sha256": "77e8ea4862c074620cb173a9364482fe91b3c2010e201de3c911ff7df2282c3f"
+    },
+    {
+      "path": "src/edara/framework/research/reviews.py",
+      "sha256": "e515b0a503f9405978d625597bcfe8ffa0f2c30569e8f49b4fa797e84a7bc244"
+    },
+    {
+      "path": "src/edara/framework/research/service.py",
+      "sha256": "b73d5da3aab3d524cfb34a54aefb2b0f821ca255935f3e8b047cbdb04e50203d"
+    },
+    {
+      "path": "src/edara/framework/topic/service.py",
+      "sha256": "5ea81893023e92a3e1e1a471a4c1e6f546026feb058ed4be6331c0e916fed67e"
+    },
+    {
+      "path": "src/edara/framework/ui/current.py",
+      "sha256": "f5d9e51add2a74d137c2eb885ebbd270d22365049de9566e5459b61b8c66c4ed"
+    },
+    {
+      "path": "src/edara/framework/ui/execution_api.py",
+      "sha256": "416e00a02b210cb3ca3d6d7d02fa66114e594c2ca419d54ac02b2fef5be7e1d7"
+    },
+    {
+      "path": "src/edara/framework/ui/profiles.py",
+      "sha256": "9f33281321ebe6a432261427d10b81ec608c4a59f0d0953feecb054a5c8e55f2"
+    },
+    {
+      "path": "src/edara/framework/ui/server.py",
+      "sha256": "867c498eb590bac8a2093d592e217a8598f8172a2bbf009002b9bd2b16bb16dd"
+    },
+    {
+      "path": "src/edara/framework/ui/static/profiles.js",
+      "sha256": "b810e792e3b3db9fe442f91d4478f59f634899639955e36924ec5e14628724ac"
+    },
+    {
+      "path": "src/edara/framework/ui/static/views.js",
+      "sha256": "1d99ba28fcf4eb2d85f370dac1287e677d03715dbc3ab23172de3d68167accf9"
+    },
+    {
+      "path": "src/edara/framework/ui/workbench_api.py",
+      "sha256": "cc6878815ea46345e33349dea72d76fd466b86a046fe5659db67c8195553f8b1"
+    },
+    {
+      "path": "tests/framework/test_candidate_mainline.py",
+      "sha256": "5215209dbb75d85388b3bf0dfadb70c185d01e9553c4103d1cf7e742a57c2230"
+    },
+    {
+      "path": "tests/framework/test_mainline_recovery.py",
+      "sha256": "6515f78e3999eac70c4e9a2c5fa89554e37f7804116bce42952ff479d5695397"
+    },
+    {
+      "path": "tests/framework/test_output_independent_loop.py",
+      "sha256": "474e4a8ad6cfafbeb3bc900c0581bf87a2903a5a2b07afa206c4d9b043207e43"
+    },
+    {
+      "path": "tests/framework/test_policy_authoring.py",
+      "sha256": "f796079ced6f8216a62d296227f9665c8a28d9f514ab083b63f69020fa6f85de"
+    },
+    {
+      "path": "tests/framework/test_policy_offers.py",
+      "sha256": "9238c485b2775dd4fb7acf985be94ae2fd648a84c1e52f9544c16c1c47f101e2"
+    },
+    {
+      "path": "tests/framework/test_policy_search_contract.py",
+      "sha256": "eb2974d983fd100df7c1bff111f24580adef0fe22406987b6e8cbace9eab5b73"
+    },
+    {
+      "path": "tests/framework/test_research_plan_tree.py",
+      "sha256": "a4807ae33ba6f2a77efc6b2f9e63e5cea394d31fe3c44fe8f8c3275fb6e10692"
+    },
+    {
+      "path": "tests/framework/test_search_obligations.py",
+      "sha256": "e4361a469bce029f286098d6b8f29f0ebb78d5f3209410865b312a39535826b9"
+    },
+    {
+      "path": "tests/framework/test_search_obligations_browser.py",
+      "sha256": "03fcda7f46bf5b7b8453029f7a985c6269af53a185f317c4dddd5868e37370c6"
+    },
+    {
+      "path": "tests/framework/test_search_obligations_ui.py",
+      "sha256": "6ebf0414fdb57c6e69025fb552eaa9c991e4bc65fbfd1de9e6dfce1cdf38a095"
+    },
+    {
+      "path": "tests/framework/test_topic_core_gate.py",
+      "sha256": "a0f3998b46a337f0297477d6e96ace3f85c2afaf3a1d30872d4f08eb77f4fd25"
+    },
+    {
+      "path": "tests/framework/test_topic_core_workflow.py",
+      "sha256": "2ae49290c89ca9b0720a26ceac29249872f1b8086a79d95f3d35fd80169cf78a"
+    }
+  ]
+}

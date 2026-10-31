@@ -6,7 +6,7 @@
 
 本次复用现有引用闭包、ReviewPacket、Policy/R2 输出处理、任务隔离和 technical preview/apply。归档的 Proposal 引用依赖与 Policy 反馈只作复用参照，没有恢复旧存储或建立第二套调度器。新策略把全局 CoreSet 作为索引；来源检查可精确复用，候选应用与反证检查仍独立。工作证据保存在仓库外 `candidate-mainline-20261031` 暂存区；仅数据库副本允许转换和本地消费测试，不影响真实库。
 
-最终组合验收为 557 passed / 212.78 秒，日志 `candidate-mainline-20261031/acceptance.log`；来源暂停恢复及同轮后继到 Plan Gate 的补验为 2 passed，HTTP／输出恢复与状态检查为 54 passed。先前失败记录和定向补验均保留，详见 [X131 验收清单](../../evaluation/manifests/candidate-mainline-20261031.json)。源码摘要 `029750935ec1d346d58dcf2ae7fa3f1df2885f5c0c08d094b15ec848569d574d` 绑定 51 份代码／测试输入；最终数据库副本 `replay-accepted` 使用同一摘要，转换及暂停幂等、两份原来源响应本地消费幂等，新增模型调用为 0。空的正文片段选择保留为无相关材料，不作为支持；原结算、unknown 占用、raw、attempt、科研版本与 Core 记录均保留。完整候选包包含 11 项依赖、48 条查询记录，11 项来源检查可复用；相关反证和 needs_more 不改为通过。
+最终组合验收为 557 passed / 212.78 秒，日志 `candidate-mainline-20261031/acceptance.log`；来源暂停恢复及同轮后继到 Plan Gate 的补验为 2 passed，HTTP／输出恢复与状态检查为 54 passed。先前失败记录和定向补验均保留，详见 [X131 验收清单](../../evaluation/manifests/candidate-mainline-20261031.json)。实现提交 `2b7aeec26`，源码摘要 `029750935ec1d346d58dcf2ae7fa3f1df2885f5c0c08d094b15ec848569d574d` 绑定 51 份代码／测试输入；最终数据库副本 `replay-accepted` 使用同一摘要，转换及暂停幂等、两份原来源响应本地消费幂等，新增模型调用为 0。空的正文片段选择保留为无相关材料，不作为支持；原结算、unknown 占用、raw、attempt、科研版本与 Core 记录均保留。以已有 11 个核心构造的候选检查包保留 48 条查询记录，11 项来源检查可复用；相关反证和 needs_more 不改为通过。历史 2 份 Idea／6 份 Method 审核包按原冻结策略只读重放通过；这两项检查没有创建真实新 Idea。
 
 真实 `live-preview.json` 已只读通过，数据库和 WAL 摘要未变；转换预计不调用模型、不释放负债、不追加预算，后继上限为现有可用 9,244,525 microUSD，原检索／纠错消耗继续计数。两个 selection 纠错已用完，不因转换恢复额度。apply 尚未执行；未来获得启动指令后须重新生成预览并绑定当时的 preview ID／control revision，沿原入口创建同 Topic、同科研轮次的暂停后继，再显式 resume。未开始的全局探索不继续购买，原 Core Review 不重做。本轮没有真实调用、真实转换、worker／监测恢复或实验；离线 Plan Gate 不证明真实研究已经通过科学审核。
 

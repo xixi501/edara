@@ -1,5 +1,15 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
+## 2026-10-31 16:05 UTC：Idea 审核字段纠错容量恢复已离线验收
+
+新策略真实 run 已发布一份 Idea，完成三组候选依赖补证及激活。首次 Idea Reviewer 原调用成功，但四个引用字段不符合各自冻结范围；原 24 项判断为 17 pass、5 partial、2 insufficient。第一次字段纠错因 670101 输入 token 加 393216 输出预留超过 provider 1048576 上限而被 HTTP 400 拒绝。执行已合作暂停至 revision 3，无在途调用；原审核、Core Review、失败与费用保留。
+
+修复沿原两次字段纠错槽位记录容量拒绝，在第二原槽位仅降低子调用输出上限至 196608；不重发原拒绝、不重买整份审核。R1 首次消费、恢复和资格检查共用原输出的纠错消费回执；派发与重放共用配置授权检查。真实副本只用一次固定字段回复完成消费，原 24 项判断仍为 insufficient；1194 份原 raw／attempt／结算、60 条 Core 记录、9 个科研版本均保持。原 settled 9685423、unknown hold 2315580、available 7998997 microUSD。
+
+组合验证 603 通过、2 失败；两项分别是测试期间等价 import 清理引起的源码身份变化、旧无重试夹具误用新默认重试策略。最终稳定源码补验 12 通过，R1 再验 63 通过；初始失败记录保留。Registry valid 246。验收证据为 `evaluation/manifests/review-capacity-recovery-20261031.json`。实时库只读预检确认剩一纠错槽、零写入，后续已获用户授权复用并续跑到独立 Plan Gate。
+
+现场目录 `/workspace/edara/staging/candidate-mainline-20261031/context-recovery` 保存 before.sqlite、replay3.sqlite、原错误与全部验证日志、history-check.json、live-preview.json。准备好的 `resume.sh` 复用 PolicyWorkerManager，具名会话 `edara-candidate-live`，工作目录仍为源码仓库，日志为该目录 `worker.log`；`monitor.sh` 复用原五分钟只读监测，具名会话 `edara-mainline-monitor`。启动后以实际 worker 日志和运行记录确认状态，不以本段作为已启动证据。没有实验执行授权。
+
 ## 2026-10-31 14:00 UTC：X131 已按用户授权转换并启动
 
 用户随后明确授权按新策略转换、启动、复用已有成果、保留历史费用、恢复五分钟监测，并在独立 Plan 审核完成后停止，不进入实验。沿原 preview/apply 创建同 Topic、同科研轮次的后继 `exec-a97e6277b5cf473f9e7e6de2e056ec80` / `policy-4a3fdf1fa90f89d8`，原 execution 仍 paused/revision 8。转换新增模型调用为 0，原 raw、attempt、科研版本、Core 和结算摘要不变；后继由 paused/revision 1 显式 resume 到 running/revision 2，配置固定为 `idea-first-evidence/v3`、`research_plan/plan_reviewed`。

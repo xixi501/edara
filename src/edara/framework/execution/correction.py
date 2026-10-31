@@ -235,6 +235,35 @@ def _completion_profile(operation, capacity=None):
     return original.model_copy(update={'max_output_tokens':maximum})
 
 
+def captured_capacity_failure(conn, operation):
+    """A complete rejection is evidence for a smaller child, never a resend.
+
+    Reuse the original correction slots and child-profile reduction. No token
+    estimate, input trimming, new attempt allowance or fee release is implied.
+    """
+    import base64
+    from ..providers.live import _provider_context_rejection
+    if not operation or not operation.get('raw'):
+        return None
+    raw = operation['raw']
+    response = json.loads(raw['raw_json'])
+    processing = operation.get('original_processing') or operation.get('processing') or {}
+    attempt = next((a for a in operation['attempts'] if a['number'] == raw['attempt_number']), {})
+    if (response.get('status_code') not in {400, 413, 422}
+            or attempt.get('transport_status') != 'response_captured'
+            or processing.get('error_code') != 'model_context_exceeded'
+            or processing.get('raw_id') != raw['raw_id'] or processing.get('result_json') is not None
+            or digest(response) != raw['raw_hash']
+            or response.get('request_fingerprint') != operation['prepared']['request_fingerprint']):
+        return None
+    body = json.loads(base64.b64decode(response['body_base64'], validate=True))
+    if (not _provider_context_rejection(body)
+            or any(body.get(k) for k in ('choices', 'output', 'content', 'candidates'))):
+        return None
+    return {'operation_id': operation['operation_id'], 'raw_id': raw['raw_id'], 'raw_hash': raw['raw_hash'],
+            'request_hash': operation['request_hash'], 'output_limit': operation['prepared']['output_limit']}
+
+
 def validate_core_completion_authorization(conn, command, config, *, source='human', require_active=True):
     authority = config.get(COMPLETION_FIELD)
     if config.get(COMPLETION_TRANSPORT_FIELD) not in {None, DELTA_COMPLETION_TRANSPORT}:
@@ -1318,12 +1347,13 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
     return _request_quote(conn, op, proof, material, child_contract, _system(contract, protocol), protocol)
 
 
-def _request_quote(conn, op, proof, material, child_contract, system, protocol):
+def _request_quote(conn, op, proof, material, child_contract, system, protocol, *, capacity=None):
     """The same full-wire quote and budget scopes for every correction role."""
     from types import SimpleNamespace
     from ..p1a.client import LiveModelClient
     from ..providers.capacity import BUDGET_SCHEMA, MAXIMUM_POLICIES
-    client = LiveModelClient(SimpleNamespace(conn=conn), _completion_profile(op,(proof.get('completion_authority') or {}).get('capacity')), budget_microusd=0)
+    client = LiveModelClient(SimpleNamespace(conn=conn), _completion_profile(op,
+        capacity or (proof.get('completion_authority') or {}).get('capacity')), budget_microusd=0)
     scope_ids = ["topic", "run:" + op["execution_id"], op["action_scope_id"]]
     budgets = [RuntimeService(conn).budget(scope) for scope in scope_ids]
     blocked = [b["scope_id"] for b in budgets if b["blocked"] or b["available_microusd"] is None]

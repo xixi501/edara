@@ -26523,7 +26523,7 @@
           "tests/framework/test_provider_context_rejection.py::test_context_rejection_raw_fees_and_same_operation_replay_are_immutable",
           "tests/framework/test_provider_context_rejection.py::test_transport_uncertainty_is_not_reclassified_or_retried_from_its_error_text",
           "tests/framework/test_provider_context_rejection.py::test_new_context_classifier_does_not_rewrite_an_old_http_failure_receipt",
-          "tests/framework/test_provider_context_rejection.py::test_policy_context_rejection_finishes_as_technical_failure_without_a_scientific_decision",
+          "tests/framework/test_provider_context_rejection.py::test_policy_context_rejection_isolates_task_without_a_scientific_decision",
           "tests/framework/test_provider_context_rejection.py::test_review_context_rejection_keeps_known_technical_cause_even_when_billing_is_unknown",
           "tests/framework/test_provider_context_rejection.py::test_source_context_rejection_does_not_mark_the_source_admission_failed",
           "tests/framework/test_p1a_max_capacity.py::test_maximum_capacity_reaches_actual_endpoint_context_or_budget_bound",
@@ -38251,6 +38251,17 @@
           "2b7aeec26673f8b9df717cd2fabcfb01c1af6aa6"
         ],
         "preserve_evidence": true
+      },
+      "maintenance": {
+        "correction_capacity_recovery": {
+          "status": "accepted",
+          "baseline_commit": "c3afeff5339ba55623a4050f797d6392a7774619",
+          "reason": "Live independent Idea review succeeded; field correction received a captured context rejection and could not consume the remaining original correction slot. Reuse R2 slots, exact retained billing, child-only capacity reduction and original R1 consumer. Preserve all valid judgments and prior evidence.",
+          "real_model_calls_during_validation": 0,
+          "source_sha256": "33742b4fbb0f092628baa6fe70b22538872ccd2de1f11b83ca550f1e90266f56",
+          "evidence": "evaluation/manifests/review-capacity-recovery-20261031.json#maintenance",
+          "source_version": "bbdd4a8ce5bd82aed22ec5e3efc23ab9f85db926b250839490e075c4888f7cb9"
+        }
       }
     }
   ],

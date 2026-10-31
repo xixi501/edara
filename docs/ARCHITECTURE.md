@@ -1,5 +1,7 @@
 # 架构与制品契约
 
+字段纠错的完整 provider 容量拒绝沿原 `output-correction/v8` 槽位恢复：原拒绝保留为失败 processing，下一原槽位只把该次输出上限减半，复用已有 child profile reduction。输入材料、科学判断和原配置不变；派发和响应重放共用配置授权校验。只有完整错误响应、原请求／raw／费用／槽位均可核验时才保留未知费用并允许其他合法工作，未知传输不能获得此资格。R1 首次消费、恢复与资格检查统一核验 `consumed_output_receipt`，不能只读未纠错原响应。
+
 ## X131：候选驱动主链（当前策略）
 
 新任务默认 `idea-first-evidence/v3`：Topic／RQ → 初步检索和可追溯正文 → 候选 Idea 草稿 → 实际依赖补证 → Idea 独立审核 → Method → Proposal → ExperimentPlan 独立审核 → 停止。草稿不获得科学资格；阶段 Reviewer 人数与既有 Gate 不变。全局来源清单、CoreSet 和全核心探索不再是新候选的前置购买义务；历史 v1/v2 请求仍按冻结契约核验，已有 Core Review 保留。

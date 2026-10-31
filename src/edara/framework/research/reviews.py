@@ -605,9 +605,9 @@ def _receipt_problem(conn, bundle: dict, attempts: list[dict]) -> str | None:
                     profile_hash, family = _profile_identity(operation["profile"])
                     if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
                         return "review_profile_mismatch"
-                    from ..execution.output import processed_receipt
-                    receipt = processed_receipt(conn, call_id, job_id=attempt.get("recovery_job_id", attempt["job_id"]),
-                                                        request={"system": system, "user": request["user"]})
+                    from ..execution.correction import consumed_output_receipt
+                    receipt = consumed_output_receipt(conn, call_id,
+                        job_id=attempt.get("recovery_job_id", attempt["job_id"]))
                     criteria = list(attempt["result"]["items"]) if attempt["role"] == "arbiter" else bundle["policy"]["required_criteria"]
                     output = _validate_output(receipt["result"], criteria, bundle["packet"], arbiter=attempt["role"] == "arbiter")
                     if output != attempt["result"]:
@@ -792,9 +792,9 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
         operations = OperationService(conn)
         for call in calls:
             if operations.get(call["call_id"]) is not None:
-                from ..execution.output import processed_receipt
-                receipt = processed_receipt(conn, call["call_id"], job_id=job_id,
-                                            request={"system": system, "user": request})
+                from ..execution.correction import consumed_output_receipt
+                operations.verify_receipt(call["call_id"], job_id, {"system": system, "user": request})
+                receipt = consumed_output_receipt(conn, call["call_id"], job_id=job_id)
                 if receipt["result"] != raw:
                     _fail("review_response_unbound", "Reviewer output differs from the captured response")
             elif call["phase"] not in {"received", "fake"}:
@@ -1093,10 +1093,23 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
                 _fail("review_configuration_missing", "Recovery cannot change the frozen reviewer")
             _check_client(db, source, bundle["policy"].get("mode"))
             source.client.resume_operation(call["call_id"], job_id=consumer)
-        from ..execution.output import process_captured, processed_receipt
-        process_captured(conn, call["call_id"], job_id=consumer)
-        receipt = processed_receipt(conn, call["call_id"], job_id=consumer,
-                                    request={"system": original["system"], "user": original["user"]})
+        from ..execution.output import process_captured
+        from ..execution.correction import consumed_output_receipt
+        from ..execution.output_contract import OutputIssue
+        with _write_transaction(conn):
+            operations._binding(operation, consumer, publish=True)
+        try:
+            # A completed field repair is part of the original response's
+            # consumer receipt, not a replacement independent opinion.
+            receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
+        except FrameworkError as error:
+            if isinstance(error, OutputIssue) and source is not None and hasattr(source.client, 'resume_operation'):
+                source.client.resume_operation(call["call_id"], job_id=consumer)
+            elif getattr(error, 'code', None) in {'operation_not_processed', 'output_not_processed'}:
+                process_captured(conn, call["call_id"], job_id=consumer)
+            else:
+                raise
+            receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
         criteria = delivered.get("disputed_criteria", []) if attempt["role"] == "arbiter" else bundle["policy"]["required_criteria"]
         output = _validate_output(receipt["result"], criteria, bundle["packet"], arbiter=attempt["role"] == "arbiter")
         recovery_id = "rrr-" + _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])[:32]

@@ -174,7 +174,7 @@ def test_new_context_classifier_does_not_rewrite_an_old_http_failure_receipt(db,
         assert len(service.get("op-1")["attempts"]) == 1
 
 
-def test_policy_context_rejection_finishes_as_technical_failure_without_a_scientific_decision(research, monkeypatch):
+def test_policy_context_rejection_isolates_task_without_a_scientific_decision(research, monkeypatch):
     db = research[0]
     sent = _transport(monkeypatch, _envelope())
     profile = _profile()
@@ -185,11 +185,11 @@ def test_policy_context_rejection_finishes_as_technical_failure_without_a_scient
     result = loop.run()
     step = db.fetchone("SELECT * FROM policy_steps WHERE policy_run_id=?", (loop.run_id,))
     diagnostic = json.loads(step["result_json"])
-    assert result["status"] == "dispatch_failed" and step["status"] == "failed"
-    assert diagnostic["code"] == "model_context_exceeded" and diagnostic["execution_result"] == "technical_failure"
-    assert diagnostic["scientific_admission"] is None and step["decision_json"] == "{}"
+    assert result["status"] == "waiting_engineering" and step["status"] == "isolated"
+    assert diagnostic["code"] == "model_context_exceeded" and diagnostic["category"] == "engineering"
+    assert step["decision_json"] == "{}"
     assert not dispatcher.dispatched and len(sent) == 1
-    assert RuntimeService(db.conn).get_execution(loop.execution_id)["status"] == "failed"
+    assert RuntimeService(db.conn).get_execution(loop.execution_id)["status"] == "waiting"
 
 
 def test_review_context_rejection_keeps_known_technical_cause_even_when_billing_is_unknown(db, monkeypatch):

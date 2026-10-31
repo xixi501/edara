@@ -190,7 +190,7 @@ def _origin(conn, operation_id, *, preview=False):
     return operation, contract, proof, _project(proof['result'], contract)[0]
 
 
-def repair_material(origin, contract, proof, previous, number, *, collection_repair=True):
+def repair_material(origin, contract, proof, previous, number, *, collection_repair=True, capacity=None):
     specs = specification(previous, contract, collection_repair=collection_repair)
     return {'protocol': PROTOCOL, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
         **({'collection_repair': 'empty-collections/v1'} if collection_repair and
@@ -198,7 +198,41 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
         'correction_number': number, 'source_raw_id': proof['raw_id'],
         'original_output_sha256': digest(proof['result']), 'previous_output_sha256': digest(previous),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
-        'repair_specification': specs, 'output_schema': repair_schema(specs, contract)}
+        'repair_specification': specs, 'output_schema': repair_schema(specs, contract),
+        **({'capacity_recovery': capacity} if capacity else {})}
+
+
+def _capacity(conn, origin, number):
+    """Only an exact prior rejection can reduce the next original slot's cap."""
+    if number != 2:
+        return None
+    from .correction import captured_capacity_failure, COMPLETION_CAPACITY_PROTOCOL
+    from .operations import OperationService
+    prior = row(conn, 'SELECT result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                (origin['operation_id'], 'output-correction/v1:1'))
+    fact = json.loads(prior['result_json']) if prior else {}
+    if not fact.get('capacity_failure'):
+        return None
+    child = OperationService(conn).get(fact['correction_operation_id'])
+    failure = captured_capacity_failure(conn, child)
+    if not failure or failure != fact['capacity_failure'] or failure['output_limit'] < 2:
+        raise FrameworkError('output_correction_unbound', 'Capacity recovery needs its exact reducible rejection')
+    return {'rejection': failure, 'capacity': {'protocol': COMPLETION_CAPACITY_PROTOCOL,
+        'origin_profile_sha256': digest(origin['profile']), 'max_output_tokens': failure['output_limit'] // 2}}
+
+
+def validate_profile(conn, request, profile):
+    material = json.loads(request['user'])
+    if material.get('protocol') != PROTOCOL:
+        return
+    from .operations import OperationService
+    from .correction import _completion_profile
+    origin = OperationService(conn).get(material['origin_operation_id'])
+    authority = _capacity(conn, origin, material['correction_number'])
+    expected = _completion_profile(origin, authority['capacity'] if authority else None)
+    if profile.model_dump(mode='json') != expected.model_dump(mode='json'):
+        raise FrameworkError('output_correction_unbound', 'A repair must keep its exact original or reduced child profile')
+    return origin['profile'] if authority else None
 
 
 def correct(client, operation_id, *, job_id, error):
@@ -218,7 +252,8 @@ def correct(client, operation_id, *, job_id, error):
             specs = specification(previous, contract)
             if not specs:
                 raise OutputIssue('No structural defect remains; the scientific consumer must handle this output')
-            material = repair_material(origin, contract, proof, previous, number)
+            capacity = _capacity(conn, origin, number)
+            material = repair_material(origin, contract, proof, previous, number, capacity=capacity)
             # Existing slot requests are immutable even after a process restart.
             old = next((r for n, r in _history(conn, operation_id) if n == number), None)
             if old:
@@ -233,22 +268,31 @@ def correct(client, operation_id, *, job_id, error):
             child_contract = OutputContract(role='output_correction', schema=material['output_schema'],
                                             semantic_validator='schema-fields/v1')
             candidate = previous
+            from copy import copy
+            from .correction import _completion_profile, captured_capacity_failure
+            child_client = copy(client)
+            child_client.profile = _completion_profile(origin, capacity['capacity'] if capacity else None)
             try:
                 with job_scope(client.db, child, reference_existing=True):
-                    patches = client.complete_json(SYSTEM, canonical(material), job_id=child,
+                    patches = child_client.complete_json(SYSTEM, canonical(material), job_id=child,
                         kind='output_correction', operation_id=saved_op, output_contract=child_contract)
-                child_id = client.last_call_id
+                child_id = child_client.last_call_id
                 candidate = apply_fields(previous, patches, specs, contract)
                 from .output_contract import decode_output
                 decoded = decode_output(candidate, contract)['payload']
-            except OutputIssue as failure:
-                child_id = client.last_call_id
+            except FrameworkError as failure:
+                child_id = child_client.last_call_id
                 child_op = OperationService(conn).get(child_id) if child_id else None
                 if not child_op or child_op['request'].get('user') != canonical(material) or not child_op.get('raw'):
                     raise
+                rejected = captured_capacity_failure(conn, child_op)
+                if not isinstance(failure, OutputIssue) and not rejected:
+                    raise
                 candidate = failed_candidate(conn, child_op, previous, contract, material)
                 _append(conn, origin, number, child_id, {'protocol': PROTOCOL, 'number': number,
-                    'before': previous, 'candidate': candidate, 'diagnostics': failure.diagnostics}, error=failure)
+                    'before': previous, 'candidate': candidate,
+                    **({'capacity_failure': rejected} if rejected else {}),
+                    'diagnostics': getattr(failure, 'diagnostics', {'code': failure.code, 'message': str(failure)})}, error=failure)
                 from .store import transaction, now
                 with transaction(conn):
                     conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=? AND status!='failed'",
@@ -297,7 +341,10 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         child = operations.get(fact['correction_operation_id'])
         request = child['request']; material = json.loads(request['user'])
         expected = repair_material(origin, contract, proof, previous, number,
-            collection_repair=material.get('collection_repair') == 'empty-collections/v1')
+            collection_repair=material.get('collection_repair') == 'empty-collections/v1',
+            capacity=_capacity(conn, origin, number))
+        from ..domain.live import ModelProfile
+        validate_profile(conn, request, ModelProfile.model_validate(child['profile']))
         slot = RuntimeService(conn)._command(f'output-correction:{operation_id}:{number}', {
             'origin_operation_id': operation_id, 'request_hash': origin['request_hash'],
             'raw_hash': origin['raw']['raw_hash'], 'material': material})
@@ -334,6 +381,9 @@ def failed_candidate(conn, child, previous, contract, material):
     """Reconstruct retained partial repairs from raw, never trust stored merges."""
     from .operations import OperationService
     from .output_contract import decode_output
+    from .correction import captured_capacity_failure
+    if captured_capacity_failure(conn, child):
+        return previous  # No scientific output was returned; retain every value.
     candidate = previous
     raw = None
     try:
@@ -388,7 +438,8 @@ def validate_request(conn, job_id, request):
         if not strict_equal(previous, fact.get('candidate')):
             raise FrameworkError('output_correction_unbound', 'Second repair must retain the verified first failure')
     expected = repair_material(origin, contract, proof, previous, number,
-        collection_repair=material.get('collection_repair') == 'empty-collections/v1')
+        collection_repair=material.get('collection_repair') == 'empty-collections/v1',
+        capacity=_capacity(conn, origin, number))
     expected_contract = OutputContract(role='output_correction', schema=expected['output_schema'],
                                       semantic_validator='schema-fields/v1')
     if material != expected or request['output_contract'] != expected_contract.model_dump(mode='json', by_alias=True):
@@ -437,6 +488,7 @@ def preview(conn, operation_id):
     used = len(history)
     pending = False
     saved_raw = False
+    capacity_failure = None
     if not saved:
         for number, slot in history:
             fact = row(conn, 'SELECT status,result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
@@ -446,6 +498,8 @@ def preview(conn, operation_id):
                 pending = True
                 child = OperationService(conn).get(calls[0]['operation_id']) if len(calls) == 1 else None
                 saved_raw = bool(child and child.get('selected_raw_id'))
+                from .correction import captured_capacity_failure
+                capacity_failure = captured_capacity_failure(conn, child)
                 break
             if fact['status'] == 'invalid' and len(calls) == 1:
                 child = OperationService(conn).get(calls[0]['operation_id'])
@@ -460,12 +514,18 @@ def preview(conn, operation_id):
     quote = {}
     if not saved and not pending and remaining > 0:
         from .correction import _request_quote
-        material = repair_material(origin, contract, proof, original, used+1)
+        capacity = _capacity(conn, origin, used+1)
+        material = repair_material(origin, contract, proof, original, used+1, capacity=capacity)
         child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')
-        quote = _request_quote(conn, origin, proof, material, child, SYSTEM, PROTOCOL)
+        quote = _request_quote(conn, origin, proof, material, child, SYSTEM, PROTOCOL,
+                               capacity=capacity['capacity'] if capacity else None)
     return {**quote, 'mode': 'schema_repair', 'status': 'corrected_pending_consumer' if saved else
             'available_to_original_consumer' if remaining > 0 or pending else 'exhausted',
             'remaining_attempts': max(0, remaining), 'consumer_valid': bool(saved),
             'consumer_correctable': bool(specs), 'repair_fields': [s['field'] for s in specs],
             'existing_attempt_pending': pending,
+            **({'recovery_kind': 'reduce_child_output_capacity', 'capacity_failure': capacity_failure,
+                'next_output_limit': capacity_failure['output_limit'] // 2,
+                'retained_fee_microusd': sum(a['held_microusd'] for a in child['attempts'])}
+               if capacity_failure else {}),
             'model_calls_required': 0 if saved or saved_raw else 1, 'semantic_validation_required': True}

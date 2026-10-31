@@ -177,6 +177,25 @@ def _configured_profiles(value) -> list[dict]:
     return profiles
 
 
+def _profile_authorized(conn, config, profile, request):
+    """Dispatch and receipt replay share one child-profile authority check."""
+    profiles = _configured_profiles(config)
+    if not profiles and config.get('runtime_config_schema') != 'execution-config/v1':
+        return True
+    if profile.model_dump(mode='json') in profiles:
+        return True
+    if request.get('output_contract', {}).get('role') == 'output_correction':
+        from .shape_recovery import validate_profile, validate_request, PROTOCOL
+        if json.loads(request['user']).get('protocol') == PROTOCOL:
+            material = json.loads(request['user'])
+            slot = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
+                       (f"output-correction:{material['origin_operation_id']}:{material['correction_number']}",))
+            if slot:
+                validate_request(conn, json.loads(slot['result_json'])['job_id'], request)
+                return validate_profile(conn, request, profile) in profiles
+    return False
+
+
 class OperationService:
     def __init__(self, conn, clock=time.time):
         self.conn = conn
@@ -291,6 +310,8 @@ class OperationService:
             if kind == "output_correction":
                 from .correction import validate_correction_request
                 validate_correction_request(self.conn, job_id, request)
+                from .shape_recovery import validate_profile
+                validate_profile(self.conn, request, profile)
             slot = "author"
             if kind in {"research_reviewer", "research_arbiter"}:
                 identity = (payload.get("reviewer") or {}).get("reviewer_id") or payload.get("reviewer_id")
@@ -334,9 +355,7 @@ class OperationService:
                     raise FrameworkError("legacy_unknown_dependency", "An identical historical request has an unresolved outcome: " + old["call_id"])
             execution = self.runtime.get_execution(context["execution_id"])
             config = execution.get("config", {})
-            profiles = _configured_profiles(config)
-            if ((profiles or config.get("runtime_config_schema") == "execution-config/v1") and
-                    profile.model_dump(mode="json") not in profiles):
+            if not _profile_authorized(self.conn, config, profile, request):
                 raise FrameworkError("operation_profile_not_authorized", "Actual model profile is absent from this execution's frozen configuration")
             from .model_recovery import execution_policy, validate_policy
             recovery = execution_policy(self.conn, execution['execution_id'], config)
@@ -605,8 +624,7 @@ class OperationService:
             config = json.loads(execution["config_json"])
             if digest(config) != execution["config_sha256"]:
                 raise ValueError("Frozen execution configuration hash differs")
-            profiles = _configured_profiles(config)
-            if (profiles or config.get("runtime_config_schema") == "execution-config/v1") and profile.model_dump(mode="json") not in profiles:
+            if not _profile_authorized(self.conn, config, profile, operation['request']):
                 raise ValueError("Operation profile is absent from the original frozen configuration")
             if (call["model"] != profile.model or call["request_sha256"] != prepared.request_fingerprint
                     or operation["request"].get("prepared") != operation["prepared"]

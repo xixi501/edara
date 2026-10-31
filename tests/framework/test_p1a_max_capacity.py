@@ -142,7 +142,11 @@ def test_saved_operation_reuses_original_capacity_after_balance_change_and_resta
     profile = maximum_profile()
     client = LiveModelClient(db, profile, budget_microusd=3000)
     runtime = RuntimeService(db.conn)
-    frozen = {"model": profile.model_dump(mode="json")}
+    # Replay the historical no-resend authority explicitly. New executions
+    # enable bounded transport retries, whose retained holds can exhaust this
+    # deliberately tiny budget before a second send.
+    frozen = {"model": profile.model_dump(mode="json"),
+              "recovery_policy": {"model_transport": {"enabled": False}}}
     with execution_scope(db, kind="fixture", budget_microusd=3000, config=frozen) as execution:
         _job(db, "original-job")
         if unknown:

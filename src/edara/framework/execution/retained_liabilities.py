@@ -96,7 +96,7 @@ def describe(conn, operation_id):
             'held_microusd': attempt['held_microusd'], 'http_status': response.get('status_code')}
 
 
-def _validate_named(conn, authorization, ancestors):
+def _validate_named(conn, authorization, ancestors, *, context_statuses=(400,)):
     """Exact immutable liability proof shared by engineering and round admission."""
     from .service import RuntimeService
     budget = RuntimeService(conn).budget()
@@ -124,7 +124,7 @@ def _validate_named(conn, authorization, ancestors):
         except (ValueError, TypeError, KeyError):
             _fail('Captured rejection must have a complete structured error body')
         processing = operation.get('original_processing') or operation.get('processing') or {}
-        if (response.get('status_code') != 400 or not isinstance(body, dict)
+        if (response.get('status_code') not in context_statuses or not isinstance(body, dict)
                 or not isinstance(body.get('error'), dict) or not body['error']
                 or any(body.get(key) for key in ('choices','output','content','candidates'))
                 or processing.get('raw_id') != raw['raw_id'] or processing.get('status') != 'invalid'
@@ -190,7 +190,8 @@ def unresolved(conn, *, covered=(), include_not_sent=False):
         from .model_recovery import retained_transport
         for item in rows(conn,"SELECT DISTINCT operation_id FROM execution_attempts WHERE billing_status='billing_unknown' "
                               "OR transport_status IN ('dispatching','outcome_unknown')"):
-            if retained_transport(conn,OperationService(conn).get(item['operation_id'])):
+            operation = OperationService(conn).get(item['operation_id'])
+            if retained_transport(conn, operation) or retained_schema_rejection(conn, operation):
                 covered.add(item['operation_id'])
     if has_table(conn, 'execution_attempts'):
         statuses = "'dispatching','outcome_unknown'" + (",'not_sent'" if include_not_sent else '')
@@ -206,6 +207,38 @@ def unresolved(conn, *, covered=(), include_not_sent=False):
             if item['call_id'] not in covered and not any(r.get('operation_id') == item['call_id'] for r in result):
                 result.append({'code':'unresolved_call','operation_id':item['call_id'],'phase':item['phase']})
     return result
+
+
+def retained_schema_rejection(conn, operation):
+    """A verified correction failure keeps its full hold without blocking work.
+
+    The existing correction receipt supplies the scope and finite allowance;
+    unrelated unknowns and uncertain deliveries remain blocking.
+    """
+    from .correction import captured_capacity_failure
+    from .shape_recovery import PROTOCOL as SHAPE, validate_request, validate_profile
+    from .service import RuntimeService
+    from ..domain.live import ModelProfile
+    if (not operation or operation['request'].get('output_contract', {}).get('role') != 'output_correction'
+            or not captured_capacity_failure(conn, operation)):
+        return False
+    material = json.loads(operation['request']['user'])
+    if material.get('protocol') != SHAPE or material.get('mode') != 'schema_repair':
+        return False
+    number = material.get('correction_number')
+    fact = row(conn, "SELECT result_json,status FROM execution_processing WHERE operation_id=? AND processor_version=?",
+               (material.get('origin_operation_id'), f'output-correction/v1:{number}'))
+    if not fact or fact['status'] != 'invalid':
+        return False
+    value = json.loads(fact['result_json'])
+    if value.get('capacity_failure') != captured_capacity_failure(conn, operation):
+        return False
+    validate_request(conn, operation['job_id'], operation['request'])
+    validate_profile(conn, operation['request'], ModelProfile.model_validate(operation['profile']))
+    authority = {'topic_budget_limit_microusd': RuntimeService(conn).budget()['limit_microusd'],
+                 'operations': [describe(conn, operation['operation_id'])]}
+    _validate_named(conn, authority, {operation['execution_id']}, context_statuses=(400, 413, 422))
+    return True
 
 
 

@@ -1,5 +1,13 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
+## 2026-10-31 14:00 UTC：X131 已按用户授权转换并启动
+
+用户随后明确授权按新策略转换、启动、复用已有成果、保留历史费用、恢复五分钟监测，并在独立 Plan 审核完成后停止，不进入实验。沿原 preview/apply 创建同 Topic、同科研轮次的后继 `exec-a97e6277b5cf473f9e7e6de2e056ec80` / `policy-4a3fdf1fa90f89d8`，原 execution 仍 paused/revision 8。转换新增模型调用为 0，原 raw、attempt、科研版本、Core 和结算摘要不变；后继由 paused/revision 1 显式 resume 到 running/revision 2，配置固定为 `idea-first-evidence/v3`、`research_plan/plan_reviewed`。
+
+启动核验时累计结算 9,211,755 microUSD、unknown 占用 1,543,720、可用 9,244,525，上限 20,000,000 不变。具名会话 `edara-candidate-live` 使用原 `PolicyWorkerManager`；入口、日志、转换前快照及回执在 staging 的 `candidate-mainline-20261031/live`（`run.sh`、`worker.log`、`before-transition.sqlite`、`transition-receipt.json`、`start-observation.json`）。原五分钟只读监测会话 `edara-mainline-monitor` 按活动 round 跟随后继，追加 `mainline-recovery-20261031/monitor/candidate-v3-reports.md` 和 `candidate-v3-snapshots.jsonl`；监测器仅写报告，不改变研究状态。没有可用的聊天定时推送工具，本轮由代理持续查看和汇报。
+
+后续错误按既定原则检查：临时故障有界恢复，科学否定走修订，来源不可获取换源或放弃；需要工程修复时保留现场，先离线验证再续跑。上述启动状态覆盖下文验收时“等待启动”的历史描述；运行进展以最新监测和数据库记录为准，不把启动或离线 Gate 当作真实科学完成。
+
 ## 2026-10-31 X131 离线验收完成（覆盖下文历史运行状态）
 
 用户已授权实施“简化主链、统一约束与通用恢复”，要求离线验收后只读预览，等待后续启动指令。真实 Policy `policy-55f304787f54cfd1` / execution `exec-25627fca95b74922b06eb406c22efb47` 继续保持第 21 步暂停、revision 8，无 worker／在途调用。Topic 上限 20,000,000 microUSD；结算 9,211,755，unknown 占用 1,543,720，可用 9,244,525。原 Core Review `core-record-b4298d345cfb9562bab3ba041f995ded` 不重做。

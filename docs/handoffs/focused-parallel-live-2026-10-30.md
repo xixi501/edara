@@ -2,6 +2,8 @@
 
 ## 2026-10-31 最新维护：X130
 
+已启动关联新轮：实现 `9aed1dc21`、验收 `1b54c103a` 已同步；原零调用新轮命令创建 `round-772760576daaeb5ee06e7f4a6ce12ae0`，新启动规划／审核完成后进入 `exec-25627fca95b74922b06eb406c22efb47`、`policy-55f304787f54cfd1`，running/revision 0、worker PID 376608、epoch 82。具名会话 `edara-mainline-replanned-core` 执行 `run-replanned-core.sh`，日志 `mainline-recovery-20261031/replanned-core-worker.log`；原 run 仍 paused/revision 24。源码 `a5041adc`，启动证据在 staging 的 `core-progress/live-start.json`；Workbench 已受管更新。五分钟只读监测仍为 `edara-mainline-monitor`，按新 round 跟随 execution，追加 `monitor/replanned-reports.md` 和 `monitor/replanned-snapshots.jsonl`；不属于聊天推送。启动核验时累计结算 8,460,825、unknown 1,543,720、可用 9,995,455 microUSD，总额 20 美元不变。保持 `research_plan/plan_reviewed`，不实验；继续推进，不把启动当作完成。下文为此前现场。
+
 最新现场：原批次成功恢复，第 45 步评估 sufficient；共 3 sufficient、4 gap、4 个探索／评估耗尽。第二轮 Core 修订仅增加一个核心，保留了全部受阻项，原两次提案不能重置。已在第 46 步合作式暂停到 revision 24、无 worker／在途。新请求冻结必须降级／移出的核心，历史提案仍按原契约保留；全链测试发现候选激活仍被已隔离任务阻断，已接入原隔离回执及静止／费用检查。
 
 源码 `a5041adc` 最终 591 项通过（193.36 秒），含隔离、科学修订、独立 Review、候选激活到 Plan Gate；首次测试 125 通过、1 项发现研究树遗漏，补验 484 通过、1 项为测试初始化遗漏，失败记录均保留。历史副本沿原 `research_rounds.preview/start` 建立关联新轮，零模型调用，原 calls、raw、attempts、settlements、processing、reviews、Core、Policy、jobs 和命令前缀不变；旧轮仍无剩余修订机会。真实只读预检通过。证据位于 staging 的 `mainline-recovery-20261031/core-progress`，快照 `mainline-recovery-20261031/before-core-progress.sqlite`。Topic 仍为 20 美元：结算 8,458,830、unknown 1,543,720、可用 9,997,450 microUSD。按用户允许新 run 的授权，在同一 Topic 中沿已有新轮机制推进；新科学清单仍须独立审核，不改旧结论，不实验。下文为较早现场。

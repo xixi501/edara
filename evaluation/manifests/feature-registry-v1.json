@@ -37863,7 +37863,8 @@
           "a86834fa45981a457102a6ce58cfcc36e1682c93",
           "78fb014e693621ffc17576dfe044ad1becee5e21",
           "9aed1dc211bda15aec2421f7a43e85f95f121130",
-          "e2c680407ca540a705dfe6a7a2d997b4bd6502f7"
+          "e2c680407ca540a705dfe6a7a2d997b4bd6502f7",
+          "236e6c1e49348fdcc442363290d1db58dcec49b5"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -38011,18 +38012,19 @@
             "Original isolated step 36 with distinct coverage gaps sharing one research question; zero-call publication through the original recovery command",
             "Original partial batch step 39: exact paid atomize response, retained applicability notes and original download reused before next unpaid section",
             "Original accepted Core revisions and exhausted proposal count preserved; linked fresh round creates no calls, budget reset or changes to old jobs and paid history.",
-            "Original linked-round step 3 independent source rejection publishes unchanged through the same recovery receipt with zero calls; step 4 becomes stale and source revision opens."
+            "Original linked-round step 3 independent source rejection publishes unchanged through the same recovery receipt with zero calls; step 4 becomes stale and source revision opens.",
+            "Original linked-round step 12 malformed Core Review: local syntax proof, one fixed field correction and one original publication; every old paid row and scientific finding retained, no new Review."
           ],
-          "manifest": "evaluation/manifests/source-review-negative-20261031.json",
+          "manifest": "evaluation/manifests/syntax-field-recovery-20261031.json",
           "reason": null
         }
       },
       "result": {
-        "bound_commit": "e2c680407ca540a705dfe6a7a2d997b4bd6502f7",
+        "bound_commit": "236e6c1e49348fdcc442363290d1db58dcec49b5",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/source-review-negative-20261031.json",
+        "location": "evaluation/manifests/syntax-field-recovery-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "7db429163015fc82b2f919d1b639a2e6c9bd299536d6eb105099c55a24ecba06",
+        "sha256": "afb04d9e96061d94b4f01a0ec4672cca72afbcbc562a91e9ac95f3927b7af60c",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -38037,7 +38039,8 @@
           "a86834fa45981a457102a6ce58cfcc36e1682c93",
           "78fb014e693621ffc17576dfe044ad1becee5e21",
           "9aed1dc211bda15aec2421f7a43e85f95f121130",
-          "e2c680407ca540a705dfe6a7a2d997b4bd6502f7"
+          "e2c680407ca540a705dfe6a7a2d997b4bd6502f7",
+          "236e6c1e49348fdcc442363290d1db58dcec49b5"
         ],
         "preserve_evidence": true
       }

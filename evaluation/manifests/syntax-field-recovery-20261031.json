@@ -1,0 +1,120 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X130",
+  "status": "accepted",
+  "bound_commit": "236e6c1e49348fdcc442363290d1db58dcec49b5",
+  "source_version": "fd2eb238e9021943b4640f15485cbf6dabe631bc1fe648b631c4a333a40d6a73",
+  "scope": "Compose the existing local JSON interpretation, bounded field correction and original scientific consumer for historical and newly captured outputs. Preserve unchanged scientific values, failed processing, original raw responses and all costs.",
+  "prior_acceptance": {
+    "location": "evaluation/manifests/source-review-negative-20261031.json",
+    "sha256": "7db429163015fc82b2f919d1b639a2e6c9bd299536d6eb105099c55a24ecba06",
+    "bound_commit": "e2c680407ca540a705dfe6a7a2d997b4bd6502f7"
+  },
+  "checks": {
+    "shared_bounds": true,
+    "bounded_recovery": true,
+    "reviewed_core_revision": true,
+    "history_preserved": true,
+    "independent_gate_complete": true
+  },
+  "test_runs": [
+    {
+      "name": "tests",
+      "passed": 554,
+      "failed": 3,
+      "seconds": 42.84,
+      "sha256": "b6e94444bdaaa788336aa07bd362187c96a2611ebfe6b4a30d0ab71337ea69e5"
+    },
+    {
+      "name": "accepted",
+      "passed": 559,
+      "failed": 1,
+      "seconds": 205.95,
+      "sha256": "05e3ac2986ec42772ad7a00211601bd0624fd588533898dd864863db9a88e790"
+    },
+    {
+      "name": "targeted-final",
+      "passed": 122,
+      "failed": 0,
+      "seconds": 2.42,
+      "sha256": "b082663fbd7487cfb686e82bbee370c538b0f9e1fe7e5b43ab9f6ed38f510dcb"
+    },
+    {
+      "name": "final",
+      "passed": 561,
+      "failed": 0,
+      "seconds": 206.98,
+      "sha256": "0eef5a3f5032c35db8b721dd49a6da90f89b21e315065f0b566409f177dbfbef"
+    }
+  ],
+  "historical_replay": {
+    "passed": true,
+    "source_version": "fd2eb238e9021943b4640f15485cbf6dabe631bc1fe648b631c4a333a40d6a73",
+    "real_model_calls": 0,
+    "fixture_field_calls": 1,
+    "new_core_reviews": 0,
+    "preserved_original_judgments": true,
+    "preserved_paid_history": true,
+    "original_syntax_failure_retained": true,
+    "published_once": true,
+    "unknown_holds_unchanged": true,
+    "review_status": "accepted",
+    "next_boundary": "policy_selection"
+  },
+  "budget": {
+    "scope_id": "topic",
+    "initialized": true,
+    "limit_microusd": 20000000,
+    "blocked": false,
+    "settled_cost_microusd": 8759370,
+    "outstanding_hold_microusd": 1543720,
+    "unknown_hold_microusd": 1543720,
+    "inflight_hold_microusd": 0,
+    "legacy_unattributed_microusd": 0,
+    "available_microusd": 9696910,
+    "budget_revision": "eb7bcaa77b94fab3812220776a8f14d744cc8b13720356278a16b6f4287a0dec"
+  },
+  "snapshot_sha256": "761e4a1c6cb0defd0c485e311306371c51c9b3517259997bd76966b960bd5ff3",
+  "replay_evidence_sha256": "99c7c33b5be2e5b1abbc5ed9b4d863ffb02754ca3fe141fd8a894ccb7f752879",
+  "read_only_preflight_sha256": "0a2c55d0a6d7d1f7a4e2d010e6eb9b9bc79608a76a587580e20d2ea34db3d871",
+  "validation_notes": [
+    "The initial run retained three failures: two whitespace-sensitive fixture assertions and one genuine mismatch between interpretation codes used by preview and persistence. Both now use one mapping.",
+    "The second run reached the independent Plan Gate and failed one assertion that conflated intact values of an incorrect type with a syntax defect. The assertion now verifies those values survive for normal field correction.",
+    "Final unchanged-source regression: 561 passed, including schema defects across registered roles, receipt replay, independent Core completion and the syntax-plus-reference correction workflow to plan_reviewed. The targeted final run passed 122 tests.",
+    "The historical replay first failed before startup due to a fixture import path, then correctly rejected a fixture that introduced a duplicate reference. These logs and the failed copy remain intact. A fresh copy from the same unchanged snapshot uses the distinct in-scope theoretical source in its fixed response and completes the original consumer.",
+    "Successful historical replay uses one fixed field response, no real model calls and no new Core Review. All historical paid rows and failure records remain exact prefixes; original 25 findings and valid judgments survive, only the specified invalid reference changes through the existing correction receipt.",
+    "The new syntax algorithm proves declared field ownership and an intact original value, ignores scientific value constraints, rejects discarded competing values and retains damaged headers as non-operative annotations. Historical processors retain their original algorithms.",
+    "Read-only previews may identify the syntax-then-fields chain but cannot grant execution or write processing. The actual consumer persists syntax proof first and consumes the original two-slot correction allowance.",
+    "Real execution is paused revision 4 with no worker or inflight at acceptance. Ordinary resume is authorized under the original research_plan/plan_reviewed scope and 20 USD Topic cap. No experiments."
+  ],
+  "inputs": [
+    {
+      "path": "src/edara/framework/execution/json_syntax.py",
+      "sha256": "4b68ac1b085ade576c448c6608e81819d773548f921050c9d361f6430972f5df"
+    },
+    {
+      "path": "src/edara/framework/execution/operations.py",
+      "sha256": "6dca7b985e68748c62fb2b2d6ae1dac1c2d80a3bed4574c3bb7eb4c285ce03ec"
+    },
+    {
+      "path": "src/edara/framework/execution/output.py",
+      "sha256": "b58160ae3f6c47f1a4913f06899565756d5bea999f7590e0a2b558fc79aaed5e"
+    },
+    {
+      "path": "src/edara/framework/execution/shape_recovery.py",
+      "sha256": "e1d70c360ab1e0d6806ef1ffe7287dc519ac270493e8210ef9955be60c51cc59"
+    },
+    {
+      "path": "tests/framework/test_json_syntax.py",
+      "sha256": "f88ec1fcfeb56f8c8a4dff2490f8eb0f7caf0be548f2b1173d86d704a4b2105e"
+    },
+    {
+      "path": "tests/framework/test_json_recovery_operations.py",
+      "sha256": "ad073411e54ae915dd8606024c099edaeda2a0b49293b9c57217c0436d435795"
+    },
+    {
+      "path": "tests/framework/test_fresh_topic_workflow.py",
+      "sha256": "18ab8257623c893d627d23323f1fd40c9c33544d9b9a8f8da723b7e6afe84c4a"
+    }
+  ]
+}

@@ -310,8 +310,8 @@ def _resolved_source_failure(conn, job):
     ids = tuple(x['job_id'] for x in descendants)
     if not ids:
         return False
-    marks = ','.join('?' for _ in ids)
-    if has_table(conn, 'execution_attempts') and row(conn, "SELECT 1 FROM execution_attempts WHERE job_id IN (" + marks + ") AND (held_microusd>0 OR transport_status IN ('dispatching','outcome_unknown') OR billing_status='billing_unknown') LIMIT 1", ids):
+    from ..execution.retained_liabilities import unresolved
+    if unresolved(conn, job_ids=ids, include_not_sent=True):
         return False
     blocked = [x for x in descendants if x['status'] in {'blocked','waiting'}]
     if any(x['kind'] not in {'link','policy_admit_evidence'} for x in blocked):

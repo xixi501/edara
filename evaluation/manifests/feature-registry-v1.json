@@ -38277,6 +38277,14 @@
           "evidence": "evaluation/manifests/parallel-claim-recovery-20261031.json#maintenance",
           "source_sha256": "2734f5c1eeae8c23fd5dea53d0d464d86b8a4231486245dbc4cfac1cba0b9b16",
           "source_version": "7b314531d786b30a98843f35abd35bee773b6509e38af0fecf723900bfd6ba3a"
+        },
+        "original_call_capacity_recovery": {
+          "status": "accepted",
+          "baseline_commit": "2ecb7ba6b",
+          "reason": "Captured pure-model HTTP context rejection has no judgment. Reuse original correction slots, same logical messages and schema, child-only reduced output ceiling, exact receipts and retained billing. Wire the existing bounded recovery into original consumers without altering historical Review.",
+          "evidence": "evaluation/manifests/original-capacity-recovery-20261031.json#maintenance",
+          "source_sha256": "590492c11d7029de2e094fc377a339936597e2a2691587cda15c25396fb34613",
+          "source_version": "4b2d9614bd87fc3740b645519885c7eaef0bc39922cf1caca7f83547814fe0fb"
         }
       }
     }

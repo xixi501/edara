@@ -457,6 +457,10 @@ def validate_request(conn, job_id, request):
 
 def preview(conn, operation_id):
     """A read-only projection for the existing pending-output and UI consumers."""
+    from .capacity_recovery import preview as capacity_preview
+    capacity = capacity_preview(conn, operation_id)
+    if capacity:
+        return capacity
     from .operations import OperationService
     from .correction import _history, _slot_operations, PROTOCOL as LEDGER
     operation = OperationService(conn).get(operation_id)

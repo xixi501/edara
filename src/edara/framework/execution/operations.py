@@ -180,6 +180,15 @@ def _configured_profiles(value) -> list[dict]:
 def _profile_authorized(conn, config, profile, request):
     """Dispatch and receipt replay share one child-profile authority check."""
     profiles = _configured_profiles(config)
+    if request.get('capacity_recovery'):
+        from .capacity_recovery import validate_request
+        material = request['capacity_recovery']
+        slot = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
+                   (f"output-correction:{material['origin_operation_id']}:{material['correction_number']}",))
+        if not slot:
+            return False
+        original = validate_request(conn, json.loads(slot['result_json'])['job_id'], request, profile)
+        return original in profiles or not profiles and config.get('runtime_config_schema') != 'execution-config/v1'
     if not profiles and config.get('runtime_config_schema') != 'execution-config/v1':
         return True
     if profile.model_dump(mode='json') in profiles:
@@ -192,7 +201,9 @@ def _profile_authorized(conn, config, profile, request):
                        (f"output-correction:{material['origin_operation_id']}:{material['correction_number']}",))
             if slot:
                 validate_request(conn, json.loads(slot['result_json'])['job_id'], request)
-                return validate_profile(conn, request, profile) in profiles
+                validate_profile(conn, request, profile)
+                origin = OperationService(conn).get(material['origin_operation_id'])
+                return _profile_authorized(conn, config, ModelProfile.model_validate(origin['profile']), origin['request'])
     return False
 
 
@@ -310,8 +321,9 @@ class OperationService:
             if kind == "output_correction":
                 from .correction import validate_correction_request
                 validate_correction_request(self.conn, job_id, request)
-                from .shape_recovery import validate_profile
-                validate_profile(self.conn, request, profile)
+                if not request.get('capacity_recovery'):
+                    from .shape_recovery import validate_profile
+                    validate_profile(self.conn, request, profile)
             slot = "author"
             if kind in {"research_reviewer", "research_arbiter"}:
                 identity = (payload.get("reviewer") or {}).get("reviewer_id") or payload.get("reviewer_id")
@@ -331,11 +343,12 @@ class OperationService:
                 raise FrameworkError("operation_continuation_required", "Continue the original unresolved operation " + unresolved["operation_id"])
             blocked = row(self.conn, "SELECT o.operation_id,p.error FROM execution_operations o "
                 "JOIN execution_processing p ON p.operation_id=o.operation_id "
-                "WHERE o.work_key=? AND p.status='invalid' "
+                "WHERE o.work_key=? AND o.operation_id<>? AND p.status='invalid' "
                 "AND (p.processor_version LIKE 'output-semantic/%' OR ((p.processor_version='model-json/v1' "
                 "OR p.processor_version LIKE 'structured-output-processing/v1:%') "
                 "AND NOT EXISTS (SELECT 1 FROM execution_processing q WHERE q.operation_id=o.operation_id "
-                "AND q.status='valid' AND q.processor_version LIKE 'structured-output-processing/v1:%'))) LIMIT 1", (work_key,))
+                "AND q.status='valid' AND q.processor_version LIKE 'structured-output-processing/v1:%'))) LIMIT 1",
+                (work_key, (request.get('capacity_recovery') or {}).get('rejection', {}).get('operation_id', '')))
             if blocked:
                 from .output_contract import OutputIssue
                 error = OutputIssue("Continue the original blocked output " + blocked["operation_id"],
@@ -588,7 +601,12 @@ class OperationService:
             from ..experiments.effects import EffectService
             return EffectService(self.conn).receipt(operation_id, job_id=job_id, request=request)
         continuation = self._binding(operation, job_id, publish=False)
-        receipt = self.saved_result(operation_id, request=request)
+        from .capacity_recovery import receipt as capacity_receipt
+        receipt = capacity_receipt(self.conn, operation_id, job_id=job_id)
+        if receipt is not None and request is not None and any(operation['request'].get(k) != v for k, v in request.items()):
+            raise FrameworkError('operation_receipt_invalid', 'Actual request differs from expected consumer input')
+        if receipt is None:
+            receipt = self.saved_result(operation_id, request=request)
         return {**receipt, "job_id": job_id, "continuation_id": continuation["continuation_id"] if continuation else None}
 
     @memoized_read

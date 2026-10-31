@@ -126,16 +126,8 @@ def isolated_branch(conn, job_id):
                 or nested.get('side_effects') != 'recorded' or nested.get('next_action') == 'pause_for_reconciliation'):
             return False
     ids = tuple(j['job_id'] for j in branch)
-    marks = ','.join('?' for _ in ids)
-    if has_table(conn, 'execution_attempts') and row(conn,
-            "SELECT 1 FROM execution_attempts WHERE job_id IN (" + marks + ") AND "
-            "(held_microusd>0 OR transport_status IN ('dispatching','outcome_unknown') "
-            "OR billing_status='billing_unknown') LIMIT 1", ids):
-        return False
-    if has_table(conn, 'calls') and row(conn, 'SELECT 1 FROM calls WHERE job_id IN (' + marks +
-            ") AND (held_microusd>0 OR phase IN ('prepared','dispatching','unknown')) LIMIT 1", ids):
-        return False
-    return True
+    from ..execution.retained_liabilities import unresolved
+    return not unresolved(conn, job_ids=ids, include_not_sent=True)
 
 
 def current(conn, view):
@@ -259,8 +251,13 @@ def _step_jobs(conn):
 @scoped_read
 def correction_allowance(conn, operation):
     """Share original task slots across replacement steps and process restarts."""
+    capacity = operation.get('request', {}).get('capacity_recovery')
+    intrinsic = 2
+    if capacity:
+        from ..execution.correction import _history
+        intrinsic = max(0, 2 - capacity['correction_number'] - len(_history(conn, operation['operation_id'])))
     if not has_table(conn, 'policy_steps'):
-        return 2
+        return intrinsic
     job = operation['job_id']
     step = None
     member = None
@@ -276,7 +273,7 @@ def correction_allowance(conn, operation):
             member = parent
         job = parent['parent_job_id'] if parent else None
     if not step:
-        return 2
+        return intrinsic
     decision = json.loads(step['decision_json'] or '{}')
     if not decision:
         offer = json.loads(step['offer_json'] or '{}')
@@ -298,4 +295,4 @@ def correction_allowance(conn, operation):
     slots = rows(conn, "SELECT result_json FROM execution_commands WHERE kind='output_correction'")
     used = sum(json.loads(r['result_json'])['job_id'] in job_ids for r in slots)
     consumed = max([reserved + used] + [r['model_rounds_used'] for r in previous if r['job_id'] in job_ids])
-    return max(0, 2 - consumed)
+    return min(intrinsic, max(0, 2 - consumed))

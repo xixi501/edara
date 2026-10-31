@@ -173,7 +173,10 @@ class LiveModelClient:
         from ..execution.shape_recovery import receipt as shape_receipt, eligible, correct
         from ..execution.output_contract import OutputContract
         try:
-            self.last_output_receipt = shape_receipt(self.db.conn, operation_id, job_id=job_id)
+            from ..execution.capacity_recovery import receipt as capacity_receipt
+            self.last_output_receipt = capacity_receipt(self.db.conn, operation_id, job_id=job_id)
+            if self.last_output_receipt is None:
+                self.last_output_receipt = shape_receipt(self.db.conn, operation_id, job_id=job_id)
             if self.last_output_receipt is None:
                 self.last_output_receipt = process_captured(self.db.conn, operation_id, job_id=job_id)
         except OutputIssue as error:
@@ -186,6 +189,14 @@ class LiveModelClient:
                 raise
             result = correct(self, operation_id, job_id=job_id, error=error)
             return self._consume(result, job_id=job_id, kind=kind)
+        except FrameworkError as error:
+            if error.code != 'model_context_exceeded' or kind == 'output_correction':
+                raise
+            from ..execution.correction import captured_capacity_failure
+            if not captured_capacity_failure(self.db.conn, operations.get(operation_id)):
+                raise
+            from ..execution.capacity_recovery import correct as recover_capacity
+            self.last_output_receipt = recover_capacity(self, operation_id, job_id=job_id)
         self.last_raw_result = self.last_output_receipt["raw_result"]
         return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
 
@@ -262,7 +273,7 @@ class LiveModelClient:
         return request
 
     def complete_json(self, system: str, user: str, *, job_id: str, kind: str,
-                      operation_id: str | None = None, output_contract=None) -> dict:
+                      operation_id: str | None = None, output_contract=None, capacity_recovery=None) -> dict:
         from ..providers.live import _ready, send_raw
         from ..execution.operations import OperationService
         from ..execution.store import rows, has_table
@@ -313,6 +324,10 @@ class LiveModelClient:
                 prepared = self.prepare_json(system, user, kind=kind, output_contract=request["output_contract"])
                 call_id = "call-" + _sha(f"{job_id}:{kind}:{prepared.request_fingerprint}")[:24]
             request["prepared"] = prepared.model_dump(mode="json")
+        if capacity_recovery is not None:
+            if existing and request.get('capacity_recovery') != capacity_recovery:
+                raise FrameworkError('capacity_recovery_unbound', 'Cannot change a frozen capacity authority')
+            request['capacity_recovery'] = capacity_recovery
         operations.initialize()
         operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared, request=request)
         self.last_call_id = call_id

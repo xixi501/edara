@@ -467,6 +467,7 @@ def source_pending(conn):
     if not _has(conn, "jobs") or not _has(conn, "calls"):
         return []
     pending_calls = _records(conn, "SELECT call_id,job_id,phase FROM calls WHERE phase IN ('prepared','dispatching','unknown','received_raw')")
+    pending_calls = _unresolved_model_calls(conn, pending_calls)
     if not pending_calls:
         return []
     results = []
@@ -496,13 +497,21 @@ def source_pending(conn):
     return results
 
 
+def _unresolved_model_calls(conn, calls):
+    from ..execution.retained_liabilities import unresolved
+    pending = {item['operation_id'] for item in unresolved(conn, include_not_sent=True,
+        job_ids={item['job_id'] for item in calls})}
+    return [item for item in calls if item['call_id'] in pending]
+
+
 def _require_settled_source_calls(conn, job_id):
     """A stage error summary cannot certify completion of an unresolved send."""
     pending = _records(conn, "WITH RECURSIVE owned(job_id) AS (SELECT job_id FROM jobs WHERE job_id=? UNION "
         "SELECT j.job_id FROM jobs j JOIN owned o ON j.parent_job_id=o.job_id "
         "WHERE j.execution_id=(SELECT execution_id FROM jobs WHERE job_id=?)) "
-        "SELECT c.call_id,c.phase FROM calls c JOIN owned o ON o.job_id=c.job_id "
+        "SELECT c.call_id,c.job_id,c.phase FROM calls c JOIN owned o ON o.job_id=c.job_id "
         "WHERE c.phase IN ('prepared','dispatching','unknown','received_raw')", (job_id, job_id))
+    pending = _unresolved_model_calls(conn, pending)
     if pending:
         code = "outcome_unknown" if any(item["phase"] in {"unknown", "dispatching"} for item in pending) else "operation_work_pending"
         raise FrameworkError(code, "Recover the original source calls before completing admission: " + ", ".join(item["call_id"] for item in pending))
@@ -534,8 +543,9 @@ def source_receipt(conn, job_id, decision):
     if not job:
         return None
     owned = {item["job_id"] for item in jobs}
-    if _has(conn, "calls") and any(item["job_id"] in owned for item in _records(conn,
-            "SELECT job_id FROM calls WHERE phase IN ('prepared','dispatching','unknown','received_raw')")):
+    if _has(conn, "calls") and _unresolved_model_calls(conn, _records(conn,
+            "SELECT call_id,job_id,phase FROM calls WHERE job_id IN (" + ','.join('?' for _ in owned) +
+            ") AND phase IN ('prepared','dispatching','unknown','received_raw')", tuple(owned))):
         return None
     recorded = _records(conn, "SELECT payload FROM events WHERE kind='source_action_completed' AND reference=? ORDER BY rowid LIMIT 1",
                         (job_id,)) if _has(conn, "events") else []
@@ -827,8 +837,9 @@ class AdmissionRunner:
         finally:
             runner.close()
 
-        if result.get("status") == "model_context_exceeded":
-            raise FrameworkError("model_context_exceeded", result.get("error") or "Provider rejected the complete source request context")
+        from ..domain.failures import engineering_failure_category
+        if engineering_failure_category(result.get('status')) == 'engineering_capacity':
+            raise FrameworkError(result['status'], result.get("error") or "Model capacity recovery could not complete source reading")
         from ..execution.context import current_context
         _require_settled_source_calls(self.db.conn, current_context(self.db.conn)["parent_job_id"])
         admitted = self.db.fetchone("SELECT COUNT(*) n FROM evidence WHERE paper_id=? AND status='admitted'",
@@ -909,6 +920,7 @@ class AdmissionRunner:
     def _run_sections(self, paper_id, section_ids, *, mode, model_config, budget_microusd,
                       evidence_target=None, client=None):
         from ..execution.context import current_context, job_scope, require_job
+        from ..execution.retained_liabilities import unresolved
         from ..p1a.agents import Atomizer, RuleReviewer
         client = client or (FakeModelClient(self.db, atomizer=heuristic_fake_atomizer, linker=heuristic_fake_linker) if mode == "fake" else
                            LiveModelClient(self.db, _profile(model_config), budget_microusd=budget_microusd, phase="p1a"))
@@ -919,6 +931,8 @@ class AdmissionRunner:
             for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
                     "WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections') "
                     "AND c.phase IN ('prepared','dispatching','unknown','received_raw')", (paper_id,)):
+                if not unresolved(self.db.conn, job_ids=[pending["job_id"]], include_not_sent=True):
+                    continue
                 if pending["execution_id"] != context["execution_id"] or pending["parent_job_id"] != context.get("parent_job_id"):
                     raise FrameworkError("outcome_unknown", "Recover the original target source operation before making another request")
         if section_ids is None:
@@ -939,6 +953,8 @@ class AdmissionRunner:
             context = current_context(self.db.conn)
             for pending in self.db.fetchall("SELECT j.* FROM jobs j WHERE j.paper_id=? AND j.kind='atomize' "
                     "AND EXISTS (SELECT 1 FROM calls c WHERE c.job_id=j.job_id AND c.phase IN ('prepared','dispatching','unknown','received_raw'))", (paper_id,)):
+                if not unresolved(self.db.conn, job_ids=[pending["job_id"]], include_not_sent=True):
+                    continue
                 if (json.loads(pending["payload"]).get("section_id") == identity and
                         (pending["execution_id"] != context["execution_id"] or pending["parent_job_id"] != context.get("parent_job_id"))):
                     raise FrameworkError("outcome_unknown", "Recover the original source extraction operation before making another request")
@@ -990,6 +1006,7 @@ class AdmissionRunner:
     def _select_target_sections(self, paper_id, evidence_target, client):
         """Freeze the whole source selection input; relevance is not acceptance."""
         from ..p1a.agents import TargetSectionSelection
+        from ..execution.retained_liabilities import unresolved
         from ..execution.context import current_context, job_scope, require_job
         from ..execution.correction import complete_validated
         from ..execution.output_catalog import contract_for_call
@@ -1003,6 +1020,8 @@ class AdmissionRunner:
         for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
                 "WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections') "
                 "AND c.phase IN ('prepared','dispatching','unknown','received_raw')", (paper_id,)):
+            if not unresolved(self.db.conn, job_ids=[pending["job_id"]], include_not_sent=True):
+                continue
             if pending["execution_id"] != context["execution_id"] or pending["parent_job_id"] != context.get("parent_job_id"):
                 raise FrameworkError("outcome_unknown", "Recover the original target source operation before making another request")
         limit = int(evidence_target["limits"].get("max_sections", 3))

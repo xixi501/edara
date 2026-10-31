@@ -100,17 +100,19 @@ def test_context_rejection_raw_fees_and_same_operation_replay_are_immutable(db, 
     client = LiveModelClient(db, profile, budget_microusd=100_000)
     config = {"profile": profile.model_dump(mode="json"), "recovery_policy": {
         "confirmed_not_sent": {"enabled": True, "max_attempts": 3, "backoff_seconds": [0, 0]}}}
+    expected_error = "model_context_exceeded" if metered else "capacity_recovery_exhausted"
+    expected_calls = 1 if metered else 3
     with execution_scope(db, kind="context-fixture", budget_microusd=100_000, config=config):
         _job(db, "original")
         for _ in range(2):
             with pytest.raises(FrameworkError) as failure:
                 client.complete_json("system", "user", job_id="original", kind="fixture", output_contract=FIXTURE_OUTPUT)
-            assert failure.value.code == "model_context_exceeded"
+            assert failure.value.code == expected_error
         identity = client.last_call_id
         operation = OperationService(db.conn).get(identity)
         assert operation["transport_status"] == "response_captured"
         assert operation["processing"]["error_code"] == "model_context_exceeded"
-        assert len(operation["attempts"]) == len(sent) == 1
+        assert len(operation["attempts"]) == 1 and len(sent) == expected_calls
         original_raw = dict(db.fetchone("SELECT * FROM execution_raw_responses WHERE operation_id=?", (identity,)))
         original_processing = dict(db.fetchone("SELECT * FROM execution_processing WHERE operation_id=?", (identity,)))
         original_fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")]
@@ -125,8 +127,8 @@ def test_context_rejection_raw_fees_and_same_operation_replay_are_immutable(db, 
         _job(db, "consumer")
         with pytest.raises(FrameworkError) as failure:
             client.resume_operation(identity, job_id="consumer")
-        assert failure.value.code == "model_context_exceeded"
-    assert len(sent) == 1 and db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
+        assert failure.value.code == expected_error
+    assert len(sent) == expected_calls and db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == expected_calls
     assert dict(db.fetchone("SELECT * FROM execution_raw_responses WHERE operation_id=?", (identity,))) == original_raw
     assert dict(db.fetchone("SELECT * FROM execution_processing WHERE operation_id=?", (identity,))) == original_processing
     assert [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")] == original_fees
@@ -186,9 +188,9 @@ def test_policy_context_rejection_isolates_task_without_a_scientific_decision(re
     step = db.fetchone("SELECT * FROM policy_steps WHERE policy_run_id=?", (loop.run_id,))
     diagnostic = json.loads(step["result_json"])
     assert result["status"] == "waiting_engineering" and step["status"] == "isolated"
-    assert diagnostic["code"] == "model_context_exceeded" and diagnostic["category"] == "engineering"
+    assert diagnostic["code"] == "capacity_recovery_exhausted" and diagnostic["category"] == "engineering"
     assert step["decision_json"] == "{}"
-    assert not dispatcher.dispatched and len(sent) == 1
+    assert not dispatcher.dispatched and len(sent) == 3
     assert RuntimeService(db.conn).get_execution(loop.execution_id)["status"] == "waiting"
 
 
@@ -200,9 +202,9 @@ def test_review_context_rejection_keeps_known_technical_cause_even_when_billing_
         result = run_bundle(db, bundle, reviewers)
         assert result["status"] == "unavailable" and result["items"] == {} and result["review_ids"] == []
         attempt = db.fetchone("SELECT * FROM research_review_attempts WHERE bundle_id=?", (bundle,))
-        assert attempt["status"] == "unavailable" and attempt["error_code"] == "model_context_exceeded"
-        assert attempt["result_json"] is None and len(sent) == 1
-        assert "model_context_exceeded" in evaluate_bundle(db.conn, bundle)["blocking_reasons"]
+        assert attempt["status"] == "unavailable" and attempt["error_code"] == "capacity_recovery_exhausted"
+        assert attempt["result_json"] is None and len(sent) == 3
+        assert "capacity_recovery_exhausted" in evaluate_bundle(db.conn, bundle)["blocking_reasons"]
         assert RuntimeService(db.conn).budget()["unknown_hold_microusd"] > 0
 
 
@@ -221,10 +223,10 @@ def test_source_context_rejection_does_not_mark_the_source_admission_failed(db, 
         with pytest.raises(FrameworkError) as failure:
             runner.run("source", document=document, mode="live", model_config=_profile().model_dump(mode="json"),
                        budget_microusd=100_000)
-        assert failure.value.code == "model_context_exceeded"
+        assert failure.value.code == "capacity_recovery_exhausted"
     finally:
         runner.close()
     source = db.fetchone("SELECT * FROM scout_hits WHERE hit_id='source'")
     assert source["status"] == "reference" and source["admission_status"] is None
     assert db.fetchone("SELECT COUNT(*) n FROM evidence")["n"] == 0
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_raw_responses")["n"] == len(sent) == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_raw_responses")["n"] == len(sent) == 3

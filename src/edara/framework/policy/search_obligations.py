@@ -121,7 +121,7 @@ def required_atoms(conn, basis):
 
 
 def _atom_status(conn, binding, *, policy=None):
-    from .atom_evidence import costs
+    from ..execution.retained_liabilities import unresolved
     from .run_requirements import _query, _under
     found = []
     candidate = (policy or current_policy(conn)) == CANDIDATE_PROTOCOL
@@ -149,17 +149,7 @@ def _atom_status(conn, binding, *, policy=None):
                     if original:
                         jobs[identity] = original
                         missing.append(json.loads(original.get('result') or '{}').get('reused_from'))
-        expense = costs(conn, roots)
-        unknown |= expense['unknown_microusd'] > 0
-        if jobs and has_table(conn, 'execution_attempts'):
-            identities = tuple(jobs)
-            marks = ','.join('?' for _ in identities)
-            consumers = 'o.job_id IN (' + marks + ')'
-            values = identities
-            if has_table(conn, 'execution_continuations'):
-                consumers += ' OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id IN (' + marks + '))'
-                values += identities
-            unknown |= bool(row(conn, "SELECT 1 AS found FROM execution_attempts a JOIN execution_operations o ON o.operation_id=a.operation_id WHERE (" + consumers + ") AND (a.transport_status='outcome_unknown' OR a.billing_status='billing_unknown') LIMIT 1", values))
+        unknown |= bool(unresolved(conn, job_ids=jobs))
         for turn in rounds:
             request = json.loads(turn['request_json'])
             value = json.loads(turn['result_json'] or '{}')

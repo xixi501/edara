@@ -182,20 +182,40 @@ def carryover_preview(conn, authorization, predecessor_execution_id):
     return result
 
 
-def unresolved(conn, *, covered=(), include_not_sent=False):
+def unresolved(conn, *, covered=(), include_not_sent=False, job_ids=None):
     """State-based checks include zero-cost unknowns; money is never the predicate."""
     covered = set(covered);result = []
+    scoped = None
+    if job_ids is not None:
+        job_ids = tuple(job_ids)
+        if not job_ids:
+            return []
+        marks = ','.join('?' for _ in job_ids)
+        scoped = set()
+        if has_table(conn, 'execution_operations'):
+            scoped.update(x['operation_id'] for x in rows(conn,
+                'SELECT operation_id FROM execution_operations WHERE job_id IN (' + marks + ')', job_ids))
+        if has_table(conn, 'execution_continuations'):
+            scoped.update(x['operation_id'] for x in rows(conn,
+                'SELECT operation_id FROM execution_continuations WHERE job_id IN (' + marks + ')', job_ids))
+        if has_table(conn, 'calls'):
+            scoped.update(x['call_id'] for x in rows(conn,
+                'SELECT call_id FROM calls WHERE job_id IN (' + marks + ')', job_ids))
     if has_table(conn, 'execution_operations'):
         from .operations import OperationService
         from .model_recovery import retained_transport
         for item in rows(conn,"SELECT DISTINCT operation_id FROM execution_attempts WHERE billing_status='billing_unknown' "
                               "OR transport_status IN ('dispatching','outcome_unknown')"):
+            if scoped is not None and item['operation_id'] not in scoped:
+                continue
             operation = OperationService(conn).get(item['operation_id'])
             if retained_transport(conn, operation) or retained_schema_rejection(conn, operation):
                 covered.add(item['operation_id'])
     if has_table(conn, 'execution_attempts'):
         statuses = "'dispatching','outcome_unknown'" + (",'not_sent'" if include_not_sent else '')
         for item in rows(conn, 'SELECT operation_id,number,transport_status,billing_status,held_microusd FROM execution_attempts WHERE transport_status IN (' + statuses + ") OR billing_status='billing_unknown'"):
+            if scoped is not None and item['operation_id'] not in scoped:
+                continue
             if item['operation_id'] in covered:
                 continue
             if item['transport_status'] == 'not_sent' and row(conn, 'SELECT 1 FROM execution_raw_responses WHERE operation_id=? AND attempt_number>?', (item['operation_id'], item['number'])):
@@ -204,6 +224,8 @@ def unresolved(conn, *, covered=(), include_not_sent=False):
     if has_table(conn, 'calls'):
         phases = "'unknown','dispatching','received_raw'" + (",'prepared','not_sent'" if include_not_sent else '')
         for item in rows(conn, 'SELECT call_id,phase FROM calls WHERE phase IN (' + phases + ')'):
+            if scoped is not None and item['call_id'] not in scoped:
+                continue
             if item['call_id'] not in covered and not any(r.get('operation_id') == item['call_id'] for r in result):
                 result.append({'code':'unresolved_call','operation_id':item['call_id'],'phase':item['phase']})
     return result
@@ -215,9 +237,15 @@ def retained_schema_rejection(conn, operation):
     The existing correction receipt supplies the scope and finite allowance;
     unrelated unknowns and uncertain deliveries remain blocking.
     """
+    from .capacity_recovery import retained_rejection
+    from .service import RuntimeService
+    if retained_rejection(conn, operation):
+        authority = {'topic_budget_limit_microusd': RuntimeService(conn).budget()['limit_microusd'],
+                     'operations': [describe(conn, operation['operation_id'])]}
+        _validate_named(conn, authority, {operation['execution_id']}, context_statuses=(400, 413, 422))
+        return True
     from .correction import captured_capacity_failure
     from .shape_recovery import PROTOCOL as SHAPE, validate_request, validate_profile
-    from .service import RuntimeService
     from ..domain.live import ModelProfile
     if (not operation or operation['request'].get('output_contract', {}).get('role') != 'output_correction'
             or not captured_capacity_failure(conn, operation)):

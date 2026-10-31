@@ -148,6 +148,12 @@ def test_other_zero_cost_unknown_is_not_covered_by_this_authorization(research,k
     result=preview(db.conn,config)
     assert not result['valid'] and any(x.get('operation_id')==future for x in result['blocking_reasons'])
     assert old['operation_id'] in result['authorized_operation_ids']
+    from edara.framework.execution.retained_liabilities import unresolved
+    old_job = OperationService(db.conn).get(old['operation_id'])['job_id']
+    future_job = OperationService(db.conn).get(future)['job_id']
+    assert unresolved(db.conn, job_ids=[old_job], covered=[old['operation_id']]) == []
+    assert any(x['operation_id'] == future for x in unresolved(db.conn,
+        job_ids=[future_job], covered=[old['operation_id']]))
     assert liability_rows(db.conn,old['operation_id'])==old['rows']
 
 

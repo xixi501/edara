@@ -393,6 +393,8 @@ def resolved_job(conn, job_id):
     from ..execution.store import has_table
     from ..execution.correction import consumed_output_receipt
     from ..execution.model_recovery import retained_transport
+    from ..execution.retained_liabilities import retained_schema_rejection
+    from ..execution.capacity_recovery import FIELD, validate_request
     if not has_table(conn,'policy_topic_core_records'):
         return False
     calls=rows(conn,'WITH RECURSIVE owned(job_id) AS (SELECT ? UNION ALL SELECT j.job_id FROM jobs j JOIN owned p ON j.parent_job_id=p.job_id) '
@@ -412,7 +414,9 @@ def resolved_job(conn, job_id):
             'topic_core_draft': ('core_draft', contracts.validate_core_set),
             'topic_core_review': ('core_review', contracts.validate_core_review),
             'topic_core_exploration': ('core_exploration', contracts.validate_exploration)}
-        if role in validators:
+        if operation['request'].get(FIELD):
+            validate_request(conn, operation['job_id'], operation['request'])
+        elif role in validators:
             kind, validate = validators[role]
             saved=row(conn,"SELECT result_json,packet_json FROM policy_topic_core_records WHERE kind=? AND call_id=?",(kind,call['operation_id']))
             if not saved:
@@ -434,6 +438,7 @@ def resolved_job(conn, job_id):
             reviewed=True
         elif role!='output_correction':
             return False
-        if any(a['billing_status']=='billing_unknown' or a['transport_status'] in {'dispatching','outcome_unknown'} for a in operation['attempts']) and not retained_transport(conn,operation):
+        if (any(a['billing_status']=='billing_unknown' or a['transport_status'] in {'dispatching','outcome_unknown'} for a in operation['attempts'])
+                and not retained_transport(conn,operation) and not retained_schema_rejection(conn,operation)):
             return False
     return reviewed

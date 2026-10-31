@@ -1073,7 +1073,8 @@ def complete_validated(client, system, user, *, job_id, kind, validator, output_
             OperationService(client.db.conn)._binding(op, job_id, publish=False)
         except FrameworkError:
             raise error
-        if isinstance(error, FrameworkError) and (error.code == "model_context_exceeded"
+        if isinstance(error, FrameworkError) and (captured_capacity_failure(client.db.conn, op)
+                or error.code == "model_context_exceeded"
                 or error.code.startswith(("runtime_", "operation_", "budget_", "execution_", "raw_"))):
             raise
         if not isinstance(error, OutputIssue):
@@ -1089,6 +1090,10 @@ def consumed_output_receipt(conn, origin_operation_id, *, job_id=None):
 Downstream domain services still check the returned payload against their exact
 saved decision. A recorded correction is not scientific acceptance.
 """
+    from .capacity_recovery import receipt as capacity_receipt
+    capacity = capacity_receipt(conn, origin_operation_id, job_id=job_id)
+    if capacity:
+        return capacity
     from .shape_recovery import receipt as shape_receipt
     shaped = shape_receipt(conn, origin_operation_id, job_id=job_id)
     if shaped:
@@ -1347,7 +1352,7 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
     return _request_quote(conn, op, proof, material, child_contract, _system(contract, protocol), protocol)
 
 
-def _request_quote(conn, op, proof, material, child_contract, system, protocol, *, capacity=None):
+def _request_quote(conn, op, proof, material, child_contract, system, protocol, *, capacity=None, user=None):
     """The same full-wire quote and budget scopes for every correction role."""
     from types import SimpleNamespace
     from ..p1a.client import LiveModelClient
@@ -1364,7 +1369,7 @@ def _request_quote(conn, op, proof, material, child_contract, system, protocol, 
                 "task_id": op["job_id"], "campaign_id": "topic", "available_microusd": max(0, available),
                 "task_calls_remaining": None, "action_scope_id": op["action_scope_id"], "scopes": budgets}
     try:
-        prepared = client.prepare_json(system, canonical(material), kind="output_correction", output_contract=child_contract,
+        prepared = client.prepare_json(system, canonical(material) if user is None else user, kind="output_correction", output_contract=child_contract,
             capacity_budget=snapshot if client.profile.capacity_policy in MAXIMUM_POLICIES else None)
     except FrameworkError as error:
         return {"quote_status": "blocked", "budget_blockers": [{"code": error.code, "message": str(error)}]}
@@ -1382,6 +1387,9 @@ def _request_quote(conn, op, proof, material, child_contract, system, protocol, 
 
 def validate_correction_request(conn, job_id, request):
     """R2's dispatch boundary rejects unregistered or recursively created slots."""
+    if request.get('capacity_recovery'):
+        from .capacity_recovery import validate_request
+        return validate_request(conn, job_id, request)
     material = json.loads(request["user"])
     from .shape_recovery import PROTOCOL as SHAPE, validate_request as validate_shape_request
     if material.get('protocol') == SHAPE:
@@ -1466,7 +1474,7 @@ def validate_correction_request(conn, job_id, request):
 
 def check_original_action_budget(conn, operation, quote):
     """Continuation may use a new execution, but cannot refresh the original cap."""
-    material = json.loads(operation["request"]["user"])
+    material = operation['request'].get('capacity_recovery') or json.loads(operation["request"]["user"])
     origin = OperationService(conn).get(material["origin_operation_id"])
     scope = origin["action_scope_id"]
     budget = RuntimeService(conn).budget(scope)

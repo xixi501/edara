@@ -652,16 +652,8 @@ def exploration_materials(conn, round_id, target, *, include_partial=False):
         result["needs"].append(state)
         turns = rows(conn, "SELECT * FROM policy_evidence_rounds WHERE need_id=? ORDER BY ordinal", (saved["need_id"],))
         jobs = _descendants(conn, [turn["job_id"] for turn in turns])
-        unknown_jobs = tuple(jobs)
-        if unknown_jobs and has_table(conn, "execution_attempts"):
-            placeholders = ",".join("?" for _ in unknown_jobs)
-            consumers, values = "o.job_id IN (" + placeholders + ")", unknown_jobs
-            if has_table(conn, "execution_continuations"):
-                consumers += " OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id IN (" + placeholders + "))"
-                values += unknown_jobs
-            result["unknown"] |= bool(row(conn, "SELECT 1 found FROM execution_attempts a JOIN execution_operations o "
-                "ON o.operation_id=a.operation_id WHERE (" + consumers +
-                ") AND (a.transport_status='outcome_unknown' OR a.billing_status='billing_unknown') LIMIT 1", values))
+        from ..execution.retained_liabilities import unresolved
+        result["unknown"] |= bool(unresolved(conn, job_ids=jobs))
         reuse = {"need_id": saved["need_id"], "original_target_sha256": digest(original),
                  "cumulative_rounds": state["rounds"], "cumulative_queries": state["queries"],
                  "cumulative_reads": state["reads"], "costs": state["costs"],

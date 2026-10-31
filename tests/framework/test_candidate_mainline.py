@@ -178,6 +178,18 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
 
     trace = []
     profile = fixed_http(monkeypatch, trace)
+    if transition:
+        from edara.framework.providers import live as provider
+        from tests.framework.test_capacity_recovery import rejection
+        original_send = provider.send_raw
+        rejected = []
+        async def capacity_fault(prepared, configured):
+            if not rejected:
+                rejected.append(prepared.body['messages'])
+                trace.append({'event': 'capacity_rejection'})
+                return rejection(prepared)
+            return await original_send(prepared, configured)
+        monkeypatch.setattr(provider, 'send_raw', capacity_fault)
     # Batch workers open their own connections; replace only their provider
     # clients, retaining the real batch/consumer/independent Critic pipeline.
     monkeypatch.setattr('edara.framework.policy.runtime._p2_clients', lambda worker_db, config, budget:
@@ -248,6 +260,10 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 audit_model=selector, config=config, run_id=loop.run_id, execution_id=loop.execution_id, resume=True)
             result = loop.run()
         assert result['status'] == 'plan_reviewed', result
+        if transition:
+            assert len(rejected) == 1
+            assert db.fetchone("SELECT 1 FROM execution_processing WHERE json_extract(result_json,'$.protocol')=? AND status='valid'",
+                               ('model-capacity-recovery/v1',))
         instances = [{'workspace': workspace, 'dispatcher': dispatcher}]
         verify_topic(workspace, instances)
         calls = dispatcher.dispatched

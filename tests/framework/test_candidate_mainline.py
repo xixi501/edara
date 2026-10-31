@@ -222,7 +222,31 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             startup = {'run_id': successor['command']['policy_run_id'], 'execution_id': successor['execution_id'], 'resume': True}
         loop = PolicyLoop(workspace, selector, dispatcher, mode='fake', execute=True, budget_microusd=CAP,
             audit_model=selector, config=config, **startup)
+        if transition:
+            # Interrupt a real round-stamped program route after it is frozen,
+            # before dispatch. A completed-run replay never exercises this path.
+            from edara.framework.policy import author_review
+            choose_review = author_review.choose
+            interrupted = []
+            def pause_after_route(running, step, observation):
+                selected = choose_review(running, step, observation)
+                if selected is not None and not interrupted:
+                    interrupted.append(step['step_id'])
+                    state = running.runtime.get_execution(running.execution_id)
+                    running.runtime.control(running.execution_id, 'pause',
+                        expected_control_revision=state['control_revision'], idempotency_key='pause-frozen-review-route')
+                return selected
+            monkeypatch.setattr(author_review, 'choose', pause_after_route)
         result = loop.run()
+        if transition:
+            assert result['status'] == 'paused' and interrupted, result
+            runtime = RuntimeService(db.conn)
+            state = runtime.get_execution(loop.execution_id)
+            runtime.control(loop.execution_id, 'resume', expected_control_revision=state['control_revision'],
+                                 idempotency_key='resume-frozen-review-route')
+            loop = PolicyLoop(workspace, selector, dispatcher, mode='fake', execute=True, budget_microusd=CAP,
+                audit_model=selector, config=config, run_id=loop.run_id, execution_id=loop.execution_id, resume=True)
+            result = loop.run()
         assert result['status'] == 'plan_reviewed', result
         instances = [{'workspace': workspace, 'dispatcher': dispatcher}]
         verify_topic(workspace, instances)

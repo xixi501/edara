@@ -519,17 +519,22 @@ reservation. These checks cannot authorize unknown retries or new spending.
         from ..experiments.responsibility import enabled
         if decision.action == 'implement_experiment' and step['status'] == 'resource_waiting' and enabled(self.db.conn):
             return None  # A saved resource wait is not a completed preparation.
+        from .review_output_recovery import unfinished_review
         if parent["status"] == "done" and parent["result"]:
-            return decision, json.loads(parent["result"])
+            prior = json.loads(parent['result'])
+            if not unfinished_review(prior):
+                return decision, prior
         withdrawing = decision.action == "select_candidate" and decision.parameters.get("operation") == "withdraw"
         child_kind = "policy_selection_maintenance" if withdrawing else "policy_author_" + decision.artifact_kind if decision.action == "author_artifact" else "policy_" + decision.action
         for child in self.db.fetchall("SELECT * FROM jobs WHERE parent_job_id=? AND kind=? ORDER BY rowid", (job_id, child_kind)):
             if json.loads(child["payload"]).get("decision") == decision.model_dump(mode="json"):
                 result = json.loads(child["result"]) if child["status"] == "done" and child["result"] else self._scientific_receipt(child, decision)
+                if unfinished_review(result):
+                    result = self._scientific_receipt(child, decision)
                 if result is None:
                     continue
                 with job_scope(self.db, job_id, budget_microusd=decision.budget_microusd):
-                    if child["status"] != "done":
+                    if child["status"] != "done" or unfinished_review(json.loads(child['result'] or '{}')):
                         finish_job(self.db, child["job_id"], result=result)
                     finish_job(self.db, job_id, result=result)
                 return decision, result
@@ -747,8 +752,11 @@ reservation. These checks cannot authorize unknown retries or new spending.
             outcome={'execution_result':result.get('status'),'research_progress':'none','scientific_admission':None,
                      'source_step_id':intent['source_step_id'],'program_continuation':True}
         elif admission:
-            outcome = science.record_outcome(step["step_id"], decision.model_dump(mode="json"), result,
-                                             before=observation, after=self._research_snapshot())
+            from .review_output_recovery import complete_review_recovery
+            outcome = complete_review_recovery(self.db.conn, step, decision.model_dump(mode='json'), result)
+            if outcome is None:
+                outcome = science.record_outcome(step["step_id"], decision.model_dump(mode="json"), result,
+                                                 before=observation, after=self._research_snapshot())
         else:
             outcome = {"execution_result": "not_executed", "material_changes": {}, "research_progress": "none",
                        "stage_qualification": None, "scientific_admission": None,
@@ -1093,7 +1101,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 self._update_step(step["step_id"], action_job_id=action_job, status="running")
                 step["action_job_id"] = action_job
             job = self.db.fetchone("SELECT status,result FROM jobs WHERE job_id=?", (action_job,))
-            if job["status"] == "done" and job["result"]:
+            from .review_output_recovery import unfinished_review
+            if job["status"] == "done" and job["result"] and not unfinished_review(json.loads(job['result'])):
                 result = json.loads(job["result"])
             else:
                 with job_scope(self.db, action_job, budget_microusd=decision.budget_microusd):

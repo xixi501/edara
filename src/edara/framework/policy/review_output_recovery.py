@@ -184,10 +184,112 @@ def verified_audit(conn, operation_id, *, decision, observation, job_id=None):
 
 
 def pending_review_recovery(conn, step):
-    if step.get("status") != "done" or json.loads(step.get("result_json") or "{}").get("code") != "audit_requirements_unbound":
+    if step.get('status') != 'done':
+        return False
+    result = json.loads(step.get('result_json') or '{}')
+    if unfinished_review(result):
+        from ..research.reviews import get_bundle
+        from ..research.service import ResearchService
+        from ..execution.shape_recovery import preview
+        original = row(conn, 'SELECT * FROM policy_steps WHERE step_id=?', (step['step_id'],))
+        decision = json.loads(original['decision_json']) if original else {}
+        bundle = get_bundle(conn, result.get('bundle_id'))
+        if (decision.get('action') not in {'review_version', 'review_result'} or not bundle
+                or bundle['binding']['version_id'] != decision.get('target_version')
+                or not row(conn, 'SELECT 1 FROM policy_science_admissions WHERE job_id=?', (original['action_job_id'],))
+                or bundle['binding'] != ResearchService(conn).review_binding(decision['target_version'])):
+            return False
+        if bundle['attempts'] and all(a['status'] == 'complete' for a in bundle['attempts']):
+            return True  # A crash after R1 publication still needs the original consumer.
+        for attempt in bundle['attempts']:
+            if attempt['status'] == 'complete':
+                continue
+            for call in attempt['call_ids']:
+                recovery = preview(conn, call)
+                if recovery and (recovery.get('consumer_valid') or recovery.get('remaining_attempts', 0) > 0):
+                    return True
+        return False
+    if result.get('code') != 'audit_requirements_unbound':
         return False
     for item in _recoveries(conn):
         origin = _verified(conn, item["operation_id"])
         if origin["step"]["step_id"] == step["step_id"]:
             return True
     return False
+
+
+def unfinished_review(result):
+    """Transport completion does not mean the original review was consumed."""
+    return isinstance(result, dict) and result.get('review_status') in {'pending', 'unavailable'}
+
+
+def complete_review_recovery(conn, step, decision, result):
+    """Append the original task's completion; never overwrite its pending outcome."""
+    saved = row(conn, 'SELECT * FROM policy_science_outcomes WHERE step_id=?', (step['step_id'],))
+    if not saved:
+        return None
+    original = json.loads(saved['data_json'])
+    if not unfinished_review(original['result']) or unfinished_review(result):
+        return None
+    from ..research.reviews import get_bundle, evaluate_bundle
+    from ..research.service import ResearchService
+    bound = row(conn, 'SELECT * FROM policy_science_admissions WHERE job_id=? AND step_id=?',
+                (step['action_job_id'], step['step_id']))
+    bundle_id = original['result'].get('bundle_id')
+    bundle = get_bundle(conn, bundle_id)
+    target = decision.get('target_version')
+    research = ResearchService(conn)
+    qualification = research.eligibility(target) if target else None
+    assessment = evaluate_bundle(conn, bundle_id) if bundle else None
+    if (decision.get('action') not in {'review_version', 'review_result'} or not bound or not bundle
+            or bound['admission_id'] != saved['admission_id']
+            or json.loads(bound['data_json'])['decision'] != decision
+            or result.get('bundle_id') != bundle_id or result.get('version_id') != target
+            or bundle['binding'] != research.review_binding(target)
+            or not bundle['attempts'] or any(a['status'] != 'complete' for a in bundle['attempts'])
+            or assessment['status'] in {'pending', 'unavailable'}
+            or result.get('review_status') not in {assessment['status'], 'reused'}
+            or result.get('eligibility') != qualification):
+        raise _invalid('Review completion must consume the original admission and independently completed bundle')
+    request = {'source_step_id': step['step_id'], 'source_outcome_sha256': digest(original),
+               'admission_id': saved['admission_id'], 'bundle_id': bundle_id,
+               'binding_sha256': digest(bundle['binding'])}
+    from .science import PolicyScienceService
+    resolved = PolicyScienceService(conn)._resolved_problems(research.get_version(target), original['problem_ids'])
+    verified = bool(resolved and original['material_changes']['scientific_content_changed'])
+    outcome = {**original, 'execution_result': 'success', 'independently_checked': bool(qualification.get('review_ids')),
+               'stage_qualification': qualification, 'resolved_problem_ids': resolved,
+               'research_progress': 'verified' if verified else original['research_progress'],
+               'verified_evidence': [bundle_id] if verified else [], 'result': {
+                   'status': 'done', 'review_status': assessment['status'], 'bundle_id': bundle_id,
+                   'version_id': target, 'eligibility': qualification}}
+    completion = {**request, 'review_status': assessment['status'], 'eligibility': qualification, 'outcome': outcome,
+                  'scientific_acceptance': False, 'reset_recovery_count': False}
+    key = 'review-consumption-completion:' + step['step_id']
+    runtime = RuntimeService(conn)
+    with transaction(conn):
+        recorded = runtime._command(key, request)
+        if recorded is None:
+            context = require_job(conn, step['action_job_id'], publish=True)
+            recorded = runtime._receipt(key, request, 'task_recovery_completion', context['execution_id'], completion)
+    return _completed_outcome(recorded)
+
+
+def _completed_outcome(receipt):
+    return {**receipt['outcome'], 'recovery_completion': {k: v for k, v in receipt.items() if k != 'outcome'}}
+
+
+def project_review_outcome(conn, original):
+    """Keep scientific progress and stagnation counts on the original round."""
+    if not unfinished_review(original.get('result')) or not has_table(conn, 'execution_commands'):
+        return original
+    saved = row(conn, 'SELECT * FROM execution_commands WHERE idempotency_key=? AND kind=?',
+                ('review-consumption-completion:' + original['step_id'], 'task_recovery_completion'))
+    if not saved:
+        return original
+    receipt = json.loads(saved['result_json'])
+    request = {k: receipt[k] for k in ('source_step_id', 'source_outcome_sha256', 'admission_id', 'bundle_id', 'binding_sha256')}
+    if (saved['request_hash'] != digest(request) or receipt['source_outcome_sha256'] != digest(original)
+            or receipt['admission_id'] != original['admission_id'] or receipt['source_step_id'] != original['step_id']):
+        raise _invalid('Review completion is not bound to this immutable original outcome')
+    return _completed_outcome(receipt)

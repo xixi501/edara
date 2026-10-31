@@ -1,5 +1,15 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
+## 2026-10-31 16:52 UTC：原审核到正常 Policy 决策的恢复链路验收
+
+容量恢复后，实际续跑暴露了两个相邻问题：路由回执的请求哈希不包含写入器后来附加的 round_id，验证器却按整个结果核验；原第 5 步审核未消费完成，但被当作已结束，后续新 Review 被重复科研准入保护拦截。修复统一三个程序路由的请求与轮次核验，继续原步骤、action job 和准入，绕过未完成的父子任务缓存。旧技术失败 outcome 不改写；复用既有 task_recovery_completion 回执，投影当前进度并沿用科研轮次与停滞计数。
+
+最终回归 173 项通过，另有 pass／needs_revision／insufficient 三种原结论的完整恢复测试通过。最终源码真实副本复用原 Reviewer，只调用一次固定的剩余字段纠错，独立结论仍是 insufficient，旧第 6 步过期后进入下一次 Policy Selection。没有真实模型调用；原 1194 份 raw／attempt／结算、60 条 Core、9 个版本、255 个准入、212 个 outcome 和 9 个审核 attempt 全部保留。早期失败、修正及补验见 review-capacity-recovery-20261031.json 的 route_followup，不宣称所有初始运行一次通过。
+
+真实执行 exec-a97e6277b5cf473f9e7e6de2e056ec80 当前 waiting/revision 4、inflight 0；只读预检确认原第 5 步可恢复、冻结路由可验证、剩一次字段纠错。费用仍为 settled 9685423、unknown hold 2315580、available 7998997 microUSD。用户已授权继续，仍须在独立 Plan Gate 后停止，不进入实验。
+
+本次操作目录为既有 candidate-mainline-20261031 下的 route-recovery，保留 replay4.py／copy4、final-regression.log、verdict-matrix-final.log、history4.json、live-preview.json。resume.sh 显式核对 waiting/revision 4 后通过原 PolicyWorkerManager 恢复；worker.log 和 worker-end.json 保存运行结果。具名 worker 为 edara-candidate-live，五分钟只读监测 edara-mainline-monitor 改用本次 resume.py 识别进程；重启后不得照抄旧 revision 启动。
+
 ## 2026-10-31 16:05 UTC：Idea 审核字段纠错容量恢复已离线验收
 
 新策略真实 run 已发布一份 Idea，完成三组候选依赖补证及激活。首次 Idea Reviewer 原调用成功，但四个引用字段不符合各自冻结范围；原 24 项判断为 17 pass、5 partial、2 insufficient。第一次字段纠错因 670101 输入 token 加 393216 输出预留超过 provider 1048576 上限而被 HTTP 400 拒绝。执行已合作暂停至 revision 3，无在途调用；原审核、Core Review、失败与费用保留。

@@ -162,6 +162,22 @@ def choose(loop, step, observation):
     return decision
 
 
+def _route_request_matches(conn, step, saved, receipt):
+    """Verify the writer's request separately from its added round stamp."""
+    from . import research_rounds
+    run = row(conn, 'SELECT execution_id FROM policy_runs WHERE policy_run_id=?',
+              (step.get('policy_run_id'),)) if has_table(conn, 'policy_runs') else None
+    expected_round = research_rounds.execution_round(conn, run['execution_id']) if run else None
+    if receipt.get('round_id') != expected_round:
+        return False
+    if digest(receipt) == saved['request_hash']:
+        return True
+    # Historical _receipt stamped the result, after hashing the unstamped
+    # request. Only that one known writer-added field may be projected away.
+    return (expected_round is not None and digest({k: v for k, v in receipt.items()
+             if k != 'round_id'}) == saved['request_hash'])
+
+
 def verified_route(conn, step, decision):
     from ..experiments.tasks import verified_design_resume
     if verified_design_resume(conn,step,decision):
@@ -176,7 +192,7 @@ def verified_route(conn, step, decision):
     if saved is None:
         return False
     receipt = json.loads(saved["result_json"])
-    if (digest(receipt) != saved["request_hash"] or receipt.get("decision") != decision or
+    if (not _route_request_matches(conn, step, saved, receipt) or receipt.get("decision") != decision or
             receipt.get("origin") != "program" or receipt.get("routing_policy") != ROUTING or
             decision.get("action") != "review_version" or step.get("decision_job_id") or step.get("audit_job_id")):
         raise FrameworkError("stale_decision", "Program review route differs from its frozen receipt")
@@ -361,7 +377,7 @@ def verified_preparation_route(conn, step, decision):
     receipt=json.loads(saved['result_json']);trigger=receipt.get('trigger',{})
     from ..research.reviews import get_bundle
     bundle=get_bundle(conn,trigger.get('review_bundle_id'))
-    if (digest(receipt)!=saved['request_hash'] or receipt.get('origin')!='program'
+    if (not _route_request_matches(conn, step, saved, receipt) or receipt.get('origin')!='program'
             or receipt.get('routing_policy')!=PREPARATION_ROUTING or receipt.get('decision')!=decision
             or decision.get('action')!='implement_experiment' or step.get('decision_job_id') or step.get('audit_job_id')
             or decision.get('target_version')!=trigger.get('version_id')
@@ -382,7 +398,7 @@ def verified_revision_route(conn, step, decision):
     author = row(conn, 'SELECT decision_json FROM policy_steps WHERE step_id=?', (trigger.get('author_step_id'),))
     review = row(conn, 'SELECT result_json FROM policy_steps WHERE step_id=?', (trigger.get('review_step_id'),))
     reviewed = json.loads(review['result_json'] or '{}') if review else {}
-    if (digest(receipt) != stored['request_hash'] or receipt.get('origin') != 'program'
+    if (not _route_request_matches(conn, step, stored, receipt) or receipt.get('origin') != 'program'
             or receipt.get('routing_policy') != REVISION_ROUTING or receipt.get('decision') != decision
             or decision.get('action') != 'author_artifact' or step.get('decision_job_id') or step.get('audit_job_id')
             or not author or digest(json.loads(author['decision_json'])) != trigger.get('author_decision_sha256')

@@ -2,6 +2,10 @@
 
 字段纠错收到完整的上下文拒绝时，占用原纠错次数并保留全额未知费用；系统只在剩余原槽位降低输出上限，不重发旧拒绝请求。预览显示 `reduce_child_output_capacity`、拒绝 operation、下一输出上限和保留费用。两次耗尽、余额不足、控制暂停或取消均阻止新发送。完整原 Reviewer 结果继续复用；字段修复不改变有效判词、理由和要求，正式 R1 消费后仍可能进入科研修订。
 
+暂停步骤恢复时，程序路由继续核验原请求及原执行轮次，不能把系统附加轮次后的回执结果误作原请求。恢复同一冻结路由不购买新的 Selection 或重做独立审核；状态或材料变更仍按既有重观察规则处理。
+
+对已记录 `pending/unavailable` 的审核，恢复继续原步骤与准入，复用原 Reviewer 响应和剩余字段纠错次数。完成后保留旧技术失败 outcome，追加 `review-consumption-completion` 回执；当前科学资格以原 bundle 的独立判断为准。该入口不重置预算、纠错次数或审核机会，否定判断仍转入科研修订。
+
 ## X131：主链转换与有界恢复
 
 新 Topic 默认候选驱动 `idea-first-evidence/v3`，范围协议为 `edara.research-scope/candidate-v1`。已有 execution 不自动升级。使用现有命令 `edara-policy technical-recovery-preview --workspace WORKSPACE --execution-id ID --evidence-search-policy idea-first-evidence/v3` 读取规则变化、原响应复用、剩余纠错次数、待处理任务和预算。HTTP 同入口接受 `policy=idea-first-evidence/v3`，apply 请求也显式绑定此值、preview ID 和控制 revision。

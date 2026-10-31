@@ -91,6 +91,9 @@ class PolicyScienceService:
         result = []
         for item in rows(self.conn, f"SELECT * FROM {table} ORDER BY rowid"):
             data = json.loads(item.pop("data_json"))
+            if table == 'policy_science_outcomes':
+                from .review_output_recovery import project_review_outcome
+                data = project_review_outcome(self.conn, data)
             value = {**item, **data}
             if table != "policy_science_mandates" and research_rounds.active_id(self.conn) is not None and value.get("round_id") != research_rounds.scope_id(self.conn):
                 continue

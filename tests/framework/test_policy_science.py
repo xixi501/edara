@@ -409,9 +409,9 @@ def _approve_action(db, decision, job):
     audit_job = _job(db, job + "-audit", step=job, kind="policy_audit", result=audit)
     db.execute("UPDATE jobs SET payload=? WHERE job_id=?", (json.dumps({"step_id": job, "decision": decision}), audit_job))
     db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,"
-               "decision_json,audit_job_id,audit_json,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+               "decision_json,audit_job_id,audit_json,status,created_at,action_job_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                (job, "fixture-policy", 0, job, "fixture", decision["action"], json.dumps(decision), audit_job,
-                json.dumps(audit), "audited", "now"))
+                json.dumps(audit), "audited", "now", job))
     db.conn.commit()
 
 

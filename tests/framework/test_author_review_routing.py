@@ -13,6 +13,7 @@ from edara.framework.policy.science import PolicyScienceService
 from edara.framework.research.models import ExecutionContext, VersionRequest
 from tests.framework.test_research_versions import research, idea_request, approve, promotion
 from tests.framework.test_policy_science import _science, _decision, _job
+from tests.framework.test_research_rounds import research as round_research
 
 
 def enable(service):
@@ -169,6 +170,39 @@ def test_zero_budget_keeps_draft_pending_without_a_model_decision(research):
         choose(loop,{"step_id":"not-saved"},snapshot(db.conn,budget_microusd=0))
     assert len(pending(db.conn,svc))==1
     assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"]==0
+
+
+@pytest.mark.parametrize('routing', ['author-review/v1', 'review-designer/v1', 'review-preparation/v1'])
+@pytest.mark.parametrize('request_stamped', [False, True])
+def test_program_route_checks_round_stamp_separately_from_original_request(round_research, routing, request_stamped):
+    from edara.framework.policy.author_review import _route_request_matches
+    from edara.framework.policy import research_rounds
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.execution.store import digest
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.policy.dispatch import Dispatcher
+    from tests.framework.test_research_rounds import make_round_request, start_round, policy_config
+    db, service, contract = round_research
+    started = start_round(db, research_rounds.preview(db.conn, make_round_request(db, service, contract)))
+    config = policy_config(started); round_id = started['round_id']
+    loop = PolicyLoop(db.path.parent, object(), Dispatcher(db.path.parent, mode='fake'), mode='fake',
+                     budget_microusd=1000000, config=config)
+    try:
+        with execution_scope(loop.db, kind='fixture', config=config, budget_microusd=1000000) as execution:
+            loop.execution_id = execution['execution_id']; loop._record_run()
+            original = {'routing_policy': routing, 'origin': 'program', 'decision': {'action': 'frozen'},
+                        **({'round_id': round_id} if request_stamped else {})}
+            # Exercise the actual writer's stamp, preserving its request hash.
+            receipt = PolicyScienceService(loop.db.conn)._receipt('route-proof', original, original)
+            saved = dict(loop.db.fetchone("SELECT * FROM policy_science_commands WHERE idempotency_key='route-proof'"))
+            step = {'policy_run_id': loop.run_id}
+            assert saved['request_hash'] == digest(original)
+            assert _route_request_matches(loop.db.conn, step, saved, receipt)
+            assert not _route_request_matches(loop.db.conn, step, saved, {**receipt, 'round_id': 'another-round'})
+            assert not _route_request_matches(loop.db.conn, step, saved, {**receipt, 'decision': {'action': 'changed'}})
+            assert not _route_request_matches(loop.db.conn, step, saved, {k:v for k,v in receipt.items() if k!='round_id'})
+    finally:
+        loop.db.close()
 
 
 @pytest.mark.parametrize("captured", [False, True])

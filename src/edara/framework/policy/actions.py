@@ -175,7 +175,8 @@ class ResearchActions:
         if saved["status"] == "done" and saved["result"]:
             prior = json.loads(saved["result"])
             from ..experiments.responsibility import enabled
-            if not (action == 'implement_experiment' and prior.get('status') in {'needs_resources','needs_design'} and enabled(self.db.conn)):
+            from .review_output_recovery import unfinished_review
+            if not unfinished_review(prior) and not (action == 'implement_experiment' and prior.get('status') in {'needs_resources','needs_design'} and enabled(self.db.conn)):
                 return prior
         try:
             with job_scope(self.db, job):

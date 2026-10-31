@@ -2,6 +2,10 @@
 
 字段纠错的完整 provider 容量拒绝沿原 `output-correction/v8` 槽位恢复：原拒绝保留为失败 processing，下一原槽位只把该次输出上限减半，复用已有 child profile reduction。输入材料、科学判断和原配置不变；派发和响应重放共用配置授权校验。只有完整错误响应、原请求／raw／费用／槽位均可核验时才保留未知费用并允许其他合法工作，未知传输不能获得此资格。R1 首次消费、恢复与资格检查统一核验 `consumed_output_receipt`，不能只读未纠错原响应。
 
+程序生成的 Review、修订和准备路由共用原请求核验：`PolicyScienceService._receipt` 在请求哈希计算后附加结果的 `round_id`，恢复时分开验证原请求哈希和原 Policy execution 的科研轮次。允许解释这个已知的系统附加字段，不忽略任何科学字段，也不改写旧回执；跨轮或内容变更仍拒绝。
+
+审核动作的 job 已完成不代表审核结果已经消费。原 bundle 与当前材料一致且仍有原纠错槽位（或已完成本地发布）时，Policy 回到原步骤、action job 和科学准入；父子 job 的 `pending/unavailable` 缓存不能代替已消费的独立结果。原 `technical_pending` 科研 outcome 保留，通过现有 `execution_commands/task_recovery_completion` 追加原审核完成回执，既不覆盖旧 outcome，也不重新购买独立审核。完成回执投影为当前科研进度，沿用原科研轮次并计入原停滞统计。耗尽、材料变化或无原准入不能借此恢复。
+
 ## X131：候选驱动主链（当前策略）
 
 新任务默认 `idea-first-evidence/v3`：Topic／RQ → 初步检索和可追溯正文 → 候选 Idea 草稿 → 实际依赖补证 → Idea 独立审核 → Method → Proposal → ExperimentPlan 独立审核 → 停止。草稿不获得科学资格；阶段 Reviewer 人数与既有 Gate 不变。全局来源清单、CoreSet 和全核心探索不再是新候选的前置购买义务；历史 v1/v2 请求仍按冻结契约核验，已有 Core Review 保留。

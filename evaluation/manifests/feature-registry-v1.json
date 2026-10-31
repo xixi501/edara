@@ -37862,7 +37862,8 @@
           "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
           "a86834fa45981a457102a6ce58cfcc36e1682c93",
           "78fb014e693621ffc17576dfe044ad1becee5e21",
-          "9aed1dc211bda15aec2421f7a43e85f95f121130"
+          "9aed1dc211bda15aec2421f7a43e85f95f121130",
+          "e2c680407ca540a705dfe6a7a2d997b4bd6502f7"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -38005,18 +38006,19 @@
             "Pending first revised CoreSet: exact target comparison identifies four reusable paid assessments after independent acceptance",
             "Original isolated step 36 with distinct coverage gaps sharing one research question; zero-call publication through the original recovery command",
             "Original partial batch step 39: exact paid atomize response, retained applicability notes and original download reused before next unpaid section",
-            "Original accepted Core revisions and exhausted proposal count preserved; linked fresh round creates no calls, budget reset or changes to old jobs and paid history."
+            "Original accepted Core revisions and exhausted proposal count preserved; linked fresh round creates no calls, budget reset or changes to old jobs and paid history.",
+            "Original linked-round step 3 independent source rejection publishes unchanged through the same recovery receipt with zero calls; step 4 becomes stale and source revision opens."
           ],
-          "manifest": "evaluation/manifests/core-progress-recovery-20261031.json",
+          "manifest": "evaluation/manifests/source-review-negative-20261031.json",
           "reason": null
         }
       },
       "result": {
-        "bound_commit": "9aed1dc211bda15aec2421f7a43e85f95f121130",
+        "bound_commit": "e2c680407ca540a705dfe6a7a2d997b4bd6502f7",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/core-progress-recovery-20261031.json",
+        "location": "evaluation/manifests/source-review-negative-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "ff23958d43f8ee0c54cc60ee5f3a1e6e37b1fb79ee447758ad91afb0dcdbf750",
+        "sha256": "7db429163015fc82b2f919d1b639a2e6c9bd299536d6eb105099c55a24ecba06",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -38030,7 +38032,8 @@
           "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
           "a86834fa45981a457102a6ce58cfcc36e1682c93",
           "78fb014e693621ffc17576dfe044ad1becee5e21",
-          "9aed1dc211bda15aec2421f7a43e85f95f121130"
+          "9aed1dc211bda15aec2421f7a43e85f95f121130",
+          "e2c680407ca540a705dfe6a7a2d997b4bd6502f7"
         ],
         "preserve_evidence": true
       }

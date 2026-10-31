@@ -450,14 +450,17 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
                     (item["decision"] == "dismissed" and not refs)):
                 _fail("review_output_invalid", f"Invalid or unsupported arbitration for {criterion}")
         else:
-            from ..policy.candidate_evidence import validate_finding
-            validate_finding(packet, criterion, item)
-            if (item["verdict"] not in VERDICTS or not isinstance(item["evidence_ids"], list) or
-                    any(not isinstance(ref, str) or ref not in evidence_ids for ref in item["evidence_ids"]) or
+            from .references import finding_reference_domains
+            refs = item["evidence_ids"]
+            if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
+                _fail("review_output_invalid", f"Invalid finding references for {criterion}")
+            allowed, required = finding_reference_domains(packet, criterion, evidence_ids=evidence_ids,
+                packet_refs={ref for ref in refs if _valid_ref(ref, packet, evidence_ids=evidence_ids)})
+            if (item["verdict"] not in VERDICTS or not set(refs) <= allowed or
+                    (item["verdict"] == "pass" and required is not None and not required.intersection(refs)) or
                     not isinstance(item["required_changes"], list) or
                     any(not isinstance(change, str) or not change.strip() for change in item["required_changes"]) or
-                    (item["verdict"] == "pass" and item["required_changes"]) or
-                    (criterion == "grounding" and item["verdict"] == "pass" and not item["evidence_ids"])):
+                    (item["verdict"] == "pass" and item["required_changes"])):
                 _fail("review_output_invalid", f"Contradictory or invalid finding for {criterion}")
             if field_changes:
                 refs = item['artifact_refs']

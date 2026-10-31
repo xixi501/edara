@@ -1,0 +1,128 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "48f3f6dfe2c1746175d1bd8f828fcf67092820ba",
+    "source_files": [
+      {
+        "path": "src/edara/framework/research/references.py",
+        "sha256": "af597bed82f5a6c0efaf0e58ee7c02857ed7d18c69e5d726d9e4763696cba2b7"
+      },
+      {
+        "path": "src/edara/framework/research/reviews.py",
+        "sha256": "23cd20d21441c36a70a77782d23040f4956ff378f565017e35c836ae624a9d4a"
+      },
+      {
+        "path": "src/edara/framework/execution/output_catalog.py",
+        "sha256": "1edbf702775edfb1a80c9bfe0604d91bb0bc15f5e34951f9b62af68e5a1dd2ef"
+      },
+      {
+        "path": "src/edara/framework/execution/output_projection.py",
+        "sha256": "70ca94b2af90bc47ee9ad1621a0982f286d82d49348d1e48775b6b87d05e6d02"
+      },
+      {
+        "path": "tests/framework/test_review_reference_contract.py",
+        "sha256": "a414af60eb0826edc927fdeb777afb607edc746d945474813bf10e07c87facb2"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "3025fbf7ad72835cdecc07dfe0d8c9e08f2fd6a0aa5ab8b75454a6f891bd95b3"
+      },
+      {
+        "path": "tests/framework/test_light_output_recovery.py",
+        "sha256": "cea62dbf28f159ca594be1fc56bf85a6c952b2194a89cd020f4edfd898f2a450"
+      },
+      {
+        "path": "tests/framework/test_review_short_alias_recovery.py",
+        "sha256": "e9991fe9d4a9a223d90742d717135c4b21a24cebf85de456edd59ecf41b316a0"
+      },
+      {
+        "path": "tests/framework/test_output_roles.py",
+        "sha256": "3da041491b3c930bedade51e2a2191febb8388101e1e9b3fb80fa59b952a6e51"
+      }
+    ],
+    "source_sha256": "296bbab1cdf52490bfbf9e160ede2e1e86162421f72663ca3e97d28c1cb270df",
+    "source_version": "1b5a0e79ae06f9dbe31dc3786630b3a4c5f0dc3871469ffb9ffbbe617d030dcd",
+    "changes": [
+      "Use a shared reference domain for Reviewer output schema and original scientific consumer at every research stage. Packet fields locate judgments; positive grounding and source checks still require real in-scope evidence.",
+      "Reinterpret an exact historical schema only against its original frozen packet; preserve raw bytes, requests, prior invalid processing, independent scientific findings and fees.",
+      "Restore a single omitted machine-ID character only when the original dimension, uniquely matching checklist source and exact complete citation already present in that finding all agree. Reject ambiguous, conflicting or uncited identities.",
+      "Reuse the existing original-call capacity/field-repair receipt chain even with no additional model turn remaining. Do not reset attempts or independently resample an opinion.",
+      "Reuse the same evidence index while walking the schema; avoid rescanning the whole packet for every field.",
+      "Expand four existing maintenance baseline commit abbreviations to their identical full Git IDs so registry evidence validates."
+    ],
+    "tests": {
+      "initial_related_suite": {
+        "passed": 200,
+        "failed": 6,
+        "seconds": 166.57,
+        "scope": [
+          "test_review_reference_contract",
+          "test_research_reviews",
+          "test_light_output_recovery",
+          "test_review_short_alias_recovery",
+          "test_capacity_recovery",
+          "test_schema_capacity_recovery",
+          "test_output_roles",
+          "test_policy_review_consumption",
+          "test_candidate_mainline"
+        ],
+        "failure": "Six older assertions still rejected retained undeclared fields or allowed current field-repair dispatch while simulating a historical pre-repair failure."
+      },
+      "updated_legacy_fixture_suite": {
+        "passed": 84,
+        "failed": 0,
+        "seconds": 1.91,
+        "scope": [
+          "test_light_output_recovery",
+          "test_review_short_alias_recovery",
+          "test_output_roles"
+        ]
+      },
+      "new_contract_tests": {
+        "passed": 27,
+        "included_in_initial_related_suite": true,
+        "scope": "All four stages, canonical and short refs, exact legacy schema, required evidence negatives, missing/foreign/mistyped refs, unique identity repair and ambiguous/uncited/cross-source negatives, original capacity rejection plus paid opinion plus exhausted failed repair resumed without resend."
+      },
+      "offline_plan_gate": {
+        "passed": 2,
+        "included_in_initial_related_suite": true,
+        "scope": "Fresh candidate strategy and same-round successor both pass typed packet references at Idea, Method, Proposal and ExperimentPlan, retaining paid source pause/resume and other recovery faults."
+      }
+    },
+    "historical_copy": {
+      "status": "passed",
+      "seconds": 658.1696116290987,
+      "original_operations_preserved": true,
+      "calls_and_review_counts_unchanged": true,
+      "original_attempts_preserved": true,
+      "original_failures_preserved": true,
+      "original_outcome_preserved": true,
+      "budget_unchanged": true,
+      "consumer_bound_to_original_paid_raw": true,
+      "review_completion": "needs_revision",
+      "findings": 48,
+      "pass_findings": 46,
+      "partial_findings": 2,
+      "remaining_extra_model_turns": 0,
+      "reset_recovery_count": false,
+      "next_model_call_prevented": true,
+      "real_model_calls": 0,
+      "live_database_writes": 0,
+      "earlier_diagnostic_attempts": "First full-copy attempt was interrupted during slow preflight. A second attempt under signal-based stack tracing exited with SIGSEGV before producing a result; cause was not established. The successful third attempt used an ordinary Python observer thread. These failed diagnostic copies and logs were retained."
+    },
+    "readonly_live_preview": {
+      "status": "ready",
+      "writes": 0,
+      "original_review_pending": true,
+      "remaining_extra_model_turns": 0,
+      "additional_model_calls": 0,
+      "topic_budget_microusd": 20000000,
+      "settled_cost_microusd": 10764622,
+      "unknown_hold_microusd": 4395230,
+      "available_microusd": 4840148
+    },
+    "boundary": "Engineering recovery publishes the original independent needs_revision outcome. It does not qualify the candidate or any later scientific stage. Continue scientific revision under the original Topic budget and stop at independently reviewed ExperimentPlan before experiments."
+  }
+}

@@ -172,7 +172,7 @@ def test_unknown_or_undefined_scientific_output_cannot_acquire_generic_contract(
 
 
 @pytest.mark.parametrize("extra", [None, "nonempty undeclared finding"])
-def test_live_reviewer_projection_retains_raw_and_never_resamples_a_blocked_slot(tmp_path, monkeypatch, extra):
+def test_live_reviewer_projection_retains_unconsumed_fields_without_resampling(tmp_path, monkeypatch, extra):
     from edara.framework.execution.context import execution_scope
     from edara.framework.p1a.db import Database
     from edara.framework.research.fake import FakeStageClient
@@ -195,16 +195,18 @@ def test_live_reviewer_projection_retains_raw_and_never_resamples_a_blocked_slot
             reviewers = _live_suite(db)
             bundle = _bundle(db, reviewers)
             result = run_bundle(db, bundle, reviewers)
-            assert result["status"] == ("pass" if extra is None else "unavailable")
+            assert result["status"] == "pass"
             attempts = get_bundle(db.conn, bundle)["attempts"]
-            expected_calls = 3 if extra is None else 1
+            expected_calls = 3
             assert len(attempts) == expected_calls
             assert all(json.loads(item["raw_json"])["risk_note"] == extra for item in attempts)
-            if extra is None:
-                assert all("risk_note" not in item["result"] for item in attempts)
-            else:
-                assert all(item["error_code"] == "output_contract_blocked" for item in attempts)
-                assert all(db.fetchone("SELECT status FROM jobs WHERE job_id=?", (item["job_id"],))["status"] == "blocked" for item in attempts)
+            assert all("risk_note" not in item["result"] for item in attempts)
+            if extra is not None:
+                from edara.framework.execution.correction import consumed_output_receipt
+                for attempt in attempts:
+                    receipt = consumed_output_receipt(db.conn, attempt['call_ids'][0])
+                    assert receipt['metadata']['unconsumed_fields'][0]['path'] == ['risk_note']
+                    assert receipt['metadata']['unconsumed_fields'][0]['value'] == extra
             run_bundle(db, bundle, reviewers)
             assert len(sent) == expected_calls
             assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == expected_calls

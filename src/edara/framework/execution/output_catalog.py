@@ -132,16 +132,17 @@ def _selection(packet):
     return _union(branches)
 
 
-def _review(packet, arbiter):
+def _review(packet, arbiter, *, field_references=True):
     from ..research.models import TRANSITIONS
     from ..research.reviews import _evidence_ids, _valid_ref
     material = packet["packet"]
     criteria = packet["disputed_criteria"] if arbiter else material["required_criteria"]
     evidence = sorted(_evidence_ids(material))
+    evidence_set = set(evidence)
     refs = set(evidence)
 
     def visit(value, path=""):
-        if path and _valid_ref("packet:" + path, material):
+        if path and _valid_ref("packet:" + path, material, evidence_ids=evidence_set):
             refs.add("packet:" + path)
         if isinstance(value, dict):
             for key, item in value.items():
@@ -170,6 +171,14 @@ def _review(packet, arbiter):
             if source_check:
                 item['properties']['evidence_ids'] = _strings(source_check['allowed_evidence_ids'])
                 passed['evidence_ids'] = {'minItems': 1}
+            if field_references:
+                from ..research.references import finding_reference_domains
+                allowed, required = finding_reference_domains(material, criterion,
+                    evidence_ids=evidence_set, packet_refs=refs)
+                item['properties']['evidence_ids'] = _strings(sorted(allowed))
+                if required is not None:
+                    passed['evidence_ids'] = {'minItems': 1,
+                        'contains': {'enum': sorted(required)} if required else False}
             if criterion.startswith("review_output:"):
                 item["properties"]["review_refs"] = _strings([key for key in material["required_criteria"] if not key.startswith("review_output:")])
                 item["properties"]["artifact_refs"] = _strings(sorted(ref for ref in refs if ref.startswith("packet:/target/payload/")))
@@ -441,7 +450,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if aliases:
             references = {"reference_aliases": aliases, "reference_fields": REVIEW_REFERENCE_FIELDS}
     plan_packet = kind == 'policy_author_experiment_plan' and packet.get('author_contract_version') in {'experiment-plan-design/v3','experiment-plan-design/v4'}
-    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
+    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if kind == "research_reviewer" or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
                           wire_version="selection-catalog/v1" if kind == "policy_selection" and
                           packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
                           **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),

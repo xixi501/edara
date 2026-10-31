@@ -26030,7 +26030,7 @@
           "tests/framework/test_output_roles.py::test_alignment_contract_preserves_negative_review_and_scope",
           "tests/framework/test_output_roles.py::test_flat_card_is_explicit_and_missing_scientific_fields_are_not_filled",
           "tests/framework/test_output_roles.py::test_unknown_or_undefined_scientific_output_cannot_acquire_generic_contract",
-          "tests/framework/test_output_roles.py::test_live_reviewer_projection_retains_raw_and_never_resamples_a_blocked_slot",
+          "tests/framework/test_output_roles.py::test_live_reviewer_projection_retains_unconsumed_fields_without_resampling",
           "tests/framework/test_output_source_waiting.py::test_slice_and_section_read_preserve_output_waiting",
           "tests/framework/test_policy_offer_integration.py::test_empty_topic_to_reviewed_proposal_uses_selected_offers_and_actual_scientific_services",
           "tests/framework/test_policy_offer_integration.py::test_seed_first_design_requires_actual_supplementary_search_only_when_requested",
@@ -38280,7 +38280,7 @@
         },
         "original_call_capacity_recovery": {
           "status": "accepted",
-          "baseline_commit": "2ecb7ba6b",
+          "baseline_commit": "2ecb7ba6b2474536a6921ac254808cecca598683",
           "reason": "Captured pure-model HTTP context rejection has no judgment. Reuse original correction slots, same logical messages and schema, child-only reduced output ceiling, exact receipts and retained billing. Wire the existing bounded recovery into original consumers without altering historical Review.",
           "evidence": "evaluation/manifests/original-capacity-recovery-20261031.json#maintenance",
           "source_sha256": "590492c11d7029de2e094fc377a339936597e2a2691587cda15c25396fb34613",
@@ -38288,7 +38288,7 @@
         },
         "candidate_query_projection": {
           "status": "accepted",
-          "baseline_commit": "c736d9e2c",
+          "baseline_commit": "c736d9e2c026b905bdab622a24ba99890da4d593",
           "reason": "Actual Review repeated all 58 query work lists in source_results, adding 1187200 duplicate characters. Reuse the existing candidate projection; emit each complete provider result once and retain exact v1 packets, scientific fields, failed providers and immutable raw history.",
           "evidence": "evaluation/manifests/candidate-query-projection-20261031.json#maintenance",
           "source_sha256": "3f1ac8d7229c9b2cda794d2d69362b4da0e7b3d824523b5a16ce86e184e6af33",
@@ -38296,7 +38296,7 @@
         },
         "source_progress_resume": {
           "status": "accepted",
-          "baseline_commit": "69114de8f",
+          "baseline_commit": "69114de8f5549f2387df11cd4e95396f25b80c9f",
           "reason": "Original unreviewed-candidate source tasks become stale after their own query progress changes derived search obligations during pause. Reuse existing task-bound continuation, preserve new-review and scientific-change guards, and verify paid source responses survive pause through Plan Gate.",
           "evidence": "evaluation/manifests/source-progress-continuation-20261031.json#maintenance",
           "source_sha256": "1ee83c9f759d26573aadb1f00ee2ff9696bc2ed73ce9c369640088ceb42d3bdc",
@@ -38304,11 +38304,19 @@
         },
         "incomplete_presentation_fence": {
           "status": "accepted",
-          "baseline_commit": "ae34d9cbb",
+          "baseline_commit": "ae34d9cbbcd2a6e816734033cc26ab9e2a550e6c",
           "reason": "A complete settled source result contains one complete strict JSON object after an unterminated Markdown opening fence. Reuse the existing bounded fenced-object interpretation; preserve all JSON and raw bytes, route remaining field defects to the existing shared correction, and reject incomplete/ambiguous values.",
           "evidence": "evaluation/manifests/open-fence-output-recovery-20261031.json#maintenance",
           "source_sha256": "719fde0b87cc466219bfcea4765577e4d56c9b3a1afeb3cad8345da9694eda40",
           "source_version": "129a3c50861828ce5133890ac4eedd338bba76a0e3b414679a8c18988bcd8004"
+        },
+        "review_reference_contract": {
+          "status": "accepted",
+          "baseline_commit": "48f3f6dfe2c1746175d1bd8f828fcf67092820ba",
+          "reason": "Unify packet field and evidence reference domains across the Reviewer schema and consumer. Preserve grounding/source evidence obligations, frozen requests, raw findings and all costs. Reuse append-only local output processing to consume previously paid opinions without another model turn; avoid repeated whole-packet scans while building the reference schema.",
+          "evidence": "evaluation/manifests/review-reference-contract-20261101.json#maintenance",
+          "source_version": "1b5a0e79ae06f9dbe31dc3786630b3a4c5f0dc3871469ffb9ffbbe617d030dcd",
+          "source_sha256": "296bbab1cdf52490bfbf9e160ede2e1e86162421f72663ca3e97d28c1cb270df"
         }
       }
     }

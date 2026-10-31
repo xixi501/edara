@@ -134,6 +134,18 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
     from tests.framework.test_policy_experiments import PlanAuthor
     from tests.framework.test_policy_research_loop import TracingDispatcher
     from tests.framework.test_research_plan_workflow import PlanWorkflowPolicy, verify_topic
+    from edara.framework.research.fake import FakeStageClient
+
+    # The same packet-reference contract must survive every stage consumer.
+    original_opinion = FakeStageClient.response
+    typed_review_stages = set()
+    def cite_actual_question(self, request):
+        value = original_opinion(self, request)
+        if request.get('role') == 'reviewer' and 'alignment' in value.get('items', {}):
+            value['items']['alignment']['evidence_ids'].append('packet:/topic/questions/0')
+            typed_review_stages.add(request['stage'])
+        return value
+    monkeypatch.setattr(FakeStageClient, 'response', cite_actual_question)
 
     class CandidateThenPlan(PlanWorkflowPolicy):
         def select(self, offers, observation, **kwargs):
@@ -300,6 +312,7 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 audit_model=selector, config=config, run_id=loop.run_id, execution_id=loop.execution_id, resume=True)
             result = loop.run()
         assert result['status'] == 'plan_reviewed', result
+        assert typed_review_stages >= {'idea', 'method', 'proposal', 'experiment_plan'}
         assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?', (screened[0]['job_id'],))) == screened[0]
         assert screen_calls and [dict(r) for r in db.fetchall('SELECT * FROM calls WHERE job_id=? ORDER BY rowid',
             (screened[0]['job_id'],))] == screen_calls

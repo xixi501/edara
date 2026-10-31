@@ -83,7 +83,14 @@ def test_short_alias_requires_the_original_frozen_scope(fault):
         request["output_contract"] = frozen
     else:
         raw["score"] = 0.75
-    assert recover_projection(raw, contract, request) is None
+    recovered = recover_projection(raw, contract, request)
+    if fault == 'unknown_scientific_field':
+        assert recovered['payload']['items']['grounding']['evidence_ids'] == ['evidence-original']
+        assert recovered['payload']['items']['grounding']['reason'] == raw['items']['grounding']['reason']
+        assert recovered['metadata']['unconsumed_fields'][0]['path'] == ['score']
+        assert recovered['metadata']['unconsumed_fields'][0]['value'] == 0.75
+    else:
+        assert recovered is None
 
 
 def test_canonical_evidence_id_that_looks_short_is_not_reinterpreted():
@@ -123,6 +130,7 @@ def test_saved_short_alias_votes_recover_without_sending_or_rewriting_history(db
         bundle = reviews.get_bundle(db.conn, bundle_id)
         with monkeypatch.context() as old:
             old.setattr("edara.framework.execution.output_projection.recover_projection", lambda *args: None)
+            old.setattr("edara.framework.execution.shape_recovery.eligible", lambda *args: False)
             for reviewer in reviewers:
                 reviews._perform(db, bundle, reviewer, role="reviewer")
     assert len(sent) == 3

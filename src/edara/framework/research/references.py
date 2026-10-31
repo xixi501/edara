@@ -11,6 +11,19 @@ REVIEW_REFERENCE_FIELDS = (
     "/carried_limits/*/evidence_refs/*",
 )
 
+def finding_reference_domains(packet, criterion, *, evidence_ids, packet_refs):
+    """One reference rule for schema generation and scientific consumption.
+
+    Field citations locate what was judged; they never establish source support.
+    None means no positive evidence obligation; an empty set cannot meet one.
+    """
+    from ..policy.candidate_evidence import check_for
+    check = check_for(packet, criterion)
+    if check:
+        allowed = set(check['allowed_evidence_ids']) & set(evidence_ids)
+        return allowed, allowed
+    return set(packet_refs), set(evidence_ids) if criterion == 'grounding' else None
+
 
 def review_catalog(packet):
     from .reviews import _evidence_ids, _valid_ref

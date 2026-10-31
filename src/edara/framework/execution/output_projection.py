@@ -15,6 +15,80 @@ ATOMIZER_LIMITATION_VERSION = "output-atomizer-limitations/v1"
 REVIEW_PACKET_ECHO_VERSION = "output-review-packet-echo/v1"
 UNCONSUMED_VERSION = "output-undeclared-fields/v1"
 EMPTY_COLLECTION_VERSION = "output-empty-collections/v1"
+REVIEW_REFERENCE_VERSION = "output-review-reference-types/v1"
+REVIEW_CHECK_ID_VERSION = "output-review-check-identity/v1"
+
+
+def _review_check_identities(candidate, contract, request, packet):
+    """Restore a single omitted ID character only from a redundant exact citation.
+
+    No title/prose matching, target selection or finding replacement is allowed.
+    Every dimension of the same damaged identity must bind the same source.
+    """
+    if contract.role != 'research_reviewer' or not isinstance(candidate.get('items'), dict):
+        return []
+    try:
+        if OutputContract.model_validate(request.get('output_contract')) != contract:
+            return []
+        from ..research.references import normalize_review_output
+        normalized = normalize_review_output(candidate, packet)
+    except (FrameworkError, ValueError, TypeError):
+        return []
+    checks = packet.get('candidate_evidence', {}).get('checklist', [])
+    known = {c['atom_id'] for c in checks if c.get('atom_id')}
+    replacements, sources = {}, {}
+    for key, item in normalized['items'].items():
+        if key in packet['required_criteria'] or not key.startswith('source:') or not isinstance(item, dict):
+            continue
+        identity, separator, dimension = key[len('source:'):].rpartition(':')
+        refs = item.get('evidence_ids')
+        if not separator or identity in known or not isinstance(refs, list) or any(not isinstance(r, str) for r in refs):
+            continue
+        matches = [c for c in checks if c.get('dimension') == dimension and c.get('atom_id') in refs
+            and c['criterion'] in packet['required_criteria']
+            and c['criterion'] == 'source:' + c['atom_id'] + ':' + dimension
+            and len(c['atom_id']) == len(identity) + 1
+            and any(c['atom_id'][:i] + c['atom_id'][i+1:] == identity for i in range(len(c['atom_id'])))
+            and set(refs) <= set(c['allowed_evidence_ids'])]
+        if len(matches) != 1:
+            continue
+        match = matches[0]
+        if (match['criterion'] in candidate['items'] or match['criterion'] in replacements.values()
+                or identity in sources and sources[identity] != match['atom_id']):
+            return []
+        replacements[key] = match['criterion']
+        sources[identity] = match['atom_id']
+    if not replacements:
+        return []
+    candidate['items'] = {replacements.get(key, key): value for key, value in candidate['items'].items()}
+    return [{'rule': 'redundant_source_check_identity', 'path': ['items'], 'before': key,
+             'after': value, 'identity_basis': 'original_checklist_dimension_and_exact_item_citation'}
+            for key, value in replacements.items()]
+
+
+def _review_reference_contract(contract, request):
+    """Interpret an exact old Reviewer schema against its own packet domains.
+
+    This changes only reference typing. The saved schema, wire, scientific
+    judgments and source-evidence duties remain independently verifiable.
+    """
+    if contract.role != 'research_reviewer' or contract.semantic_validator != 'research_reviewer/v1':
+        return None
+    try:
+        if OutputContract.model_validate(request.get('output_contract')) != contract:
+            return None
+        from .output_catalog import _review
+        from ..research.references import reference_aliases, REVIEW_REFERENCE_FIELDS
+        delivered = json.loads(request['user'])
+        aliases = reference_aliases(delivered['packet'])
+        if (dict(contract.reference_aliases) != aliases or
+                tuple(contract.reference_fields) != (REVIEW_REFERENCE_FIELDS if aliases else ()) or
+                contract.output_schema != _review(delivered, False, field_references=False)):
+            return None
+        return contract.model_copy(update={'output_schema': _review(delivered, False),
+                                          'semantic_validator': 'research_reviewer/v2'})
+    except (FrameworkError, ValueError, TypeError, KeyError):
+        return None
 
 
 def _exact_members(value, expected):
@@ -124,6 +198,7 @@ def recover_projection(raw, contract, request):
     from .output_wire import wire_schema
     candidate, changes, metadata = deepcopy(raw), [], {}
     short_alias_changes = []
+    check_id_changes = []
     if not isinstance(candidate, dict) or not isinstance(request, dict):
         return None
     frozen = request.get("output_contract")
@@ -187,6 +262,8 @@ def recover_projection(raw, contract, request):
         if replacements:
             candidate, mapped = project_references(candidate, replacements, REVIEW_REFERENCE_FIELDS)
             changes.extend({**change, "rule": "unique_packet_path"} for change in mapped)
+        check_id_changes = _review_check_identities(candidate, contract, request, packet)
+        changes.extend(check_id_changes)
     from .output_diagnostics import project_explanations
     candidate, annotations, annotated = project_explanations(candidate, contract)
     if annotations:
@@ -212,15 +289,28 @@ def recover_projection(raw, contract, request):
         if empty:
             metadata['unconsumed_collection_members'] = empty
             changes.extend({'rule': 'frozen_empty_collection', **item} for item in empty)
-    if not changes:
-        return None
     try:
         value = decode_output(candidate, contract)
     except OutputIssue:
+        interpreted = _review_reference_contract(contract, request)
+        if interpreted is None:
+            return None
+        try:
+            value = decode_output(candidate, interpreted)
+        except OutputIssue:
+            return None
+        changes.append({'rule': 'verified_packet_reference_domains',
+            'original_schema_sha256': digest(contract.output_schema),
+            'interpreted_schema_sha256': digest(interpreted.output_schema)})
+        return {**value, 'metadata': {**metadata, **value['metadata']},
+                'changes': [*changes, *value['changes']],
+                'recovery_protocol': REVIEW_REFERENCE_VERSION}
+    if not changes:
         return None
     return {**value, "metadata": {**metadata, **value["metadata"]},
             "changes": [*changes, *value["changes"]],
-            "recovery_protocol": (EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
+            "recovery_protocol": (REVIEW_CHECK_ID_VERSION if check_id_changes else
+                                  EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
                                   ATOMIZER_LIMITATION_VERSION if limitation_changes else
                                   EVIDENCE_ALIAS_VERSION if short_alias_changes else
                                   "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}

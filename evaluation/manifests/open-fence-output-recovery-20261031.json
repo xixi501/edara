@@ -3,7 +3,7 @@
   "maintenance": {
     "status": "accepted",
     "feature_id": "P333-X131",
-    "baseline_commit": "ae34d9cbb",
+    "baseline_commit": "ae34d9cbbcd2a6e816734033cc26ab9e2a550e6c",
     "source_files": [
       {
         "path": "src/edara/framework/execution/json_syntax.py",

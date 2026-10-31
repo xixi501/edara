@@ -102,7 +102,11 @@ def test_old_envelope_echo_must_match_each_supplied_machine_member(fault):
     elif fault == "unknown_metadata":
         raw["contract"]["invented_field"] = "This was not in the request"
     recovered = recover_projection(raw, contract, request)
-    if fault:
+    if fault == 'unknown_science':
+        assert recovered['payload'] == opinion()
+        assert recovered['metadata']['unconsumed_fields'][0]['path'] == ['new_requirement']
+        assert recovered['metadata']['unconsumed_fields'][0]['value'] == raw['new_requirement']
+    elif fault:
         assert recovered is None
     else:
         assert recovered["payload"] == opinion() and raw == original
@@ -145,6 +149,8 @@ def test_saved_original_path_error_recovers_without_rebuy_or_overwriting_failure
         db.conn.commit()
         with monkeypatch.context() as old_processor:
             old_processor.setattr("edara.framework.execution.output_projection.recover_projection", lambda *args: None)
+            # Capture the historical failure before field-repair dispatch existed.
+            old_processor.setattr("edara.framework.execution.shape_recovery.eligible", lambda *args: False)
             with pytest.raises(OutputIssue):
                 client.complete_json(request["system"], request["user"], job_id="original-review",
                                      kind="research_reviewer", output_contract=contract)

@@ -2,6 +2,8 @@
 
 ## 2026-10-31 最新维护：X130
 
+任务边界修复已提交并同步（实现 `78fb014e6`、验收 `54d05b1c6`）。真实只读预检通过后，原批次恢复回执把 revision 21 接到 paused/revision 22，原启动器接续到 running/revision 23；预算、原第 39 步 partial outcome 和故障回执不变。具名会话 `edara-mainline-live-boundaries`，日志 `mainline-recovery-20261031/live-boundaries-worker.log`，worker PID 373756、epoch 80；Workbench 与五分钟只读监测已重启。启动先接回原失败成员，不能据此宣称科学完成；继续以 `plan_reviewed` 为目标，不启动实验。以下为修复前及离线验收现场。
+
 本段优先于下列旧启动快照：第 38 步第二轮 Core Review 已接受；第 39 步一个来源提取因完整 JSON 后附注被隔离，第 42 步另一核心评估 sufficient。第 43 步普通搜索菜单漏扣 Topic 已用额度，第 44 步分组检索准备审核时误用单条 ID，当前 failed/revision 21、无 worker。修复共用检索成员／额度契约，并把审核准备故障接入任务隔离；原技术恢复支持批次成员，旧 partial outcome 和成功成员保留。来源按同任务 HTTP 回执和字节哈希接回已解析文档，不重新下载；块外限制说明保留在处理回执，原科学判断不变。
 
 源码 `d4af313a` 完成 589 项通过、1 个测试编排错误，相关夹具更正后 427 项补验通过；最终组合链 1 项通过（167.38 秒），历史副本 0 模型调用／0 新审核，原 calls、operations、raw、attempts、settlements、reviews 和 partial outcome 摘要不变，停在下一节尚未付费 atomize 前。早期副本因尚无下载／解析绑定而触及禁止网络边界，该失败日志保留；修复后最终副本通过且加载源码摘要始终一致。证据在 staging 的 `mainline-recovery-20261031/boundary-recovery`，快照 `mainline-recovery-20261031/before-boundary-recovery.sqlite`。累计结算 8,346,334 microUSD，unknown 占用 1,543,720，可用 10,109,946，总额仍为 20 美元。下一步完成真实只读预检后应用原技术恢复并续跑；不新建科研记录代替旧结果，不实验。下文为历史现场。

@@ -1,0 +1,241 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "feature_id": "P333-X130",
+  "status": "accepted",
+  "source_version": "d4af313a52a08f6493ad9e7180440c4a0450d2f1debeed5e56912d8887d03ff2",
+  "bound_commit": "78fb014e693621ffc17576dfe044ad1becee5e21",
+  "scope": "Shared grouped-search audit and Topic quotas; complete fenced JSON notes; audit task isolation and original batch recovery with immutable partial history; exact downloaded-byte binding before extraction publication.",
+  "prior_acceptance": {
+    "location": "evaluation/manifests/coverage-gap-contract-20261031.json",
+    "sha256": "9d4250f0078298ac205d3480b12109fa37cce07a208736acc7f11c30d40ad9a0",
+    "bound_commit": "a86834fa45981a457102a6ce58cfcc36e1682c93"
+  },
+  "checks": {
+    "shared_bounds": true,
+    "bounded_recovery": true,
+    "reviewed_core_revision": true,
+    "history_preserved": true,
+    "independent_gate_complete": true
+  },
+  "test_runs": [
+    {
+      "name": "initial",
+      "passed": 52,
+      "failed": 2,
+      "seconds": 3.91,
+      "sha256": "966b9eb295d2bc418bdefed8e9405f217315331be3e2414442302338f34eb644"
+    },
+    {
+      "name": "initial-rerun",
+      "passed": 54,
+      "failed": 0,
+      "seconds": 3.66,
+      "sha256": "fc45f50e7fa1a6d59e8a2b43a3ac221e80e50d4d3601be55a29471f013a9e83e"
+    },
+    {
+      "name": "recovery",
+      "passed": 468,
+      "failed": 0,
+      "seconds": 26.01,
+      "sha256": "1f501bd30ea81b84ec13c76411190c20e0b66d54c30e9b288545bfffa70b6346"
+    },
+    {
+      "name": "boundaries",
+      "passed": 32,
+      "failed": 1,
+      "seconds": 4.76,
+      "sha256": "3c5e372c90cd7b4a584e6f69cf822616a52848ff79d640e233104d6bb7f90ae3"
+    },
+    {
+      "name": "boundaries-rerun",
+      "passed": 459,
+      "failed": 0,
+      "seconds": 27.48,
+      "sha256": "58c4ce9784e9f745e343902461d935dbc7b79c944edf9f39dbdb6c507ec194de"
+    },
+    {
+      "name": "chain",
+      "passed": 0,
+      "failed": 1,
+      "seconds": 163.23,
+      "sha256": "ddba6912da3202a809f3c431bf3f11ac64cecf1fe41e5f0a95cf0a2efc18d7a2"
+    },
+    {
+      "name": "chain-rerun",
+      "passed": 0,
+      "failed": 1,
+      "seconds": 6.5,
+      "sha256": "5273f3be94fdc051a08e8bb14bded9cbf36d2e45a9b9d5f080393c7be9b53d65"
+    },
+    {
+      "name": "chain-batch",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 168.02,
+      "sha256": "b74e31ca6f9172c3c67294f4abaa81be7378977c8c992ecc9e5cf71abee68714"
+    },
+    {
+      "name": "final-focused",
+      "passed": 542,
+      "failed": 2,
+      "seconds": 127.1,
+      "sha256": "b909c917cc0123dccf93955a0ce111a15967dc8ca5e1d7d1ce002561768690bb"
+    },
+    {
+      "name": "controls-final",
+      "passed": 450,
+      "failed": 1,
+      "seconds": 101.12,
+      "sha256": "8e1bbcee43d54870c970979195afa9f3626114288751f02bde86be2f293fa2fe"
+    },
+    {
+      "name": "sources-controls",
+      "passed": 102,
+      "failed": 0,
+      "seconds": 90.36,
+      "sha256": "a3ec23a24748a11cd18ca829d134b22eaeefee875da439f464bd57b71646e194"
+    },
+    {
+      "name": "source-accounting-final",
+      "passed": 518,
+      "failed": 1,
+      "seconds": 33.3,
+      "sha256": "9f1959c1082ac1bea27c35b6cb380f933ea777ee43bc8fbf4aa177d4104c9f9a"
+    },
+    {
+      "name": "accepted",
+      "passed": 589,
+      "failed": 1,
+      "seconds": 117.64,
+      "sha256": "84d64e93605be660c04a744478acc7de3e6d994fadf3c1b241ca00b366860e96"
+    },
+    {
+      "name": "accounting-accepted",
+      "passed": 441,
+      "failed": 1,
+      "seconds": 25.72,
+      "sha256": "d916cea02884c92070a3b8137587bef579172c9142311701f166051c1de72cc1"
+    },
+    {
+      "name": "accounting-final-rerun",
+      "passed": 427,
+      "failed": 0,
+      "seconds": 23.3,
+      "sha256": "9ab4bbef538506713618d5d45978ee90e1c00971b1ebc4c6b1a5d002a3762326"
+    },
+    {
+      "name": "chain-accepted",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 167.38,
+      "sha256": "f6b9e439c64d8760de375baae69c1081617c6978b8376df0f6f85af8b15c71df"
+    }
+  ],
+  "historical_replay": {
+    "passed": true,
+    "source_version": "d4af313a52a08f6493ad9e7180440c4a0450d2f1debeed5e56912d8887d03ff2",
+    "real_model_calls": 0,
+    "new_reviews": 0,
+    "paid_history_unchanged": true,
+    "budget_unchanged": true,
+    "original_failures_retained": true,
+    "partial_batch_record_unchanged": true,
+    "notes_retained": true,
+    "recovery_kind": "batch_member"
+  },
+  "replay_boundary": "The next previously unpurchased atomize section; no transport or new scientific review in replay.",
+  "replay_evidence_sha256": "2801fb53919bb61528ea2dd90821cd13a75575827553f07af85b4ee00dae2754",
+  "read_only_preflight_sha256": "6f4e6a4976a114cc2b5c5778e051c69a16925f81b89980fe9ee4c8c41f5938ac",
+  "failed_replay_sha256": "a89410545fc3fba4bd104643526d082a456a56933aee663f1d7a316fef9ed736",
+  "validation_notes": [
+    "Final combined suite had 589 passes and one fixture placement error. The whole affected mainline suite passed all 427 tests after restoring the adjacent negative assertion to its original test. Production code did not change after that suite began.",
+    "Earlier fixture failures and stale assertions are retained: frozen scope is system-bound, task isolation replaces global failure, and historical terminal recovery now explicitly simulates the pre-isolation boundary.",
+    "Grouped conclusion now passes selection, independent audit and formal publication; failures before and inside audit recover the original choice without another selection.",
+    "The complete fixture runs original batch isolation, pause, explicit recovery, successful sibling reuse and the independent Plan Gate. Scientific gates and the no-experiment boundary remain active.",
+    "The first historical replay exposed re-downloading an already parsed but unpublished source. Exact same-task download receipt, event and content hash now bind the original document; final replay forbids all external I/O.",
+    "Final historical replay and preflight use the identical loaded source hash. Calls, operations, raw responses, attempts, settlements, reviews, partial outcome and original failure receipts are unchanged. Only verified processing and original consumers progress.",
+    "The real execution is failed revision 21 with no worker at acceptance. Subsequent authorized continuation must retain the Topic budget and independent scientific gates."
+  ],
+  "inputs": [
+    {
+      "path": "src/edara/framework/execution/json_syntax.py",
+      "sha256": "b811efb615e244b6b11c869cf366aa77f9673584bff6e30f73fadb909d008cc4"
+    },
+    {
+      "path": "src/edara/framework/execution/operations.py",
+      "sha256": "f6cc29b86d18bf862509973db74828d384ace15a50f91236206dea4daa9935dd"
+    },
+    {
+      "path": "src/edara/framework/execution/output.py",
+      "sha256": "585c0ade2a359180b8b1ceee226cf1dc1200c217daf961c3c8e5bb2533eb0057"
+    },
+    {
+      "path": "src/edara/framework/policy/actions.py",
+      "sha256": "e79d149d5e864a52a2ebdd2fab8531e31891a9a0d1400e75b95eec13a765ca74"
+    },
+    {
+      "path": "src/edara/framework/policy/atom_evidence.py",
+      "sha256": "dcb41c0e7b46582c5db5155ca9e57a1f55c039e44ba989cd467bb02524ca672e"
+    },
+    {
+      "path": "src/edara/framework/policy/failure_recovery.py",
+      "sha256": "81a778b50b247e0e52f84e5e686af708ab49cb1f2a13070a40b5181e33c42f2c"
+    },
+    {
+      "path": "src/edara/framework/policy/loop.py",
+      "sha256": "5e2cf11f8d3d3046cd43a74a5b25dbfa85d6ce9dd9508a88e53bc8d460ae42b4"
+    },
+    {
+      "path": "src/edara/framework/policy/offers.py",
+      "sha256": "2867bc63c4ad272ef4f17819a5849cccf5836b185d68e2a91e73366451c79408"
+    },
+    {
+      "path": "src/edara/framework/policy/research_observation.py",
+      "sha256": "a30542e1cb4dab6440d9961d56caf29fa68afb7a3e3518003b244b643c739e32"
+    },
+    {
+      "path": "src/edara/framework/policy/research_scope.py",
+      "sha256": "42f210bb0b5c5a2c4358ca04d7ee72b32a2b2bf21d3ad3bf0776e4948aa477bc"
+    },
+    {
+      "path": "src/edara/framework/policy/technical_recovery.py",
+      "sha256": "1b8ccb3fcf37bfabc88cb6b81b135e8091daea4634cba3af760fa79b20708aa0"
+    },
+    {
+      "path": "src/edara/framework/scout/admission.py",
+      "sha256": "d68ada9a4a493481fb149b337761003f8da0bc28d40c569ccc3d6c5ba0c1b58c"
+    },
+    {
+      "path": "tests/framework/test_atom_evidence_loop.py",
+      "sha256": "ff2dd8cc2f3cd96e3fdee14665ee688382943e4d526dafb1cd3ef4048dddde63"
+    },
+    {
+      "path": "tests/framework/test_fresh_topic_workflow.py",
+      "sha256": "3afd50df3611903b4eada6479f6568c51d61993064e838fcb5d4008e9414bbea"
+    },
+    {
+      "path": "tests/framework/test_grouped_search_dispositions.py",
+      "sha256": "732182c78acaecf5a841d588e20bc602d6e6371e0f78cb6d80bd1a50348f781c"
+    },
+    {
+      "path": "tests/framework/test_json_recovery_operations.py",
+      "sha256": "f1f0b958c48536783aeaa499f466b497924deeed84595f93eb66a3e859b0bfb8"
+    },
+    {
+      "path": "tests/framework/test_mainline_recovery.py",
+      "sha256": "3fe496420aa0e718483431d7a897037fc9bcfd1345d6d50a8c2d133871ab39c9"
+    },
+    {
+      "path": "tests/framework/test_policy_search_contract.py",
+      "sha256": "33dec5d40a8007307ac116f32693f60169d5ddf5f09004fa68fbd7868fa077dd"
+    },
+    {
+      "path": "tests/framework/test_preparation_live_wiring.py",
+      "sha256": "7a0c6d718c8af71e056bd02748af443ace5ac9117ffabb59fdd9ad37b5c92053"
+    },
+    {
+      "path": "tests/framework/test_source_reading_projection.py",
+      "sha256": "e522ca2d04f37a265f7d613a057333d26bad46b6236c0e83d3f86c4b78bd727a"
+    }
+  ]
+}

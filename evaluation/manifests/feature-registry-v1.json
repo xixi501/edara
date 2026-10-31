@@ -37860,7 +37860,8 @@
           "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
           "6b62728133d544a632cf14c757affbbdc00274a0",
           "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
-          "a86834fa45981a457102a6ce58cfcc36e1682c93"
+          "a86834fa45981a457102a6ce58cfcc36e1682c93",
+          "78fb014e693621ffc17576dfe044ad1becee5e21"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -37871,7 +37872,9 @@
           "docs/handoffs/focused-parallel-live-2026-10-30.md",
           "docs/plan.md",
           "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/json_syntax.py",
           "src/edara/framework/execution/model_recovery.py",
+          "src/edara/framework/execution/operations.py",
           "src/edara/framework/execution/output.py",
           "src/edara/framework/execution/output_catalog.py",
           "src/edara/framework/execution/output_contract.py",
@@ -37879,6 +37882,7 @@
           "src/edara/framework/execution/output_projection.py",
           "src/edara/framework/execution/output_wire.py",
           "src/edara/framework/execution/shape_recovery.py",
+          "src/edara/framework/execution/store.py",
           "src/edara/framework/p1a/client.py",
           "src/edara/framework/policy/action_contract.py",
           "src/edara/framework/policy/actions.py",
@@ -37898,25 +37902,31 @@
           "src/edara/framework/policy/technical_recovery.py",
           "src/edara/framework/policy/topic_core.py",
           "src/edara/framework/policy/topic_core_contracts.py",
+          "src/edara/framework/scout/admission.py",
           "src/edara/framework/ui/static/views.js",
+          "tests/framework/test_atom_evidence_loop.py",
           "tests/framework/test_atom_evidence_sources.py",
           "tests/framework/test_core_exploration_recovery.py",
           "tests/framework/test_core_review_auto_completion.py",
           "tests/framework/test_core_review_completion.py",
           "tests/framework/test_core_revision_recovery.py",
+          "tests/framework/test_core_source_selection.py",
+          "tests/framework/test_execution_service.py",
           "tests/framework/test_fresh_topic_workflow.py",
+          "tests/framework/test_grouped_search_dispositions.py",
+          "tests/framework/test_initial_search_recovery.py",
+          "tests/framework/test_json_recovery_operations.py",
           "tests/framework/test_mainline_recovery.py",
           "tests/framework/test_output_correction.py",
           "tests/framework/test_output_recovery_policy.py",
           "tests/framework/test_policy_frozen_task.py",
-          "tests/framework/test_topic_core_contracts.py",
-          "src/edara/framework/execution/store.py",
-          "tests/framework/test_execution_service.py",
           "tests/framework/test_policy_material_window.py",
           "tests/framework/test_policy_offers.py",
           "tests/framework/test_policy_scope_reobserve.py",
-          "tests/framework/test_initial_search_recovery.py",
-          "tests/framework/test_core_source_selection.py"
+          "tests/framework/test_policy_search_contract.py",
+          "tests/framework/test_preparation_live_wiring.py",
+          "tests/framework/test_source_reading_projection.py",
+          "tests/framework/test_topic_core_contracts.py"
         ]
       },
       "acceptance": {
@@ -37938,7 +37948,11 @@
           "tests/framework/test_mainline_recovery.py::test_empty_collection_projection_cannot_remove_required_or_possible_evidence",
           "tests/framework/test_core_exploration_recovery.py::test_empty_reference_projection_retains_opinion_but_cannot_establish_support",
           "tests/framework/test_core_revision_recovery.py::test_changed_member_limitations_require_a_new_assessment",
-          "tests/framework/test_core_revision_recovery.py::test_reuse_still_rejects_changed_scientific_material"
+          "tests/framework/test_core_revision_recovery.py::test_reuse_still_rejects_changed_scientific_material",
+          "tests/framework/test_grouped_search_dispositions.py::test_grouped_choice_audit_failure_recovery_and_formal_conclusion",
+          "tests/framework/test_mainline_recovery.py::test_same_audit_recovery_does_not_count_its_paid_correction_twice",
+          "tests/framework/test_source_reading_projection.py::test_completed_download_binds_parsed_source_before_extraction_publication",
+          "tests/framework/test_policy_search_contract.py::test_replaying_original_search_does_not_spend_its_reservation_twice"
         ],
         "metrics": [
           {
@@ -37978,18 +37992,19 @@
             "Saved current Policy step 11,12,13 outputs",
             "Original isolated step 28 with two impossible empty-enum repairs; zero-call publication through the immutable recovery command",
             "Pending first revised CoreSet: exact target comparison identifies four reusable paid assessments after independent acceptance",
-            "Original isolated step 36 with distinct coverage gaps sharing one research question; zero-call publication through the original recovery command"
+            "Original isolated step 36 with distinct coverage gaps sharing one research question; zero-call publication through the original recovery command",
+            "Original partial batch step 39: exact paid atomize response, retained applicability notes and original download reused before next unpaid section"
           ],
-          "manifest": "evaluation/manifests/coverage-gap-contract-20261031.json",
+          "manifest": "evaluation/manifests/task-boundary-recovery-20261031.json",
           "reason": null
         }
       },
       "result": {
-        "bound_commit": "a86834fa45981a457102a6ce58cfcc36e1682c93",
+        "bound_commit": "78fb014e693621ffc17576dfe044ad1becee5e21",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/coverage-gap-contract-20261031.json",
+        "location": "evaluation/manifests/task-boundary-recovery-20261031.json",
         "schema_version": "edara.engineering-validation/v1",
-        "sha256": "9d4250f0078298ac205d3480b12109fa37cce07a208736acc7f11c30d40ad9a0",
+        "sha256": "1d2fa6532b7d23781b88a8d59fe88e3aeb31c9b3eaa652e8258f23b9d74dd740",
         "verdict": "accepted",
         "verdict_field": "status"
       },
@@ -38001,7 +38016,8 @@
           "d0cb7f22c527b9990a7efb5d82c676378d3b7894",
           "6b62728133d544a632cf14c757affbbdc00274a0",
           "13e6c0f5ce42967cd1cca2e8340468b592a9b466",
-          "a86834fa45981a457102a6ce58cfcc36e1682c93"
+          "a86834fa45981a457102a6ce58cfcc36e1682c93",
+          "78fb014e693621ffc17576dfe044ad1becee5e21"
         ],
         "preserve_evidence": true
       }

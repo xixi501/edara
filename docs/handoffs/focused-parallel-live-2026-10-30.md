@@ -2,6 +2,8 @@
 
 ## 2026-10-31 最新维护：X130
 
+最新启动：语法／字段恢复实现 `236e6c1e4`、验收 `418342f18` 已同步。真实只读预检确认原任务仍余一次字段纠错、原费用和 20 美元预算不变；同一 execution 已普通 resume 到 running/revision 5、worker epoch 84。会话 `edara-syntax-fields-live`，入口 `run-syntax-fields.sh`，日志 `mainline-recovery-20261031/syntax-fields-worker.log`；启动证据 `syntax-fields/live-start.json`。Workbench 与五分钟只读监测已恢复，监测追加 `monitor/replanned-*`。先通过原消费者处理第 12 步已有响应，不重做审核；保持 `research_plan/plan_reviewed`，不实验。下文为启动前的维护现场。
+
 本次维护暂停：关联新轮已自动处理一次连接超时与一份非 PDF，成功成员保留，经来源修订和独立审核取得替代来源；第 11 步完成 CoreDraft。第 12 步原 Core Review `call-1dc4adae34efed21990dd7a5` 的完整响应含损坏字段头和一处非法 atom 引用，第 13 步已付 inspect 选择保留。当前同一 execution 暂停 revision 4、无 worker／在途。语法恢复复用原 processing，后续字段缺陷进入原纠错；预览／写入标识共用一份映射。最终 561 项通过（206.98 秒），含组合缺陷到独立 Plan Gate；原失败测试、错误副本夹具及失败副本保留。最终副本使用一次固定字段响应，发布原 25 项审核为 accepted，随后第 13 步 stale 并在下一次 Policy 调用前暂停；没有真实模型调用或新 Core Review。全部旧付费表、失败和判断保留，仅指定引用通过纠错回执变化。源码 `fd2eb238`，证据 `evaluation/manifests/syntax-field-recovery-20261031.json`；staging 组 `mainline-recovery-20261031/syntax-fields`，快照 `before-syntax-fields.sqlite`。真实预算结算 8,759,370、unknown 占用 1,543,720、可用 9,696,910 microUSD，上限仍 20 美元。通过真实只读预检后普通 resume；不重审原报告，不实验。下文是此前启动现场。
 
 最新接续：来源否决修复 `e2c680407`、验收 `a86ef279b` 已同步。原技术恢复从 revision 1 追加到 paused/revision 2，原启动器接续为 running/revision 3、worker PID 378715、epoch 83；同一新轮 execution `exec-25627fca95b74922b06eb406c22efb47`。会话 `edara-negative-review-live`，入口 `run-negative-review.sh`，日志 `mainline-recovery-20261031/negative-review-worker.log`；启动证据 `negative-review/live-start.json`。Workbench 与原五分钟监测已更新，仍按新 round 追加 `monitor/replanned-*`。启动时费用不变，先复用原否决再进入来源修订；保持 `research_plan/plan_reviewed`，不实验。下文为修复前现场。

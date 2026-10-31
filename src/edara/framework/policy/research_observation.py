@@ -77,6 +77,7 @@ def scientific_binding(view):
                                        for n in view['atom_evidence_needs']]} if 'atom_evidence_needs' in view else {}),
             **({'active_path_revision': view['research_tree']['active_path_revision']} if view.get('research_tree') else {}),
             **({'topic_core_material_signature':view['topic_core_material_signature']} if 'topic_core_material_signature' in view else {}),
+            **({'search_recovery_protocol': view['search_recovery_protocol']} if 'search_recovery_protocol' in view else {}),
             "experimental_inputs": view.get("experiments", {}).get("scientific_snapshot", {})}
 
 
@@ -531,6 +532,9 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                 binding['topic_core_material_signature'] = core_signature
         from .action_contract import TASK_CONSTRAINT_PROTOCOL
         binding['task_constraint_protocol'] = TASK_CONSTRAINT_PROTOCOL
+        from .search_obligations import current_policy, CANDIDATE_PROTOCOL, SOURCE_RECOVERY
+        if current_policy(conn) == CANDIDATE_PROTOCOL:
+            binding['search_recovery_protocol'] = SOURCE_RECOVERY
         token = digest(binding)
         search_queries, search_directions = [], []
         if has_table(conn, "topic_briefs"):
@@ -542,6 +546,7 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                     search_queries.extend(direction.get("queries", []))
         search_queries = list(dict.fromkeys(search_queries))
         view = {"schema_version": "policy-research/v1", "task_constraint_protocol": TASK_CONSTRAINT_PROTOCOL,
+                **({'search_recovery_protocol': binding['search_recovery_protocol']} if 'search_recovery_protocol' in binding else {}),
                 "offer_protocol": protocol, "observation_id": "obs-" + token[:24],
                 "material_window_version": "material-window/v1",
                 "search_queries": search_queries, "search_directions": search_directions,

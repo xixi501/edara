@@ -38317,6 +38317,14 @@
           "evidence": "evaluation/manifests/review-reference-contract-20261101.json#maintenance",
           "source_version": "1b5a0e79ae06f9dbe31dc3786630b3a4c5f0dc3871469ffb9ffbbe617d030dcd",
           "source_sha256": "296bbab1cdf52490bfbf9e160ede2e1e86162421f72663ca3e97d28c1cb270df"
+        },
+        "candidate_source_revision": {
+          "status": "accepted",
+          "baseline_commit": "746bd9e3908e6167876d092df08a1d375f93c6fb",
+          "evidence": "evaluation/manifests/candidate-source-revision-20261101.json#maintenance",
+          "reason": "A real candidate needs one more search after the inherited stage quota is exhausted. Reuse original author/review routing to revise an unsent draft within recorded source capacity, keeping all Topic/RQ constraints, scientific judgments, historical quotas and costs. Preserve old request contracts and use ordinary stale-work replanning for the superseded stopping decision.",
+          "source_sha256": "fbb225ad85ec33a831b6a6b5b6f8c526c540cbe2bb68f574ff5434019fb122f0",
+          "source_version": "58f3d6074840e11e960ccbbd7dc5f0d5344d9f024bd8c83b782338fae1a9e0d2"
         }
       }
     }

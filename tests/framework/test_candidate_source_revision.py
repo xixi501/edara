@@ -1,0 +1,89 @@
+"""An exhausted source search permits revision, never scientific acceptance."""
+from copy import deepcopy
+
+import pytest
+
+from edara.framework.policy import research_scope, search_obligations
+from edara.framework.policy.offers import offers_from_view, offer_to_decision
+from tests.framework.test_policy_offers import view
+from tests.framework.test_research_versions import research, idea_request
+
+
+def exhausted(research):
+    db, service, contract = research
+    version = service.create_version(idea_request(contract))
+    observation = view(research)
+    observation['budget']['available_microusd'] = 100000
+    identity = version['version_id']
+    observation.update(search_recovery_protocol=search_obligations.SOURCE_RECOVERY,
+        research_scope=research_scope.for_policy(None, search_obligations.CANDIDATE_PROTOCOL),
+        pending_author_reviews=[{'version_id': identity, 'kind': 'idea', 'qualification': {
+            'review_completed': False, 'review_bundle_id': None,
+            'blocking_reasons': [{'code': 'atom_search_required'}],
+            'search_obligations': {'atoms': {'targets': [{'atom_id': 'e2', 'atom_sha256': 'hash', 'completed': False}]}}}}],
+        core_evidence_budget={'stage': {'queries': 120}, 'usage': {'e2': {
+            'queries': 0, 'rounds': 0, 'evaluations': 0, 'latest_verdict': None}}},
+        search_obligations={'author_basis': {'evidence': {'e1': {'search_completed': True},
+                                                      'e2': {'search_completed': False}}}})
+    return observation, identity
+
+
+@pytest.mark.parametrize('boundary', ['stage', 'atom', 'rounds'])
+def test_menu_and_compiler_allow_revision_only_without_resetting_limits(research, boundary):
+    observation, identity = exhausted(research)
+    if boundary != 'stage':
+        observation['core_evidence_budget']['stage']['queries'] = 8
+        observation['core_evidence_budget']['usage']['e2'][{'atom': 'queries', 'rounds': 'rounds'}[boundary]] = 8 if boundary == 'atom' else 2
+    original = deepcopy(observation)
+    recovery = search_obligations.source_revision(observation, identity)
+    assert recovery['searched_evidence_ids'] == ['e1']
+    assert not recovery['scientific_acceptance'] and not recovery['reset_search_allowance']
+    offers = offers_from_view(observation)
+    revision = next(o for o in offers if o.action == 'author_artifact' and o.operation == 'revise' and o.target_version == identity)
+    assert revision.enabled, revision.blocking_reasons
+    assert revision.parameters['source_recovery'] == recovery
+    stop = next(o for o in offers if o.operation == 'inconclusive')
+    assert not stop.enabled and 'candidate_source_revision_available' in stop.blocking_reasons
+    task = {'problem_refs': [k for k, v in revision.catalog.items() if v['kind'] == 'problem'],
+            'evidence_refs': [k for k, v in revision.catalog.items() if v['id'] == 'e1'],
+            'change': 'Revise the prospective comparison within existing support.',
+            'approach': 'Retain limitations and all required research questions.',
+            'expected_information': 'A defensible draft for independent review.'}
+    decision = offer_to_decision(revision, {'offer_id': revision.offer_id, 'reason': task['change'], 'research_task': task})
+    assert decision.parameters['source_recovery'] == recovery
+    assert observation == original
+
+
+@pytest.mark.parametrize('guard', ['historical', 'capacity', 'budget', 'budget_unknown', 'basis', 'review_started',
+    'review_done', 'technical', 'unknown', 'other_blocker', 'isolated'])
+def test_recovery_preserves_review_integrity_and_existing_failure_boundaries(research, guard):
+    observation, identity = exhausted(research)
+    qualification = observation['pending_author_reviews'][0]['qualification']
+    if guard == 'historical': observation.pop('search_recovery_protocol')
+    elif guard == 'capacity': observation['core_evidence_budget']['stage']['queries'] = 0
+    elif guard == 'budget': observation['budget']['available_microusd'] = 0
+    elif guard == 'budget_unknown': observation['budget']['available_microusd'] = None
+    elif guard == 'basis': observation['search_obligations']['author_basis']['evidence']['e1']['search_completed'] = False
+    elif guard == 'review_started': qualification['review_bundle_id'] = 'frozen-review'
+    elif guard == 'review_done': qualification['review_completed'] = True
+    elif guard == 'technical': observation['technical_pending'] = [{'version_id': identity}]
+    elif guard == 'unknown': qualification['blocking_reasons'] = [{'code': 'atom_search_unknown'}]
+    elif guard == 'other_blocker': qualification['blocking_reasons'].append({'code': 'source_invalid'})
+    elif guard == 'isolated': observation['task_failures'] = [{'task': {'action': 'author_artifact',
+        'operation': 'idea', 'targets': [identity]}, 'next_action': 'isolate_and_replan'}]
+    assert search_obligations.source_revision(observation, identity) is None
+    revision = next(o for o in offers_from_view(observation) if o.action == 'author_artifact'
+        and o.operation == 'revise' and o.target_version == identity)
+    assert not revision.enabled and 'author_review_required' in revision.blocking_reasons
+
+
+def test_omitting_a_direct_reference_does_not_hide_its_gap_dependency(research):
+    db, service, contract = research
+    original = service.create_version(idea_request(contract))
+    revised = service.create_version(idea_request(contract, head=original['version_id'], key='revised',
+        payload={**original['payload'], 'evidence_ids': ['e1'], 'prediction': 'A narrower prospective contrast.'}))
+    # The retained motivation still depends on both sources; revision is not a
+    # means of silently excluding inconvenient evidence from independent review.
+    atoms, _ = search_obligations.required_atoms(db.conn, revised)
+    assert {a['atom_id'] for a in atoms} == {'e1', 'e2'}
+    assert not service.eligibility(revised['version_id'])['review_completed']

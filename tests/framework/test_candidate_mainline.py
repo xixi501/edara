@@ -122,8 +122,9 @@ def test_existing_http_recovery_entry_exposes_transition_without_starting_worker
         assert runtime.get_execution(parent['execution_id']) == original
 
 
-@pytest.mark.parametrize('transition', [False, True], ids=['new-policy', 'same-round-successor'])
-def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate(tmp_path, monkeypatch, transition):
+@pytest.mark.parametrize('transition,source_cap', [(False, False), (True, False), (False, True)],
+                         ids=['new-policy', 'same-round-successor', 'source-cap-revision'])
+def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate(tmp_path, monkeypatch, transition, source_cap):
     from edara.framework.p1a.client import LiveModelClient
     from edara.framework.p1a.db import Database
     from edara.framework.policy.loop import PolicyLoop
@@ -139,11 +140,16 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
     # The same packet-reference contract must survive every stage consumer.
     original_opinion = FakeStageClient.response
     typed_review_stages = set()
+    partial_versions = []
     def cite_actual_question(self, request):
         value = original_opinion(self, request)
         if request.get('role') == 'reviewer' and 'alignment' in value.get('items', {}):
             value['items']['alignment']['evidence_ids'].append('packet:/topic/questions/0')
             typed_review_stages.add(request['stage'])
+            if source_cap and request['stage'] == 'idea' and not partial_versions:
+                partial_versions.append(request['packet']['target']['version_id'])
+                value['items']['rq:rq-1'] = {'verdict': 'partial', 'reason': 'The proposed contrast needs an explicit boundary.',
+                    'evidence_ids': [], 'required_changes': ['Specify the comparison boundary before promotion.']}
         return value
     monkeypatch.setattr(FakeStageClient, 'response', cite_actual_question)
 
@@ -153,16 +159,33 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             enabled = [o for o in offers if o['enabled']]
             assert not any(o['operation'] in {'paper_selection', 'core_draft', 'core_review', 'core_exploration'} for o in enabled)
             search = observation['search_obligations']
+            active = [c for c in observation['candidates'] if c['version_id'] in observation['research_tree']['active_version_ids']]
+            revisions = [o for o in enabled if o['action'] == 'author_artifact' and o['operation'] == 'revise'
+                         and o['target_version'] in {c['version_id'] for c in active}]
             if not search['topic_search']['completed']:
                 offer = next(o for o in enabled if o['action'] == 'seek_evidence' and o['operation'] != 'atom_evidence')
                 task = {'problem_refs': [k for k, v in offer['catalog'].items() if v['kind'] == 'problem'],
                     'queries': ['initial topic query'], 'max_results': 2, 'approach': 'Explore the original Topic',
                     'expected_information': 'A recorded targeted source search'}
+            elif source_cap and revisions and (revisions[0]['parameters'].get('source_recovery') or
+                    any(c['eligibility']['review_completed'] and c['eligibility']['qualification'] != 'eligible' for c in active)):
+                offer = revisions[0]
+                recovery = offer['parameters'].get('source_recovery')
+                evidence = {ATOMS[0]}
+                if not recovery:
+                    basis = search['author_basis']['evidence']
+                    evidence.add(next(v['id'] for v in offer['catalog'].values() if v['kind'] == 'evidence'
+                        and not basis[v['id']]['search_completed']))
+                task = {'problem_refs': [k for k,v in offer['catalog'].items() if v['kind'] == 'problem'],
+                        'evidence_refs': [k for k,v in offer['catalog'].items() if v['kind'] == 'evidence' and v['id'] in evidence],
+                        'change': 'paired comparison with explicit source boundary' if recovery else 'paired comparison with an additional boundary source',
+                        'approach': 'Keep the required question and limitations explicit.',
+                        'expected_information': 'A revised draft for a fresh independent Review.'}
             elif observation['research_tree']['active_version_ids'] and search['atoms']['pending']:
                 pending = {a['atom_id'] for a in search['atoms']['targets'] if a['blocking_reasons']}
                 offer = next(o for o in enabled if o['operation'] == 'atom_evidence_batch')
                 target = next(t for t in offer['parameters']['targets'] if t['atom_id'] in pending)
-                task = {'problem_refs': [], 'queries': ['mechanism query'], 'max_results': 2,
+                task = {'problem_refs': [], 'queries': ['mechanism query'] * (4 if source_cap else 1), 'max_results': 2,
                     'requested_need': 'support', 'search_scope': 'The reported mechanism and its actual boundary',
                     'approach': 'Search and read the candidate dependency', 'expected_information': 'Evidence and counterevidence'}
                 alias = next(k for k, v in offer['catalog'].items() if v['id'] == target['atom_id'])
@@ -217,12 +240,34 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
     # clients, retaining the real batch/consumer/independent Critic pipeline.
     monkeypatch.setattr('edara.framework.policy.runtime._p2_clients', lambda worker_db, config, budget:
         {role: LiveModelClient(worker_db, profile, budget_microusd=budget, phase='p2') for role in ('cross', 'critic')})
+    if source_cap:
+        # This cache-carryover fixture has no fresh-processing round scope.
+        # Exercise its default candidate allowance with a small validated cap;
+        # actual reservations and all stage/atom accounting remain unmodified.
+        focused = research_scope.focused
+        def bounded_default(value=None):
+            scope = focused(value)
+            if value is None:
+                scope['max_core_evidence_queries'] = scope['per_core']['max_queries'] = 4
+            return focused(scope)
+        monkeypatch.setattr(research_scope, 'focused', bounded_default)
     workspace, receipt, old = prepare_case(tmp_path/'candidate', policy=search_obligations.CORE_PROTOCOL if transition else POLICY)
     db = Database(workspace/'research.db')
     try:
         config = {**config_for(receipt, profile), 'evidence_search_policy': POLICY}
         live = LiveModelClient(db, profile, budget_microusd=CAP, phase='p2')
-        author = MixedAuthor(db, live)
+        class RevisingAuthor(MixedAuthor):
+            def response(self, packet):
+                value = super().response(packet)
+                if source_cap and packet['task']['proposed_change'].startswith('paired comparison with') and 'falsifier' in value:
+                    value['falsifier'] += ' ' + packet['task']['proposed_change']
+                if source_cap and packet.get('source_recovery'):
+                    # The author must change its actual scientific payload;
+                    # narrowing the selected inputs alone cannot erase an old
+                    # citation or a motivation/upstream dependency.
+                    value['evidence_ids'] = [ATOMS[0]]
+                return value
+        author = RevisingAuthor(db, live)
         selector = CandidateThenPlan(trace=trace, case_id='candidate')
         dispatcher = TracingDispatcher(workspace, mode='fake', scout_search=Search(),
             evidence_assessor=MixedEvidence(db, live), reviewers=reviewers(db),
@@ -332,7 +377,14 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
         assert {m['evidence_target']['atom_id'] for m in members} == {ATOMS[0]}
         from edara.framework.execution.store import has_table
         assert not has_table(db.conn, 'policy_topic_core_records') or not db.fetchone('SELECT 1 FROM policy_topic_core_records')
-        assert all(len(m['queries']) == 1 for m in members)
+        assert all(len(m['queries']) == (4 if source_cap else 1) for m in members)
+        if source_cap:
+            recovered = [d for d in calls if d['parameters'].get('source_recovery')]
+            assert len(recovered) == 1 and partial_versions
+            unavailable = recovered[0]['target_version']
+            assert not db.fetchone("SELECT 1 FROM research_review_bundles WHERE json_extract(packet_json,'$.target.version_id')=?", (unavailable,))
+            assert db.fetchone('SELECT 1 FROM research_versions WHERE version_id=?', (unavailable,))
+            assert research_scope.stage_usage(db.conn)['queries'] == 4
         from edara.framework.research.reviews import get_bundle
         packets = [get_bundle(db.conn, r['bundle_id'])['packet'] for r in db.fetchall(
             'SELECT bundle_id FROM research_review_bundles ORDER BY rowid')]

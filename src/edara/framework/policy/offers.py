@@ -248,7 +248,10 @@ def offers_from_view(view):
             params = {**(params or {}), 'search_disposition_inputs': view['run_requirements'].get('disposition_inputs', [])}
         action_catalog = catalog_override or catalog
         if action == 'author_artifact':
-            from .search_obligations import author_offer_basis
+            from .search_obligations import author_offer_basis, source_revision
+            recovery = source_revision(view, target)
+            if recovery:
+                params = {**(params or {}), 'source_recovery': recovery}
             basis = author_offer_basis(view, target=target, parents=parents)
             if basis is not None:
                 reasons.extend(basis['blocking_reasons'])

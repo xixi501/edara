@@ -361,7 +361,10 @@ def observation_projection(conn, view):
             'Then complete targeted searches for its entire actual dependency closure, including gap, mechanism '
             'and parent sources, and independently review the candidate before advancing. Preserve relevant '
             'counterevidence and disclosed unknowns. A reported source result is not independent replication; '
-            'a prospective hypothesis is not an observed fact. Unrelated portfolio members do not block this path.')
+            'a prospective hypothesis is not an observed fact. Unrelated portfolio members do not block this path. '
+            'When required searches cannot run under recorded limits and Review has not started, use the '
+            'source_recovery author offer to revise the candidate within a feasible evidence basis before '
+            'concluding. This preserves limits, all original findings and the mandatory independent Review.')
         return value
     if current_policy(conn) == CORE_PROTOCOL:
         from .topic_core import projection as core_projection
@@ -404,6 +407,53 @@ def observation_projection(conn, view):
     return value
 
 
+SOURCE_RECOVERY = 'candidate-source-revision/v1'
+
+
+def source_revision(view, version_id):
+    """An unsent Review may yield to revision when its searches cannot run.
+
+    This grants authoring only. It neither satisfies a search duty nor changes
+    a scientific verdict, a source allowance or the subsequent Review gate.
+    Frozen observations without this protocol retain their original contract.
+    """
+    if (view.get('search_recovery_protocol') != SOURCE_RECOVERY
+            or ((view.get('budget') or {}).get('available_microusd') or 0) <= 0):
+        return None
+    pending = next((p for p in view.get('pending_author_reviews', []) if p['version_id'] == version_id), None)
+    if not pending or any(p.get('version_id') == version_id for p in view.get('technical_pending', [])):
+        return None
+    qualification = pending['qualification']
+    if (qualification.get('review_bundle_id') or qualification.get('review_completed')
+            or {b['code'] for b in qualification.get('blocking_reasons', [])} != {'atom_search_required'}):
+        return None
+    from .failure_recovery import blocked
+    if blocked(view, 'author_artifact', pending['kind'], [version_id]):
+        return None
+    from .research_scope import CANDIDATE_SCOPE, query_contract
+    scope = view.get('research_scope') or {}
+    budget = view.get('core_evidence_budget') or {}
+    if scope.get('protocol') != CANDIDATE_SCOPE or not budget.get('stage'):
+        return None
+    unavailable = []
+    for target in qualification.get('search_obligations', {}).get('atoms', {}).get('targets', []):
+        usage = budget.get('usage', {}).get(target['atom_id'])
+        if target.get('completed') or usage is None:
+            continue
+        bounds = query_contract(scope, usage, budget['stage'])
+        if bounds['blocking_reason'] in {'atom_evidence_query_limit', 'atom_evidence_core_round_limit'}:
+            unavailable.append({'atom_id': target['atom_id'], 'atom_sha256': target['atom_sha256'],
+                                'reason': bounds['blocking_reason'], 'query_contract': bounds})
+    basis = (view.get('search_obligations') or {}).get('author_basis') or {}
+    searched = sorted(k for k, v in basis.get('evidence', {}).items() if v.get('search_completed'))
+    if not unavailable or not searched:
+        return None
+    return {'protocol': SOURCE_RECOVERY, 'target_version': version_id,
+            'unavailable_dependencies': unavailable, 'searched_evidence_ids': searched,
+            'next_action': 'revise_draft_then_independent_review',
+            'scientific_acceptance': False, 'reset_search_allowance': False}
+
+
 def author_basis_projection(conn, view):
     """Readiness of each selectable reference, not an all-corpus prerequisite."""
     from ..research.service import ResearchService
@@ -415,6 +465,9 @@ def author_basis_projection(conn, view):
         return {'ready': draft or not value['blocking_reasons'],
                 'atom_ids': [a['atom_id'] for a in value['atoms']['targets']],
                 'blocking_reasons': [] if draft else value['blocking_reasons'],
+                **({'search_completed': not value['blocking_reasons'],
+                    'unsearched_atom_ids': [a['atom_id'] for a in value['atoms']['targets'] if not a['completed']]}
+                   if draft else {}),
                 'binding_fingerprint': digest(value)}
     evidence = {}
     for item in view.get('evidence', []):

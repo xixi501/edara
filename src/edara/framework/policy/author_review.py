@@ -95,6 +95,9 @@ def supersede_unstarted(loop, step):
     candidates = pending(loop.db.conn, ResearchService(loop.db.conn))
     if not any(p["version_id"] == decision["target_version"] for p in candidates):
         return False
+    from .search_obligations import source_revision
+    if source_revision(json.loads(step.get('observation_json') or '{}'), decision['target_version']):
+        return False  # An unsent Review cannot require an exhausted search first.
     if has_author_operation(loop.db.conn, step.get("action_job_id")):
         return False
     from ..execution.context import current_context

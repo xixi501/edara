@@ -603,6 +603,10 @@ def binding_errors(action, kind, operation, target, parents, view):
         errors.append('preparation_design_pending')
     if preparation_scope and action == 'conclude' and operation == 'plan_reviewed':
         errors.append('preparation_delivery_required')
+    if action == 'conclude' and operation == 'inconclusive':
+        from .search_obligations import source_revision
+        if any(source_revision(view, p['version_id']) for p in view.get('pending_author_reviews', [])):
+            errors.append('candidate_source_revision_available')
     if action == 'conclude' and operation == 'preparation_ready':
         if not preparation_scope or not any(p.get('plan_version_id') == target for p in view.get('experiments', {}).get('preparations', [])):
             errors.append('preparation_incomplete')
@@ -620,7 +624,9 @@ def binding_errors(action, kind, operation, target, parents, view):
     if needs_core and core.get('protocol') == 'topic-core-first-atom/v2' and not core.get('usable_for_idea'):
         errors.extend(core.get('blocking_reasons') or ['topic_core_not_ready'])
     if action == 'author_artifact':
-        if version and any(p['version_id'] == target for p in view.get('pending_author_reviews', [])):
+        from .search_obligations import source_revision
+        if (version and any(p['version_id'] == target for p in view.get('pending_author_reviews', []))
+                and not source_revision(view, target)):
             errors.append('author_review_required')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):
             errors.append('artifact_kind_outside_design_protocol')

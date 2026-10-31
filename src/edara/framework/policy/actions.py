@@ -807,6 +807,17 @@ class ResearchActions:
         from .search_obligations import require_basis, enabled as search_required
         if search_required(self.db.conn):
             packet['search_obligations'] = require_basis(self.db.conn, packet, draft=True)
+        recovery = (decision.get('parameters') or {}).get('source_recovery')
+        if recovery:
+            packet['source_recovery'] = recovery
+            packet['authoring_guidance'] += (
+                ' The recorded search allowance cannot complete the listed dependencies. Revise the actual '
+                'candidate to use a feasible evidence basis, or explain why no defensible change exists. '
+                'The searched evidence IDs identify already fulfilled search duties, not scientific support. '
+                'Keep the Topic, necessary research questions, hard constraints, relevant counterevidence '
+                'and limitations explicit. Do not relabel unsupported observations as established facts, '
+                'hide an actual dependency, or claim that an exhausted search was completed. A revised '
+                'draft still requires its full dependency checks and independent scientific Review.')
         return packet
 
     def _author_packet_for_job(self, decision, job):

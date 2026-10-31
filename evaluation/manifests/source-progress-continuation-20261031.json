@@ -1,0 +1,64 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "69114de8f5549f2387df11cd4e95396f25b80c9f",
+    "source_files": [
+      {
+        "path": "src/edara/framework/policy/atom_evidence.py",
+        "sha256": "c7443700da18fd98b638a27803a1e62e3d8b2bfac65f2b0ef21dfd446e91af76"
+      },
+      {
+        "path": "tests/framework/test_atom_evidence_sources.py",
+        "sha256": "bbb3af40bdede7795c9123c1ea2b3274a34eebddb36668df788e532e9d6a4db3"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "c3ab342c08d88d2b5fa66938f523085fd9444443ba850970cf22d9632e1fe477"
+      }
+    ],
+    "source_sha256": "1ee83c9f759d26573aadb1f00ee2ff9696bc2ed73ce9c369640088ceb42d3bdc",
+    "source_version": "a24cb9a4db94c957d11e0a49600b337bfaa33f09d65864ce1a6fe68542385387",
+    "changes": [
+      "Reuse the existing source-task continuation for unreviewed candidates whose derived search duties advance during their original source action.",
+      "Keep exact target, query, evidence, candidate version, other eligibility and research-path bindings. A new independent Review still prevents direct continuation.",
+      "No new scheduler, ledger or error-specific recovery command. Preserve original completed and partial source work and all scientific judgments."
+    ],
+    "tests": {
+      "related_suite": {
+        "passed": 44,
+        "seconds": 157.18
+      },
+      "reinforced_paid_call_and_fee_replay": {
+        "passed": 2,
+        "seconds": 157.15
+      },
+      "scope": "Single and batch source continuation, partial and completed search progress, changed scientific requirements and new independent Review negatives; new policy and same-round successor interrupted after paid source screen, resumed through independent Plan Gate. Original screen job and complete paid call rows remain identical."
+    },
+    "historical_copy": {
+      "continuation_accepted": true,
+      "original_paid_atomize_consumer_reused": true,
+      "stopped_before_new_source_model": true,
+      "retained_history_equal": {
+        "calls": true,
+        "execution_raw_responses": true,
+        "execution_attempts": true,
+        "execution_settlements": true,
+        "research_review_attempts": true,
+        "research_review_bundles": true,
+        "policy_evidence_rounds": true
+      },
+      "budget_unchanged": true,
+      "real_model_calls": 0,
+      "seconds": 240.91609011217952
+    },
+    "readonly_live_preview": {
+      "passed": true,
+      "writes": 0,
+      "inflight": 0,
+      "completion_target": "plan_reviewed"
+    },
+    "boundary": "Continue the existing authorized execution and source task within the original Topic budget; stop at independently reviewed ExperimentPlan. Offline success does not assert live scientific acceptance."
+  }
+}

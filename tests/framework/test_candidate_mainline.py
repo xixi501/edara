@@ -234,6 +234,27 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             startup = {'run_id': successor['command']['policy_run_id'], 'execution_id': successor['execution_id'], 'resume': True}
         loop = PolicyLoop(workspace, selector, dispatcher, mode='fake', execute=True, budget_microusd=CAP,
             audit_model=selector, config=config, **startup)
+        # Stop after a paid source screen has been saved. Its own query changes
+        # an unreviewed candidate's derived eligibility before the next resume.
+        from edara.framework.policy import atom_evidence
+        from edara.framework.execution.context import current_context
+        from edara.framework.execution.service import RuntimeControlError
+        source_call = atom_evidence._call
+        screened = []
+        screen_calls = []
+        def pause_after_screen(worker_db, client, parent_job, kind, system, packet, transform):
+            value = source_call(worker_db, client, parent_job, kind, system, packet, transform)
+            if kind == 'atom_evidence_screen' and not screened:
+                child = dict(worker_db.fetchone("SELECT * FROM jobs WHERE kind=? AND status='done' ORDER BY rowid DESC LIMIT 1", (kind,)))
+                screened.append(child)
+                screen_calls.extend(dict(r) for r in worker_db.fetchall('SELECT * FROM calls WHERE job_id=? ORDER BY rowid', (child['job_id'],)))
+                runtime = RuntimeService(worker_db.conn)
+                state = runtime.get_execution(current_context(worker_db.conn)['execution_id'])
+                runtime.control(state['execution_id'], 'pause', expected_control_revision=state['control_revision'],
+                                idempotency_key='pause-paid-source-screen')
+                raise RuntimeControlError('execution_paused', 'Offline interruption after original paid screen')
+            return value
+        monkeypatch.setattr(atom_evidence, '_call', pause_after_screen)
         if transition:
             # Interrupt a real round-stamped program route after it is frozen,
             # before dispatch. A completed-run replay never exercises this path.
@@ -250,6 +271,14 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 return selected
             monkeypatch.setattr(author_review, 'choose', pause_after_route)
         result = loop.run()
+        assert result['status'] == 'paused' and screened, result
+        runtime = RuntimeService(db.conn)
+        state = runtime.get_execution(loop.execution_id)
+        runtime.control(loop.execution_id, 'resume', expected_control_revision=state['control_revision'],
+                        idempotency_key='resume-paid-source-screen')
+        loop = PolicyLoop(workspace, selector, dispatcher, mode='fake', execute=True, budget_microusd=CAP,
+            audit_model=selector, config=config, run_id=loop.run_id, execution_id=loop.execution_id, resume=True)
+        result = loop.run()
         if transition:
             assert result['status'] == 'paused' and interrupted, result
             runtime = RuntimeService(db.conn)
@@ -260,6 +289,9 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 audit_model=selector, config=config, run_id=loop.run_id, execution_id=loop.execution_id, resume=True)
             result = loop.run()
         assert result['status'] == 'plan_reviewed', result
+        assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?', (screened[0]['job_id'],))) == screened[0]
+        assert screen_calls and [dict(r) for r in db.fetchall('SELECT * FROM calls WHERE job_id=? ORDER BY rowid',
+            (screened[0]['job_id'],))] == screen_calls
         if transition:
             assert len(rejected) == 1
             assert db.fetchone("SELECT 1 FROM execution_processing WHERE json_extract(result_json,'$.protocol')=? AND status='valid'",

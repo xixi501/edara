@@ -38293,6 +38293,14 @@
           "evidence": "evaluation/manifests/candidate-query-projection-20261031.json#maintenance",
           "source_sha256": "3f1ac8d7229c9b2cda794d2d69362b4da0e7b3d824523b5a16ce86e184e6af33",
           "source_version": "7b30eb2abf860ed1161327b9d7c60b2b2853447bda8a3531591f0b5f96aacb22"
+        },
+        "source_progress_resume": {
+          "status": "accepted",
+          "baseline_commit": "69114de8f",
+          "reason": "Original unreviewed-candidate source tasks become stale after their own query progress changes derived search obligations during pause. Reuse existing task-bound continuation, preserve new-review and scientific-change guards, and verify paid source responses survive pause through Plan Gate.",
+          "evidence": "evaluation/manifests/source-progress-continuation-20261031.json#maintenance",
+          "source_sha256": "1ee83c9f759d26573aadb1f00ee2ff9696bc2ed73ce9c369640088ceb42d3bdc",
+          "source_version": "a24cb9a4db94c957d11e0a49600b337bfaa33f09d65864ce1a6fe68542385387"
         }
       }
     }

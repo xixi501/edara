@@ -385,9 +385,9 @@ def continuation(conn, action_job, decision, before, after):
     from .research_observation import scientific_binding
     old, new = scientific_binding(before), scientific_binding(after)
     if old['research'] != new['research']:
-        # New source work invalidates a candidate's derived ReviewPacket. The
-        # underlying versions and original independent Review stay frozen; a
-        # new Review, changed qualification or other research change is distinct.
+        # Source progress updates an unreviewed candidate's search duties or
+        # invalidates its derived ReviewPacket. Versions and original judgments
+        # stay frozen; a new Review or other scientific change is distinct.
         job = row(conn, 'SELECT created_at FROM jobs WHERE job_id=?', (action_job,))
         prior_versions = {v['version_id']: v for v in before.get('research', {}).get('artifacts', [])}
         projected = []
@@ -396,11 +396,21 @@ def continuation(conn, action_job, decision, before, after):
             current = version.get('eligibility', {})
             if prior != current:
                 bundle = prior.get('review_bundle_id')
-                if (not job or not bundle or not prior.get('review_completed')
+                if (not job or row(conn, "SELECT 1 FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? "
+                        "AND (? IS NULL OR bundle_id<>?) AND created_at>=?",
+                        (version['version_id'], bundle, bundle, job['created_at']))):
+                    return False
+                derived = {'search_obligations', 'blocking_reasons', 'required_actions'}
+                search_progress = (prior.get('search_obligations')
+                    and prior.get('qualification') == current.get('qualification') == 'undetermined'
+                    and bundle is None and current.get('review_bundle_id') is None
+                    and not prior.get('review_completed') and not current.get('review_completed')
+                    and {k: v for k, v in prior.items() if k not in derived}
+                        == {k: v for k, v in current.items() if k not in derived}
+                    and (current.get('search_obligations') or current.get('blocking_reasons') == [{'code': 'reviews_missing'}]))
+                if not search_progress and (not bundle or not prior.get('review_completed')
                         or current.get('review_bundle_id') is not None
-                        or current.get('blocking_reasons') != [{'code': 'reviews_missing'}]
-                        or row(conn, "SELECT 1 FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? "
-                               "AND bundle_id<>? AND created_at>=?", (version['version_id'], bundle, job['created_at']))):
+                        or current.get('blocking_reasons') != [{'code': 'reviews_missing'}]):
                     return False
                 current = prior
             projected.append((version['version_id'], current))

@@ -445,3 +445,45 @@ def test_source_reentry_never_bypasses_a_new_independent_review(research):
             expected_topic_contract_version=contract['version_id'],idempotency_key='new-independent-binding',mode='fake',
             execution_context={'source':'test','actor':'fixture'}),policy)
         assert not atom.continuation(db.conn,parent,decision,before,after)
+
+
+@pytest.mark.parametrize('completed', [False, True])
+def test_unreviewed_source_progress_resumes_without_ignoring_scientific_changes(research, completed):
+    from copy import deepcopy
+    from edara.framework.policy import atom_evidence as atom
+    from edara.framework.research.models import ReviewRequest
+    from edara.framework.research.fake import fake_reviewers
+    from tests.framework.test_research_versions import idea_request
+    db, service, contract = research
+    version = service.create_version(idea_request(contract))
+    target = _target(db)
+    decision = {'action':'seek_evidence','parameters':{'evidence_target':target,'queries':['frozen query']}}
+    before = {'research':service.snapshot(),'evidence_bindings':{'e1':target['atom_sha256']},'atom_evidence_needs':[]}
+    prior = before['research']['artifacts'][0]['eligibility']
+    prior.update(qualification='undetermined', review_bundle_id=None, review_completed=False,
+        search_obligations={'completed':0,'pending':2,'required':2},
+        blocking_reasons=[{'code':'search_obligations_pending'}])
+    after = deepcopy(before)
+    after['research']['snapshot_token'] = 'own-search-progress'
+    current = after['research']['artifacts'][0]['eligibility']
+    if completed:
+        current.pop('search_obligations')
+        current['blocking_reasons'] = [{'code':'reviews_missing'}]
+    else:
+        current['search_obligations'] = {'completed':1,'pending':1,'required':2}
+    with execution_scope(db,kind='source-continuation',budget_microusd=100):
+        parent = start_job(db,kind='source-parent',phase='fixture',payload={'decision':decision})
+        with job_scope(db,parent):
+            member = start_job(db,kind='member',phase='fixture',payload=decision['parameters'])
+            atom.begin_round(db.conn,target,member,decision['parameters']['queries'])
+        assert atom.continuation(db.conn,parent,decision,before,after)
+        for key, value in [('qualification','qualified'), ('review_completed',True),
+                           ('open_requirements',[{'id':'new-required-observation'}])]:
+            altered = deepcopy(after)
+            altered['research']['artifacts'][0]['eligibility'][key] = value
+            assert not atom.continuation(db.conn,parent,decision,before,altered)
+        policy = service.review_policy(version['version_id'],reviewers=[r.descriptor() for r in fake_reviewers(db)])
+        service.prepare_review(ReviewRequest(version_id=version['version_id'],expected_head=version['version_id'],
+            expected_topic_contract_version=contract['version_id'],idempotency_key='new-review-during-source',mode='fake',
+            execution_context={'source':'test','actor':'fixture'}),policy)
+        assert not atom.continuation(db.conn,parent,decision,before,after)

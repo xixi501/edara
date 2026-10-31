@@ -592,8 +592,8 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress','source_rejection'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress','source-rejection'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress','source_rejection','review_syntax'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress','source-rejection','review-syntax'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
@@ -603,6 +603,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     delivery_boundaries = recover_sources == 'delivery_boundaries'
     core_progress = recover_sources == 'core_progress'
     source_rejection = recover_sources == 'source_rejection'
+    review_syntax = recover_sources == 'review_syntax'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
@@ -612,6 +613,32 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     fenced_outputs = []
     removed_cores = []
     rejected_source_reports = []
+    syntax_reports, syntax_repairs = [], []
+    if review_syntax:
+        import base64
+        from edara.framework.providers import live as provider
+        original_send = provider.send_raw
+        async def damaged_review(prepared, configured):
+            packet = json.loads(prepared.body['messages'][-1]['content'])
+            if packet.get('mode') == 'schema_repair' and json.loads(packet['original_request']['user']).get('kind') == 'core_review':
+                syntax_repairs.append(packet)
+                assert len(packet['repair_specification']) == 1
+                assert not {'previous_output','original_output'} & set(packet)
+                patches=[]
+                for spec in packet['repair_specification']:
+                    value=syntax_reports[0]
+                    for part in spec['path']: value=value[part]
+                    patches.append({'field':spec['field'],'operation':'set','value':value})
+                return _raw(prepared,model=configured.model,content=json.dumps({'repairs':patches}))
+            response = await original_send(prepared, configured)
+            if packet.get('kind') == 'core_review':
+                value = json.loads(json.loads(base64.b64decode(response.body_base64))['choices'][0]['message']['content'])
+                syntax_reports.append(deepcopy(value))
+                value['findings'][0]['atom_ids'][0]='mistyped-reference'
+                content=json.dumps(value).replace('"reason":', '"reason "bridge":"":', 1)
+                return _raw(prepared,model=configured.model,content=content)
+            return response
+        monkeypatch.setattr(provider, 'send_raw', damaged_review)
     if source_rejection:
         import base64
         from edara.framework.providers import live as provider
@@ -897,6 +924,18 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if review_syntax:
+            from edara.framework.execution.operations import OperationService
+            from edara.framework.execution.correction import consumed_output_receipt
+            db=runtime.memory
+            assert len(syntax_reports)==len(syntax_repairs)==1
+            reviews=topic_core.records(db.conn,kind='core_review');assert len(reviews)==1
+            assert reviews[0]['result']==syntax_reports[0]
+            proof=OperationService(db.conn).saved_result(reviews[0]['call_id'])
+            assert proof['json_recovery']['syntax']['field_value_bytes_unchanged']
+            assert proof['result']['findings'][0]['atom_ids'][0]=='mistyped-reference'
+            assert consumed_output_receipt(db.conn,reviews[0]['call_id'])['result']==syntax_reports[0]
+            assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n']==1
         if source_rejection:
             db = runtime.memory
             drafts = topic_core.records(db.conn, kind='core_sources_draft')

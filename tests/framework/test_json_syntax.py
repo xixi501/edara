@@ -13,6 +13,60 @@ from edara.framework.execution.json_syntax import (
 )
 
 
+@pytest.mark.parametrize('header', ['"text"', '"text" ', '"text" stray : ', '"text "bridge":"":'])
+@pytest.mark.parametrize('literal', ['"Keep the negative finding and its limits."', '"\\u4fdd\\u7559 } ] : \\"quoted\\""'])
+def test_schema_owned_header_preserves_all_original_value_bytes(header,literal):
+    from edara.framework.execution.json_syntax import recover_field_header
+    schema={'type':'object','properties':{'items':{'type':'array','items':{'$ref':'#/$defs/check'}}},
+        'required':['items'],'additionalProperties':False,
+        '$defs':{'check':{'type':'object','properties':{'text':{'type':'string'},'verdict':{'enum':['negative']}},
+            'required':['text','verdict'],'additionalProperties':False}}}
+    content='{"items":[{"verdict":"negative",'+header+literal+'}]}'
+    recovered=recover_field_header(content,schema);proof=recovered['proof']
+    assert recovered['result']=={'items':[{'verdict':'negative','text':json.loads(literal)}]}
+    begin,end=proof['value_span'];assert content[begin:end]==literal
+    assert proof['field_path']==['items',0,'text'] and proof['value_constraints_used'] is False
+    assert proof['unconsumed_text'][0]['text']==header
+    assert literal in recovered['repaired_content']
+
+
+@pytest.mark.parametrize('content', [
+    '{"text" "discarded", "text":"keep", "verdict":"negative"}',
+    '{"text" "discarded":"keep", "verdict":"negative"}',
+    '{"text" true :"keep", "verdict":"negative"}',
+    '{"text" 13 :"keep", "verdict":"negative"}',
+    '{"foreign" "keep", "verdict":"negative"}',
+    '{"text":"keep", "verdict":"negative", "verdict":"positive"}',
+    '{"text" "truncated, "verdict":"negative"}',
+])
+def test_header_recovery_cannot_discard_competing_values_or_invent_ownership(content):
+    from edara.framework.execution.json_syntax import recover_field_header
+    schema={'type':'object','properties':{'text':{'type':'string'},'verdict':{'type':'string'}},
+        'required':['text','verdict'],'additionalProperties':False}
+    with pytest.raises(FrameworkError):recover_field_header(content,schema)
+
+
+def test_header_proof_does_not_repair_or_select_scientific_enum_values():
+    from edara.framework.execution.json_syntax import recover_field_header
+    schema={'type':'object','properties':{'verdict':{'type':'string','enum':['accepted']}},
+        'required':['verdict'],'additionalProperties':False}
+    assert recover_field_header('{"verdict" "needs_revision"}',schema)['result']=={'verdict':'needs_revision'}
+
+
+@pytest.mark.parametrize('value', [
+    {'text': 'Keep the negative result.', 'extra': False},
+    {'text': 17, 'verdict': 'negative'},
+    {'text': {'nested': 'keep'}, 'verdict': 'negative'},
+    {'text': 'Keep the negative result.', 'verdict': ['wrong type']},
+])
+def test_header_restoration_leaves_all_other_contract_defects_for_shared_correction(value):
+    from edara.framework.execution.json_syntax import recover_field_header
+    schema={'type':'object','properties':{'text':{'type':'string'},'verdict':{'enum':['accepted']}},
+        'required':['text','verdict'],'additionalProperties':False}
+    content=json.dumps(value).replace('"text":', '"text "bridge":"":')
+    assert recover_field_header(content,schema)['result']==value
+
+
 @pytest.mark.parametrize("content,expected,char", [
     ('{"items":[{"reason":"Keep uncertainty."],"refs":["e1"]}',
      {"items": [{"reason": "Keep uncertainty."}], "refs": ["e1"]}, "}"),

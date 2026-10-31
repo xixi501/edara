@@ -15,6 +15,7 @@ IDENTICAL_RULE_VERSION = "json-identical-members/v1"
 EMPTY_RULE_VERSION = "json-empty-members/v1"
 EMPTY_KEY_RULE_VERSION = "json-empty-key-array-member/v1"
 FENCED_RULE_VERSION = "json-fenced-object-notes/v1"
+FIELD_HEADER_RULE_VERSION = "json-schema-field-header/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_CANDIDATES = 4096
 MAX_CONTENT_BYTES = 256 * 1024
@@ -597,3 +598,98 @@ def recover_contract_closure(content: str, schema: dict) -> dict:
         "structural_candidates": 1, "equivalent_insertions": matches, "rejected_insertions": rejected,
         "exhaustive": True, "token_boundaries": len(positions), "wrapper": wrapper,
         "value_constraints_used": False}}
+
+
+def recover_field_header(content, schema):
+    """One damaged field header, one declared owner, unchanged value bytes.
+
+    Only the header at the first colon error may change. It cannot contain a
+    container delimiter, escape, populated quoted token or another JSON value.
+    Every possible value start within the bounded header is checked; scalar
+    schema constraints cannot select a favorable scientific interpretation.
+    """
+    from .output_diagnostics import _resolved
+    try:
+        encoded = content.encode('utf-8') if isinstance(content, str) else b''
+    except UnicodeEncodeError as error:
+        raise _error('Field header recovery requires valid Unicode') from error
+    if not encoded or len(encoded) > MAX_CONTENT_BYTES:
+        raise _error('Field header recovery requires bounded captured text')
+    start, end, wrapper = _body_span(content)
+    body = content[start:end]
+    try:
+        _strict_object(body)
+    except json.JSONDecodeError as error:
+        if error.msg != "Expecting ':' delimiter":
+            raise _error('The first syntax defect is not a field header') from error
+        failure = error.pos
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _error('Field header recovery requires unambiguous JSON values') from error
+    else:
+        raise _error('Valid JSON does not need header recovery')
+    index, field, field_end = 0, None, 0
+    while index < failure:
+        if body[index] == '"':
+            field_start = index
+            field, index = json.decoder.scanstring(body, index + 1, True)
+            field_end = index
+        else:
+            index += 1
+    if not isinstance(field, str) or body[field_end:failure].strip() or not field.strip():
+        raise _error('No complete field label precedes the syntax defect')
+    key = field.strip()
+    matches = []
+    for offset in range(failure, min(len(body), field_end + 513)):
+        header = body[field_end:offset]
+        if header and not re.fullmatch(r'[\w\s":-]+', header):
+            continue
+        # Nonempty quoted text or JSON scalar tokens would be lost data, not
+        # structural noise in a key. Never discard them to prefer a later value.
+        if any(text.strip(' :') for text in re.findall(r'"([^"\\]*)"', header)):
+            continue
+        words = re.findall(r'\b\w+\b', header)
+        if any(word in {'true', 'false', 'null'} or word[0].isdigit() for word in words):
+            continue
+        candidate = body[:field_start] + json.dumps(key) + ':' + body[offset:]
+        try:
+            value = _strict_object(candidate)
+            _, value_end = json.JSONDecoder().raw_decode(body, offset)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        marker = 'json-header-location-' + hashlib.sha256(content.encode()).hexdigest()
+        located = json.loads(body[:field_start] + json.dumps(key) + ':' + json.dumps(marker) + body[value_end:])
+        def paths(node, path=()):
+            if node == marker: yield path
+            if isinstance(node, dict):
+                for name, child in node.items(): yield from paths(child, (*path, name))
+            elif isinstance(node, list):
+                for number, child in enumerate(node): yield from paths(child, (*path, number))
+        owners = list(paths(located))
+        if len(owners) != 1:
+            continue
+        node = schema
+        missing = object()
+        for part in owners[0]:
+            node = _resolved(node, schema)
+            if not isinstance(node, dict):
+                node = missing; break
+            node = node.get('items', missing) if isinstance(part, int) else node.get('properties', {}).get(part, missing)
+        if node is missing:
+            continue  # Open/undeclared fields cannot prove field ownership.
+        matches.append((offset, value_end, candidate, value, owners[0]))
+    if len(matches) != 1:
+        raise _error('No unique schema-owned field header and intact value',
+                     'json_recovery_ambiguous' if matches else 'json_recovery_ineligible')
+    offset, value_end, candidate, result, path = matches[0]
+    repaired = content[:start] + candidate + content[end:]
+    return {'result': result, 'repaired_content': repaired, 'proof': {
+        'rule_version': FIELD_HEADER_RULE_VERSION, 'wrapper': wrapper,
+        'original_sha256': hashlib.sha256(content.encode()).hexdigest(),
+        'repaired_sha256': hashlib.sha256(repaired.encode()).hexdigest(),
+        'schema_sha256': hashlib.sha256(json.dumps(schema,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
+        'field_path': list(path), 'value_span': [start+offset,start+value_end],
+        'value_sha256': hashlib.sha256(body[offset:value_end].encode()).hexdigest(),
+        'unconsumed_text': [{'position':'field_header','span':[start+field_start,start+offset],
+                             'text':body[field_start:offset]}],
+        'offset_unit':'unicode_codepoint','structural_candidates':1,
+        'value_constraints_used':False,'field_value_bytes_unchanged':True}}

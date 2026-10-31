@@ -168,7 +168,7 @@ def eligible(contract):
             contract.role in {'policy_author_' + kind for kind in _AUTHORS})
 
 
-def _origin(conn, operation_id):
+def _origin(conn, operation_id, *, preview=False):
     from .operations import OperationService
     operations = OperationService(conn)
     operation = operations.get(operation_id)
@@ -178,7 +178,15 @@ def _origin(conn, operation_id):
     captured = operations.captured_response(operation_id)
     if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
         raise OutputIssue('Schema completion requires a complete settled response')
-    proof = operations.saved_result(operation_id)
+    try:
+        proof = operations.saved_result(operation_id)
+    except FrameworkError as error:
+        if not preview or error.code != 'operation_not_processed':
+            raise
+        # A historical syntax failure can now have a local interpretation plus
+        # remaining field defects. Advertise that chain without writing a proof;
+        # the original consumer must persist it before any model correction.
+        proof = operations.preview_json_recovery(operation_id)
     return operation, contract, proof, _project(proof['result'], contract)[0]
 
 
@@ -408,7 +416,7 @@ def preview(conn, operation_id):
         return None
     try:
         saved = receipt(conn, operation_id)
-        origin, contract, proof, original = _origin(conn, operation_id)
+        origin, contract, proof, original = _origin(conn, operation_id, preview=True)
         if not saved:
             from .output import _decode_proof
             try:

@@ -69,6 +69,52 @@ def test_new_response_keeps_original_failure_and_recovers_without_changing_scien
     assert len(sent) == len(op["attempts"]) == 1
 
 
+@pytest.mark.parametrize('historical',[False,True])
+def test_field_header_recovery_keeps_original_values_failure_cost_and_proof(db,monkeypatch,historical):
+    value={'answer':'Do not accept the unsupported claim.','requirements':[{'text':'Keep its boundary.','confidence':0.25}]}
+    content=json.dumps(value).replace('"answer":', '"answer "bridge":"":')
+    op,sent,result,error=capture(db,monkeypatch,content=content,historical=historical)
+    before=OperationService(db.conn).get(op);money=RuntimeService(db.conn).budget()
+    writes=db.conn.total_changes
+    preview=preview_recovery(db.conn,op)
+    assert db.conn.total_changes==writes and preview['status']=='ready' and preview['result']==value
+    assert preview['metadata']['unconsumed_text'][0]['text'].rstrip()=='"answer "bridge":"":'
+    if historical:
+        assert isinstance(error,OutputIssue)
+        with execution_scope(db,kind='resume-header',budget_microusd=0):
+            _job(db,'header-consumer')
+            assert LiveModelClient(db,_profile(),budget_microusd=0).resume_operation(op,job_id='header-consumer')==value
+    else:
+        assert result==value and error is None
+    receipt=processed_receipt(db.conn,op)
+    assert receipt['result']==value and receipt['changes'][0]['kind']=='json_schema_field_header'
+    assert receipt==processed_receipt(db.conn,op)
+    after=OperationService(db.conn).get(op)
+    for key in ('raw','attempts','request','original_processing'):assert after[key]==before[key]
+    assert len(sent)==1 and RuntimeService(db.conn).budget()==money
+
+
+def test_historical_syntax_then_field_recovery_preview_does_not_write_or_grant_execution(db,monkeypatch):
+    from edara.framework.execution import shape_recovery
+    contract=CONTRACT.model_copy(update={'role':'topic_core_exploration'})
+    value={'answer':'Keep the independent negative finding.',
+        'requirements':[{'text':'Keep its boundary.','confidence':'wrong type'}]}
+    content=json.dumps(value).replace('"answer":', '"answer "bridge":"":')
+    op,sent,_,error=capture(db,monkeypatch,content=content,historical=True,contract=contract)
+    assert isinstance(error,OutputIssue)
+    before=OperationService(db.conn).get(op);money=RuntimeService(db.conn).budget()
+    writes=db.conn.total_changes
+    preview=preview_recovery(db.conn,op)
+    assert preview['status']=='blocked'
+    assert preview['correction']['status']=='available_to_original_consumer'
+    assert preview['correction']['repair_fields']==['/requirements/0/confidence']
+    assert preview['correction']['model_calls_required']==1
+    with pytest.raises(FrameworkError,match='No valid complete response'):
+        shape_recovery._origin(db.conn,op)
+    assert db.conn.total_changes==writes and OperationService(db.conn).get(op)==before
+    assert len(sent)==1 and RuntimeService(db.conn).budget()==money
+
+
 @pytest.mark.parametrize('historical', [False, True])
 def test_complete_fenced_object_preserves_surrounding_prose_and_original_receipt(db, monkeypatch, historical):
     value={'answer':'insufficient','requirements':[{'text':'No independent source supports generalization.','confidence':0.4}]}

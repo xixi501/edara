@@ -238,6 +238,11 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
     expected |= {"rq:" + rq for rq in packet.get("topic", {}).get("required_rq_ids", [])}
     if not expected <= set(criteria):
         _fail("review_policy_invalid", "The packet omits required stage criteria")
+    candidate = packet.get('candidate_evidence')
+    if policy.get('candidate_evidence_protocol') != (candidate or {}).get('protocol'):
+        _fail('review_policy_invalid', 'Candidate evidence policy must match its exact packet')
+    if candidate and not {c['criterion'] for c in candidate['checklist']} <= set(criteria):
+        _fail('review_policy_invalid', 'Candidate dependency checks cannot be omitted')
     if policy.get("carried_limits", []) != packet.get("carried_limits", []):
         _fail("review_policy_invalid", "Carried limits must match the packet")
     if policy.get('review_purpose') != packet.get('review_purpose') or (
@@ -270,6 +275,11 @@ def _freeze_prompts(policy: dict) -> dict:
     reviewer_system = REVIEW_SYSTEM + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
     if is_light(policy.get("policy_version")):
         reviewer_system += LIGHT_REVIEW_SYSTEM
+    if policy.get('candidate_evidence_protocol'):
+        from ..policy.candidate_evidence import PROTOCOL, SYSTEM
+        if policy['candidate_evidence_protocol'] != PROTOCOL:
+            _fail('review_policy_invalid', 'Unknown candidate evidence protocol')
+        reviewer_system += SYSTEM
     if policy.get('review_purpose') == 'plan_design/v1':
         reviewer_system += PLAN_DESIGN_SYSTEM
     if policy.get('review_change_protocol') == 'review-field-changes/v1':
@@ -436,6 +446,8 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
                     (item["decision"] == "dismissed" and not refs)):
                 _fail("review_output_invalid", f"Invalid or unsupported arbitration for {criterion}")
         else:
+            from ..policy.candidate_evidence import validate_finding
+            validate_finding(packet, criterion, item)
             if (item["verdict"] not in VERDICTS or not isinstance(item["evidence_ids"], list) or
                     any(not isinstance(ref, str) or ref not in evidence_ids for ref in item["evidence_ids"]) or
                     not isinstance(item["required_changes"], list) or

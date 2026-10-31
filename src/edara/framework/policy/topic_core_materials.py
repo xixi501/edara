@@ -624,7 +624,7 @@ def _candidate_dispositions(conn, parent, original, queries, fingerprint):
     return result
 
 
-def exploration_materials(conn, round_id, target):
+def exploration_materials(conn, round_id, target, *, include_partial=False):
     _round(conn, round_id)
     current = atom_binding(conn, target.get("atom_id"))
     _require_source_scope(conn, round_id, ResearchService(conn)._evidence(current["atom_id"])["paper_id"])
@@ -682,13 +682,16 @@ def exploration_materials(conn, round_id, target):
                 _fail("An original evidence round changed its target")
             result["rounds"].append({"job_id": turn["job_id"], "need_id": saved["need_id"],
                                      "ordinal": turn["ordinal"], "status": turn["status"], "query_count": turn["query_count"]})
-            if turn["status"] != "done" or not job or job["status"] != "done":
+            complete = turn["status"] == "done" and job and job["status"] == "done"
+            if not complete:
                 result["pending"] = True
                 result["technical_failures"].append({"job_id": turn["job_id"], "reason": "recover_original_round"})
-                continue
-            if output.get("evidence_target") != original or output.get("protocol") != "atom-evidence/v1":
+                if not include_partial or not job:
+                    continue
+            if complete and (output.get("evidence_target") != original or output.get("protocol") != "atom-evidence/v1"):
                 _fail("Completed evidence round lacks its original target receipt")
-            completed[turn["job_id"]] = output
+            if complete:
+                completed[turn["job_id"]] = output
             valid_queries, failed_queries, round_queries = 0, [], []
             for query in jobs.values():
                 inputs = _json(query.get("payload")).get("search_input", {})

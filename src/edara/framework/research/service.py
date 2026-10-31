@@ -595,6 +595,11 @@ class ResearchService:
         from ..policy.search_obligations import enabled as search_required, projection as search_projection
         if search_required(self.conn, version):
             result['search_obligations'] = search_projection(self.conn, version_id=version_id)
+        from ..policy.search_obligations import CANDIDATE_PROTOCOL
+        if version.get('provenance', {}).get('evidence_search_policy') == CANDIDATE_PROTOCOL:
+            from ..policy.candidate_evidence import packet as candidate_packet
+            result['candidate_evidence'] = candidate_packet(self.conn, version)
+            result['required_criteria'].extend(c['criterion'] for c in result['candidate_evidence']['checklist'])
         from ..policy.research_rounds import version_round
         if version_round(version):
             result["round_id"] = version_round(version)
@@ -631,6 +636,7 @@ class ResearchService:
                 "carried_limits": packet["carried_limits"], "policy_version": strategy["policy_version"],
                 **({'review_purpose': packet['review_purpose']} if packet.get('review_purpose') else {}),
                 **({'review_change_protocol':packet['change_context']['protocol']} if packet.get('change_context') else {}),
+                **({'candidate_evidence_protocol':packet['candidate_evidence']['protocol']} if packet.get('candidate_evidence') else {}),
                 **({"required_reviewers": strategy["required_reviewers"], "auto_arbitrate": False} if is_light(strategy["policy_version"]) else {}),
                 **({"review_output_protocol": "review-delivery/v1"} if packet.get("review_output_requirements") else {})}
 

@@ -10,7 +10,7 @@ from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import now
-from edara.framework.policy.loop import PolicyLoop
+from tests.framework.policy_test_control import ControlledPolicyLoop as PolicyLoop
 from edara.framework.policy.model import PolicyModel
 from edara.framework.policy.offers import independent_output_work, offers_from_view
 from edara.framework.policy.research_observation import snapshot
@@ -42,6 +42,7 @@ def test_blocked_author_allows_one_real_independent_source_then_waits_without_mo
         conn.execute("UPDATE sections SET atomized=1 WHERE section_id='s'")
     db, scientific, author, _, _ = _setup(research)
     profile = _profile()
+    author = LiveModelClient(db, profile, budget_microusd=200_000, phase='p2')
     monkeypatch.setenv(profile.credential_env, "offline-independent-work-fixture")
     stamp = now()
     source = db.path.parent / "independent-source.txt"
@@ -78,7 +79,7 @@ def test_blocked_author_allows_one_real_independent_source_then_waits_without_mo
                         "approach": "Derive the method from the supplied qualified parent and bounded evidence."}
             elif sources:
                 offer = next(item for item in sources if "Independent source content" in item["summary"])
-                assert pending_outputs(db.conn), "The source must run while the original author remains blocked"
+                assert packet['observation'].get('task_failures'), "The source must run after the original author is isolated"
                 call = db.fetchone("SELECT * FROM calls WHERE kind='policy_author_method'")
                 blocked_receipt.update(call=dict(call), raw=[dict(r) for r in db.fetchall(
                     "SELECT * FROM execution_raw_responses WHERE operation_id=?", (call["call_id"],))])
@@ -92,6 +93,11 @@ def test_blocked_author_allows_one_real_independent_source_then_waits_without_mo
             choices.append(offer)
             sends.append("policy_selection")
             output = {"offer_id": offer["offer_id"], "reason": task.get("purpose", task.get("change")), "research_task": task}
+        elif packet.get('protocol', '').startswith('output-correction/'):
+            sends.append('output_correction')
+            # Exhaust the shared field-correction budget without manufacturing
+            # the missing scientific specification or resampling the author.
+            output = packet.get('previous_output') or packet.get('original_output') or {}
         elif "reference_rules" in packet:
             sends.append("policy_audit")
             output = {"verdict": "approve", "risk": "low", "reason": "The exact action preserves the blocked original work and grants no scientific qualification.",
@@ -132,14 +138,18 @@ def test_blocked_author_allows_one_real_independent_source_then_waits_without_mo
     dispatcher = TracingDispatcher(db.path.parent, mode="live", p2_clients={"method": author},
                                   admission_model_config=profile.model_dump(mode="json"))
     loop = PolicyLoop(db.path.parent, model, dispatcher, mode="live", audit_model=auditor,
-        budget_microusd=500_000, config={"fixture_model_config": profile.model_dump(mode="json")})
+        max_steps=2, budget_microusd=500_000, config={"fixture_model_config": profile.model_dump(mode="json")})
     result = loop.run()
-    assert result["status"] == "output_blocked", result
+    # The fixture supplies two concrete tasks, then explicitly pauses. Further
+    # source searches and candidate revision are legitimate new work, while the
+    # exhausted original Method must remain isolated rather than resampled.
+    assert result["status"] == "paused", result
     assert [(item["action"], item.get("artifact_kind")) for item in dispatcher.dispatched] == [
         ("author_artifact", "method"), ("admit_evidence", None)]
     assert [item["operation"] for item in choices] == ["create", "read_sections"]
     assert sends.count("policy_selection") == sends.count("policy_audit") == 2
     assert sends.count("policy_author_method") == sends.count("atomize") == 1
+    assert sends.count('output_correction') == 2
     assert db.fetchone("SELECT atomized FROM sections WHERE section_id='independent-section'")["atomized"] == 1
     admitted = db.fetchall("SELECT * FROM evidence WHERE paper_id='independent-source'")
     assert len(admitted) == 1 and admitted[0]["status"] == "admitted"
@@ -155,22 +165,16 @@ def test_blocked_author_allows_one_real_independent_source_then_waits_without_mo
                                        (author_call["call_id"],))] == blocked_receipt["raw"]
     assert db.fetchone("SELECT status FROM jobs WHERE job_id=?", (author_call["job_id"],))["status"] == "blocked"
     steps = db.fetchall("SELECT status,result_json FROM policy_steps WHERE policy_run_id=? ORDER BY step", (loop.run_id,))
-    assert [step["status"] for step in steps] == ["output_waiting", "done"]
+    assert [step["status"] for step in steps] == ["isolated", "done"]
     view = snapshot(db.conn)
-    assert len(view["output_pending"]) == 1 and not independent_output_work(view)
+    assert not view['output_pending'] and view['task_failures'] and independent_output_work(view)
+    assert not any(o.enabled and o.action == 'author_artifact' and o.artifact_kind == 'method'
+                   for o in offers_from_view(view))
+    assert any(o.enabled and o.action == 'author_artifact' and o.artifact_kind == 'idea'
+               for o in offers_from_view(view))
     assert any(offer.enabled and offer.action == "seek_evidence" for offer in offers_from_view(view))
     runtime = RuntimeService(db.conn)
     state = runtime.get_execution(loop.execution_id)
-    assert state["status"] == "waiting"
-    money = runtime.budget()
-    calls = [dict(row) for row in db.fetchall("SELECT * FROM calls ORDER BY rowid")]
-    runtime.control(loop.execution_id, "resume", expected_control_revision=state["control_revision"],
-                    idempotency_key="resume-independent-output-check", reason="Recheck original saved blocked work locally.")
-    monkeypatch.delenv(profile.credential_env)
-    resumed = PolicyLoop(db.path.parent, model, dispatcher, mode="live", audit_model=auditor,
-                         run_id=loop.run_id, execution_id=loop.execution_id)
-    assert resumed.run()["status"] == "output_blocked"
-    assert runtime.get_execution(loop.execution_id)["status"] == "waiting"
-    assert [dict(row) for row in db.fetchall("SELECT * FROM calls ORDER BY rowid")] == calls
-    assert runtime.budget() == money
+    assert state["status"] == "paused"
+    assert view['task_failures'][0]['remaining_model_rounds'] == 0
     assert sends.count("policy_selection") == sends.count("policy_audit") == 2

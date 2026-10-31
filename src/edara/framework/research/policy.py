@@ -63,6 +63,8 @@ def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=No
     """Classify a recorded judgment, never infer scientific meaning from prose."""
     if verdict == "pass":
         return False
+    if criterion.startswith('source:'):
+        return True
     plan = stage == "experiment_plan" and version == PLAN_POLICY
     if not is_light(version) or stage not in DESIGN_STAGES and not plan:
         return True

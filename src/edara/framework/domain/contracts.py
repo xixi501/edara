@@ -143,8 +143,10 @@ class DeliveryManifest(Contract):
 
 class FrameworkError(RuntimeError):
     """Explicit classified failure, never an implicit retry instruction."""
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, *, classification: str | None = None, diagnostics: dict | None = None):
         self.code = code
+        if classification is not None or diagnostics is not None:
+            self.diagnostics = {**(diagnostics or {}), **({'classification': classification} if classification else {})}
         super().__init__(message)
 
 

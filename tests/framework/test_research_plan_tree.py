@@ -27,7 +27,7 @@ PLAN_CONFIG = {'mode': 'fake', 'policy_protocol': 'research/offers-v2',
     'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': 'plan_reviewed'}}
 
 
-@pytest.mark.parametrize('case', ['isolated', 'no_receipt', 'running_child', 'integrity_child', 'unknown_attempt', 'other_round'])
+@pytest.mark.parametrize('case', ['isolated', 'no_receipt', 'orphaned_child', 'integrity_child', 'active_attempt', 'unknown_attempt', 'other_round'])
 def test_route_change_respects_task_isolation_without_discarding_uncertain_work(research, case):
     from edara.framework.execution.context import job_scope
     from edara.framework.execution.operations import OperationService
@@ -42,7 +42,7 @@ def test_route_change_respects_task_isolation_without_discarding_uncertain_work(
         view = {'topic_core': {'round_id': None}}
         with job_scope(db, parent):
             child = start_job(db, kind='fixture_child', phase='fixture', payload={})
-            if case == 'unknown_attempt':
+            if case in {'active_attempt', 'unknown_attempt'}:
                 profile, prepared = _prepared()
                 with job_scope(db, child):
                     ops = OperationService(db.conn)
@@ -50,12 +50,13 @@ def test_route_change_respects_task_isolation_without_discarding_uncertain_work(
                     ops.prepare('uncertain-fixture', job_id=child, kind='fixture', profile=profile, prepared=prepared,
                         request={'system':'system','user':'user','prepared':prepared.model_dump(mode='json')})
                     ops.claim('uncertain-fixture')
-                    ops.record_failure('uncertain-fixture', 1, FrameworkError('outcome_unknown', 'No response'))
+                    if case == 'unknown_attempt':
+                        ops.record_failure('uncertain-fixture', 1, FrameworkError('outcome_unknown', 'No response'))
             if case == 'integrity_child':
                 with job_scope(db, child):
                     capture(db.conn, {'action':'seek_evidence'}, view,
                         FrameworkError('fixture_receipt_mismatch','Cannot prove the original result'), job_id=child)
-            if case != 'running_child':
+            if case != 'orphaned_child':
                 finish_job(db, child, status='blocked', error='Original child failure')
             failure = None if case == 'no_receipt' else capture(db.conn,
                 {'action':'seek_evidence'}, view, RuntimeError('Known isolated program failure'), job_id=parent)
@@ -63,8 +64,8 @@ def test_route_change_respects_task_isolation_without_discarding_uncertain_work(
         money = RuntimeService(db.conn).budget()
         original = [dict(r) for r in db.fetchall('SELECT * FROM jobs WHERE job_id IN (?,?)', (parent,child))]
         with historical_scope(db.conn, 'foreign-round' if case == 'other_round' else None):
-            assert isolated_branch(db.conn, child) is (case == 'isolated')
-            if case == 'isolated':
+            assert isolated_branch(db.conn, child) is (case in {'isolated', 'orphaned_child'})
+            if case in {'isolated', 'orphaned_child'}:
                 tree.activate(db.conn, candidate['version_id'], reason='Continue independent authorized work', idempotency_key='isolated-route')
             else:
                 with pytest.raises(FrameworkError, match='original|unknown'):

@@ -199,8 +199,8 @@ class PolicyLoop:
         finish_job(self.db, job_id, status="blocked", result=result, error=original)
         self._update_step(step["step_id"], status=phase + "_blocked", error=original, result_json=_json(result),
                           cost_microusd=self._step_cost(step))
-        blocked = FrameworkError("output_contract_blocked", str(error))
-        blocked.diagnostics = result
+        blocked = FrameworkError("output_contract_blocked", str(error),
+                                 classification='output_contract', diagnostics=result)
         if raise_error:
             raise blocked from error
         return blocked
@@ -893,6 +893,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
         science.configure_research_tree(self.config, self.execution_id)
         self.runtime.reconcile(self.execution_id)
         self._record_run()
+        from .mainline_transition import consume_captured_sources
+        consume_captured_sources(self.db, self.config)
         terminal = self.db.fetchone("SELECT result_json FROM policy_steps WHERE policy_run_id=? AND action IN ('conclude','handoff_writing') "
                                     "AND status IN ('done','done_recovered') ORDER BY step DESC LIMIT 1", (self.run_id,))
         if terminal and terminal["result_json"]:
@@ -940,6 +942,9 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     result = self._run_status("output_blocked", "Original outputs need recovery before further dependent work")
                     result["diagnostics"] = {"output_pending": pending}
                     return result
+                if (any(f['next_action'] == 'isolate_and_replan' for f in fresh.get('task_failures', []))
+                        and not independent_output_work(fresh)):
+                    return self._run_status('waiting_engineering', 'Isolated tasks have no remaining concrete independent work')
             step = self._step(number)
             if step["status"] in {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run", "isolated"}:
                 continue
@@ -980,10 +985,28 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 raise RuntimeControlError("budget_exceeded", "Research execution budget is exhausted")
             try:
                 decision = self._choose(step, observation)
-            except FrameworkError as error:
-                if error.code == "author_review_waiting":
+            except Exception as error:
+                raise_if_control(error)
+                if getattr(error, 'code', None) == "author_review_waiting":
                     return self._run_status("technical_blocked", error)
-                raise
+                from .failure_recovery import capture
+                from .offers import independent_output_work
+                saved = self.db.fetchone('SELECT * FROM policy_steps WHERE step_id=?', (step['step_id'],))
+                chosen = json.loads(saved['offer_json'] or '{}')
+                if not saved['decision_job_id']:
+                    return self._run_status('waiting_engineering', error)
+                task = {'action': chosen.get('action', 'policy_selection'),
+                    'artifact_kind': chosen.get('artifact_kind'), 'target_version': chosen.get('target_version'),
+                    'parameters': chosen.get('parameters', {})}
+                failure = capture(self.db.conn, task, observation, error, job_id=saved['decision_job_id'],
+                    step_id=step['step_id'], decision_job_id=saved['decision_job_id'], phase='decision')
+                finish_job(self.db, saved['decision_job_id'], status='failed', error=error)
+                self._update_step(step['step_id'], status='isolated', error=str(error), result_json=_json(failure))
+                if failure['next_action'] == 'pause_for_reconciliation':
+                    return self._run_status('waiting_reconciliation', error)
+                if failure['next_action'] == 'bounded_replan' or chosen and independent_output_work(self._research_snapshot()):
+                    continue
+                return self._run_status('waiting_engineering', error)
             if self.research_protocol:
                 current = self._research_snapshot()
                 try:
@@ -1124,50 +1147,31 @@ reservation. These checks cannot authorize unknown retries or new spending.
                                     continue
                                 raise blocked from error
                             finish_job(self.db, action_job, status="failed", error=error)
-                            code = getattr(error, "code", "action_failed")
-                            if decision.action=='admit_evidence' and (getattr(error,'public_source_receipt',None) or getattr(error,'source_wait',None)):
-                                result={'status':'not_executed','code':code,'error':str(error),
-                                    'wait_scope':'source','source_ref':decision.parameters.get('hit_id') or decision.target,
-                                    'public_source_receipt':getattr(error,'public_source_receipt',None),
-                                    'source_wait':getattr(error,'source_wait',None),
-                                    'next_action':'read_other_selected_sources_or_wait','scientific_acceptance':False}
-                            elif code in {"author_not_configured", "search_configuration_required", "review_config_required",
-                                        "evidence_assessment_required", "model_config_required", "parser_config_required", "parser_required",
-                                        "resource_mode_mismatch", "credential_missing", "upload_missing", "upload_hash_mismatch",
-                                        "pdf_url_missing", "document_missing", "workspace_mode_mismatch",
-                                        "experiment_environment_required", "resource_grant_required", "resource_missing",
-                                        "experiment_backend_required", "environment_unprepared", "experiment_model_unavailable",
-                                        "resource_not_authorized", "resource_unavailable", "experiment_model_binding_missing",
-                                        "experiment_model_profile_missing", "resource_compute_pricing_missing", "environment_unverified",
-                                        "preparation_policy_missing", "preparation_not_authorized"}:
-                                result = science.request_user_input({"status": "needs_resources", "question": str(error),
-                                    "reason": "Required resource is unavailable for " + decision.action,
-                                    "expected_mandate_version": decision.mandate_version,
-                                    "idempotency_key": action_job + ":resource-request", "job_id": action_job})
-                                self._update_step(step["step_id"], status="done", result_json=_json(result), error=str(error))
-                                return self._run_status("needs_resources", error)
-                            elif code in {"audit_requirements_unbound", "audit_requirement_unbound", "conclusion_requirements_open", "conclusion_report_changed", "revision_no_progress", "run_requirements_incomplete",
-                                        "strategy_stagnant", "strategy_change_unverified", "scientific_cap_exhausted", "candidate_capacity",
-                                        "parent_ineligible", "candidate_ineligible", "review_unavailable", "stale_snapshot",
-                                        "invalid_artifact", "dependency_stale", "design_not_ready", "proposal_review_incomplete", "proposal_chain_stale", "conclusion_evidence_missing",
-                                        "experiment_not_ready", "implementation_not_ready", "analysis_unverified", "writing_ineligible",
-                                        "duplicate_experiment", "atom_evidence_stopped", "atom_evidence_need_conflict", "atom_evidence_target_stale", "atom_evidence_bounds_invalid"}:
-                                result = {"status": "not_executed", "code": code, "error": str(error),
-                                          "next_action": "observe_and_choose"}
-                            else:
-                                from .failure_recovery import capture
-                                failure = capture(self.db.conn, decision, observation, error, job_id=action_job,
-                                    step_id=step['step_id'], decision_job_id=step.get('decision_job_id'))
-                                if failure['next_action'] == 'pause_for_reconciliation':
-                                    self._update_step(step['step_id'], status='failed', error=str(error), result_json=_json(failure))
-                                    return self._run_status('waiting_reconciliation', error)
-                                if failure['next_action'] == 'isolate_and_replan':
-                                    self._update_step(step['step_id'], status='isolated', error=str(error), result_json=_json(failure))
-                                    from .offers import independent_output_work
-                                    if independent_output_work(self._research_snapshot()):
-                                        continue
-                                    return self._run_status('waiting_engineering', error)
-                                result = {'status': 'not_executed', **failure}
+                            from .failure_recovery import capture
+                            failure = capture(self.db.conn, decision, observation, error, job_id=action_job,
+                                step_id=step['step_id'], decision_job_id=step.get('decision_job_id'))
+                            result = {'status': 'not_executed', **failure, 'error': str(error)}
+                            if failure['category'] == 'source_unavailable':
+                                result.update(wait_scope='source',
+                                    source_ref=decision.parameters.get('hit_id') or decision.target,
+                                    public_source_receipt=getattr(error, 'public_source_receipt', None),
+                                    source_wait=getattr(error, 'source_wait', None))
+                            elif failure['category'] == 'authorization':
+                                result = science.request_user_input({'status': 'needs_resources', 'question': str(error),
+                                    'reason': 'Required configuration or authorization is unavailable for ' + decision.action,
+                                    'expected_mandate_version': decision.mandate_version,
+                                    'idempotency_key': action_job + ':resource-request', 'job_id': action_job})
+                                self._update_step(step['step_id'], status='done', result_json=_json(result), error=str(error))
+                                return self._run_status('needs_resources', error)
+                            elif failure['next_action'] == 'pause_for_reconciliation':
+                                self._update_step(step['step_id'], status='failed', error=str(error), result_json=_json(failure))
+                                return self._run_status('waiting_reconciliation', error)
+                            elif failure['next_action'] == 'isolate_and_replan':
+                                self._update_step(step['step_id'], status='isolated', error=str(error), result_json=_json(failure))
+                                from .offers import independent_output_work
+                                if independent_output_work(self._research_snapshot()):
+                                    continue
+                                return self._run_status('waiting_engineering', error)
             self._complete_research_step(science, step, decision, result, observation)
             if result.get("status") == "not_executed":
                 from .light import remember_rejection

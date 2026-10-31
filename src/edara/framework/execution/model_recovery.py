@@ -241,15 +241,11 @@ def transport_view(conn, operation_id):
 
 def execution_status(conn, execution, *, detail=True):
     """Small current recovery projection for the existing execution views."""
-    if not has_table(conn,'execution_operations'):
-        return None
     latest=row(conn,'SELECT operation_id FROM execution_attempts WHERE execution_id=? ORDER BY rowid DESC LIMIT 1',
-               (execution['execution_id'],))
-    if not latest:
-        return None
-    operation=transport_view(conn,latest['operation_id'])
-    transport=state(conn,operation)
-    if transport['status'] in {'retry_ready','retry_waiting','retry_exhausted'}:
+               (execution['execution_id'],)) if has_table(conn,'execution_attempts') else None
+    operation=transport_view(conn,latest['operation_id']) if latest else None
+    transport=state(conn,operation) if operation else {'held_microusd': 0}
+    if transport.get('status') in {'retry_ready','retry_waiting','retry_exhausted'}:
         budget=attempt_budget(conn,operation)
         return {**transport,**budget,'status':'budget_exceeded' if budget['budget_blockers'] else transport['status']}
     if has_table(conn, 'execution_commands'):
@@ -260,8 +256,19 @@ def execution_status(conn, execution, *, detail=True):
         if failure and execution.get('status') in {'waiting', 'failed', 'paused'}:
             value = json.loads(failure['result_json'])
             return {**value, 'status': 'waiting_reconciliation' if value['next_action'] == 'pause_for_reconciliation' else
-                    'waiting_engineering' if value['category'] == 'engineering' else 'rerouting',
+                    'waiting_engineering' if value['next_action'] == 'isolate_and_replan' else
+                    'scientific_revision' if value['category'] == 'scientific_revision' else 'rerouting',
                     'held_microusd': transport['held_microusd']}
+    if (execution.get('status') == 'running' and has_table(conn, 'policy_steps')
+            and (operation or {}).get('role') not in {'output_correction', 'topic_core_draft', 'topic_core_review'}):
+        step = row(conn, 'SELECT decision_json FROM policy_steps WHERE policy_run_id=? ORDER BY step DESC LIMIT 1',
+                   ((execution.get('command') or {}).get('policy_run_id'),))
+        decision = json.loads(step['decision_json'] or '{}') if step else {}
+        params = decision.get('parameters', {})
+        if decision.get('action') == 'seek_evidence' and (params.get('evidence_target') or params.get('members')):
+            return {'status': 'gathering_evidence', 'held_microusd': transport['held_microusd']}
+    if not operation:
+        return None
     role=operation['role']
     if role in {'topic_core_draft', 'topic_core_review'}:
         revision = row(conn, "SELECT json_extract(json_extract(request_json,'$.user'),'$.review_packet.artifact.core_recovery') AS context FROM execution_operations WHERE operation_id=?",

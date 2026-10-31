@@ -28,7 +28,7 @@ def slug(topic: str) -> str:
 
 
 def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None = None,
-           evidence_search_policy: str | None = "topic-core-first-atom/v2") -> dict:
+           evidence_search_policy: str | None = "idea-first-evidence/v3") -> dict:
     from ..policy.search_obligations import validate_policy
     validate_policy(evidence_search_policy)
     if mode not in {"upload", "scout"}:

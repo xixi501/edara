@@ -57,7 +57,7 @@ def test_constraint_upgrade_changes_snapshot_without_mutating_old_menu(research,
         menu = offers_from_view(original)
     current = view(research)
     assert current['scientific_snapshot_token'] != original['scientific_snapshot_token']
-    assert current['task_constraint_protocol'] == 'mainline-task/v2'
+    assert current['task_constraint_protocol'] == 'mainline-task/v3'
     assert offers_from_view(original) == menu
 
 

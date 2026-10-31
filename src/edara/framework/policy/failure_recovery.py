@@ -9,8 +9,33 @@ import json
 from ..domain.contracts import FrameworkError
 from ..execution.store import canonical, digest, has_table, row, rows, transaction
 from ..execution.service import RuntimeService
+from ..execution.read_scope import memoized_read, scoped_read
 
 PROTOCOL = 'task-failure/v1'
+
+# Compatibility translation for existing producers. New producers can attach a
+# category directly. Unregistered errors still have the task-isolation exit.
+RESOURCE_CODES = {
+    'author_not_configured', 'search_configuration_required', 'review_config_required',
+    'evidence_assessment_required', 'model_config_required', 'parser_config_required', 'parser_required',
+    'resource_mode_mismatch', 'credential_missing', 'workspace_mode_mismatch',
+    'experiment_environment_required', 'resource_grant_required', 'resource_missing',
+    'experiment_backend_required', 'environment_unprepared', 'experiment_model_unavailable',
+    'resource_not_authorized', 'resource_unavailable', 'experiment_model_binding_missing',
+    'experiment_model_profile_missing', 'resource_compute_pricing_missing', 'environment_unverified',
+    'preparation_policy_missing', 'preparation_not_authorized',
+}
+REPLAN_CODES = {
+    'audit_requirements_unbound', 'audit_requirement_unbound', 'conclusion_requirements_open',
+    'conclusion_report_changed', 'revision_no_progress', 'run_requirements_incomplete',
+    'strategy_stagnant', 'strategy_change_unverified', 'scientific_cap_exhausted', 'candidate_capacity',
+    'parent_ineligible', 'candidate_ineligible', 'review_unavailable', 'invalid_artifact',
+    'design_not_ready', 'proposal_review_incomplete', 'conclusion_evidence_missing', 'experiment_not_ready',
+    'implementation_not_ready', 'analysis_unverified', 'writing_ineligible', 'duplicate_experiment',
+    'atom_evidence_stopped', 'atom_evidence_need_conflict', 'atom_evidence_bounds_invalid',
+}
+CHANGED_CODES = {'stale_snapshot', 'dependency_stale', 'proposal_chain_stale', 'atom_evidence_target_stale',
+                 'runtime_inputs_changed', 'stale_decision'}
 
 
 def subject(decision):
@@ -21,7 +46,10 @@ def subject(decision):
         targets = [params['evidence_target']['atom_id']]
     if not targets:
         targets = [x for x in [params.get('core_target'), value.get('target_version'), value.get('target'),
-                               params.get('hit_id'), params.get('identity')] if x]
+                               params.get('hit_id'), params.get('identity'), params.get('paper_id'),
+                               params.get('document_sha256')] if x]
+    if not targets:
+        targets = list(value.get('parent_versions') or [])
     return {'action': value['action'], 'operation': params.get('core_operation') or params.get('operation') or
         params.get('status') or value.get('artifact_kind'), 'targets': sorted(set(targets))}
 
@@ -41,6 +69,25 @@ def history(conn):
         return []
     return [json.loads(r['result_json']) for r in rows(conn,
         "SELECT result_json FROM execution_commands WHERE kind='task_failure' ORDER BY rowid")]
+
+
+def recorded_task(conn, failure):
+    """Resolve older broad failure identities from their unchanged saved action.
+
+    Counters and original basis hashes stay on the old receipt. New menus use
+    its actual parent/source scope so an unrelated candidate remains available.
+    """
+    task = failure['task']
+    if (task['targets'] or task['action'] not in {'author_artifact', 'admit_evidence'}
+            or not failure.get('step_id') or not has_table(conn, 'policy_steps')):
+        return task
+    saved = row(conn, 'SELECT decision_json FROM policy_steps WHERE step_id=?', (failure['step_id'],))
+    decision = json.loads(saved['decision_json'] or '{}') if saved else {}
+    return subject(decision) if decision.get('action') == task['action'] else task
+
+
+def matching(conn, failure, view, task):
+    return recorded_task(conn, failure) == task and failure['basis'] == basis(view, failure['task'])
 
 
 def resolved(conn, failure):
@@ -98,11 +145,11 @@ def current(conn, view):
             continue
         if resolved(conn, value):
             continue
-        result.append(value)
+        result.append({**value, 'task': recorded_task(conn, value)})
     return result
 
 
-def classify(error, *, effects):
+def classify(error, *, effects, task=None):
     details = getattr(error, 'diagnostics', {}) or {}
     while isinstance(details.get('original_error'), dict) and not details.get('classification'):
         details = details['original_error']
@@ -112,15 +159,23 @@ def classify(error, *, effects):
     while isinstance(nested, dict):
         codes.append(str(nested.get('code', '')))
         nested = nested.get('original_error')
-    if effects == 'unknown' or any(word in code for code in codes for word in
+    code = getattr(error, 'code', None)
+    if effects == 'unknown' or classification == 'integrity' or code == 'upload_hash_mismatch' or any(word in code for code in codes for word in
             ('receipt', 'integrity', 'identity_conflict', 'settlement_conflict', 'output_mismatch')):
         category, next_action = 'integrity', 'pause_for_reconciliation'
-    elif classification in {'schema', 'task_contract', 'correction_exhausted', 'json', 'representation'}:
+    elif classification in {'schema', 'task_contract', 'correction_exhausted', 'json', 'representation', 'output_contract'}:
         category, next_action = 'output_contract', 'bounded_replan'
     elif classification in {'scientific_revision', 'science'}:
         category, next_action = 'scientific_revision', 'revise_research'
-    elif getattr(error, 'public_source_receipt', None) or getattr(error, 'source_wait', None):
+    elif classification == 'source_unavailable' or getattr(error, 'public_source_receipt', None) or getattr(error, 'source_wait', None) or (
+            (task or {}).get('action') == 'admit_evidence' and code in {'pdf_url_missing', 'document_missing', 'upload_missing'}):
         category, next_action = 'source_unavailable', 'alternate_source'
+    elif classification == 'authorization' or code in RESOURCE_CODES:
+        category, next_action = 'authorization', 'request_configuration'
+    elif classification == 'state_changed' or code in CHANGED_CODES:
+        category, next_action = 'state_changed', 'observe_and_choose'
+    elif code in REPLAN_CODES:
+        category, next_action = 'research_precondition', 'bounded_replan'
     else:
         category, next_action = 'engineering', 'isolate_and_replan'
     return {'category': category, 'next_action': next_action, 'diagnostics': details,
@@ -147,8 +202,8 @@ def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_i
         # An external side effect without a receipt cannot be isolated safely.
         unknown |= bool(json.loads(op['profile_json']).get('effect_type') and
                         saved.get('transport_status') not in {'received', 'not_sent'})
-    state = classify(error, effects='unknown' if unknown else 'recorded')
-    records = [r for r in history(conn) if r['task'] == task and r['basis'] == binding]
+    state = classify(error, effects='unknown' if unknown else 'recorded', task=task)
+    records = [r for r in history(conn) if matching(conn, r, view, task)]
     def same_attempt(record):
         return record['step_id'] == step_id if step_id is not None else record['job_id'] == job_id
     prior = max([r['model_rounds_used'] for r in records if not same_attempt(r)] + [0])
@@ -178,6 +233,8 @@ def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_i
         old = runtime._command(key, request)
         if old:
             return old
+        if value['side_effects'] == 'recorded' and value['next_action'] == 'isolate_and_replan':
+            runtime._suspend_jobs(context['execution_id'], 'task_isolated', root_job_id=job_id)
         return runtime._receipt(key, request, 'task_failure', context['execution_id'], value)
 
 
@@ -185,11 +242,21 @@ def blocked(view, action, operation, targets):
     for failure in view.get('task_failures', []):
         task = failure['task']
         if (task['action'] == action and task['operation'] == operation and
-                set(task['targets']) == set(targets) and failure['next_action'] in {'isolate_and_replan', 'pause_for_reconciliation'}):
+                set(task['targets']) == set(targets) and failure['next_action'] in {'isolate_and_replan', 'pause_for_reconciliation', 'alternate_source'}):
             return True
     return False
 
 
+@memoized_read
+def _step_jobs(conn):
+    # The frozen observation can be large. Map the small identities once per
+    # snapshot, then load only the matched row instead of scanning it per ancestor.
+    return {item[key]: item['step_id'] for item in rows(conn,
+        'SELECT step_id,action_job_id,decision_job_id,audit_job_id FROM policy_steps')
+        for key in ('action_job_id', 'decision_job_id', 'audit_job_id') if item[key]}
+
+
+@scoped_read
 def correction_allowance(conn, operation):
     """Share original task slots across replacement steps and process restarts."""
     if not has_table(conn, 'policy_steps'):
@@ -198,23 +265,29 @@ def correction_allowance(conn, operation):
     step = None
     member = None
     seen = set()
+    owners = _step_jobs(conn)
     while job and job not in seen:
         seen.add(job)
-        step = row(conn, 'SELECT * FROM policy_steps WHERE action_job_id=? OR decision_job_id=? OR audit_job_id=?', (job, job, job))
+        step = row(conn, 'SELECT * FROM policy_steps WHERE step_id=?', (owners[job],)) if job in owners else None
         if step:
             break
         parent = row(conn, 'SELECT job_id,parent_job_id,kind,payload FROM jobs WHERE job_id=?', (job,))
         if parent and parent['kind'] == 'atom_evidence_batch_item':
             member = parent
         job = parent['parent_job_id'] if parent else None
-    if not step or not json.loads(step['decision_json'] or '{}'):
+    if not step:
         return 2
-    decision = json.loads(step['decision_json'])
+    decision = json.loads(step['decision_json'] or '{}')
+    if not decision:
+        offer = json.loads(step['offer_json'] or '{}')
+        decision = {'action': offer.get('action', 'policy_selection'),
+                    'artifact_kind': offer.get('artifact_kind'), 'target_version': offer.get('target_version'),
+                    'parameters': offer.get('parameters', {})}
     if member:
         decision = {**decision, 'parameters': json.loads(member['payload'])}
     task = subject(decision)
-    binding = basis(json.loads(step['observation_json']), task)
-    previous = [r for r in history(conn) if r['task'] == task and r['basis'] == binding]
+    view = json.loads(step['observation_json'])
+    previous = [r for r in history(conn) if matching(conn, r, view, task)]
     # Slots on this action, including sibling model consumers, share the rest.
     roots = [member['job_id']] if member else [step['action_job_id'], step['decision_job_id'], step['audit_job_id']]
     job_ids = set()

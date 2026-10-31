@@ -10,7 +10,7 @@ def test_new_profile_enables_search_policy_and_legacy_editor_retains_absence(pag
     page.goto(workbench.route("overview"))
     page.get_by_test_id("profiles-nav").click()
     page.get_by_test_id("new-execution-profile").click()
-    expect(page.get_by_label("证据检索策略",exact=True)).to_have_value(research_rounds.POLICY)
+    expect(page.get_by_label("证据检索策略",exact=True)).to_have_value(search_obligations.CANDIDATE_PROTOCOL)
     page.get_by_label("配置名称",exact=True).fill("search-default")
     page.get_by_label("执行模式",exact=True).select_option("fake")
     page.get_by_test_id("validate-profile").click()
@@ -18,9 +18,9 @@ def test_new_profile_enables_search_policy_and_legacy_editor_retains_absence(pag
     with page.expect_response(lambda r:r.url.endswith("/execution-profiles") and r.request.method=="POST") as written:
         page.get_by_test_id("save-profile").click()
     saved=written.value.json()
-    assert saved["payload"]["evidence_search_policy"] == research_rounds.POLICY
+    assert saved["payload"]["evidence_search_policy"] == search_obligations.CANDIDATE_PROTOCOL
     page.locator("#drawer-close").click()
-    expect(page.get_by_test_id("profile-evidence-search")).to_contain_text("Topic核心集合")
+    expect(page.get_by_test_id("profile-evidence-search")).to_contain_text("候选")
     page.locator(".card").filter(has=page.get_by_role("heading",name="离线固定配置",exact=True)).get_by_role("button",name="查看 / 编辑组合",exact=True).click()
     expect(page.get_by_label("证据检索策略",exact=True)).to_have_value("")
 
@@ -55,9 +55,9 @@ def test_new_topic_form_submits_explicit_search_policy_without_execution(page,wo
         page.get_by_test_id("create-topic-contract").click()
     response=created.value
     assert 'name="evidence_search_policy"' in response.request.post_data
-    assert research_rounds.POLICY in response.request.post_data
+    assert search_obligations.CANDIDATE_PROTOCOL in response.request.post_data
     value=response.json()
-    assert read(Path(value["workspace"]))["evidence_search_policy"] == research_rounds.POLICY
+    assert read(Path(value["workspace"]))["evidence_search_policy"] == search_obligations.CANDIDATE_PROTOCOL
     expect(page.locator("#topic-title")).to_have_text("Generic bounded comparison")
     database=Database(Path(value["workspace"])/"research.db")
     try:

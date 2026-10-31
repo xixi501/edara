@@ -805,7 +805,7 @@ class ResearchActions:
                 "bound to the saved Plan before execution; a design Review grants no execution authority.")
         from .search_obligations import require_basis, enabled as search_required
         if search_required(self.db.conn):
-            packet['search_obligations'] = require_basis(self.db.conn, packet)
+            packet['search_obligations'] = require_basis(self.db.conn, packet, draft=True)
         return packet
 
     def _author_packet_for_job(self, decision, job):

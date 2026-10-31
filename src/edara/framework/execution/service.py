@@ -163,6 +163,13 @@ class RuntimeService:
             from .batch import guard_submission
             guard_submission(self.conn, command, frozen, idempotency_key, budget_microusd)
             source_transition=None
+            mainline_transition=None
+            if frozen.get('mainline_transition') is not None:
+                from ..policy import mainline_transition as mainline
+                mainline_transition = mainline.validate_submission(self.conn, command, frozen)
+                if not mainline.latest(self.conn, frozen.get('round_id')):
+                    if source not in {'human', 'cli'} or budget_microusd != mainline_transition['budget_microusd']:
+                        raise RuntimeControlError('mainline_transition_invalid', 'Policy adoption requires the explicit command and remaining budget')
             if frozen.get("source_selection_transition") is not None:
                 source_transition=research_rounds.validate_source_selection_transition(self.conn,command,frozen,
                     source=source,budget_microusd=budget_microusd)
@@ -191,6 +198,9 @@ class RuntimeService:
                               (identity, source, actor, canonical(frozen), digest(frozen), now()))
             self.conn.execute("INSERT INTO execution_scopes VALUES(?,'topic','run',?,0)", ("run:" + identity, budget_microusd))
             receipt={"execution_id":identity,"job_id":identity}
+            if mainline_transition:
+                receipt['mainline_transition'] = mainline.record(self, mainline_transition, identity,
+                                                                idempotency_key=idempotency_key)
             if source_transition:
                 receipt["source_selection_transition"]=research_rounds.record_source_selection_transition(
                     self,source_transition,identity,idempotency_key=idempotency_key,
@@ -482,10 +492,16 @@ class RuntimeService:
                     self.conn.execute("UPDATE jobs SET status='cancelled',finished_at=? WHERE execution_id=? AND job_id<>? AND status='queued'",
                                       (now(), execution_id, execution_id))
 
-    def _suspend_jobs(self, execution_id, reason):
+    def _suspend_jobs(self, execution_id, reason, *, root_job_id=None):
         """Close only active execution projections; scientific and call facts stay intact."""
-        active = rows(self.conn, "SELECT job_id,status FROM jobs WHERE execution_id=? AND job_id<>? "
-                      "AND status IN ('running','reserved')", (execution_id, execution_id))
+        if root_job_id:
+            active = rows(self.conn, 'WITH RECURSIVE branch(job_id) AS (SELECT ? UNION '
+                'SELECT j.job_id FROM jobs j JOIN branch b ON j.parent_job_id=b.job_id) '
+                "SELECT job_id,status FROM jobs WHERE execution_id=? AND job_id IN (SELECT job_id FROM branch) "
+                "AND status IN ('running','reserved','queued')", (root_job_id, execution_id))
+        else:
+            active = rows(self.conn, "SELECT job_id,status FROM jobs WHERE execution_id=? AND job_id<>? "
+                          "AND status IN ('running','reserved')", (execution_id, execution_id))
         for job in active:
             self._event("execution_job_interrupted", job["job_id"],
                         {"execution_id": execution_id, "previous_status": job["status"], "status": "blocked", "reason": reason})

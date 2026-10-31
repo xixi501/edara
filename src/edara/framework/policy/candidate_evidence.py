@@ -1,0 +1,155 @@
+"""Candidate-scoped evidence duties over existing source and exploration records.
+
+No new scientific state or scheduler. Source-only findings can be reused exactly;
+the candidate's application and treatment of counterevidence remain independent
+stage judgments. Nothing in this projection declares a hypothesis established.
+"""
+from __future__ import annotations
+
+import json
+
+from ..domain.contracts import FrameworkError
+from ..execution.store import digest, has_table, rows
+from ..execution.read_scope import scoped_read
+
+PROTOCOL = 'candidate-evidence/v1'
+DIMENSIONS = ('semantics', 'units_conditions', 'applicability', 'counterevidence')
+SYSTEM = """
+The candidate_evidence checklist is system-derived from the entire actual source
+dependency closure, including gap, mechanism and upstream versions. Cover each
+assigned source:* criterion using only that entry's allowed_evidence_ids.
+Distinguish a faithful report of a source under its original conditions, an
+unproven prospective hypothesis, and a generalized established claim. Independent
+replication is not required merely to report what a source says. Generalization
+requires appropriate support; a hypothesis must never be presented as observed.
+For qualitative sources assess applicability and measurement boundaries without
+inventing numeric units. Address known counterevidence, unread candidates and
+limitations in the full recorded exploration, not only author-selected citations.
+A partial search preserves its successful provider results and its failed
+providers separately; neither provider failure nor query count proves a gap.
+No observations is not absence of a phenomenon or proof of novelty. Do not demand
+that every relation type be found. An unresolved factual premise is insufficient;
+a testable hypothesis may remain unproven if motivation is genuinely grounded.
+Reused source checks are provenance, not a vote about this candidate. Independently
+judge its applicability, constraints, required RQs and treatment of limitations.
+"""
+
+
+def _source_reuse(conn, target, round_id):
+    from . import topic_core, topic_core_contracts as contracts
+    core = topic_core.approved_set(conn, round_id=round_id)
+    if not core:
+        return None
+    expected = next((a for a in topic_core._material(core)['atoms'] if a['atom_id'] == target['atom_id']), None)
+    if not expected or expected['content_hash'] != target['atom_sha256']:
+        return None
+    review = core['review']
+    report = contracts.validate_core_review(review['result'], review['packet'])
+    covered, _, _ = contracts._core_review_source_coverage(topic_core._material(review), report.findings)
+    if not all(target['atom_id'] in values for values in covered.values()):
+        return None
+    return {'record_id': review['record_id'], 'packet_sha256': review['packet_sha256'],
+            'atom_sha256': target['atom_sha256'], 'dimensions': ['semantics', 'units_conditions']}
+
+
+def _parent_source_reuse(conn, target, version):
+    """A stage may reuse source fidelity, never the parent's applicability vote."""
+    if not has_table(conn, 'research_review_bundles'):
+        return None
+    from ..research.reviews import get_bundle, evaluate_bundle
+    for parent in version.get('dependencies', []):
+        for saved in rows(conn, "SELECT bundle_id FROM research_review_bundles WHERE "
+                "json_extract(binding_json,'$.version_id')=? ORDER BY rowid", (parent['version_id'],)):
+            bundle = get_bundle(conn, saved['bundle_id'])
+            entry = next((e for e in bundle['packet'].get('candidate_evidence', {}).get('dependencies', [])
+                          if e['target'] == target), None)
+            if not entry:
+                continue
+            result = evaluate_bundle(conn, bundle['bundle_id'])
+            if not result.get('review_completed') or result['status'] != 'pass':
+                continue
+            reused = (entry.get('source_check_reuse') or {}).get('dimensions', [])
+            dimensions = [d for d in ('semantics', 'units_conditions') if d in reused or
+                result['items'].get('source:' + target['atom_id'] + ':' + d, {}).get('passed')]
+            if dimensions:
+                return {'bundle_id': bundle['bundle_id'], 'packet_sha256': digest(bundle['packet']),
+                        'atom_sha256': target['atom_sha256'], 'dimensions': dimensions}
+    return None
+
+
+def _related_records(conn, target, service, round_id):
+    """Retain relevant recorded relations even when no selected need cites them.
+
+    These records are inputs for judgment, not inferred scientific acceptance.
+    Only admitted, scope-visible source text can become a citation.
+    """
+    from . import research_rounds
+    relations = []
+    if has_table(conn, 'relations'):
+        relations.extend(rows(conn, 'SELECT relation_id,statement_id AS evidence_id,relation,reason,conditions,status,review_status '
+                              'FROM relations WHERE atom_id=? ORDER BY relation_id', (target['atom_id'],)))
+    if has_table(conn, 'p2_cross_edges'):
+        relations.extend(rows(conn, 'SELECT edge_id AS relation_id,src_evidence AS evidence_id,relation,reason,conditions,status '
+                              'FROM p2_cross_edges WHERE dst_evidence=? ORDER BY edge_id', (target['atom_id'],)))
+    records = []
+    for relation in relations:
+        if not research_rounds.allows_evidence(conn, relation['evidence_id'], round_id=round_id):
+            continue
+        try:
+            source = service._evidence(relation['evidence_id'])
+        except FrameworkError:
+            source = None
+        records.append({**relation, 'conditions': json.loads(relation['conditions']), 'source': source,
+                        'scientific_acceptance': False})
+    return records
+
+
+@scoped_read
+def packet(conn, version):
+    from ..research.service import ResearchService
+    from . import research_rounds
+    from .search_obligations import required_atoms
+    from .topic_core_materials import exploration_materials
+    from .topic_core_contracts import _exploration
+    targets, unresolved = required_atoms(conn, version)
+    if unresolved or not targets:
+        raise FrameworkError('technical_basis_unbound', 'Candidate source dependencies must be fully bound')
+    service = ResearchService(conn)
+    round_id = research_rounds.version_round(version)
+    entries, checks = [], []
+    for target in targets:
+        source = service._evidence(target['atom_id'])
+        trace = exploration_materials(conn, round_id, target, include_partial=True)
+        material = _exploration(trace, trace['target_sha256'])
+        # Keep successful provider receipts as well as failures, rather than
+        # presenting "partial" as an all-provider failure.
+        material['queries'] = trace['queries']
+        reused = _source_reuse(conn, target, round_id) or _parent_source_reuse(conn, target, version)
+        related = _related_records(conn, target, service, round_id)
+        allowed = sorted({source['evidence_id'], *(item['evidence_id'] for group in ('facts', 'assessments')
+                          for item in material.get(group, []) if item.get('evidence_id')),
+                          *(r['source']['evidence_id'] for r in related if r['source'])})
+        required = [d for d in DIMENSIONS if d not in (reused or {}).get('dimensions', [])]
+        entry = {'target': target, 'source': source, 'exploration': material,
+                 'source_check_reuse': reused, 'related_records': related, 'allowed_evidence_ids': allowed}
+        entries.append(entry)
+        checks.extend({'criterion': 'source:' + target['atom_id'] + ':' + dimension,
+                       'atom_id': target['atom_id'], 'dimension': dimension,
+                       'allowed_evidence_ids': allowed} for dimension in required)
+    return {'protocol': PROTOCOL, 'dependencies': entries, 'checklist': checks,
+            'closure_sha256': digest(targets), 'scientific_acceptance': False}
+
+
+def check_for(packet, criterion):
+    return next((c for c in packet.get('candidate_evidence', {}).get('checklist', [])
+                 if c['criterion'] == criterion), None)
+
+
+def validate_finding(packet, criterion, item):
+    check = check_for(packet, criterion)
+    if check is None:
+        return
+    refs = item.get('evidence_ids', [])
+    if (not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs)
+            or not set(refs) <= set(check['allowed_evidence_ids']) or item.get('verdict') == 'pass' and not refs):
+        raise FrameworkError('review_output_invalid', 'Source findings must cite their own frozen dependency: ' + criterion)

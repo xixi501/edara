@@ -399,8 +399,9 @@ def _no_pending(conn):
                     continue
             from .core_review_completion import resolved_job
             from .failure_recovery import isolated_branch
+            from .mainline_transition import parked_job
             if (superseded_design_task(job) or _resolved_source_failure(conn, job)
-                    or resolved_job(conn,job['job_id']) or isolated_branch(conn,job['job_id'])):
+                    or resolved_job(conn,job['job_id']) or isolated_branch(conn,job['job_id']) or parked_job(conn, job['job_id'])):
                 continue
             raise FrameworkError('research_tree_waiting', 'A blocked original operation needs technical recovery')
 

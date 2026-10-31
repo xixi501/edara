@@ -54,7 +54,7 @@ class ExecutionProfile(Contract):
     mode: str = "live"
     roles: dict[str, str | list[str]] = Field(default_factory=dict)
     settings: ExecutionSettings = Field(default_factory=ExecutionSettings)
-    evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     resource_grants: tuple[dict, ...] = ()
     experiment: dict | None = None
     experiment_model_profiles: tuple[str, ...] = ()

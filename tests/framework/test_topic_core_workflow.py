@@ -39,7 +39,7 @@ from tests.framework.test_topic_core_gate import _prepare_sources, ATOMS
 OLD = 'OLD_SCIENTIFIC_ROUTE_MUST_STAY_OUTSIDE_NEW_PACKETS'
 
 
-def prepare_case(parent, *, predecessor_status="waiting"):
+def prepare_case(parent, *, predecessor_status="waiting", policy=None):
     parent.mkdir(parents=True)
     generator=research.__wrapped__(parent)
     db,service,contract=next(generator)
@@ -52,6 +52,8 @@ def prepare_case(parent, *, predecessor_status="waiting"):
         with execution_scope(db,kind='policy',config={'mode':'fake'},budget_microusd=CAP) as previous:
             runtime.finish(previous['execution_id'],predecessor_status,result={'status':'historical_fixture'})
         request=make_round_request(db,service,contract,predecessor=previous['execution_id'],paper_ids=('p','other'))
+        if policy:
+            request['evidence_search_policy'] = policy
         receipt=start_round(db,research_rounds.preview(db.conn,request))
         assert service.snapshot()['artifacts'] == []
         return db.path.parent,receipt,old['version_id']
@@ -270,7 +272,7 @@ def test_single_new_round_all_core_exploration_precedes_first_qualified_plan(tmp
     finally:runtime.close()
 
 
-@pytest.mark.parametrize('historical_failure',[False,True],ids=['automatic','waiting-execution-recovery'])
+@pytest.mark.parametrize('historical_failure',[False,True],ids=['automatic','paused-source-recovery'])
 def test_unavailable_source_replacement_reaches_independent_reviews_and_plan_gate(tmp_path,monkeypatch,historical_failure):
     """A bad public PDF is a read limitation, including at the terminal Gate."""
     import httpx
@@ -328,14 +330,24 @@ def test_unavailable_source_replacement_reaches_independent_reviews_and_plan_gat
             audit_model=runtime.audit,config=config)
         if historical_failure:
             with monkeypatch.context() as original_code:
-                original_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
+                from edara.framework.policy.source_reading import acquisition_failure
+                from edara.framework.execution.context import current_context
+                def pause_captured_download(conn, *args, **kwargs):
+                    if kwargs.get('download_job_id'):
+                        context=current_context(conn);service=RuntimeService(conn)
+                        state=service.get_execution(context['execution_id'])
+                        service.control(state['execution_id'],'pause',expected_control_revision=state['control_revision'],
+                            idempotency_key='fixture-pause-captured-download',reason='Offline interruption after the source receipt')
+                        service.assert_dispatch(state['execution_id'],context['owner_token'],context['control_revision'])
+                    return acquisition_failure(conn,*args,**kwargs)
+                original_code.setattr('edara.framework.policy.source_reading.acquisition_failure',pause_captured_download)
                 failed=loop.run()
-            assert failed['status']=='needs_resources',failed
+            assert failed['status']=='paused',failed
             db=runtime.memory;service=RuntimeService(db.conn)
             before={table:[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
                     for table in ('calls','execution_raw_responses','execution_attempts','execution_settlements')}
             money=service.budget();state=service.get_execution(loop.execution_id)
-            assert state['status']=='waiting'
+            assert state['status']=='paused'
             assert service.budget()==money
             assert service.get_execution(loop.execution_id)['config_sha256']==state['config_sha256']
             service.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],

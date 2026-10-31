@@ -181,6 +181,37 @@ def apply_recovery(conn, operation_id, *, job_id, legacy_contract=None):
     return processed_receipt(conn, operation_id, job_id=job_id, legacy_contract=legacy_contract)
 
 
+class CapturedOutputClient:
+    """Invoke an existing consumer with one frozen response, with no send path."""
+    def __init__(self, db, operation_id):
+        self.db = db
+        self.operation_id = operation_id
+        self.last_call_id = None
+        self.last_output_receipt = None
+
+    def complete_json(self, system, user, *, job_id, kind, **kwargs):
+        from .context import require_job
+        require_job(self.db.conn, job_id, publish=True)
+        operation = OperationService(self.db.conn).get(self.operation_id)
+        saved = self.db.fetchone('SELECT kind FROM calls WHERE call_id=?', (self.operation_id,))
+        if (not operation or not operation.get('raw') or not saved or saved['kind'] != kind
+                or operation['request']['system'] != system or operation['request']['user'] != user):
+            raise FrameworkError('operation_identity_conflict', 'Local consumption requires the exact captured request')
+        _contract(operation, kwargs.get('output_contract'))
+        self.last_call_id = self.operation_id
+        from .correction import consumed_output_receipt
+        with transaction(self.db.conn):
+            OperationService(self.db.conn)._binding(operation, job_id, publish=True)
+        try:
+            self.last_output_receipt = consumed_output_receipt(self.db.conn, self.operation_id, job_id=job_id)
+        except FrameworkError as error:
+            if error.code not in {'operation_not_processed', 'output_not_processed'}:
+                raise
+            process_captured(self.db.conn, self.operation_id, job_id=job_id)
+            self.last_output_receipt = consumed_output_receipt(self.db.conn, self.operation_id, job_id=job_id)
+        return self.last_output_receipt['result']
+
+
 def process_captured(conn, operation_id, *, job_id):
     """Record received bytes even while draining; scientific publication is separate."""
     operations = OperationService(conn)

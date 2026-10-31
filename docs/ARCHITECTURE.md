@@ -1,5 +1,19 @@
 # 架构与制品契约
 
+## X131：候选驱动主链（当前策略）
+
+新任务默认 `idea-first-evidence/v3`：Topic／RQ → 初步检索和可追溯正文 → 候选 Idea 草稿 → 实际依赖补证 → Idea 独立审核 → Method → Proposal → ExperimentPlan 独立审核 → 停止。草稿不获得科学资格；阶段 Reviewer 人数与既有 Gate 不变。全局来源清单、CoreSet 和全核心探索不再是新候选的前置购买义务；历史 v1/v2 请求仍按冻结契约核验，已有 Core Review 保留。
+
+`required_atoms` 计算正文引用、gap、mechanism 和父版本的完整闭包。`candidate-evidence/v1` 将原文、完整检索及候选处置、相关关系、反证和未解限制投影到原 ReviewPacket。仅原材料和来源检查对象完全匹配的 Core／父阶段来源语义及单位检查可复用；新候选的适用性和反证处理仍须独立审核。假设、原论文条件下的报告和推广结论承担不同证据义务，任何非通过的来源检查都阻断晋升。
+
+候选策略取消固定四条查询门槛；至少有一份已核验的定向查询记录，仍不代表科学充分。每项累计 8 条、最多 2 轮以及阶段上限继续累计。已完成的查询可从尚未完成的探索任务中单独核验并复用，未读候选和未完成科学判断继续暴露给 Reviewer，不能伪造为支持或 gap。
+
+`mainline-task/v3` 由同一条件 schema 约束新／旧 need、单项／批次及全部字段诊断。旧 scope 由系统绑定；新 scope 必填且只输入一次。运行时重新检查控制、材料和原子预留额度。共同 `task_failure` 出口按类别与副作用状态处置；未知工程故障保留现场并隔离其任务，未登记错误也有出口。隔离同步关闭其已停止的子任务投影，避免残留 running 子任务阻挡研究树。费用、raw、attempt 和科学否定不修改。
+
+`mainline-policy-transition/v1` 使用现有 technical preview/apply 和 R2 命令回执：同 Topic、同轮次创建暂停的后继 execution，旧配置不改写。回执冻结可复用响应、未完成任务和恢复余量；后继显式 resume 后优先用无发送能力的 CapturedOutputClient 调用原来源消费者。旧暂停分支解除全局调度依赖，未完成科学材料仍在候选审核范围内。转换不增加预算、不解除 unknown hold、不重置搜索或纠错次数。
+
+以下 X103–X130 全核心和首轮四条约束仅描述冻结 v2 及其历史运行，不支配 v3 新任务。
+
 JSON 语法恢复与字段纠错连续经过原消费者：单个损坏字段头只在原冻结 schema 明确声明其所属字段、原值完整且解释唯一时本地恢复。字段值逐字节保留，损坏字段头保存在 `unconsumed_text`；不使用科学枚举或范围选择解释。其他缺项、额外字段、类型及引用错误继续交给既有字段纠错，不能因语法恢复而获得接受。历史未持久化的语法解释可只读预览后续修复范围，但原消费者必须先追加语法回执才能调用纠错。各 JSON 处理器的预览与持久化共用同一标识映射，旧算法及旧回执保持原契约。
 
 来源 Review 与 Core Review 共用同一否决原则：原报告的结构、引用范围和总体判词一致，且至少有一条有效 `needs_revision`，即可保留该独立意见并进入科学修订。逐项完整覆盖是接受的必要条件，不是提出否决的前提；不补写缺失判断、不重抽原审核，也不绕过后续独立审核。历史因覆盖校验隔离的报告由原技术恢复回执重新消费，失败记录和费用保留。
@@ -12,7 +26,7 @@ JSON 语法恢复与字段纠错连续经过原消费者：单个损坏字段头
 
 覆盖缺口的 `rq_id` 是所属研究问题，不是缺口自身的唯一身份。同一问题可有多项缺口；来源选择、Core 选择和冻结 ReviewPacket 仅在覆盖计算时按问题取集合，完整列表和每条理由原样传递。引用必须在冻结问题范围内，未覆盖问题仍须显式披露，独立审核及后续 Gate 不变。此处删除重复约束，不新增修复器或重新生成已付结果。
 
-X130 收敛主链约束和恢复。`research_scope.query_contract` 同时供菜单、schema、Policy 消费者和执行前检查使用；每核累计 8 次查询、最多 2 轮，首轮至少 4 次，后轮按实际剩余量计算。`policy_evidence_rounds` 在同一写事务内检查并预留额度，重放原轮不再次占用。Topic 初始检索上限不再误作单核上限。冻结的旧菜单仍可核验；当前消费者按该菜单保存的实际用量重新检查。
+X130（冻结 v2）收敛主链约束和恢复。`research_scope.query_contract` 同时供菜单、schema、Policy 消费者和执行前检查使用；每核累计 8 次查询、最多 2 轮，首轮至少 4 次，后轮按实际剩余量计算。`policy_evidence_rounds` 在同一写事务内检查并预留额度，重放原轮不再次占用。Topic 初始检索上限不再误作单核上限。冻结的旧菜单仍可核验；当前消费者按该菜单保存的实际用量重新检查。
 
 主链仍使用原 Policy、R2 operation/attempt 与 `output-correction:<origin>:1|2`，没有新执行器。确定性的未声明字段投影先行，额外值保存在不可变解释回执中，不授予执行或科研权限。其余 schema 缺项、类型、引用和数量缺陷使用字段清单纠正；独立评估仅取得原冻结材料和待修字段，不取得前一报告的有效判断或文字。原已有效判断保持不变，补齐结果仍由原消费者和科学 Gate 决定。新响应与待发布响应共用 Core 正式消费边界；结构投影已完成时，预检不得再次把原额外字段列为可纠错任务。后续消费者否决已通过格式检查的纠错时，追加 `output-revalidation/v1`，保留原通过回执并仅消耗余下槽位。
 
@@ -156,7 +170,7 @@ OfferSelection.reason与PolicyDecision.reason遵守原发布wire schema：minLen
 
 下载沿用公共URL/DNS验证、固定目标地址、每跳重定向检查、时间/大小界限及完整PDF验证。public-source-http/v1回执进入原admission_download job/result和public_source_http_receipt event；public_source_wait/public_source_blocked区分有明确Retry-After的等待与访问阻塞。挑战、权限、无等待提示的202及旧legacy202不自动重试，不执行挑战脚本、不伪装客户端，也不让挑战/HTML进入PDF解析。
 
-public-source-wait/v1用既有下载job/events及精确旧resource-request.job_id→decision.hit_id投影来源范围；原question和answered=false保持，不表示资源已提供。可执行accepted稳定排前，等待项和完整pending_refs保留。单来源尝试以not_executed/technical_wait结束该步，其他合法来源可继续；source_reading无可执行必要读取时才进入needs_resources，Core资格不豁免。
+public-source-wait/v1用既有下载job/events及精确旧resource-request.job_id→decision.hit_id投影来源范围；原question和answered=false保持，不表示资源已提供。可执行accepted稳定排前，等待项和完整pending_refs保留。单来源尝试以not_executed/technical_wait结束该步，其他合法来源可继续。早期source_reading耗尽时的needs_resources已由来源替代／研究修订取代；v3按候选实际依赖处理，普通论文不可获取不要求用户补件，科学资格仍须满足。
 
 重试按同round和规范requested URL跨execution累计，最多3次（含首次）：每个download job计max(1,终态HTTP回执事件数)，重定向不另计，重复进入同job也不能重开额度。共同获取预检覆盖直接Admission、Scout CLI和原子补证；只有持久回执证明Retry-After已到且未耗尽时可再次GET。science.py仅把该回执摘要及attempt_count绑定admit_evidence.work_input.public_source_retry，记录实际技术进展；不使用变化的now字段绕去重，上传、全局科学caps及Topic预算不变。无新表、调度器或账本。
 
@@ -178,7 +192,7 @@ R2追加model-json-redundant-closures/v1 processing，绑定原请求/raw/hash�
 
 ## P333-X103–X106：研究轮次与Topic核心前置
 
-新执行的topic-core-first-atom/v2替换“实际引用闭包足够即可写Idea”的准入策略；冻结v1记录按原语义保留，不改旧execution/config。复用Policy、R1/R2、X92与优先DFS，不引入新的研究调度器或资金账本。
+历史 v2 执行的topic-core-first-atom/v2曾替换“实际引用闭包足够即可写Idea”的准入策略；冻结v1记录按原语义保留，不改旧execution/config。复用Policy、R1/R2、X92与优先DFS，不引入新的研究调度器或资金账本。
 
 policy/research_rounds.py提供只读preview和本地幂等start，绑定原TopicContract、上一轮、材料复用清单、策略、预算摘要及已授权责任。启动需无在途调用或有效旧租约。X106的fresh-derived/v1进一步把原始输入与派生材料分开：material_carryover为空，input_document_sha256s只授权原PDF，不授权同SHA旧paper；新轮TopicPlanner和独立启动Audit成功后才绑定新TopicContract并允许Policy。paper/section/atom及查询命中按系统processing_scope隔离，解析缓存和派生输出使用本轮目录，旧文件不覆盖。原始blob与解析资源可共享，同轮恢复只能使用本轮处理结果。版本、heads、selection、focus、问题、近期步骤、待Review、结论和DFS游标按round_id隔离；旧成果不成为新Idea父版本，也不因内容相似被全库去重当作新成果。费用及原unknown hold仍由同一Topic累计。fresh重算按原始SHA、quote和精确命题/机制/条件/度量+need关联原搜索责任，历史计数与本轮计数分别显示，累计不归零；本轮新增工作上限由fresh_search_allowance明确冻结，同轮改名不能重复获得上限。
 

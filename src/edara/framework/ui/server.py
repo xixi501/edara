@@ -644,7 +644,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                 "profile_writable": data_root is not None,
                 "default_config_available": bool(app.state.policy_defaults),
                 "schema_version": "research-workbench/v1",
-                "default_evidence_search_policy": "topic-core-first-atom/v2"}
+                "default_evidence_search_policy": "idea-first-evidence/v3"}
 
     @app.get("/api/policy-defaults")
     def policy_defaults():
@@ -653,7 +653,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.post("/api/topics")
     async def create_topic(topic: str = Form(...), mode: str = Form("scout"),
-                           evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2"] = Form("topic-core-first-atom/v2"),
+                           evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] = Form("idea-first-evidence/v3"),
                            files: list[UploadFile] = File(default=[])):
         if topic_root is None:
             raise HTTPException(422, {"code": "data_root_required", "message": "Configure --data-root before creating a topic"})
@@ -805,7 +805,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                     stored_round = research_rounds.get(selected_research.conn, request.round_id)
                     config["retained_billing_liabilities"] = stored_round.get("retained_billing_liabilities")
                 config["round_id"] = request.round_id
-            if config.get("evidence_search_policy") == "topic-core-first-atom/v2" and not request.round_id:
+            if config.get("evidence_search_policy") in {"topic-core-first-atom/v2", "idea-first-evidence/v3"} and not request.round_id:
                 raise FrameworkError("research_round_required", "Preview and start a round before submitting Topic-core research")
             config.update({"mode": request.mode, "execute": request.execute,
                            "budget_microusd": request.budget_microusd,

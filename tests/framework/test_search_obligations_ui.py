@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.db import Database
-from edara.framework.policy.search_obligations import PROTOCOL, CORE_PROTOCOL
+from edara.framework.policy.search_obligations import PROTOCOL, CORE_PROTOCOL, CANDIDATE_PROTOCOL
 from edara.framework.topic import service as topic_service
 from edara.framework.ui.profiles import ProfileStore
 from edara.framework.ui.server import create_app
@@ -50,9 +50,9 @@ def test_new_topic_api_declares_policy_without_starting_research(tmp_path):
         response=client.post("/api/topics",data={"topic":"A bounded research question","mode":"scout"})
         assert response.status_code == 200,response.text
         value=response.json()
-        assert value["evidence_search_policy"] == CORE_PROTOCOL
+        assert value["evidence_search_policy"] == CANDIDATE_PROTOCOL
         workspace=Path(value["workspace"])
-        assert topic_service.read(workspace)["evidence_search_policy"] == CORE_PROTOCOL
+        assert topic_service.read(workspace)["evidence_search_policy"] == CANDIDATE_PROTOCOL
         db=Database(workspace/"research.db")
         try:
             assert RuntimeService(db.conn).executions() == []

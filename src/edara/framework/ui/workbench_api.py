@@ -97,7 +97,7 @@ def _round_inputs(conn):
         'expected_mandate_version':(mandate or {}).get('mandate_version'),
         'predecessor_execution_id':(latest or {}).get('execution_id'),
         'expected_control_revision':(latest or {}).get('control_revision'),
-        'evidence_search_policy':research_rounds.POLICY,
+        'evidence_search_policy':'idea-first-evidence/v3',
         'retained_billing_liabilities':json.loads(latest['retention']) if latest and latest['retention'] else None,
         'material_carryover':{'paper_ids':[], 'document_sha256s':[]}}
 

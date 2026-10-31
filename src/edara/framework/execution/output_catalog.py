@@ -165,6 +165,11 @@ def _review(packet, arbiter):
             passed = {"required_changes": {"maxItems": 0}}
             if criterion == "grounding":
                 passed["evidence_ids"] = {"minItems": 1}
+            from ..policy.candidate_evidence import check_for
+            source_check = check_for(material, criterion)
+            if source_check:
+                item['properties']['evidence_ids'] = _strings(source_check['allowed_evidence_ids'])
+                passed['evidence_ids'] = {'minItems': 1}
             if criterion.startswith("review_output:"):
                 item["properties"]["review_refs"] = _strings([key for key in material["required_criteria"] if not key.startswith("review_output:")])
                 item["properties"]["artifact_refs"] = _strings(sorted(ref for ref in refs if ref.startswith("packet:/target/payload/")))

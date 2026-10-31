@@ -525,6 +525,12 @@ def _projection(conn, identity, *, detail=False):
     counts = dict(required=0,reviewed=0,sufficient=0,gap=0,pending=0,technical_wait=0,evidence_units=0)
     base = {'protocol':PROTOCOL if current else None,'round_id':identity,'core_set_id':None,'counts':counts,
             'paper_counts':{},'blocking_reasons':[],'usable_for_idea':False,'members':[],'operations':[]}
+    from .search_obligations import current_policy, CANDIDATE_PROTOCOL
+    if current_policy(conn) == CANDIDATE_PROTOCOL:
+        core = approved_set(conn, round_id=identity) if current else None
+        return {**base, 'protocol': CANDIDATE_PROTOCOL, 'stage': 'candidate_evidence',
+                'status': 'advisory', 'core_set_id': core['record_id'] if core else None,
+                'note': 'Historical Core review is retained; candidate dependencies own new evidence work.'}
     if not current or current.get('evidence_search_policy')!=PROTOCOL:
         return {**base,'status':'historical','stage':'historical','note':'No Topic-core portfolio was frozen under this historical protocol.'}
     if current.get('processing_policy')==research_rounds.FRESH_PROCESSING and not research_rounds.contract_binding(conn,identity):
@@ -705,12 +711,14 @@ def require_ready(conn, *, round_id=None):
 
 
 def version_binding(conn):
-    from .search_obligations import current_policy
-    if current_policy(conn)!=PROTOCOL:return {}
+    from .search_obligations import current_policy, CANDIDATE_PROTOCOL
+    if current_policy(conn) not in {PROTOCOL, CANDIDATE_PROTOCOL}:return {}
     from ..execution.context import current_context
     context=current_context(conn);identity=research_rounds.active_id(conn)
     if not context or research_rounds.execution_round(conn,context['execution_id'])!=identity:
         raise FrameworkError('research_round_inactive','A scientific version requires its active round execution')
+    if current_policy(conn) == CANDIDATE_PROTOCOL:
+        return {'round_id': identity, 'evidence_search_policy': CANDIDATE_PROTOCOL}
     value=require_ready(conn,round_id=identity)
     return {'round_id':identity,'core_set_id':value['core_set_id'],'evidence_search_policy':PROTOCOL,
             'core_assessment_ids':{m['atom_id']:m['assessment_id'] for m in value['members']}}

@@ -8,6 +8,19 @@ from ..domain.live import FocusedResearchScope
 from ..execution.store import has_table, row, rows
 
 PROTOCOL = "edara.research-scope/focused-v1"
+CANDIDATE_SCOPE = "edara.research-scope/candidate-v1"
+
+
+def for_policy(value, policy):
+    """Effective policy projection; the original frozen scope stays unchanged."""
+    from .search_obligations import CANDIDATE_PROTOCOL
+    if value is None and policy != CANDIDATE_PROTOCOL:
+        return None
+    result = focused(value)
+    if policy == CANDIDATE_PROTOCOL:
+        result['protocol'] = CANDIDATE_SCOPE
+        result['per_core']['min_queries'] = 1
+    return result
 
 
 def focused(value=None):
@@ -28,12 +41,12 @@ def current(conn, *, round_id=None):
     identity = round_id or research_rounds.scope_id(conn)
     saved = research_rounds.get(conn, identity) if identity else None
     value = (saved or {}).get("request", {}).get("research_scope")
-    return focused(value) if value is not None else None
+    return for_policy(value, research_rounds.effective_policy(conn, identity))
 
 
 def from_config(config):
     value = (config or {}).get("research_scope")
-    return focused(value) if value is not None else None
+    return for_policy(value, (config or {}).get('evidence_search_policy'))
 
 
 def parallel_workers(config, *, requested=3):
@@ -90,7 +103,7 @@ def core_usage(conn, atom_id, *, round_id=None):
              if identities and has_table(conn, "policy_evidence_reads") else 0)
     evaluations = rows(conn, "SELECT status,result_json FROM policy_topic_core_records "
                         "WHERE round_id=? AND kind='core_exploration' AND target_id=? ORDER BY rowid",
-                        (identity, atom_id)) if identity else []
+                        (identity, atom_id)) if identity and has_table(conn, 'policy_topic_core_records') else []
     latest = evaluations[-1]["status"] if evaluations else None
     return {"atom_id": atom_id, "rounds": rounds, "queries": queries, "reads": reads,
             "evaluations": len(evaluations), "latest_verdict": latest,
@@ -137,7 +150,13 @@ def query_contract(scope, usage, stage):
     initial_incomplete = not usage['evaluations'] and usage['queries'] < core['min_queries']
     minimum = max(1, core['min_queries'] - usage['queries']) if initial_incomplete else 1
     reason = None
-    if usage['latest_verdict'] in {'sufficient', 'gap'}:
+    if scope.get('protocol') == CANDIDATE_SCOPE:
+        minimum = 1
+        if usage['rounds'] >= core['max_rounds']:
+            reason = 'atom_evidence_core_round_limit'
+        elif remaining < 1:
+            reason = 'atom_evidence_query_limit'
+    elif usage['latest_verdict'] in {'sufficient', 'gap'}:
         reason = 'atom_evidence_closed'
     elif usage['evaluations'] >= core['max_evaluations']:
         reason = 'atom_evidence_evaluation_limit'

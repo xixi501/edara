@@ -305,6 +305,7 @@ def round_metadata(conn):
         'evidence_search_policy','material_manifest_sha256','science_inheritance','start_execution_id') if key in record}
         if record else {'round_id':None, 'evidence_search_policy':None})
     return {'round_id':identity, 'active_round_id':research_rounds.active_id(conn),
+            'effective_evidence_search_policy':research_rounds.effective_policy(conn, identity),
             'historical':historical_read(conn), 'research_round':summary}
 
 

@@ -69,13 +69,13 @@ def test_new_bootstrap_freezes_search_policy_and_soft_literature_preferences(tmp
     result = start_topic(tmp_path, literature_preferences=preferences)
     workspace = Path(result['workspace'])
     frozen = json.loads((workspace / 'bootstrap-request.json').read_text())
-    assert frozen['evidence_search_policy'] == obligations.CORE_PROTOCOL
+    assert frozen['evidence_search_policy'] == obligations.CANDIDATE_PROTOCOL
     assert frozen['require_supplementary_search'] is True
     assert frozen['literature_preferences'] == preferences
     db = Database(workspace / 'research.db')
     try:
         current = obligations.mandate(db.conn)
-        assert current['evidence_search_policy'] == obligations.CORE_PROTOCOL
+        assert current['evidence_search_policy'] == obligations.CANDIDATE_PROTOCOL
         assert obligations.projection(db.conn)['status'] == 'topic_search_required'
         requests = [json.loads(r['request_json']) for r in db.fetchall("SELECT request_json FROM calls WHERE kind='topic_plan'")]
         assert requests and 'literature_preferences' in requests[0]['user']

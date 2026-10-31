@@ -17,8 +17,8 @@ V2_INPUT_CONTRACT = "offer-input/v2"
 LEGACY_INPUT_CONTRACT = "offer-input/v1"
 SCOPED_INPUT_CONTRACTS = {V2_INPUT_CONTRACT, INPUT_CONTRACT}
 INPUT_CONTRACTS = {None, LEGACY_INPUT_CONTRACT, *SCOPED_INPUT_CONTRACTS}
-TASK_CONSTRAINT_PROTOCOL = "mainline-task/v2"
-TASK_BOUND_PROTOCOLS = {"mainline-task/v1", TASK_CONSTRAINT_PROTOCOL}
+TASK_CONSTRAINT_PROTOCOL = "mainline-task/v3"
+TASK_BOUND_PROTOCOLS = {"mainline-task/v1", "mainline-task/v2", TASK_CONSTRAINT_PROTOCOL}
 CONCLUSION_NOTE_ALIASES_V1 = {"/research_task/reopen_conditions_note": "/research_task/reopen_conditions"}
 CONCLUSION_NOTE_ALIASES = CONCLUSION_NOTE_ALIASES_V1
 MACHINE_FIELDS = {"target", "target_ref", "target_version", "expected_head", "parent_versions", "parent_refs",
@@ -58,6 +58,32 @@ class AtomEvidenceBatchMember(SearchTask):
 
 class AtomEvidenceBatchTask(Contract):
     members: tuple[AtomEvidenceBatchMember, ...] = Field(min_length=1, max_length=3)
+
+
+def need_scope_schema(schema, parameters, catalog, *, batch=False):
+    """Freeze conditional need fields once for schema and the original consumer.
+
+    The consumer validates this exact schema, including all batch members, before
+    binding machine fields. Historical schemas are never regenerated with this rule.
+    """
+    node = schema['$defs']['AtomEvidenceBatchMember'] if batch else schema
+    targets = parameters.get('targets', []) if batch else [parameters]
+    for target in targets:
+        existing = {n['target']['requested_need']: n['target'] for n in target.get('existing_needs', [])}
+        if target.get('evidence_target'):
+            bound = target['evidence_target']
+            existing[bound['requested_need']] = bound
+        needs = list(dict.fromkeys([*target.get('available_needs', []), *existing]))
+        for need in needs:
+            condition = {'requested_need': {'const': need}}
+            if batch:
+                alias = next(k for k, v in catalog.items() if v['id'] == target['atom_id'])
+                condition['target_ref'] = {'const': alias}
+            rule = ({'properties': {'search_scope': {'enum': [existing[need]['search_scope'], None]}}}
+                    if need in existing else {'required': ['search_scope'], 'properties': {
+                        'search_scope': {'type': 'string', 'minLength': 3, 'pattern': r'\S'}}})
+            node.setdefault('allOf', []).append({
+                'if': {'properties': condition, 'required': list(condition)}, 'then': rule})
 
 class ReadTask(Contract):
     purpose: str = Field(min_length=3)
@@ -581,7 +607,8 @@ def binding_errors(action, kind, operation, target, parents, view):
         if not preparation_scope or not any(p.get('plan_version_id') == target for p in view.get('experiments', {}).get('preparations', [])):
             errors.append('preparation_incomplete')
     search_work = view.get('search_obligations') or {}
-    if search_work.get('protocol') in {'topic-first-atom/v1', 'topic-core-first-atom/v2'}:
+    from .search_obligations import POLICIES
+    if search_work.get('protocol') in POLICIES:
         if action == 'author_artifact' and not search_work.get('topic_search', {}).get('completed'):
             errors.append('topic_search_required')
         if action == 'review_version' and version:
@@ -589,7 +616,7 @@ def binding_errors(action, kind, operation, target, parents, view):
                           if isinstance(x, dict) and x.get('code') in {'topic_search_required', 'atom_search_required', 'technical_basis_unbound', 'atom_search_technical_pending', 'atom_search_unknown'})
     core = view.get('topic_core') or {}
     needs_core = action == 'author_artifact' or (action == 'assess_evidence' and
-        view.get('task_constraint_protocol') == TASK_CONSTRAINT_PROTOCOL)
+        view.get('task_constraint_protocol') in {'mainline-task/v2', TASK_CONSTRAINT_PROTOCOL})
     if needs_core and core.get('protocol') == 'topic-core-first-atom/v2' and not core.get('usable_for_idea'):
         errors.extend(core.get('blocking_reasons') or ['topic_core_not_ready'])
     if action == 'author_artifact':

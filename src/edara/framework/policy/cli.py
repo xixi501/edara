@@ -39,6 +39,8 @@ def _parser():
         command = c.add_parser(name)
         command.add_argument("--workspace", type=Path, required=True)
         command.add_argument("--execution-id", required=True)
+        if name.startswith('technical-'):
+            command.add_argument('--evidence-search-policy', choices=['idea-first-evidence/v3'])
         if name in {"technical-recover", "model-recover"}:
             command.add_argument("--expected-preview-id", required=True)
             command.add_argument("--expected-control-revision", type=int, required=True)
@@ -340,17 +342,18 @@ def main(argv=None) -> int:
             else:
                 from .technical_recovery import preview, apply
             path = (args.workspace / "research.db").resolve()
+            options = {'policy': args.evidence_search_policy} if args.command.startswith('technical-') else {}
             # No constructor/schema initialization: this command requires an
             # existing execution and changes only its verified control records.
             with sqlite3.connect(path.as_uri() + ("?mode=ro" if args.command.endswith("preview") else "?mode=rw"), uri=True) as conn:
                 conn.row_factory = sqlite3.Row
                 if args.command.endswith("preview"):
                     conn.execute("PRAGMA query_only=ON")
-                    result = preview(conn, args.execution_id)
+                    result = preview(conn, args.execution_id, **options)
                 else:
                     result = apply(conn, args.execution_id, expected_preview_id=args.expected_preview_id,
                         expected_control_revision=args.expected_control_revision, idempotency_key=args.idempotency_key,
-                        reason=args.reason, actor="user")
+                        reason=args.reason, actor="user", **options)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result.get("applicable") else 1
         if args.command in {"plan-authorization-preview", "preparation-authorization-preview"}:
@@ -443,14 +446,15 @@ def main(argv=None) -> int:
             execution_id = None
             if args.round_id and not args.resume:
                 import sqlite3
-                from .research_rounds import get, active_id
+                from .research_rounds import get, active_id, effective_policy
                 with sqlite3.connect((args.workspace / 'research.db').resolve().as_uri()+'?mode=ro', uri=True) as conn:
                     conn.row_factory = sqlite3.Row
                     conn.execute('PRAGMA query_only=ON')
                     round_record = get(conn, args.round_id)
                     if not round_record or active_id(conn) != args.round_id:
                         raise FrameworkError('research_round_invalid', 'Select an existing active round')
-                config.update(round_id=args.round_id, evidence_search_policy=round_record['evidence_search_policy'],
+                    policy = effective_policy(conn, args.round_id)
+                config.update(round_id=args.round_id, evidence_search_policy=policy,
                     authorization_scope='research_plan', research_tree={'protocol':'priority-dfs/v1','completion_target':'plan_reviewed'},
                     retained_billing_liabilities=round_record.get('retained_billing_liabilities'))
             if args.continuation_from:

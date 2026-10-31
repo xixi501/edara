@@ -357,7 +357,13 @@ def preview(conn, config):
         predecessor_id = config.get('engineering_predecessor_execution_id')
         predecessor = _execution(conn, predecessor_id) if predecessor_id else None
         if predecessor_id:
-            if config.get(REPLACEMENT_FIELD) is not None:
+            if config.get('mainline_transition') is not None:
+                from ..policy.mainline_transition import validate_submission
+                if not predecessor:
+                    _fail('The mainline policy predecessor is missing')
+                command = {**predecessor['command'], 'policy_run_id': 'policy-' + digest(config['mainline_transition'])[:16]}
+                validate_submission(conn, command, config)
+            elif config.get(REPLACEMENT_FIELD) is not None:
                 if not predecessor:_fail('The unstarted replacement predecessor is missing')
                 validate_unstarted_replacement(conn,_replacement_command(predecessor['command'],config[REPLACEMENT_FIELD]),config)
             elif config.get('source_selection_transition') is not None:

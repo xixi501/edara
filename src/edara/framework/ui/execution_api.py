@@ -34,6 +34,10 @@ class TechnicalRecoveryCommand(HumanCommand):
     expected_control_revision: int = Field(ge=0)
 
 
+class MainlineRecoveryCommand(TechnicalRecoveryCommand):
+    policy: Literal['idea-first-evidence/v3'] | None = None
+
+
 class PreparationPolicyCommand(TechnicalRecoveryCommand):
     request_id: str = Field(min_length=1)
 
@@ -258,13 +262,13 @@ def register_execution_routes(app, get_workspace):
             raise _http_error(error) from error
 
     @app.get("/api/runs/{run_id}/executions/{execution_id}/technical-recovery-preview")
-    def technical_recovery_preview(run_id: str, execution_id: str):
+    def technical_recovery_preview(run_id: str, execution_id: str, policy: Literal['idea-first-evidence/v3'] | None = None):
         from ..policy.technical_recovery import preview
         with execution_connection(get_workspace(run_id)) as runtime:
-            return preview(runtime.conn, execution_id)
+            return preview(runtime.conn, execution_id, policy=policy)
 
     @app.post("/api/runs/{run_id}/executions/{execution_id}/technical-recovery")
-    def technical_recover(run_id: str, execution_id: str, request: TechnicalRecoveryCommand):
+    def technical_recover(run_id: str, execution_id: str, request: MainlineRecoveryCommand):
         from ..policy.technical_recovery import apply
         from contextlib import closing
         import sqlite3
@@ -272,7 +276,8 @@ def register_execution_routes(app, get_workspace):
         try:
             with closing(sqlite3.connect(workspace.db_path.as_uri() + '?mode=rw', uri=True)) as conn:
                 conn.row_factory = sqlite3.Row
-                # No schema initialization, new execution or resume_worker.
+                # Explicit policy adoption may create a paused successor;
+                # applying a receipt never starts a worker.
                 return apply(conn, execution_id, **request.model_dump())
         except FrameworkError as error:
             raise _http_error(error) from error

@@ -168,7 +168,7 @@ def harness(research, monkeypatch):
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
     traces = {identity: _trace(atom_binding(db.conn, identity)) for identity in ATOMS}
     monkeypatch.setattr("edara.framework.policy.topic_core_materials.exploration_materials",
-                        lambda conn, round_id, target: deepcopy(traces[target["atom_id"]]))
+                        lambda conn, round_id, target, **kwargs: deepcopy(traces[target["atom_id"]]))
     client = LiveModelClient(db, _profile(), budget_microusd=1_000_000, phase="topic_core")
     with execution_scope(db, kind="core-fixture", config=policy_config(receipt), budget_microusd=1_000_000):
         yield Harness(db, service, contract, receipt, client, outputs, traces)

@@ -231,11 +231,10 @@ def offers_from_view(view):
             key = conclusion_key(op, target, (params or {}).get('scope'))
             if any(r['action_key'] == key and not r.get('reporting_correction_required') for r in view.get('rejected_conclusions', [])):
                 reasons.append('unchanged_conclusion_rejected')
-        from .failure_recovery import blocked as task_blocked
-        target_ids = [x for x in [target, (params or {}).get('core_target'), (params or {}).get('identity'),
-                                  (params or {}).get('hit_id')] if x]
-        failure_operation = (params or {}).get('core_operation') or (params or {}).get('operation') or (params or {}).get('status') or kind
-        if task_blocked(view, action, failure_operation, target_ids):
+        from .failure_recovery import blocked as task_blocked, subject as task_subject
+        failure_task = task_subject({'action': action, 'artifact_kind': kind, 'target_version': target,
+                                    'parent_versions': list(parents), 'parameters': params or {}})
+        if task_blocked(view, action, failure_task['operation'], failure_task['targets']):
             reasons.append('task_isolated_after_recovery')
         paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
         if paid and remaining <= 0:
@@ -321,6 +320,10 @@ def offers_from_view(view):
                         schema['properties']['search_scope']['const'] = params['evidence_target']['search_scope']
                 elif (params or {}).get('available_needs'):
                     schema['properties']['requested_need']['enum'] = params['available_needs']
+        if (action == 'seek_evidence' and op in {'atom_evidence', 'atom_evidence_batch'}
+                and view.get('task_constraint_protocol') == 'mainline-task/v3'):
+            from .action_contract import need_scope_schema
+            need_scope_schema(schema, params, action_catalog, batch=op == 'atom_evidence_batch')
         fields = dict(action=action, operation=op, artifact_kind=kind, target_version=target, expected_head=target,
             parent_versions=tuple(parents), family_id=families.get(target) or next((families[p] for p in parents if p in families), None) or (params or {}).get('scope', {}).get('family_id'),
             parameters=params or {}, transition=TRANSITIONS.get(kind), budget_microusd=remaining if paid else 0,
@@ -530,6 +533,9 @@ def independent_output_work(view):
         if offer.action == 'seek_evidence' and offer.operation in {'atom_evidence', 'atom_evidence_batch'}:
             return True
         if offer.action in {'author_artifact', 'review_version'} and (offer.target_version or offer.parent_versions):
+            return True
+        if (offer.action == 'author_artifact' and offer.artifact_kind == 'idea'
+                and view.get('search_obligations', {}).get('protocol') == 'idea-first-evidence/v3'):
             return True
         if offer.action == 'admit_evidence' and any(offer.parameters.get(key) for key in ('hit_id', 'document_sha256', 'paper_id')):
             return True

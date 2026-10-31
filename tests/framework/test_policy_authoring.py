@@ -26,6 +26,8 @@ class HistoricalV1Client(LiveModelClient):
     """Freeze the pre-correction contract for this module's original receipt cases."""
     def _output_request(self, system, user, kind, output_contract=None):
         request = super()._output_request(system, user, kind, output_contract)
+        if kind == 'output_correction':
+            return request  # New field-recovery requests keep their own schema.
         value = request["output_contract"]
         request["output_contract"] = OutputContract.model_validate({
             **{key: item for key, item in value.items() if key != "correction_policy"},
@@ -105,15 +107,17 @@ def test_missing_scientific_content_blocks_without_buying_an_author_rewrite(rese
     # The finite test explicitly pauses without completing the blocked Method.
     assert result["status"] == "paused", result
     assert RuntimeService(db.conn).get_execution(result["execution_id"])["status"] == "paused"
-    assert db.fetchone("SELECT status FROM policy_steps ORDER BY rowid DESC LIMIT 1")["status"] == "output_waiting"
+    assert db.fetchone("SELECT status FROM policy_steps ORDER BY rowid DESC LIMIT 1")["status"] == "isolated"
     assert not db.fetchone("SELECT 1 FROM policy_checkpoints")
     assert db.fetchone("SELECT 1 FROM execution_control_events WHERE action='pause'")
-    assert len(sent) == 1 and not sent[0]["repair"]
+    expected_attempts = 3 if initial == 'schema' else 1
+    assert len(sent) == expected_attempts and not any(s['repair'] for s in sent)
+    assert all(s['request'].get('mode') == 'schema_repair' for s in sent[1:])
     call = db.fetchone("SELECT * FROM calls WHERE kind='policy_author_method'")
     assert json.loads(call["response_json"]) == sent[0]["raw"]
     assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='author_format_repair'")["n"] == 0
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == expected_attempts
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == expected_attempts
     assert db.fetchone("SELECT COUNT(*) n FROM policy_science_admissions")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM research_versions WHERE kind='method'")["n"] == 0
     assert db.fetchone("SELECT COUNT(*) n FROM research_review_bundles")["n"] == reviews_before
@@ -153,8 +157,9 @@ def test_disabled_legacy_format_policy_still_blocks_missing_content_without_purc
     result = _loop(db, author, policy, config={"author_format_repair": {"enabled": False}}).run()
     assert result["status"] == "paused", result
     assert RuntimeService(db.conn).get_execution(result["execution_id"])["status"] == "paused"
-    assert db.fetchone("SELECT status FROM policy_steps ORDER BY rowid DESC LIMIT 1")["status"] == "output_waiting"
-    assert len(sent) == 1
+    assert db.fetchone("SELECT status FROM policy_steps ORDER BY rowid DESC LIMIT 1")["status"] == "isolated"
+    # The retired whole-author format switch does not disable shared fields.
+    assert len(sent) == 3 and all(s['request'].get('mode') == 'schema_repair' for s in sent[1:])
     assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='author_format_repair'")["n"] == 0
 
 
@@ -173,6 +178,6 @@ def test_reentering_the_same_author_slot_keeps_original_failure_and_does_not_reb
             if original is None:
                 original = saved
             assert saved == original
-        assert len(sent) == 1
+        assert len(sent) == 3
         assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='author_format_repair'")["n"] == 0
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 3

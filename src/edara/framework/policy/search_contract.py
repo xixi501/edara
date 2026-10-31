@@ -10,7 +10,8 @@ from ..domain.contracts import FrameworkError
 def limits(config=None):
     config = config or {}
     values = config.get("search_limits", {})
-    scope = config.get("research_scope")
+    from .research_scope import from_config
+    scope = from_config(config)
     if scope is not None:
         values = {
             "max_queries": scope["max_initial_queries"],

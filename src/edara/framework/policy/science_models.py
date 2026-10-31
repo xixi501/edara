@@ -41,7 +41,7 @@ class MandatePolicy(Contract):
     allowed_artifact_kinds: tuple[Literal["idea", "method", "proposal", "experiment_plan", "result_assessment", "study_synthesis"], ...] = ("idea", "method", "proposal")
     scientific_caps: dict[str, int] = Field(default_factory=dict)
     require_supplementary_search: bool = False
-    evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     active: bool = True
     plan_proposal_version_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation_plan_version_id: str | None = Field(default=None, exclude_if=lambda value: value is None)

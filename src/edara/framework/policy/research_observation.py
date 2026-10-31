@@ -339,6 +339,9 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
         conn.execute("BEGIN")
     try:
         conn.row_factory = sqlite3.Row
+        from .research_scope import for_policy
+        from .search_obligations import current_policy
+        research_scope = for_policy(research_scope, current_policy(conn))
         research = ResearchService(conn).snapshot()
         science = PolicyScienceService(conn).observation()
         from ..experiments.service import ExperimentService
@@ -609,6 +612,15 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             view['retained_billing_liabilities'] = retained
         if atom_config.get('literature_preferences'):
             view['literature_preferences'] = atom_config['literature_preferences']
+        # Dependency obligations need the actual active path, before building
+        # search Offers or compacting the observation.
+        from .research_tree import enabled as tree_enabled, in_execution as tree_in_execution, validate_config as tree_configured
+        display_tree = tree_enabled(conn) and tree_in_execution(conn)
+        if execution_id:
+            explicit_execution = RuntimeService(conn).get_execution(execution_id)
+            display_tree = display_tree and bool(explicit_execution and tree_configured(explicit_execution['config']))
+        if display_tree:
+            view['research_tree'] = tree_projection(conn)
         from .search_obligations import observation_projection as search_obligations
         view['search_obligations'] = search_obligations(conn, view)
         if atom_config.get('atom_evidence_limits'):
@@ -629,6 +641,15 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                         targets[member['atom_id']] = atom_binding(conn,member['atom_id'])
                     except FrameworkError:
                         pass  # The core projection retains its explicit source blocker.
+            from .search_obligations import CANDIDATE_PROTOCOL
+            obligations = view['search_obligations']
+            if obligations.get('protocol') == CANDIDATE_PROTOCOL:
+                for required in obligations['atoms']['targets']:
+                    identity = required['atom_id']
+                    targets[identity] = atom_binding(conn, identity)
+                if obligations['atoms']['required']:
+                    required_ids = {t['atom_id'] for t in obligations['atoms']['targets']}
+                    targets = {key: value for key, value in targets.items() if key in required_ids}
             core = view.get('topic_core') or {}
             if core.get('protocol') == 'topic-core-first-atom/v2' and core.get('stage') == 'core_exploration':
                 # Keep completed stage work in history and inspection, outside
@@ -667,13 +688,7 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             view["pending_author_reviews"] = pending_author_reviews(conn, ResearchService(conn))
         from .current_state import enrich
         view = enrich(conn, view, execution_id=execution_id)
-        from .research_tree import enabled as tree_enabled, in_execution as tree_in_execution, validate_config as tree_configured
-        display_tree = tree_enabled(conn) and tree_in_execution(conn)
-        if execution_id:
-            explicit_execution = RuntimeService(conn).get_execution(execution_id)
-            display_tree = display_tree and bool(explicit_execution and tree_configured(explicit_execution['config']))
         if display_tree:
-            view['research_tree'] = tree_projection(conn)
             view['completion_target'] = view['research_tree'].get('completion_target', 'preparation_ready')
         from .failure_recovery import current as current_failures
         view['task_failures'] = current_failures(conn, view)

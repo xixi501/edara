@@ -1,5 +1,15 @@
 # 操作、恢复与安全边界
 
+## X131：先预览主链转换，继续保持暂停
+
+新 Topic 默认候选驱动 `idea-first-evidence/v3`，范围协议为 `edara.research-scope/candidate-v1`。已有 execution 不自动升级。使用现有命令 `edara-policy technical-recovery-preview --workspace WORKSPACE --execution-id ID --evidence-search-policy idea-first-evidence/v3` 读取规则变化、原响应复用、剩余纠错次数、待处理任务和预算。HTTP 同入口接受 `policy=idea-first-evidence/v3`，apply 请求也显式绑定此值、preview ID 和控制 revision。
+
+apply 只创建同轮后继、追加授权和不可变回执，并保持暂停；需要后续明确 resume 才会执行任何消费者。预检要求原 Policy 已暂停且 drain 完成、没有有效 worker 租约和其他派发授权、无未承接的未知负债，且本轮尚未发布科研候选。转换保留 Topic 总额度、历史失败及 unknown 占用。恢复原付费来源响应只运行原 schema／消费者和本地来源核验，无法本地处理的响应保留原恢复入口；不自动继续未开始的全局探索。
+
+v3 的合法推进路径围绕候选实际依赖：单篇下载失败记录为来源限制并换来源或放弃；查询部分成功逐平台保留，不能写成全部失败。格式错误做有界字段纠错，独立审核缺项只补缺项；有效否定做研究修订。错误码不是获得恢复入口的白名单。未知工程错误在副作用已记录后隔离任务；没有合法独立工作时显示等待工程修复。只有预算、授权、配置或状态完整性问题要求明确暂停，普通论文不可获取不要求用户补论文。
+
+本次实施仅离线验证及真实库只读转换预览；原 run 保持第 21 步暂停。后文 v2 的全核心前置、首轮四查询和自动核心修订均为历史策略操作说明。
+
 Core 修订必须处理请求中冻结的 `required_noncore_ids`；保留这些必需核心只增加其他项仍是 `revision_no_progress`，沿原拒绝回执占用提案次数。新清单仍须独立 Review，移出或降级不能写成科学否定。旧请求不追溯增加此约束。两次提案耗尽后不能靠新 execution 重置同一研究轮；如用户授权新研究轮，沿 `research_rounds.preview/start` 明确关联前驱，保留原 Topic 预算和全部历史负债。
 
 候选激活或科学回溯可越过已核验的任务隔离，不要求把原失败状态改成成功。检查包含原分支的在途任务、attempt/call 占用和最新完整性诊断；无隔离回执、未知结果或新完整性故障仍须恢复原任务。科学回溯仍另需原独立否决或已核验科学依据。
@@ -299,7 +309,7 @@ Linker引用类型错误不能通过人工换ID或丢边修成成功。新合同
 
 用户已授权先修复并完成离线验收，再自主启动AI Idea Bench source_index=3234/physical row341“推理时计算扩展”。新workspace与旧研究历史隔离，终点research_plan/plan_reviewed，累计Topic上限20美元；启动、失败、修订与有来源工程续跑共用该额度，不执行grant。旧paused/revision8案例不恢复；不提交或push，不执行实现、资源准备、Docker/GPU或subject实验。
 
-该历史首轮显式启用topic-first-atom/v1；当前新轮次使用上文v2，不使用旧bench run-row的P2→P3→P4b入口代替当前PolicyLoop。普通Topic检索完成前不能写Idea；所用关键技术来源原子须有独立的定向补搜及处置回执。技术失败不能当无结果，检索完成不能当科学通过。旧冻结任务不自动补字段、重审或变更历史。
+该历史首轮显式启用topic-first-atom/v1；后续全核心运行冻结为v2，当前新轮次默认使用顶部所述v3。仍使用PolicyLoop，不使用旧bench run-row的P2→P3→P4b入口。普通Topic检索和正文依据准备后可形成Idea草稿；完整实际依赖的定向补搜、处置和独立审核在科学晋升前完成。技术失败不能当无结果，检索完成不能当科学通过。旧冻结任务不自动补字段、重审或变更历史。
 
 采用已登记DeepSeek作者/Policy与GLM审核/证据角色，Proposal沿用三个Reviewer槽位、Plan单人Review。模型凭据只从明确机器侧文件加载，不进Git、参数日志或报告。Semantic Scholar/OpenAlex/arXiv共同检索，Crossref用于metadata；2024年至运行日优先，允许回溯经典，完整公开正文可读取。每个平台的失败和限制都保留，不把多平台返回量误作独立证据数量。
 

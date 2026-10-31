@@ -37799,7 +37799,7 @@
         "cross-stage"
       ],
       "problem": "Duplicated task bounds, role-specific recovery opt-ins and frozen core dead ends turn recoverable task failures into workflow stops.",
-      "expected_behavior": "Share task bounds from Offers through atomic dispatch; recover structured outputs without resampling valid science; isolate exhausted tasks, retain paid work and permit two independently reviewed pre-Idea CoreSet revisions. Defer downstream problem assessments until the required Core gate is ready; preserve earlier frozen menus and paid consumers. Complete historical initial-query deficits within the original round and query limits before independent evaluation. When a frozen collection admits no members, retain supplied members as non-operative metadata and use the only valid empty collection; combined defects must request satisfiable repairs, with original correction slots and science unchanged. Reviewed portfolio rationale wording alone does not invalidate an otherwise identical target assessment; membership, question coverage, limitations and exact material still bind reuse. Multiple coverage gaps may reference the same scoped research question; preserve every explanation through source/Core selection and independent review, without converting question IDs into unique finding IDs. Grouped search dispositions use the same member resolver at audit and publication; focused Topic discovery shares its actual remaining allowance with menu/schema/dispatch. A unique complete JSON fence may retain surrounding prose as non-operative response annotations without changing any structured scientific field. Audit preparation and consumer failures share task isolation; explicitly authorized original batch recovery retains published partial outcomes, successful siblings and correction counts, adding a completion receipt. Source continuation binds the original round, CoreSet and target rather than unrelated assessment activity. A completed download receipt and content hash bind interrupted extraction to the same parsed document without another GET. Recovery counts each paid correction once across action, selection and audit jobs. New recovery packets bind required_noncore_ids: every exhausted or isolated required core must become supporting or excluded in the revision, with explicit uncovered questions. Adding unrelated cores cannot discharge those blockers. Earlier frozen proposals retain their original contract, reviews, proposal count and costs. Research-tree route changes honor existing quiescent task-isolation receipts after checking recorded effects and zero outstanding liabilities; unresolved, active, unreceipted or integrity failures still block. Isolation is not task success or scientific acceptance. Source Review uses the existing Core Review rule: a scope-valid independent needs_revision finding can route to scientific revision without completing acceptance-only coverage; contradictory verdicts and invalid references still fail, and acceptance still requires every selected source and criterion. A malformed field header can use the existing local JSON processing ledger only when the frozen schema proves one declared field and one intact original value; retain the damaged header as non-operative metadata, preserve all value bytes, reject competing values or field ownership, and rerun the full original consumer. This never grants another independent opinion or changes recovery counts. Historical syntax-plus-schema failures advertise their read-only recovery chain; only the original consumer can persist the syntax proof before using existing bounded field correction. Preview and persistence share one processor-to-interpretation mapping.",
+      "expected_behavior": "Share task bounds from Offers through atomic dispatch; recover structured outputs without resampling valid science; isolate exhausted tasks, retain paid work and permit two independently reviewed pre-Idea CoreSet revisions. Defer downstream problem assessments until the required Core gate is ready; preserve earlier frozen menus and paid consumers. Complete historical initial-query deficits within the original round and query limits before independent evaluation. When a frozen collection admits no members, retain supplied members as non-operative metadata and use the only valid empty collection; combined defects must request satisfiable repairs, with original correction slots and science unchanged. Reviewed portfolio rationale wording alone does not invalidate an otherwise identical target assessment; membership, question coverage, limitations and exact material still bind reuse. Multiple coverage gaps may reference the same scoped research question; preserve every explanation through source/Core selection and independent review, without converting question IDs into unique finding IDs. Grouped search dispositions use the same member resolver at audit and publication; focused Topic discovery shares its actual remaining allowance with menu/schema/dispatch. A unique complete JSON fence may retain surrounding prose as non-operative response annotations without changing any structured scientific field. Audit preparation and consumer failures share task isolation; explicitly authorized original batch recovery retains published partial outcomes, successful siblings and correction counts, adding a completion receipt. Source continuation binds the original round, CoreSet and target rather than unrelated assessment activity. A completed download receipt and content hash bind interrupted extraction to the same parsed document without another GET. Recovery counts each paid correction once across action, selection and audit jobs. New recovery packets bind required_noncore_ids: every exhausted or isolated required core must become supporting or excluded in the revision, with explicit uncovered questions. Adding unrelated cores cannot discharge those blockers. Earlier frozen proposals retain their original contract, reviews, proposal count and costs. Research-tree route changes honor existing quiescent task-isolation receipts after checking recorded effects and zero outstanding liabilities; unresolved, active, unreceipted or integrity failures still block. Isolation is not task success or scientific acceptance. Source Review uses the existing Core Review rule: a scope-valid independent needs_revision finding can route to scientific revision without completing acceptance-only coverage; contradictory verdicts and invalid references still fail, and acceptance still requires every selected source and criterion. A malformed field header can use the existing local JSON processing ledger only when the frozen schema proves one declared field and one intact original value; retain the damaged header as non-operative metadata, preserve all value bytes, reject competing values or field ownership, and rerun the full original consumer. This never grants another independent opinion or changes recovery counts. Historical syntax-plus-schema failures advertise their read-only recovery chain; only the original consumer can persist the syntax proof before using existing bounded field correction. Preview and persistence share one processor-to-interpretation mapping. New evidence needs require a nonempty search_scope while existing needs inherit their frozen scope. One pure rule supplies single/batch Offer schemas and original consumer validation; report all discoverable member defects in the same feedback round, preserve earlier frozen requests and all paid correction slots.",
       "non_goals": [
         "No replacement scheduler, budget reset, historical rewriting, blind external-write retries, unreviewed science or real experiments."
       ],
@@ -38042,6 +38042,198 @@
           "e2c680407ca540a705dfe6a7a2d997b4bd6502f7",
           "236e6c1e49348fdcc442363290d1db58dcec49b5"
         ],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X131",
+      "title": "Candidate-first scientific mainline with shared contracts and task recovery",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "All-core exploration blocks the first Idea, while duplicated constraints and disconnected failure routing consume paid recovery slots.",
+      "expected_behavior": "Create grounded Idea drafts before exhaustive exploration, then bind the complete actual dependency closure and independently review source semantics, units, applicability, counterevidence and RQ coverage before promotion. Remove global source/Core portfolio gates and fixed four-query minimum only under an explicit new policy; preserve all existing ceilings, valid findings, historical policies, paid responses and costs. Share conditional new/existing-need constraints across schema and consumers. Route failures by category and recorded effects through existing bounded R2 recovery. A preview/apply transition creates a same-round successor with inherited liabilities and counters; live remains paused.",
+      "non_goals": [
+        "No second scheduler or ledger, scientific auto-acceptance, historical rewrites, budget resets, live model calls or experiments."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X130"
+        ],
+        "components": [
+          "Existing dependency closure, ReviewPacket, stage Gates, command receipts and correction attempts"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "0ea171c8f89c49bde548297cecd320f14bdd8311",
+        "dirty": true,
+        "dirty_patch_sha256": "632d9cdc2d7a7c054cc54e5bbca5154cf14489c6a12d4068dafa8c4715462168",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/search_obligations.py",
+            "sha256": "a9fafeca8b376dccb940c074245fcef19de0f418f7b47f3283532b85b65338d7"
+          },
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "3974f8344b0c2c78dd02d425e9d15c0de5c5054693766f367208a0b5b4dc2c2c"
+          },
+          {
+            "path": "src/edara/framework/policy/research_rounds.py",
+            "sha256": "b65fd1fcb51399864e2f74ade0b74310e9042a5557a90c5a13089bd6ee2e6077"
+          },
+          {
+            "path": "src/edara/framework/policy/failure_recovery.py",
+            "sha256": "9dd1b3d29ba2160ff180f6c392777a15e3e1268ef336301c51d353f4b3acb105"
+          },
+          {
+            "path": "src/edara/framework/research/service.py",
+            "sha256": "76c146e68bd4493ba6e1dd41ad2a07c428f995d62197f0c92be50c3294d4d6db"
+          }
+        ],
+        "observation": "Explicit implementation authorization; original run paused at step 21 revision 8. Archived dependency and feedback implementations inspected; reuse current R1/R2 consumers.",
+        "input_bundle_sha256": "c4690add080457bfff9f84177dc7af49a56276f8744ec17f111e77ec3e939a54"
+      },
+      "implementation": {
+        "boundary": "Offline implementation and replay, followed by a read-only live preview. No live transition or resume.",
+        "commits": [],
+        "paths": [
+          "CHANGELOG.md",
+          "docs/ARCHITECTURE.md",
+          "docs/CONTEXT.md",
+          "docs/OPERATIONS.md",
+          "docs/handoffs/focused-parallel-live-2026-10-30.md",
+          "src/edara/framework/domain/contracts.py",
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/execution/model_recovery.py",
+          "src/edara/framework/execution/output.py",
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/execution/retained_liabilities.py",
+          "src/edara/framework/execution/service.py",
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/bootstrap.py",
+          "src/edara/framework/policy/candidate_evidence.py",
+          "src/edara/framework/policy/cli.py",
+          "src/edara/framework/policy/failure_recovery.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/mainline_transition.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/research_observation.py",
+          "src/edara/framework/policy/research_rounds.py",
+          "src/edara/framework/policy/research_scope.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/run_requirements.py",
+          "src/edara/framework/policy/science_models.py",
+          "src/edara/framework/policy/search_contract.py",
+          "src/edara/framework/policy/search_obligations.py",
+          "src/edara/framework/policy/technical_recovery.py",
+          "src/edara/framework/policy/topic_core.py",
+          "src/edara/framework/policy/topic_core_materials.py",
+          "src/edara/framework/research/fake.py",
+          "src/edara/framework/research/policy.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/topic/service.py",
+          "src/edara/framework/ui/current.py",
+          "src/edara/framework/ui/execution_api.py",
+          "src/edara/framework/ui/profiles.py",
+          "src/edara/framework/ui/server.py",
+          "src/edara/framework/ui/static/profiles.js",
+          "src/edara/framework/ui/static/views.js",
+          "src/edara/framework/ui/workbench_api.py",
+          "tests/framework/test_candidate_mainline.py",
+          "tests/framework/test_mainline_recovery.py",
+          "tests/framework/test_output_independent_loop.py",
+          "tests/framework/test_policy_authoring.py",
+          "tests/framework/test_policy_offers.py",
+          "tests/framework/test_policy_search_contract.py",
+          "tests/framework/test_research_plan_tree.py",
+          "tests/framework/test_search_obligations.py",
+          "tests/framework/test_search_obligations_browser.py",
+          "tests/framework/test_search_obligations_ui.py",
+          "tests/framework/test_topic_core_gate.py",
+          "tests/framework/test_topic_core_workflow.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_candidate_mainline.py::test_candidate_query_limits_keep_caps_without_core_review_or_four_query_floor",
+          "tests/framework/test_candidate_mainline.py::test_two_new_batch_needs_report_every_missing_scope_together",
+          "tests/framework/test_candidate_mainline.py::test_same_round_transition_is_readonly_until_apply_and_keeps_successor_paused",
+          "tests/framework/test_candidate_mainline.py::test_existing_http_recovery_entry_exposes_transition_without_starting_worker",
+          "tests/framework/test_candidate_mainline.py::test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate",
+          "tests/framework/test_candidate_mainline.py::test_candidate_packet_retains_full_closure_and_reuses_only_exact_source_checks",
+          "tests/framework/test_candidate_mainline.py::test_candidate_scientific_negatives_are_blocking_and_not_format_repair",
+          "tests/framework/test_candidate_mainline.py::test_candidate_pass_requires_own_source_reference_and_all_criteria",
+          "tests/framework/test_candidate_mainline.py::test_legacy_failure_counters_follow_the_original_parent_without_blocking_other_candidates",
+          "tests/framework/test_candidate_mainline.py::test_captured_client_reuses_original_response_without_a_send_path",
+          "tests/framework/test_candidate_mainline.py::test_task_recovery_uses_failure_category_without_new_error_code_whitelist",
+          "tests/framework/test_policy_search_contract.py::test_selection_replans_share_two_round_limit_across_pause_and_restart",
+          "tests/framework/test_mainline_recovery.py::test_batch_unknown_fault_isolated_and_successes_reused_after_restart"
+        ],
+        "metrics": [
+          {
+            "metric_id": "candidate_dependency_review",
+            "evidence_field": "checks.candidate_dependency_review",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "shared_contracts",
+            "evidence_field": "checks.shared_contracts",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "bounded_recovery",
+            "evidence_field": "checks.bounded_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "history_preserved",
+            "evidence_field": "checks.history_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_plan_gate",
+            "evidence_field": "checks.independent_plan_gate",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "paused_transition",
+            "evidence_field": "checks.paused_transition",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline acceptance and read-only live preview are being completed."
+        }
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
         "preserve_evidence": true
       }
     }

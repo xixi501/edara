@@ -94,7 +94,7 @@ class CoreEvidencePolicy(Contract):
 
 
 class FocusedResearchScope(Contract):
-    protocol: Literal["edara.research-scope/focused-v1"] = "edara.research-scope/focused-v1"
+    protocol: Literal["edara.research-scope/focused-v1", "edara.research-scope/candidate-v1"] = "edara.research-scope/focused-v1"
     max_initial_queries: int = Field(default=6, ge=1)
     max_results_per_query: int = Field(default=12, ge=1)
     max_core_sources: int = Field(default=8, ge=1, le=12)

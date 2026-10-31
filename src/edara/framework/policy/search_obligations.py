@@ -12,6 +12,8 @@ from ..execution.store import digest, has_table, row, rows
 
 PROTOCOL = 'topic-first-atom/v1'
 CORE_PROTOCOL = 'topic-core-first-atom/v2'
+CANDIDATE_PROTOCOL = 'idea-first-evidence/v3'
+POLICIES = {PROTOCOL, CORE_PROTOCOL, CANDIDATE_PROTOCOL}
 GATE_CODES = {'topic_search_required', 'atom_search_required', 'technical_basis_unbound',
               'atom_search_technical_pending', 'atom_search_unknown'}
 
@@ -28,11 +30,11 @@ def current_policy(conn, version=None):
 
 
 def enabled(conn, version=None):
-    return current_policy(conn, version) in {PROTOCOL, CORE_PROTOCOL}
+    return current_policy(conn, version) in POLICIES
 
 
 def validate_policy(value):
-    if value not in (None, PROTOCOL, CORE_PROTOCOL):
+    if value is not None and value not in POLICIES:
         raise FrameworkError('evidence_search_policy_invalid', 'Unknown frozen evidence search policy')
     return value
 
@@ -118,10 +120,11 @@ def required_atoms(conn, basis):
     return list(targets.values()), sorted(set(unresolved))
 
 
-def _atom_status(conn, binding):
+def _atom_status(conn, binding, *, policy=None):
     from .atom_evidence import costs
     from .run_requirements import _query, _under
     found = []
+    candidate = (policy or current_policy(conn)) == CANDIDATE_PROTOCOL
     if has_table(conn, 'policy_evidence_needs'):
         for need in rows(conn, 'SELECT need_id,target_json FROM policy_evidence_needs ORDER BY created_at,need_id'):
             target = json.loads(need['target_json'])
@@ -164,9 +167,10 @@ def _atom_status(conn, binding):
             if turn['status'] != 'done':
                 pending = True
                 technical = True
-                continue
-            if (not parent or parent.get('status') != 'done' or request.get('target') != target
-                    or value.get('protocol') != 'atom-evidence/v1' or value.get('evidence_target') != target):
+                if not candidate:
+                    continue
+            if (not parent or request.get('target') != target or not candidate and (parent.get('status') != 'done'
+                    or value.get('protocol') != 'atom-evidence/v1' or value.get('evidence_target') != target)):
                 technical = True
                 continue
             receipts = []
@@ -183,7 +187,7 @@ def _atom_status(conn, binding):
             if not receipts:
                 technical = True
                 continue
-            if value.get('acquisition_failures') and not any(r.get('status') == 'admitted' for r in value.get('reads', [])):
+            if not candidate and value.get('acquisition_failures') and not any(r.get('status') == 'admitted' for r in value.get('reads', [])):
                 technical = True
                 continue
             result['last_outcome'] = value.get('search_outcome')
@@ -192,7 +196,7 @@ def _atom_status(conn, binding):
                 'search_outcome': value.get('search_outcome'), 'limitations': value.get('unread_source_refs', [])})
     if unknown:
         result.update(status='atom_search_unknown', blocking_reasons=['atom_search_unknown'])
-    elif pending:
+    elif pending and not (candidate and result['receipts']):
         result.update(status='atom_search_technical_pending', blocking_reasons=['atom_search_technical_pending'])
     elif result['receipts']:
         result.update(status='searched', blocking_reasons=[])
@@ -202,20 +206,21 @@ def _atom_status(conn, binding):
     return result
 
 
-def basis_projection(conn, basis, *, required=True):
-    if not enabled(conn):
+def basis_projection(conn, basis, *, required=True, policy=None):
+    policy = policy or current_policy(conn)
+    if policy not in POLICIES:
         return {'protocol': None, 'status': 'not_required', 'topic_search': {'completed': False, 'count': 0, 'status': 'not_required'},
                 'atoms': {'required': 0, 'completed': 0, 'pending': 0, 'targets': []}, 'blocking_reasons': []}
     topic = topic_state(conn)
     targets, unresolved = required_atoms(conn, basis) if basis is not None else ([], [])
-    states = [_atom_status(conn, target) for target in targets]
+    states = [_atom_status(conn, target, policy=policy) for target in targets]
     reasons = [] if topic['completed'] else ['topic_search_required']
     if required and basis is not None and (unresolved or not targets):
         reasons.append('technical_basis_unbound')
     reasons.extend(code for state in states for code in state['blocking_reasons'])
     reasons = list(dict.fromkeys(reasons))
     completed = sum(s['status'] == 'searched' for s in states)
-    return {'protocol': current_policy(conn), 'status': reasons[0] if reasons else 'ready', 'topic_search': topic,
+    return {'protocol': policy, 'status': reasons[0] if reasons else 'ready', 'topic_search': topic,
             'atoms': {'required': len(states), 'completed': completed, 'pending': len(states) - completed,
                       'targets': states, 'unbound': unresolved}, 'blocking_reasons': reasons,
             'scientific_sufficiency': 'not_determined', 'support_gap_closed': False}
@@ -229,14 +234,19 @@ def projection(conn, *, version_id=None):
     if version is not None and not enabled(conn, version):
         return {'protocol': None, 'status': 'not_required', 'topic_search': {'completed': False, 'count': 0, 'status': 'not_required'},
                 'atoms': {'required': 0, 'completed': 0, 'pending': 0, 'targets': []}, 'blocking_reasons': []}
-    return basis_projection(conn, version)
+    return basis_projection(conn, version, policy=current_policy(conn, version) if version else None)
 
 
-def require_basis(conn, basis):
+def require_basis(conn, basis, *, draft=False):
     if current_policy(conn) == CORE_PROTOCOL:
         from .topic_core import require_ready
         require_ready(conn)
     value = basis_projection(conn, basis)
+    if draft and current_policy(conn) == CANDIDATE_PROTOCOL:
+        require_topic(conn)
+        # Draft publication grants no eligibility. The saved version's complete
+        # closure must still finish its searches before independent Review.
+        return {**value, 'draft_only': True, 'scientific_acceptance': False}
     if value['blocking_reasons']:
         raise FrameworkError(value['blocking_reasons'][0], 'Complete the frozen Topic and source-atom search obligations before using this scientific basis')
     return value
@@ -350,6 +360,19 @@ def observation_projection(conn, view):
     """Current obligations and legal author subsets share the same source closure."""
     if not enabled(conn):
         return basis_projection(conn, None)
+    if current_policy(conn) == CANDIDATE_PROTOCOL:
+        from .topic_core import projection as core_projection
+        view['topic_core'] = core_projection(conn)
+        current = (view.get('research_tree') or {}).get('active_version_ids', [])
+        value = projection(conn, version_id=current[-1]) if current else basis_projection(conn, None)
+        value['author_basis'] = author_basis_projection(conn, view)
+        value['stage_guidance'] = (
+            'Create a grounded candidate Idea before exhaustive exploration. A draft is not scientific acceptance. '
+            'Then complete targeted searches for its entire actual dependency closure, including gap, mechanism '
+            'and parent sources, and independently review the candidate before advancing. Preserve relevant '
+            'counterevidence and disclosed unknowns. A reported source result is not independent replication; '
+            'a prospective hypothesis is not an observed fact. Unrelated portfolio members do not block this path.')
+        return value
     if current_policy(conn) == CORE_PROTOCOL:
         from .topic_core import projection as core_projection
         view['topic_core'] = core_projection(conn)
@@ -398,9 +421,10 @@ def author_basis_projection(conn, view):
     if core.get('protocol') == CORE_PROTOCOL and not core.get('usable_for_idea'):
         return _deferred_author_basis(view,core)
     def summarize(value):
-        return {'ready': not value['blocking_reasons'],
+        draft = current_policy(conn) == CANDIDATE_PROTOCOL
+        return {'ready': draft or not value['blocking_reasons'],
                 'atom_ids': [a['atom_id'] for a in value['atoms']['targets']],
-                'blocking_reasons': value['blocking_reasons'],
+                'blocking_reasons': [] if draft else value['blocking_reasons'],
                 'binding_fingerprint': digest(value)}
     evidence = {}
     for item in view.get('evidence', []):

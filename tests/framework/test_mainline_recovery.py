@@ -294,7 +294,7 @@ def test_failures_keep_task_identity_and_counter_across_steps_and_restart(tmp_pa
     db.close()
 
 
-@pytest.mark.parametrize('protocol', ['mainline-task/v1', 'mainline-task/v2'])
+@pytest.mark.parametrize('protocol', ['mainline-task/v1', 'mainline-task/v2', 'mainline-task/v3'])
 def test_menu_and_compiler_report_combined_frozen_target_defects(research, protocol):
     from jsonschema import Draft202012Validator
     from tests.framework.test_policy_offers import view
@@ -489,7 +489,9 @@ def test_batch_unknown_fault_isolated_and_successes_reused_after_restart(researc
     db,_,_=research;calls=Counter()
     def member_run(actions,decision,job):
         atom=decision['parameters']['evidence_target']['atom_id'];calls[atom]+=1
-        if atom=='e1':raise RuntimeError('Unregistered local consumer failure')
+        if atom=='e1':
+            start_job(actions.db,kind='unfinished-consumer',phase='fixture',payload={'source':atom})
+            raise RuntimeError('Unregistered local consumer failure')
         return {'status':'done','scientific_acceptance':False,'new_fact_count':0}
     monkeypatch.setattr(atom_evidence,'run',member_run)
     actions=ResearchActions(Dispatcher(db.path.parent,mode='fake'),db)
@@ -508,6 +510,9 @@ def test_batch_unknown_fault_isolated_and_successes_reused_after_restart(researc
     assert {m['status'] for m in first['members']}=={'done','isolated'}
     assert len(failures)==1 and failures[0]['category']=='engineering'
     assert failures[0]['user_material_required'] is False
+    from edara.framework.policy.failure_recovery import isolated_branch
+    child=db.fetchone("SELECT job_id,status FROM jobs WHERE kind='unfinished-consumer'")
+    assert child['status']=='blocked' and isolated_branch(db.conn,child['job_id'])
 
 
 def test_unknown_local_fault_has_receipt_bound_resume_without_reset(research,monkeypatch):

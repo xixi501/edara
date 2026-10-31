@@ -332,10 +332,11 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     intended_workspace=Path(root).resolve()/slug(topic)
     round_record=_round_record(intended_workspace,round_id)
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
-    from .search_obligations import CORE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
+    from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
     if evidence_search_policy is _UNSET:
-        evidence_search_policy = previous_request.get('evidence_search_policy') if previous_request is not None else SEARCH_POLICY
+        evidence_search_policy = (previous_request.get('evidence_search_policy') if previous_request is not None
+                                  else round_record['evidence_search_policy'] if round_record else SEARCH_POLICY)
     validate_policy(evidence_search_policy)
     if literature_preferences is None and previous_request is not None:
         literature_preferences = previous_request.get('literature_preferences')
@@ -356,8 +357,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         request['literature_preferences'] = literature_preferences
     if round_record:
         request.update(round_id=round_id,processing_policy=round_record['processing_policy'])
-        if evidence_search_policy!='topic-core-first-atom/v2':
-            raise FrameworkError('research_round_policy_invalid','Fresh startup retains the Topic-core research protocol')
+        if evidence_search_policy != round_record['evidence_search_policy']:
+            raise FrameworkError('research_round_policy_invalid','Fresh startup retains its frozen research policy')
     key = idempotency_key or "topic-bootstrap:" + digest(topic) + (':round:'+round_id if round_id else '')
     request["idempotency_key"] = key
     workspace, request, documents = _intake(root, topic, files, request)

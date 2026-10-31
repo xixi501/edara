@@ -359,15 +359,26 @@ def _task_failure_preview(conn, execution):
 
 
 @scoped_read
-def preview(conn, execution_id):
+def preview(conn, execution_id, *, policy=None):
     try:
+        if policy is not None:
+            from .mainline_transition import preview as transition_preview
+            from .search_obligations import CANDIDATE_PROTOCOL
+            _require(policy == CANDIDATE_PROTOCOL, 'mainline_transition_invalid', 'Unknown mainline policy')
+            return transition_preview(conn, execution_id)
         return _checked(conn, execution_id)
     except (FrameworkError, ValueError, TypeError, KeyError) as error:
         return {'protocol': PROTOCOL, 'execution_id': execution_id, 'applicable': False,
                 'blocking_reasons': [{'code': getattr(error, 'code', 'technical_recovery_binding'), 'message': str(error)}]}
 
 
-def apply(conn, execution_id, *, expected_preview_id, expected_control_revision, idempotency_key, reason, actor='user'):
+def apply(conn, execution_id, *, expected_preview_id, expected_control_revision, idempotency_key, reason, actor='user', policy=None):
+    if policy is not None:
+        from .mainline_transition import apply as transition_apply
+        from .search_obligations import CANDIDATE_PROTOCOL
+        _require(policy == CANDIDATE_PROTOCOL, 'mainline_transition_invalid', 'Unknown mainline policy')
+        return transition_apply(conn, execution_id, expected_preview_id=expected_preview_id,
+            expected_control_revision=expected_control_revision, idempotency_key=idempotency_key, reason=reason, actor=actor)
     _require(bool(reason.strip()) and bool(actor.strip()), 'technical_recovery_reason', 'Record an explicit human recovery reason')
     request = {'protocol': PROTOCOL, 'execution_id': execution_id, 'expected_preview_id': expected_preview_id,
                'expected_control_revision': expected_control_revision, 'reason': reason, 'actor': actor}

@@ -81,7 +81,7 @@ def test_oversized_selection_is_rejected_before_audit_or_dispatch_without_trunca
     dispatcher = TracingDispatcher(db.path.parent, mode="fake", scout_search=search)
     result = PolicyLoop(db.path.parent, policy, dispatcher, mode="fake", audit_model=policy,
         max_steps=1, budget_microusd=100_000, config=config).run()
-    assert result["status"] == "output_blocked", result
+    assert result["status"] == "paused", result
     assert dispatcher.dispatched == [] and search.requests == []
     assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='policy_audit'")["n"] == 0
     assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='scout_query'")["n"] == 0
@@ -90,8 +90,40 @@ def test_oversized_selection_is_rejected_before_audit_or_dispatch_without_trunca
     for call in calls:
         assert json.loads(call["response_json"])["research_task"]["queries"] == queries
     step = db.fetchone("SELECT status,decision_json FROM policy_steps WHERE policy_run_id=?", (result["run_id"],))
-    assert step["status"] == "decision_blocked"
+    assert step["status"] == "isolated"
     assert json.loads(step["decision_json"]) == {}
+    failure = json.loads(db.fetchone("SELECT result_json FROM execution_commands WHERE kind='task_failure'")["result_json"])
+    assert failure['category'] == 'output_contract' and failure['remaining_model_rounds'] == 1
+
+
+def test_selection_replans_share_two_round_limit_across_pause_and_restart(research):
+    from edara.framework.execution.service import RuntimeService
+    db, _, _ = research
+    client = SearchSelection(db, ['oversized preserved query'] * 10, 5)
+    policy = PolicyModel(client)
+    dispatcher = TracingDispatcher(db.path.parent, mode='fake', scout_search=RecordedSearch())
+    loop = PolicyLoop(db.path.parent, policy, dispatcher, mode='fake', audit_model=policy,
+                     max_steps=1, budget_microusd=100_000)
+    for index in range(3):
+        result = loop.run()
+        if index < 2:
+            assert result['status'] == 'paused', result
+            runtime = RuntimeService(db.conn)
+            state = runtime.get_execution(loop.execution_id)
+            runtime.control(loop.execution_id, 'resume', expected_control_revision=state['control_revision'],
+                            idempotency_key='selection-fixture-resume-' + str(index))
+            loop = PolicyLoop(db.path.parent, policy, dispatcher, mode='fake', audit_model=policy,
+                max_steps=1, budget_microusd=100_000, config=state['config'], run_id=loop.run_id,
+                resume=True, execution_id=loop.execution_id)
+    assert result['status'] == 'waiting_engineering'
+    failures = [json.loads(r['result_json']) for r in db.fetchall(
+        "SELECT result_json FROM execution_commands WHERE kind='task_failure' ORDER BY rowid")]
+    assert [f['model_rounds_used'] for f in failures] == [1, 2, 2]
+    assert failures[-1]['next_action'] == 'isolate_and_replan'
+    assert len(client.requests) == 3 and dispatcher.dispatched == []
+    from edara.framework.execution.model_recovery import execution_status
+    state = RuntimeService(db.conn).get_execution(loop.execution_id)
+    assert execution_status(db.conn, state)['status'] == 'waiting_engineering'
 
 
 def test_compiler_uses_frozen_offer_limits_and_does_not_accept_a_model_override(research):

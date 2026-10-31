@@ -365,6 +365,28 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
         disposition_mandates.add(identity)
         result['requirement_origin'] = {'mandate_version': identity, 'protocol': 'research-plan-handoff/v1'}
         cursor = {**parent_value, 'mandate_version': identity}
+    while cursor.get('mainline_transition'):
+        handoff = cursor['mainline_transition']
+        command = row(conn, "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='mainline_policy_transition'",
+                      (handoff.get('command_idempotency_key'),))
+        proof = _json((command or {}).get('result_json'), {})
+        parent = next((r for r in records if r['mandate_version'] == handoff.get('previous_mandate_version')), None)
+        current_row = next((r for r in records if r['mandate_version'] == cursor['mandate_version']), {})
+        if (not parent or cursor['mandate_version'] in reused
+                or current_row.get('previous_version') != parent['mandate_version']
+                or proof.get('mandate_version') != cursor['mandate_version']
+                or proof.get('previous_mandate_version') != parent['mandate_version']
+                or proof.get('topic_contract_version') != contract['version_id']
+                or proof.get('preview_id') != handoff.get('preview_id')
+                or proof.get('round_id') != round_id or proof.get('policy') != cursor.get('evidence_search_policy')
+                or proof.get('budget_granted') is not False):
+            result['blocking_reasons'] = ['search_requirement_reuse_invalid']
+            return result
+        reused.add(cursor['mandate_version'])
+        identity = parent['mandate_version']
+        disposition_mandates.add(identity)
+        result['requirement_origin'] = {'mandate_version': identity, 'protocol': handoff['protocol']}
+        cursor = {**_json(parent['data_json']), 'mandate_version': identity}
     reuse = cursor.get("authorization", {}).get("search_requirement_reuse")
     while cursor.get("target_stage") == "experiment_plan" and reuse:
         if cursor.get("mandate_version") in reused:
@@ -428,7 +450,7 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
                     continue
                 inputs = _json(query["payload"])["search_input"]
                 params = decision.get("parameters", {})
-                if actual.get('evidence_search_policy') in {'topic-first-atom/v1', 'topic-core-first-atom/v2'}:
+                if actual.get('evidence_search_policy') in {'topic-first-atom/v1', 'topic-core-first-atom/v2', 'idea-first-evidence/v3'}:
                     if inputs.get('evidence_target') or params.get('evidence_target'):
                         continue
                     from .search_obligations import metadata_disposition

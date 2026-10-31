@@ -70,6 +70,24 @@
       "section_title_echo_verified": true,
       "additional_model_calls": 0
     },
-    "boundary": "Source-fidelity admission does not imply scientific support or candidate qualification. Continue the existing independent gates and plan_reviewed stop boundary under the unchanged budget."
+    "boundary": "Source-fidelity admission does not imply scientific support or candidate qualification. Continue the existing independent gates and plan_reviewed stop boundary under the unchanged budget.",
+    "isolated_batch_receipt_replay": {
+      "status": "passed",
+      "original_isolated_member_reentered": true,
+      "original_paid_response_consumed": true,
+      "original_eight_source_rows": true,
+      "old_partial_step_and_siblings_unchanged": true,
+      "original_raw_attempts_request_failure_and_budget_unchanged": true,
+      "paid_review_and_call_counts_unchanged": true,
+      "remaining_corrections": 1,
+      "reset_recovery_count": false,
+      "next_calls_prevented": [
+        "atom_evidence_relations"
+      ],
+      "real_model_calls": 0,
+      "live_database_writes": 0,
+      "seconds": 148.53088922426105
+    },
+    "prior_replay_setup_failure": "The first replay queried successful siblings directly under the Policy action instead of the nested batch job. Corrected the offline ancestry query; no production code or real run changed. The corrected copy applied the existing recovery receipt and resumed the original isolated member."
   }
 }

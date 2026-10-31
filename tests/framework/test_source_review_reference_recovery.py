@@ -138,8 +138,8 @@ def reconcile(case):
         return result
 
 
-@pytest.mark.parametrize("verdict",["accepted","needs_revision"])
-def test_reference_interpretation_is_zero_send_preserves_verdict_and_history(reference_factory,verdict):
+def test_reference_interpretation_is_zero_send_preserves_verdict_and_history(reference_factory):
+    verdict='accepted'
     case=reference_factory(verdict)
     db=case.db;budget=RuntimeService(db.conn).budget();calls=len(case.sends)
     changes=db.conn.total_changes
@@ -164,6 +164,37 @@ def test_reference_interpretation_is_zero_send_preserves_verdict_and_history(ref
     assert recovery.preview_recovery(db.conn,case.operation_id)==result
     assert reconcile(case)==result
     assert len(case.sends)==calls
+
+
+@pytest.mark.parametrize('already_interpreted', [False, True])
+def test_historical_negative_review_keeps_issued_receipt_but_needs_no_new_interpretation(reference_factory,monkeypatch,already_interpreted):
+    from edara.framework.policy import topic_core_contracts as contracts
+    validate=contracts.validate_core_sources_review
+    def historical(raw,packet):
+        result=validate(raw,packet)
+        selected={i['candidate_id'] for i in packet['review_packet']['artifact']['core_sources']['items'] if i['role']=='core'}
+        if any(not selected <= {i for f in result.findings if f.criterion==criterion for i in f.candidate_ids}
+               for criterion in contracts.SOURCE_CRITERIA):
+            raise FrameworkError('topic_core_contract_invalid',recovery.COVERAGE_ERROR)
+        return result
+    with monkeypatch.context() as old:
+        old.setattr(contracts,'validate_core_sources_review',historical)
+        case=reference_factory('needs_revision')
+        if already_interpreted:reconcile(case)
+    before=liability_rows(case.db.conn,case.op);budget=RuntimeService(case.db.conn).budget();sends=list(case.sends)
+    if already_interpreted:
+        receipt=recovery.verified_output(case.db.conn,case.op)
+        assert receipt['result']['verdict']=='needs_revision'
+        assert all(f['candidate_ids']==[case.target_id] for f in receipt['result']['findings'])
+        assert receipt['raw_result']==case.raw_body
+        assert recovery.preview_recovery(case.db.conn,case.op)['existing_processing']
+    else:
+        with pytest.raises(FrameworkError,match='valid source Review'):
+            recovery.preview_recovery(case.db.conn,case.op)
+        pending=core.unpublished_output(case.db.conn,'core_sources_review',case.packet)
+        assert pending['model_calls_required']==0 and pending['result']==case.raw_body
+    assert liability_rows(case.db.conn,case.op)==before
+    assert RuntimeService(case.db.conn).budget()==budget and case.sends==sends
 
 
 @pytest.mark.parametrize("change",["version","wrong_work"])

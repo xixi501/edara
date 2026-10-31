@@ -582,9 +582,11 @@ def validate_core_sources_review(raw, packet):
     for finding in result.findings:
         _subset(finding.candidate_ids, known, "Source Review candidates")
         checked[finding.criterion].update(finding.candidate_ids)
+    negative = any(f.verdict == "needs_revision" for f in result.findings)
+    if result.verdict == "needs_revision" and negative:
+        return result  # As with Core Review, a valid rejection requires revision, never acceptance.
     if any(not selected <= ids for ids in checked.values()):
         _fail("Independent source Review must assess every selected core source against every criterion")
-    negative = any(f.verdict == "needs_revision" for f in result.findings)
     if (result.verdict == "accepted") == negative:
         _fail("Source Review verdict differs from its findings")
     return result

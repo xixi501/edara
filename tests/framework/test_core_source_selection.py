@@ -287,6 +287,25 @@ def test_independent_source_review_must_cover_selected_sources_and_every_criteri
         contracts.validate_core_sources_review(raw,reviewed)
 
 
+@pytest.mark.parametrize('candidate', ['candidate-13', 'candidate-0'])
+def test_partial_source_rejection_routes_to_revision_without_weakening_acceptance(candidate):
+    packet=source_packet()
+    reviewed=review_packet(packet,source_choices(packet,{'candidate-13'}))
+    raw={'verdict':'needs_revision','findings':[{'criterion':'technical_coverage',
+        'candidate_ids':[candidate], 'verdict':'needs_revision',
+        'reason':'The proposal omits an available approach or its explicit coverage gap.'}]}
+    original=deepcopy(raw)
+    assert contracts.validate_core_sources_review(raw,reviewed).model_dump(mode='json')==original
+    assert raw==original
+    invalid=deepcopy(raw); invalid['findings'][0]['candidate_ids']=['outside-packet']
+    with pytest.raises(FrameworkError,match='escapes'):
+        contracts.validate_core_sources_review(invalid,reviewed)
+    for overall,finding in [('accepted','needs_revision'),('accepted','accepted'),('needs_revision','accepted')]:
+        invalid=deepcopy(raw);invalid['verdict']=overall;invalid['findings'][0]['verdict']=finding
+        with pytest.raises(FrameworkError):
+            contracts.validate_core_sources_review(invalid,reviewed)
+
+
 class SourceHarness(Harness):
     selected_ids={"carried-paper:p"}
 

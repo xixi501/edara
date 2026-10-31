@@ -32,8 +32,8 @@ def original_evidence(case):
     return result
 
 
-@pytest.mark.parametrize("verdict", ["accepted", "needs_revision"])
-def test_cli_interpretation_preserves_original_source_review_and_core_gate(reference_factory, capsys, verdict):
+def test_cli_interpretation_preserves_original_source_review_and_core_gate(reference_factory, capsys):
+    verdict='accepted'
     case = reference_factory(verdict=verdict)
     db = case.db
     original = original_evidence(case)

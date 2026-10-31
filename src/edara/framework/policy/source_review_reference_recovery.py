@@ -158,7 +158,12 @@ def _origin(conn, operation_id):
     except FrameworkError as error:
         if error.code!="topic_core_contract_invalid" or str(error)!=COVERAGE_ERROR:
             raise _invalid("The original failure is not solely incomplete source-reference coverage") from error
-    else:raise _invalid("A valid source Review must not be reinterpreted")
+    else:
+        # Keep already-issued interpretation receipts verifiable after a
+        # consumer contract is relaxed; a newly valid report needs no recovery.
+        if not row(conn,"SELECT 1 FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
+                   (operation_id,proof["raw_id"],PROCESSOR)):
+            raise _invalid("A valid source Review must not be reinterpreted")
     errors=rows(conn,"SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? "
         "AND status='invalid' AND processor_version LIKE 'output-semantic/%' ORDER BY rowid",(operation_id,proof["raw_id"]))
     if not errors or any(json.loads(item["error"] or "{}").get("original_error")!={"code":"topic_core_contract_invalid","message":COVERAGE_ERROR} for item in errors):

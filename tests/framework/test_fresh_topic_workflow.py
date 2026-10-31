@@ -592,8 +592,8 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress','source_rejection'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress','source-rejection'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
@@ -602,6 +602,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     multiple_gaps = recover_sources == 'multiple_gaps'
     delivery_boundaries = recover_sources == 'delivery_boundaries'
     core_progress = recover_sources == 'core_progress'
+    source_rejection = recover_sources == 'source_rejection'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
@@ -610,6 +611,28 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     gap_outputs = {}
     fenced_outputs = []
     removed_cores = []
+    rejected_source_reports = []
+    if source_rejection:
+        import base64
+        from edara.framework.providers import live as provider
+        original_send = provider.send_raw
+        async def reject_incomplete_coverage(prepared, configured):
+            packet = json.loads(prepared.body['messages'][-1]['content'])
+            response = await original_send(prepared, configured)
+            material = packet.get('review_packet', {}).get('artifact', {})
+            value = json.loads(json.loads(base64.b64decode(response.body_base64))['choices'][0]['message']['content'])
+            if packet.get('kind') == 'core_sources_review' and not rejected_source_reports:
+                value = {'verdict':'needs_revision','findings':[{'criterion':'technical_coverage',
+                    'candidate_ids':[material['core_sources']['items'][0]['candidate_id']],
+                    'verdict':'needs_revision','reason':'Disclose the unmeasured transfer boundary as a coverage gap.'}]}
+                rejected_source_reports.append(value)
+            elif packet.get('kind') == 'core_sources_draft' and material.get('source_revision_context'):
+                value['coverage_gaps'] = [{'rq_id':packet['review_packet']['allowed_rq_ids'][0],
+                    'reason':'The source does not measure transfer beyond its original conditions.'}]
+            else:
+                return response
+            return _raw(prepared, model=configured.model, content=json.dumps(value))
+        monkeypatch.setattr(provider, 'send_raw', reject_incomplete_coverage)
     if core_progress:
         import base64
         from edara.framework.providers import live as provider
@@ -874,6 +897,18 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if source_rejection:
+            db = runtime.memory
+            drafts = topic_core.records(db.conn, kind='core_sources_draft')
+            reviews = topic_core.records(db.conn, kind='core_sources_review')
+            assert len(drafts) == len(reviews) == 2
+            assert reviews[0]['result'] == rejected_source_reports[0]
+            assert [r['status'] for r in reviews] == ['needs_revision','accepted']
+            assert reviews[0]['call_id'] != reviews[1]['call_id']
+            assert drafts[1]['packet']['review_packet']['artifact']['source_revision_context']['review'] == reviews[0]['result']
+            assert drafts[1]['result']['coverage_gaps']
+            assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n'] == 0
+            assert db.fetchone("SELECT COUNT(*) n FROM policy_steps WHERE status='isolated'")['n'] == 0
         if delivery_boundaries:
             from edara.framework.execution.output import processed_receipt
             from edara.framework.policy.search_dispositions import members

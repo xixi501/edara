@@ -100,12 +100,21 @@ def test_live_runtime_dispatcher_preparation_and_resume_do_not_rebuy_policy(rese
     try:
         with monkeypatch.context() as historical_origin:
             historical_origin.setattr(routing,'choose_preparation',lambda *args,**kwargs:None)
+            if interrupt == 'technical':
+                # This case specifically covers pre-isolation terminal history.
+                # Current task isolation is exercised by test_mainline_recovery.
+                def historical_failure(conn, decision, view, error, **kwargs):
+                    conn.execute("UPDATE policy_steps SET status='failed',error=? WHERE step_id=?",
+                                 (str(error),kwargs['step_id']))
+                    conn.commit()
+                    raise error
+                historical_origin.setattr('edara.framework.policy.failure_recovery.capture',historical_failure)
             result=loop.run()
         assert original_client.db.conn is original_conn
     finally:
         runtime.close()
     if interrupt=='blocked_output':
-        assert result['status']=='output_blocked',result
+        assert result['status']=='waiting_engineering',result
         assert sent==['policy','implementation']
         rt=RuntimeService(db.conn);before=rt.budget();state=rt.get_execution(loop.execution_id)
         assert state['status']=='waiting' and not state['worker']['lease_valid']
@@ -115,7 +124,9 @@ def test_live_runtime_dispatcher_preparation_and_resume_do_not_rebuy_policy(rese
             result=PolicyLoop(db.path.parent,runtime.policy,runtime.dispatcher,mode='live',run_id=loop.run_id,
                 execution_id=loop.execution_id,config=runtime.config).run()
         finally:runtime.close()
-        assert result['status']=='output_blocked' and sent==['policy','implementation'] and rt.budget()==before
+        # The program-owned preparation route reports its original technical
+        # wait on re-observation, without purchasing another Policy/author call.
+        assert result['status']=='technical_blocked' and sent==['policy','implementation'] and rt.budget()==before
         return
     if interrupt == 'responsibility':
         assert result['status']=='needs_resources' and sent==['policy','implementation']

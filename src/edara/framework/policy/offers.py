@@ -268,6 +268,12 @@ def offers_from_view(view):
             bounds = limits({'search_limits': view.get('search_limits', {}),
                              'research_scope': view.get('research_scope')})
             params = {**(params or {}), 'search_limits': bounds}
+            if op == 'search' and view.get('research_scope') and 'topic_queries' in view.get('core_evidence_budget', {}):
+                from .research_scope import topic_query_contract
+                bounds = topic_query_contract(view['research_scope'], view['core_evidence_budget']['topic_queries'])
+                params['query_contract'] = bounds
+                if bounds['blocking_reason']:
+                    reasons.append(bounds['blocking_reason'])
             if op == 'atom_evidence' and view.get('task_constraint_protocol') in TASK_BOUND_PROTOCOLS:
                 configured_target = params.get('evidence_target')
                 target_bounds = (configured_target or {}).get('limits') or params.get('atom_evidence_limits')

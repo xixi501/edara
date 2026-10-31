@@ -69,6 +69,43 @@ def test_new_response_keeps_original_failure_and_recovers_without_changing_scien
     assert len(sent) == len(op["attempts"]) == 1
 
 
+@pytest.mark.parametrize('historical', [False, True])
+def test_complete_fenced_object_preserves_surrounding_prose_and_original_receipt(db, monkeypatch, historical):
+    value={'answer':'insufficient','requirements':[{'text':'No independent source supports generalization.','confidence':0.4}]}
+    content='Source qualifications follow.\n```json\n'+json.dumps(value)+'\n```\n\nThis is indirect evidence only; do not treat it as an independent replication.'
+    operation,sent,result,error=capture(db,monkeypatch,content=content,historical=historical)
+    before=OperationService(db.conn).get(operation);money=RuntimeService(db.conn).budget()
+    preview=preview_recovery(db.conn,operation)
+    assert preview['status']=='ready' and preview['result']==value
+    notes=preview['metadata']['unconsumed_text']
+    assert notes==[{'position':'before','text':'Source qualifications follow.\n'},
+                  {'position':'after','text':'\nThis is indirect evidence only; do not treat it as an independent replication.'}]
+    if historical:
+        assert isinstance(error,OutputIssue)
+        with execution_scope(db,kind='resume-fenced',budget_microusd=0):
+            _job(db,'fenced-consumer')
+            assert LiveModelClient(db,_profile(),budget_microusd=0).resume_operation(operation,job_id='fenced-consumer')==value
+    else:
+        assert result==value and error is None
+    proof=processed_receipt(db.conn,operation);assert proof['metadata']['unconsumed_text']==notes
+    assert processed_receipt(db.conn,operation)==proof
+    after=OperationService(db.conn).get(operation)
+    for key in ('raw','attempts','original_processing','request'):assert after[key]==before[key]
+    assert RuntimeService(db.conn).budget()==money and len(sent)==1
+
+
+@pytest.mark.parametrize('content', [
+    '```json\n{"answer":"one"}\n```\n```json\n{"answer":"two"}\n```',
+    '```json\n{"answer":"one"}\n```\n{"answer":"two"}',
+    '```json\n{"answer":"one", "answer":"two"}\n```\nA note.',
+    '```json\n{"answer":"one"\n```\nA note.',
+    '```json\n{"answer":"one"}\n```\nfalse',
+])
+def test_fenced_notes_do_not_choose_between_payloads_or_repair_scientific_values(content):
+    from edara.framework.execution.json_syntax import recover_fenced_object
+    with pytest.raises(FrameworkError):recover_fenced_object(content)
+
+
 def test_historical_preview_cli_apply_and_restart_preserve_raw_costs_and_error(db, monkeypatch):
     operation_id, sent, _, error = capture(db, monkeypatch, historical=True)
     assert isinstance(error, OutputIssue)

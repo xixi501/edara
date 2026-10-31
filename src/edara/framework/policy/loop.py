@@ -350,7 +350,8 @@ class PolicyLoop:
         if decision.action == "conclude" and decision.parameters.get("search_dispositions"):
             import copy
             observation = copy.deepcopy(observation)
-            selected = {item["search_job_id"] for item in decision.parameters["search_dispositions"]}
+            from .search_dispositions import members
+            selected = {identity for item in decision.parameters["search_dispositions"] for identity in members(item)}
             for search in observation.get("run_requirements", {}).get("searches", []):
                 if search["job_id"] not in selected:
                     continue
@@ -412,6 +413,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
         while True:
             context = current_context(self.db.conn)
             self.runtime.assert_dispatch(self.execution_id, context["owner_token"], context["control_revision"])
+            from .technical_recovery import drain_batch_recovery
+            drain_batch_recovery(self)
             from ..experiments.tasks import resume_resolved_design
             resume_resolved_design(self.db.conn,self.execution_id)
             saved = self.db.fetchall("SELECT step_id,step,status,result_json FROM policy_steps WHERE policy_run_id=? ORDER BY step", (self.run_id,))
@@ -997,7 +1000,21 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 if current["scientific_snapshot_token"] != observation["scientific_snapshot_token"] and not continuing:
                     self._update_step(step["step_id"], status="stale", error="Scientific inputs changed before action audit")
                     continue
-            audit = self._audit(step, decision, observation) if self.execute and requires_audit(decision) else None
+            try:
+                audit = self._audit(step, decision, observation) if self.execute and requires_audit(decision) else None
+            except Exception as error:
+                raise_if_control(error)
+                from .failure_recovery import capture
+                failure = capture(self.db.conn, decision, observation, error,
+                    job_id=step.get('audit_job_id') or step['decision_job_id'],
+                    step_id=step['step_id'], decision_job_id=step.get('decision_job_id'), phase='audit')
+                self._update_step(step['step_id'], status='isolated', error=str(error), result_json=_json(failure))
+                if failure['next_action'] == 'pause_for_reconciliation':
+                    return self._run_status('waiting_reconciliation', error)
+                from .offers import independent_output_work
+                if independent_output_work(self._research_snapshot()):
+                    continue
+                return self._run_status('waiting_engineering', error)
             if audit and audit["verdict"] != "approve":
                 feedback = {"status": "not_executed", "code": "audit_" + audit["verdict"],
                             "error": audit.get("reason"), "audit_job_id": step.get("audit_job_id"),

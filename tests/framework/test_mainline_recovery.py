@@ -439,6 +439,45 @@ def test_frozen_machine_field_is_optional_on_wire_but_explicit_in_receipt():
     with pytest.raises(OutputIssue):decode_output({'atom_id':'foreign','verdict':'gap'},contract)
 
 
+def test_same_audit_recovery_does_not_count_its_paid_correction_twice(tmp_path,monkeypatch):
+    from edara.framework.p1a.db import Database,now
+    from edara.framework.p1a.client import LiveModelClient
+    from edara.framework.execution.context import execution_scope,job_scope
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.policy.db import ensure_schema
+    from edara.framework.policy.entrypoints import start_job
+    from edara.framework.policy.failure_recovery import capture,correction_allowance
+    from tests.framework.test_execution_operations import _raw
+    from tests.framework.test_p1a_live_ledger import _profile
+    db=Database(tmp_path/'research.db');ensure_schema(db)
+    view={'topic_core':{'round_id':'r','core_set_id':'c'}};decision={'action':'assess_evidence','target':'task'}
+    async def send(prepared,profile):
+        packet=json.loads(prepared.body['messages'][-1]['content'])
+        answer=({'repairs':[{'field':'/reason','operation':'set','value':'Preserve the independent negative judgment.'}]}
+                if packet.get('correction_number') else {'verdict':'insufficient'})
+        return _raw(prepared,model=profile.model,content=json.dumps(answer))
+    monkeypatch.setenv('DEEPSEEK_API_KEY','offline');monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
+    contract=OutputContract(role='policy_evidence_assessment',semantic_validator='fixture/v1',schema={
+        'type':'object','properties':{'verdict':{'enum':['insufficient']},'reason':{'type':'string'}},'required':['verdict','reason']})
+    with execution_scope(db,kind='fixture',config={},budget_microusd=100000) as execution:
+        job=start_job(db,kind='audit',phase='research',payload={})
+        db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,observation_json,action,decision_json,status,created_at,audit_job_id) VALUES('audit-step','fixture',1,'audit-step','fixture',?,'assess_evidence',?,'running',?,?)",
+                   (json.dumps(view),json.dumps(decision),now(),job));db.conn.commit()
+        with job_scope(db,job):
+            LiveModelClient(db,_profile(),budget_microusd=100000).complete_json('Frozen reviewer','{}',job_id=job,
+                kind='policy_evidence_assessment',output_contract=contract)
+            first=capture(db.conn,decision,view,RuntimeError('local consumer'),job_id=job,step_id='audit-step',phase='audit')
+            receipt={'recovery_kind':'task_failure','prior_failure':{'step':{'audit_job_id':job}}}
+            RuntimeService(db.conn)._receipt('offline-authorized-repair',receipt,'policy_technical_recovery',execution['execution_id'],receipt)
+            second=capture(db.conn,decision,view,RuntimeError('another local consumer'),job_id=job,step_id='audit-step',phase='audit')
+        operation=db.fetchone('SELECT operation_id FROM execution_operations WHERE job_id=?',(job,))
+        assert first['model_rounds_used']==second['model_rounds_used']==1
+        assert correction_allowance(db.conn,OperationService(db.conn).get(operation['operation_id']))==1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='output_correction'")['n']==1
+    db.close()
+
+
 def test_batch_unknown_fault_isolated_and_successes_reused_after_restart(research,monkeypatch):
     from collections import Counter
     from edara.framework.execution.context import execution_scope,job_scope

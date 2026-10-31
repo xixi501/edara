@@ -114,6 +114,49 @@ def test_compiler_uses_frozen_offer_limits_and_does_not_accept_a_model_override(
     assert override.value.code == "invalid_policy_selection"
 
 
+@pytest.mark.parametrize('used', [0, 4, 6, 7])
+def test_topic_remaining_queries_match_menu_schema_compiler_and_consumer(research, used):
+    from edara.framework.policy.research_scope import focused, topic_query_contract, validate_decision_queries
+    observation=view(research);scope=focused();observation['research_scope']=scope
+    observation['core_evidence_budget']={'topic_queries':used,'usage':{},'stage':{'queries':0,'reads':0}}
+    offer=next(o for o in offers_from_view(observation) if o.action=='seek_evidence' and o.operation=='search')
+    bounds=topic_query_contract(scope,used);remaining=bounds['max_queries']
+    assert offer.enabled==(remaining>0)
+    assert offer.task_schema['properties']['queries']['maxItems']==remaining
+    assert offer.parameters['query_contract']==bounds
+    problem=next(alias for alias,item in offer.catalog.items() if item['kind']=='problem')
+    task={'problem_refs':[problem],'queries':[f'query {i}' for i in range(max(1,remaining))],'max_results':2,'expected_information':'Find scoped evidence.',
+          'approach':'Search the remaining permitted comparisons.'}
+    choice=OfferSelection(offer_id=offer.offer_id,reason='Use the original remaining allowance.',research_task=task)
+    if remaining:
+        compiled=compile_selection(offer,choice)
+        validate_decision_queries(compiled,observation)
+        changed={**observation,'core_evidence_budget':{**observation['core_evidence_budget'],'topic_queries':scope['max_initial_queries']}}
+        with pytest.raises(FrameworkError):validate_decision_queries(compiled,changed)
+        task['queries'].append('exceeds the remaining allowance')
+        with pytest.raises(FrameworkError):compile_selection(offer,choice.model_copy(update={'research_task':task}))
+    else:
+        assert 'topic_search_query_limit' in offer.blocking_reasons
+        with pytest.raises(FrameworkError):compile_selection(offer,choice)
+
+
+def test_replaying_original_search_does_not_spend_its_reservation_twice():
+    import sqlite3
+    from edara.framework.policy.research_scope import topic_query_usage, topic_query_contract, focused
+    conn=sqlite3.connect(':memory:');conn.row_factory=sqlite3.Row
+    conn.execute('CREATE TABLE jobs(job_id TEXT,parent_job_id TEXT,kind TEXT,payload TEXT,input_bindings_json TEXT)')
+    for identity,parent,kind in [('first',None,'policy_seek_evidence'),('nested','first','search'),('second',None,'policy_seek_evidence')]:
+        conn.execute('INSERT INTO jobs VALUES(?,?,?,?,?)',(identity,parent,kind,'{}','{}'))
+    for i in range(6):
+        conn.execute('INSERT INTO jobs VALUES(?,?,?,?,?)',(f'q{i}','nested' if i<4 else 'second','scout_query','{}','{"round_id":"r1"}'))
+    assert topic_query_usage(conn,'r1')==6
+    assert topic_query_usage(conn,'r1',action_job_id='first')==2
+    assert topic_query_usage(conn,'r1',action_job_id='new-action')==6
+    assert topic_query_usage(conn,'other-round')==0
+    assert topic_query_contract(focused(),topic_query_usage(conn,'r1',action_job_id='first'))['max_queries']==4
+    conn.close()
+
+
 def test_policy_request_distinguishes_satisfied_search_from_deferred_report_disposition(research):
     # This checks the model-facing interface, not whether a real search is proved.
     observation = view(research)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.parse
 
@@ -225,6 +226,26 @@ def _records(conn, sql, args=()):
 
 def _has(conn, table):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+
+
+def downloaded_document(conn, hit, source_job_id):
+    """Bind an unfinished admission to its own completed, recorded PDF bytes."""
+    if not source_job_id or not _has(conn, 'jobs') or not _has(conn, 'events'):
+        return None
+    hashes = set()
+    for job in _records(conn, "SELECT * FROM jobs WHERE parent_job_id=? AND kind='admission_download' AND status='done'", (source_job_id,)):
+        payload, result = json.loads(job['payload']), json.loads(job['result'] or '{}')
+        receipt = result.get('public_source_receipt', {})
+        content_hash = receipt.get('content_sha256', '')
+        if (receipt.get('protocol') == 'public-source-http/v1' and receipt.get('pdf_validated') is True
+                and receipt.get('hit_id') == hit['hit_id'] and job.get('execution_id')
+                and receipt.get('job_id') == job['job_id'] and receipt.get('execution_id') == job['execution_id']
+                and _pdf_url(receipt.get('requested_url', '')) == _pdf_url(payload.get('url', '')) == _pdf_url(hit['url'])
+                and isinstance(content_hash, str) and re.fullmatch(r'[0-9a-f]{64}', content_hash)
+                and any(json.loads(event['payload']) == receipt for event in _records(conn,
+                    "SELECT payload FROM events WHERE kind='public_source_http_receipt' AND reference=?", (job['job_id'],)))):
+            hashes.add(content_hash)
+    return next(iter(hashes)) if len(hashes) == 1 else None
 
 
 def source_state(conn, *, paper_id=None, document_sha256=None, source_ref=None, mode=None) -> dict:
@@ -736,6 +757,11 @@ class AdmissionRunner:
             self.db.event("scout", "metadata_source_read_authorized", hit_id,
                           {**metadata_authorization, "previous_metadata": dict(hit)})
         state = source_state(self.db.conn, source_ref=hit_id, mode=mode)
+        if not state["parsed"] and document is None:
+            from ..execution.context import current_context
+            original_hash = downloaded_document(self.db.conn, hit, (current_context(self.db.conn) or {}).get('parent_job_id'))
+            if original_hash:
+                state = source_state(self.db.conn, document_sha256=original_hash, source_ref=hit_id, mode=mode)
         if not state["parsed"] and document is not None and Path(document).is_file():
             state = source_state(self.db.conn, document_sha256=_sha(Path(document).read_bytes()), source_ref=hit_id, mode=mode)
         if section_ids is not None or evidence_target is not None and state["parsed"]:

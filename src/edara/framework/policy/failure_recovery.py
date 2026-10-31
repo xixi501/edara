@@ -44,6 +44,9 @@ def history(conn):
 
 
 def resolved(conn, failure):
+    if failure.get('phase') == 'audit':
+        step = row(conn, 'SELECT status,audit_json FROM policy_steps WHERE step_id=?', (failure['step_id'],))
+        return bool(step and step['audit_json'] and step['status'] not in {'isolated','audit_failed'})
     job = row(conn, 'SELECT status,result FROM jobs WHERE job_id=?', (failure['job_id'],))
     outcome = json.loads(job['result'] or '{}') if job else {}
     return bool(job and job['status'] == 'done' and
@@ -86,7 +89,7 @@ def classify(error, *, effects):
             'code': getattr(error, 'code', type(error).__name__), 'message': str(error), 'side_effects': effects}
 
 
-def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_id=None):
+def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_id=None, phase='dispatch'):
     from ..execution.context import require_job
     context = require_job(conn, job_id)
     task = subject(decision)
@@ -108,7 +111,10 @@ def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_i
                         saved.get('transport_status') not in {'received', 'not_sent'})
     state = classify(error, effects='unknown' if unknown else 'recorded')
     records = [r for r in history(conn) if r['task'] == task and r['basis'] == binding]
-    used = max([r['model_rounds_used'] for r in records] + [0]) + corrections
+    def same_attempt(record):
+        return record['step_id'] == step_id if step_id is not None else record['job_id'] == job_id
+    prior = max([r['model_rounds_used'] for r in records if not same_attempt(r)] + [0])
+    used = max([prior + corrections] + [r['model_rounds_used'] for r in records if same_attempt(r)])
     used = min(2, used)
     if state['next_action'] == 'bounded_replan':
         # Reserve the next planning turn now. Re-entering the same failed job
@@ -117,11 +123,12 @@ def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_i
         used = min(2, used+1)
     recoveries = [json.loads(r['result_json']) for r in rows(conn,
         "SELECT result_json FROM execution_commands WHERE kind='policy_technical_recovery'")]
-    reactivated = [r for r in recoveries if r.get('recovery_kind') == 'task_failure' and
-                   r.get('prior_failure', {}).get('step', {}).get('action_job_id') == job_id]
+    reactivated = [r for r in recoveries if (r.get('recovery_kind') == 'task_failure' and
+                   job_id in [r.get('prior_failure', {}).get('step', {}).get(k) for k in
+                              ('action_job_id','audit_job_id','decision_job_id')]) or r.get('recover_job_id') == job_id]
     suffix = ':' + str(len(reactivated)) if reactivated else ''
     value = {**state, 'protocol': PROTOCOL, 'failure_id': 'task-failure:' + job_id + suffix,
-        'job_id': job_id, 'step_id': step_id, 'task': task, 'targets': task['targets'], 'basis': binding,
+        'job_id': job_id, 'step_id': step_id, 'phase': phase, 'task': task, 'targets': task['targets'], 'basis': binding,
         'round_id': (view.get('topic_core') or {}).get('round_id'),
         'core_set_id': (view.get('topic_core') or {}).get('core_set_id'),
         'model_rounds_used': used, 'remaining_model_rounds': max(0, 2-used),
@@ -155,7 +162,7 @@ def correction_allowance(conn, operation):
     seen = set()
     while job and job not in seen:
         seen.add(job)
-        step = row(conn, 'SELECT * FROM policy_steps WHERE action_job_id=? OR decision_job_id=?', (job, job))
+        step = row(conn, 'SELECT * FROM policy_steps WHERE action_job_id=? OR decision_job_id=? OR audit_job_id=?', (job, job, job))
         if step:
             break
         parent = row(conn, 'SELECT job_id,parent_job_id,kind,payload FROM jobs WHERE job_id=?', (job,))
@@ -170,14 +177,14 @@ def correction_allowance(conn, operation):
     task = subject(decision)
     binding = basis(json.loads(step['observation_json']), task)
     previous = [r for r in history(conn) if r['task'] == task and r['basis'] == binding]
-    reserved = max([r['model_rounds_used'] for r in previous if r['job_id'] != step['action_job_id']] + [0])
     # Slots on this action, including sibling model consumers, share the rest.
-    roots = [member['job_id']] if member else [step['action_job_id'], step['decision_job_id']]
+    roots = [member['job_id']] if member else [step['action_job_id'], step['decision_job_id'], step['audit_job_id']]
     job_ids = set()
     for root in filter(None, roots):
         job_ids.update(r['job_id'] for r in rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION ALL '
             'SELECT j.job_id FROM jobs j JOIN b ON j.parent_job_id=b.job_id) SELECT job_id FROM b', (root,)))
+    reserved = max([r['model_rounds_used'] for r in previous if r['job_id'] not in job_ids] + [0])
     slots = rows(conn, "SELECT result_json FROM execution_commands WHERE kind='output_correction'")
     used = sum(json.loads(r['result_json'])['job_id'] in job_ids for r in slots)
-    consumed = max([reserved + used] + [r['model_rounds_used'] for r in previous if r['job_id'] == step['action_job_id']])
+    consumed = max([reserved + used] + [r['model_rounds_used'] for r in previous if r['job_id'] in job_ids])
     return max(0, 2 - consumed)

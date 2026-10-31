@@ -108,6 +108,27 @@ def stage_usage(conn, *, round_id=None):
     return {"queries": queries, "reads": reads}
 
 
+def topic_query_usage(conn, round_id, *, action_job_id=None):
+    if not round_id or not has_table(conn, 'jobs'):
+        return 0
+    # A resumed original action already owns these queries. Count them once,
+    # while every new action still sees the entire cumulative allowance.
+    owned = ("WITH RECURSIVE owned(job_id) AS (SELECT ? UNION ALL SELECT j.job_id FROM jobs j "
+             "JOIN owned o ON j.parent_job_id=o.job_id) " if action_job_id else '')
+    args = (action_job_id, round_id) if action_job_id else (round_id,)
+    return row(conn, owned + "SELECT COUNT(*) n FROM jobs WHERE kind='scout_query' "
+        "AND json_extract(input_bindings_json,'$.round_id')=? "
+        "AND json_type(payload,'$.search_input.evidence_target') IS NULL" +
+        (" AND job_id NOT IN (SELECT job_id FROM owned)" if action_job_id else ''), args)['n']
+
+
+def topic_query_contract(scope, used):
+    remaining = max(0, scope['max_initial_queries'] - used)
+    return {'min_queries': 1, 'max_queries': remaining,
+            'max_results_per_query': scope['max_results_per_query'],
+            'blocking_reason': 'topic_search_query_limit' if not remaining else None}
+
+
 def query_contract(scope, usage, stage):
     """One pure query allowance for menus, correction and transactional dispatch."""
     core = scope['per_core']
@@ -161,6 +182,11 @@ def validate_decision_queries(decision, observation):
     scope = observation.get('research_scope')
     budgets = observation.get('core_evidence_budget') or {}
     if not scope or not budgets or decision.action != 'seek_evidence':
+        return
+    if not decision.parameters.get('members') and not decision.parameters.get('evidence_target'):
+        if 'topic_queries' in budgets:
+            require_queries(decision.parameters.get('queries'), topic_query_contract(scope, budgets['topic_queries']),
+                            field_path='research_task.queries')
         return
     members = decision.parameters.get('members') or [decision.parameters]
     failures, total = [], 0

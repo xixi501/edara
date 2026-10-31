@@ -97,6 +97,40 @@ def test_partial_extraction_is_not_full_reading_or_an_explicit_inherited_citatio
     assert 'unread' not in values['parsed']
 
 
+@pytest.mark.parametrize('defect',[None,'failed','event_missing','url_changed','execution_changed','ambiguous'])
+def test_completed_download_binds_parsed_source_before_extraction_publication(reading_db,defect):
+    from edara.framework.scout.admission import source_state, downloaded_document
+    conn,_=reading_db
+    conn.execute('ALTER TABLE jobs ADD COLUMN execution_id TEXT')
+    conn.execute('ALTER TABLE jobs ADD COLUMN parent_job_id TEXT')
+    conn.execute("UPDATE scout_hits SET admitted_paper_id=NULL,admission_status=NULL,url='https://example.org/original.pdf' WHERE hit_id='hit-2'")
+    conn.execute("UPDATE papers SET raw_sha256=? WHERE paper_id='parsed'",('a'*64,))
+    receipt={'protocol':'public-source-http/v1','pdf_validated':True,'job_id':'download','execution_id':'exec',
+             'hit_id':'hit-2','content_sha256':'a'*64,'requested_url':'https://example.org/original.pdf'}
+    if defect=='url_changed':receipt['requested_url']='https://example.org/other.pdf'
+    if defect=='execution_changed':receipt['execution_id']='other-exec'
+    insert(conn,'jobs',job_id='download',paper_id='scout',kind='admission_download',status='failed' if defect=='failed' else 'done',
+           payload=json.dumps({'url':'https://example.org/original.pdf'}),result=json.dumps({'public_source_receipt':receipt}),
+           execution_id='exec',parent_job_id='original-source',created_at='fixture')
+    if defect!='event_missing':
+        insert(conn,'events',paper_id='scout',kind='public_source_http_receipt',reference='download',payload=json.dumps(receipt),created_at='fixture')
+    if defect=='ambiguous':
+        other={**receipt,'job_id':'second-download','content_sha256':'b'*64}
+        insert(conn,'jobs',job_id=other['job_id'],paper_id='scout',kind='admission_download',status='done',
+               payload=json.dumps({'url':receipt['requested_url']}),result=json.dumps({'public_source_receipt':other}),
+               execution_id='exec',parent_job_id='original-source',created_at='fixture')
+        insert(conn,'events',paper_id='scout',kind='public_source_http_receipt',reference=other['job_id'],payload=json.dumps(other),created_at='fixture')
+    conn.commit();before=conn.total_changes;conn.execute('PRAGMA query_only=ON')
+    hit=dict(conn.execute("SELECT * FROM scout_hits WHERE hit_id='hit-2'").fetchone())
+    document_hash=downloaded_document(conn,hit,'original-source')
+    assert downloaded_document(conn,hit,'unrelated-source') is None
+    value=source_state(conn,source_ref='hit-2',document_sha256=document_hash,mode='fake')
+    assert value['parsed'] is (defect is None)
+    if defect is None:
+        assert value['paper_id']=='parsed' and value['evidence_count']==0 and not value['processed']
+    assert conn.total_changes==before
+
+
 def test_missing_or_conflicting_author_material_is_unknown_not_an_empty_packet(reading_db):
     conn, _ = reading_db
     version(conn, 'manual', {'required_evidence': ['partial:e0']}, job='manual-job')

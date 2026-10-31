@@ -643,6 +643,7 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                 from . import research_scope as scope_module
                 atoms = [item["atom_id"] for item in view["atom_evidence_targets"]]
                 view["core_evidence_budget"] = {
+                    "topic_queries": scope_module.topic_query_usage(conn, research_rounds.scope_id(conn)),
                     "usage": {atom: scope_module.core_usage(conn, atom) for atom in atoms},
                     "stage": scope_module.stage_usage(conn),
                     "search_allowed": {atom: scope_module.search_allowed(conn, atom) for atom in atoms},

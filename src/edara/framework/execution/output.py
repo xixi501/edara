@@ -55,10 +55,13 @@ def _decode_proof(proof, contract, request=None):
     recovery = proof.get("json_recovery")
     if recovery:
         kind = {"json-redundant-closures/v1": "json_redundant_closures",
+                "json-fenced-object-notes/v1": "json_fenced_object_notes",
                 "json-empty-members/v1": "json_empty_members",
                 "json-identical-members/v1": "json_identical_members"}.get(recovery["syntax"].get("rule_version"), "json_single_closure")
         value = {**value, "changes": [{"kind": kind, **recovery["syntax"]}, *value["changes"]],
                  "original_error": value.get("original_error") or recovery["original_error"]}
+        if recovery['syntax'].get('rule_version') == 'json-fenced-object-notes/v1':
+            value['metadata'] = {**value['metadata'], 'unconsumed_text': recovery['syntax']['unconsumed_text']}
     return value
 
 

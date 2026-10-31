@@ -592,20 +592,36 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
     redirect_recovery = recover_sources == 'arxiv_redirect'
     empty_recovery = recover_sources == 'empty_collection'
     multiple_gaps = recover_sources == 'multiple_gaps'
+    delivery_boundaries = recover_sources == 'delivery_boundaries'
     historical_failure=recover_sources=='atom_legacy'
     atom_source_recovery=recover_sources in {'atom','atom_legacy'}
     recover_sources=recover_sources is True
     profile,parser_config=fixed_boundaries(monkeypatch,tmp_path,trace,recover_sources=recover_sources,
                                          atom_source_recovery=atom_source_recovery or empty_recovery)
     gap_outputs = {}
+    fenced_outputs = []
+    if delivery_boundaries:
+        import base64
+        from edara.framework.providers import live as provider
+        original_send = provider.send_raw
+        async def fenced_extraction(prepared, configured):
+            response = await original_send(prepared, configured)
+            content = json.loads(base64.b64decode(response.body_base64))['choices'][0]['message']['content']
+            value = json.loads(content)
+            if not fenced_outputs and 'atoms' in value and 'statements' in value:
+                fenced_outputs.append(value)
+                return _raw(prepared, model=configured.model, content='```json\n'+content+
+                    '\n```\nThis is source-specific evidence only; independent applicability still requires review.')
+            return response
+        monkeypatch.setattr(provider, 'send_raw', fenced_extraction)
     if multiple_gaps:
         import base64
         from edara.framework.providers import live as provider
@@ -716,7 +732,56 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     try:
         loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,
                         budget_microusd=CAP,audit_model=runtime.audit,config=config)
-        if historical_failure:
+        if delivery_boundaries:
+            from edara.framework.policy import technical_recovery
+            from edara.framework.domain.contracts import FrameworkError
+            injected = []
+            from edara.framework.policy import atom_evidence
+            original_member = atom_evidence.run
+            original_complete = PolicyLoop._complete_research_step
+            fault_lock = threading.Lock()
+            def fail_original_member(actions, decision, job_id):
+                result_ = original_member(actions, decision, job_id)
+                with fault_lock:
+                    if not injected:
+                        injected.append(job_id)
+                        raise FrameworkError('fixture_consumer_defect','The paid member stopped before its aggregate consumer')
+                return result_
+            def pause_partial(loop_, science, step, decision, outcome, observation, **kwargs):
+                result_ = original_complete(loop_,science,step,decision,outcome,observation,**kwargs)
+                if outcome.get('status') == 'partial' and injected:
+                    state_ = loop_.runtime.get_execution(loop_.execution_id)
+                    loop_.runtime.control(loop_.execution_id,'pause',expected_control_revision=state_['control_revision'],
+                        idempotency_key='pause-published-partial-batch')
+                return result_
+            with monkeypatch.context() as fault:
+                fault.setattr(atom_evidence,'run',fail_original_member)
+                fault.setattr(PolicyLoop,'_complete_research_step',pause_partial)
+                stopped=loop.run()
+            assert stopped['status']=='paused' and len(injected)==1,stopped
+            db=runtime.memory;service=RuntimeService(db.conn);state=service.get_execution(loop.execution_id)
+            partial_step=dict(db.fetchone("SELECT * FROM policy_steps WHERE json_extract(result_json,'$.status')='partial'"))
+            siblings=[dict(r) for r in db.fetchall("SELECT * FROM jobs WHERE kind='atom_evidence_batch_item' AND status='done'")]
+            assert siblings
+            history={table:[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                     for table in ('execution_raw_responses','execution_attempts','execution_settlements','policy_science_outcomes')}
+            money=service.budget();inspected=technical_recovery.preview(db.conn,loop.execution_id)
+            assert inspected['applicable'] and inspected['recovery_kind']=='batch_member',inspected
+            args=dict(expected_preview_id=inspected['preview_id'],expected_control_revision=state['control_revision'],
+                idempotency_key='repair-isolated-batch-member',reason='Fix the consumer and retain the original paid member')
+            receipt_=technical_recovery.apply(db.conn,loop.execution_id,**args)
+            assert technical_recovery.apply(db.conn,loop.execution_id,**args)==receipt_ and service.budget()==money
+            service.control(loop.execution_id,'resume',expected_control_revision=receipt_['control_revision'],idempotency_key='resume-batch-repair')
+            result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
+                audit_model=runtime.audit,config=state['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+            assert dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?',(partial_step['step_id'],)))==partial_step
+            for sibling in siblings:
+                assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(sibling['job_id'],)))==sibling
+            for table,prior in history.items():
+                assert [dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')][:len(prior)]==prior,table
+            assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(injected[0],))['status']=='done'
+            assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='task_recovery_completion'")['n']==1
+        elif historical_failure:
             from edara.framework.policy import technical_recovery
             from edara.framework.domain.contracts import FrameworkError
             # Reproduce the old batch with a source error while preserving every actual ledger write.
@@ -764,6 +829,15 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
         else:
             result=loop.run()
         assert result['status']=='plan_reviewed',result
+        if delivery_boundaries:
+            from edara.framework.execution.output import processed_receipt
+            from edara.framework.policy.search_dispositions import members
+            db = runtime.memory
+            assert len(fenced_outputs) == 1
+            op = db.fetchone("SELECT operation_id FROM execution_processing WHERE processor_version='model-json-fenced-object-notes/v1'")
+            proof = processed_receipt(db.conn, op['operation_id'])
+            assert proof['result'] == fenced_outputs[0]
+            assert 'independent applicability' in proof['metadata']['unconsumed_text'][0]['text']
         if multiple_gaps:
             assert set(gap_outputs) == {'core_sources_draft', 'core_draft'}
             db = runtime.memory

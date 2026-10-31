@@ -14,6 +14,7 @@ REDUNDANT_RULE_VERSION = "json-redundant-closures/v1"
 IDENTICAL_RULE_VERSION = "json-identical-members/v1"
 EMPTY_RULE_VERSION = "json-empty-members/v1"
 EMPTY_KEY_RULE_VERSION = "json-empty-key-array-member/v1"
+FENCED_RULE_VERSION = "json-fenced-object-notes/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_CANDIDATES = 4096
 MAX_CONTENT_BYTES = 256 * 1024
@@ -109,6 +110,47 @@ def _strict_object(text):
     if not isinstance(result, dict):
         raise ValueError("The recovered JSON must be one object")
     return result
+
+
+def recover_fenced_object(content):
+    """One complete structured object; surrounding prose remains recorded notes.
+
+    Never choose among JSON objects, repair the enclosed values, or treat prose
+    as an instruction or scientific decision. The full output contract follows.
+    """
+    try:
+        encoded_content = content.encode('utf-8') if isinstance(content, str) else b''
+    except UnicodeEncodeError as error:
+        raise _error('Captured text must be valid Unicode') from error
+    if not encoded_content or len(encoded_content) > MAX_CONTENT_BYTES:
+        raise _error('Fenced interpretation requires bounded captured text')
+    lines = content.splitlines(keepends=True)
+    markers = [i for i, line in enumerate(lines) if line.lstrip().startswith('```')]
+    if (len(markers) != 2 or lines[markers[0]].strip().casefold() not in {'```', '```json'}
+            or lines[markers[1]].strip() != '```'):
+        raise _error('Exactly one complete JSON fence is required')
+    first, last = markers
+    start, end = sum(map(len, lines[:first+1])), sum(map(len, lines[:last]))
+    notes = [{'position': place, 'text': text} for place, text in (
+        ('before', ''.join(lines[:first])), ('after', ''.join(lines[last+1:]))) if text.strip()]
+    if not notes or any(any(token in item['text'] for token in ('{', '}', '[', ']')) for item in notes):
+        raise _error('Surrounding text must be prose, without another structured payload')
+    for item in notes:
+        try:
+            json.loads(item['text'])
+        except ValueError:
+            continue
+        raise _error('Another JSON value outside the fence is ambiguous')
+    try:
+        result = _strict_object(content[start:end])
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _error('The enclosed object must already be complete strict JSON') from error
+    encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return {'result': result, 'proof': {'rule_version': FENCED_RULE_VERSION,
+        'original_sha256': hashlib.sha256(encoded_content).hexdigest(),
+        'result_sha256': hashlib.sha256(encoded.encode()).hexdigest(),
+        'body_span': [start, end], 'offset_unit': 'unicode_codepoint',
+        'unconsumed_text': notes, 'structured_content_equal': True}}
 
 
 def recover_identical_members(content):

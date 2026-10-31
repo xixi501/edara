@@ -203,27 +203,31 @@ def test_atom_offers_continue_original_scope_and_disable_exhausted_need(research
         offered = [o for o in offers_from_view(fresh) if o.operation == 'atom_evidence' and o.parameters['identity'] == 'e1']
         prior = next(o for o in offered if o.parameters.get('evidence_target'))
         assert not prior.enabled and 'no_new_facts' in prior.blocking_reasons
-        assert prior.task_schema['properties']['search_scope']['const'] == target['search_scope']
+        assert prior.parameters['evidence_target']['search_scope'] == target['search_scope']
+        assert 'search_scope' not in prior.task_schema['required']
         new = next(o for o in offered if o.parameters.get('available_needs'))
         assert 'support' not in new.task_schema['properties']['requested_need']['enum']
 
 
-@pytest.mark.parametrize('changed', [None, 'target', 'reference', 'focus', 'research'])
+@pytest.mark.parametrize('changed', [None, 'target', 'reference', 'focus', 'research', 'round_id', 'core_set_id'])
 def test_atomic_continuation_uses_task_bindings(research, changed):
     from copy import deepcopy
     from edara.framework.policy.atom_evidence import begin_round, continuation
     db, _, _ = research
     target = _target(db)
     before = {'evidence_bindings': {'e1': target['atom_sha256'], 'explicit': 'same'},
-              'focus': 'same-focus', 'research': {'snapshot_token': 'same-research'}, 'atom_evidence_needs': []}
+              'focus': 'same-focus', 'research': {'snapshot_token': 'same-research'}, 'atom_evidence_needs': [],
+              'topic_core': {'round_id':'round','core_set_id':'core'}, 'topic_core_material_signature':'before'}
     after = deepcopy(before)
     after['evidence_bindings']['nested-admission-output'] = 'new-source'
+    after['topic_core_material_signature'] = 'unrelated core completed its independent assessment'
     after['atom_evidence_needs'] = [dict(need_id='another-need', target={}, rounds=1, queries=1, reads=1,
                                        stop_reason=None, pending_job_id='another-source-job')]
     if changed == 'target':after['evidence_bindings']['e1'] = 'changed'
     if changed == 'reference':after['evidence_bindings']['explicit'] = 'changed'
     if changed == 'focus':after['focus'] = 'changed'
     if changed == 'research':after['research']['snapshot_token'] = 'changed'
+    if changed in {'round_id','core_set_id'}:after['topic_core'][changed] = 'changed'
     with execution_scope(db, kind='atomic-continuation', budget_microusd=0):
         parent = start_job(db, kind='policy_seek_evidence', phase='policy_dispatch', payload={})
         with job_scope(db, parent):

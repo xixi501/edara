@@ -108,6 +108,72 @@ def test_group_and_single_overlap_do_not_double_count_and_new_query_stays_pendin
     state=directory(queries(3),[group,single]);assert state['disposition_coverage']['remaining_queries']==1
 
 
+@pytest.mark.parametrize('fault', [None, 'audit_preparation', 'audit_consumer'])
+def test_grouped_choice_audit_failure_recovery_and_formal_conclusion(tmp_path, monkeypatch, fault):
+    from tests.framework.test_policy_offer_integration import prepare, SearchDispositionPolicy
+    from tests.framework.test_policy_run_requirements import choose, NoHits
+    from tests.framework.test_policy_research_loop import TracingDispatcher
+    from tests.framework.policy_test_control import ControlledPolicyLoop
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.policy.technical_recovery import preview, apply
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.research.policy import LEGACY_POLICY
+    db, service, _ = prepare(tmp_path, with_source=False, require_supplementary_search=True)
+    service.apply_review_policy(service.review_policy_preview(LEGACY_POLICY),
+        idempotency_key='group-audited-route',execution_context={'source':'test','actor':'fixture'})
+    class Grouped(SearchDispositionPolicy):
+        def select(self, offers, observation, **kwargs):
+            selected = super().select(offers, observation, **kwargs)
+            offer = next(o for o in offers if o['offer_id'] == selected.offer_id)
+            task = deepcopy(selected.research_task)
+            if offer['action'] == 'seek_evidence':
+                task['queries'].append('independent conditional comparison')
+            elif offer['action'] == 'conclude':
+                refs = [key for key, value in offer['catalog'].items() if value['kind'] == 'search_group']
+                assert refs
+                task['search_dispositions'] = [{'search_refs':refs,'outcome':'no_hits','source_refs':[],
+                    'reason':'Both bounded queries returned no references; no claim of scientific absence follows.'}]
+            return selected.model_copy(update={'research_task':task})
+    policy=Grouped(choose);dispatcher=TracingDispatcher(db.path.parent,mode='fake',scout_search=NoHits())
+    loop=ControlledPolicyLoop(db.path.parent,policy,dispatcher,mode='fake',execute=True,max_steps=2,
+                             audit_model=policy,budget_microusd=100000)
+    try:
+        with monkeypatch.context() as injected:
+            def broken(*args,**kwargs):raise KeyError('unregistered preparation field')
+            if fault == 'audit_preparation':injected.setattr(PolicyLoop,'_audit',broken)
+            if fault == 'audit_consumer':injected.setattr(policy,'audit',broken)
+            result=loop.run()
+        if fault:
+            step=dict(db.fetchone("SELECT * FROM policy_steps WHERE action='conclude'"))
+            assert step['status']=='isolated' and not step['action_job_id']
+            from edara.framework.policy.failure_recovery import history as failure_history, resolved
+            failures=failure_history(db.conn)
+            assert failures[-1]['phase']=='audit' and not resolved(db.conn,failures[-1])
+            original_choice=dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(step['decision_job_id'],)))
+            rt=RuntimeService(db.conn);state=rt.get_execution(loop.execution_id);money=rt.budget()
+            inspected=preview(db.conn,loop.execution_id)
+            assert inspected['applicable'],inspected
+            args=dict(expected_preview_id=inspected['preview_id'],expected_control_revision=state['control_revision'],
+                      idempotency_key='resume-audit-boundary',reason='Offline verified consumer repair')
+            receipt=apply(db.conn,loop.execution_id,**args)
+            assert apply(db.conn,loop.execution_id,**args)==receipt and rt.budget()==money
+            assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(step['decision_job_id'],)))==original_choice
+            rt.control(loop.execution_id,'resume',expected_control_revision=receipt['control_revision'],idempotency_key='resume-fixed-audit')
+            result=ControlledPolicyLoop(db.path.parent,policy,dispatcher,mode='fake',execute=True,max_steps=1,
+                audit_model=policy,budget_microusd=100000,config=state['config'],run_id=loop.run_id,
+                resume=True,execution_id=loop.execution_id).run()
+        assert result['status']=='inconclusive' and result['validation_complete'],result
+        audit=json.loads(db.fetchone("SELECT payload FROM jobs WHERE kind='policy_audit'")['payload'])
+        dispositions=audit['decision']['parameters']['search_dispositions']
+        assert len(dispositions)==1 and len(dispositions[0]['search_job_ids'])==2
+        for search in audit['observation']['run_requirements']['searches']:
+            assert search['audit_material']=='complete_saved_query_metadata' and search['works']==[]
+        assert len(policy.selections)==2  # Original paid choice is never reselected.
+        if fault:
+            assert resolved(db.conn,failures[-1])
+    finally:db.close()
+
+
 def test_proposed_group_without_real_policy_receipt_cannot_complete_requirement(searched):
     db,mandate=searched;original=completion(db.conn,mandate,mode='fake');queries_=original['searches']
     value={'search_job_ids':[s['job_id'] for s in queries_],'outcome':'no_hits','reason':'The returned responses were empty','source_ids':[]}

@@ -367,6 +367,11 @@ def continuation(conn, action_job, decision, before, after):
         return False
     from .research_observation import scientific_binding
     old, new = scientific_binding(before), scientific_binding(after)
+    # Another core's assessment changes the global record digest, but not this
+    # reserved source task. Freeze the actual round/CoreSet and target instead.
+    for view, binding in ((before, old), (after, new)):
+        binding.pop('topic_core_material_signature', None)
+        binding['core_scope'] = {key: (view.get('topic_core') or {}).get(key) for key in ('round_id','core_set_id')}
     for binding in (old, new):
         binding['evidence_bindings'] = {key: origin[key] for key in references}
         binding.pop('atom_evidence_needs', None)
@@ -622,7 +627,8 @@ def run_batch(actions, decision, job_id):
             return {'status':'done','job_id':child,'result':json.loads(saved['result'])}
         if saved['status'] == 'blocked' and saved['result']:
             failure = json.loads(saved['result']).get('failure')
-            if failure:
+            from .technical_recovery import batch_reentry
+            if failure and not batch_reentry(worker_db.conn, child, failure):
                 return {'status':'isolated','job_id':child,'failure':failure}
         member_decision = {**decision, 'parameters': {**member,
             'evidence_target': member['evidence_target'],

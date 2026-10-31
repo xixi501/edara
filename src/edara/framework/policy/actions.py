@@ -420,16 +420,9 @@ class ResearchActions:
         scope = research_scope.from_config(runtime["config"])
         if scope is not None and not params.get("evidence_target"):
             round_id = runtime["config"].get("round_id")
-            used = 0
-            if round_id and self.db.fetchone("SELECT 1 FROM sqlite_master WHERE name='jobs'"):
-                used = self.db.fetchone(
-                    "SELECT COUNT(*) n FROM jobs WHERE kind='scout_query' "
-                    "AND json_extract(input_bindings_json,'$.round_id')=? "
-                    "AND json_type(payload,'$.search_input.evidence_target') IS NULL",
-                    (round_id,))["n"]
-            if used + len(queries) > scope["max_initial_queries"]:
-                raise FrameworkError('search_bounds_invalid',
-                    'Focused Topic discovery has consumed its query allowance')
+            used = research_scope.topic_query_usage(self.db.conn, round_id,
+                action_job_id=current_context(self.db.conn).get('parent_job_id'))
+            research_scope.require_queries(queries, research_scope.topic_query_contract(scope, used))
         if params.get('evidence_target'):
             from .atom_evidence import limits as atom_limits
             configured = runtime['config'].get('atom_evidence_limits')

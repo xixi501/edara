@@ -140,12 +140,53 @@ def test_complete_fenced_object_preserves_surrounding_prose_and_original_receipt
     assert RuntimeService(db.conn).budget()==money and len(sent)==1
 
 
+@pytest.mark.parametrize('historical', [False, True])
+@pytest.mark.parametrize('prefix', ['', 'This does not establish a general result.\n'])
+def test_open_presentation_fence_reuses_complete_json_and_preserves_paid_history(db, monkeypatch, historical, prefix):
+    value = {'answer':'insufficient','requirements':[{'text':'Keep the source limits.','confidence':0.4}]}
+    content = prefix + '```json\n' + json.dumps(value) + '\n'
+    op, sent, result, error = capture(db, monkeypatch, content=content, historical=historical)
+    original = OperationService(db.conn).get(op); money = RuntimeService(db.conn).budget()
+    writes = db.conn.total_changes
+    preview = preview_recovery(db.conn, op)
+    assert preview['status'] == 'ready' and preview['result'] == value and db.conn.total_changes == writes
+    if historical:
+        assert isinstance(error, OutputIssue)
+        with execution_scope(db, kind='resume-open-fence', budget_microusd=0):
+            _job(db, 'open-fence-consumer')
+            assert LiveModelClient(db, _profile(), budget_microusd=0).resume_operation(op, job_id='open-fence-consumer') == value
+    else:
+        assert error is None and result == value
+    proof = processed_receipt(db.conn, op)
+    assert proof['changes'][0]['kind'] == 'json_open_fenced_object'
+    assert proof['metadata']['unconsumed_text'] == ([{'position':'before','text':prefix}] if prefix else [])
+    assert processed_receipt(db.conn, op) == proof
+    after = OperationService(db.conn).get(op)
+    for key in ('raw', 'request', 'attempts', 'original_processing'):
+        assert after[key] == original[key]
+    assert len(sent) == 1 and RuntimeService(db.conn).budget() == money
+
+
+def test_open_fence_never_recovers_a_provider_truncated_response(db, monkeypatch):
+    value = {'answer':'insufficient','requirements':[]}
+    op, sent, result, error = capture(db, monkeypatch, content='```json\n'+json.dumps(value), finish='length')
+    assert result is None and error is not None and len(sent) == 1
+    assert preview_recovery(db.conn, op)['status'] == 'blocked'
+
+
 @pytest.mark.parametrize('content', [
     '```json\n{"answer":"one"}\n```\n```json\n{"answer":"two"}\n```',
     '```json\n{"answer":"one"}\n```\n{"answer":"two"}',
     '```json\n{"answer":"one", "answer":"two"}\n```\nA note.',
     '```json\n{"answer":"one"\n```\nA note.',
     '```json\n{"answer":"one"}\n```\nfalse',
+    '```json\n{"answer":"one"',
+    '```json\n{"answer":"one"}\n{"answer":"two"}',
+    '```json\n{"answer":"one", "answer":"two"}',
+    '```json\n{"answer":"one"}\nA trailing judgment.',
+    '```json\n{"answer":NaN}',
+    '```json\n[{"answer":"one"}]',
+    '```python\n{"answer":"one"}',
 ])
 def test_fenced_notes_do_not_choose_between_payloads_or_repair_scientific_values(content):
     from edara.framework.execution.json_syntax import recover_fenced_object

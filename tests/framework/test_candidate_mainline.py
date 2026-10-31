@@ -183,12 +183,23 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
         from tests.framework.test_capacity_recovery import rejection
         original_send = provider.send_raw
         rejected = []
+        wrapped = []
         async def capacity_fault(prepared, configured):
             if not rejected:
                 rejected.append(prepared.body['messages'])
                 trace.append({'event': 'capacity_rejection'})
                 return rejection(prepared)
-            return await original_send(prepared, configured)
+            packet = json.loads(prepared.body['messages'][-1]['content'])
+            raw = await original_send(prepared, configured)
+            if 'section_text' in packet and not wrapped:
+                import base64
+                body = json.loads(base64.b64decode(raw.body_base64))
+                message = body['choices'][0]['message']
+                value = json.loads(message['content'])
+                message['content'] = '```json\n' + json.dumps({**value,'section_title':packet['section_title']})
+                wrapped.append(message['content'])
+                raw = raw.model_copy(update={'body_base64':base64.b64encode(json.dumps(body).encode()).decode()})
+            return raw
         monkeypatch.setattr(provider, 'send_raw', capacity_fault)
     # Batch workers open their own connections; replace only their provider
     # clients, retaining the real batch/consumer/independent Critic pipeline.
@@ -294,6 +305,8 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             (screened[0]['job_id'],))] == screen_calls
         if transition:
             assert len(rejected) == 1
+            assert len(wrapped) == 1
+            assert db.fetchone("SELECT 1 FROM execution_processing WHERE result_json LIKE '%json-open-fenced-object/v1%'")
             assert db.fetchone("SELECT 1 FROM execution_processing WHERE json_extract(result_json,'$.protocol')=? AND status='valid'",
                                ('model-capacity-recovery/v1',))
         instances = [{'workspace': workspace, 'dispatcher': dispatcher}]

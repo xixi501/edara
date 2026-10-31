@@ -15,6 +15,7 @@ IDENTICAL_RULE_VERSION = "json-identical-members/v1"
 EMPTY_RULE_VERSION = "json-empty-members/v1"
 EMPTY_KEY_RULE_VERSION = "json-empty-key-array-member/v1"
 FENCED_RULE_VERSION = "json-fenced-object-notes/v1"
+OPEN_FENCED_RULE_VERSION = "json-open-fenced-object/v1"
 FIELD_HEADER_RULE_VERSION = "json-schema-field-header/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_CANDIDATES = 4096
@@ -118,6 +119,8 @@ def recover_fenced_object(content):
 
     Never choose among JSON objects, repair the enclosed values, or treat prose
     as an instruction or scientific decision. The full output contract follows.
+    An open presentation fence is harmless only if its entire remaining body
+    is already one complete strict object; no missing JSON token is inferred.
     """
     try:
         encoded_content = content.encode('utf-8') if isinstance(content, str) else b''
@@ -127,14 +130,15 @@ def recover_fenced_object(content):
         raise _error('Fenced interpretation requires bounded captured text')
     lines = content.splitlines(keepends=True)
     markers = [i for i, line in enumerate(lines) if line.lstrip().startswith('```')]
-    if (len(markers) != 2 or lines[markers[0]].strip().casefold() not in {'```', '```json'}
-            or lines[markers[1]].strip() != '```'):
-        raise _error('Exactly one complete JSON fence is required')
-    first, last = markers
+    open_fence = len(markers) == 1
+    if (len(markers) not in {1, 2} or lines[markers[0]].strip().casefold() not in {'```', '```json'}
+            or not open_fence and lines[markers[1]].strip() != '```'):
+        raise _error('Exactly one JSON presentation fence is required')
+    first, last = markers[0], len(lines) if open_fence else markers[1]
     start, end = sum(map(len, lines[:first+1])), sum(map(len, lines[:last]))
     notes = [{'position': place, 'text': text} for place, text in (
         ('before', ''.join(lines[:first])), ('after', ''.join(lines[last+1:]))) if text.strip()]
-    if not notes or any(any(token in item['text'] for token in ('{', '}', '[', ']')) for item in notes):
+    if (not notes and not open_fence) or any(any(token in item['text'] for token in ('{', '}', '[', ']')) for item in notes):
         raise _error('Surrounding text must be prose, without another structured payload')
     for item in notes:
         try:
@@ -147,7 +151,7 @@ def recover_fenced_object(content):
     except (ValueError, TypeError, RecursionError) as error:
         raise _error('The enclosed object must already be complete strict JSON') from error
     encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(',', ':'), allow_nan=False)
-    return {'result': result, 'proof': {'rule_version': FENCED_RULE_VERSION,
+    return {'result': result, 'proof': {'rule_version': OPEN_FENCED_RULE_VERSION if open_fence else FENCED_RULE_VERSION,
         'original_sha256': hashlib.sha256(encoded_content).hexdigest(),
         'result_sha256': hashlib.sha256(encoded.encode()).hexdigest(),
         'body_span': [start, end], 'offset_unit': 'unicode_codepoint',

@@ -202,6 +202,8 @@ public-source-wait/v1用既有下载job/events及精确旧resource-request.job_i
 
 ## P333-X108：版本化冗余JSON闭合符解释
 
+共同 `recover_fenced_object` 也接受只有开头围栏、但剩余正文已经是完整严格 JSON 对象的展示包装，使用 `json-open-fenced-object/v1` 证明并沿原 R2 processing/consumer 消费。它不参与容器补全，不改变 JSON 内容；原完整围栏及说明文字的 v1 证明保持不变。未声明字段、冻结机器字段和科研事实仍由既有契约与消费者逐层核验。
+
 复用execution/json_syntax.py的字符串/数字词法和严格结构解析。json-redundant-closures/v1最多删除两个字符串外的容器closer；先穷举最小删除数的候选并证明唯一结构，再做严格JSON及原冻结消费者验证。上限为256KiB内容、2048 token边界和4096候选；证明未穷尽、多个结构、重复键替代、非有限数或残缺字符串/值均拒绝。除已证明冗余的closer外，所有原字节、标量词形、字段内容和数组次序保持不变，不靠schema的科学取值选择结构。
 
 R2追加model-json-redundant-closures/v1 processing，绑定原请求/raw/hash、失败processing、删除坐标和结构证明；不修改原响应、错误、费用或预算，不购买模型判断。已经保存的single-closure/contract-closure v1回执仍由其原算法验证，新规则不得重新解释旧回执。语法恢复后仍由原schema、引用、消费入口和独立科学Gate决定是否可用。

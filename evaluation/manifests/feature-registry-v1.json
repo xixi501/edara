@@ -38301,6 +38301,14 @@
           "evidence": "evaluation/manifests/source-progress-continuation-20261031.json#maintenance",
           "source_sha256": "1ee83c9f759d26573aadb1f00ee2ff9696bc2ed73ce9c369640088ceb42d3bdc",
           "source_version": "a24cb9a4db94c957d11e0a49600b337bfaa33f09d65864ce1a6fe68542385387"
+        },
+        "incomplete_presentation_fence": {
+          "status": "accepted",
+          "baseline_commit": "ae34d9cbb",
+          "reason": "A complete settled source result contains one complete strict JSON object after an unterminated Markdown opening fence. Reuse the existing bounded fenced-object interpretation; preserve all JSON and raw bytes, route remaining field defects to the existing shared correction, and reject incomplete/ambiguous values.",
+          "evidence": "evaluation/manifests/open-fence-output-recovery-20261031.json#maintenance",
+          "source_sha256": "719fde0b87cc466219bfcea4765577e4d56c9b3a1afeb3cad8345da9694eda40",
+          "source_version": "129a3c50861828ce5133890ac4eedd338bba76a0e3b414679a8c18988bcd8004"
         }
       }
     }

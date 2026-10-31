@@ -82,7 +82,8 @@ def test_focused_core_evidence_budget_and_evaluation_first(research, monkeypatch
     assert research_scope.search_allowed(db.conn, 'e1') is False
 
 
-def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(research, tmp_path, monkeypatch):
+@pytest.mark.parametrize('wrapped', [False, True], ids=['plain', 'open-fence-with-extra-field'])
+def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(research, tmp_path, monkeypatch, wrapped):
     db, _, _ = research
     quote = _source(db, mode="live")
     caption = "Figure 1. A comparison of the bounded response across conditions."
@@ -104,6 +105,8 @@ def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(
             value = {"atoms": [], "statements": [
                 {"claim": text, "quote": text, "metric": "bounded response", "conditions": ["changed threshold"]}
                 for text in (quote, caption)]}
+            if wrapped:
+                return _raw(prepared, content='```json\n'+json.dumps({**value,'section_title':packet['section_title']}), model=configured.model)
         elif "candidates" in packet:
             value = {"assessments": [{"evidence_id": item["evidence_id"], "actual_relation": "contradicts",
                 "reason": "The measured effect reverses under the comparable condition", "conditions": ["changed threshold"],
@@ -147,6 +150,12 @@ def test_target_selection_extraction_relation_and_review_use_frozen_http_inputs(
         assert review_packet["topic"] == "" and review_packet["allowed_rq_ids"] == ["atom:e1"]
         assert "research_questions" not in json.dumps(review_packet)
         assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 4
+        if wrapped:
+            from edara.framework.execution.output import processed_receipt
+            operation = db.fetchone("SELECT call_id FROM calls WHERE kind='atomize'")['call_id']
+            proof = processed_receipt(db.conn, operation)
+            assert proof['metadata']['section_title'] == 'Threshold measurement'
+            assert proof['changes'][0]['kind'] == 'json_open_fenced_object'
         assert db.fetchone("SELECT COUNT(*) n FROM reviews WHERE target_kind='cross_relation'")["n"] == 1
     finally:
         runner.close()

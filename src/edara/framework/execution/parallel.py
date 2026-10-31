@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 import threading
+import traceback
 from typing import Callable
 
 from ..p1a.db import Database
@@ -45,15 +46,23 @@ def run_bounded(conn, tasks, *, max_workers=3):
     workers = max(1, min(int(max_workers), len(values))) if values else 1
 
     def execute(task):
-        database = Database(path, initialize=False)
+        database = None
         try:
+            database = Database(path, initialize=False)
             with inherited_execution_context(snapshot):
                 return {"status": "done", "result": task.run(database)}
         except Exception as error:
+            diagnostics = {**(getattr(error, "diagnostics", None) or {}), "worker": {
+                "task_key": task.key, "error_type": type(error).__name__,
+                "sqlite_errorcode": getattr(error, "sqlite_errorcode", None),
+                "sqlite_errorname": getattr(error, "sqlite_errorname", None),
+                "frames": [{"file": Path(f.filename).name, "line": f.lineno, "function": f.name}
+                           for f in traceback.extract_tb(error.__traceback__)[-8:]]}}
             return {"status": "failed", "code": getattr(error, "code", "parallel_worker_failed"),
-                    "error": str(error), "error_type": type(error).__name__}
+                    "error": str(error), "error_type": type(error).__name__, "diagnostics": diagnostics}
         finally:
-            database.conn.close()
+            if database is not None:
+                database.conn.close()
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="edara-worker") as pool:
         futures = [(item.key, pool.submit(execute, item)) for item in values]

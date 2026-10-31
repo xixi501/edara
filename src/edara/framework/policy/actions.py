@@ -679,7 +679,7 @@ class ResearchActions:
                                 'paper_id':result.get('paper_id'), 'reused':result.get('reused', False)})
             else:
                 sources.append({'candidate_id':identity, 'status':'failed',
-                                'error_code':outcome.get('code')})
+                                'error_code':outcome.get('code'), 'diagnostics':outcome.get('diagnostics', {})})
                 if outcome.get('code') == 'outcome_unknown':
                     raise FrameworkError('outcome_unknown',
                         'Core source batch has an unresolved original operation')

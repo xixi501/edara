@@ -342,7 +342,8 @@ class RuntimeService:
             if not research_tree.enabled(self.conn):
                 raise RuntimeControlError("runtime_tree_uninitialized", "The frozen DFS execution requires its research tree")
             bindings.pop("selection_revision", None)
-            bindings.setdefault("active_path_revision", research_tree.view(self.conn)["active_path_revision"])
+            if "active_path_revision" not in bindings:
+                bindings["active_path_revision"] = research_tree.current_cursor(self.conn)["revision"]
             if qualified_parents:
                 from ..research.service import ResearchService
                 research = ResearchService(self.conn)
@@ -421,7 +422,7 @@ class RuntimeService:
         if "active_path_revision" in bindings:
             from ..policy import research_tree
             if (not research_tree.enabled(self.conn) or
-                    research_tree.view(self.conn)["active_path_revision"] != bindings["active_path_revision"]):
+                    research_tree.current_cursor(self.conn)["revision"] != bindings["active_path_revision"]):
                 raise RuntimeControlError("runtime_inputs_changed", "The active research path changed before dispatch")
         for identity in bindings.get("version_ids", []):
             version = research.get_version(identity)

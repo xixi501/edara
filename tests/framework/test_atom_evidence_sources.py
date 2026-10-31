@@ -359,3 +359,89 @@ def test_target_unknown_selection_cannot_be_bypassed_by_new_parent(research, tmp
         assert len(sends) == 1
     finally:
         runner.close()
+
+
+def test_parallel_connection_failure_is_isolated_with_safe_diagnostics(research, monkeypatch):
+    from edara.framework.execution import parallel
+    from edara.framework.p1a.db import Database
+    import sqlite3
+    db, _, _ = research
+    def fail_open(path, **kwargs):
+        if threading.current_thread().name.endswith('_0'):
+            error = sqlite3.OperationalError('database is locked')
+            error.sqlite_errorcode, error.sqlite_errorname = sqlite3.SQLITE_BUSY, 'SQLITE_BUSY'
+            raise error
+        return Database(path, **kwargs)
+    with execution_scope(db, kind='connection-failure', budget_microusd=0):
+        monkeypatch.setattr(parallel, 'Database', fail_open)
+        outcome = run_bounded(db.conn, [ParallelTask('before-child', lambda db: None)], max_workers=1)['results']['before-child']
+    assert outcome['status'] == 'failed' and outcome['code'] == 'parallel_worker_failed'
+    worker = outcome['diagnostics']['worker']
+    assert worker['task_key'] == 'before-child' and worker['sqlite_errorname'] == 'SQLITE_BUSY'
+    assert worker['sqlite_errorcode'] == sqlite3.SQLITE_BUSY
+    assert worker['frames'][-1]['function'] == 'fail_open'
+    assert all(set(f) == {'file','line','function'} for f in worker['frames'])
+
+
+def test_unstarted_batch_member_reuses_siblings_but_rejects_changed_inputs(research):
+    from copy import deepcopy
+    from edara.framework.policy import atom_evidence as atom
+    from edara.framework.policy.entrypoints import finish_job
+    db, _, contract = research
+    targets = [make_target(atom_binding(db.conn, k), 'support', 'Measure the bounded mechanism', limits()) for k in ('e1','e2')]
+    members = [{'evidence_target': t, 'queries': ['frozen query'], 'max_results': 2} for t in targets]
+    decision = {'action':'seek_evidence', 'parameters':{'members':members}, 'evidence_refs':[]}
+    before = {'research':{'snapshot_token':'original', 'topic_contract':contract},
+              'evidence_bindings':{t['atom_id']: t['atom_sha256'] for t in targets}, 'atom_evidence_needs':[]}
+    with execution_scope(db, kind='partial-batch', budget_microusd=100):
+        parent = start_job(db, kind='parent', phase='fixture', payload={'decision':decision})
+        with job_scope(db, parent):
+            sibling = start_job(db, kind='member', phase='fixture', payload=members[0])
+            atom.begin_round(db.conn, targets[0], sibling, members[0]['queries'])
+            result = atom.finish_round(db.conn, targets[0], sibling, {'status':'done','cards':[]})
+            finish_job(db, sibling, result=result)
+        after = {**before, 'evidence_bindings':{**before['evidence_bindings'],'new-sibling-evidence':'new-content'},
+                 'atom_evidence_needs':atom.observation(db.conn)}
+        assert atom.continuation(db.conn, parent, decision, before, after)
+        for field, value in [('active_candidate_artifact_ids',['changed']), ('evidence_assessments',[{'changed':True}])]:
+            assert not atom.continuation(db.conn, parent, decision, before, {**after,field:value})
+        altered = deepcopy(decision);altered['parameters']['members'][1]['queries'] = ['replacement request']
+        assert not atom.continuation(db.conn, parent, altered, before, after)
+        changed = deepcopy(after);changed['evidence_bindings']['e2'] = 'different-source-content'
+        assert not atom.continuation(db.conn, parent, decision, before, changed)
+        # Another action consuming the unstarted target's allowance requires replanning.
+        other = start_job(db, kind='other', phase='fixture', payload=members[1])
+        atom.begin_round(db.conn, targets[1], other, members[1]['queries'])
+        changed = {**after,'atom_evidence_needs':atom.observation(db.conn)}
+        assert not atom.continuation(db.conn, parent, decision, before, changed)
+
+
+def test_source_reentry_never_bypasses_a_new_independent_review(research):
+    from copy import deepcopy
+    from edara.framework.policy import atom_evidence as atom
+    from edara.framework.research.models import ReviewRequest
+    from edara.framework.research.fake import fake_reviewers
+    from tests.framework.test_research_versions import idea_request, approve
+    db, service, contract = research
+    version = service.create_version(idea_request(contract))
+    original = approve(db, service, version, overrides={'grounding':'insufficient'})
+    target = _target(db)
+    decision = {'action':'seek_evidence','parameters':{'evidence_target':target,'queries':['frozen query']}}
+    before = {'research':service.snapshot(),'evidence_bindings':{'e1':target['atom_sha256']},'atom_evidence_needs':[]}
+    with execution_scope(db,kind='source-continuation',budget_microusd=100):
+        parent = start_job(db,kind='source-parent',phase='fixture',payload={'decision':decision})
+        # A material refresh may invalidate the derived qualification without
+        # erasing the independent negative decision in its original bundle.
+        after = deepcopy(before)
+        after['research']['snapshot_token'] = 'refreshed-source-packet'
+        after['research']['artifacts'][0]['eligibility'] = {'review_bundle_id':None,'blocking_reasons':[{'code':'reviews_missing'}]}
+        assert atom.continuation(db.conn,parent,decision,before,after)
+        assert service.eligibility(version['version_id'])==original
+        reviewers = [r.descriptor() for r in fake_reviewers(db)]
+        for r in reviewers:
+            r['reviewer_id'] += '-new'
+        policy = service.review_policy(version['version_id'],reviewers=reviewers)
+        service.prepare_review(ReviewRequest(version_id=version['version_id'],expected_head=version['version_id'],
+            expected_topic_contract_version=contract['version_id'],idempotency_key='new-independent-binding',mode='fake',
+            execution_context={'source':'test','actor':'fixture'}),policy)
+        assert not atom.continuation(db.conn,parent,decision,before,after)

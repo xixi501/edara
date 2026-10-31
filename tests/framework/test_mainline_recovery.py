@@ -536,7 +536,11 @@ def test_unknown_local_fault_has_receipt_bound_resume_without_reset(research,mon
     dispatcher=TracingDispatcher(db.path.parent,mode='fake',evidence_assessor=Assessor(db))
     loop=ControlledPolicyLoop(db.path.parent,policy,dispatcher,mode='fake',execute=True,max_steps=1,budget_microusd=100000,audit_model=policy)
     with monkeypatch.context() as fault:
-        def broken(*args):raise RuntimeError('An unregistered local program defect')
+        def broken(*args):
+            from edara.framework.policy.entrypoints import start_job, finish_job
+            child = start_job(db,kind='partial-source',phase='fixture',payload={'source':'recorded'})
+            finish_job(db,child,status='partial',result={'status':'partial','successful_source':'preserved','failed_source':'unavailable'})
+            raise RuntimeError('An unregistered local program defect')
         fault.setattr(ResearchActions,'_assess_evidence',broken)
         result=loop.run()
     # Independent source work remains; the finite fixture issues a real pause.
@@ -544,6 +548,8 @@ def test_unknown_local_fault_has_receipt_bound_resume_without_reset(research,mon
     assert db.fetchone("SELECT COUNT(*) n FROM policy_steps WHERE status='isolated'")['n']==1
     rt=RuntimeService(db.conn);state=rt.get_execution(loop.execution_id)
     before=[dict(r) for r in db.fetchall("SELECT * FROM execution_commands WHERE kind='task_failure'")]
+    partials=[dict(r) for r in db.fetchall("SELECT * FROM jobs WHERE kind='partial-source'")]
+    assert len(partials)==1 and partials[0]['status']=='partial'
     view=preview(db.conn,loop.execution_id)
     assert view['applicable'],view
     assert view['recovery_kind']=='task_failure' and view['reset_recovery_count'] is False
@@ -551,6 +557,7 @@ def test_unknown_local_fault_has_receipt_bound_resume_without_reset(research,mon
               idempotency_key='repair-local-defect',reason='Offline verified engineering fix')
     receipt=apply(db.conn,loop.execution_id,**args)
     assert apply(db.conn,loop.execution_id,**args)==receipt
+    assert [dict(r) for r in db.fetchall("SELECT * FROM jobs WHERE kind='partial-source'")]==partials
     rt.control(loop.execution_id,'resume',expected_control_revision=receipt['control_revision'],idempotency_key='resume-local-defect')
     resumed=ControlledPolicyLoop(db.path.parent,policy,dispatcher,mode='fake',execute=True,max_steps=1,
         budget_microusd=100000,audit_model=policy,config=state['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
@@ -558,6 +565,7 @@ def test_unknown_local_fault_has_receipt_bound_resume_without_reset(research,mon
     step=db.fetchone('SELECT * FROM policy_steps WHERE step_id=?',(receipt['step_id'],))
     assert step['status']=='done' and json.loads(step['result_json'])['assessments'][0]['verdict']=='insufficient'
     assert [dict(r) for r in db.fetchall("SELECT * FROM execution_commands WHERE kind='task_failure'")]==before
+    assert [dict(r) for r in db.fetchall("SELECT * FROM jobs WHERE kind='partial-source'")]==partials
 
 
 def test_partial_fields_survive_pause_and_reopen_without_new_slots(tmp_path,monkeypatch):

@@ -332,7 +332,11 @@ def _task_failure_preview(conn, execution):
     observation = json.loads(step['observation_json'])
     current = snapshot(conn, protocol=config.get('policy_protocol'), research_scope=config.get('research_scope'),
                        search_limits=config.get('search_limits'), execution_id=execution['execution_id'])
-    _require(scientific_binding(observation) == scientific_binding(current), 'technical_recovery_science_changed',
+    from .atom_evidence import continuation
+    same_inputs = scientific_binding(observation) == scientific_binding(current)
+    if not same_inputs and decision.get('action') == 'seek_evidence':
+        same_inputs = continuation(conn, failed_job, decision, observation, current)
+    _require(same_inputs, 'technical_recovery_science_changed',
              'Task materials changed; replan under the current material instead of replaying the old consumer')
     _require(not row(conn, 'SELECT 1 FROM policy_science_outcomes WHERE step_id=?', (step['step_id'],)),
              'technical_recovery_published', 'A published outcome cannot be replaced')
@@ -405,7 +409,7 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
         if value.get('recovery_kind') != 'batch_member':
             conn.execute("UPDATE policy_steps SET status='technical_recovery_ready' WHERE step_id=?", (value['step_id'],))
         for job in value['prior_failure']['jobs']:
-            if value.get('recovery_kind') not in {'task_preflight', 'batch_member'} and job['status'] != 'done' and (value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed'):
+            if value.get('recovery_kind') not in {'task_preflight', 'batch_member'} and job['status'] not in {'done','partial'} and (value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed'):
                 conn.execute("UPDATE jobs SET status='blocked' WHERE job_id=?", (job['job_id'],))
         conn.execute('INSERT INTO execution_control_events(execution_id,revision,action,reason,created_at) VALUES(?,?,?,?,?)',
                      (execution_id, revision, 'technical_recovery', reason, now()))

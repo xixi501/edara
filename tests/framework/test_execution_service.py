@@ -332,3 +332,69 @@ def test_effective_control_closes_active_jobs_without_rewriting_done_history(dat
     assert database.fetchone("SELECT status FROM jobs WHERE job_id=?", (pending,))["status"] == "blocked"
     assert dict(database.fetchone("SELECT status,finished_at FROM jobs WHERE job_id=?", (done,))) == {"status": "done", "finished_at": "original-time"}
     assert database.fetchone("SELECT 1 FROM events WHERE kind='execution_job_interrupted' AND reference=?", (pending,))
+
+
+from tests.framework.test_research_versions import research
+
+
+def test_path_binding_and_guard_use_cursor_without_rebuilding_science(research, monkeypatch):
+    from tests.framework.test_research_dfs import setup, CONFIG
+    from edara.framework.policy import research_tree as tree
+    from edara.framework.policy.entrypoints import start_job
+    from edara.framework.execution.store import transaction
+    db, _, _, _, first, _ = setup(research)
+    with execution_scope(db, kind='parallel-evidence', config=CONFIG, budget_microusd=100):
+        with monkeypatch.context() as guard:
+            guard.setattr(tree, 'view', lambda *a, **k: pytest.fail('A path guard must not rebuild scientific packets'))
+            parent = start_job(db, kind='parent', phase='fixture', payload={})
+            with job_scope(db, parent):
+                child = start_job(db, kind='child', phase='fixture', payload={})
+            with transaction(db.conn):
+                RuntimeService(db.conn).check_job_dependencies(child)
+        binding = json.loads(db.fetchone('SELECT input_bindings_json FROM jobs WHERE job_id=?', (child,))['input_bindings_json'])
+        assert binding['active_path_revision'] == tree.current_cursor(db.conn)['revision'] == 0
+        tree.activate(db.conn, first['version_id'], reason='Explicitly select a different active path', idempotency_key='path-change')
+        with pytest.raises(RuntimeControlError) as caught:
+            RuntimeService(db.conn).check_job_dependencies(child)
+        assert caught.value.code == 'runtime_inputs_changed'
+        # A child cannot silently refresh an inherited old revision.
+        with job_scope(db, parent):
+            late = start_job(db, kind='late-child', phase='fixture', payload={})
+        assert json.loads(db.fetchone('SELECT input_bindings_json FROM jobs WHERE job_id=?', (late,))['input_bindings_json'])['active_path_revision'] == 0
+        with pytest.raises(RuntimeControlError, match='active research path'):
+            RuntimeService(db.conn).check_job_dependencies(late)
+
+
+@pytest.mark.parametrize('same_payload', [True, False])
+def test_parallel_child_claim_is_atomic_and_bound_once(database, same_payload):
+    import threading
+    from edara.framework.execution.parallel import ParallelTask, run_bounded
+    from edara.framework.policy.entrypoints import start_job
+    barrier = threading.Barrier(3)
+    with execution_scope(database, kind='parallel-claims', budget_microusd=100):
+        parent = start_job(database, kind='parent', phase='fixture', payload={})
+        def claim(db, index):
+            barrier.wait(timeout=5)
+            child = start_job(db, kind='claim', phase='fixture', payload={'member':0 if same_payload else index})
+            RuntimeService(db.conn).check_job_dependencies(child)
+            return child
+        with job_scope(database, parent):
+            result = run_bounded(database.conn, [ParallelTask(str(i), lambda db, i=i: claim(db, i)) for i in range(3)])
+        assert all(x['status'] == 'done' for x in result['results'].values()), result
+        children = database.fetchall("SELECT * FROM jobs WHERE kind='claim'")
+        assert len(children) == (1 if same_payload else 3)
+        assert {j['job_id'] for j in children} == {v['result'] for v in result['results'].values()}
+        assert all(j['parent_job_id'] == parent and j['input_bindings_json'] is not None for j in children)
+        assert len({j['action_scope_id'] for j in children}) == 1
+
+
+def test_child_binding_failure_rolls_back_identity_and_scope(database, monkeypatch):
+    from edara.framework.policy.entrypoints import start_job
+    with execution_scope(database, kind='atomic-binding', budget_microusd=100):
+        before = {table:[tuple(r) for r in database.fetchall('SELECT * FROM ' + table)] for table in ('jobs','execution_scopes')}
+        def fail(*args):
+            raise RuntimeControlError('runtime_inputs_changed', 'Frozen input changed while binding')
+        monkeypatch.setattr(RuntimeService, '_job_bindings', fail)
+        with pytest.raises(RuntimeControlError, match='Frozen input changed'):
+            start_job(database, kind='unbound', phase='fixture', payload={})
+        assert {table:[tuple(r) for r in database.fetchall('SELECT * FROM ' + table)] for table in before} == before

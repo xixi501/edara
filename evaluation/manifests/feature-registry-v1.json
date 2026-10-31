@@ -38269,6 +38269,14 @@
           "source_sha256": "e6b0b904524eea22fde9b954ec24d570d91fb223e5f05a79f8a8dba0b4d090d0",
           "source_version": "1ebca330387d71519abd60e5b21417c651690f505f57d0f1787c3508a238ec6c",
           "reason": "Verify original round-stamped route requests and recover unfinished Review consumption through its original admission; retain immutable outcomes with existing completion receipts and current progress projections. No new scientific opportunity or reset of costs, correction slots or stagnation."
+        },
+        "bounded_parallel_job_claims": {
+          "status": "accepted",
+          "baseline_commit": "88187e69739d91add89fc456c2d3dc7b69d9e2d8",
+          "reason": "Parallel evidence jobs isolated after SQLite contention. Read the authoritative cursor for path revision guards instead of rebuilding the whole research tree inside write transactions; atomically claim and bind child jobs, preserve failure diagnostics and reuse completed batch siblings. No new scheduler, retry budget or scientific acceptance.",
+          "evidence": "evaluation/manifests/parallel-claim-recovery-20261031.json#maintenance",
+          "source_sha256": "2734f5c1eeae8c23fd5dea53d0d464d86b8a4231486245dbc4cfac1cba0b9b16",
+          "source_version": "7b314531d786b30a98843f35abd35bee773b6509e38af0fecf723900bfd6ba3a"
         }
       }
     }

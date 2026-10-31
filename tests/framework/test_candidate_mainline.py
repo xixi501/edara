@@ -414,3 +414,33 @@ def test_task_recovery_uses_failure_category_without_new_error_code_whitelist(cl
     error = FrameworkError('never_registered_before', 'Diagnostic text', classification=classification)
     assert classify(error, effects='recorded')['next_action'] == expected
     assert classify(error, effects='unknown')['next_action'] == 'pause_for_reconciliation'
+
+
+@pytest.mark.parametrize('stop_reason', ['recover_original_round','round_limit','read_limit','no_new_facts'])
+def test_batch_schema_excludes_the_same_blocked_needs_as_single_actions(research, stop_reason):
+    from tests.framework.test_policy_offers import view
+    from edara.framework.policy.atom_evidence import atom_binding, limits, make_target
+    db, _, _ = research
+    target = make_target(atom_binding(db.conn,'e1'), 'support', 'The original scientific scope', limits())
+    observation = view(research)
+    observation.update(task_constraint_protocol='mainline-task/v3',
+        research_scope=research_scope.for_policy(research_scope.focused(),POLICY),
+        atom_evidence_targets=[atom_binding(db.conn,'e1')], atom_evidence_limits=limits(),
+        atom_evidence_needs=[{'need_id':target['need_id'],'target':target,'stop_reason':stop_reason,'queries':1}],
+        core_evidence_budget={'stage':{'queries':1},'usage':{'e1':dict(queries=1,rounds=1,evaluations=0,latest_verdict=None)}})
+    offer = next(o for o in offers_from_view(observation) if o.operation=='atom_evidence_batch')
+    allowed = offer.parameters['targets'][0]
+    assert allowed['existing_needs']==[] and 'support' not in allowed['available_needs']
+    alias = next(k for k,v in offer.catalog.items() if v['id']=='e1')
+    member = {'target_ref':alias,'problem_refs':[],'requested_need':'support','queries':['one query'],
+        'max_results':2,'search_scope':target['search_scope'],'approach':'Read the actual source',
+        'expected_information':'A bounded independently assessed relation'}
+    assert not Draft202012Validator(offer.task_schema).is_valid({'members':[member]})
+    with pytest.raises(FrameworkError):
+        offer_to_decision(offer,{'offer_id':offer.offer_id,'reason':'Use the already pending need','research_task':{'members':[member]}})
+    member['requested_need']='boundary'
+    assert Draft202012Validator(offer.task_schema).is_valid({'members':[member]})
+    assert offer_to_decision(offer,{'offer_id':offer.offer_id,'reason':'Explore a remaining scientific need','research_task':{'members':[member]}}).parameters['members'][0]['evidence_target']['requested_need']=='boundary'
+    observation['research_scope'] = None
+    single = [o for o in offers_from_view(observation) if o.operation=='atom_evidence' and o.parameters.get('evidence_target')]
+    assert len(single)==1 and not single[0].enabled and stop_reason in single[0].blocking_reasons

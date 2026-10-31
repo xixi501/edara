@@ -592,8 +592,8 @@ def test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan(tmp_path,m
     finally:db.close()
 
 
-@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress','source_rejection','review_syntax'],
-                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress','source-rejection','review-syntax'])
+@pytest.mark.parametrize('recover_sources',[False,True,'atom','atom_legacy','arxiv_redirect','empty_collection','multiple_gaps','delivery_boundaries','core_progress','source_rejection','review_syntax','batch_claim'],
+                         ids=['ordinary','source-recovery','atom-source-recovery','failed-batch-recovery','arxiv-redirect','empty-collection','multiple-gaps','delivery-boundaries','core-progress','source-rejection','review-syntax','batch-claim'])
 def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,recover_sources):
     from edara.framework.scout.admission import download_pdf
     trace=[];instances=[]
@@ -601,6 +601,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     empty_recovery = recover_sources == 'empty_collection'
     multiple_gaps = recover_sources == 'multiple_gaps'
     delivery_boundaries = recover_sources == 'delivery_boundaries'
+    batch_claim = recover_sources == 'batch_claim'
     core_progress = recover_sources == 'core_progress'
     source_rejection = recover_sources == 'source_rejection'
     review_syntax = recover_sources == 'review_syntax'
@@ -803,7 +804,7 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
     try:
         loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,
                         budget_microusd=CAP,audit_model=runtime.audit,config=config)
-        if delivery_boundaries:
+        if delivery_boundaries or batch_claim:
             from edara.framework.policy import technical_recovery
             from edara.framework.domain.contracts import FrameworkError
             injected = []
@@ -825,19 +826,46 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
                     loop_.runtime.control(loop_.execution_id,'pause',expected_control_revision=state_['control_revision'],
                         idempotency_key='pause-published-partial-batch')
                 return result_
+            from edara.framework.policy import entrypoints, failure_recovery
+            original_start, original_capture = entrypoints.start_job, failure_recovery.capture
+            def fail_before_claim(db_, **kwargs):
+                if kwargs['kind'] == 'atom_evidence_batch_item':
+                    with fault_lock:
+                        if not injected:
+                            injected.append(kwargs['payload']['evidence_target']['atom_id'])
+                            import sqlite3
+                            error = sqlite3.OperationalError('database is locked')
+                            error.sqlite_errorcode, error.sqlite_errorname = sqlite3.SQLITE_BUSY, 'SQLITE_BUSY'
+                            raise error
+                return original_start(db_, **kwargs)
+            def pause_isolated(conn, *args, **kwargs):
+                failure = original_capture(conn, *args, **kwargs)
+                if kwargs.get('step_id') and injected:
+                    state_ = loop.runtime.get_execution(loop.execution_id)
+                    loop.runtime.control(loop.execution_id, 'pause', expected_control_revision=state_['control_revision'],
+                                         idempotency_key='pause-isolated-batch-claim')
+                return failure
             with monkeypatch.context() as fault:
-                fault.setattr(atom_evidence,'run',fail_original_member)
-                fault.setattr(PolicyLoop,'_complete_research_step',pause_partial)
+                if batch_claim:
+                    fault.setattr(entrypoints, 'start_job', fail_before_claim)
+                    fault.setattr(failure_recovery, 'capture', pause_isolated)
+                else:
+                    fault.setattr(atom_evidence,'run',fail_original_member)
+                    fault.setattr(PolicyLoop,'_complete_research_step',pause_partial)
                 stopped=loop.run()
             assert stopped['status']=='paused' and len(injected)==1,stopped
             db=runtime.memory;service=RuntimeService(db.conn);state=service.get_execution(loop.execution_id)
-            partial_step=dict(db.fetchone("SELECT * FROM policy_steps WHERE json_extract(result_json,'$.status')='partial'"))
+            partial_step=dict(db.fetchone("SELECT * FROM policy_steps WHERE status='isolated'" if batch_claim else
+                "SELECT * FROM policy_steps WHERE json_extract(result_json,'$.status')='partial'"))
             siblings=[dict(r) for r in db.fetchall("SELECT * FROM jobs WHERE kind='atom_evidence_batch_item' AND status='done'")]
             assert siblings
             history={table:[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
                      for table in ('execution_raw_responses','execution_attempts','execution_settlements','policy_science_outcomes')}
             money=service.budget();inspected=technical_recovery.preview(db.conn,loop.execution_id)
-            assert inspected['applicable'] and inspected['recovery_kind']=='batch_member',inspected
+            assert inspected['applicable'] and inspected['recovery_kind']==('task_failure' if batch_claim else 'batch_member'),inspected
+            if batch_claim:
+                assert inspected['diagnostics']['diagnostics']['worker']['sqlite_errorname'] == 'SQLITE_BUSY'
+                assert len(siblings) == 2
             args=dict(expected_preview_id=inspected['preview_id'],expected_control_revision=state['control_revision'],
                 idempotency_key='repair-isolated-batch-member',reason='Fix the consumer and retain the original paid member')
             receipt_=technical_recovery.apply(db.conn,loop.execution_id,**args)
@@ -845,13 +873,22 @@ def test_focused_parallel_fresh_round_reaches_first_plan(tmp_path,monkeypatch,re
             service.control(loop.execution_id,'resume',expected_control_revision=receipt_['control_revision'],idempotency_key='resume-batch-repair')
             result=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,budget_microusd=CAP,
                 audit_model=runtime.audit,config=state['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
-            assert dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?',(partial_step['step_id'],)))==partial_step
+            if batch_claim:
+                completed = dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?',(partial_step['step_id'],)))
+                assert completed['status'] == 'done'
+                assert completed['decision_job_id'] == partial_step['decision_job_id']
+                assert completed['action_job_id'] == partial_step['action_job_id']
+            else:
+                assert dict(db.fetchone('SELECT * FROM policy_steps WHERE step_id=?',(partial_step['step_id'],)))==partial_step
             for sibling in siblings:
                 assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(sibling['job_id'],)))==sibling
             for table,prior in history.items():
                 assert [dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')][:len(prior)]==prior,table
-            assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(injected[0],))['status']=='done'
-            assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='task_recovery_completion'")['n']==1
+            if batch_claim:
+                assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atom_evidence_batch_item' AND status='done'")['n'] == 3
+            else:
+                assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(injected[0],))['status']=='done'
+                assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='task_recovery_completion'")['n']==1
         elif historical_failure:
             from edara.framework.policy import technical_recovery
             from edara.framework.domain.contracts import FrameworkError

@@ -6,6 +6,10 @@
 
 审核动作的 job 已完成不代表审核结果已经消费。原 bundle 与当前材料一致且仍有原纠错槽位（或已完成本地发布）时，Policy 回到原步骤、action job 和科学准入；父子 job 的 `pending/unavailable` 缓存不能代替已消费的独立结果。原 `technical_pending` 科研 outcome 保留，通过现有 `execution_commands/task_recovery_completion` 追加原审核完成回执，既不覆盖旧 outcome，也不重新购买独立审核。完成回执投影为当前科研进度，沿用原科研轮次并计入原停滞统计。耗尽、材料变化或无原准入不能借此恢复。
 
+并发 job 的稳定身份查询、创建和绑定使用同一 R2 事务。路径版本从 `research_tree.current_cursor` 读取，不为版本比较重建整棵研究树；派发仍原子核验控制、材料、独立父审核和预算。并行连接建立失败也进入已有任务失败出口，记录任务标识、SQLite 错误码与有限栈位置，不记录局部变量。
+
+来源续跑按原目标、原查询、版本、路径及任务额度绑定；成功兄弟成员的入库不会令整批失效。补证导致同一候选的资格投影变成 `reviews_missing` 时，仅允许原来源消费者继续，原独立审核不改写，候选晋升仍需要当前材料的审核。新审核、版本或实际输入变化仍重新观察。未开始成员先走原消费者的当前预留／停止检查，兼容预览不授权突破旧 pending round 或额度；其失败可与成功成员一起发布为部分完成。
+
 ## X131：候选驱动主链（当前策略）
 
 新任务默认 `idea-first-evidence/v3`：Topic／RQ → 初步检索和可追溯正文 → 候选 Idea 草稿 → 实际依赖补证 → Idea 独立审核 → Method → Proposal → ExperimentPlan 独立审核 → 停止。草稿不获得科学资格；阶段 Reviewer 人数与既有 Gate 不变。全局来源清单、CoreSet 和全核心探索不再是新候选的前置购买义务；历史 v1/v2 请求仍按冻结契约核验，已有 Core Review 保留。

@@ -211,38 +211,39 @@ def start_job(db, *, kind, phase, payload, paper_id="execution", action_budget_m
               reuse_terminal=False, reuse_isolated=False):
     from ..execution.context import current_context, require_job
     from ..execution.service import RuntimeService, RuntimeControlError
+    from ..execution.store import transaction
     context = current_context(db.conn)
     if context is None:
         raise RuntimeControlError("execution_scope_required", "Stage jobs require a current execution")
     service = RuntimeService(db.conn)
-    service.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-    parent = context.get("parent_job_id") or context["execution_id"]
-    statuses = "('running','blocked','done')" if reuse_terminal else "('running','blocked')"
-    previous = db.fetchone("SELECT job_id,status,result FROM jobs WHERE execution_id=? AND parent_job_id=? AND phase=? "
-                           "AND kind=? AND input_sha256=? AND status IN " + statuses + " ORDER BY rowid DESC LIMIT 1",
-                           (context["execution_id"], parent, phase, kind, fingerprint))
-    if previous:
-        require_job(db.conn, previous["job_id"])
-        if (reuse_isolated and previous['status'] == 'blocked' and
-                json.loads(previous['result'] or '{}').get('failure', {}).get('protocol') == 'task-failure/v1'):
-            return previous['job_id']
-        if previous["status"] != "done":
-            db.execute("UPDATE jobs SET status='running',finished_at=NULL WHERE job_id=?", (previous["job_id"],))
-            db.conn.commit()
-        return previous["job_id"]
-    job_id = "job-" + uuid.uuid4().hex
-    db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
-               "VALUES(?,?,?,?,?,?,?,?,?,?)",
-               (job_id, paper_id, kind, phase, "running", encoded,
-                fingerprint, 1, now(), now()))
-    db.conn.commit()
-    service.bind_job(job_id, context["execution_id"],
-                                    parent_job_id=context.get("parent_job_id"),
-                                    action_budget_microusd=action_budget_microusd)
-    require_job(db.conn, job_id)
-    return job_id
+    # Claim the stable child identity and its bindings in one short transaction.
+    with transaction(db.conn):
+        service.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        parent = context.get("parent_job_id") or context["execution_id"]
+        statuses = "('running','blocked','done')" if reuse_terminal else "('running','blocked')"
+        previous = db.fetchone("SELECT job_id,status,result FROM jobs WHERE execution_id=? AND parent_job_id=? AND phase=? "
+                               "AND kind=? AND input_sha256=? AND status IN " + statuses + " ORDER BY rowid DESC LIMIT 1",
+                               (context["execution_id"], parent, phase, kind, fingerprint))
+        if previous:
+            require_job(db.conn, previous["job_id"])
+            if (reuse_isolated and previous['status'] == 'blocked' and
+                    json.loads(previous['result'] or '{}').get('failure', {}).get('protocol') == 'task-failure/v1'):
+                return previous['job_id']
+            if previous["status"] != "done":
+                db.execute("UPDATE jobs SET status='running',finished_at=NULL WHERE job_id=?", (previous["job_id"],))
+            return previous["job_id"]
+        job_id = "job-" + uuid.uuid4().hex
+        db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                   "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (job_id, paper_id, kind, phase, "running", encoded,
+                    fingerprint, 1, now(), now()))
+        service.bind_job(job_id, context["execution_id"],
+                                        parent_job_id=context.get("parent_job_id"),
+                                        action_budget_microusd=action_budget_microusd)
+        require_job(db.conn, job_id)
+        return job_id
 
 
 def finish_job(db, job_id, *, status="done", result=None, error=None):

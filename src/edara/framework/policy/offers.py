@@ -371,7 +371,9 @@ def offers_from_view(view):
             search_ready = False
         existing = [n for n in view.get('atom_evidence_needs', []) if n['target']['atom_id'] == target['atom_id']]
         remaining_needs = [n for n in NEEDS if n not in {e['target']['requested_need'] for e in existing}]
-        if scoped and search_ready and (remaining_needs or existing):
+        from .atom_evidence import query_contract as need_query_contract
+        available_existing = [n for n in existing if not need_query_contract(n['target'], n)['blocking_reason']]
+        if scoped and search_ready and (remaining_needs or available_existing):
             alias = next((key for key, item in catalog.items()
                           if item.get('kind') == 'evidence' and item.get('id') == target['atom_id']), None)
             if alias:
@@ -379,7 +381,7 @@ def offers_from_view(view):
                 batch_targets.append({'atom_id': target['atom_id'], 'atom_binding': target,
                     'atom_evidence_limits': view['atom_evidence_limits'],
                     'available_needs': remaining_needs,
-                    'existing_needs': [{key: need[key] for key in ('need_id','target')} for need in existing]})
+                    'existing_needs': [{key: need[key] for key in ('need_id','target')} for need in available_existing]})
                 usage = (view.get('core_evidence_budget') or {}).get('usage', {}).get(target['atom_id'])
                 if usage is not None and view.get('task_constraint_protocol') in TASK_BOUND_PROTOCOLS:
                     from .research_scope import query_contract

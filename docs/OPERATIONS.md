@@ -6,6 +6,10 @@
 
 对已记录 `pending/unavailable` 的审核，恢复继续原步骤与准入，复用原 Reviewer 响应和剩余字段纠错次数。完成后保留旧技术失败 outcome，追加 `review-consumption-completion` 回执；当前科学资格以原 bundle 的独立判断为准。该入口不重置预算、纠错次数或审核机会，否定判断仍转入科研修订。
 
+数据库锁竞争先检查写事务内的工作量，不盲目重发整批或扩大超时。路径版本保护只读当前 cursor；子任务领取与绑定原子提交，绑定失败整体回滚。异常保留到既有 failure 记录，预览／应用继续复用原 action 和成功兄弟成员，不重买原 Policy 选择。已完成的 `done` 和 `partial` 子任务保持原记录；部分成功搜索的有效平台结果仍可消费。
+
+单项与批次共同读取每个 need 的 `query_contract`：旧轮次尚未完成、次数／读取额度耗尽或无进展的 need 不再进入新批次选择。历史已冻结选择仍由原消费者记录真实停止原因并重新规划，不能伪造完成或重置额度。原搜索、筛选、失败和费用保留，普通来源获取失败不转成要求用户补论文。
+
 ## X131：主链转换与有界恢复
 
 新 Topic 默认候选驱动 `idea-first-evidence/v3`，范围协议为 `edara.research-scope/candidate-v1`。已有 execution 不自动升级。使用现有命令 `edara-policy technical-recovery-preview --workspace WORKSPACE --execution-id ID --evidence-search-policy idea-first-evidence/v3` 读取规则变化、原响应复用、剩余纠错次数、待处理任务和预算。HTTP 同入口接受 `policy=idea-first-evidence/v3`，apply 请求也显式绑定此值、preview ID 和控制 revision。

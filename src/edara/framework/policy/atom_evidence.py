@@ -359,14 +359,56 @@ def continuation(conn, action_job, decision, before, after):
     for member in members:
         target=member['evidence_target'];validate_target(conn,target)
         original = _owned_round(conn, action_job, target)
-        if not original or json.loads(original['request_json']) != {'target': target, 'queries': member['queries']}:
-            return False
+        if original:
+            if json.loads(original['request_json']) != {'target': target, 'queries': member['queries']}:
+                return False
+        else:
+            # A sibling can finish before this member even creates its job.
+            # Keep the original decision and require unchanged target usage.
+            # An already-blocked need is recorded by the original consumer;
+            # compatibility alone never grants a new round or model call.
+            job = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (action_job,))
+            if not job or json.loads(job['payload']).get('decision') != decision:
+                return False
+            from .technical_recovery import task_binding
+            single = {**decision, 'parameters': member}
+            prior, current = task_binding(before, single), task_binding(after, single)
+            # Sibling reservations consume the shared stage allowance. Compare
+            # this target's usage. begin_round still checks the actual cap.
+            prior.pop('stage', None); current.pop('stage', None)
+            if prior != current:
+                return False
     origin, current = before.get('evidence_bindings', {}), after.get('evidence_bindings', {})
     references = {m['evidence_target']['atom_id'] for m in members} | set(decision.get('evidence_refs', []))
     if any(key not in origin or current.get(key) != origin[key] for key in references):
         return False
     from .research_observation import scientific_binding
     old, new = scientific_binding(before), scientific_binding(after)
+    if old['research'] != new['research']:
+        # New source work invalidates a candidate's derived ReviewPacket. The
+        # underlying versions and original independent Review stay frozen; a
+        # new Review, changed qualification or other research change is distinct.
+        job = row(conn, 'SELECT created_at FROM jobs WHERE job_id=?', (action_job,))
+        prior_versions = {v['version_id']: v for v in before.get('research', {}).get('artifacts', [])}
+        projected = []
+        for version in after.get('research', {}).get('artifacts', []):
+            prior = prior_versions.get(version['version_id'], {}).get('eligibility', {})
+            current = version.get('eligibility', {})
+            if prior != current:
+                bundle = prior.get('review_bundle_id')
+                if (not job or not bundle or not prior.get('review_completed')
+                        or current.get('review_bundle_id') is not None
+                        or current.get('blocking_reasons') != [{'code': 'reviews_missing'}]
+                        or row(conn, "SELECT 1 FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? "
+                               "AND bundle_id<>? AND created_at>=?", (version['version_id'], bundle, job['created_at']))):
+                    return False
+                current = prior
+            projected.append((version['version_id'], current))
+        keys = ('topic_contract', 'current_selection', 'selection_revision', 'review_policy_version')
+        old['research'] = {k: before.get('research', {}).get(k) for k in keys}
+        new['research'] = {k: after.get('research', {}).get(k) for k in keys}
+        old['research']['artifacts'] = [(v['version_id'], v.get('eligibility', {})) for v in prior_versions.values()]
+        new['research']['artifacts'] = projected
     # Another core's assessment changes the global record digest, but not this
     # reserved source task. Freeze the actual round/CoreSet and target instead.
     for view, binding in ((before, old), (after, new)):
@@ -658,10 +700,10 @@ def run_batch(actions, decision, job_id):
     results = []
     for identity, outcome in bundle['results'].items():
         if outcome['status'] != 'done':
-            code = outcome.get('code')
-            if code:
-                raise FrameworkError(code, outcome.get('error') or 'Atom evidence worker failed')
-            raise FrameworkError('atom_evidence_batch_failed', 'An atom evidence worker failed')
+            error = FrameworkError(outcome.get('code') or 'atom_evidence_batch_failed',
+                                   outcome.get('error') or 'Atom evidence worker failed')
+            error.diagnostics = outcome.get('diagnostics', {})
+            raise error
         wrapped = outcome['result']
         if wrapped.get('status') == 'isolated':
             if wrapped['failure']['next_action'] == 'pause_for_reconciliation':

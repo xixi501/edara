@@ -1,0 +1,165 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "88187e69739d91add89fc456c2d3dc7b69d9e2d8",
+    "source_files": [
+      {
+        "path": "src/edara/framework/execution/parallel.py",
+        "sha256": "37cc8517be418921bf741a9517f1536117adb4f72bcfecc9085b635a62d3fc4c"
+      },
+      {
+        "path": "src/edara/framework/execution/service.py",
+        "sha256": "fea80c97fc85a2df39527eda2f67a8475c3c2f4452930d578a5ff73e8156c432"
+      },
+      {
+        "path": "src/edara/framework/policy/actions.py",
+        "sha256": "963d9e8ca3af8730bc524c5b10065b1f1c2fb3dc436bfae1a8619a477589be64"
+      },
+      {
+        "path": "src/edara/framework/policy/atom_evidence.py",
+        "sha256": "cc54316dec2827a0376ee3bff6a0d7e4d0c09fa4fc18b33fc1b174d952fbc34c"
+      },
+      {
+        "path": "src/edara/framework/policy/entrypoints.py",
+        "sha256": "61c5aafffbd32a079cfe5d4bb150034b35f3e9c557acb67400afcffde9c118eb"
+      },
+      {
+        "path": "src/edara/framework/policy/offers.py",
+        "sha256": "ac30f167587761442c78d0ac0f04e7d6c422bd404f11305d851ab94a114f8cc2"
+      },
+      {
+        "path": "src/edara/framework/policy/technical_recovery.py",
+        "sha256": "5d166d672ece9ad7a43a38c7b607d0c485b9a412cf9105c403ac2bdd4745008e"
+      },
+      {
+        "path": "tests/framework/test_atom_evidence_sources.py",
+        "sha256": "eb4d08e7767cda8243e540a92beaad352d83b0288d1d0ba5f47f80749e3df894"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "74b2e806d0690ee281f281b018a7877d2a1584893d8c3a41553901cf20aa5056"
+      },
+      {
+        "path": "tests/framework/test_execution_service.py",
+        "sha256": "dbc9021ba061c9f7f08497c8cfa0fe52927bc4e45c81b9610d230f39f121b945"
+      },
+      {
+        "path": "tests/framework/test_fresh_topic_workflow.py",
+        "sha256": "d270e6866735774a543a759b775be52f676cb580a3c155d44694b22fe024fdfc"
+      },
+      {
+        "path": "tests/framework/test_mainline_recovery.py",
+        "sha256": "978ffc0f09d4d7fd699905a5741419db8c903c8f9e5e4102684c20a7e2990b52"
+      }
+    ],
+    "source_sha256": "2734f5c1eeae8c23fd5dea53d0d464d86b8a4231486245dbc4cfac1cba0b9b16",
+    "changes": [
+      "Use the authoritative tree cursor for path guards inside R2 write transactions; retain all other scientific and control checks.",
+      "Claim and bind child jobs atomically, preserving the existing identity and action budget.",
+      "Keep bounded worker diagnostics, including connection initialization failures, on the existing failure record.",
+      "Reuse original source consumers and successful siblings after partial progress, while preserving original independent Review and requiring new qualification on changed packets.",
+      "Share need stop rules between singleton and batch offers; original blocked members are isolated without buying a new search or resetting their historical pending round.",
+      "Preserve successful partial query jobs during generic recovery application."
+    ],
+    "tests": {
+      "initial_boundary_checks": {
+        "passed": 43,
+        "seconds": 1.67
+      },
+      "first_integration": {
+        "passed": 68,
+        "failed": 1,
+        "seconds": 296.33,
+        "failure": "The new pre-claim fault exposed partial progress binding during recovery; failure evidence retained."
+      },
+      "mainline_integration": {
+        "passed": 74,
+        "seconds": 437.03,
+        "scope": "Includes source batch connection failure, original-member recovery, candidate transition and independent Plan Gate. Precedes the final partial-status preservation change."
+      },
+      "runtime_regression": {
+        "passed": 526,
+        "seconds": 86.94,
+        "scope": "Execution operations, research rounds, DFS, parallel workers, policy contracts and all registered output-recovery roles. Precedes the final partial-status preservation change."
+      },
+      "final_partial_status_and_need_checks": {
+        "passed": 6,
+        "seconds": 1.34
+      },
+      "independent_review_change_negative": {
+        "passed": 1,
+        "seconds": 0.36
+      }
+    },
+    "contention_replay": {
+      "original_tree_projection": {
+        "peer_acquired": false,
+        "peer_error": "database is locked",
+        "peer_wait_seconds": 0.10106142982840538,
+        "revision": 1,
+        "write_lock_seconds": 16.190013755112886,
+        "writes": 0
+      },
+      "cursor_dependency_guard": {
+        "revision": 1,
+        "write_lock_seconds": 0.004310887306928635,
+        "writes": 0,
+        "peer_acquired": true,
+        "peer_wait_seconds": 0.00866629183292389
+      }
+    },
+    "historical_replay": {
+      "status": "passed",
+      "step_status": "done",
+      "real_model_calls": 0,
+      "counts_before": {
+        "calls": 1200,
+        "execution_raw_responses": 1201,
+        "execution_attempts": 1201,
+        "execution_settlements": 1201,
+        "research_review_attempts": 9,
+        "policy_evidence_rounds": 62
+      },
+      "counts_after": {
+        "calls": 1200,
+        "execution_raw_responses": 1201,
+        "execution_attempts": 1201,
+        "execution_settlements": 1201,
+        "research_review_attempts": 10,
+        "policy_evidence_rounds": 62
+      },
+      "siblings_unchanged": true,
+      "historical_rows_preserved": true,
+      "partial_query_jobs_preserved": 8,
+      "original_review_status": "insufficient",
+      "new_reviewer_slot": {
+        "count": 1,
+        "model_calls": 0,
+        "reason": "Prepared the next independently bound Review after source progress; paused before invocation."
+      },
+      "validation_note": "The first replay assertion incorrectly prohibited preparing the next independent Reviewer slot. Corrected verification distinguishes new unpaid slot metadata from repeat model calls and verifies every original R1 row remains exact.",
+      "budget_unchanged": true,
+      "next_call_prevented": [
+        "research_reviewer"
+      ],
+      "failed_replays_retained": [
+        "Initial binding rejection before compatibility repair.",
+        "Recovery changed partial queries to blocked; final code preserves both done and partial.",
+        "First final assertion incorrectly prohibited preparing an unpaid next Reviewer slot; corrected verification checks no calls or cost and exact historical preservation."
+      ]
+    },
+    "real_state_boundary": "Offline engineering validation and read-only live preview passed. Existing user authorization permits continuation in the same execution and round, bounded by the unchanged Topic budget and independently reviewed Plan stop. This does not establish scientific qualification.",
+    "history_policy": "Retain every failed validation attempt, original raw response, query, Review, fee and unknown hold; no experiment execution.",
+    "source_version": "7b314531d786b30a98843f35abd35bee773b6509e38af0fecf723900bfd6ba3a",
+    "read_only_live_preflight": {
+      "applicable": true,
+      "writes": 0,
+      "status": "paused",
+      "inflight": 0,
+      "remaining_corrections": 2,
+      "next_action": "resume_original_consumer_after_engineering_repair"
+    }
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "7c56b7fa25514060d2b87c587099e97a74a562df",
+    "source_files": [
+      {
+        "path": "docs/ARCHITECTURE.md",
+        "sha256": "dc7e5b84d0bd5334ead13e61bc8c2b1bb083e81df0e774adf03c531b2279d388"
+      },
+      {
+        "path": "docs/OPERATIONS.md",
+        "sha256": "268060bb8a3454520560cc6494776a0e85d11e3dce917643bff01f3f9b433072"
+      },
+      {
+        "path": "src/edara/framework/execution/capacity_recovery.py",
+        "sha256": "d86e8db05a3029f72dccae6e4796e01ca98a8d18554e312b7e777d96b30dab61"
+      },
+      {
+        "path": "src/edara/framework/execution/operations.py",
+        "sha256": "2b48ab74a23438d730a1a1aeb144c6ac19b6b19e638ea75d6a200aa057551151"
+      },
+      {
+        "path": "src/edara/framework/p1a/client.py",
+        "sha256": "cd7c4670b6af8c3c5a704c2df20b6a084b47cf54242b9c9a3f2ce16212ddf1cd"
+      },
+      {
+        "path": "src/edara/framework/providers/capacity.py",
+        "sha256": "8e3da2620b1501541797cf69fffacc2eea42482d8f06a53b40199220f1f238f2"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "e03e968a76c11c2d6d08025f16794fb11cb067dad85e2c338b18920a002f06cf"
+      },
+      {
+        "path": "tests/framework/test_capacity_bound_reuse.py",
+        "sha256": "71c02ba300583c76c5d205a3e1c86e4b59000d175e9c5eb21ca9ef2400c9a724"
+      },
+      {
+        "path": "tests/framework/test_generic_capacity.py",
+        "sha256": "4f4213a782761160e8591cc5fcf81de8c0f68f74dbf2f508652e8bf513a98600"
+      },
+      {
+        "path": "tests/framework/test_topic_core_workflow.py",
+        "sha256": "3ecb6d87a38656353760af07a4e00ad0dde048d6fd2c5b31fd33d2301113db6c"
+      }
+    ],
+    "source_sha256": "893fd7ded85e173f7dc3380bda33a40ea3c2c289983e3e69b645950f62f73ed3",
+    "source_version": "e3fa974753c2481accb4dadd8da8ba60f3dabc2c4f170052bafccc2c68bfb39f",
+    "changes": [
+      "Reuse the smallest actually exercised successful capacity-recovery ceiling for fresh maximum-policy calls with the exact same frozen model profile.",
+      "Freeze the original operation, processing, raw and profile proof in the existing capacity budget snapshot; dispatch and receipt replay verify it through the original ledger.",
+      "Keep frozen historical requests and all failed/unknown liabilities, scientific verdicts, correction limits and stage gates. No new scheduler, mutable capacity registry or budget exemption.",
+      "Do not infer a ceiling from budget-limited success. New larger inputs can still use the existing bounded capacity recovery; a later observation never requotes an earlier request."
+    ],
+    "tests": {
+      "initial_targeted": {
+        "passed": 34,
+        "failed": 0,
+        "seconds": 2.51,
+        "scope": [
+          "capacity_bound_reuse",
+          "capacity_recovery",
+          "p1a_max_capacity"
+        ]
+      },
+      "related_run": {
+        "passed": 112,
+        "failed": 2,
+        "seconds": 27.45,
+        "scope": [
+          "capacity_bound_reuse",
+          "capacity_recovery",
+          "p1a_max_capacity",
+          "generic_capacity",
+          "schema_capacity_recovery",
+          "execution_operations",
+          "provider_context_rejection"
+        ],
+        "failure_analysis": "Both failures were obsolete immediate outcome_unknown assertions. The unchanged HEAD production modules reproduce both failures: existing pure-model transport recovery preserves the unknown hold and correctly reports budget_exceeded before another send."
+      },
+      "updated_assertions_and_capacity_reuse": {
+        "passed": 24,
+        "failed": 0,
+        "seconds": 23.64,
+        "scope": [
+          "generic_capacity",
+          "capacity_bound_reuse"
+        ]
+      },
+      "final_capacity_reuse": {
+        "passed": 8,
+        "failed": 0,
+        "seconds": 0.92,
+        "includes": "restart, original fee/raw preservation, scientific negative preservation, larger subsequent input, frozen earlier quotes, forged proofs and budget-limited success"
+      },
+      "full_plan_pipeline": {
+        "passed": 1,
+        "failed": 0,
+        "seconds": 88.35,
+        "scope": "Same-round strategy transition; context rejection; capacity recovery; a fresh maximum-policy call reusing the bound; grounded Idea, independent scientific revision and all Method/Proposal/Plan reviews; pause/replay and qualified Plan stop with no experiment."
+      }
+    },
+    "historical_copy": {
+      "status": "ready",
+      "seconds": 24.39,
+      "control_revision": 24,
+      "old_output_limit": 393216,
+      "new_output_limit": 196608,
+      "new_quote_microusd": 535930,
+      "original_operation_unchanged": true,
+      "paid_review_preserved": true,
+      "history_counts_unchanged": true,
+      "budget_unchanged": true,
+      "query_usage_unchanged": true,
+      "real_model_calls": 0,
+      "live_database_writes": 0,
+      "copy_database_writes": 0
+    },
+    "readonly_live_preview": {
+      "status": "ready",
+      "writes": 0,
+      "control_revision": 24,
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 20000000,
+        "blocked": false,
+        "settled_cost_microusd": 11622609,
+        "outstanding_hold_microusd": 5167090,
+        "unknown_hold_microusd": 5167090,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 3210301,
+        "budget_revision": "63fdcb3df56d8d2c717a9686c00e8f5a00ac3d335764a019a7d03184b7999193"
+      },
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "completion_target": "plan_reviewed"
+    },
+    "boundary": "The actual latest Idea review remains needs_revision. Offline Plan completion verifies engineering only. Resume the same authorized scientific execution, retaining all old fees and negative findings, and stop before experiments at qualified Plan or a genuine budget/authorization boundary."
+  }
+}

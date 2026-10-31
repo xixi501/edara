@@ -212,7 +212,8 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             return selected
 
     trace = []
-    profile = fixed_http(monkeypatch, trace)
+    from tests.framework.test_p1a_max_capacity import maximum_profile
+    profile = fixed_http(monkeypatch, trace, profile_override=maximum_profile() if transition else None)
     if transition:
         from edara.framework.providers import live as provider
         from tests.framework.test_capacity_recovery import rejection
@@ -367,6 +368,9 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             assert db.fetchone("SELECT 1 FROM execution_processing WHERE result_json LIKE '%json-open-fenced-object/v1%'")
             assert db.fetchone("SELECT 1 FROM execution_processing WHERE json_extract(result_json,'$.protocol')=? AND status='valid'",
                                ('model-capacity-recovery/v1',))
+            assert db.fetchone("SELECT 1 FROM execution_operations WHERE "
+                "json_extract(prepared_json,'$.capacity_decision.budget_snapshot.observed_output_bound.protocol')=?",
+                ('observed-output-bound/v1',))
         instances = [{'workspace': workspace, 'dispatcher': dispatcher}]
         verify_topic(workspace, instances)
         calls = dispatcher.dispatched

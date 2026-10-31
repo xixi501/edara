@@ -179,6 +179,8 @@ def _configured_profiles(value) -> list[dict]:
 
 def _profile_authorized(conn, config, profile, request):
     """Dispatch and receipt replay share one child-profile authority check."""
+    from .capacity_recovery import validate_observed_bound
+    validate_observed_bound(conn, profile.model_dump(mode='json'), request)
     profiles = _configured_profiles(config)
     if request.get('capacity_recovery'):
         from .capacity_recovery import validate_request

@@ -4,6 +4,8 @@
 
 原始纯模型调用收到完整 HTTP 400／413／422 上下文拒绝且没有答案时，`model-capacity-recovery/v1` 复用原 `output_correction` 命令槽位。每个剩余槽位把实际拒绝请求的输出上限减半；原消息、schema、Reviewer 身份和冻结配置不变。容量恢复、字段纠错和任务重规划共享两次额外回合，控制、材料及预算检查继续生效。恢复回执绑定原拒绝 raw 与实际消费的成功 raw；完整成功答案结束容量恢复，科学否定不能触发整份重生成。
 
+新请求的原最大容量规划器可读取同一冻结 model profile 已成功的容量恢复回执，将 `observed-output-bound/v1` 作为额外输出上限，冻结在原 `capacity_decision.budget_snapshot.observed_output_bound` 中。派发和回执重放验证原 operation、processing、成功 raw、profile 摘要及实际使用的上限；预算限制导致未实际试到该上限时不复用。没有新增账本或调度器，历史请求仍使用原 wire／报价／配置；科学意见、失败和未知费用不改写。此上限只是后续分配的保守约束，不声称新输入已精确计数或必然适配上下文，更大的新输入仍按原有界容量恢复处理。
+
 费用占用与未决副作用分别判定。来源、候选依赖、Core 材料及任务隔离共同调用 R2 的 `retained_liabilities.unresolved`，按所属 job 与 continuation 核验；已验证拒绝的全额未知费用仍占预算，但不伪装成未确认发送。未经恢复回执证明的未知传输继续阻塞。原科学消费者与 Gate 决定成功结果是否足以晋升。
 
 字段纠错的完整 provider 容量拒绝沿原 `output-correction/v8` 槽位恢复：原拒绝保留为失败 processing，下一原槽位只把该次输出上限减半，复用已有 child profile reduction。输入材料、科学判断和原配置不变；派发和响应重放共用配置授权校验。只有完整错误响应、原请求／raw／费用／槽位均可核验时才保留未知费用并允许其他合法工作，未知传输不能获得此资格。R1 首次消费、恢复与资格检查统一核验 `consumed_output_receipt`，不能只读未纠错原响应。

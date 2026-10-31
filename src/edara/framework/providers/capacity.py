@@ -106,6 +106,13 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         if price_source.scheme != "https" or not price_source.netloc or price_source.username or price_source.password:
             raise FrameworkError("model_not_ready", "Input ceiling reservation requires explicit pricing evidence")
     budget = _budget(capacity_budget)
+    observed = budget.get('observed_output_bound')
+    if observed is not None and (not isinstance(observed, dict)
+            or observed.get('protocol') != 'observed-output-bound/v1'
+            or observed.get('profile_sha256') != digest(profile.model_dump(mode='json'))
+            or type(observed.get('output_limit')) is not int
+            or not 1 <= observed['output_limit'] <= profile.max_output_tokens):
+        raise FrameworkError('capacity_bound_unbound', 'Observed output capacity must bind this profile and a positive smaller ceiling')
 
     def candidate(output):
         actual = {**body, "max_tokens": output}
@@ -118,7 +125,8 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         return [name for name, blocked in (
             ("endpoint", output > profile.max_output_tokens),
             ("context", (0 if uncounted else inputs) + output + profile.context_margin > profile.context_window),
-            ("budget", quote.cost_bound_microusd > budget["available_microusd"])) if blocked]
+            ("budget", quote.cost_bound_microusd > budget["available_microusd"])) if blocked] + (
+                ['observed_output_bound'] if observed and output > observed['output_limit'] else [])
 
     first = candidate(1)
     impossible = blockers(1, first[2], first[3])

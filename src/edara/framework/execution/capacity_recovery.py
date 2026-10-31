@@ -13,6 +13,49 @@ from .store import canonical, digest, has_table, now, row, transaction
 
 PROTOCOL = 'model-capacity-recovery/v1'
 FIELD = 'capacity_recovery'
+BOUND_PROTOCOL = 'observed-output-bound/v1'
+
+
+def _observed_bound(conn, operation_id, profile):
+    """Reuse transport capacity, not the earlier task's scientific answer."""
+    from .operations import OperationService
+    origin = OperationService(conn).get(operation_id)
+    if not origin or origin['profile'] != profile:
+        raise FrameworkError('capacity_bound_unbound', 'Observed capacity belongs to another frozen model profile')
+    proof = receipt(conn, operation_id)
+    if not proof:
+        raise FrameworkError('capacity_bound_unbound', 'Observed capacity needs a verified successful recovery receipt')
+    child = OperationService(conn).get(proof['correction_operation_id'])
+    ceiling = proof['capacity_recovery']['capacity']['max_output_tokens']
+    if child['prepared']['output_limit'] != ceiling:
+        return None  # A smaller budget allocation did not exercise this ceiling.
+    return {'protocol': BOUND_PROTOCOL, 'operation_id': operation_id,
+            'processing_id': proof['correction_receipt_id'], 'raw_id': proof['raw_id'],
+            'profile_sha256': digest(profile), 'output_limit': ceiling}
+
+
+def observed_bound(conn, profile):
+    """Read existing receipts only; old operations retain their original quote."""
+    if not has_table(conn, 'execution_processing'):
+        return None
+    from .store import rows
+    values = []
+    for saved in rows(conn, "SELECT DISTINCT p.operation_id FROM execution_processing p "
+                      "JOIN execution_operations o ON o.operation_id=p.operation_id "
+                      "WHERE o.profile_json=? AND p.status='valid' AND json_extract(p.result_json,'$.protocol')=?",
+                      (canonical(profile), PROTOCOL)):
+        bound = _observed_bound(conn, saved['operation_id'], profile)
+        if bound:
+            values.append(bound)
+    return min(values, key=lambda v: (v['output_limit'], v['operation_id'])) if values else None
+
+
+def validate_observed_bound(conn, profile, request):
+    decision = (request.get('prepared') or {}).get('capacity_decision') or {}
+    bound = (decision.get('budget_snapshot') or {}).get('observed_output_bound')
+    if bound is not None:
+        if not isinstance(bound, dict) or bound != _observed_bound(conn, bound.get('operation_id'), profile):
+            raise FrameworkError('capacity_bound_unbound', 'The output bound must retain its exact successful recovery proof')
 
 
 def _basis(conn, operation_id, number):

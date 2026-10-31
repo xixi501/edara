@@ -231,11 +231,14 @@ class LiveModelClient:
         if available < 0:
             raise FrameworkError("budget_exceeded", "An authorized R2 budget scope has no available capacity")
         kind = kind or job["kind"]
+        from ..execution.capacity_recovery import observed_bound
+        observed = observed_bound(self.db.conn, self.profile.model_dump(mode="json"))
         return {"schema_version": BUDGET_SCHEMA,
                 "operation_id": self._logical_operation_id(system, user, job_id, kind, output_contract),
                 "run_id": job["execution_id"], "task_id": job_id, "campaign_id": "topic",
                 "available_microusd": available, "task_calls_remaining": None,
-                "action_scope_id": job["action_scope_id"], "scopes": scopes}
+                "action_scope_id": job["action_scope_id"], "scopes": scopes,
+                **({"observed_output_bound": observed} if observed else {})}
 
     def prepare_json(self, system: str, user: str, *, job_id: str | None = None,
                      kind: str | None = None, capacity_budget: dict | None = None, output_contract=None):

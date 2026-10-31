@@ -38325,6 +38325,14 @@
           "reason": "A real candidate needs one more search after the inherited stage quota is exhausted. Reuse original author/review routing to revise an unsent draft within recorded source capacity, keeping all Topic/RQ constraints, scientific judgments, historical quotas and costs. Preserve old request contracts and use ordinary stale-work replanning for the superseded stopping decision.",
           "source_sha256": "fbb225ad85ec33a831b6a6b5b6f8c526c540cbe2bb68f574ff5434019fb122f0",
           "source_version": "58f3d6074840e11e960ccbbd7dc5f0d5344d9f024bd8c83b782338fae1a9e0d2"
+        },
+        "capacity_bound_reuse": {
+          "status": "accepted",
+          "baseline_commit": "7c56b7fa25514060d2b87c587099e97a74a562df",
+          "evidence": "evaluation/manifests/capacity-bound-reuse-20261101.json#maintenance",
+          "reason": "A fresh Reviewer again starts with a maximum completion allocation already rejected by this endpoint. Reuse verified successful capacity-recovery receipts as an additional bound in existing maximum planning; retain original profiles, frozen requests, review judgments, shared retry slots and all fees.",
+          "source_sha256": "893fd7ded85e173f7dc3380bda33a40ea3c2c289983e3e69b645950f62f73ed3",
+          "source_version": "e3fa974753c2481accb4dadd8da8ba60f3dabc2c4f170052bafccc2c68bfb39f"
         }
       }
     }

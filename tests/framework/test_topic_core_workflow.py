@@ -61,8 +61,10 @@ def prepare_case(parent, *, predecessor_status="waiting", policy=None):
         generator.close()
 
 
-def fixed_http(monkeypatch,trace):
+def fixed_http(monkeypatch,trace, *, profile_override=None):
     profile=_fixed_atom_http(monkeypatch,trace)
+    if profile_override is not None:
+        profile=profile_override
     from edara.framework.providers import live as provider
     old_send=provider.send_raw
     async def send(prepared,configured):

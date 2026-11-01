@@ -66,9 +66,17 @@ class ResearchActions:
                 require_decision(decision, self._plan_action_view(decision))
             else:
                 from .research_observation import snapshot
-                require_decision(decision, snapshot(self.db.conn, budget_microusd=decision.get("budget_microusd", 0)))
-        if (decision.get('parameters') or {}).get('reopen_contract') == 'qualified-plan-reopen/v1':
-            from .reopening import verify_reopen
+                view = snapshot(self.db.conn, budget_microusd=decision.get("budget_microusd", 0))
+                if (decision.get('parameters') or {}).get('reopen_basis'):
+                    from .reopening import candidates
+                    # The owning action may already have admitted this fact.
+                    # verify_reopen below checks its exact job ancestry; menus
+                    # continue excluding facts consumed by another action.
+                    view['plan_reopen_candidates'] = candidates(self.db.conn, decision.get('target_version'),
+                        (current_context(self.db.conn) or {}).get('execution_id'), include_consumed=True)
+                require_decision(decision, view)
+        from .reopening import verify_reopen, PROTOCOLS as REOPEN_PROTOCOLS
+        if (decision.get('parameters') or {}).get('reopen_contract') in REOPEN_PROTOCOLS:
             verify_reopen(self.db.conn, decision)
         contract = self.research.current_contract()
         if not contract or contract["version_id"] != decision.get("contract_version"):
@@ -768,16 +776,16 @@ class ResearchActions:
             from .experiment_actions import author_materials
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
+        if (decision.get('parameters') or {}).get('reopen_basis'):
+            from .reopening import source_for_basis
+            packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],
+                (current_context(self.db.conn) or {}).get('execution_id'))
         if kind == "experiment_plan":
             from .author_contract import configure_plan_packet
             from .author_review import author_task_strategy
             packet['task']['strategy'] = author_task_strategy(self.db.conn, decision)
             target_record = self.research.get_version(decision['target_version']) if decision.get('target_version') else None
             packet['plan_requirements'] = target_record['requirements'] if target_record else list(self.dispatcher.requirements or [])
-            if (decision.get('parameters') or {}).get('reopen_basis'):
-                from .reopening import source_for_basis
-                packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],
-                    (current_context(self.db.conn) or {}).get('execution_id'))
             if decision.get('target_version') and any(t.get('proposed_analysis') for t in packet.get('experimental_materials',{}).get('design_tasks',[])):
                 packet['retain_plan_version']=decision['target_version']
             qualification = self.research.eligibility(target_record['version_id']) if target_record else {}

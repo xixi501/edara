@@ -78,6 +78,7 @@ def scientific_binding(view):
             **({'active_path_revision': view['research_tree']['active_path_revision']} if view.get('research_tree') else {}),
             **({'topic_core_material_signature':view['topic_core_material_signature']} if 'topic_core_material_signature' in view else {}),
             **({'search_recovery_protocol': view['search_recovery_protocol']} if 'search_recovery_protocol' in view else {}),
+            **({'qualified_reopen_protocol': view['qualified_reopen_protocol']} if 'qualified_reopen_protocol' in view else {}),
             "experimental_inputs": view.get("experiments", {}).get("scientific_snapshot", {})}
 
 
@@ -535,6 +536,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
         from .search_obligations import current_policy, CANDIDATE_PROTOCOL, SOURCE_RECOVERY
         if current_policy(conn) == CANDIDATE_PROTOCOL:
             binding['search_recovery_protocol'] = SOURCE_RECOVERY
+            from .reopening import RESEARCH_PROTOCOL
+            binding['qualified_reopen_protocol'] = RESEARCH_PROTOCOL
         token = digest(binding)
         search_queries, search_directions = [], []
         if has_table(conn, "topic_briefs"):
@@ -546,7 +549,7 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                     search_queries.extend(direction.get("queries", []))
         search_queries = list(dict.fromkeys(search_queries))
         view = {"schema_version": "policy-research/v1", "task_constraint_protocol": TASK_CONSTRAINT_PROTOCOL,
-                **({'search_recovery_protocol': binding['search_recovery_protocol']} if 'search_recovery_protocol' in binding else {}),
+                **{key: binding[key] for key in ('search_recovery_protocol', 'qualified_reopen_protocol') if key in binding},
                 "offer_protocol": protocol, "observation_id": "obs-" + token[:24],
                 "material_window_version": "material-window/v1",
                 "search_queries": search_queries, "search_directions": search_directions,
@@ -693,6 +696,11 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             view["pending_author_reviews"] = pending_author_reviews(conn, ResearchService(conn))
         from .current_state import enrich
         view = enrich(conn, view, execution_id=execution_id)
+        if view.get('qualified_reopen_protocol'):
+            from .reopening import candidates, KINDS
+            view['plan_reopen_candidates'] = [source for version in view.get('research', {}).get('artifacts', [])
+                if version['kind'] in KINDS and version.get('eligibility', {}).get('qualification') == 'eligible'
+                for source in candidates(conn, version['version_id'], execution_id=execution_id)]
         if display_tree:
             view['completion_target'] = view['research_tree'].get('completion_target', 'preparation_ready')
         from .failure_recovery import current as current_failures
@@ -701,6 +709,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             'Treat task failures as planning input. Preserve valid paid results, scientific judgments and cumulative budgets. '
             'Use remaining bounded correction or an independent executable alternative. Do not repeat isolated tasks. '
             'Public-paper acquisition failure calls for another source or abandoning that source, never user-supplied papers. '
+            'Advance qualified research toward the next authorized stage. Reopening a qualified artifact requires '
+            'a newly recorded scientific basis; old limitations already accepted by its Review do not justify repeating it. '
             'An authorized CoreSet revision requires a new independent review and disclosure of uncovered questions. '
             'Pause only when no legal path remains, or budget, authorization or uncertain side effects require it.')
         if protocol == "research/offers-v2" and include_action_menu:

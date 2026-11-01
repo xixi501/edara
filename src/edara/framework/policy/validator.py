@@ -99,13 +99,11 @@ def validate_research(decision, observation, *, remaining_microusd):
     errors = []
     if decision.review_policy_version and decision.review_policy_version != observation.get("review_policy_version"):
         errors.append("review policy changed after this decision was frozen")
-    from .action_contract import decision_diagnostics
+    from .action_contract import decision_diagnostics, decision_operation
     errors.extend(item["code"] + " at " + item["field_path"] for item in decision_diagnostics(decision, observation))
     from .offers import PROTOCOL, binding_errors
     if decision.command_protocol == PROTOCOL:
-        operation = ("withdraw" if decision.parameters.get("operation") == "withdraw" else
-                     "fork" if decision.parameters.get("fork") else
-                     decision.parameters.get('tree_operation') or decision.parameters.get("status", ""))
+        operation = decision_operation(decision.model_dump(mode="json"))
         errors.extend(binding_errors(decision.action, decision.artifact_kind, operation,
                                      decision.target_version, decision.parent_versions, observation))
         if decision.action in {"author_artifact", "assess_evidence"}:
@@ -150,8 +148,9 @@ def validate_research(decision, observation, *, remaining_microusd):
     if decision.action in {"author_artifact", "seek_evidence", "assess_evidence", "synthesize_study", "execute_experiment"}:
         if not decision.proposed_change or not decision.expected_information_or_resolution:
             errors.append("research investment needs a concrete change and expected information or resolution")
-        reopening = (decision.action=='author_artifact' and decision.artifact_kind=='experiment_plan'
-                     and decision.parameters.get('reopen_contract')=='qualified-plan-reopen/v1'
+        from .reopening import PROTOCOLS as REOPEN_PROTOCOLS
+        reopening = (decision.action=='author_artifact'
+                     and decision.parameters.get('reopen_contract') in REOPEN_PROTOCOLS
                      and bool(decision.parameters.get('reopen_basis')))
         atom_bound = False
         batch_targets = decision.parameters.get('members', []) if decision.action == 'seek_evidence' else []
@@ -258,7 +257,7 @@ def require_valid(decision: PolicyDecision, observation: dict, *, allow_new_vers
     if errors:
         error = FrameworkError("invalid_policy_decision", "; ".join(errors))
         if observation.get("schema_version") == "policy-research/v1":
-            from .action_contract import decision_diagnostics
+            from .action_contract import decision_diagnostics, decision_operation
             diagnostics = decision_diagnostics(decision, observation)
             if diagnostics:
                 error.diagnostics = {"classification": "task_contract", "failures": diagnostics, "next_action": "observe_again"}

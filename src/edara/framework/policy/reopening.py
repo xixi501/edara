@@ -1,4 +1,4 @@
-"""Saved facts can reopen a qualified Plan; a newly written concern cannot."""
+"""Saved facts reopen qualified research through the original admission ledger."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -8,6 +8,33 @@ from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table, row, rows
 
 PROTOCOL = 'qualified-plan-reopen/v1'
+RESEARCH_PROTOCOL = 'qualified-research-reopen/v1'
+PROTOCOLS = {PROTOCOL, RESEARCH_PROTOCOL}
+KINDS = {'idea', 'method', 'proposal', 'experiment_plan'}
+
+
+def editable_fields(kind):
+    from ..research.service import P2IdeaDraft, MethodDraft, ProposalDraft
+    from ..experiments.models import ExperimentPlan
+    from .plan_revision import LOCKED_FIELDS
+    model = {'idea': P2IdeaDraft, 'method': MethodDraft, 'proposal': ProposalDraft, 'experiment_plan': ExperimentPlan}[kind]
+    return set(model.model_fields) - (LOCKED_FIELDS if kind == 'experiment_plan' else set())
+
+
+def guarded(view, version):
+    return (version['kind'] == 'experiment_plan' and view.get('projection') == 'current-task/v1'
+            or view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL and version['kind'] in KINDS)
+
+
+def advancing(view):
+    """Prefer the qualified current frontier over another same-basis Idea."""
+    if view.get('qualified_reopen_protocol') != RESEARCH_PROTOCOL:
+        return False
+    active = set((view.get('research_tree') or {}).get('active_version_ids', []))
+    versions = [v for v in view.get('research', {}).get('artifacts', []) if v['version_id'] in active]
+    parents = {d['version_id'] for v in versions for d in v.get('dependencies', [])}
+    return any(v['version_id'] not in parents and v.get('eligibility', {}).get('qualification') == 'eligible'
+               for v in versions)
 
 
 def _evidence_fingerprint(evidence):
@@ -37,7 +64,7 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
     from ..research.service import ResearchService
     from ..research.reviews import get_bundle
     research = ResearchService(conn); version = research.get_version(target_version)
-    if (not version or version['kind']!='experiment_plan' or
+    if (not version or version['kind'] not in KINDS or
             (research.head(version['artifact_id']) or {}).get('version_id')!=target_version): return []
     qualification = research.eligibility(target_version)
     if qualification.get('qualification')!='eligible' or not qualification.get('review_completed'): return []
@@ -48,7 +75,7 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
         if not _after(created,boundary) or not include_consumed and _used(conn,target_version,identity): return
         result.append({'target_version':target_version,'trigger_kind':kind,'trigger_ref':identity,
                        'source_sha256':digest(source),'created_at':created,'review_bundle_id':bundle['bundle_id']})
-    if has_table(conn,'experiment_preparation_steps'):
+    if version['kind'] == 'experiment_plan' and has_table(conn,'experiment_preparation_steps'):
         for record in rows(conn,"SELECT s.id,s.payload_json,s.created_at,j.execution_id FROM experiment_preparation_steps s "
                            "JOIN jobs j ON j.job_id=s.job_id WHERE s.plan_version_id=?",(target_version,)):
             fact=json.loads(record['payload_json']);outcome=fact.get('outcome') or {}
@@ -65,6 +92,9 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
         used_hashes={_evidence_fingerprint(e) for e in version.get('evidence',[])}
         for record in rows(conn,"SELECT evidence_id,created_at FROM evidence WHERE status='admitted' "
                           "AND review_status IN ('accepted','accepted_with_limits') AND created_at>?",(boundary,)):
+            from . import research_rounds
+            if not research_rounds.allows_evidence(conn, record['evidence_id'], round_id=research_rounds.version_round(version)):
+                continue
             try: evidence=research._evidence(record['evidence_id'])
             except FrameworkError: continue
             if _evidence_fingerprint(evidence) not in used_hashes:
@@ -74,11 +104,40 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
         for record in rows(conn,"SELECT a.response_id,a.data_json,a.created_at,q.data_json AS request_json FROM policy_science_responses a "
                            "JOIN policy_science_requests q ON q.request_id=a.request_id WHERE a.created_at>?",(boundary,)):
             response=json.loads(record['data_json']);request=json.loads(record['request_json']);answer=response.get('answer')
+            is_plan = version['kind'] == 'experiment_plan'
+            # The original request API stores its exact artifact target under
+            # plan_version_id, including non-Plan request_user_input actions.
             if (request.get('plan_version_id')!=target_version or not isinstance(answer,dict)
-                    or answer.get('resolution')!='revise_plan' or response.get('actor') in {None,'system','policy'}): continue
+                    or answer.get('resolution')!=('revise_plan' if is_plan else 'revise_research')
+                    or response.get('actor') in {None,'system','policy'}): continue
             if execution_id and request.get('execution_id') not in {None,execution_id}: continue
             add('user_change',record['response_id'],{'request':request,'response':response},record['created_at'])
             if result and result[-1]['trigger_ref']==record['response_id']:result[-1]['summary']=answer.get('reason') or answer.get('message') or request.get('question')
+    if version['kind'] != 'experiment_plan':
+        from ..research.reviews import evaluate_bundle
+        from . import research_rounds
+        for saved in rows(conn, 'SELECT bundle_id FROM research_review_bundles WHERE created_at>?', (boundary,)):
+            finding = get_bundle(conn, saved['bundle_id'])
+            descendant = research.get_version(finding['binding']['version_id'])
+            if (not descendant or research_rounds.version_round(descendant) != research_rounds.version_round(version)
+                    or (research.head(descendant['artifact_id']) or {}).get('version_id') != descendant['version_id']):
+                continue
+            pending, visited = list(descendant.get('dependencies', [])), set()
+            while pending:
+                identity = pending.pop()['version_id']
+                if identity in visited: continue
+                visited.add(identity)
+                parent = research.get_version(identity)
+                pending.extend((parent or {}).get('dependencies', []))
+            if target_version not in visited: continue
+            qualification = research.eligibility(descendant['version_id'])
+            if (qualification.get('qualification') != 'ineligible' or not qualification.get('review_completed')
+                    or qualification.get('review_bundle_id') != finding['bundle_id']): continue
+            source = {'binding': finding['binding'], 'assessment': evaluate_bundle(conn, finding['bundle_id'])}
+            add('review_finding', finding['bundle_id'], source,
+                max(a.get('finished_at') or finding['created_at'] for a in finding['attempts']))
+            if result and result[-1]['trigger_ref'] == finding['bundle_id']:
+                result[-1]['summary'] = 'Independent downstream Review identified unresolved scientific findings.'
     return result
 
 
@@ -90,6 +149,9 @@ def source_for_basis(conn, basis, execution_id=None):
     identity=basis['trigger_ref']
     if basis['trigger_kind']=='implementation_finding':
         saved=row(conn,'SELECT payload_json FROM experiment_preparation_steps WHERE id=?',(identity,));body=json.loads(saved['payload_json'])
+    elif basis['trigger_kind']=='review_finding':
+        from ..research.reviews import get_bundle, evaluate_bundle
+        body={'binding':get_bundle(conn,identity)['binding'],'assessment':evaluate_bundle(conn,identity)}
     elif basis['trigger_kind']=='new_evidence':
         from ..research.service import ResearchService
         body=ResearchService(conn)._evidence(identity)
@@ -101,15 +163,13 @@ def source_for_basis(conn, basis, execution_id=None):
     return {**selected,'body':body}
 
 
-def basis_errors(basis, target_version, available, payload=None):
+def basis_errors(basis, target_version, available, payload=None, *, kind='experiment_plan'):
     if not isinstance(basis,dict) or set(basis)!={'target_version','trigger_kind','trigger_ref','affected_fields','reason'}:
         return ['qualified_plan_reopen_basis_required']
     candidate=next((x for x in available if all(x.get(k)==basis.get(k) for k in ('target_version','trigger_kind','trigger_ref'))),None)
     if candidate is None or basis['target_version']!=target_version: return ['qualified_plan_reopen_source_invalid']
     fields=basis['affected_fields']
-    from ..experiments.models import ExperimentPlan
-    from .plan_revision import LOCKED_FIELDS
-    allowed=set(ExperimentPlan.model_fields)-LOCKED_FIELDS
+    allowed=editable_fields(kind)
     if (not isinstance(fields,(list,tuple)) or not fields
             or not all(isinstance(f,str) and f in allowed for f in fields) or len(fields)!=len(set(fields))
             or not isinstance(basis['reason'],str) or len(basis['reason'].strip())<3):
@@ -120,14 +180,14 @@ def basis_errors(basis, target_version, available, payload=None):
 def verify_reopen(conn, decision):
     """Dispatch/publication hook; historical decisions without this marker are unchanged."""
     params=decision.get('parameters') or {}
-    if params.get('reopen_contract')!=PROTOCOL: return
+    if params.get('reopen_contract') not in PROTOCOLS: return
     from ..execution.context import current_context
     from ..research.service import ResearchService
     target=decision.get('target_version');research=ResearchService(conn)
     if research.eligibility(target).get('qualification')!='eligible': return
     context=current_context(conn) or {};basis=params.get('reopen_basis')
     available=candidates(conn,target,context.get('execution_id'),include_consumed=True)
-    failures=basis_errors(basis,target,available)
+    failures=basis_errors(basis,target,available,kind=research.get_version(target)['kind'])
     if failures: raise FrameworkError(failures[0],'A qualified design needs a new saved source before reopening')
     source=next(x for x in available if x['trigger_ref']==basis['trigger_ref'])
     if source['source_sha256']!=params.get('reopen_source_sha256'):

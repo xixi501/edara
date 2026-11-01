@@ -141,6 +141,7 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
     # The same packet-reference contract must survive every stage consumer.
     original_opinion = FakeStageClient.response
     typed_review_stages = set()
+    qualified_progress_stages = set()
     partial_versions = []
     source_revision = source_cap or source_binding
     def cite_actual_question(self, request):
@@ -159,6 +160,15 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
         def select(self, offers, observation, **kwargs):
             assert len(self.selections) < 40, 'No progress: ' + repr(self.selections[-3:])
             enabled = [o for o in offers if o['enabled']]
+            from edara.framework.policy.reopening import advancing, RESEARCH_PROTOCOL
+            assert observation['qualified_reopen_protocol'] == RESEARCH_PROTOCOL
+            qualified = {v['version_id']: v['kind'] for v in observation['research']['artifacts']
+                         if v['eligibility']['qualification'] == 'eligible'}
+            qualified_progress_stages.update(qualified.values())
+            assert not any(o['action'] == 'author_artifact' and o['target_version'] in qualified
+                           and o['operation'] in {'revise', 'fork'} for o in enabled)
+            if advancing(observation):
+                assert not any(o['artifact_kind'] == 'idea' and o['operation'] == 'create' for o in enabled)
             assert not any(o['operation'] in {'paper_selection', 'core_draft', 'core_review', 'core_exploration'} for o in enabled)
             search = observation['search_obligations']
             active = [c for c in observation['candidates'] if c['version_id'] in observation['research_tree']['active_version_ids']]
@@ -377,6 +387,7 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             result = loop.run()
         assert result['status'] == 'plan_reviewed', result
         assert typed_review_stages >= {'idea', 'method', 'proposal', 'experiment_plan'}
+        assert qualified_progress_stages >= {'idea', 'method', 'proposal', 'experiment_plan'}
         assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?', (screened[0]['job_id'],))) == screened[0]
         assert screen_calls and [dict(r) for r in db.fetchall('SELECT * FROM calls WHERE job_id=? ORDER BY rowid',
             (screened[0]['job_id'],))] == screen_calls

@@ -128,6 +128,13 @@ class ReopenPlanAuthorTask(PlanAuthorTask):
     problem_refs: tuple[str, ...] = ()
     reopen_basis: ReopenBasis
 
+class ResearchReopenBasis(ReopenBasis):
+    trigger_kind: Literal['new_evidence','user_change','review_finding']
+
+class ReopenAuthorTask(AuthorTask):
+    problem_refs: tuple[str, ...] = ()
+    reopen_basis: ResearchReopenBasis
+
 class ReviewTask(ReadTask):
     approach: str | None = None
     expected_information: str | None = None
@@ -365,6 +372,8 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
         return InitialIdeaTask
     if action == "author_artifact" and kind == "experiment_plan":
         return ReopenPlanAuthorTask if operation == 'reopen' else PlanAuthorTask
+    if action == 'author_artifact' and operation == 'reopen':
+        return ReopenAuthorTask
     return action_spec(action).task
 
 
@@ -384,6 +393,9 @@ def reference_fields(action, operation="", *, input_contract=None, disposition_c
         return (*action_spec(action).references, PLAN_RQS, *(
             (ReferenceField('reopen_basis.trigger_ref',('design_trigger',),('$defs','ReopenBasis','properties','trigger_ref')),)
             if operation=='reopen' else ()))
+    if action == 'author_artifact' and operation == 'reopen':
+        return (*action_spec(action).references,
+            ReferenceField('reopen_basis.trigger_ref',('design_trigger',),('$defs','ResearchReopenBasis','properties','trigger_ref')))
     return (PROBLEMS,) if action == "select_candidate" and operation == "withdraw" else action_spec(action).references
 
 
@@ -414,11 +426,11 @@ def _walk(value, parts, path="research_task"):
 def task_schema(action, operation, kind, target, catalog, *, input_contract=None, disposition_contract=None):
     typ = task_type(action, operation, kind, target, input_contract=input_contract, disposition_contract=disposition_contract)
     schema = typ.model_json_schema()
-    if typ is ReopenPlanAuthorTask:
-        from ..experiments.models import ExperimentPlan
-        from .plan_revision import LOCKED_FIELDS
-        schema['$defs']['ReopenBasis']['properties']['target_version']={'const':target}
-        schema['$defs']['ReopenBasis']['properties']['affected_fields']['items']={'enum':sorted(set(ExperimentPlan.model_fields)-LOCKED_FIELDS)}
+    if typ in {ReopenPlanAuthorTask, ReopenAuthorTask}:
+        from .reopening import editable_fields
+        definition = 'ReopenBasis' if typ is ReopenPlanAuthorTask else 'ResearchReopenBasis'
+        schema['$defs'][definition]['properties']['target_version']={'const':target}
+        schema['$defs'][definition]['properties']['affected_fields']['items']={'enum':sorted(editable_fields(kind))}
     fields = reference_fields(action, operation, input_contract=input_contract, disposition_contract=disposition_contract, artifact_kind=kind) if input_contract in SCOPED_INPUT_CONTRACTS else (
         (EVIDENCE, MOTIVATION) if typ is InitialIdeaTask else ())
     for field in fields:
@@ -628,6 +640,12 @@ def binding_errors(action, kind, operation, target, parents, view):
         if (version and any(p['version_id'] == target for p in view.get('pending_author_reviews', []))
                 and not source_revision(view, target)):
             errors.append('author_review_required')
+        from .reopening import RESEARCH_PROTOCOL, advancing
+        if (version and view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL
+                and version.get('eligibility', {}).get('qualification') == 'eligible' and operation != 'reopen'):
+            errors.append('qualified_plan_requires_new_basis' if version['kind'] == 'experiment_plan' else 'qualified_research_requires_new_basis')
+        if kind == 'idea' and not target and advancing(view):
+            errors.append('qualified_route_progress_available')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):
             errors.append('artifact_kind_outside_design_protocol')
         if (kind == 'experiment_plan' and (view.get('research_tree') or {}).get('completion_target') == 'plan_reviewed'
@@ -682,6 +700,17 @@ def binding_errors(action, kind, operation, target, parents, view):
     return errors
 
 
+def decision_operation(value):
+    """Read the compiled operation identically in all validation paths."""
+    params = value.get('parameters', {})
+    if value['action'] == 'author_artifact' and params.get('reopen_basis'):
+        return 'reopen'
+    if value['action'] == 'seek_evidence':
+        return 'atom_evidence_batch' if params.get('members') else 'atom_evidence' if params.get('evidence_target') else 'search'
+    return ('withdraw' if params.get('operation') == 'withdraw' else 'fork' if params.get('fork')
+            else params.get('tree_operation') or params.get('status', ''))
+
+
 def decision_diagnostics(value, view):
     """Validate machine bindings against current material without a new Gate."""
     value = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
@@ -695,13 +724,13 @@ def decision_diagnostics(value, view):
     spec, catalog = action_spec(value["action"]), reference_catalog(view)
     identities = {item["id"]: item for item in catalog.values()}
     failures = []
-    if value.get('action')=='author_artifact' and value.get('artifact_kind')=='experiment_plan':
-        from .reopening import PROTOCOL as REOPEN_PROTOCOL, basis_errors
+    if value.get('action')=='author_artifact':
+        from .reopening import PROTOCOLS as REOPEN_PROTOCOLS, basis_errors
         target=next((v for v in view.get('research',{}).get('artifacts',[]) if v['version_id']==value.get('target_version')),None)
-        if (value.get('parameters',{}).get('reopen_contract')==REOPEN_PROTOCOL and target
+        if (value.get('parameters',{}).get('reopen_contract') in REOPEN_PROTOCOLS and target
                 and target.get('eligibility',{}).get('qualification')=='eligible'):
             failures.extend({'code':code,'field_path':'parameters.reopen_basis','correctable':False,'allowed_changes':[]}
-                for code in basis_errors(value.get('parameters',{}).get('reopen_basis'),target['version_id'],view.get('plan_reopen_candidates',[])))
+                for code in basis_errors(value.get('parameters',{}).get('reopen_basis'),target['version_id'],view.get('plan_reopen_candidates',[]),kind=target['kind']))
             basis=value.get('parameters',{}).get('reopen_basis') or {}
             source=next((c for c in view.get('plan_reopen_candidates',[]) if c.get('trigger_ref')==basis.get('trigger_ref')),None)
             if source and source.get('source_sha256')!=value['parameters'].get('reopen_source_sha256'):
@@ -743,11 +772,7 @@ def decision_diagnostics(value, view):
         if value["action"] == "admit_evidence":
             kinds = {"uploads": ("upload",), "sections": ("paper",)}.get(value.get("parameters", {}).get("source"), ("source",))
         check(value["target"], kinds, "target")
-    operation = ("withdraw" if value.get("parameters", {}).get("operation") == "withdraw" else
-                 "fork" if value.get("parameters", {}).get("fork") else value.get("parameters", {}).get('tree_operation') or value.get("parameters", {}).get("status", ""))
-    if value['action'] == 'seek_evidence':
-        operation = ('atom_evidence_batch' if value.get('parameters',{}).get('members') else
-                     'atom_evidence' if value.get('parameters',{}).get('evidence_target') else 'search')
+    operation = decision_operation(value)
     if spec.required_target and not value.get("target") and operation != "withdraw":
         failures.append({"code": "action_target_required", "field_path": "target", "expected": list(spec.target_kinds),
                          "actual_ref_kind": None, "correctable": False, "allowed_changes": []})

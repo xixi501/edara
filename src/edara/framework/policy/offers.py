@@ -466,15 +466,17 @@ def offers_from_view(view):
         pending = next((p for p in view.get('technical_pending', []) if p.get('version_id') == target), None)
         parents = [d['version_id'] for d in item.get('dependencies', [])]
         add('inspect', op='version', target=target, summary='Inspect exact version '+item['artifact_id'])
-        guarded_plan = kind=='experiment_plan' and view.get('projection')=='current-task/v1'
+        from .reopening import guarded, PROTOCOL as PLAN_REOPEN, RESEARCH_PROTOCOL
+        guarded_plan = guarded(view, item)
         reopen = [b for b in view.get('plan_reopen_candidates',[]) if b.get('target_version')==target]
-        params = {'reopen_contract':'qualified-plan-reopen/v1'} if guarded_plan else None
+        params = {'reopen_contract': PLAN_REOPEN if kind == 'experiment_plan' else RESEARCH_PROTOCOL} if guarded_plan else None
         add('author_artifact', kind=kind, op='revise', target=target, parents=parents, params=params,
-            summary='Revise '+item['artifact_id'],blocked=('qualified_plan_requires_new_basis',)
-                if guarded_plan and qual.get('qualification')=='eligible' else ())
+            summary='Revise '+item['artifact_id'], blocked=('qualified_plan_requires_new_basis',)
+                if kind == 'experiment_plan' and guarded_plan and qual.get('qualification') == 'eligible' else ())
         if guarded_plan and qual.get('qualification')=='eligible' and reopen:
             add('author_artifact',kind=kind,op='reopen',target=target,parents=parents,params=params,
-                summary='Reopen this qualified Plan only from a newly saved design finding, evidence or user change')
+                summary='Reopen this qualified Plan only from a newly saved design finding, evidence or user change'
+                    if kind == 'experiment_plan' else 'Reopen qualified research from new evidence, a downstream Review or an explicit user change')
         if kind == 'idea' or tree and kind in {'method', 'experiment_plan'}:
             add('author_artifact', kind=kind, op='fork', target=target, parents=parents, params={'fork': True}, summary='Preserve a mutually exclusive scientific alternative to '+item['artifact_id'])
             add('focus_candidate', op='activate_path' if tree else 'focus', target=target,
@@ -686,12 +688,12 @@ def compile_selection(offer, selection):
             if len(rqs) != len(task['target_rq_refs']) or not set(rqs) <= set(params.get('allowed_target_rq_ids', [])):
                 raise FrameworkError('invalid_policy_selection', 'Plan questions must be distinct references covered by its exact Proposal')
             params['target_rq_ids'] = rqs
-            if offer.operation=='reopen':
-                trigger=task['reopen_basis']
-                params['reopen_basis']={**trigger,'trigger_ref':refs([trigger['trigger_ref']],{'design_trigger'})[0]}
-                params['reopen_source_sha256']=offer.catalog[trigger['trigger_ref']]['source_sha256']
-                if trigger['trigger_kind']=='new_evidence':
-                    basis=tuple(dict.fromkeys([*basis,params['reopen_basis']['trigger_ref']]))
+        if offer.operation=='reopen':
+            trigger=task['reopen_basis']
+            params['reopen_basis']={**trigger,'trigger_ref':refs([trigger['trigger_ref']],{'design_trigger'})[0]}
+            params['reopen_source_sha256']=offer.catalog[trigger['trigger_ref']]['source_sha256']
+            if trigger['trigger_kind']=='new_evidence':
+                basis=tuple(dict.fromkeys([*basis,params['reopen_basis']['trigger_ref']]))
     if offer.action == 'select_candidate' and offer.operation != 'withdraw':
         comparison = list(task['comparison'])
         concise = offer.input_contract_version == INPUT_CONTRACT

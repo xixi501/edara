@@ -207,7 +207,7 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
             projected['science'].update(current_packet(projected['science'].get('problems', [])))
     if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
         # Compact legacy history first, then remove every stale narrative route.
-        for key in ('current_task','projection','plan_reopen_candidates','historical_context','historical_pending'):
+        for key in ('current_task','projection','plan_reopen_candidates','qualified_reopen_protocol','historical_context','historical_pending'):
             if key in observation: projected[key] = observation[key]
         projected = wire_view(projected)
     return {"packet_version": version, "offers": offers, "task_schemas": schemas,

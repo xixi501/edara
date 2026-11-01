@@ -1,0 +1,139 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "8c587ed61348e8ee2ee2955b8a926e0a09897efd",
+    "source_files": [
+      {
+        "path": "docs/ARCHITECTURE.md",
+        "sha256": "6e40018b10a5411282458654862f8d59c543e016901039f4d0a18d7b46398f08"
+      },
+      {
+        "path": "docs/OPERATIONS.md",
+        "sha256": "9b080c1142046c0c5a34a9f3195518acd323a16e681a430be4adcc2c902d941f"
+      },
+      {
+        "path": "src/edara/framework/policy/actions.py",
+        "sha256": "dacafcdf925ff9901af7ed01b3c56751900a27c13241e58758234aa83567095f"
+      },
+      {
+        "path": "src/edara/framework/policy/author_review.py",
+        "sha256": "d34461a8db71f8766c3bc235538b1adec68e1227b2bb44574f2edb033330d874"
+      },
+      {
+        "path": "src/edara/framework/policy/search_obligations.py",
+        "sha256": "2e0882de126452407b67df61cd1b7a6146dd03b8888c44bec2d57ff4885044fb"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "b79f59893946cb096657e36dffaf43f97cc462ff8f773bdb6b31e185739b5db8"
+      },
+      {
+        "path": "tests/framework/test_candidate_source_revision.py",
+        "sha256": "ec5f9c2c8552068c397aa0c11fddbdee7991d57e66801a0c21c379b9cf40ce09"
+      },
+      {
+        "path": "tests/framework/test_topic_core_workflow.py",
+        "sha256": "8016e42d12804dd58cf00c02cf95d949e8627b54c34859ec85fa434ad0cbe4be"
+      }
+    ],
+    "source_sha256": "75038734d4ac2c0a5d3f75294a2a56c4083e20eb5fd33173441ff8a7f849f307",
+    "source_version": "0341cfe5241535db802a3d792d84d41296c3f2f5a6e54bbacbef7f61c03bc955",
+    "changes": [
+      "Extend the existing source-revision constraint to concrete unresolved dependency diagnostics as well as exhausted queries. Menus, compilation, program routing and author packets retain the same shared rule.",
+      "Preserve frozen v1 query-only observations and historical requests. Fresh v2 observations permit genuine content/citation revision before an unsent Review, never invented source relations or automatic acceptance.",
+      "Retain the original reviewed scientific negative and paid revised draft. Started/unknown Reviews, insufficient budgets, isolated work and missing diagnostics remain blocked by their existing boundaries."
+    ],
+    "tests": {
+      "routing_and_source_constraints": {
+        "passed": 60,
+        "failed": 0,
+        "seconds": 7.07,
+        "includes": "menu/compiler identity, statement/mechanism/evidence diagnoses, combined failures, no diagnostic, original query limits, old v1 replay, Review/unknown/control and isolation boundaries"
+      },
+      "pending_projection_initial": {
+        "passed": 60,
+        "failed": 1,
+        "seconds": 7.33,
+        "note": "The new isolated regression fixture lacked the mandatory Topic-search prerequisite. Reused the existing fixed no-hit Policy search fixture; no production gate was relaxed."
+      },
+      "final_source_and_review_routing": {
+        "passed": 36,
+        "failed": 0,
+        "seconds": 3.48
+      },
+      "offers_and_candidates": {
+        "passed": 43,
+        "failed": 0,
+        "deselected": 4,
+        "seconds": 3.0
+      },
+      "initial_full_plan_pipeline": {
+        "passed": 0,
+        "failed": 1,
+        "seconds": 85.46,
+        "note": "The first fixture reached Plan but failed the branch assertion because the chosen source was outside its visible page. The fixed fixture uses the actual paged inspection action before selection."
+      },
+      "initial_historical_replay": {
+        "status": "dispatch_failed",
+        "real_model_calls": 0,
+        "live_database_writes": 0,
+        "note": "Exposed pending Review projection constructing an unbound packet before the recovery menu. Defer binding until source duties are complete; preserve diagnostics."
+      },
+      "full_plan_pipeline": {
+        "passed": 1,
+        "failed": 0,
+        "seconds": 93.1,
+        "scope": "Original independent scientific partial -> genuine author revision introducing an unbound statement -> v2 source revision -> full actual dependency checks -> independent Idea/Method/Proposal/Plan Reviews -> qualified Plan stop. No synthetic source relation, extra query allowance or experiment. Original paid source screen survives interruption/replay."
+      }
+    },
+    "historical_copy": {
+      "status": "paused",
+      "seconds": 209.95582661032677,
+      "old_step_status": "done",
+      "old_decision_and_observation_preserved": true,
+      "paid_calls_preserved": true,
+      "original_counts_preserved": true,
+      "budget_unchanged": true,
+      "query_usage_unchanged": true,
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "next_calls_prevented": [
+        "policy_selection"
+      ],
+      "next_step": 25,
+      "inconclusive_disabled": true,
+      "real_model_calls": 0,
+      "live_database_writes": 0
+    },
+    "readonly_live_preview": {
+      "status": "ready",
+      "writes": 0,
+      "control_revision": 26,
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 20000000,
+        "blocked": false,
+        "settled_cost_microusd": 11700112,
+        "outstanding_hold_microusd": 5167090,
+        "unknown_hold_microusd": 5167090,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 3132798,
+        "budget_revision": "dbb44a3962c7d34825de7f41714fbc3d1860d84f2c460e5aaa5293fb6f5b9dfe"
+      },
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "old_paid_decision_preserved": true,
+      "copy_scientific_state_matches_live": true,
+      "completion_target": "plan_reviewed"
+    },
+    "boundary": "Source-binding checks remain intact. The real candidate is still unqualified; only a scientific revision and independent Review can advance it. Resume the same execution under the unchanged Topic cap and Plan-before-experiments stop."
+  }
+}

@@ -38333,6 +38333,13 @@
           "reason": "A fresh Reviewer again starts with a maximum completion allocation already rejected by this endpoint. Reuse verified successful capacity-recovery receipts as an additional bound in existing maximum planning; retain original profiles, frozen requests, review judgments, shared retry slots and all fees.",
           "source_sha256": "893fd7ded85e173f7dc3380bda33a40ea3c2c289983e3e69b645950f62f73ed3",
           "source_version": "e3fa974753c2481accb4dadd8da8ba60f3dabc2c4f170052bafccc2c68bfb39f"
+        },
+        "candidate_source_binding": {
+          "status": "accepted",
+          "baseline_commit": "8c587ed61348e8ee2ee2955b8a926e0a09897efd",
+          "evidence": "evaluation/manifests/candidate-source-binding-20261101.json#maintenance",
+          "source_sha256": "75038734d4ac2c0a5d3f75294a2a56c4083e20eb5fd33173441ff8a7f849f307",
+          "source_version": "0341cfe5241535db802a3d792d84d41296c3f2f5a6e54bbacbef7f61c03bc955"
         }
       }
     }

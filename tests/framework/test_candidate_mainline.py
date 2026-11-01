@@ -122,9 +122,10 @@ def test_existing_http_recovery_entry_exposes_transition_without_starting_worker
         assert runtime.get_execution(parent['execution_id']) == original
 
 
-@pytest.mark.parametrize('transition,source_cap', [(False, False), (True, False), (False, True)],
-                         ids=['new-policy', 'same-round-successor', 'source-cap-revision'])
-def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate(tmp_path, monkeypatch, transition, source_cap):
+@pytest.mark.parametrize('transition,source_cap,source_binding', [(False, False, False), (True, False, False),
+                         (False, True, False), (False, False, True)],
+                         ids=['new-policy', 'same-round-successor', 'source-cap-revision', 'source-binding-revision'])
+def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate(tmp_path, monkeypatch, transition, source_cap, source_binding):
     from edara.framework.p1a.client import LiveModelClient
     from edara.framework.p1a.db import Database
     from edara.framework.policy.loop import PolicyLoop
@@ -141,12 +142,13 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
     original_opinion = FakeStageClient.response
     typed_review_stages = set()
     partial_versions = []
+    source_revision = source_cap or source_binding
     def cite_actual_question(self, request):
         value = original_opinion(self, request)
         if request.get('role') == 'reviewer' and 'alignment' in value.get('items', {}):
             value['items']['alignment']['evidence_ids'].append('packet:/topic/questions/0')
             typed_review_stages.add(request['stage'])
-            if source_cap and request['stage'] == 'idea' and not partial_versions:
+            if source_revision and request['stage'] == 'idea' and not partial_versions:
                 partial_versions.append(request['packet']['target']['version_id'])
                 value['items']['rq:rq-1'] = {'verdict': 'partial', 'reason': 'The proposed contrast needs an explicit boundary.',
                     'evidence_ids': [], 'required_changes': ['Specify the comparison boundary before promotion.']}
@@ -167,15 +169,25 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 task = {'problem_refs': [k for k, v in offer['catalog'].items() if v['kind'] == 'problem'],
                     'queries': ['initial topic query'], 'max_results': 2, 'approach': 'Explore the original Topic',
                     'expected_information': 'A recorded targeted source search'}
-            elif source_cap and revisions and (revisions[0]['parameters'].get('source_recovery') or
+            elif source_revision and revisions and (revisions[0]['parameters'].get('source_recovery') or
                     any(c['eligibility']['review_completed'] and c['eligibility']['qualification'] != 'eligible' for c in active)):
                 offer = revisions[0]
                 recovery = offer['parameters'].get('source_recovery')
                 evidence = {ATOMS[0]}
                 if not recovery:
                     basis = search['author_basis']['evidence']
-                    evidence.add(next(v['id'] for v in offer['catalog'].values() if v['kind'] == 'evidence'
-                        and not basis[v['id']]['search_completed']))
+                    if source_binding and ATOMS[2] not in {v['id'] for v in offer['catalog'].values()}:
+                        # Use the actual paged inspection path: default windows
+                        # may omit this older carried statement after searches.
+                        offer = next(o for o in enabled if o['operation'] == 'material_page'
+                            and o['parameters'].get('collection') == 'evidence'
+                            and o['parameters']['cursor'] == observation['pagination']['evidence']['next_cursor'])
+                        selected = OfferSelection(offer_id=offer['offer_id'], reason='Inspect the retained source before citing it',
+                            research_task={'purpose': 'Read the next evidence page for the source boundary.'})
+                        self.selections.append(selected.model_dump(mode='json'))
+                        return selected
+                    evidence.add(ATOMS[2] if source_binding else next(v['id'] for v in offer['catalog'].values()
+                        if v['kind'] == 'evidence' and not basis[v['id']]['search_completed']))
                 task = {'problem_refs': [k for k,v in offer['catalog'].items() if v['kind'] == 'problem'],
                         'evidence_refs': [k for k,v in offer['catalog'].items() if v['kind'] == 'evidence' and v['id'] in evidence],
                         'change': 'paired comparison with explicit source boundary' if recovery else 'paired comparison with an additional boundary source',
@@ -252,7 +264,13 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 scope['max_core_evidence_queries'] = scope['per_core']['max_queries'] = 4
             return focused(scope)
         monkeypatch.setattr(research_scope, 'focused', bounded_default)
-    workspace, receipt, old = prepare_case(tmp_path/'candidate', policy=search_obligations.CORE_PROTOCOL if transition else POLICY)
+    def unbound_source(db):
+        # A valid carried statement needs its own independently verified
+        # technical relation; being admitted does not fabricate that relation.
+        db.execute("UPDATE evidence SET kind='statement' WHERE evidence_id=?", (ATOMS[2],))
+        db.conn.commit()
+    workspace, receipt, old = prepare_case(tmp_path/'candidate', policy=search_obligations.CORE_PROTOCOL if transition else POLICY,
+        source_setup=unbound_source if source_binding else None)
     db = Database(workspace/'research.db')
     try:
         config = {**config_for(receipt, profile), 'evidence_search_policy': POLICY}
@@ -260,9 +278,9 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
         class RevisingAuthor(MixedAuthor):
             def response(self, packet):
                 value = super().response(packet)
-                if source_cap and packet['task']['proposed_change'].startswith('paired comparison with') and 'falsifier' in value:
+                if source_revision and packet['task']['proposed_change'].startswith('paired comparison with') and 'falsifier' in value:
                     value['falsifier'] += ' ' + packet['task']['proposed_change']
-                if source_cap and packet.get('source_recovery'):
+                if source_revision and packet.get('source_recovery'):
                     # The author must change its actual scientific payload;
                     # narrowing the selected inputs alone cannot erase an old
                     # citation or a motivation/upstream dependency.
@@ -382,13 +400,17 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
         from edara.framework.execution.store import has_table
         assert not has_table(db.conn, 'policy_topic_core_records') or not db.fetchone('SELECT 1 FROM policy_topic_core_records')
         assert all(len(m['queries']) == (4 if source_cap else 1) for m in members)
-        if source_cap:
+        if source_revision:
             recovered = [d for d in calls if d['parameters'].get('source_recovery')]
             assert len(recovered) == 1 and partial_versions
             unavailable = recovered[0]['target_version']
             assert not db.fetchone("SELECT 1 FROM research_review_bundles WHERE json_extract(packet_json,'$.target.version_id')=?", (unavailable,))
             assert db.fetchone('SELECT 1 FROM research_versions WHERE version_id=?', (unavailable,))
-            assert research_scope.stage_usage(db.conn)['queries'] == 4
+            assert research_scope.stage_usage(db.conn)['queries'] == (4 if source_cap else 1)
+            if source_binding:
+                assert recovered[0]['parameters']['source_recovery']['unavailable_dependencies'] == [
+                    {'source_ref': 'statement:' + ATOMS[2], 'reason': 'technical_basis_unbound'}]
+                assert not db.fetchone('SELECT 1 FROM relations WHERE statement_id=?', (ATOMS[2],))
         from edara.framework.research.reviews import get_bundle
         packets = [get_bundle(db.conn, r['bundle_id'])['packet'] for r in db.fetchall(
             'SELECT bundle_id FROM research_review_bundles ORDER BY rowid')]

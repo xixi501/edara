@@ -811,8 +811,10 @@ class ResearchActions:
         if recovery:
             packet['source_recovery'] = recovery
             packet['authoring_guidance'] += (
-                ' The recorded search allowance cannot complete the listed dependencies. Revise the actual '
+                ' The listed source dependencies cannot proceed under their recorded bindings or search allowance. Revise the actual '
                 'candidate to use a feasible evidence basis, or explain why no defensible change exists. '
+                'Do not invent a missing source relation; a directly cited statement without a verified '
+                'technical binding remains unresolved until independently bound or genuinely removed from the candidate. '
                 'The searched evidence IDs identify already fulfilled search duties, not scientific support. '
                 'Keep the Topic, necessary research questions, hard constraints, relevant counterevidence '
                 'and limitations explicit. Do not relabel unsupported observations as established facts, '

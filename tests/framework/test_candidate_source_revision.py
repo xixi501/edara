@@ -28,12 +28,21 @@ def exhausted(research):
     return observation, identity
 
 
-@pytest.mark.parametrize('boundary', ['stage', 'atom', 'rounds'])
+@pytest.mark.parametrize('boundary', ['stage', 'atom', 'rounds', 'statement', 'mechanism', 'evidence', 'combined'])
 def test_menu_and_compiler_allow_revision_only_without_resetting_limits(research, boundary):
     observation, identity = exhausted(research)
-    if boundary != 'stage':
+    if boundary in {'atom', 'rounds'}:
         observation['core_evidence_budget']['stage']['queries'] = 8
         observation['core_evidence_budget']['usage']['e2'][{'atom': 'queries', 'rounds': 'rounds'}[boundary]] = 8 if boundary == 'atom' else 2
+    if boundary in {'statement', 'mechanism', 'evidence', 'combined'}:
+        qualification = observation['pending_author_reviews'][0]['qualification']
+        qualification['blocking_reasons'] = [{'code': 'technical_basis_unbound'}]
+        qualification['search_obligations']['atoms']['unbound'] = [boundary + ':source']
+        if boundary == 'combined':
+            qualification['blocking_reasons'].append({'code': 'atom_search_required'})
+        else:
+            observation['core_evidence_budget']['stage']['queries'] = 0
+            qualification['search_obligations']['atoms']['targets'][0]['completed'] = True
     original = deepcopy(observation)
     recovery = search_obligations.source_revision(observation, identity)
     assert recovery['searched_evidence_ids'] == ['e1']
@@ -54,8 +63,40 @@ def test_menu_and_compiler_allow_revision_only_without_resetting_limits(research
     assert observation == original
 
 
+def test_old_source_recovery_observations_keep_their_original_query_only_contract(research):
+    observation, identity = exhausted(research)
+    observation['search_recovery_protocol'] = search_obligations.LEGACY_SOURCE_RECOVERY
+    recovery = search_obligations.source_revision(observation, identity)
+    assert recovery['protocol'] == 'candidate-source-revision/v1'
+    qualification = observation['pending_author_reviews'][0]['qualification']
+    qualification['blocking_reasons'] = [{'code': 'technical_basis_unbound'}]
+    qualification['search_obligations']['atoms']['unbound'] = ['statement:source']
+    assert search_obligations.source_revision(observation, identity) is None
+
+
+def test_unbound_authored_draft_remains_observable_before_a_review_packet_exists(research):
+    from tests.framework.test_search_obligations import enable
+    from tests.framework.test_policy_run_requirements import NoHits, choose
+    from tests.framework.test_policy_research_loop import ObservingPolicy, run_policy
+    from tests.framework.test_author_review_routing import saved_author
+    from edara.framework.policy.author_review import pending
+    db, service, contract = enable(research)
+    run_policy(db, ObservingPolicy(choose), steps=1, scout_search=NoHits())
+    with db.transaction() as conn:
+        conn.execute("UPDATE evidence SET kind='statement' WHERE evidence_id='e2'")
+    version = service.create_version(idea_request(contract))
+    saved_author(db, version)
+    state = service.eligibility(version['version_id'])
+    assert 'technical_basis_unbound' in {r['code'] for r in state['blocking_reasons']}
+    before = db.conn.total_changes
+    found = pending(db.conn, service)
+    assert len(found) == 1 and found[0]['version_id'] == version['version_id']
+    assert found[0]['review_binding'] is None and found[0]['qualification'] == state
+    assert db.conn.total_changes == before
+
+
 @pytest.mark.parametrize('guard', ['historical', 'capacity', 'budget', 'budget_unknown', 'basis', 'review_started',
-    'review_done', 'technical', 'unknown', 'other_blocker', 'isolated'])
+    'review_done', 'technical', 'unknown', 'other_blocker', 'isolated', 'unbound_without_diagnosis'])
 def test_recovery_preserves_review_integrity_and_existing_failure_boundaries(research, guard):
     observation, identity = exhausted(research)
     qualification = observation['pending_author_reviews'][0]['qualification']
@@ -69,6 +110,7 @@ def test_recovery_preserves_review_integrity_and_existing_failure_boundaries(res
     elif guard == 'technical': observation['technical_pending'] = [{'version_id': identity}]
     elif guard == 'unknown': qualification['blocking_reasons'] = [{'code': 'atom_search_unknown'}]
     elif guard == 'other_blocker': qualification['blocking_reasons'].append({'code': 'source_invalid'})
+    elif guard == 'unbound_without_diagnosis': qualification['blocking_reasons'] = [{'code': 'technical_basis_unbound'}]
     elif guard == 'isolated': observation['task_failures'] = [{'task': {'action': 'author_artifact',
         'operation': 'idea', 'targets': [identity]}, 'next_action': 'isolate_and_replan'}]
     assert search_obligations.source_revision(observation, identity) is None

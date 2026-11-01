@@ -66,8 +66,11 @@ def pending(conn, research, *, run_id=None):
         qualification = research.eligibility(identity)
         if qualification.get("review_completed"):
             continue
+        # An unmet source duty is a pending action, not a constructible Review
+        # packet. Keep its diagnostics visible so Policy can repair the draft.
+        blocked_sources = qualification.get('search_obligations', {}).get('blocking_reasons')
         found[identity] = {"version_id": identity, "kind": version["kind"], "author_step_id": step["step_id"],
-            "policy_run_id": step["policy_run_id"], "review_binding": research.review_binding(identity),
+            "policy_run_id": step["policy_run_id"], "review_binding": None if blocked_sources else research.review_binding(identity),
             "qualification": qualification, "status": "review_pending"}
     return list(found.values())
 

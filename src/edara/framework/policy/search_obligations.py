@@ -407,25 +407,31 @@ def observation_projection(conn, view):
     return value
 
 
-SOURCE_RECOVERY = 'candidate-source-revision/v1'
+LEGACY_SOURCE_RECOVERY = 'candidate-source-revision/v1'
+SOURCE_RECOVERY = 'candidate-source-revision/v2'
 
 
 def source_revision(view, version_id):
-    """An unsent Review may yield to revision when its searches cannot run.
+    """An unsent Review may yield when its source duties cannot proceed.
 
     This grants authoring only. It neither satisfies a search duty nor changes
     a scientific verdict, a source allowance or the subsequent Review gate.
     Frozen observations without this protocol retain their original contract.
     """
-    if (view.get('search_recovery_protocol') != SOURCE_RECOVERY
+    protocol = view.get('search_recovery_protocol')
+    if (protocol not in {LEGACY_SOURCE_RECOVERY, SOURCE_RECOVERY}
             or ((view.get('budget') or {}).get('available_microusd') or 0) <= 0):
         return None
     pending = next((p for p in view.get('pending_author_reviews', []) if p['version_id'] == version_id), None)
     if not pending or any(p.get('version_id') == version_id for p in view.get('technical_pending', [])):
         return None
     qualification = pending['qualification']
+    reasons = {b['code'] for b in qualification.get('blocking_reasons', [])}
+    allowed = {'atom_search_required'}
+    if protocol == SOURCE_RECOVERY:
+        allowed.add('technical_basis_unbound')
     if (qualification.get('review_bundle_id') or qualification.get('review_completed')
-            or {b['code'] for b in qualification.get('blocking_reasons', [])} != {'atom_search_required'}):
+            or not reasons or not reasons <= allowed):
         return None
     from .failure_recovery import blocked
     if blocked(view, 'author_artifact', pending['kind'], [version_id]):
@@ -436,7 +442,12 @@ def source_revision(view, version_id):
     if scope.get('protocol') != CANDIDATE_SCOPE or not budget.get('stage'):
         return None
     unavailable = []
-    for target in qualification.get('search_obligations', {}).get('atoms', {}).get('targets', []):
+    atoms = qualification.get('search_obligations', {}).get('atoms', {})
+    if 'technical_basis_unbound' in reasons:
+        if not atoms.get('unbound'):
+            return None  # No concrete source diagnosis to repair.
+        unavailable.extend({'source_ref': ref, 'reason': 'technical_basis_unbound'} for ref in atoms['unbound'])
+    for target in atoms.get('targets', []):
         usage = budget.get('usage', {}).get(target['atom_id'])
         if target.get('completed') or usage is None:
             continue
@@ -448,7 +459,7 @@ def source_revision(view, version_id):
     searched = sorted(k for k, v in basis.get('evidence', {}).items() if v.get('search_completed'))
     if not unavailable or not searched:
         return None
-    return {'protocol': SOURCE_RECOVERY, 'target_version': version_id,
+    return {'protocol': protocol, 'target_version': version_id,
             'unavailable_dependencies': unavailable, 'searched_evidence_ids': searched,
             'next_action': 'revise_draft_then_independent_review',
             'scientific_acceptance': False, 'reset_search_allowance': False}

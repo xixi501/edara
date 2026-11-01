@@ -39,13 +39,15 @@ from tests.framework.test_topic_core_gate import _prepare_sources, ATOMS
 OLD = 'OLD_SCIENTIFIC_ROUTE_MUST_STAY_OUTSIDE_NEW_PACKETS'
 
 
-def prepare_case(parent, *, predecessor_status="waiting", policy=None):
+def prepare_case(parent, *, predecessor_status="waiting", policy=None, source_setup=None):
     parent.mkdir(parents=True)
     generator=research.__wrapped__(parent)
     db,service,contract=next(generator)
     try:
         _prepare_sources(db)
         _source(db,mode='fake')
+        if source_setup is not None:
+            source_setup(db)
         old=service.create_version(idea_request(contract).model_copy(update={'payload':{
             **idea_request(contract).payload,'prediction':OLD}}))
         runtime=RuntimeService(db.conn)

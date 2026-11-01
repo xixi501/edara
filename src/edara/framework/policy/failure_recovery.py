@@ -100,8 +100,49 @@ def resolved(conn, failure):
                 outcome.get('status') not in {'not_executed', 'isolated'} and not outcome.get('failure'))
 
 
+def stale_work(conn, run_id):
+    """Find unfinished job trees of closed steps, including historical pauses."""
+    if not has_table(conn, 'policy_steps'):
+        return []
+    candidates = rows(conn, "WITH RECURSIVE roots(step_id,job_id) AS ("
+        "SELECT step_id,decision_job_id FROM policy_steps WHERE policy_run_id=? AND status='stale' UNION "
+        "SELECT step_id,audit_job_id FROM policy_steps WHERE policy_run_id=? AND status='stale' UNION "
+        "SELECT step_id,action_job_id FROM policy_steps WHERE policy_run_id=? AND status='stale'), "
+        "branch(step_id,root_job_id,job_id) AS (SELECT step_id,job_id,job_id FROM roots WHERE job_id IS NOT NULL UNION "
+        "SELECT b.step_id,b.root_job_id,j.job_id FROM jobs j JOIN branch b ON j.parent_job_id=b.job_id) "
+        "SELECT DISTINCT b.step_id,b.root_job_id FROM branch b JOIN jobs j ON j.job_id=b.job_id "
+        "WHERE j.status NOT IN ('done','failed','completed','stopped','cancelled','stale') ORDER BY b.step_id,b.root_job_id",
+        (run_id, run_id, run_id))
+    # A stale global observation can still have a compatible original source
+    # consumer. Let the existing continuation check reconsider that same task.
+    from .atom_evidence import pending_source_step
+    return [item for item in candidates if not pending_source_step(conn, {'step_id': item['step_id'], 'status': 'stale'})]
+
+
+def supersede_stale_work(loop):
+    """Use the original R2 supersession receipt before another task can run."""
+    from ..execution.context import current_context
+    from ..execution.retained_liabilities import unresolved
+    from ..execution.service import RuntimeControlError
+    context = current_context(loop.db.conn)
+    run = row(loop.db.conn, 'SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (loop.run_id,))
+    if not context or not run or run['execution_id'] != context['execution_id']:
+        raise RuntimeControlError('execution_job_conflict', 'Only the original Policy worker may retire its stale steps')
+    for pending in stale_work(loop.db.conn, loop.run_id):
+        with transaction(loop.db.conn):
+            branch = rows(loop.db.conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION '
+                'SELECT j.job_id FROM jobs j JOIN b ON j.parent_job_id=b.job_id) SELECT j.job_id,j.execution_id '
+                'FROM jobs j JOIN b ON j.job_id=b.job_id', (pending['root_job_id'],))
+            if any(j['execution_id'] != context['execution_id'] for j in branch):
+                raise RuntimeControlError('execution_job_conflict', 'Stale work must retain its original execution')
+            if unresolved(loop.db.conn, job_ids=[j['job_id'] for j in branch]):
+                raise RuntimeControlError('outcome_unknown', 'Reconcile the original operation before retiring a stale step')
+            loop.runtime.supersede_scientific_work(pending['root_job_id'], context['owner_token'], context['control_revision'],
+                reason='Original Policy step is stale; preserve its responses and costs, then reobserve')
+
+
 def isolated_branch(conn, job_id):
-    """Recorded task isolation permits independent routing, never acceptance."""
+    """Recorded task-local recovery permits independent routing, never acceptance."""
     from . import research_rounds
     ancestors = rows(conn, 'WITH RECURSIVE a(job_id,parent_job_id,execution_id,depth) AS ('
         'SELECT job_id,parent_job_id,execution_id,0 FROM jobs WHERE job_id=? UNION ALL '
@@ -111,9 +152,13 @@ def isolated_branch(conn, job_id):
     owner = next((j for j in ancestors if j['job_id'] in latest), None)
     if owner is None:
         return False
+    def replannable(failure):
+        return (failure.get('category') not in {'integrity', 'authorization'}
+                and failure.get('side_effects') == 'recorded'
+                and failure.get('next_action') in {'isolate_and_replan', 'bounded_replan',
+                    'observe_and_choose', 'alternate_source', 'revise_research'})
     failure = latest[owner['job_id']]
-    if (failure.get('round_id') != research_rounds.scope_id(conn) or failure.get('category') == 'integrity'
-            or failure.get('side_effects') != 'recorded' or failure.get('next_action') != 'isolate_and_replan'):
+    if failure.get('round_id') != research_rounds.scope_id(conn) or not replannable(failure):
         return False
     branch = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION '
         'SELECT j.job_id FROM jobs j JOIN b ON j.parent_job_id=b.job_id) '
@@ -122,8 +167,7 @@ def isolated_branch(conn, job_id):
         return False
     for job in branch:
         nested = latest.get(job['job_id'])
-        if nested and not resolved(conn, nested) and (nested.get('category') == 'integrity'
-                or nested.get('side_effects') != 'recorded' or nested.get('next_action') == 'pause_for_reconciliation'):
+        if nested and not resolved(conn, nested) and not replannable(nested):
             return False
     ids = tuple(j['job_id'] for j in branch)
     from ..execution.retained_liabilities import unresolved

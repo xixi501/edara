@@ -46,6 +46,9 @@ def task_binding(view, decision):
 def _checked(conn, execution_id):
     runtime = RuntimeService(conn)
     execution = runtime.get_execution(execution_id)
+    closed = _closed_step_preview(conn, execution) if execution else None
+    if closed is not None:
+        return closed
     batch = _batch_failure_preview(conn, execution) if execution else None
     if batch is not None:
         return batch
@@ -304,6 +307,48 @@ def drain_batch_recovery(loop):
                                     'result': result, 'scientific_acceptance': False, 'reset_recovery_count': False})
 
 
+def _closed_step_preview(conn, execution):
+    """Recover a handoff after publication without replaying the completed step."""
+    if execution['status'] != 'failed' or execution['desired_control'] != 'run' or not has_table(conn, 'policy_steps'):
+        return None
+    step = row(conn, 'SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id '
+        'WHERE r.execution_id=? ORDER BY s.step DESC LIMIT 1', (execution['execution_id'],))
+    if not step or step['status'] not in {'done', 'done_recovered'}:
+        return None
+    from .failure_recovery import stale_work
+    obsolete = stale_work(conn, step['policy_run_id'])
+    if not obsolete:
+        return None
+    runtime = RuntimeService(conn)
+    _require(current_context(conn) is None, 'technical_recovery_human_required', 'Apply recovery outside the worker')
+    runtime.assert_quiescent()
+    owner = row(conn, 'SELECT owner_id FROM execution_owner WHERE singleton=1')
+    _require(not owner or not owner['owner_id'], 'runtime_owned', 'The previous owner must be released')
+    _require(digest(execution['config']) == execution['config_sha256'], 'technical_recovery_binding', 'Frozen configuration identity differs')
+    branches = {}
+    for pending in obsolete:
+        for job in rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j JOIN b '
+                'ON j.parent_job_id=b.job_id) SELECT j.* FROM jobs j JOIN b ON j.job_id=b.job_id', (pending['root_job_id'],)):
+            branches[job['job_id']] = job
+    _require(all(j['execution_id'] == execution['execution_id'] and j['status'] not in {'running','queued'} for j in branches.values()),
+             'technical_recovery_action_started', 'Original obsolete work must be quiescent and retain its owner')
+    from ..execution.retained_liabilities import unresolved
+    _require(not unresolved(conn, job_ids=branches), 'technical_recovery_integrity', 'Reconcile uncertain original operations first')
+    budgets = {'topic': runtime.budget(), 'execution': execution['budget']}
+    _require(all(not b['blocked'] and b['available_microusd'] > 0 for b in budgets.values()),
+             'technical_recovery_liability', 'Budget must permit the next original task')
+    value = {'protocol': PROTOCOL, 'recovery_kind': 'stale_work', 'execution_id': execution['execution_id'],
+        'policy_run_id': step['policy_run_id'], 'step_id': step['step_id'], 'control_revision': execution['control_revision'],
+        'config_sha256': execution['config_sha256'], 'completed_step_sha256': digest(step), 'obsolete_work': obsolete,
+        'action_inputs': {key: digest(json.loads(j['payload'])) for key, j in branches.items()}, 'budgets': budgets,
+        'prior_failure': {'step': step, 'jobs': [{k: j[k] for k in ('job_id','status','error','result','finished_at')}
+            for j in branches.values()], 'root_job': row(conn, 'SELECT status,error,result,finished_at FROM jobs WHERE job_id=?',
+                (execution['execution_id'],))},
+        'next_action': 'supersede_stale_work_then_continue', 'worker_started': False, 'next_control': 'resume',
+        'applied_state': 'paused', 'reset_recovery_count': False}
+    return {**value, 'preview_id': digest(value), 'applicable': True, 'blocking_reasons': []}
+
+
 def _task_failure_preview(conn, execution):
     """Re-enter an isolated original consumer after an explicit repair command.
 
@@ -406,10 +451,10 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
         conn.execute("UPDATE execution_state SET desired_control='pause',control_revision=?,acknowledged_revision=? WHERE execution_id=?",
                      (revision, revision, execution_id))
         conn.execute("UPDATE jobs SET status='paused' WHERE job_id=?", (execution_id,))
-        if value.get('recovery_kind') != 'batch_member':
+        if value.get('recovery_kind') not in {'batch_member', 'stale_work'}:
             conn.execute("UPDATE policy_steps SET status='technical_recovery_ready' WHERE step_id=?", (value['step_id'],))
         for job in value['prior_failure']['jobs']:
-            if value.get('recovery_kind') not in {'task_preflight', 'batch_member'} and job['status'] not in {'done','partial'} and (value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed'):
+            if value.get('recovery_kind') not in {'task_preflight', 'batch_member', 'stale_work'} and job['status'] not in {'done','partial'} and (value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed'):
                 conn.execute("UPDATE jobs SET status='blocked' WHERE job_id=?", (job['job_id'],))
         conn.execute('INSERT INTO execution_control_events(execution_id,revision,action,reason,created_at) VALUES(?,?,?,?,?)',
                      (execution_id, revision, 'technical_recovery', reason, now()))

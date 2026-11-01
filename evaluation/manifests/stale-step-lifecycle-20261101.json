@@ -1,0 +1,150 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "7b5e1c96ed15e496dfc2a16e0611a0c371e129d5",
+    "source_files": [
+      {
+        "path": "docs/ARCHITECTURE.md",
+        "sha256": "ec796adafaf715c37e04b813f6b8252e22cb89b0dc52c7f6a0c3da123a0bdac7"
+      },
+      {
+        "path": "docs/OPERATIONS.md",
+        "sha256": "90ccb611ed6b151b7741edf40336c255176aaf9831ee2a06f9bf24d419357adf"
+      },
+      {
+        "path": "src/edara/framework/policy/failure_recovery.py",
+        "sha256": "da2072373f56818910c694102cfc18725bfec4f76e32a1cc297143a15ece06ad"
+      },
+      {
+        "path": "src/edara/framework/policy/loop.py",
+        "sha256": "7f543542b1905bd0720f66c716bbe78cd26c5e8a5c2ba7f10473c16db6bdf8f3"
+      },
+      {
+        "path": "src/edara/framework/policy/research_tree.py",
+        "sha256": "1424cef40239db31a137a448b12c4d1410d903365414cbba58da1bf8a67b1fc5"
+      },
+      {
+        "path": "src/edara/framework/policy/technical_recovery.py",
+        "sha256": "7408471c5d12516a73fb944eaf109cd83c56d06ae001183bf04e0613701b492e"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "3f5f94d518c1f76b71af4f8620330c3d0310ecff689020ae01279535b15c7dcd"
+      },
+      {
+        "path": "tests/framework/test_research_plan_tree.py",
+        "sha256": "262d6db6696f4ed5e2cd46484d313db806368bbd339470edd4fee3f7456eec17"
+      },
+      {
+        "path": "tests/framework/test_stale_step_lifecycle.py",
+        "sha256": "f216418adb3d93fa5047efed14903d55db13f423f45a47be194f6571d988c880"
+      }
+    ],
+    "source_sha256": "5dcdc69c6902b7869a195d35c6935a8501457456b7ff780ab44e6e5ae728ac40",
+    "source_version": "fc2c851ca60fa09121b56ff311a051f4470eed18fac6f933331b9e47e924c044",
+    "changes": [
+      "Retire unfinished work from closed stale Policy steps at the shared step boundary using the existing R2 supersession receipt. Preserve compatible original source continuations, immutable step content, raw responses, original failure snapshots, all money and counters.",
+      "The existing independent-route check accepts recorded task-local recovery outcomes consistently: bounded field correction, reobservation, alternate source, scientific revision and isolated engineering work. Unknown delivery, authorization and integrity failures still block.",
+      "Resolve completed Review through its original bundle, attempt and continuation identities. Historical blocked child jobs and scientific negatives remain intact; completion permits routing, never scientific promotion.",
+      "Extend existing technical recovery preview/apply for a failed handoff after a completed publication. Preserve the completed step, resume the same execution and require original owner, control, budget and side-effect proofs. No second scheduler or ledger."
+    ],
+    "tests": {
+      "initial_fixture_setup": {
+        "passed": 3,
+        "failed": 10,
+        "seconds": 0.81,
+        "note": "Fixture run insertion needed its own commit before the durable send claim; corrected the fixture."
+      },
+      "initial_related": {
+        "passed": 73,
+        "failed": 0,
+        "seconds": 29.84
+      },
+      "source_continuation_plan_pipeline": {
+        "passed": 15,
+        "seconds": 149.07,
+        "failed": 0
+      },
+      "negative_review_handoff_failure": {
+        "passed": 60,
+        "failed": 1,
+        "seconds": 11.88,
+        "note": "A completed negative Review in an original continuation remained blocked. Extended the same Review identity lookup; retained its negative verdict."
+      },
+      "final_related": {
+        "passed": 97,
+        "seconds": 33.06,
+        "failed": 0,
+        "scope": "Step lifecycle, paid raw conservation, pause/stop/restart, unknown and foreign-owner negatives, exact preview CAS/idempotency, route failure categories, old review recovery, original Policy loops and saved selections."
+      },
+      "final_complete_candidate_plan": {
+        "passed": 1,
+        "seconds": 71.77,
+        "failed": 0,
+        "scope": "Inject a paid stale audit plus a recorded bounded-replan child after actual Method authoring. Recover paid source work, independently review Idea/Method/Proposal/Plan, preserve failures and raw, stop before experiments, idempotent terminal replay."
+      }
+    },
+    "historical_copy_attempts": [
+      {
+        "status": "harness_failed_after_continuation",
+        "reason": "The first harness called a nonexistent research_tree.snapshot function; corrected it to the existing view."
+      },
+      {
+        "status": "dispatch_failed",
+        "reason": "After retiring the stale audit, the historical copy exposed the unrecognized task-local recovery and completed original Review child. Fixed both at the shared route boundary before any real restart."
+      }
+    ],
+    "historical_copy": {
+      "status": "paused",
+      "seconds": 376.8719130977988,
+      "source_version": "fc2c851ca60fa09121b56ff311a051f4470eed18fac6f933331b9e47e924c044",
+      "completed_step_preserved": true,
+      "stale_step_preserved": true,
+      "paid_calls_preserved": true,
+      "original_counts_preserved": true,
+      "original_reviews_preserved": true,
+      "budget_unchanged": true,
+      "query_usage_unchanged": true,
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "next_calls_prevented": [
+        "policy_selection"
+      ],
+      "next_step": 29,
+      "qualified_review_preserved": true,
+      "obsolete_job_status": "failed",
+      "original_failure_receipt": true,
+      "real_model_calls": 0,
+      "live_database_writes": 0
+    },
+    "readonly_live_preview": {
+      "status": "ready",
+      "writes": 0,
+      "control_revision": 29,
+      "recovery_kind": "stale_work",
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 20000000,
+        "blocked": false,
+        "settled_cost_microusd": 12130998,
+        "outstanding_hold_microusd": 5167090,
+        "unknown_hold_microusd": 5167090,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 2701912,
+        "budget_revision": "6d9e9a3a191b0438b02a63452b3b0e9a547cce60b1110f8d06e2cb6dcd9c020d"
+      },
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "completion_target": "plan_reviewed"
+    },
+    "boundary": "Real Method has already been published, and real Idea remains independently qualified. This change reuses those results and all old liabilities in the original run; the next new call still needs normal R2 budget/control and independent scientific review. Stop only at qualified Plan, or a genuine authorized resource boundary; no experiments."
+  }
+}

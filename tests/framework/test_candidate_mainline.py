@@ -298,7 +298,25 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
                 return value
         author = RevisingAuthor(db, live)
         selector = CandidateThenPlan(trace=trace, case_id='candidate')
-        dispatcher = TracingDispatcher(workspace, mode='fake', scout_search=Search(),
+        obsolete_audits = []
+        class InterruptedHandoff(TracingDispatcher):
+            def dispatch(self, decision):
+                result = super().dispatch(decision)
+                if not transition and not source_revision and not obsolete_audits and decision.artifact_kind == 'method':
+                    from tests.framework.test_stale_step_lifecycle import stale_audit, saved
+                    from edara.framework.execution.context import current_context
+                    execution = RuntimeService(db.conn).get_execution(current_context(db.conn)['execution_id'])
+                    root, child, operation = stale_audit(db, execution, run=loop.run_id, historical=True)
+                    from edara.framework.policy.entrypoints import start_job, finish_job
+                    from edara.framework.policy.failure_recovery import capture
+                    failed = start_job(db, kind='fixture_bounded_replan', phase='policy_actions', payload={'retained': 'task-local'})
+                    failure = capture(db.conn, {'action': 'seek_evidence'}, {'topic_core': {'round_id': receipt['round_id']}},
+                        FrameworkError('atom_evidence_stopped', 'Original bounded source work remains recorded'), job_id=failed)
+                    finish_job(db, failed, status='blocked', result={'failure': failure}, error='Original bounded task failure')
+                    obsolete_audits.append({'root': root, 'child': child, 'operation': operation,
+                        'raw': saved(db, 'execution_raw_responses')[-1], 'replannable_job': dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?', (failed,)))})
+                return result
+        dispatcher = InterruptedHandoff(workspace, mode='fake', scout_search=Search(),
             evidence_assessor=MixedEvidence(db, live), reviewers=reviewers(db),
             p2_clients={'idea': author, 'method': author, 'cross': live, 'critic': live}, p3_editor=author,
             experiment_clients={'experiment_plan': PlanAuthor(db)}, admission_mode='fake',
@@ -432,6 +450,15 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
             assert all(d['source_check_reuse']['bundle_id'] for d in duties['dependencies'])
             assert {d['dimension'] for d in duties['checklist']} == {'applicability', 'counterevidence'}
         assert db.fetchone('SELECT version_id FROM research_versions WHERE version_id=?', (old,))
+        if not transition and not source_revision:
+            assert len(obsolete_audits) == 1
+            obsolete = obsolete_audits[0]
+            assert db.fetchone('SELECT status FROM jobs WHERE job_id=?', (obsolete['child'],))['status'] == 'failed'
+            assert dict(db.fetchone('SELECT * FROM execution_raw_responses WHERE operation_id=?', (obsolete['operation'],))) == obsolete['raw']
+            receipts = db.fetchall("SELECT payload FROM events WHERE kind='scientific_work_superseded' AND reference=?", (obsolete['root'],))
+            assert len(receipts) == 1 and any(j['status'] == 'blocked' for j in json.loads(receipts[0]['payload'])['prior_jobs'])
+            assert db.fetchone('SELECT status FROM policy_steps WHERE policy_run_id=? AND step=-1', (loop.run_id,))['status'] == 'stale'
+            assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?', (obsolete['replannable_job']['job_id'],))) == obsolete['replannable_job']
         if transition:
             assert dict(db.fetchone('SELECT * FROM execution_state WHERE execution_id=?', (parent['execution_id'],))) == frozen_parent
             assert db.fetchone('SELECT status FROM jobs WHERE job_id=?', (parked,))['status'] == 'blocked'

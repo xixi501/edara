@@ -38343,10 +38343,17 @@
         },
         "qualified_research_progress": {
           "status": "accepted",
-          "baseline_commit": "d7a980fc9",
+          "baseline_commit": "d7a980fc989019f53a9095173fd97f27a38d8d7b",
           "evidence": "evaluation/manifests/qualified-research-progress-20261101.json#maintenance",
           "source_sha256": "7b60ee8d00ba07fb7a2d73cdb76ac96c28fb61ff25486ec41bb4fc920c32eb53",
           "source_version": "b05e83e647dbdbfa2fb6e4524def788b21b54a4e8d3a4522aa719ee41ecea58c"
+        },
+        "stale_step_lifecycle": {
+          "status": "accepted",
+          "baseline_commit": "7b5e1c96ed15e496dfc2a16e0611a0c371e129d5",
+          "evidence": "evaluation/manifests/stale-step-lifecycle-20261101.json#maintenance",
+          "source_sha256": "5dcdc69c6902b7869a195d35c6935a8501457456b7ff780ab44e6e5ae728ac40",
+          "source_version": "fc2c851ca60fa09121b56ff311a051f4470eed18fac6f933331b9e47e924c044"
         }
       }
     }

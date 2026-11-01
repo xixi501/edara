@@ -392,7 +392,12 @@ def _no_pending(conn):
         for job in rows(conn, "SELECT job_id,kind FROM jobs WHERE status IN ('blocked','waiting')"):
             if not research_rounds.job_in_round(conn, job['job_id']):
                 continue
-            bundle = row(conn, 'SELECT bundle_id FROM research_review_bundles WHERE job_id=?', (job['job_id'],)) if has_table(conn, 'research_review_bundles') else None
+            bundle = row(conn, 'WITH RECURSIVE a(job_id,parent_job_id,kind,payload) AS (SELECT job_id,parent_job_id,kind,payload FROM jobs WHERE job_id=? '
+                'UNION SELECT j.job_id,j.parent_job_id,j.kind,j.payload FROM jobs j JOIN a ON j.job_id=a.parent_job_id) '
+                "SELECT b.bundle_id FROM research_review_bundles b LEFT JOIN research_review_attempts r ON r.bundle_id=b.bundle_id "
+                "JOIN a ON a.job_id=b.job_id OR a.job_id=r.job_id OR (a.kind='review_bundle_continuation' "
+                "AND json_extract(a.payload,'$.origin_job_id')=b.job_id AND json_extract(a.payload,'$.bundle_id')=b.bundle_id)",
+                (job['job_id'],)) if has_table(conn, 'research_review_bundles') else None
             if bundle:
                 from ..research.reviews import evaluate_bundle
                 if evaluate_bundle(conn, bundle['bundle_id']).get('review_completed'):
@@ -403,7 +408,8 @@ def _no_pending(conn):
             if (superseded_design_task(job) or _resolved_source_failure(conn, job)
                     or resolved_job(conn,job['job_id']) or isolated_branch(conn,job['job_id']) or parked_job(conn, job['job_id'])):
                 continue
-            raise FrameworkError('research_tree_waiting', 'A blocked original operation needs technical recovery')
+            raise FrameworkError('research_tree_waiting', 'A blocked original operation needs technical recovery: ' + job['job_id'],
+                                 diagnostics={'job_id': job['job_id'], 'kind': job['kind']})
 
 
 def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), program=False):

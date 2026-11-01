@@ -413,6 +413,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
         while True:
             context = current_context(self.db.conn)
             self.runtime.assert_dispatch(self.execution_id, context["owner_token"], context["control_revision"])
+            from .failure_recovery import supersede_stale_work
+            supersede_stale_work(self)
             from .technical_recovery import drain_batch_recovery
             drain_batch_recovery(self)
             from ..experiments.tasks import resume_resolved_design

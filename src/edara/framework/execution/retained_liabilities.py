@@ -11,6 +11,7 @@ import re
 
 from ..domain.contracts import FrameworkError
 from .store import digest, has_table, row, rows
+from .read_scope import memoized_read
 
 PROTOCOL = 'retained-rejected-billing/v1'
 FIELD = 'retained_billing_liabilities'
@@ -101,6 +102,13 @@ def _validate_named(conn, authorization, ancestors, *, context_statuses=(400,)):
     from .service import RuntimeService
     if not RuntimeService(conn).retains_budget_limit('topic', authorization['topic_budget_limit_microusd']):
         _fail('Retain the original Topic budget or its explicitly receipted grants; liability authorization cannot change it')
+    # The budget check remains live. Only the record proof is shared inside the
+    # existing read snapshot; any write/phase change forces its full validation.
+    return _validate_named_records(conn, authorization, tuple(sorted(ancestors)), context_statuses)
+
+
+@memoized_read
+def _validate_named_records(conn, authorization, ancestors, context_statuses):
     from .operations import OperationService
     covered = set()
     for item in authorization['operations']:
@@ -201,14 +209,11 @@ def unresolved(conn, *, covered=(), include_not_sent=False, job_ids=None):
             scoped.update(x['call_id'] for x in rows(conn,
                 'SELECT call_id FROM calls WHERE job_id IN (' + marks + ')', job_ids))
     if has_table(conn, 'execution_operations'):
-        from .operations import OperationService
-        from .model_recovery import retained_transport
         for item in rows(conn,"SELECT DISTINCT operation_id FROM execution_attempts WHERE billing_status='billing_unknown' "
                               "OR transport_status IN ('dispatching','outcome_unknown')"):
             if scoped is not None and item['operation_id'] not in scoped:
                 continue
-            operation = OperationService(conn).get(item['operation_id'])
-            if retained_transport(conn, operation) or retained_schema_rejection(conn, operation):
+            if _retention_proof(conn, item['operation_id']):
                 covered.add(item['operation_id'])
     if has_table(conn, 'execution_attempts'):
         statuses = "'dispatching','outcome_unknown'" + (",'not_sent'" if include_not_sent else '')
@@ -228,6 +233,15 @@ def unresolved(conn, *, covered=(), include_not_sent=False, job_ids=None):
             if item['call_id'] not in covered and not any(r.get('operation_id') == item['call_id'] for r in result):
                 result.append({'code':'unresolved_call','operation_id':item['call_id'],'phase':item['phase']})
     return result
+
+
+@memoized_read
+def _retention_proof(conn, operation_id):
+    """Reuse the small verdict, not copies of multi-megabyte frozen requests."""
+    from .operations import OperationService
+    from .model_recovery import retained_transport
+    operation = OperationService(conn).get(operation_id)
+    return retained_transport(conn, operation) or retained_schema_rejection(conn, operation)
 
 
 def retained_schema_rejection(conn, operation):
@@ -471,12 +485,15 @@ def reject_original_request(conn, config, *, work_key, request_fingerprint, oper
             raise FrameworkError('retained_rejection_replay_forbidden', 'The carried rejection is audit-only; never resend or repurpose its original request')
 
 
+@memoized_read
 def effective_execution_id(conn, origin):
     """Resolve a current descendant without rewriting the original tree config."""
     if not origin or not has_table(conn, 'execution_state'):
         return origin
     original = _execution(conn, origin)
-    for item in rows(conn, "SELECT s.execution_id,s.config_json FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE json_extract(j.payload,'$.kind')='policy' ORDER BY j.rowid DESC"):
+    # Drive this lookup from executions. A jobs-first plan decodes every task's
+    # potentially large payload merely to find the few execution roots.
+    for item in rows(conn, "SELECT s.execution_id,s.config_json FROM execution_state s CROSS JOIN jobs j ON j.job_id=s.execution_id WHERE json_extract(j.payload,'$.kind')='policy' ORDER BY j.rowid DESC"):
         configuration = json.loads(item['config_json'])
         predecessor = configuration.get('engineering_predecessor_execution_id')
         if original and any(configuration.get(k) != original['config'].get(k) for k in ('research_tree','authorization_scope','mode')):

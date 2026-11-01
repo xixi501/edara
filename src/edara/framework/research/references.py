@@ -26,21 +26,24 @@ def finding_reference_domains(packet, criterion, *, evidence_ids, packet_refs):
 
 
 def review_catalog(packet):
-    from .reviews import _evidence_ids, _valid_ref
+    from .reviews import _evidence_ids, _material_path, _citable_value
     material = {key: value for key, value in packet.items() if key != "reference_catalog"}
     tag = digest(material)[:10]
     paths = []
     evidence_ids = _evidence_ids(material)
 
-    def visit(value, path=""):
-        if path and _valid_ref("packet:" + path, material, evidence_ids=evidence_ids):
+    def visit(value, path="", parts=None):
+        parts = [] if parts is None else parts
+        # We already hold the value at this exact path. Do not split/unescape
+        # the pointer and traverse the entire packet again for every node.
+        if path and ("packet:" + path in evidence_ids or _material_path(parts) and _citable_value(value)):
             paths.append("packet:" + path)
         if isinstance(value, dict):
             for key, child in sorted(value.items()):
-                visit(child, path + "/" + key.replace("~", "~0").replace("/", "~1"))
+                visit(child, path + "/" + key.replace("~", "~0").replace("/", "~1"), [*parts, key])
         elif isinstance(value, list):
             for index, child in enumerate(value):
-                visit(child, path + "/" + str(index))
+                visit(child, path + "/" + str(index), [*parts, str(index)])
 
     visit(material)
     result = {}

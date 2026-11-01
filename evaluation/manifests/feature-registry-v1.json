@@ -38186,7 +38186,15 @@
           "tests/framework/test_candidate_mainline.py::test_captured_client_reuses_original_response_without_a_send_path",
           "tests/framework/test_candidate_mainline.py::test_task_recovery_uses_failure_category_without_new_error_code_whitelist",
           "tests/framework/test_policy_search_contract.py::test_selection_replans_share_two_round_limit_across_pause_and_restart",
-          "tests/framework/test_mainline_recovery.py::test_batch_unknown_fault_isolated_and_successes_reused_after_restart"
+          "tests/framework/test_mainline_recovery.py::test_batch_unknown_fault_isolated_and_successes_reused_after_restart",
+          "tests/framework/test_read_reuse.py::test_tree_read_shares_one_snapshot_and_sees_the_next_head",
+          "tests/framework/test_read_reuse.py::test_action_material_phase_has_one_snapshot_and_refreshes_after_exit",
+          "tests/framework/test_read_reuse.py::test_retained_proof_is_shared_but_budget_and_new_unknowns_are_not_hidden",
+          "tests/framework/test_read_reuse.py::test_search_proof_does_not_load_unrelated_query_bodies",
+          "tests/framework/test_read_reuse.py::test_execution_lookup_uses_roots_and_invalidates_on_a_new_successor",
+          "tests/framework/test_read_reuse.py::test_atom_proof_reuse_keeps_negative_and_observes_changed_material",
+          "tests/framework/test_read_reuse.py::test_catalog_walk_keeps_all_exact_paths_and_cannot_expand_review_scope",
+          "tests/framework/test_read_reuse.py::test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding"
         ],
         "metrics": [
           {
@@ -38387,6 +38395,24 @@
           "evidence": "evaluation/manifests/review-recovery-scope-20261101.json#maintenance",
           "source_version": "9d2522defd2335d3994397f0ef56fa5178c8788eb6653db70e8cedcb4ea5fd56",
           "source_sha256": "9756e08b28ca5b77cca84e6203a59367fc1d65b7309f6746dc3353234fce1b0e"
+        },
+        "local_read_reuse": {
+          "status": "accepted",
+          "baseline_commit": "2e2c0b60f7ecee8ef3df286eee2eb41e51567fbf",
+          "source_version": "863489f7c04e2e33ef8c17a777c5eb7c430faf73ee0c1d06ac1a6168be26ac2f",
+          "source_sha256": "62003dd1215caf21a52102c8c62d79664b2e683e0e01f85b719572fc0263724e",
+          "evidence": "evaluation/manifests/local-read-reuse-20261101.json#maintenance",
+          "reason": "Reuse existing snapshot proofs and narrow reads without changing science, history or budget; measured and verified on isolated copies while live execution continues unchanged.",
+          "deployment_status": "isolated_only_not_applied_to_live_source"
+        },
+        "local_read_reuse_integration": {
+          "status": "accepted",
+          "baseline_commit": "6395f62a06849412d6875b91dae4ac2673570a6d",
+          "source_version": "386d923dc1d6fc0fa028d786a7f42731d6e1cd29708150d51f4be676e8fff87a",
+          "source_sha256": "76360606ade57d4cea9c8cba4ba974909de2b19afd27cb820fed4ed66390bc90",
+          "deployment_status": "integrated_after_run_completed_no_run_started",
+          "evidence": "evaluation/manifests/local-read-reuse-integration-20261102.json#maintenance",
+          "reason": "Integrate measured local proof reuse after run completion; verify exact paid-step and completed-Plan outputs, scientific gates, live history and costs without starting experiments."
         }
       }
     }

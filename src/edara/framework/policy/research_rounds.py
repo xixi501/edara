@@ -204,6 +204,7 @@ def source_admission_receipts(conn, paper_id, *, round_id=_ACTIVE_SCOPE):
     return receipts
 
 
+@memoized_read
 def paper_processing_scope(conn, paper_id):
     """Derivation ownership is an original ingestion receipt, not a raw hash match."""
     if not has_table(conn,'events'):return None

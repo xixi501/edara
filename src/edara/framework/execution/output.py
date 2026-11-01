@@ -11,7 +11,7 @@ from ..domain.contracts import FrameworkError
 from .operations import OperationService
 from .output_contract import OutputContract, OutputIssue, decode_output, strict_equal
 from .output_wire import PROCESSING_VERSION
-from .read_scope import scoped_read
+from .read_scope import scoped_read, memoized_read
 from .store import canonical, digest, now, row, rows, has_table, transaction
 
 
@@ -253,6 +253,15 @@ def process_captured(conn, operation_id, *, job_id):
 
 
 def processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_contract=None):
+    # Historical audit recovery supplies a typed contract; bind its JSON form
+    # before memoization without changing the frozen contract comparison.
+    if isinstance(legacy_contract, OutputContract):
+        legacy_contract = legacy_contract.model_dump(mode="json", by_alias=True)
+    return _processed_receipt(conn, operation_id, job_id=job_id, request=request, legacy_contract=legacy_contract)
+
+
+@memoized_read
+def _processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_contract=None):
     """Read-only verified payload, alongside the unchanged captured JSON result."""
     proof = _proof(conn, operation_id, job_id, request)
     from ..policy.source_review_reference_recovery import verified_output as verified_source_review

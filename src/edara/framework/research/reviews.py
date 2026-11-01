@@ -400,23 +400,31 @@ def _evidence_ids(value) -> set[str]:
     return result
 
 
+def _material_path(parts) -> bool:
+    """The same allowed-scope rule for catalog traversal and reference checking."""
+    return ((len(parts) >= 3 and parts[:2] == ["target", "payload"]) or
+                (len(parts) >= 3 and parts[0] == "topic" and parts[1] in {"questions", "user_constraints", "exclusion"}) or
+                (len(parts) >= 3 and parts[0] == "evidence" and parts[2] in {"claim", "quote", "payload"}) or
+                (len(parts) >= 4 and parts[0] in {"upstream", "materials"} and parts[2] == "payload"))
+
+
+def _citable_value(value) -> bool:
+    return value is not None and (not isinstance(value, (str, list, dict)) or bool(value))
+
+
 def _valid_ref(reference: str, packet: dict, *, evidence_ids=None) -> bool:
     if reference in (_evidence_ids(packet) if evidence_ids is None else evidence_ids):
         return True
     if not reference.startswith("packet:/") or reference == "packet:/":
         return False
     parts = [part.replace("~1", "/").replace("~0", "~") for part in reference[len("packet:/"):].split("/")]
-    material = ((len(parts) >= 3 and parts[:2] == ["target", "payload"]) or
-                (len(parts) >= 3 and parts[0] == "topic" and parts[1] in {"questions", "user_constraints", "exclusion"}) or
-                (len(parts) >= 3 and parts[0] == "evidence" and parts[2] in {"claim", "quote", "payload"}) or
-                (len(parts) >= 4 and parts[0] in {"upstream", "materials"} and parts[2] == "payload"))
-    if not material:
+    if not _material_path(parts):
         return False
     value = packet
     try:
         for key in parts:
             value = value[int(key)] if isinstance(value, list) else value[key]
-        return value is not None and (not isinstance(value, (str, list, dict)) or bool(value))
+        return _citable_value(value)
     except (KeyError, IndexError, TypeError, ValueError):
         return False
 

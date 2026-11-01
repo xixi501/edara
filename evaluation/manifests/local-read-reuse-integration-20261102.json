@@ -1,0 +1,432 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "deployment_status": "integrated_after_run_completed_no_run_started",
+    "feature_id": "P333-X131",
+    "baseline_commit": "6395f62a06849412d6875b91dae4ac2673570a6d",
+    "source_version": "386d923dc1d6fc0fa028d786a7f42731d6e1cd29708150d51f4be676e8fff87a",
+    "source_sha256": "76360606ade57d4cea9c8cba4ba974909de2b19afd27cb820fed4ed66390bc90",
+    "source_files": [
+      {
+        "path": "docs/ARCHITECTURE.md",
+        "sha256": "f945f5704a7b9283feb9c15f566c589eb5256914488e6be9086897d34fa3fdcc"
+      },
+      {
+        "path": "docs/OPERATIONS.md",
+        "sha256": "00c3210ad89749e48994d343bdcd49f95f6ad637205478d33ad04e049d53f61e"
+      },
+      {
+        "path": "evaluation/README.md",
+        "sha256": "cbdff58fb92bf2ebeed2632223d63ab556bea226995603d8f7d73acbf8545757"
+      },
+      {
+        "path": "src/edara/framework/execution/capacity_recovery.py",
+        "sha256": "30f078e52bee4d77ab10531aa2ace29a376ea39b9317a3a6d6e3f1aaef5d1dc9"
+      },
+      {
+        "path": "src/edara/framework/execution/output.py",
+        "sha256": "e3a5192c705383b29e172a78afd7d9ec781ef5fe2c977bc26f9722739341a4c2"
+      },
+      {
+        "path": "src/edara/framework/execution/retained_liabilities.py",
+        "sha256": "432e830a81ed8c3447d69836da28a430e7a86ce46cc5e77f17012224c6a68c61"
+      },
+      {
+        "path": "src/edara/framework/execution/shape_recovery.py",
+        "sha256": "9b6f34c00cc8c77427c73db5bfa2817a2096e156a8b1fc57c4dafae3ad6a065f"
+      },
+      {
+        "path": "src/edara/framework/policy/actions.py",
+        "sha256": "057bd91398771bb9003519935b53443d130936dc238f36e2df066165dd436315"
+      },
+      {
+        "path": "src/edara/framework/policy/research_rounds.py",
+        "sha256": "98ce830fbfee33808bbcc9254e2d0092ed092f16dd887024148163ecd4b762cd"
+      },
+      {
+        "path": "src/edara/framework/policy/research_tree.py",
+        "sha256": "3eb94efc3879506e47e4cc9edb825e1da84fd9985144b873c13ac09d2dbfc4d1"
+      },
+      {
+        "path": "src/edara/framework/policy/run_requirements.py",
+        "sha256": "c9eec6bd75b4f5c7dd153fd0f78bf31142bfaf600d06fce2b0b579d3b0c0992f"
+      },
+      {
+        "path": "src/edara/framework/policy/search_obligations.py",
+        "sha256": "fb3c2555c241837f40d8ed4a2ba343e737b279e49a07ccf3a52599398d95d191"
+      },
+      {
+        "path": "src/edara/framework/policy/topic_core_materials.py",
+        "sha256": "13636ec90ad2e1e21946ba107561429623ea2b3743f5c310f0aa7085646c08e9"
+      },
+      {
+        "path": "src/edara/framework/research/references.py",
+        "sha256": "998975ccdce26af68f774d580385a0b027c9397a997ca887c3e8f79644f29f93"
+      },
+      {
+        "path": "src/edara/framework/research/reviews.py",
+        "sha256": "9b2bf68f845922b5ef0f49b5feb7f60fe9e876b5c413e5f382b2c67d8b2c652c"
+      },
+      {
+        "path": "tests/framework/test_read_reuse.py",
+        "sha256": "4cedc51fca0d8ec58f5e83ff9a94a3d01e09d9bda3e3a45f341b41d0a7d77bcb"
+      },
+      {
+        "path": "tools/framework_profile_step.py",
+        "sha256": "323e88cd71f0212230be1520eb96a34d00330f20f607a42974d2bf833da6f465"
+      }
+    ],
+    "prior_isolated_evidence": "evaluation/manifests/local-read-reuse-20261101.json#maintenance",
+    "changes": [
+      "Integrate narrowed task reads, successor-root query plan, phase-scoped proof reuse and reference traversal from the previously verified isolated patch.",
+      "Share normal output, capacity and schema repair receipts in the existing bounded read snapshot. Normalize typed legacy contracts before key construction. Preserve all original validators and defensive result copies."
+    ],
+    "comparison": {
+      "baseline_commit": "6395f62a06849412d6875b91dae4ac2673570a6d",
+      "source_version": "386d923dc1d6fc0fa028d786a7f42731d6e1cd29708150d51f4be676e8fff87a",
+      "step33": {
+        "before_seconds": 666.5829897895455,
+        "after_seconds": 492.6195257678628,
+        "reduction_percent": 26.097795276265114,
+        "next_request_sha256": "d98ad5a593de119a846617d4a9c8c3bfe3d77f962570aba6e0d871c048239404",
+        "same_request": true,
+        "same_original_records": true,
+        "same_budget": true,
+        "same_configuration": true
+      },
+      "completed_plan_v4": {
+        "before_seconds": {
+          "packet": 20.31210720166564,
+          "eligibility": 33.04006252065301,
+          "observation": 122.71157566830516
+        },
+        "after_seconds": {
+          "packet": 21.37172470241785,
+          "eligibility": 29.364056017249823,
+          "observation": 102.68403971940279
+        },
+        "same_outputs": true,
+        "combined_sha256": "745e3071f294bf379f3c866a0f19a50f94e1ab09597e999c28f2d6b07991611f",
+        "part_sha256": {
+          "packet": "7df2e4876c92f6f8ff49187a2e137c4027e4dbc1142a1063387dbc5e4d0359df",
+          "eligibility": "41c7d2984e6de730da3ea545932246acc43401a509c34337f4cf9212323c73d9",
+          "observation": "efef1bd5a8d15c86dd61080372f4a88880cf748cf9fa332645120464c17abf44"
+        },
+        "qualification": "eligible",
+        "blocking_reasons": [],
+        "observation_reduction_percent": 16.320820460359574
+      },
+      "profile": {
+        "before": {
+          "queries": 835195,
+          "returned_text_chars": 39869466689,
+          "cache": {
+            "stores": 10999,
+            "hits": 73522,
+            "invalidations": 1
+          },
+          "functions": {
+            "research/service.py:review_packet": {
+              "calls": 62,
+              "cumulative_seconds": 177.581973231
+            },
+            "research/reviews.py:evaluate_bundle": {
+              "calls": 124,
+              "cumulative_seconds": 267.82825164900004
+            },
+            "execution/operations.py:get": {
+              "calls": 4212,
+              "cumulative_seconds": 127.85228078
+            },
+            "execution/operations.py:captured_response": {
+              "calls": 840,
+              "cumulative_seconds": 170.584937714
+            },
+            "policy/run_requirements.py:completion": {
+              "calls": 30,
+              "cumulative_seconds": 93.749405982
+            },
+            "execution/output.py:processed_receipt": {
+              "calls": 791,
+              "cumulative_seconds": 207.50762214000002
+            },
+            "execution/output.py:_processed_receipt": {
+              "calls": 0,
+              "cumulative_seconds": 0
+            },
+            "execution/capacity_recovery.py:receipt": {
+              "calls": 1582,
+              "cumulative_seconds": 120.612310956
+            },
+            "execution/shape_recovery.py:receipt": {
+              "calls": 816,
+              "cumulative_seconds": 87.73951013700001
+            }
+          },
+          "python_operations": [
+            {
+              "function": "loads",
+              "calls": 801269,
+              "self_seconds": 0.6055856310000001,
+              "cumulative_seconds": 182.7798008
+            },
+            {
+              "function": "dumps",
+              "calls": 888359,
+              "self_seconds": 0.9674487070000001,
+              "cumulative_seconds": 108.327866494
+            },
+            {
+              "function": "deepcopy",
+              "calls": 26914304,
+              "self_seconds": 16.244149038,
+              "cumulative_seconds": 35.608372870000004
+            }
+          ]
+        },
+        "after": {
+          "queries": 644060,
+          "returned_text_chars": 30667435555,
+          "cache": {
+            "stores": 13900,
+            "hits": 72048,
+            "invalidations": 1
+          },
+          "functions": {
+            "research/service.py:review_packet": {
+              "calls": 47,
+              "cumulative_seconds": 110.35897417400001
+            },
+            "research/reviews.py:evaluate_bundle": {
+              "calls": 111,
+              "cumulative_seconds": 219.68904727400002
+            },
+            "execution/operations.py:get": {
+              "calls": 3210,
+              "cumulative_seconds": 113.19595652400001
+            },
+            "execution/operations.py:captured_response": {
+              "calls": 606,
+              "cumulative_seconds": 147.91862488700002
+            },
+            "policy/run_requirements.py:completion": {
+              "calls": 22,
+              "cumulative_seconds": 63.571837460000005
+            },
+            "execution/output.py:processed_receipt": {
+              "calls": 562,
+              "cumulative_seconds": 173.57291080800002
+            },
+            "execution/output.py:_processed_receipt": {
+              "calls": 562,
+              "cumulative_seconds": 171.845920564
+            },
+            "execution/capacity_recovery.py:receipt": {
+              "calls": 637,
+              "cumulative_seconds": 98.70023926500001
+            },
+            "execution/shape_recovery.py:receipt": {
+              "calls": 572,
+              "cumulative_seconds": 79.38561350500001
+            }
+          },
+          "python_operations": [
+            {
+              "function": "loads",
+              "calls": 457062,
+              "self_seconds": 0.366230971,
+              "cumulative_seconds": 146.14123940000002
+            },
+            {
+              "function": "dumps",
+              "calls": 463140,
+              "self_seconds": 0.540952172,
+              "cumulative_seconds": 83.63866631100001
+            },
+            {
+              "function": "deepcopy",
+              "calls": 25594167,
+              "self_seconds": 15.372895470000001,
+              "cumulative_seconds": 34.178429629
+            }
+          ]
+        }
+      },
+      "tests": {
+        "passed": 456,
+        "failed": 0,
+        "seconds": 410.4
+      },
+      "conservation": {
+        "original_operations_and_transport_receipts": true,
+        "live_database_files_unchanged": true
+      },
+      "real_model_calls": 0,
+      "real_experiments": 0
+    },
+    "validation_history": {
+      "initial_integration_regression": {
+        "passed": 347,
+        "failed": 1,
+        "seconds": 400.92,
+        "failure": "test_retained_liability_workflow.py::test_authorized_retained_rejection_keeps_original_receipts_through_first_qualified_plan[True]",
+        "reason": "Source-version invariant detected the agent editing runtime source while the first test process was active. Scientific flow completed; this run is not accepted as final validation."
+      },
+      "interrupted_regression": "regression-final was interrupted with SIGINT on the isolated pytest process after the typed historical contract boundary was found; retained as an incomplete run.",
+      "fixture_development_failures": [
+        "Initial new receipt fixture omitted the persisted reviewer slot; fixed fixture, no production relaxation.",
+        "Capacity refusal uses original refusal proof and a successful child. Mutation test now corrupts the consumed child call rather than an unrelated projection of the original refusal."
+      ],
+      "intermediate_receipts": {
+        "passed": 115,
+        "failed": 0,
+        "seconds": 8.47,
+        "overlaps_final": true
+      },
+      "final_related": {
+        "passed": 456,
+        "failed": 0,
+        "seconds": 410.4,
+        "frozen_source": "386d923dc1d6fc0fa028d786a7f42731d6e1cd29708150d51f4be676e8fff87a"
+      },
+      "not_run": [
+        "Entire framework suite",
+        "Packaging/install verification",
+        "Real providers or experiments"
+      ]
+    },
+    "completed_run": {
+      "status": "completed",
+      "control_revision": 41,
+      "inflight": 0,
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 30000000,
+        "blocked": false,
+        "settled_cost_microusd": 16777791,
+        "outstanding_hold_microusd": 5703020,
+        "unknown_hold_microusd": 5703020,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 7519189,
+        "budget_revision": "0e9d539d268a4c52f90e7dc3ad76359166dc03bffba716b8d9cb2a633698850a"
+      },
+      "counts": {
+        "calls": 1370,
+        "execution_attempts": 1371,
+        "execution_raw_responses": 1371,
+        "execution_settlements": 1371,
+        "research_versions": 24,
+        "research_review_attempts": 25
+      },
+      "config_sha256": "bdf6f242f2c7bc053b10d747871f3e13ec3033f3a67136bc1b09c7561f8aa38f"
+    },
+    "boundaries": {
+      "live_database_writes": 0,
+      "live_control_changes": 0,
+      "real_model_calls": 0,
+      "experiments_started": 0,
+      "schema_migrations": 0,
+      "scientific_standards_changed": false,
+      "cache_limits_changed": false,
+      "cross_phase_cache": false,
+      "model_boundary_transaction_assertion": true
+    },
+    "method": {
+      "unprofiled_cpu": 2,
+      "completed_read_cpu": 3,
+      "profile_cpu": {
+        "before": 4,
+        "after": 5
+      },
+      "nice": 19,
+      "io_class": "idle",
+      "samples": "One unprofiled warm-file-cache pair per scenario. Not a cold-disk, percentile or all-run guarantee.",
+      "scope": "Complete saved step through idempotent consumption, publication, observation/menu and next dispatch preparation, stopping before the first model call. Completed Plan v4 read compares entire packet, eligibility and observation.",
+      "timing": "Includes runtime construction; excludes database copy and initial fingerprints. cProfile functions start at PolicyLoop.run. Logical returned characters are not disk bytes.",
+      "offline_lease_seconds": 21600,
+      "real_lease_changed": false
+    },
+    "evidence_root": "staging_root/performance-integration-20261102",
+    "evidence_files": [
+      {
+        "artifact": "comparison.json",
+        "sha256": "39f44981672b6e9437981905e13e501997738675eda7bf9f0606cd6553a35c70"
+      },
+      {
+        "artifact": "validation-history.json",
+        "sha256": "0a160f5d64aa3c926770ccce91552f17c762c4cc172c0fd3377456f305a43a36"
+      },
+      {
+        "artifact": "conservation.json",
+        "sha256": "003f8fe4d7c16b2b66a81c0d3386a134ea42ae92efe72f7ebd23c3b96b540c17"
+      },
+      {
+        "artifact": "live-before.json",
+        "sha256": "de0fb629453993c7da69b86adccec759e4bafba6a23707cad131edd2dcd305de"
+      },
+      {
+        "artifact": "completed-run.json",
+        "sha256": "dad3f4d7e742316991a577e15b8562ebf49c063d4d830a7ab7f61ae967977c00"
+      },
+      {
+        "artifact": "final-tests.log",
+        "sha256": "540c64010b87fd1a7c9870be8256a827d46b94fcdcdcfbe917e13ee44ac2bfd8"
+      },
+      {
+        "artifact": "receipts.log",
+        "sha256": "52179aa2c965bca52c3d8768eb23c829823675a7f5fc39cbad90a661b72815cd"
+      },
+      {
+        "artifact": "regression.log",
+        "sha256": "169143da17b0b34fe5c353ba1199ae30384f5875dd4de443d732b0ff4008e836"
+      },
+      {
+        "artifact": "regression-final.log",
+        "sha256": "dad498cb7d819634886fa42f5f784d5d9fc75b1f83d46ac93ad9d914b69d39b9"
+      },
+      {
+        "artifact": "baseline-time/result.json",
+        "sha256": "90e9d7b932739cda640b49d0d89b0ce501fcd0ea74f8de736897a58628101ff5"
+      },
+      {
+        "artifact": "final-time/result.json",
+        "sha256": "d20919cac8f967807b56536e481df4b0fcd0e4a6164ba58d7ecf5ba52765d4f0"
+      },
+      {
+        "artifact": "baseline-profile/result.json",
+        "sha256": "ec7990b3893e206a33b7ec87309fcb45cfc2c15e50812e3762d0d400e0a5d240"
+      },
+      {
+        "artifact": "final-profile/result.json",
+        "sha256": "a60024c4cedadf29354738b594b311d24a9f373c7e26fe1e1c537d65ac90ce7d"
+      },
+      {
+        "artifact": "baseline-final-read.json",
+        "sha256": "c20cd88390faa14a52cfaf2e65f2902e2713ed9e5ca2a5f46c21a12e7ccc25c1"
+      },
+      {
+        "artifact": "final-current-read.json",
+        "sha256": "ecd5adc6e503bb909fb9e30dd82ab8cf5c2831f07dd878e37a6bbeb5f3e28b3b"
+      },
+      {
+        "artifact": "final-frozen/snapshot.json",
+        "sha256": "62ebf13f7506d18e18ca6244452564320d778d1e57ccffae21ff4a0d34910e7b"
+      },
+      {
+        "artifact": "summarize.py",
+        "sha256": "ccf7901711e10503ebf867b1910f1c0abd16502d67c7ca2849adaa1d9eccbae6"
+      },
+      {
+        "artifact": "measure-final-read.py",
+        "sha256": "471fc2f8ac2a0ae9aac142c4020e31c9c91afd418cc74ead6f4b2a2fcd9971c9"
+      },
+      {
+        "artifact": "conservation.py",
+        "sha256": "77379234da10ee055f3e09ed989d011e7df8a7b6cb033aa4f3b21e622dacd44a"
+      }
+    ]
+  }
+}

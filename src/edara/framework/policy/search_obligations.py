@@ -9,6 +9,7 @@ import json
 
 from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table, row, rows
+from ..execution.read_scope import memoized_read
 
 PROTOCOL = 'topic-first-atom/v1'
 CORE_PROTOCOL = 'topic-core-first-atom/v2'
@@ -120,6 +121,7 @@ def required_atoms(conn, basis):
     return list(targets.values()), sorted(set(unresolved))
 
 
+@memoized_read
 def _atom_status(conn, binding, *, policy=None):
     from ..execution.retained_liabilities import unresolved
     from .run_requirements import _query, _under

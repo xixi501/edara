@@ -5,7 +5,7 @@ Versions, reviews, failures and spending stay in their original tables.
 """
 from __future__ import annotations
 
-from ..execution.read_scope import read_scope
+from ..execution.read_scope import read_scope, scoped_read
 
 import json
 
@@ -181,6 +181,7 @@ def _path(branches, leaf):
     return list(reversed(path))
 
 
+@scoped_read
 def view(conn):
     if not enabled(conn):
         return {}

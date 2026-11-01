@@ -12,6 +12,7 @@ from ..domain.contracts import Contract, FrameworkError
 from ..domain.review_packet import _filter_artifact
 from ..execution.context import current_context, job_scope, require_job
 from ..execution.output_catalog import semantic_failure
+from ..execution.read_scope import scoped_read
 from ..p1a.db import now
 from ..p2.models import MethodDraft, P2IdeaDraft
 from ..p3.models import ProposalDraft
@@ -49,6 +50,7 @@ class ResearchActions:
     def __init__(self, dispatcher, db):
         from .science import PolicyScienceService
         self.dispatcher, self.db = dispatcher, db
+        self.conn = db.conn
         self.research = ResearchService(db.conn)
         self.science = PolicyScienceService(db.conn)
 
@@ -57,6 +59,7 @@ class ResearchActions:
         return {**self.dispatcher.execution_context, "execution_id": context["execution_id"],
                 "job_id": job_id, "actor": actor}
 
+    @scoped_read
     def _check(self, decision):
         from . import research_tree as tree
         tree.check_action(self.db.conn, decision)
@@ -517,6 +520,7 @@ class ResearchActions:
                 "required_rq_ids": topic["required_rq_ids_by_stage"].get(kind, []),
                 **project_constraints(topic, kind)}
 
+    @scoped_read
     def _packet(self, decision, *, kind=None):
         contract, version = self._check(decision)
         scope = set(contract["payload"]["scope_rq_ids"])

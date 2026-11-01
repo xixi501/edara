@@ -12,6 +12,7 @@ from copy import deepcopy
 from ..domain.contracts import FrameworkError
 from .output_contract import OutputContract, OutputIssue, _errors, _project, strict_equal
 from .output_diagnostics import unknown_fields, selected_schema, _resolved, empty_collections
+from .read_scope import memoized_read
 from .store import canonical, digest, row, rows, has_table
 
 PROTOCOL = 'output-correction/v8'
@@ -316,6 +317,7 @@ def correct(client, operation_id, *, job_id, error):
         client.last_call_id = operation_id
 
 
+@memoized_read
 def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
     from .correction import PROTOCOL as LEDGER, _slot_operations
     from .operations import OperationService

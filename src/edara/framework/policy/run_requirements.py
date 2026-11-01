@@ -91,8 +91,14 @@ def _completion_records(conn, contract, mandate, *, disposition_mandates=(), top
                              ','.join('?' for _ in batch) + ")", tuple(batch)):
                 steps[body['step_id']].update(body)
     runs = {r["policy_run_id"]: r for r in project("policy_runs", ("policy_run_id", "mode", "execution_id"))}
-    needed = {identity for identity, job in jobs.items() if job.get("kind") == "scout_query"
-              or job.get("kind") == "policy_conclude" and job.get("phase") == "policy_actions"}
+    # Keep the ancestry directory, but fetch bodies only under matching actions.
+    # A targeted/foreign search cannot discharge this requirement. Reused query
+    # originals are loaded below by their recorded identity, then still verified.
+    roots = [jobs[s['action_job_id']] for s in steps.values() if s.get('action_job_id') in jobs]
+    needed = {identity for identity, job in jobs.items()
+              if (job.get('kind') == 'scout_query' or
+                  job.get('kind') == 'policy_conclude' and job.get('phase') == 'policy_actions')
+              and any(_under(job, root, jobs) for root in roots)}
     for step in steps.values():
         if step.get("action") not in {"seek_evidence", "conclude"}:
             continue
@@ -102,11 +108,22 @@ def _completion_records(conn, contract, mandate, *, disposition_mandates=(), top
             continue
         if decision.get("contract_version") == contract and decision.get("mandate_version") in {mandate, *disposition_mandates}:
             needed.update(identity for identity in (step.get("decision_job_id"), step.get("action_job_id")) if identity in jobs)
-    identities = sorted(needed)
-    for offset in range(0, len(identities), 400):
-        batch = identities[offset:offset + 400]
-        for body in rows(conn, "SELECT job_id,payload,result FROM jobs WHERE job_id IN (" + ",".join("?" for _ in batch) + ")", tuple(batch)):
-            jobs[body["job_id"]].update(body)
+    loaded = set()
+    while needed - loaded:
+        identities = sorted(needed - loaded)
+        loaded.update(identities)
+        for offset in range(0, len(identities), 400):
+            batch = identities[offset:offset + 400]
+            for body in rows(conn, "SELECT job_id,payload,result FROM jobs WHERE job_id IN (" + ",".join("?" for _ in batch) + ")", tuple(batch)):
+                job = jobs[body['job_id']]
+                job.update(body)
+                if job.get('kind') == 'scout_query':
+                    try:
+                        original = _json(body.get('result'), {}).get('reused_from')
+                    except (ValueError, TypeError, AttributeError):
+                        continue  # The existing query verifier rejects malformed results.
+                    if isinstance(original, str) and original in jobs:
+                        needed.add(original)
     return jobs, steps, runs
 
 

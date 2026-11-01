@@ -114,6 +114,7 @@ def validate_request(conn, job_id, request, profile=None):
     return origin['profile']
 
 
+@memoized_read
 def receipt(conn, operation_id, *, job_id=None):
     from .correction import consumed_output_receipt, _slot_operations
     from .operations import OperationService

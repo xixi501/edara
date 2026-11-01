@@ -522,6 +522,7 @@ def core_source_batch(conn, round_id, core_sources):
                        "source": candidate.get("source")})
     return result
 
+@memoized_read
 def _descendants(conn, roots):
     if not roots:
         return {}

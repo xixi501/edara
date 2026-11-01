@@ -225,6 +225,7 @@ def main():
         return measured
 
     def guard(client, *a, **kw):
+        assert not client.db.conn.in_transaction, 'A material read transaction reached the model boundary'
         if not boundary:
             if args.profile:
                 profiler.disable()

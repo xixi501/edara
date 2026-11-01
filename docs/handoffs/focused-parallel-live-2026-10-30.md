@@ -1,5 +1,17 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
+## 2026-11-01 16:57（北京时间）：性能整改后接续原真实 run
+
+性能整改已提交并同步为 `86e1f1a56`，验收见 `evaluation/manifests/local-execution-performance-20261101.json`。同一历史副本完整本地步骤从2822.71秒降到671.86秒；完整观察、审核包和下一Reviewer请求一致，未改变科学标准。验收终态的paused是当时现场，不代表此后未启动。
+
+用户随后明确要求启动。真实库只读预检确认paused/revision36、inflight0、owner已过期、历史预算与冻结配置一致，原unknown占用授权仍有效。正常control resume将同一 `exec-a97e6277b5cf473f9e7e6de2e056ec80` / `policy-4a3fdf1fa90f89d8` 接续到running/revision37，无新run、无预算追加。启动时settled13133007、unknown hold5167090、available11699903 microUSD，总预算仍30美元。新性能索引由正常Runtime初始化建立，原Core、Idea及Method审核保留。
+
+启动后的第34步为 `review_version`，接续已发布的Proposal草稿；启动确认只证明worker与心跳恢复，不能视为Proposal已审核或Plan合格。仍按 `research_plan/plan_reviewed` 在进入实验前停止。初次接续未发送新Reviewer调用，后续实际进度以实时账本和监测为准。
+
+操作证据在部署 `staging_root/local-performance-20261101/live-resume`：`preflight.json`、`started.json`、`resume.py`／`resume.sh`、`worker.log`及结束时生成的`worker-end.json`。worker会话为 `edara-performance-live`，工作目录为源码仓库，仍使用默认真实心跳／租约，未继承离线测量的延长租约。此脚本绑定revision36且为一次性启动；不得照抄重发。后续恢复先核对当前控制版本与owner，经既有恢复入口接续。
+
+五分钟只读监测 `edara-mainline-monitor` 继续复用原 `monitor/watch.py`，追加 `staging_root/mainline-recovery-20261031/monitor/candidate-v3-reports.md` 与 `candidate-v3-snapshots.jsonl`。它只记录、不恢复失败、不购买调用，也不是聊天定时推送服务；tmux不会在机器重启后自行恢复。下文均为此前现场。
+
 ## 2026-10-31 16:53 UTC：真实 worker 已恢复
 
 9c4c0c902 已提交并推送。原后继 execution 从 waiting/revision 4 显式 resume 到 running/revision 5；原 run、Topic 和科研轮次不变。edara-candidate-live 的 Python worker 已确认，edara-mainline-monitor 已重启并按 300 秒间隔记录。启动记录为 route-recovery/start-state.json；日志、现场和继续命令见下段。启动时 settled 9685423、unknown hold 2315580 不变，后续按现有 R2 预算调用原剩余字段纠错。旧 result 中的工程错误仍保留为历史，running 状态不能据此判断为再次失败。目标仍是独立 plan_reviewed 后停止，无实验授权。

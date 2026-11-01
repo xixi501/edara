@@ -8,6 +8,8 @@
 
 启动后的第34步为 `review_version`，接续已发布的Proposal草稿；启动确认只证明worker与心跳恢复，不能视为Proposal已审核或Plan合格。仍按 `research_plan/plan_reviewed` 在进入实验前停止。初次接续未发送新Reviewer调用，后续实际进度以实时账本和监测为准。
 
+后续接续已实证：17:08首个Proposal Reviewer请求发出，17:10原响应落盘；字段／引用错误经既有第一轮output correction处理，17:11首位Reviewer任务complete，第二位已进入调用。原调用251664与字段纠错241881 microUSD均正常计费并留存，原科学判断和错误不覆盖。见同目录`review-response-confirmed.json`及`first-review-complete.json`；complete仅表示该Reviewer完成，不代表Proposal Gate已通过。
+
 操作证据在部署 `staging_root/local-performance-20261101/live-resume`：`preflight.json`、`started.json`、`resume.py`／`resume.sh`、`worker.log`及结束时生成的`worker-end.json`。worker会话为 `edara-performance-live`，工作目录为源码仓库，仍使用默认真实心跳／租约，未继承离线测量的延长租约。此脚本绑定revision36且为一次性启动；不得照抄重发。后续恢复先核对当前控制版本与owner，经既有恢复入口接续。
 
 五分钟只读监测 `edara-mainline-monitor` 继续复用原 `monitor/watch.py`，追加 `staging_root/mainline-recovery-20261031/monitor/candidate-v3-reports.md` 与 `candidate-v3-snapshots.jsonl`。它只记录、不恢复失败、不购买调用，也不是聊天定时推送服务；tmux不会在机器重启后自行恢复。下文均为此前现场。

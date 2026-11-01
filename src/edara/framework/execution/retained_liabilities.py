@@ -99,9 +99,8 @@ def describe(conn, operation_id):
 def _validate_named(conn, authorization, ancestors, *, context_statuses=(400,)):
     """Exact immutable liability proof shared by engineering and round admission."""
     from .service import RuntimeService
-    budget = RuntimeService(conn).budget()
-    if not budget['initialized'] or budget['limit_microusd'] != authorization['topic_budget_limit_microusd']:
-        _fail('Authorization cannot initialize, reset or increase the Topic budget')
+    if not RuntimeService(conn).retains_budget_limit('topic', authorization['topic_budget_limit_microusd']):
+        _fail('Retain the original Topic budget or its explicitly receipted grants; liability authorization cannot change it')
     from .operations import OperationService
     covered = set()
     for item in authorization['operations']:
@@ -508,4 +507,4 @@ def observation(conn, config):
             'liability_does_not_block_new_research': True, 'billing_status': 'billing_unknown',
             'holds_released': False, 'original_request_replay_allowed': False,
             'future_unknown_operations_authorized': False,
-            'guidance': 'The user authorized retaining these exact captured-rejection liabilities while continuing within the unchanged Topic budget. Do not resend the rejected requests, treat their responses as scientific output, or release their holds. Other uncertain operations keep their original recovery gates.'}
+            'guidance': 'The user authorized retaining these exact captured-rejection liabilities within the Topic budget, including separately receipted explicit grants. This liability authorization does not itself grant funds. Do not resend the rejected requests, treat their responses as scientific output, or release their holds. Other uncertain operations keep their original recovery gates.'}

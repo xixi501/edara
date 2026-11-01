@@ -500,6 +500,10 @@ Policy实验委派的live客户端必须绑定当前动作服务的同一SQLite�
 
 恢复复用原execution_commands与控制事件，追加不可变回执保存root/Policy/step/子job的原失败状态、错误、结果和时间，以及原响应hash、科学绑定和预算。应用仅把同一root置paused、原step置technical_recovery_ready、原失败子job置blocked；不改config、scope/grant、operation、raw、处理回执、科学版本或处置。随后仍需单独显式resume。恢复期间丢回执、原决定/packet/科学绑定变化会阻断，不转为重新购买Policy决定；重复apply只返回原回执，不能覆盖后来用户pause/stop。
 
+research_plan 在已完成步骤和下一次观察之间发生本地故障时，同一入口提供 `completed_step_handoff`。必须仍是原活动轮次、终点为 `plan_reviewed`，无 owner、在途或活动子任务，未决责任全部已核验且预算充足。恢复回执保存原失败和已完成步骤；apply 只把 root 置 paused，完成步骤与原审核不重跑，resume 后重新观察。不能借此重发未知操作、执行实验或刷新恢复次数。预览后预算、控制或已完成步骤变化，必须重新预览。
+
+显式追加预算使用现有 `RuntimeService.grant`／`POST /budget/grants`：Topic grant 增加总授权，run grant 只增加当前子额度；需同时扩大两层时在同一事务内分别追加，二者代表同一可用资金边界，不能相加当作双倍总预算。保留费用的旧恢复授权按原基线与后续 grant 回执核验，不改冻结配置，不重新开账，也不释放已发生费用或未知占用。用户没有追加授权时不得自动 grant；静态批次分配仍受原限制。
+
 本次代码验收仅mock HTTP/Git/包索引/SSH/Backend和临时SQLite，并在已安装Edge中验证本地界面。未使用真实科研模型、GPU、Docker或公开下载。实际远程主机、凭据、数据许可、驱动和端点能力仍须在后续获授权的准备运行中验证；未测试的基础设施不标已可用。
 
 ## 执行准备与 Bridge 恢复（P333-X76）

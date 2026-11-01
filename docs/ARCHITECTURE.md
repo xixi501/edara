@@ -254,6 +254,8 @@ Core原输出复用既有事务级scoped_read/memoized_read；同一读取事务
 
 新执行可在冻结配置中声明`retained_billing_liabilities`（`retained-rejected-billing/v1`），精确绑定用户授权、原operation/attempt/execution、request/raw指纹及完整占用。它仅允许在验证已捕获的明确拒绝、祖先链和原Topic上限后继续新工作，不把未知计费改写成已结算。未覆盖的unknown、未确定传输或其他占用仍按原规则阻塞；未来失败不自动继承许可。
 
+授权中的 Topic 上限是冻结基线。运行中用户另行追加额度时，`RuntimeService.retains_budget_limit` 从当前上限沿既有不可变 grant 和命令回执核验到该基线；不能用金额不同直接否定合法追加，也不能仅凭金额增加放行。旧配置和责任授权不改，run/action grant 不代替 Topic grant，未记账增额、降额或虚构中间基线仍拒绝。该只读检查不初始化预算、不追加资金、不释放未知占用。
+
 旧系统`llm/budget.py::reprice_budget_receipt(allow_fully_charged_uncertain=True)`及`agent/campaign_budget.py::reserve`已有“完整责任继续计入总额、原请求禁止重发”的原则，本次沿用。旧实现依赖JSON CampaignLedger和pricing epoch，不能直接引入当前R2 SQLite；其unsent结算路径也不适用于已发送的HTTP拒绝，因此仅在现有R2证据之上增加精确授权验证，保持原账本语义。
 
 复用既有工程predecessor、R2命令和Policy执行；不建立新表、调度器或账本。Topic可用预算继续扣除所有已结算费用和全部占用，原请求、响应、settlement和失败记录不变。该许可不授权重发原请求，也不放宽独立科学Review或实验准备权限。

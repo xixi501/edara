@@ -137,6 +137,34 @@ class RuntimeService:
             self._event("budget_granted", scope_id, request)
             return self._receipt(idempotency_key, request, "budget_grant", None, result)
 
+    def retains_budget_limit(self, scope_id, original_limit):
+        """A frozen limit may advance only through the existing explicit grants.
+
+        Walk back from the actual ceiling, verifying each immutable grant's
+        command receipt. This also handles authorizations frozen after an older
+        grant, without adding that grant twice or rewriting the authorization.
+        """
+        scope = row(self.conn, "SELECT limit_microusd FROM execution_scopes WHERE scope_id=?", (scope_id,))
+        if not scope or type(original_limit) is not int or original_limit < 0:
+            return False
+        limit = scope["limit_microusd"]
+        if limit == original_limit:
+            return True
+        for grant in rows(self.conn, "SELECT * FROM execution_grants WHERE scope_id=? AND opening_json IS NULL ORDER BY rowid DESC", (scope_id,)):
+            if limit <= original_limit:
+                return False
+            request = {"action": "grant", "scope_id": scope_id, "amount": grant["amount_microusd"],
+                       "actor": grant["actor"], "reason": grant["reason"]}
+            receipt = row(self.conn, "SELECT 1 FROM execution_commands WHERE kind='budget_grant' AND request_hash=? "
+                          "AND json_extract(result_json,'$.scope_id')=? AND json_extract(result_json,'$.limit_microusd')=?",
+                          (digest(request), scope_id, limit))
+            if not receipt or grant["amount_microusd"] <= 0:
+                return False
+            limit -= grant["amount_microusd"]
+            if limit == original_limit:
+                return True
+        return False
+
     def submit(self, command, *, idempotency_key, source="human", actor="user", budget_microusd=0, config=None, execution_id=None):
         self._amount(budget_microusd, zero=True)
         frozen = dict(config or {})

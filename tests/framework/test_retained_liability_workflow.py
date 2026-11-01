@@ -7,11 +7,16 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.retained_liabilities import preview
 from edara.framework.execution.service import RuntimeService
-from edara.framework.execution.store import digest
+from edara.framework.execution.store import digest, transaction
 from edara.framework.p1a.db import Database
 from edara.framework.policy.loop import PolicyLoop
+from edara.framework.policy import technical_recovery
+from edara.framework.policy.science import PolicyScienceService
 from edara.framework.providers import live as live_provider
 from edara.framework.version import source_version
 from tests.framework.test_evidence_dfs_batch import _fixed_atom_http
@@ -34,7 +39,8 @@ def _topic_grants(conn):
         "SELECT * FROM execution_grants WHERE scope_id='topic' ORDER BY rowid")]
 
 
-def test_authorized_retained_rejection_keeps_original_receipts_through_first_qualified_plan(tmp_path, monkeypatch):
+@pytest.mark.parametrize('grant_at_handoff', [False, True])
+def test_authorized_retained_rejection_keeps_original_receipts_through_first_qualified_plan(tmp_path, monkeypatch, grant_at_handoff):
     trace, instances, sends = [], [], []
     profile = _fixed_atom_http(monkeypatch, trace)
     workspace = prepare_case(tmp_path/'retained-case', 'retained-liability-plan')
@@ -73,10 +79,47 @@ def test_authorized_retained_rejection_keeps_original_receipts_through_first_qua
     monkeypatch.setattr(live_provider, 'send_raw', no_original_request)
     runtime = factory_for(profile, trace, instances)(workspace, config)
     frozen_source = source_version()
+    advance = PolicyScienceService.advance_research_tree
+    granted = []
+    extra = 10_000_000 if grant_at_handoff else 0
+    def advance_after_explicit_grant(science):
+        completed_method = science.conn.execute("SELECT 1 FROM research_review_attempts a JOIN research_review_bundles b "
+            "ON b.bundle_id=a.bundle_id WHERE b.stage='method' AND a.status='complete' LIMIT 1").fetchone()
+        if grant_at_handoff and not granted and completed_method:
+            service = RuntimeService(science.conn)
+            execution_id = science.conn.execute('SELECT execution_id FROM policy_runs ORDER BY rowid DESC LIMIT 1').fetchone()[0]
+            with transaction(science.conn):
+                for scope in ('topic', 'run:'+execution_id):
+                    granted.append(service.grant(scope,extra,idempotency_key='grant:'+scope,
+                        actor='user',reason='Explicit additional budget during the original research run'))
+            raise FrameworkError('fixture_handoff_interrupted','Local next-observation handoff interrupted after completed Method review')
+        return advance(science)
+    monkeypatch.setattr(PolicyScienceService,'advance_research_tree',advance_after_explicit_grant)
     try:
         loop = PolicyLoop(workspace, runtime.policy, runtime.dispatcher, mode='fake', execute=True,
             budget_microusd=CAP, audit_model=runtime.audit, config=config)
         result = loop.run()
+        if grant_at_handoff:
+            assert len(granted)==2 and result['status']=='dispatch_failed',result
+            conn=runtime.memory.conn
+            preserved_tables=('policy_steps','calls','execution_attempts','execution_raw_responses',
+                              'execution_settlements','research_versions','research_review_attempts')
+            preserved={t:[dict(r) for r in conn.execute('SELECT * FROM '+t+' ORDER BY rowid')] for t in preserved_tables}
+            proposed=technical_recovery.preview(conn,loop.execution_id)
+            assert proposed['applicable'] and proposed['recovery_kind']=='completed_step_handoff',proposed
+            args=dict(expected_preview_id=proposed['preview_id'],expected_control_revision=proposed['control_revision'],
+                      idempotency_key='recover-completed-method-handoff',reason='Resume verified local work after fixing the handoff')
+            receipt=technical_recovery.apply(conn,loop.execution_id,**args)
+            assert technical_recovery.apply(conn,loop.execution_id,**args)==receipt
+            assert 'Local next-observation' in receipt['prior_failure']['root_job']['result']
+            assert {t:[dict(r) for r in conn.execute('SELECT * FROM '+t+' ORDER BY rowid')] for t in preserved_tables}==preserved
+            RuntimeService(conn).control(loop.execution_id,'resume',expected_control_revision=receipt['control_revision'],
+                idempotency_key='resume-completed-method-handoff',reason='Continue the same paid scientific path')
+            identity=loop.execution_id
+            loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',execute=True,
+                budget_microusd=CAP,audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True)
+            result=loop.run()
+            assert loop.execution_id==identity
         assert result['status'] == 'plan_reviewed', result
         assert loop.execution_id != original['execution_id']
         proof = check_complete(workspace, instances)
@@ -84,7 +127,8 @@ def test_authorized_retained_rejection_keeps_original_receipts_through_first_qua
         conn = runtime.memory.conn
         assert liability_rows(conn, original['operation_id']) == before_rows
         assert _origin_jobs(conn, original['execution_id']) == before_jobs
-        assert _topic_grants(conn) == before_grants
+        assert _topic_grants(conn)[:len(before_grants)] == before_grants
+        assert len(_topic_grants(conn)) == len(before_grants)+int(grant_at_handoff)
         runtime_service = RuntimeService(conn)
         predecessor = runtime_service.get_execution(original['execution_id'])
         current = runtime_service.get_execution(loop.execution_id)
@@ -93,10 +137,10 @@ def test_authorized_retained_rejection_keeps_original_receipts_through_first_qua
         assert current['config']['engineering_predecessor_execution_id'] == original['execution_id']
         assert current['config']['retained_billing_liabilities'] == config['retained_billing_liabilities']
         budget = runtime_service.budget()
-        assert budget['limit_microusd'] == before_budget['limit_microusd'] == CAP
+        assert budget['limit_microusd'] == before_budget['limit_microusd']+extra == CAP+extra
         assert budget['unknown_hold_microusd'] == budget['outstanding_hold_microusd'] == original['held_microusd']
         assert budget['inflight_hold_microusd'] == 0
-        assert budget['available_microusd'] == CAP-budget['settled_cost_microusd']-original['held_microusd']
+        assert budget['available_microusd'] == CAP+extra-budget['settled_cost_microusd']-original['held_microusd']
         assert budget['available_microusd'] >= 0
         assert len(before_rows['attempts']) == len(liability_rows(conn, original['operation_id'])['attempts']) == 1
         assert len(before_rows['raw']) == 1
@@ -117,6 +161,7 @@ def test_authorized_retained_rejection_keeps_original_receipts_through_first_qua
             predecessor_execution_id=original['execution_id'], new_execution_id=loop.execution_id,
             retained_operation=original['descriptor'], original_receipts_sha256=digest(before_rows),
             original_receipts_unchanged=True, original_jobs_unchanged=True, original_topic_grants_unchanged=True,
+            explicit_additional_budget_microusd=extra, completed_method_handoff_recovered=grant_at_handoff,
             before_budget=before_budget, after_budget=budget, fixed_http_requests=len(sends), distinct_fixed_http_requests=len(set(sends)),
             original_http_request_resends=0, terminal_replay_new_calls=0, real_model_calls=0)
         write_proof(tmp_path, 'retained-liability-plan-proof.json', proof)

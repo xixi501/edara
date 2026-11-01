@@ -120,6 +120,45 @@ def test_retained_authorization_cannot_raise_or_reset_topic_cap(research):
     assert RuntimeService(db.conn).budget()['limit_microusd']==1_000_000
 
 
+def test_explicit_grants_preserve_frozen_liability_authorization(research):
+    db,_,_=research;old=captured_rejection(db)
+    config=authorized_config(db,old['execution_id'],old['operation_id'])
+    frozen=deepcopy(config);runtime=RuntimeService(db.conn)
+    for number,amount in enumerate((100_000,200_000)):
+        options=dict(idempotency_key=f'additional-{number}',actor='user',reason='Explicit extra research budget')
+        receipt=runtime.grant('topic',amount,**options)
+        assert runtime.grant('topic',amount,**options)==receipt
+        changes=db.conn.total_changes
+        db.conn.execute('PRAGMA query_only=ON')
+        try:
+            current=preview(db.conn,config)
+            assert current['valid'],current
+            assert db.conn.total_changes==changes
+        finally:db.conn.execute('PRAGMA query_only=OFF')
+        assert current['retained_hold_microusd']==old['held_microusd']
+        assert current['topic_budget']['unknown_hold_microusd']==old['held_microusd']
+        assert config==frozen and liability_rows(db.conn,old['operation_id'])==old['rows']
+    assert runtime.retains_budget_limit('topic',1_100_000), 'A later authorization includes the first grant already'
+    assert not runtime.retains_budget_limit('topic',1_150_000), 'A fabricated intermediate ceiling is not a receipt'
+    assert not runtime.retains_budget_limit('topic',1_400_000)
+
+
+@pytest.mark.parametrize('fault',['unreceipted_increase','decrease','run_grant','grant_row_only','increase_after_grant'])
+def test_budget_changes_without_matching_topic_receipts_remain_invalid(research,fault):
+    db,_,_=research;old=captured_rejection(db)
+    config=authorized_config(db,old['execution_id'],old['operation_id']);runtime=RuntimeService(db.conn)
+    if fault in {'run_grant','increase_after_grant'}:
+        runtime.grant('run:'+old['execution_id'] if fault=='run_grant' else 'topic',100_000,
+                      idempotency_key='different-authority',actor='user',reason='Explicit scoped grant')
+    if fault=='grant_row_only':
+        db.execute("INSERT INTO execution_grants VALUES('missing-command','topic',100000,'user','unreceipted',NULL,'fixture')")
+    db.execute("UPDATE execution_scopes SET limit_microusd=limit_microusd+? WHERE scope_id='topic'",
+               (-100_000 if fault=='decrease' else 100_000,))
+    db.conn.commit()
+    assert not preview(db.conn,config)['valid']
+    assert liability_rows(db.conn,old['operation_id'])==old['rows']
+
+
 def pending_zero_cost_operation(db, *, kind):
     """A distinct later R2 liability with zero money, but a real unresolved state."""
     from edara.framework.execution.store import digest

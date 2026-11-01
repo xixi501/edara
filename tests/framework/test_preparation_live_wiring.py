@@ -117,6 +117,8 @@ def test_live_runtime_dispatcher_preparation_and_resume_do_not_rebuy_policy(rese
         assert result['status']=='waiting_engineering',result
         assert sent==['policy','implementation']
         rt=RuntimeService(db.conn);before=rt.budget();state=rt.get_execution(loop.execution_id)
+        original_records={t:[dict(r) for r in db.fetchall('SELECT * FROM '+t+' ORDER BY rowid')]
+                          for t in ('execution_attempts','execution_raw_responses')}
         assert state['status']=='waiting' and not state['worker']['lease_valid']
         rt.control(loop.execution_id,'resume',expected_control_revision=state['control_revision'],idempotency_key='observe-blocked-slot')
         runtime=build(db.path.parent,config)
@@ -124,9 +126,11 @@ def test_live_runtime_dispatcher_preparation_and_resume_do_not_rebuy_policy(rese
             result=PolicyLoop(db.path.parent,runtime.policy,runtime.dispatcher,mode='live',run_id=loop.run_id,
                 execution_id=loop.execution_id,config=runtime.config).run()
         finally:runtime.close()
-        # The program-owned preparation route reports its original technical
-        # wait on re-observation, without purchasing another Policy/author call.
-        assert result['status']=='technical_blocked' and sent==['policy','implementation'] and rt.budget()==before
+        # Task isolation keeps the same engineering wait on re-observation,
+        # without purchasing another Policy/author call or changing old attempts.
+        assert result['status']=='waiting_engineering' and sent==['policy','implementation'] and rt.budget()==before
+        assert {t:[dict(r) for r in db.fetchall('SELECT * FROM '+t+' ORDER BY rowid')]
+                for t in original_records}==original_records
         return
     if interrupt == 'responsibility':
         assert result['status']=='needs_resources' and sent==['policy','implementation']

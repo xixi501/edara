@@ -110,10 +110,11 @@ def test_stale_cleanup_obeys_control_and_does_not_rewrite_current_steps(db, cont
         assert saved(db, 'jobs') == before
 
 
-def test_historical_handoff_preview_apply_preserves_completed_step_and_resumes_once(db):
+@pytest.mark.parametrize('transport', ['settled', 'prepared'])
+def test_historical_handoff_preview_apply_preserves_completed_step_and_resumes_once(db, transport):
     runtime = RuntimeService(db.conn)
     with execution_scope(db, kind='policy', budget_microusd=200_000) as execution:
-        root, child, op = stale_audit(db, execution)
+        root, child, op = stale_audit(db, execution, transport=transport)
         runtime.finish(execution['execution_id'], 'failed', result={'status': 'dispatch_failed'}, error='Blocked original work')
     tables = ['policy_steps', 'calls', 'execution_attempts', 'execution_raw_responses', 'execution_settlements']
     before = {t: saved(db, t) for t in tables}
@@ -141,6 +142,41 @@ def test_historical_handoff_preview_apply_preserves_completed_step_and_resumes_o
         supersede_stale_work(loop(db))
     assert {t: saved(db, t) for t in tables} == before and runtime.budget() == money
     assert saved(db, 'policy_steps')[1]['status'] == 'done'
+
+
+@pytest.mark.parametrize('fault', [None, 'unknown', 'active_child', 'stop', 'scope', 'budget_changed'])
+def test_completed_step_handoff_requires_quiescent_reconciled_original_scope(db, fault):
+    runtime = RuntimeService(db.conn)
+    config = {'authorization_scope':'research_plan','research_tree':{'completion_target':'plan_reviewed'}}
+    if fault == 'scope':
+        config['authorization_scope'] = 'preparation'
+    with execution_scope(db,kind='policy',budget_microusd=200_000,config=config) as execution:
+        root,child,op=stale_audit(db,execution,transport='unknown' if fault=='unknown' else 'settled')
+        finish_job(db,child,status='done',result={'original_operation':op})
+        runtime.finish(execution['execution_id'],'failed',result={'status':'dispatch_failed'},error='Local observation interrupted')
+    assert not stale_work(db.conn,'stale-run')
+    if fault=='active_child':
+        db.execute("UPDATE jobs SET status='running' WHERE job_id=?",(child,));db.conn.commit()
+    if fault=='stop':
+        db.execute("UPDATE execution_state SET desired_control='stop' WHERE execution_id=?",(execution['execution_id'],));db.conn.commit()
+    before={t:saved(db,t) for t in ('policy_steps','calls','execution_attempts','execution_raw_responses','execution_settlements')}
+    proposed=technical_recovery.preview(db.conn,execution['execution_id'])
+    if fault not in {None,'budget_changed'}:
+        assert not proposed['applicable'],proposed
+        return
+    assert proposed['applicable'] and proposed['recovery_kind']=='completed_step_handoff',proposed
+    args=dict(expected_preview_id=proposed['preview_id'],expected_control_revision=proposed['control_revision'],
+              idempotency_key='recover-local-handoff',reason='Verified repair of local handoff')
+    if fault=='budget_changed':
+        runtime.grant('topic',100_000,idempotency_key='later-budget',reason='Explicit extra budget')
+        with pytest.raises(FrameworkError,match='preview changed'):
+            technical_recovery.apply(db.conn,execution['execution_id'],**args)
+        return
+    receipt=technical_recovery.apply(db.conn,execution['execution_id'],**args)
+    assert technical_recovery.apply(db.conn,execution['execution_id'],**args)==receipt
+    assert runtime.get_execution(execution['execution_id'])['status']=='paused'
+    assert {t:saved(db,t) for t in before}==before
+    assert receipt['prior_failure']['root_job']['error']=='Local observation interrupted'
 
 
 def test_foreign_worker_cannot_retire_original_stale_work(db):

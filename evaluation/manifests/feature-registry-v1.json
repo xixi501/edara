@@ -38361,6 +38361,14 @@
           "evidence": "evaluation/manifests/publication-lease-boundary-20261101.json#maintenance",
           "source_sha256": "37c92c52285c95f9c13312911b25c5da3dc1244924bde16af77632e7fd833724",
           "source_version": "9326f596d86f119711e1f7190cfd1289635ed48b69c1e674f5843277afc5422c"
+        },
+        "explicit_budget_grant_continuation": {
+          "status": "accepted",
+          "baseline_commit": "d03f2042fdf0e0b3095cff935808a53d92dc3f7e",
+          "evidence": "evaluation/manifests/explicit-budget-grant-continuation-20261101.json#maintenance",
+          "reason": "Recognize explicit R2 grants while retaining exact historical liability authorization and permit verified quiescent handoff recovery after a completed paid action, without changing frozen configurations or bills.",
+          "source_sha256": "e741e82e2a5d6830ae30b024be7f2927dba4bad30250abcbb4731068b2be383c",
+          "source_version": "0aa0b77f5c1646bf5a3355d145c3e9ec1f335987eb79aa698626cc5a43daaea3"
         }
       }
     }

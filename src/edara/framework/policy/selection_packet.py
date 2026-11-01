@@ -177,6 +177,7 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
     selected = visible_offers(frozen, observation)
     catalog = frozen[0].catalog if frozen else {}
     needed = {key for key, item in catalog.items() if item.get("kind") in {"problem", "evidence", "version", "rq", "search", "search_group"}}
+    needed.update(ref for entry in catalog.values() for ref in entry.get('returned_source_refs', []))
     if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
         needed.update(key for key, item in catalog.items() if item.get('kind') == 'design_trigger')
     if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:

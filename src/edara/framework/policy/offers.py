@@ -94,6 +94,16 @@ def reference_catalog(view):
             entry['qualification'] = versions[entry['id']].get('eligibility', {}).get('qualification')
     add('r', 'source', view.get('literature_hits', []), 'hit_id', lambda i: i.get('title', ''))
     add('s', 'search', view.get('run_requirements', {}).get('searches', []), 'job_id', lambda i: i.get('query', ''))
+    requirement = view.get('run_requirements', {})
+    if 'disposition_sources' in requirement:
+        existing_sources = {v['id'] for v in result.values() if v['kind'] == 'source'}
+        add('rs', 'source', [v for v in requirement['disposition_sources'] if v['hit_id'] not in existing_sources],
+            'hit_id', lambda v: v.get('title', ''))
+        aliases = {v['id']: k for k, v in result.items() if v['kind'] == 'source'}
+        queries = {v['job_id']: v for v in requirement.get('disposition_inputs', [])}
+        for entry in result.values():
+            if entry['kind'] == 'search':
+                entry['returned_source_refs'] = [aliases[h] for h in queries.get(entry['id'], {}).get('hit_ids', []) if h in aliases]
     groups = view.get('run_requirements', {}).get('query_groups', [])
     # Catalog labels participate in frozen Offer identity. Historical observations
     # must retain their original label; only new read projections change wording.
@@ -107,6 +117,9 @@ def reference_catalog(view):
             group = by_group[entry['id']]
             entry['member_refs'] = [search_aliases[identity] for identity in group['search_job_ids']]
             entry['binding_hash'] = group['binding_hash']
+            if 'disposition_sources' in requirement:
+                entry['returned_source_refs'] = list(dict.fromkeys(
+                    ref for member in entry['member_refs'] for ref in result[member]['returned_source_refs']))
     add('u', 'upload', view.get('staged_documents', []), 'document_sha256', lambda i: i.get('title', ''))
     topic = (view.get('research', {}).get('topic_contract') or {}).get('payload', {})
     add('q', 'rq', [q for q in topic.get('questions', []) if q['rq_id'] in topic.get('scope_rq_ids', [])], 'rq_id', lambda i: i['question'])

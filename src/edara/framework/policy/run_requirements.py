@@ -525,4 +525,11 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
     from .search_dispositions import directory
     from .source_reading import sources
     result.update(directory(result["searches"], result["accepted_dispositions"], sources=sources(conn)))
+    # Reporting references follow the original returned identities, not the
+    # current literature page. Never pair WorkItems and IDs by list position.
+    returned = sorted({h for query in result["searches"] for h in query["hit_ids"]})
+    result["disposition_sources"] = []
+    for identity in returned:
+        hit = conn.execute("SELECT hit_id,title FROM scout_hits WHERE hit_id=?", (identity,)).fetchone()
+        result["disposition_sources"].append({"hit_id": identity, "title": hit["title"] if hit else identity})
     return result

@@ -536,6 +536,8 @@ X72新增 `search-dispositions/groups-v1`，只复用现有查询回执、R2和�
 
 新conclude Offer显式冻结disposition_contract；模型可继续提交单查询search_ref，也可提交search_refs引用多个查询或search_group。编译只展开该冻结组的确定成员，保持共同理由原文，不扩写为程序生成的逐条科学判断。新增deferred表示保留结果供后续阅读/评估，不等于无用；no_hits须对应空返回，sources_selected须来自被指明查询的真实来源集合。程序检查全部覆盖、引用和来源事实，R2仍验证实际Policy决定与发布job；任何新组或未提交理由本身不关闭要求，也不授予RQ证据覆盖或R1资格。
 
+交付目录按冻结查询的返回 ID 提供完整来源引用及逐查询/组的成员映射，独立于当前文献分页；标题仅作显示，不按标题或位置推断 ID。旧冻结观察不追加这些字段，仍按原目录回放。
+
 缺覆盖在原Offer编译阶段返回missing_search_refs，可进入已有有界Policy纠正而不先派发conclude。正常交付的纯处置缺口保留拒绝记录并标reporting_correction_required，允许提交经完整覆盖检查的新报告；科学提前结束的审计拒绝不因此重新开放。旧冻结包无disposition_contract时沿用原单查询schema/引用；禁止把旧3条说明自动覆盖其他查询。
 
 

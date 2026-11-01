@@ -28642,6 +28642,7 @@
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_grouped_search_dispositions.py::test_factual_groups_show_all_queries_and_failures_without_judging_relevance",
+          "tests/framework/test_grouped_search_dispositions.py::test_delivery_exposes_historical_query_sources_outside_current_page",
           "tests/framework/test_grouped_search_dispositions.py::test_one_explicit_group_reason_covers_40_queries_without_expanding_scientific_text",
           "tests/framework/test_grouped_search_dispositions.py::test_partial_group_is_correctable_before_dispatch_and_not_implicitly_all",
           "tests/framework/test_grouped_search_dispositions.py::test_group_member_bindings_change_when_results_change_and_old_choice_cannot_move",

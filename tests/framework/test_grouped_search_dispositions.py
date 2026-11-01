@@ -204,3 +204,30 @@ def test_reporting_gap_can_be_corrected_without_reopening_a_scientific_stop(rese
     db.conn.execute('PRAGMA query_only=ON')
     assert rejected_conclusions(db.conn,view)==list(result.values())
     assert db.conn.total_changes==before
+
+
+def test_delivery_exposes_historical_query_sources_outside_current_page():
+    qs = queries(2)
+    view, old = frozen_offer(qs)
+    view['literature_hits'] = [{'hit_id': 'unrelated', 'title': 'Current page only'}]
+    view['run_requirements']['disposition_sources'] = [
+        {'hit_id': h, 'title': h} for q in qs for h in q['hit_ids']]
+    catalog = reference_catalog(view)
+    offer = old.model_copy(update={'catalog': catalog, 'task_schema': task_schema(
+        'conclude', 'proposal_reviewed', None, None, catalog,
+        input_contract=INPUT_CONTRACT, disposition_contract=PROTOCOL)})
+    packet = selection_packet([offer], view)
+    group = next(k for k,v in catalog.items() if v['kind'] == 'search_group')
+    refs = packet['references'][group]['returned_source_refs']
+    assert len(refs) == 2
+    assert all(packet['references'][ref]['kind'] == 'source' for ref in refs)
+    choice = selection(offer, [group])
+    disposition = choice['research_task']['search_dispositions'][0]
+    disposition.update(outcome='sources_selected', source_refs=refs)
+    decision = offer_to_decision(offer, choice)
+    assert set(decision.parameters['search_dispositions'][0]['source_ids']) == {'hit-0', 'hit-1'}
+    disposition['source_refs'] = [next(k for k,v in catalog.items() if v.get('id') == 'unrelated')]
+    with pytest.raises(FrameworkError):
+        offer_to_decision(offer, choice)
+    # Existing frozen observations must not acquire new catalog fields.
+    assert all('returned_source_refs' not in v for v in old.catalog.values())

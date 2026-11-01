@@ -1,5 +1,15 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
+## 2026-11-01：Proposal v2 审核恢复范围修复及离线验收
+
+本次状态检查发现第36步 Proposal v2 审核被隔离：前两位 Reviewer 完成且全部检查为 pass，各使用一次字段纠错；第三位原响应已保存，但三处跨来源引用未通过冻结检查。整个动作共用的两次纠错额度误挡第三位。审核进度又改变故障摘要，使同一审核排到第37步。已通过正常 control 暂停同一 execution，revision37→38，零在途；第37步尚未发出新审核调用。
+
+修复复用 R1 独立 Reviewer 槽位和 R2 原 output-correction 次数，每个原 Reviewer 最多两次，容量恢复仍计入；不重买前两份有效审核、不重新生成第三位整份意见。故障材料摘要排除派生资格进度，历史摘要先按原冻结 observation 核验；技术恢复只允许原目标自身的审核进度变化，仍核验原 ReviewPacket、其他审核状态、授权、证据及依赖。普通任务重规划上限、科学 Gate、旧失败和费用不变。
+
+离线相关检查530项通过，最终针对性12项及原恢复／候选到Plan Gate补验7项通过。真实数据库副本的 preview/apply 可接回原第36步且幂等，1348份调用、1349份raw／attempt／settlement、21份审核attempt及全部原失败、预算、配置保留；验证未调用真实模型。首次副本缺少配套topic.json时正确拒绝，补入原manifest后完整验证。验收为 `evaluation/manifests/review-recovery-scope-20261101.json`，源码版本 `9d2522defd2335d3994397f0ef56fa5178c8788eb6653db70e8cedcb4ea5fd56`。
+
+本段记录验收时现场：真实run仍paused/revision38，Topic上限30美元，settled14770685、unknown hold5167090、available10062225 microUSD。原Proposal v2整体尚未通过，第三位只有字段纠错和正式消费通过后才能进入既有Gate。原Core、Idea及Method审核不重做。真实恢复入口与证据在 `staging_root/review-scope-20261101`，`resume.py`／`resume.sh` 为绑定revision38的一次性脚本，需在只读真实预检通过后执行既有technical recovery及resume；仍在独立Plan审核通过后、实验前停止。
+
 ## 2026-11-01 16:57（北京时间）：性能整改后接续原真实 run
 
 性能整改已提交并同步为 `86e1f1a56`，验收见 `evaluation/manifests/local-execution-performance-20261101.json`。同一历史副本完整本地步骤从2822.71秒降到671.86秒；完整观察、审核包和下一Reviewer请求一致，未改变科学标准。验收终态的paused是当时现场，不代表此后未启动。

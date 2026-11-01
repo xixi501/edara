@@ -1,0 +1,63 @@
+{
+  "schema": "edara.maintenance-evidence/v1",
+  "maintenance": {
+    "status": "accepted",
+    "baseline_commit": "88efed68825d9087e2ec692ac1f69f6941e9a9ce",
+    "source_inputs": [
+      {
+        "path": "src/edara/framework/policy/failure_recovery.py",
+        "sha256": "a80e2dff385583700e4b5d3ef599165e32326069cb9a58f517b7ffe372521199"
+      },
+      {
+        "path": "src/edara/framework/policy/technical_recovery.py",
+        "sha256": "1724c0654ec872fe7dcc7502762537c6bef1d907bb6dbef3de9eff5ee3e635f9"
+      },
+      {
+        "path": "tests/framework/test_review_failure_scope.py",
+        "sha256": "53ce9716ca36205ecfd125880b6b83e6a480045098146d2475bd95f368091f28"
+      }
+    ],
+    "reason": "Reuse independently frozen reviewer tasks; keep their correction counters separate, preserve material identity across progress, and recover the original consumer after partial review.",
+    "tests": [
+      {
+        "scope": "related recovery, capacity, routing, candidate mainline and search contracts before the final preview guard",
+        "passed": 530,
+        "seconds": 301.83
+      },
+      {
+        "scope": "final targeted independent reviewer and progress/material boundaries",
+        "passed": 12,
+        "seconds": 2.6
+      },
+      {
+        "scope": "final original-task recovery/apply/resume, shared replan counter and candidate-to-Plan gate",
+        "passed": 7,
+        "seconds": 266.74
+      }
+    ],
+    "historical_copy": {
+      "preview_applicable": true,
+      "apply_idempotent": true,
+      "model_calls": 0,
+      "facts_preserved": true,
+      "calls_before_and_after": 1348,
+      "raw_responses_before_and_after": 1349,
+      "review_attempts_before_and_after": 21,
+      "topic_budget_microusd": 30000000,
+      "settled_microusd": 14770685,
+      "retained_unknown_microusd": 5167090,
+      "third_reviewer_remaining_corrections": 2,
+      "repair_field_count": 3,
+      "seconds": 224.73206658661366,
+      "scientific_acceptance": false
+    },
+    "real_model_calls_during_validation": 0,
+    "evidence_location": "staging_root/review-scope-20261101",
+    "preliminary_failures": [
+      "Initial new fixture assumed one invalid-reference patch; the frozen pass schema also required a reference completion. The fixture now handles the complete diagnostic list.",
+      "Initial historical-copy preview omitted sibling topic.json and correctly refused changed upload materials. The exact original manifest was copied and rechecked."
+    ],
+    "source_version": "9d2522defd2335d3994397f0ef56fa5178c8788eb6653db70e8cedcb4ea5fd56",
+    "source_sha256": "9756e08b28ca5b77cca84e6203a59367fc1d65b7309f6746dc3353234fce1b0e"
+  }
+}

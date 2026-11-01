@@ -54,14 +54,19 @@ def subject(decision):
         params.get('status') or value.get('artifact_kind'), 'targets': sorted(set(targets))}
 
 
-def basis(view, task):
+def basis(view, task, *, include_progress=False):
     """Messages, step numbers and newly allocated job IDs cannot reset a fault."""
     keys = task['targets']
+    versions = [v for v in view.get('research', {}).get('artifacts', []) if v['version_id'] in keys]
+    if not include_progress:
+        # Eligibility is the result of working on these materials, not a new
+        # scientific input. A partial Review must not erase its own failure.
+        versions = [{k: value for k, value in version.items() if k != 'eligibility'} for version in versions]
     return digest({'round': view.get('topic_core', {}).get('round_id'),
         'core_set_id': view.get('topic_core', {}).get('core_set_id'),
         'topic': (view.get('research', {}).get('topic_contract') or {}).get('version_id'),
         'evidence': {key: view.get('evidence_bindings', {}).get(key) for key in keys},
-        'versions': [v for v in view.get('research', {}).get('artifacts', []) if v['version_id'] in keys]})
+        'versions': versions})
 
 
 def history(conn):
@@ -86,8 +91,23 @@ def recorded_task(conn, failure):
     return subject(decision) if decision.get('action') == task['action'] else task
 
 
+@memoized_read
+def _recorded_basis(conn, step_id, task, original_basis):
+    """Project a historical digest only after verifying its frozen observation."""
+    if step_id and has_table(conn, 'policy_steps'):
+        saved = row(conn, 'SELECT observation_json FROM policy_steps WHERE step_id=?', (step_id,))
+        original = json.loads(saved['observation_json'] or '{}') if saved else None
+        if original is not None and original_basis == basis(original, task, include_progress=True):
+            return basis(original, task)
+    return original_basis
+
+
 def matching(conn, failure, view, task):
-    return recorded_task(conn, failure) == task and failure['basis'] == basis(view, failure['task'])
+    if recorded_task(conn, failure) != task:
+        return False
+    expected = basis(view, failure['task'])
+    return failure['basis'] == expected or _recorded_basis(
+        conn, failure.get('step_id'), failure['task'], failure['basis']) == expected
 
 
 def resolved(conn, failure):
@@ -177,7 +197,7 @@ def isolated_branch(conn, job_id):
 def current(conn, view):
     result = []
     for value in history(conn):
-        if value['basis'] != basis(view, value['task']):
+        if not matching(conn, value, view, recorded_task(conn, value)):
             continue
         if resolved(conn, value):
             continue
@@ -300,6 +320,18 @@ def correction_allowance(conn, operation):
     if capacity:
         from ..execution.correction import _history
         intrinsic = max(0, 2 - capacity['correction_number'] - len(_history(conn, operation['operation_id'])))
+    # R1 already gives each independent reviewer an immutable slot and reuses
+    # that slot across executions. Its sibling opinions are separate tasks,
+    # not retries of this output. Keep the existing two original-output slots;
+    # do not grant another generation of a completed scientific opinion.
+    origin = operation
+    if capacity:
+        from ..execution.operations import OperationService
+        origin = OperationService(conn).get(capacity['origin_operation_id']) or operation
+    if has_table(conn, 'research_review_attempts') and row(conn,
+            'SELECT attempt_id FROM research_review_attempts WHERE job_id=?', (origin['job_id'],)):
+        from ..execution.correction import _history
+        return min(intrinsic, max(0, 2 - len(_history(conn, operation['operation_id']))))
     if not has_table(conn, 'policy_steps'):
         return intrinsic
     job = operation['job_id']

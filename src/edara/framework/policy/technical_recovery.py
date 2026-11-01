@@ -360,6 +360,33 @@ def _closed_step_preview(conn, execution):
     return {**value, 'preview_id': digest(value), 'applicable': True, 'blocking_reasons': []}
 
 
+def _review_progress_continuation(conn, job_id, decision, before, after):
+    """Only the original Review's progress may change its recovery snapshot."""
+    target = decision.get('target_version')
+    if decision.get('action') != 'review_version' or not target:
+        return False
+    def binding(view):
+        research = view.get('research', {})
+        artifacts = research.get('artifacts', [])
+        return {**scientific_binding(view), 'research': {
+            **{key: research.get(key) for key in
+               ('topic_contract', 'current_selection', 'selection_revision', 'review_policy_version')},
+            'artifacts': [{key: value for key, value in v.items()
+                           if key != 'eligibility' or v['version_id'] != target} for v in artifacts]}}
+    if binding(before) != binding(after):
+        return False
+    if not has_table(conn, 'research_review_bundles'):
+        return False
+    saved = rows(conn, 'WITH RECURSIVE branch(job_id) AS (SELECT ? UNION ALL '
+        'SELECT j.job_id FROM jobs j JOIN branch b ON j.parent_job_id=b.job_id) '
+        'SELECT r.binding_json FROM research_review_bundles r JOIN branch b ON r.job_id=b.job_id '
+        "WHERE json_extract(r.binding_json,'$.version_id')=?", (job_id, target))
+    if len(saved) != 1:
+        return False
+    from ..research.service import ResearchService
+    return json.loads(saved[0]['binding_json']) == ResearchService(conn).review_binding(target)
+
+
 def _task_failure_preview(conn, execution):
     """Re-enter an isolated original consumer after an explicit repair command.
 
@@ -392,6 +419,8 @@ def _task_failure_preview(conn, execution):
     same_inputs = scientific_binding(observation) == scientific_binding(current)
     if not same_inputs and decision.get('action') == 'seek_evidence':
         same_inputs = continuation(conn, failed_job, decision, observation, current)
+    if not same_inputs:
+        same_inputs = _review_progress_continuation(conn, failed_job, decision, observation, current)
     _require(same_inputs, 'technical_recovery_science_changed',
              'Task materials changed; replan under the current material instead of replaying the old consumer')
     _require(not row(conn, 'SELECT 1 FROM policy_science_outcomes WHERE step_id=?', (step['step_id'],)),

@@ -38377,6 +38377,15 @@
           "reason": "Measure complete paid-step replay before optimizing repeated local reads, material copies and scientific receipt verification. Preserve packets, judgments, publication authority, historical results, all charges and control responsiveness; live execution remains paused.",
           "source_sha256": "71474c98dad6ef3fd4e6c6a0bd749a890e5c1b239f4b2bb0ee9d9589140f93d2",
           "source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d"
+        },
+        "independent_review_recovery_scope": {
+          "status": "accepted",
+          "baseline_commit": "88efed68825d9087e2ec692ac1f69f6941e9a9ce",
+          "reason": "Independent frozen reviewer slots must not consume siblings correction allowance. Keep each original output bounded to two corrections including capacity recovery; exclude dynamic eligibility from failure material identity and verify old hashes against saved observations. Reuse original review attempts, scientific gates and paid results without resetting costs or general task replanning limits.",
+          "real_model_calls_during_validation": 0,
+          "evidence": "evaluation/manifests/review-recovery-scope-20261101.json#maintenance",
+          "source_version": "9d2522defd2335d3994397f0ef56fa5178c8788eb6653db70e8cedcb4ea5fd56",
+          "source_sha256": "9756e08b28ca5b77cca84e6203a59367fc1d65b7309f6746dc3353234fce1b0e"
         }
       }
     }

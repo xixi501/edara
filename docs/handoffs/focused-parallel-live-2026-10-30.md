@@ -1,6 +1,6 @@
 # E-DARA：聚焦检索、并行证据与真实运行交接（2026-10-30）
 
-## 2026-11-01：Proposal v2 审核恢复范围修复及离线验收
+## 2026-11-01 18:47（北京时间）：Proposal v2 审核恢复范围修复并接续
 
 本次状态检查发现第36步 Proposal v2 审核被隔离：前两位 Reviewer 完成且全部检查为 pass，各使用一次字段纠错；第三位原响应已保存，但三处跨来源引用未通过冻结检查。整个动作共用的两次纠错额度误挡第三位。审核进度又改变故障摘要，使同一审核排到第37步。已通过正常 control 暂停同一 execution，revision37→38，零在途；第37步尚未发出新审核调用。
 
@@ -8,7 +8,9 @@
 
 离线相关检查530项通过，最终针对性12项及原恢复／候选到Plan Gate补验7项通过。真实数据库副本的 preview/apply 可接回原第36步且幂等，1348份调用、1349份raw／attempt／settlement、21份审核attempt及全部原失败、预算、配置保留；验证未调用真实模型。首次副本缺少配套topic.json时正确拒绝，补入原manifest后完整验证。验收为 `evaluation/manifests/review-recovery-scope-20261101.json`，源码版本 `9d2522defd2335d3994397f0ef56fa5178c8788eb6653db70e8cedcb4ea5fd56`。
 
-本段记录验收时现场：真实run仍paused/revision38，Topic上限30美元，settled14770685、unknown hold5167090、available10062225 microUSD。原Proposal v2整体尚未通过，第三位只有字段纠错和正式消费通过后才能进入既有Gate。原Core、Idea及Method审核不重做。真实恢复入口与证据在 `staging_root/review-scope-20261101`，`resume.py`／`resume.sh` 为绑定revision38的一次性脚本，需在只读真实预检通过后执行既有technical recovery及resume；仍在独立Plan审核通过后、实验前停止。
+本段记录验收时现场：真实run仍paused/revision38，Topic上限30美元，settled14770685、unknown hold5167090、available10062225 microUSD。原Proposal v2整体尚未通过，第三位只有字段纠错和正式消费通过后才能进入既有Gate。原Core、Idea及Method审核不重做。真实恢复入口与证据在 `staging_root/review-scope-20261101`；仍在独立Plan审核通过后、实验前停止。
+
+修复代码 `30341e381` 已提交并同步。18:47真实只读预检通过后，既有technical recovery保存原失败并将revision38→39，正常resume将同一execution／run接续到running/revision40，worker及默认心跳有效，配置和预算不变。原第36步为technical_recovery_ready，第37步保留维护暂停状态；启动证据不表示第三位纠错或Proposal Gate已经完成。`resume.py`／`resume.sh` 是已消费的revision38启动脚本，不得重发。worker会话 `edara-review-recovery-live`，日志 `worker.log`，启动与预检回执分别为 `started.json`／`live-readonly-preview.json`。五分钟只读监测 `edara-mainline-monitor` 使用该目录的 `monitor.sh`，继续追加原 `mainline-recovery-20261031/monitor/candidate-v3-reports.md` 和 snapshots；仅服务器日志，无聊天定时推送或自动工程修复承诺。
 
 ## 2026-11-01 16:57（北京时间）：性能整改后接续原真实 run
 

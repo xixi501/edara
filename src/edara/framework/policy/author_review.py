@@ -42,7 +42,7 @@ def pending(conn, research, *, run_id=None):
     from .research_tree import view as tree_view, in_execution, TERMINAL_TARGETS
     tree = tree_view(conn) if in_execution(conn) else {}
     active_versions = set(tree['active_version_ids']) if tree else None
-    for step in rows(conn, "SELECT * FROM policy_steps WHERE action='author_artifact' "
+    for step in rows(conn, "SELECT step_id,policy_run_id,result_json FROM policy_steps WHERE action='author_artifact' "
                      "AND status IN ('done','done_recovered') ORDER BY rowid DESC"):
         if run_id is not None and step["policy_run_id"] != run_id:
             continue

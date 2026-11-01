@@ -472,8 +472,9 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
         db.close()
 
 
-def test_candidate_packet_retains_full_closure_and_reuses_only_exact_source_checks(harness):
+def test_candidate_packet_retains_full_closure_and_reuses_only_exact_source_checks(harness, monkeypatch):
     from edara.framework.policy import candidate_evidence, atom_evidence
+    from edara.framework.policy import topic_core_contracts
     from edara.framework.execution.store import digest
     harness.portfolio()
     version = {'payload': {'gap_id': 'g'}, 'evidence': [{'evidence_id': 'e3'}],
@@ -484,7 +485,14 @@ def test_candidate_packet_retains_full_closure_and_reuses_only_exact_source_chec
         'actual_relation': 'contradicts', 'target_sha256': digest(atom_evidence.atom_binding(harness.db.conn, 'e2')),
         'reason': 'A recorded reversal cannot be hidden by a shorter citation list'}
     harness.traces['e2']['assessments'].append(negative)
+    verified = []
+    original_validate = topic_core_contracts.validate_core_review
+    def validate(*args, **kwargs):
+        verified.append(1)
+        return original_validate(*args, **kwargs)
+    monkeypatch.setattr(topic_core_contracts, 'validate_core_review', validate)
     packet = candidate_evidence.packet(harness.db.conn, version)
+    assert len(verified) == 1  # All dependencies share this packet's source proof.
     assert {e['target']['atom_id'] for e in packet['dependencies']} == {'e1', 'e2', 'e3'}
     assert {c['dimension'] for c in packet['checklist']} == {'applicability', 'counterevidence'}
     assert all(e['source_check_reuse']['record_id'] for e in packet['dependencies'])
@@ -493,6 +501,12 @@ def test_candidate_packet_retains_full_closure_and_reuses_only_exact_source_chec
     target = atom_evidence.atom_binding(harness.db.conn, 'e1')
     assert candidate_evidence._source_reuse(harness.db.conn, {**target, 'atom_sha256': 'changed'}, harness.receipt['round_id']) is None
     assert packet['scientific_acceptance'] is False
+    packet['dependencies'][0]['source']['claim'] = 'caller mutation'
+    harness.traces['e2']['assessments'].append({**negative, 'assessment_ref': 'new-negative'})
+    current = candidate_evidence.packet(harness.db.conn, version)
+    assert len(verified) == 2
+    assert current['dependencies'][0]['source']['claim'] != 'caller mutation'
+    assert len(next(e for e in current['dependencies'] if e['target']['atom_id']=='e2')['exploration']['assessments']) == 2
 
 
 @pytest.mark.parametrize('verdict', ['partial', 'insufficient', 'misaligned'])

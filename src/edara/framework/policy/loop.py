@@ -757,8 +757,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
             from .review_output_recovery import complete_review_recovery
             outcome = complete_review_recovery(self.db.conn, step, decision.model_dump(mode='json'), result)
             if outcome is None:
-                outcome = science.record_outcome(step["step_id"], decision.model_dump(mode="json"), result,
-                                                 before=observation, after=self._research_snapshot())
+                outcome = science.record_outcome(step["step_id"], decision.model_dump(mode="json"), result)
         else:
             outcome = {"execution_result": "not_executed", "material_changes": {}, "research_progress": "none",
                        "stage_qualification": None, "scientific_admission": None,

@@ -114,12 +114,15 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
             or not 1 <= observed['output_limit'] <= profile.max_output_tokens):
         raise FrameworkError('capacity_bound_unbound', 'Observed output capacity must bind this profile and a positive smaller ceiling')
 
+    # Only this positive integer changes during the search. Its decimal digits
+    # are ASCII in the canonical JSON, so the exact v1 byte bound needs one full
+    # serialization, not another copy of all messages for every binary probe.
+    # v2 retains its declared ceiling; both policies keep the identical wire.
+    fixed_bytes = len(canonical({**body, "max_tokens": 1})) - 1
+
     def candidate(output):
-        actual = {**body, "max_tokens": output}
-        wire = canonical(actual)
-        inputs = profile.context_window if uncounted else len(wire) + 1024
-        quote = quote_for(profile, inputs, output)
-        return actual, wire, inputs, quote
+        inputs = profile.context_window if uncounted else fixed_bytes + len(str(output)) + 1024
+        return inputs, quote_for(profile, inputs, output)
 
     def blockers(output, inputs, quote):
         return [name for name, blocked in (
@@ -129,7 +132,7 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
                 ['observed_output_bound'] if observed and output > observed['output_limit'] else [])
 
     first = candidate(1)
-    impossible = blockers(1, first[2], first[3])
+    impossible = blockers(1, *first)
     if "context" in impossible:
         if uncounted:
             raise FrameworkError("model_not_ready", "Configured context margin leaves no positive output allocation")
@@ -140,11 +143,13 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     while low < high:
         middle = (low + high + 1) // 2
         value = candidate(middle)
-        if blockers(middle, value[2], value[3]):
+        if blockers(middle, *value):
             high = middle - 1
         else:
             low = middle
-    actual, wire, inputs, quote = candidate(low)
+    inputs, quote = candidate(low)
+    actual = {**body, "max_tokens": low}
+    wire = canonical(actual)
     following = candidate(low + 1)
     decision = {
         "schema_version": "edara.capacity-decision/v2" if uncounted else DECISION_SCHEMA, "policy": profile.capacity_policy,
@@ -155,13 +160,13 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         "pricing": profile.pricing.model_dump(mode="json"),
         "input_estimator": estimator, "input_bound": inputs, "input_bound_is_token_count": False,
         "output_limit": low,
-        "constraints": {"binding": blockers(low + 1, following[2], following[3]),
+        "constraints": {"binding": blockers(low + 1, *following),
             "endpoint_max_output_tokens": profile.max_output_tokens,
             "context_window": profile.context_window, "context_margin": profile.context_margin,
             "available_microusd": budget["available_microusd"],
             "task_calls_remaining": budget["task_calls_remaining"],
-            "next_output_limit": low + 1, "next_input_bound": following[2],
-            "next_quote_microusd": following[3].cost_bound_microusd},
+            "next_output_limit": low + 1, "next_input_bound": following[0],
+            "next_quote_microusd": following[1].cost_bound_microusd},
         "wire_sha256": hashlib.sha256(wire).hexdigest(), "quote": quote.model_dump(mode="json"),
         "timeout_seconds": maximum_timeout(low), "timeout_rule": "900 * ceil(output_limit / 65536)",
         "configured_timeout_seconds": profile.timeout_seconds,

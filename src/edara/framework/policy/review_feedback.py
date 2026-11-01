@@ -67,14 +67,17 @@ def _index_rows(science, records):
         if version is None or family is None:
             continue
         assessment = evaluate_bundle(science.conn, stored["bundle_id"])
+        packet = None
         for criterion, finding in assessment.get("items", {}).items():
             key = (family, version["kind"], criterion)
             votes = finding.get("votes", [])
+            if votes and packet is None:
+                packet = json.loads(stored["packet_json"])
             entry = {"source_version": version["version_id"], "source_artifact": version["artifact_id"],
                 "source_revision": version["revision_number"], "source_review": stored["bundle_id"],
                 "passed": finding.get("passed"), "votes": votes,
                 "blocking": any(blocking_finding(version["kind"], criterion, vote["verdict"], policy,
-                                                 json.loads(stored["packet_json"])) for vote in votes)}
+                                                 packet) for vote in votes)}
             result.setdefault(key, []).append(entry)
     return result
 

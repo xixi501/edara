@@ -27,7 +27,12 @@ def records(conn, *, round_id=None, kind=None, target_id=None):
     where, args = ['round_id=?'], [identity]
     for key, value in (('kind',kind),('target_id',target_id)):
         if value is not None:
-            where.append(key+'=?'); args.append(value)
+            if key == 'kind' and isinstance(value, tuple):
+                if not value:
+                    return []
+                where.append('kind IN (' + ','.join('?' for _ in value) + ')'); args.extend(value)
+            else:
+                where.append(key+'=?'); args.append(value)
     return [{**r, 'packet':json.loads(r['packet_json']), 'result':json.loads(r['result_json'])}
             for r in rows(conn, 'SELECT * FROM '+TABLE+' WHERE '+' AND '.join(where)+' ORDER BY rowid', tuple(args))]
 
@@ -146,7 +151,7 @@ def unpublished_output(conn, operation, packet):
 
 def _review_for(conn, draft):
     """Do not buy another vote for unchanged rejected content and source scope."""
-    values = records(conn,round_id=draft['round_id'])
+    values = records(conn,round_id=draft['round_id'],kind=('core_draft','core_review'))
     same = {r['record_id'] for r in values if r['kind']=='core_draft' and r['result']==draft['result']
             and all(_material(r).get(k)==_material(draft).get(k)
                     for k in ('atoms','sources','paper_selection','core_sources','core_portfolio'))}
@@ -158,7 +163,7 @@ def source_policy(conn, round_id=None):
 
 
 def _source_review_for(conn, draft):
-    values = records(conn, round_id=draft['round_id'])
+    values = records(conn, round_id=draft['round_id'], kind=('core_sources_draft','core_sources_review'))
     same = {r['record_id'] for r in values if r['kind']=='core_sources_draft'
             and r['result']==draft['result']
             and all(_material(r).get(key)==_material(draft).get(key)
@@ -168,7 +173,7 @@ def _source_review_for(conn, draft):
 
 
 def approved_sources(conn, *, round_id=None):
-    values = records(conn, round_id=round_id)
+    values = records(conn, round_id=round_id, kind=('core_sources_draft','core_sources_review'))
     drafts = {r['record_id']:r for r in values if r['kind']=='core_sources_draft'}
     for review in reversed(values):
         if review['kind']=='core_sources_review' and review['status']=='accepted' and review['target_id'] in drafts:
@@ -177,7 +182,7 @@ def approved_sources(conn, *, round_id=None):
 
 
 def approved_set(conn, *, round_id=None, core_set_id=None):
-    values = records(conn, round_id=round_id)
+    values = records(conn, round_id=round_id, kind=('core_draft','core_review'))
     drafts = {r['record_id']:r for r in values if r['kind']=='core_draft'}
     active = None
     for review in values:

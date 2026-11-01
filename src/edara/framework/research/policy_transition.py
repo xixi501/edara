@@ -185,8 +185,13 @@ def pending_original(service, version):
     if not has_table(service.conn, "research_review_bundles"):
         return None
     from .reviews import get_bundle
+    candidates = rows(service.conn, "SELECT bundle_id FROM research_review_bundles WHERE "
+        "json_extract(binding_json,'$.version_id')=? AND json_extract(binding_json,'$.policy_version')=? ORDER BY rowid",
+        (version['version_id'], LEGACY_POLICY))
+    if not candidates:
+        return None
     expected = service.review_binding(version["version_id"], policy_version=LEGACY_POLICY)
-    for item in rows(service.conn, "SELECT bundle_id FROM research_review_bundles ORDER BY rowid"):
+    for item in candidates:
         bundle = get_bundle(service.conn, item["bundle_id"])
         if bundle["binding"] != expected:
             continue

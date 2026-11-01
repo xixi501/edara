@@ -1,0 +1,702 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "4df52c72f2509737ab5a2d1c66e1e6e85bf10875",
+    "source_files": [
+      {
+        "path": "docs/ARCHITECTURE.md",
+        "sha256": "80ec290f19b760ed4a8ed1b3b1e66d93f720cfe671299bcc11a79b64e91e354f"
+      },
+      {
+        "path": "docs/OPERATIONS.md",
+        "sha256": "b36605fe42035aa8229b467d16963d1559eb66595b6717e9edc596dbe73deac7"
+      },
+      {
+        "path": "evaluation/README.md",
+        "sha256": "286f99bb3e09f20e1ea2c2f18320af1cf1514e8e76751ca1c5e181d6e7656e41"
+      },
+      {
+        "path": "src/edara/framework/execution/capacity_recovery.py",
+        "sha256": "9b7ecf86f0be8d7c5e4b1c6f1c363f2817b418ef493db59b9deccc2358bacc44"
+      },
+      {
+        "path": "src/edara/framework/execution/correction.py",
+        "sha256": "902488e967eed52dbd13dcadca105ac503d12108c92702816db52344afe26084"
+      },
+      {
+        "path": "src/edara/framework/execution/output.py",
+        "sha256": "24a00df3d847ba44a792a6e5df068b92b8cd4a8b45110f7a162227ce12099788"
+      },
+      {
+        "path": "src/edara/framework/execution/read_scope.py",
+        "sha256": "5e5852e0b4129b3644cae1d7d21e118dadaab903d84d9cf94ff5fa4190a06d48"
+      },
+      {
+        "path": "src/edara/framework/execution/store.py",
+        "sha256": "782a1754418f1efd068e380bb8dbd078b9289cf7db100621e4ea82a18c22b79b"
+      },
+      {
+        "path": "src/edara/framework/policy/author_review.py",
+        "sha256": "6323965253e58db8b1daf024d84c77cbadb4b3974c847b05ab2673178b8353ec"
+      },
+      {
+        "path": "src/edara/framework/policy/candidate_evidence.py",
+        "sha256": "b19ec93c09838e32e99811ff18421e9253ef3cd3eba04146f6983fd8cb33743d"
+      },
+      {
+        "path": "src/edara/framework/policy/loop.py",
+        "sha256": "570e22005b0c80b19c0f7908b4168918a114408c586b7ebe04f14b1152049275"
+      },
+      {
+        "path": "src/edara/framework/policy/research_observation.py",
+        "sha256": "94238f00c9a8a2c3329c33b6101e4f2f7147c90855b84287f22ca3f640b2a7c1"
+      },
+      {
+        "path": "src/edara/framework/policy/review_feedback.py",
+        "sha256": "a4addb580789c8a7e7d870c1a0038a170c6e30d34f95c0debe7f195422e0518c"
+      },
+      {
+        "path": "src/edara/framework/policy/run_requirements.py",
+        "sha256": "d0e13859418ee1b932b9a275a4e607b1fb890c28c0db36db9a7e85c376e6853c"
+      },
+      {
+        "path": "src/edara/framework/policy/science.py",
+        "sha256": "6acb51bb504860a8f604a0e2a545373833f46015d8e3bf4935dd2c7d53bbc4e6"
+      },
+      {
+        "path": "src/edara/framework/policy/topic_core.py",
+        "sha256": "edf074dd81c6fe818c4ec09a4a771824d2fdd52a27d6a2daddd94da1585594e7"
+      },
+      {
+        "path": "src/edara/framework/providers/capacity.py",
+        "sha256": "67f8e34e6505abbdd369385b79259ae2f922f7013ac880d1c90a0b702070af51"
+      },
+      {
+        "path": "src/edara/framework/research/policy_transition.py",
+        "sha256": "a17a6b5978147484227d1948cf4590c25364177f9c49ab1fff3ee0ebf5bab33b"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "c1d42d658dfeca0998a60c196aa5028b279980640a429a08d20e014c85df6e6f"
+      },
+      {
+        "path": "tests/framework/test_local_execution_performance.py",
+        "sha256": "1d312ce5c19d4852df3b9005beaf8dd245e24399eee6b1c92f774e77f529488e"
+      },
+      {
+        "path": "tools/framework_profile_step.py",
+        "sha256": "63dc16477d4eccc34263a4890b79339fa0c27f9760bd24d092d689b6c61a39be"
+      }
+    ],
+    "source_sha256": "71474c98dad6ef3fd4e6c6a0bd749a890e5c1b239f4b2bb0ee9d9589140f93d2",
+    "source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d",
+    "problem": "A paid author response was followed by tens of minutes of local work: large saved bodies, receipt verification and current scientific material were repeatedly read and rebuilt.",
+    "changes": [
+      "Filter current round, exact version/policy, Core roles and matching Topic search contracts before fetching large bodies. Directory hashes use identities; pending outputs defer decision bodies; settled historical reviews retain opinions without reconstructing obsolete eligibility.",
+      "Reuse parent review material, verified source fidelity and packet hashes once per candidate packet. Parse each historical feedback packet once. Preserve independent current applicability, counterevidence and RQ checks.",
+      "Keep the existing snapshot cache and deepcopy isolation. Normalize optional arguments, retain small verified receipt/capacity proofs, bound estimated retained data to 64 MiB/2048 entries and reject entries over 1 MiB. Writes, transactions, material changes and read-phase exit invalidate reuse; controls, budget and ownership remain uncached.",
+      "Remove an unused full observation at outcome publication; retain original admission and current qualification. Compute maximum model capacity from exact integer digit lengths, keeping identical wire, quotes and budget bounds.",
+      "Add only measured jobs summary covering and calls.job_id indexes through existing incremental initialization. No new scheduler, persistent cache, ledger, scientific criteria, provider calls or real lease extension."
+    ],
+    "method": {
+      "scenario": "Resume committed author step 33 from its saved paid result, verify idempotent consumption/publication, observe/menu/choose and prepare step 34; stop before the next Reviewer call.",
+      "source_database_bytes": 4239122432,
+      "private_copies": true,
+      "original_workspace_query_only": true,
+      "unprofiled_cpu": 3,
+      "profiled_cpu": 2,
+      "filesystem_cache": "warm; no claim of physical disk cold-read performance",
+      "network_guard": "LiveModelClient call boundary plus forbidden raw transport and socket connect",
+      "offline_owner_ttl_seconds": 21600,
+      "offline_ttl_is_not_a_runtime_change": true,
+      "metric_limits": [
+        "SQL returned_text_chars counts cumulative fetched text, not physical disk I/O.",
+        "Function cumulative times include nested work and must not be summed.",
+        "One complete before/after sample per mode; no steady-state or percentile claim.",
+        "SQL transaction timing classifies the opening statement and is not a complete writer-lock or pause-latency bound."
+      ]
+    },
+    "comparison": {
+      "unprofiled": {
+        "before_seconds": 2822.711223423481,
+        "after_seconds": 671.8647089377046,
+        "speedup": 4.20130896276203,
+        "reduction_percent": 76.19789430238478
+      },
+      "profiled": {
+        "before": {
+          "seconds": 3353.410012397915,
+          "sql_queries": 2568410,
+          "returned_text_chars": 177430824822,
+          "sql_execute_fetch_seconds": 1058.5022350996733,
+          "cache": {
+            "stores": 42765,
+            "hits": 164303,
+            "evictions": 39441,
+            "invalidations": 1
+          },
+          "functions": [
+            {
+              "function": "eligibility",
+              "primitive_calls": 123,
+              "calls": 219,
+              "self_seconds": 0.0549682,
+              "cumulative_seconds": 2382.81040062,
+              "module": "edara/framework/research/service.py"
+            },
+            {
+              "function": "evaluate_bundle",
+              "primitive_calls": 285,
+              "calls": 285,
+              "self_seconds": 0.957539322,
+              "cumulative_seconds": 1341.26323146,
+              "module": "edara/framework/research/reviews.py"
+            },
+            {
+              "function": "consumed_output_receipt",
+              "primitive_calls": 5710,
+              "calls": 6109,
+              "self_seconds": 2.505350786,
+              "cumulative_seconds": 1264.292028604,
+              "module": "edara/framework/execution/correction.py"
+            },
+            {
+              "function": "review_packet",
+              "primitive_calls": 208,
+              "calls": 208,
+              "self_seconds": 0.030115937000000002,
+              "cumulative_seconds": 1088.435900465,
+              "module": "edara/framework/research/service.py"
+            },
+            {
+              "function": "loads",
+              "primitive_calls": 2584251,
+              "calls": 2584251,
+              "self_seconds": 2.153514489,
+              "cumulative_seconds": 846.0509475580001,
+              "module": "python3.13/json/__init__.py"
+            },
+            {
+              "function": "completion",
+              "primitive_calls": 221,
+              "calls": 221,
+              "self_seconds": 26.084871049,
+              "cumulative_seconds": 679.5329219,
+              "module": "edara/framework/policy/run_requirements.py"
+            },
+            {
+              "function": "dumps",
+              "primitive_calls": 2848864,
+              "calls": 2848864,
+              "self_seconds": 3.264868378,
+              "cumulative_seconds": 615.95642837,
+              "module": "python3.13/json/__init__.py"
+            },
+            {
+              "function": "plan_maximum",
+              "primitive_calls": 12242,
+              "calls": 12242,
+              "self_seconds": 0.6253959800000001,
+              "cumulative_seconds": 421.267341545,
+              "module": "edara/framework/providers/capacity.py"
+            },
+            {
+              "function": "deepcopy",
+              "primitive_calls": 1121778,
+              "calls": 187749920,
+              "self_seconds": 112.72443804500001,
+              "cumulative_seconds": 250.559833964,
+              "module": "python3.13/copy.py"
+            },
+            {
+              "function": "digest",
+              "primitive_calls": 760409,
+              "calls": 760409,
+              "self_seconds": 2.9318455510000003,
+              "cumulative_seconds": 211.625879391,
+              "module": "edara/framework/execution/store.py"
+            },
+            {
+              "function": "digest",
+              "primitive_calls": 42108,
+              "calls": 42108,
+              "self_seconds": 0.141581904,
+              "cumulative_seconds": 64.80597899600001,
+              "module": "edara/framework/research/store.py"
+            },
+            {
+              "function": "digest",
+              "primitive_calls": 12972,
+              "calls": 12972,
+              "self_seconds": 0.017613528,
+              "cumulative_seconds": 0.303154016,
+              "module": "edara/framework/providers/capacity.py"
+            }
+          ],
+          "phases": [
+            {
+              "phase": "PolicyLoop._committed_action",
+              "seconds": 0.012818481773138046
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 419.2972706221044
+            },
+            {
+              "phase": "PolicyLoop._complete_research_step",
+              "seconds": 502.5591626279056
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 423.70509392023087
+            },
+            {
+              "phase": "PolicyLoop._committed_action",
+              "seconds": 0.0009356215596199036
+            },
+            {
+              "phase": "PolicyLoop._choose",
+              "seconds": 0.006992224603891373
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 423.5068820565939
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 429.19968231394887
+            }
+          ]
+        },
+        "after": {
+          "seconds": 783.0663141049445,
+          "sql_queries": 833341,
+          "returned_text_chars": 39745920268,
+          "sql_execute_fetch_seconds": 273.67791952192783,
+          "cache": {
+            "stores": 10969,
+            "hits": 73522,
+            "invalidations": 1
+          },
+          "functions": [
+            {
+              "function": "eligibility",
+              "primitive_calls": 36,
+              "calls": 67,
+              "self_seconds": 0.007384188000000001,
+              "cumulative_seconds": 331.10558427800004,
+              "module": "edara/framework/research/service.py"
+            },
+            {
+              "function": "evaluate_bundle",
+              "primitive_calls": 124,
+              "calls": 124,
+              "self_seconds": 0.404643427,
+              "cumulative_seconds": 241.24227502000002,
+              "module": "edara/framework/research/reviews.py"
+            },
+            {
+              "function": "consumed_output_receipt",
+              "primitive_calls": 759,
+              "calls": 806,
+              "self_seconds": 0.609855239,
+              "cumulative_seconds": 227.834401688,
+              "module": "edara/framework/execution/correction.py"
+            },
+            {
+              "function": "loads",
+              "primitive_calls": 801244,
+              "calls": 801244,
+              "self_seconds": 0.600974727,
+              "cumulative_seconds": 170.687151682,
+              "module": "python3.13/json/__init__.py"
+            },
+            {
+              "function": "review_packet",
+              "primitive_calls": 62,
+              "calls": 62,
+              "self_seconds": 0.007359849000000001,
+              "cumulative_seconds": 167.700909193,
+              "module": "edara/framework/research/service.py"
+            },
+            {
+              "function": "dumps",
+              "primitive_calls": 888279,
+              "calls": 888279,
+              "self_seconds": 0.941519862,
+              "cumulative_seconds": 96.117086494,
+              "module": "python3.13/json/__init__.py"
+            },
+            {
+              "function": "completion",
+              "primitive_calls": 30,
+              "calls": 30,
+              "self_seconds": 3.0848346700000002,
+              "cumulative_seconds": 89.70956934200001,
+              "module": "edara/framework/policy/run_requirements.py"
+            },
+            {
+              "function": "digest",
+              "primitive_calls": 285714,
+              "calls": 285714,
+              "self_seconds": 0.927452955,
+              "cumulative_seconds": 46.711474212000006,
+              "module": "edara/framework/execution/store.py"
+            },
+            {
+              "function": "digest",
+              "primitive_calls": 21380,
+              "calls": 21380,
+              "self_seconds": 0.047534399000000005,
+              "cumulative_seconds": 40.27805851,
+              "module": "edara/framework/research/store.py"
+            },
+            {
+              "function": "deepcopy",
+              "primitive_calls": 361784,
+              "calls": 26815292,
+              "self_seconds": 16.655406426000003,
+              "cumulative_seconds": 34.837296565,
+              "module": "python3.13/copy.py"
+            },
+            {
+              "function": "plan_maximum",
+              "primitive_calls": 1686,
+              "calls": 1686,
+              "self_seconds": 0.079450458,
+              "cumulative_seconds": 10.820968489,
+              "module": "edara/framework/providers/capacity.py"
+            },
+            {
+              "function": "digest",
+              "primitive_calls": 1872,
+              "calls": 1872,
+              "self_seconds": 0.0030128480000000003,
+              "cumulative_seconds": 0.049960642000000006,
+              "module": "edara/framework/providers/capacity.py"
+            }
+          ],
+          "phases": [
+            {
+              "phase": "PolicyLoop._committed_action",
+              "seconds": 0.012799743562936783
+            },
+            {
+              "phase": "PolicyLoop._complete_research_step",
+              "seconds": 25.14006255939603
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 88.1183981820941
+            },
+            {
+              "phase": "PolicyLoop._committed_action",
+              "seconds": 0.000744745135307312
+            },
+            {
+              "phase": "PolicyLoop._choose",
+              "seconds": 0.006846532225608826
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 89.86502093076706
+            },
+            {
+              "phase": "PolicyLoop._research_snapshot",
+              "seconds": 86.49576579779387
+            },
+            {
+              "phase": "ResearchActions._check",
+              "seconds": 130.9219723455608
+            },
+            {
+              "phase": "ResearchActions._preflight_cost",
+              "seconds": 54.6900225058198
+            },
+            {
+              "phase": "ResearchActions._check",
+              "seconds": 121.67276199534535
+            },
+            {
+              "phase": "ResearchActions._review_version",
+              "seconds": 179.84276005625725
+            }
+          ]
+        }
+      },
+      "observation": {
+        "before": {
+          "seconds": 253.5419717617333,
+          "source_version": "0aa0b77f5c1646bf5a3355d145c3e9ec1f335987eb79aa698626cc5a43daaea3",
+          "sha256": "73112fc465c028d0f209971c227fc7a14783b9904f91260c122befac57bf1a3d",
+          "bytes": 13234907,
+          "writes": 0
+        },
+        "after": {
+          "seconds": 59.14372217655182,
+          "source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d",
+          "sha256": "73112fc465c028d0f209971c227fc7a14783b9904f91260c122befac57bf1a3d",
+          "bytes": 13234907,
+          "writes": 0
+        },
+        "identical": true
+      },
+      "packet": {
+        "source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d",
+        "first_seconds": 10.410221714526415,
+        "hit_seconds": 1.6193851716816425,
+        "packet_equal": true,
+        "packet_sha256": "f859a1f332dd78ff277ac9489c40086ca60019692527c110b9706683601acc93",
+        "cache_bytes": 2259080,
+        "cache_entries": 206,
+        "writes": 0
+      },
+      "same_next_request_sha256": "d98ad5a593de119a846617d4a9c8c3bfe3d77f962570aba6e0d871c048239404",
+      "original_records_preserved": true,
+      "no_new_paid_work_or_scientific_versions": true,
+      "operation_request_conservation": {
+        "candidate-time-6": {
+          "count": 1336,
+          "sha256": "e307fc06ea2494f513be53f6af6b3be01b65ca4b31d50ee4dcb0649e49d4ec15"
+        },
+        "candidate-profile-6": {
+          "count": 1336,
+          "sha256": "e307fc06ea2494f513be53f6af6b3be01b65ca4b31d50ee4dcb0649e49d4ec15"
+        }
+      },
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 30000000,
+        "blocked": false,
+        "settled_cost_microusd": 13133007,
+        "outstanding_hold_microusd": 5167090,
+        "unknown_hold_microusd": 5167090,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 11699903,
+        "budget_revision": "6e637379bd8545690536c388777f7204449ff0c62c87d0fc98419d41403fbafe"
+      },
+      "budget_and_configuration_unchanged": true,
+      "source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d",
+      "profile_source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d",
+      "baseline_source_version": "0aa0b77f5c1646bf5a3355d145c3e9ec1f335987eb79aa698626cc5a43daaea3"
+    },
+    "index_study": {
+      "jobs_summary_before_seconds": 0.06334314867854118,
+      "jobs_summary_after_seconds": 0.000446464866399765,
+      "calls_job_before_seconds": 0.002017870545387268,
+      "calls_job_after_seconds": 6.679445505142212e-06,
+      "plain_execution_id_index_rejected": "Measured no meaningful improvement; production adds the covering summary index instead.",
+      "results_equal": true,
+      "live_indexes_applied": false
+    },
+    "tests": {
+      "initial_capacity": {
+        "passed": 42,
+        "failed": 1,
+        "reason": "New test asked for an output ceiling above its context fixture; corrected the fixture."
+      },
+      "first_related": {
+        "passed": 39,
+        "failed": 2,
+        "reason": "New pause assertion matched text rather than the structured code; existing one-proof test exposed omitted versus explicit default cache keys. Both corrected."
+      },
+      "second_related": {
+        "passed": 112,
+        "failed": 5,
+        "reason": "Pending-output header projection left a second decision_json access. Removed the duplicate load and revalidated these consumers."
+      },
+      "fixture_followups": "New unrelated-history fixture reused a unique idempotency key; corrected fixture identities. Intermediate interrupted profiling copies and logs are retained, not counted as completed measurements.",
+      "related_regression": {
+        "passed": 186,
+        "failed": 0,
+        "seconds": 22.56,
+        "artifact": "tests-third.log",
+        "source_stage": "Before the final cache entry bound and directory projection; affected paths rechecked in final_source.",
+        "scope": "Scientific reads, versions, author/review routing, saved consumption, R2 operations, retained liabilities, publication lease and status reads."
+      },
+      "all_mainline_variants": {
+        "passed": 139,
+        "failed": 0,
+        "seconds": 679.67,
+        "artifact": "tests-final-chain.log",
+        "source_stage": "Before the final cache entry bound and directory projection; affected paths rechecked in final_source.",
+        "scope": "Candidate mainline including same-round and source revision variants, Core workflow/gates, query requirements and Plan review policy."
+      },
+      "final_metadata_cases": {
+        "passed": 27,
+        "failed": 0,
+        "seconds": 2.47,
+        "artifact": "tests-metadata-final.log"
+      },
+      "final_source": {
+        "passed": 50,
+        "failed": 0,
+        "seconds": 69.18,
+        "artifact": "tests-source-6.log",
+        "scope": "Latest cache/directory/metadata changes, external pause/stop, bytes/proof isolation, unrelated history, state refresh and fixed-response mainline through Plan Gate."
+      },
+      "not_run": [
+        "Full framework regression",
+        "Packaging/install checks",
+        "Real new model or source requests"
+      ]
+    },
+    "live_readonly_check": {
+      "checked_at_epoch": 1793522739.4754033,
+      "status": "paused",
+      "control_revision": 36,
+      "inflight": 0,
+      "worker": false,
+      "step": {
+        "step": 34,
+        "status": "running",
+        "action": "review_version",
+        "error": null
+      },
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 30000000,
+        "blocked": false,
+        "settled_cost_microusd": 13133007,
+        "outstanding_hold_microusd": 5167090,
+        "unknown_hold_microusd": 5167090,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 11699903,
+        "budget_revision": "6e637379bd8545690536c388777f7204449ff0c62c87d0fc98419d41403fbafe"
+      },
+      "record_counts_unchanged": true,
+      "record_counts": {
+        "calls": 1336,
+        "execution_attempts": 1337,
+        "execution_raw_responses": 1337,
+        "execution_settlements": 1337,
+        "execution_grants": 3,
+        "research_versions": 19,
+        "research_review_attempts": 15,
+        "research_review_bundles": 15,
+        "research_commands": 42,
+        "policy_evidence_rounds": 74,
+        "policy_topic_core_records": 60
+      },
+      "config_sha256": "bdf6f242f2c7bc053b10d747871f3e13ec3033f3a67136bc1b09c7561f8aa38f",
+      "config_unchanged": true,
+      "writes": 0
+    },
+    "live": {
+      "status": "paused",
+      "control_revision": 36,
+      "inflight": 0,
+      "worker": false,
+      "scientific_position": "Published Proposal draft, no ProposalReview purchased; Idea and Method qualified, original Core Review retained.",
+      "topic_limit_microusd": 30000000,
+      "settled_cost_microusd": 13133007,
+      "unknown_hold_microusd": 5167090,
+      "available_microusd": 11699903,
+      "budget_grant_repeated": false,
+      "startup_authorization": "Latest user instruction pauses this run; no automatic live resume during performance remediation."
+    },
+    "boundary": "Engineering equivalence and offline Plan fixtures are verified. Real Proposal and Plan scientific acceptance remain pending. Local work is substantially reduced but is not instant; remaining exact validation and small metadata scans still have cost.",
+    "live_model_calls_during_validation": 0,
+    "evidence_root": "staging_root/local-performance-20261101",
+    "evidence_files": [
+      {
+        "artifact": "comparison.json",
+        "sha256": "804b9d6fcdc81da6ecaf7ba77693cd30656381221faa85954619841cb7edb7ca"
+      },
+      {
+        "artifact": "baseline-time/result.json",
+        "sha256": "6b868539758e6d1286d818aecd5e8e7a7655df74875aef40a1b4d430b194387b"
+      },
+      {
+        "artifact": "baseline-profile/result.json",
+        "sha256": "8ea636d8e3cf7553b23ac723ff37d007ee513df72d45148924df1a5af6e0c881"
+      },
+      {
+        "artifact": "candidate-time-6/result.json",
+        "sha256": "b930041f6c40bf74434941e1b100c0a21c55e07c8c4fab829e0d0dbc3ca165b0"
+      },
+      {
+        "artifact": "candidate-profile-6/result.json",
+        "sha256": "e82b97222a0abd0f50c6a74b708970ad091b7e65c27ae526c118b378d50caf01"
+      },
+      {
+        "artifact": "baseline-profile/profile.pstats",
+        "sha256": "ad9fe55a522b0156fb9978a749622d78d34cd4e90e2cda99a10768dd05652fcd"
+      },
+      {
+        "artifact": "candidate-profile-6/profile.pstats",
+        "sha256": "4e1b7b64aaa49f3c6de6f248a5778f6d267a82f1562f77bf493dabf8df994669"
+      },
+      {
+        "artifact": "baseline-extra-conservation.json",
+        "sha256": "0435d1fa9951b7709ac0ba27b3305a48bf21b2afd072af8c13f7abd924f8f385"
+      },
+      {
+        "artifact": "observation-baseline-final-result.json",
+        "sha256": "e2c3b73ecc6e8163856e105dd030ff77e9e93ff724ac67f2fecc98a1db430332"
+      },
+      {
+        "artifact": "observation-candidate-final-result.json",
+        "sha256": "e7c705506558c2a423567ca44f79570c090274d92f1a58900f1f1f0a4e9c16e4"
+      },
+      {
+        "artifact": "packet-source-6.json",
+        "sha256": "79744cc4d5f9644b4113afb4766b55b194e39866e9f0bf7c5c0e2c9b90a39b2b"
+      },
+      {
+        "artifact": "index-study/result.json",
+        "sha256": "fb364e50bb903207d4642d76d2dbf802588419674c03eebbc5dca67bc9b375f7"
+      },
+      {
+        "artifact": "index-study/cover-result.json",
+        "sha256": "56690d40eca0b8e13c75273d0bff61acdb401d62d63bc5db065f2b7b00c41b29"
+      },
+      {
+        "artifact": "tests-first.log",
+        "sha256": "4b2a10f2725049bb71de78cb65b6bab82a187d56b7c21bf4ae486c84d86031a1"
+      },
+      {
+        "artifact": "tests-second.log",
+        "sha256": "f5247c412ca29674a60a825af88125f26716a0cd4120fade281e4aca118e4352"
+      },
+      {
+        "artifact": "tests-third.log",
+        "sha256": "4a1b02c4ebb2497216b677c20c738b0b44645a5d7192d009a4558a6a89db36ff"
+      },
+      {
+        "artifact": "tests-final-chain.log",
+        "sha256": "535b9560dcf0bb233cc41c9c65afbe092e25c148699d84d9774cac6a69618f98"
+      },
+      {
+        "artifact": "tests-source-6.log",
+        "sha256": "1a98483ccfabe23b7b16b20f6b7203072a4d3bd4f38253829108954b9fdc9eca"
+      },
+      {
+        "artifact": "tests-metadata-final.log",
+        "sha256": "06e55cf6bae43b9011fc10dba316def06b2c0db70e6c4786f818e15734d75e67"
+      },
+      {
+        "artifact": "snapshot.json",
+        "sha256": "7d3f1982a2290cb8c842b6a252b2eb2f02e2a7e9473aec68adae6da27cd22217"
+      },
+      {
+        "artifact": "pause.json",
+        "sha256": "8b2acabe6e68625ebd7653b96e974f97801160ef6a755c31575aa021ceb932b9"
+      },
+      {
+        "artifact": "worker-quiesce.json",
+        "sha256": "19689a0464980a135d4e720fa8ba06ddc26e173f6e2662c6dbcc4de0555dbec1"
+      },
+      {
+        "artifact": "live-final.json",
+        "sha256": "719b56600ec2df117dc0029b13cf5a7a0cb8ca0c5995315edbb50b17258299e2"
+      }
+    ]
+  }
+}

@@ -337,7 +337,7 @@ def pending_outputs(conn):
         "OR p.processor_version LIKE 'output-semantic/%' OR p.error_code='model_json_shape')")
     steps_by_action = {}
     if failures and has_table(conn, 'policy_steps'):
-        for saved in rows(conn, 'SELECT step_id,action_job_id,decision_json,status FROM policy_steps ORDER BY rowid'):
+        for saved in rows(conn, 'SELECT step_id,action_job_id,status FROM policy_steps ORDER BY rowid'):
             steps_by_action.setdefault(saved['action_job_id'], saved)
     for failure in failures:
         header = row(conn, 'SELECT operation_id,job_id,execution_id FROM execution_operations WHERE operation_id=?', (failure['operation_id'],))
@@ -363,7 +363,8 @@ def pending_outputs(conn):
         # Planner/audit failures remain on their own current step, not new work.
         if not step or step["status"] in {"done", "done_recovered", "isolated"}:
             continue
-        decision = json.loads(step["decision_json"])
+        decision = json.loads(row(conn, 'SELECT decision_json FROM policy_steps WHERE step_id=?',
+                                  (step['step_id'],))["decision_json"])
         if step['status'] == 'stale' and decision.get('action') != 'organize_evidence':
             continue
         # A fresh-round Core step was historically compared to the global
@@ -391,7 +392,6 @@ def pending_outputs(conn):
         if (preview.get("recovery_kind") == "plan_design" and preview.get("existing_processing")
                 and preview.get("consumer_valid") is True):
             status = "ready"
-        decision = json.loads(step["decision_json"])
         correction = None
         source_draft = (origin_job and origin_job.get("kind") in SOURCE_DRAFT_ROLES
                         and (operation["request"].get("output_contract") or {}).get("role") == origin_job["kind"])

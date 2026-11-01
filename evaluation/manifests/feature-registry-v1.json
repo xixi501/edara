@@ -38369,6 +38369,14 @@
           "reason": "Recognize explicit R2 grants while retaining exact historical liability authorization and permit verified quiescent handoff recovery after a completed paid action, without changing frozen configurations or bills.",
           "source_sha256": "e741e82e2a5d6830ae30b024be7f2927dba4bad30250abcbb4731068b2be383c",
           "source_version": "0aa0b77f5c1646bf5a3355d145c3e9ec1f335987eb79aa698626cc5a43daaea3"
+        },
+        "local_execution_performance": {
+          "status": "accepted",
+          "baseline_commit": "4df52c72f2509737ab5a2d1c66e1e6e85bf10875",
+          "evidence": "evaluation/manifests/local-execution-performance-20261101.json#maintenance",
+          "reason": "Measure complete paid-step replay before optimizing repeated local reads, material copies and scientific receipt verification. Preserve packets, judgments, publication authority, historical results, all charges and control responsiveness; live execution remains paused.",
+          "source_sha256": "71474c98dad6ef3fd4e6c6a0bd749a890e5c1b239f4b2bb0ee9d9589140f93d2",
+          "source_version": "adb9866955dd940e02456f0f90008c45bec02788a5eaab0896a9272b42869d6d"
         }
       }
     }

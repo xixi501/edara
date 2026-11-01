@@ -9,6 +9,7 @@ from copy import copy
 import json
 
 from ..domain.contracts import FrameworkError
+from .read_scope import memoized_read
 from .store import canonical, digest, has_table, now, row, transaction
 
 PROTOCOL = 'model-capacity-recovery/v1'
@@ -16,6 +17,7 @@ FIELD = 'capacity_recovery'
 BOUND_PROTOCOL = 'observed-output-bound/v1'
 
 
+@memoized_read
 def _observed_bound(conn, operation_id, profile):
     """Reuse transport capacity, not the earlier task's scientific answer."""
     from .operations import OperationService

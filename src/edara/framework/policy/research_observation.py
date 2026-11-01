@@ -141,6 +141,11 @@ def _collection_identities(conn, collection):
                   for item in _rows(conn, "execution_state",
                       "SELECT execution_id,config_json FROM execution_state ORDER BY rowid DESC")]
         values = research_rounds.filter_collection(conn, collection, values)
+    elif collection in {'policy_steps', 'outcomes'}:
+        table = 'policy_steps' if collection == 'policy_steps' else 'policy_science_outcomes'
+        fields = 'step_id,policy_run_id' if collection == 'policy_steps' else "step_id,json_extract(data_json,'$.round_id') AS round_id"
+        values = _rows(conn, table, 'SELECT ' + fields + ' FROM ' + table + ' ORDER BY rowid DESC')
+        values = research_rounds.filter_collection(conn, collection, values)
     else:
         values = _collection(conn, collection)
     return [item[COLLECTION_KEYS[collection]] for item in values]
@@ -453,21 +458,33 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                     "status": "unknown", "required_action": "recover_original_experiment_operation"})
         if has_table(conn, "research_review_bundles"):
             from ..research.reviews import get_bundle, evaluate_bundle
-            for bundle_row in conn.execute("SELECT bundle_id FROM research_review_bundles"):
-                bundle = get_bundle(conn, bundle_row["bundle_id"])
-                if research_rounds.active_id(conn) is not None and bundle["binding"].get("round_id") != research_rounds.scope_id(conn):
+            qualifications = {a['version_id']: a['eligibility'] for a in artifacts}
+            where, parameters = '', ()
+            if research_rounds.active_id(conn) is not None:
+                where = " WHERE json_extract(binding_json,'$.round_id') IS ?"
+                parameters = (research_rounds.scope_id(conn),)
+            for bundle_row in conn.execute("SELECT bundle_id,json_extract(binding_json,'$.version_id') AS version_id "
+                                           "FROM research_review_bundles" + where, parameters):
+                effective = qualifications.get(bundle_row['version_id'])
+                if effective and effective.get('review_completed'):
                     continue
+                bundle = get_bundle(conn, bundle_row["bundle_id"])
                 assessed = evaluate_bundle(conn, bundle["bundle_id"])
-                effective = service.eligibility(bundle["binding"]["version_id"])
+                unfinished = [attempt for attempt in bundle['attempts'] if attempt['status'] != 'complete']
+                # A settled positive or negative scientific opinion has no
+                # technical task to recover. Do not rebuild its old packet and
+                # eligibility just to derive the same empty pending list.
+                if assessed['status'] not in {'pending', 'unavailable'} and not unfinished:
+                    continue
+                if effective is None:
+                    effective = service.eligibility(bundle["binding"]["version_id"])
                 if effective.get("review_completed"):
                     continue
                 if assessed["status"] in {"pending", "unavailable"}:
                     technical_pending.append({"version_id": bundle["binding"]["version_id"],
                         "bundle_id": bundle["bundle_id"], "attempt_id": None, "status": assessed["status"],
                         "required_action": "recover_original_review_operation"})
-                for attempt in bundle["attempts"]:
-                    if attempt["status"] == "complete":
-                        continue
+                for attempt in unfinished:
                     technical_pending.append({"version_id": bundle["binding"]["version_id"],
                         "bundle_id": bundle["bundle_id"], "attempt_id": attempt["attempt_id"],
                         "status": attempt["status"], "error_code": attempt["error_code"],

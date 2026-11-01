@@ -36,44 +36,64 @@ judge its applicability, constraints, required RQs and treatment of limitations.
 """
 
 
-def _source_reuse(conn, target, round_id):
+def _source_reuse(conn, target, round_id, *, context=None):
     from . import topic_core, topic_core_contracts as contracts
-    core = topic_core.approved_set(conn, round_id=round_id)
+    context = {} if context is None else context
+    if 'core' not in context:
+        context['core'] = topic_core.approved_set(conn, round_id=round_id)
+    core = context['core']
     if not core:
         return None
     expected = next((a for a in topic_core._material(core)['atoms'] if a['atom_id'] == target['atom_id']), None)
     if not expected or expected['content_hash'] != target['atom_sha256']:
         return None
     review = core['review']
-    report = contracts.validate_core_review(review['result'], review['packet'])
-    covered, _, _ = contracts._core_review_source_coverage(topic_core._material(review), report.findings)
+    if 'covered' not in context:
+        report = contracts.validate_core_review(review['result'], review['packet'])
+        context['covered'], _, _ = contracts._core_review_source_coverage(topic_core._material(review), report.findings)
+    covered = context['covered']
     if not all(target['atom_id'] in values for values in covered.values()):
         return None
     return {'record_id': review['record_id'], 'packet_sha256': review['packet_sha256'],
             'atom_sha256': target['atom_sha256'], 'dimensions': ['semantics', 'units_conditions']}
 
 
-def _parent_source_reuse(conn, target, version):
+def _parent_source_reuse(conn, target, version, *, context=None):
     """A stage may reuse source fidelity, never the parent's applicability vote."""
     if not has_table(conn, 'research_review_bundles'):
         return None
     from ..research.reviews import get_bundle, evaluate_bundle
+    context = {} if context is None else context
+    parents = context.setdefault('parents', {})
+    bundles = context.setdefault('bundles', {})
+    judgments = context.setdefault('judgments', {})
+    hashes = context.setdefault('hashes', {})
     for parent in version.get('dependencies', []):
-        for saved in rows(conn, "SELECT bundle_id FROM research_review_bundles WHERE "
-                "json_extract(binding_json,'$.version_id')=? ORDER BY rowid", (parent['version_id'],)):
-            bundle = get_bundle(conn, saved['bundle_id'])
+        identity = parent['version_id']
+        if identity not in parents:
+            parents[identity] = rows(conn, "SELECT bundle_id FROM research_review_bundles WHERE "
+                "json_extract(binding_json,'$.version_id')=? ORDER BY rowid", (identity,))
+        for saved in parents[identity]:
+            bundle_id = saved['bundle_id']
+            if bundle_id not in bundles:
+                bundles[bundle_id] = get_bundle(conn, bundle_id)
+            bundle = bundles[bundle_id]
             entry = next((e for e in bundle['packet'].get('candidate_evidence', {}).get('dependencies', [])
                           if e['target'] == target), None)
             if not entry:
                 continue
-            result = evaluate_bundle(conn, bundle['bundle_id'])
+            if bundle_id not in judgments:
+                judgments[bundle_id] = evaluate_bundle(conn, bundle_id)
+            result = judgments[bundle_id]
             if not result.get('review_completed') or result['status'] != 'pass':
                 continue
             reused = (entry.get('source_check_reuse') or {}).get('dimensions', [])
             dimensions = [d for d in ('semantics', 'units_conditions') if d in reused or
                 result['items'].get('source:' + target['atom_id'] + ':' + d, {}).get('passed')]
             if dimensions:
-                return {'bundle_id': bundle['bundle_id'], 'packet_sha256': digest(bundle['packet']),
+                if bundle_id not in hashes:
+                    hashes[bundle_id] = digest(bundle['packet'])
+                return {'bundle_id': bundle_id, 'packet_sha256': hashes[bundle_id],
                         'atom_sha256': target['atom_sha256'], 'dimensions': dimensions}
     return None
 
@@ -118,6 +138,10 @@ def packet(conn, version):
     service = ResearchService(conn)
     round_id = research_rounds.version_round(version)
     entries, checks = [], []
+    # Private to this one read snapshot. The large frozen parent material is
+    # read once; only source fidelity is reused, never dynamic eligibility or
+    # the parent's applicability vote. Nothing escapes to a later phase.
+    source_context, parent_context = {}, {}
     for target in targets:
         source = service._evidence(target['atom_id'])
         trace = exploration_materials(conn, round_id, target, include_partial=True)
@@ -125,7 +149,8 @@ def packet(conn, version):
         # Keep successful provider receipts as well as failures, rather than
         # presenting "partial" as an all-provider failure.
         material['queries'] = trace['queries']
-        reused = _source_reuse(conn, target, round_id) or _parent_source_reuse(conn, target, version)
+        reused = (_source_reuse(conn, target, round_id, context=source_context)
+                  or _parent_source_reuse(conn, target, version, context=parent_context))
         related = _related_records(conn, target, service, round_id)
         allowed = sorted({source['evidence_id'], *(item['evidence_id'] for group in ('facts', 'assessments')
                           for item in material.get(group, []) if item.get('evidence_id')),

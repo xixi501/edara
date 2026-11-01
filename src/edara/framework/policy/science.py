@@ -1030,7 +1030,7 @@ class PolicyScienceService:
             fingerprints.append(fact["fact_key"])
         return sorted(fingerprints) if type(result.get("new_fact_count")) is int and result["new_fact_count"] == len(facts) else []
 
-    def record_outcome(self, step_id, decision, result, before=None, after=None):
+    def record_outcome(self, step_id, decision, result):
         self._require()
         decision, result = _plain(decision), dict(result)
         decision.pop("step_id", None)

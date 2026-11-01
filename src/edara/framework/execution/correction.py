@@ -15,6 +15,7 @@ from .context import require_job, job_scope
 from .operations import OperationService
 from .output_contract import AUTHOR_DRAFT_KINDS, OutputContract, OutputIssue, decode_output, strict_equal, _declared, _errors, _project
 from .service import RuntimeService
+from .read_scope import memoized_read
 from .store import canonical, digest, now, row, rows, has_table, transaction
 
 PROTOCOL = "output-correction/v1"
@@ -1084,6 +1085,7 @@ def complete_validated(client, system, user, *, job_id, kind, validator, output_
         return correct_output(client, origin, job_id=job_id, validator=validator, error=error)
 
 
+@memoized_read
 def consumed_output_receipt(conn, origin_operation_id, *, job_id=None):
     """Read verified original/corrected output without rerunning a consumer or LLM.
 

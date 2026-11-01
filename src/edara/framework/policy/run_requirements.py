@@ -45,7 +45,7 @@ def _all(conn, table):
     return rows(conn, f"SELECT * FROM {table} ORDER BY rowid") if has_table(conn, table) else []
 
 
-def _completion_records(conn, contract, mandate, *, disposition_mandates=()):
+def _completion_records(conn, contract, mandate, *, disposition_mandates=(), topic_only=False):
     """Keep ancestry metadata, loading large bodies only for this proof's roles.
 
     Old schemas remain readable. Actual acceptance still uses _decision/_query/
@@ -60,9 +60,36 @@ def _completion_records(conn, contract, mandate, *, disposition_mandates=()):
 
     jobs = {j["job_id"]: j for j in project("jobs", (
         "job_id", "parent_job_id", "execution_id", "kind", "phase", "status", "error"))}
-    steps = {s["step_id"]: s for s in project("policy_steps", (
+    headers = project("policy_steps", (
         "step_id", "policy_run_id", "action", "status", "decision_job_id", "action_job_id",
-        "decision_json", "offer_json", "selection_json"))}
+        "decision_json"))
+    steps = {}
+    for step in headers:
+        if step.get("action") not in {"seek_evidence", "conclude"}:
+            continue
+        try:
+            decision = _json(step.get("decision_json"), {})
+        except (TypeError, ValueError):
+            continue
+        if (decision.get("contract_version") != contract or
+                decision.get("mandate_version") not in {mandate, *disposition_mandates}):
+            continue
+        # Targeted exploration cannot discharge the Topic search obligation.
+        # Exclude it before loading and proving its large paid selection.
+        parameters = decision.get("parameters")
+        if (topic_only and step["action"] == "seek_evidence" and isinstance(parameters, dict)
+                and parameters.get("evidence_target")):
+            continue
+        steps[step["step_id"]] = step
+    if steps:
+        available = {item[1] for item in conn.execute("PRAGMA table_info(policy_steps)")}
+        columns = [field for field in ("step_id", "offer_json", "selection_json") if field in available]
+        identities = list(steps)
+        for offset in range(0, len(identities), 400):
+            batch = identities[offset:offset + 400]
+            for body in rows(conn, "SELECT " + ','.join(columns) + " FROM policy_steps WHERE step_id IN (" +
+                             ','.join('?' for _ in batch) + ")", tuple(batch)):
+                steps[body['step_id']].update(body)
     runs = {r["policy_run_id"]: r for r in project("policy_runs", ("policy_run_id", "mode", "execution_id"))}
     needed = {identity for identity, job in jobs.items() if job.get("kind") == "scout_query"
               or job.get("kind") == "policy_conclude" and job.get("phase") == "policy_actions"}
@@ -418,7 +445,8 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
         reuse = cursor.get("authorization", {}).get("search_requirement_reuse")
     if not reused or actual.get("authorization_scope") != "research_plan":
         disposition_mandates = {identity}
-    jobs, steps, runs = _completion_records(conn, contract["version_id"], identity, disposition_mandates=disposition_mandates)
+    jobs, steps, runs = _completion_records(conn, contract["version_id"], identity, disposition_mandates=disposition_mandates,
+        topic_only=actual.get('evidence_search_policy') in {'topic-first-atom/v1', 'topic-core-first-atom/v2', 'idea-first-evidence/v3'})
     if mode is None:
         recorded = row(conn, "SELECT value FROM meta WHERE key='research_mode'") if has_table(conn, "meta") else None
         mode = (recorded or {}).get("value") or next((r["mode"] for r in reversed(list(runs.values()))), "live")

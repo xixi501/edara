@@ -101,6 +101,12 @@ def initialize(conn):
                 conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
         # Descendant recovery must not rescan large saved job payloads per node.
         conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_parent ON jobs(parent_job_id)")
+        # Keep execution status reads off the overflow pages containing full
+        # model inputs/results. A plain execution_id index still fetches them.
+        conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_summary "
+                     "ON jobs(execution_id,job_id,parent_job_id,kind,phase,status,error)")
+        if has_table(conn, 'calls'):
+            conn.execute("CREATE INDEX IF NOT EXISTS execution_calls_job ON calls(job_id)")
         for table in ("execution_commands", "execution_grants", "execution_control_events"):
             for action in ("UPDATE", "DELETE"):
                 conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action.lower()} "

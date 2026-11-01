@@ -5,6 +5,8 @@ Versions, reviews, failures and spending stay in their original tables.
 """
 from __future__ import annotations
 
+from ..execution.read_scope import read_scope
+
 import json
 
 from ..domain.contracts import FrameworkError
@@ -236,7 +238,7 @@ def _event(conn, key, request, mutate):
     if research_rounds.active_id(conn):
         key = research_rounds.active_id(conn) + ':' + key
         request = research_rounds.stamp(conn, request)
-    with transaction(conn):
+    with transaction(conn), read_scope(conn, stable_transaction=True):
         saved = row(conn, 'SELECT * FROM policy_research_tree_events WHERE event_key=?', (key,))
         if saved:
             if saved['request_json'] != canonical(request):

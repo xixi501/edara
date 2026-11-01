@@ -641,7 +641,17 @@ class RuntimeService:
                 if (not owner or owner["owner_id"] != token["owner_id"] or owner["epoch"] != token["epoch"]
                         or (owner["expires_at"] or 0) <= self.clock()):
                     self._event("late_execution_finish", execution_id, {"requested_status": status, "error": str(error) if error else None})
-                    return value
+                    # An expired owner cannot publish success or renew itself.
+                    # It may close its own operational projection if neither
+                    # ownership nor control has changed. Preserve all attempts
+                    # and receipts for the original execution's normal resume.
+                    if (not owner or owner['owner_id'] != token['owner_id'] or owner['epoch'] != token['epoch']
+                            or context['control_revision'] != value['control_revision'] or value['desired_control'] != 'run'):
+                        return value
+                    status = 'waiting'
+                    error = RuntimeControlError('runtime_lease_lost', 'Coordinator lease expired; resume the original saved execution')
+                    result = {'status': 'waiting', 'error_code': 'runtime_lease_lost',
+                              'next_action': 'resume_original_execution', 'scientific_acceptance': False}
                 if value["desired_control"] == "run" and context["control_revision"] != value["control_revision"]:
                     self._event("late_execution_finish", execution_id, {"requested_status": status, "reason": "control_revision_changed"})
                     return value

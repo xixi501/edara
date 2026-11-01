@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from ..policy import research_rounds
 
-from ..execution.read_scope import memoized_read
+from ..execution.read_scope import memoized_read, read_scope
 
 import json
 import sqlite3
@@ -346,7 +346,7 @@ class ResearchService:
         request = request if isinstance(request, VersionRequest) else VersionRequest.model_validate(request)
         command = request.model_dump(mode="json")
         context = self._context(request.execution_context)
-        with transaction(self.conn):
+        with transaction(self.conn), read_scope(self.conn, stable_transaction=True):
             return self._write_version(request, command, context)
 
     def _prepare_version(self, request):
@@ -658,7 +658,7 @@ class ResearchService:
             raise FrameworkError("budget_required", "A live review requires an explicit positive budget")
         from .reviews import create_bundle, get_bundle
         command = {"request": request.model_dump(mode="json"), "policy": policy}
-        with transaction(self.conn):
+        with transaction(self.conn), read_scope(self.conn, stable_transaction=True):
             replay = self._replay(request.idempotency_key, command)
             if replay is not None:
                 return get_bundle(self.conn, replay["bundle_id"])
@@ -881,7 +881,7 @@ class ResearchService:
         request = request if isinstance(request, PromotionRequest) else PromotionRequest.model_validate(request)
         command = request.model_dump(mode="json")
         context = self._context(request.execution_context)
-        with transaction(self.conn):
+        with transaction(self.conn), read_scope(self.conn, stable_transaction=True):
             replay = self._replay(request.idempotency_key, command)
             if replay is not None:
                 return replay

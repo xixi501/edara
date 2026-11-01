@@ -6,7 +6,7 @@ controller or financial ledger is revived. Constructors and views never write.
 """
 from __future__ import annotations
 
-from ..execution.read_scope import scoped_read, memoized_read
+from ..execution.read_scope import scoped_read, memoized_read, read_scope
 
 import json
 
@@ -460,7 +460,7 @@ class PolicyScienceService:
                                   (version_id, family, origin_version_id, actor + ": " + reason, now()))
             return family
 
-    def sync_families(self):
+    def _sync_family_bindings(self):
         self._require()
         if not has_table(self.conn, "research_versions"):
             return
@@ -494,6 +494,17 @@ class PolicyScienceService:
                     raise FrameworkError("family_unbound", "Stage parents must be bound before their descendants")
                 self.conn.execute("INSERT INTO policy_science_family_bindings VALUES(?,?,?,?,?)",
                                   (identity, family, origins[0] if origins else None, "exact R1 ancestry", now()))
+
+    def sync_families(self):
+        self._sync_family_bindings()
+        if not has_table(self.conn, "research_versions"):
+            return
+        # This is a derived problem index, not a scientific acceptance command.
+        # Qualifying every head while holding SQLite's writer lock starves the
+        # coordinator heartbeat on a large retained history. Keep the read in
+        # its own snapshot; replaying the idempotent index fills any interruption.
+        problems = []
+        with read_scope(self.conn):
             for artifact in self.research.snapshot()["artifacts"]:
                 family = self.family_for(artifact["version_id"])
                 bundle_id = artifact["eligibility"].get("review_bundle_id")
@@ -501,7 +512,14 @@ class PolicyScienceService:
                     from ..research.reviews import evaluate_bundle
                     for criterion, finding in evaluate_bundle(self.conn, bundle_id).get("items", {}).items():
                         if not finding.get("passed", False):
-                            self._problem(family, {"criterion": criterion, "stage": artifact["kind"], "required_action": "resolve"})
+                            problems.append((artifact, family, {"criterion": criterion, "stage": artifact["kind"], "required_action": "resolve"}))
+        with transaction(self.conn):
+            for artifact, family, descriptor in problems:
+                # A concurrently superseded head is reconsidered by the next
+                # sync; an older snapshot cannot create its current problem.
+                if (research_rounds.belongs(self.conn, artifact) and
+                        (self.research.head(artifact['artifact_id']) or {}).get('version_id') == artifact['version_id']):
+                    self._problem(family, descriptor)
 
     def _problem(self, family, descriptor):
         descriptor = research_rounds.stamp(self.conn, descriptor)
@@ -635,7 +653,7 @@ class PolicyScienceService:
         self._require()
         decision = _plain(decision)
         explicit_step = decision.pop("step_id", None)
-        with transaction(self.conn):
+        with transaction(self.conn), read_scope(self.conn, stable_transaction=True):
             existing = row(self.conn, "SELECT data_json FROM policy_science_admissions WHERE job_id=?", (job_id,))
             if existing:
                 saved = json.loads(existing["data_json"])
@@ -673,8 +691,8 @@ class PolicyScienceService:
             target = decision.get("target_version")
             family = decision.get("family_id") or (self.family_for(target) if target else None)
             if family and not row(self.conn, "SELECT 1 FROM policy_science_families WHERE family_id=?", (family,)):
-                mapped = next((self.family_for(item["version_id"]) for item in self.research.snapshot()["artifacts"]
-                               if item["artifact_id"] == family), None)
+                head = self.research.head(family)
+                mapped = self.family_for(head['version_id']) if head and research_rounds.belongs(self.conn, head) else None
                 family = mapped or family
             parent_families = {self.family_for(v) for v in decision.get("parent_versions") or []} - {None}
             if (action == "author_artifact" and decision.get("artifact_kind") == "idea" and not target
@@ -1016,7 +1034,7 @@ class PolicyScienceService:
         self._require()
         decision, result = _plain(decision), dict(result)
         decision.pop("step_id", None)
-        with transaction(self.conn):
+        with transaction(self.conn), read_scope(self.conn, stable_transaction=True):
             saved = row(self.conn, "SELECT data_json FROM policy_science_outcomes WHERE step_id=?", (step_id,))
             if saved:
                 value = json.loads(saved["data_json"])
@@ -1041,7 +1059,7 @@ class PolicyScienceService:
             origin = decision.get("target_version") or next(iter(decision.get("parent_versions") or []), None)
             if version and origin and not self.family_for(version_id) and self.family_for(origin):
                 self.bind_family(version_id, origin, reason="Admitted scientific revision")
-            self.sync_families()
+            self._sync_family_bindings()
             family = self.family_for(version_id) if version else bound["family_id"]
             qualification = self.research.eligibility(version_id) if version else None
             new_content = self._content(version_id) if version else None
@@ -1117,7 +1135,8 @@ class PolicyScienceService:
                      "result": result}
             value = research_rounds.stamp(self.conn, value)
             self.conn.execute("INSERT INTO policy_science_outcomes VALUES(?,?,?,?)", (step_id, bound["admission_id"], canonical(value), now()))
-            return value
+        self.sync_families()
+        return value
 
     def _audit_job(self, step_id, explicit_job=None):
         step = row(self.conn, "SELECT * FROM policy_steps WHERE step_id=?", (step_id,)) if has_table(self.conn, "policy_steps") else None
@@ -1356,7 +1375,7 @@ class PolicyScienceService:
     def conclude(self, report, *, job_id=None):
         self._require()
         report = ResearchConclusion.model_validate(_plain(report)).model_dump(mode="json")
-        with transaction(self.conn):
+        with transaction(self.conn), read_scope(self.conn, stable_transaction=True):
             replay = self._replay(report["idempotency_key"], report)
             if replay is not None:
                 return replay

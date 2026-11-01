@@ -1,0 +1,140 @@
+{
+  "schema_version": "edara.engineering-validation/v1",
+  "maintenance": {
+    "status": "accepted",
+    "feature_id": "P333-X131",
+    "baseline_commit": "67856a107bf73983c51643ca82bf6c72c2461df6",
+    "source_files": [
+      {
+        "path": "docs/ARCHITECTURE.md",
+        "sha256": "cf39c9b83a5a9740ff232b70248c46d5524c29d559f8ad8ebae866a961996206"
+      },
+      {
+        "path": "docs/OPERATIONS.md",
+        "sha256": "9fda11873adfe275ba4f6807cc5cb71d8fe3be04cf8767c957414f1681bc21f7"
+      },
+      {
+        "path": "src/edara/framework/execution/service.py",
+        "sha256": "24cb3c2962a57b38a46755e5ba8bf0b3bac2a86eb3a14c88b793e360f653c404"
+      },
+      {
+        "path": "src/edara/framework/policy/research_tree.py",
+        "sha256": "bc05f566fbe31de9f05e6f60e7e7d6a0048e64a7560e297d5edc301aee6ecc32"
+      },
+      {
+        "path": "src/edara/framework/policy/science.py",
+        "sha256": "f4c8c835351044e64da2c4a783b16ca503b45f6c4e19afdaee496b725ae15fd3"
+      },
+      {
+        "path": "src/edara/framework/research/service.py",
+        "sha256": "bd56aa8544ec36f6055a14bff83df1d2a1151fdc9f1f744e6f2f40cecea3e87b"
+      },
+      {
+        "path": "tests/framework/test_candidate_mainline.py",
+        "sha256": "3f5f94d518c1f76b71af4f8620330c3d0310ecff689020ae01279535b15c7dcd"
+      },
+      {
+        "path": "tests/framework/test_policy_research_loop.py",
+        "sha256": "48e592a4b6ab6a7471c27f711d364fb515bcd9e11f5d44c53171854641c71503"
+      },
+      {
+        "path": "tests/framework/test_publication_lease_boundary.py",
+        "sha256": "f9a79a65052bffe45b9b1221e5285b0c23faae203345441b90252fbcd7d54c2a"
+      }
+    ],
+    "source_sha256": "37c92c52285c95f9c13312911b25c5da3dc1244924bde16af77632e7fd833724",
+    "source_version": "9326f596d86f119711e1f7190cfd1289635ed48b69c1e674f5843277afc5422c",
+    "changes": [
+      "Compute derived family problem indexes in a read snapshot outside the SQLite writer lock, then recheck round/head for idempotent index writes. Outcome receipts commit before this replayable scan; exact ancestry bindings remain atomic.",
+      "Use the existing bounded read scope for repeated scientific reads before mutations in atomic publication, review preparation, promotion, admission, outcome, conclusion and route events. First local write disables memoization; no caching of live dispatch/control/lease/budget authority.",
+      "An expired but unreplaced owner with unchanged control may close only its own operational projection as waiting/runtime_lease_lost. It cannot publish success, renew itself or overwrite a replacement owner/control. Preserve attempts, raw, settled costs and unknown holds.",
+      "Reuse the original version command through the existing committed-action recovery; no new author call, review, scheduler or ledger."
+    ],
+    "tests": {
+      "initial_related": {
+        "passed": 91,
+        "seconds": 23.61,
+        "failed": 0
+      },
+      "final_related": {
+        "passed": 168,
+        "seconds": 36.49,
+        "failed": 0,
+        "scope": "Slow real SQLite read exceeding lease while heartbeat renews; negative findings and interrupted index replay; atomic outcome commit before index; expired owner cannot publish success; replacement/control guards; settled and unknown paid record conservation; original publication crash recovery; scientific Gate and read-scope regressions."
+      },
+      "complete_candidate_plan": {
+        "passed": 1,
+        "seconds": 62.62,
+        "failed": 0,
+        "scope": "Candidate evidence, saved responses, independent Idea/Method/Proposal/Plan reviews and terminal Plan Gate, stopping before experiments."
+      }
+    },
+    "historical_copy_initial_assertion": {
+      "status": "harness_assertion_failed",
+      "reason": "Total table counts included an expected new unpaid Review bundle and a Reviewer slot stopped by the no-send guard. The follow-up read-only verification compares every original row by ordered fingerprint and checks all paid/cost tables have no added rows."
+    },
+    "historical_copy": {
+      "status": "paused",
+      "seconds": 1674.9347545988858,
+      "source_version": "9326f596d86f119711e1f7190cfd1289635ed48b69c1e674f5843277afc5422c",
+      "original_records_preserved": true,
+      "decision_preserved": true,
+      "step_recovered": true,
+      "saved_method_consumed": true,
+      "method_unchanged": true,
+      "budget_unchanged": true,
+      "query_usage_unchanged": true,
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "next_calls_prevented": [
+        "research_reviewer"
+      ],
+      "next_step": 30,
+      "qualified_review_preserved": true,
+      "real_model_calls": 0,
+      "live_database_writes": 0,
+      "appended_records": {
+        "calls": 0,
+        "execution_attempts": 0,
+        "execution_raw_responses": 0,
+        "execution_settlements": 0,
+        "research_review_attempts": 1,
+        "research_review_bundles": 1,
+        "research_versions": 0,
+        "policy_evidence_rounds": 0
+      },
+      "review_preparation_reached": true,
+      "validation_note": "Original rows verified byte-for-byte by immutable ordered prefix; new unpaid review preparation rows are allowed. A total-count assertion is not an original-row conservation check."
+    },
+    "readonly_live_preview": {
+      "status": "ready",
+      "source_version": "9326f596d86f119711e1f7190cfd1289635ed48b69c1e674f5843277afc5422c",
+      "writes": 0,
+      "control_revision": 32,
+      "published_method": "rv-246fd5244cc7332504426594d4ff4807c1ff9033487fdc2af2489886dafa7975",
+      "original_receipt_sha256": "c4ebc05443d4c103d0e05f63b6ff2bee5140829630901a738160cca3d56f6f3d",
+      "budget": {
+        "scope_id": "topic",
+        "initialized": true,
+        "limit_microusd": 20000000,
+        "blocked": false,
+        "settled_cost_microusd": 12213901,
+        "outstanding_hold_microusd": 5167090,
+        "unknown_hold_microusd": 5167090,
+        "inflight_hold_microusd": 0,
+        "legacy_unattributed_microusd": 0,
+        "available_microusd": 2619009,
+        "budget_revision": "babf146717578353a957943b49dcd7f44e9764719dccf753b3f371882c66ac28"
+      },
+      "usage": {
+        "queries": 120,
+        "reads": 36
+      },
+      "completion_target": "plan_reviewed"
+    },
+    "performance_limit": "The complete historical replay took about 28 minutes because repeated retained-material verification remains expensive; the writer-lock/lease failure was resolved, not this broader read amplification.",
+    "boundary": "The actual Method revision 2 is published but has not passed independent Review. Same execution resumes from its paid original command; Idea qualification and all liabilities remain. Engineering replay does not claim scientific qualification. Stop at independently qualified Plan or a real authorized budget/resource boundary."
+  }
+}

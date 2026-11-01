@@ -38354,6 +38354,13 @@
           "evidence": "evaluation/manifests/stale-step-lifecycle-20261101.json#maintenance",
           "source_sha256": "5dcdc69c6902b7869a195d35c6935a8501457456b7ff780ab44e6e5ae728ac40",
           "source_version": "fc2c851ca60fa09121b56ff311a051f4470eed18fac6f933331b9e47e924c044"
+        },
+        "publication_lease_boundary": {
+          "status": "accepted",
+          "baseline_commit": "67856a107bf73983c51643ca82bf6c72c2461df6",
+          "evidence": "evaluation/manifests/publication-lease-boundary-20261101.json#maintenance",
+          "source_sha256": "37c92c52285c95f9c13312911b25c5da3dc1244924bde16af77632e7fd833724",
+          "source_version": "9326f596d86f119711e1f7190cfd1289635ed48b69c1e674f5843277afc5422c"
         }
       }
     }

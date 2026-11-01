@@ -370,7 +370,9 @@ Bridge 的稳定槽位由 commitment、node、unit、condition、repetition 唯�
 
 ## 单次快照内的读取复用（P333-X75）
 
-科学观察和资格读取使用同一连接的一次SQLite读取快照，复用R1版本/资格/ReviewPacket、Review bundle及按原operation绑定的已验证回执。缓存最多128项，外层读取结束即销毁，返回副本避免调用者修改污染。只有由该读取范围拥有的事务允许复用；已有调用者事务可能含未提交写入，因此保守绕过缓存。连接写入后禁用余下范围的复用，事务/数据库/模式版本变化失效，不缓存异常。
+科学观察和资格读取使用同一连接的一次SQLite读取快照，复用R1版本/资格/ReviewPacket、Review bundle及按原operation绑定的已验证回执。缓存最多128项，外层读取结束即销毁，返回副本避免调用者修改污染。任意调用者事务保守绕过缓存；已核验的不间断原子命令（版本发布、审核准备、晋升、科研准入／结果／结论及路径事件）显式复用写入前的纯读取。首次本地写入后禁用余下范围的复用，事务/数据库/模式版本变化失效，不缓存异常。
+
+科研家族绑定仍以精确版本祖先原子追加；全量资格和否定问题索引在独立读取快照中计算，不持有 SQLite 写锁。索引提交重查当前轮次及 head，旧快照不能给已替换 head 添加当前问题。科研结果回执先原子提交，再更新可重建的问题索引；中断后沿原回执重放。审核否定不改变，索引同步不授予科学资格。
 
 引用目录每份材料只提取一次证据ID，仍按原规则产生相同短键、顺序和绑定hash。单次完整观察内Research/Science/Experiments共享科研快照；旧恢复证明按绑定只重验一次。R3进展在同一次读取中复用原记录集，各策略窗口不再重复全表读取；检索验收仅加载祖先元数据及相关检索/报告/决策正文，仍执行原请求、来源和处置验证。
 
@@ -487,6 +489,8 @@ Promotion 在一个事务中重查 expected head、TopicContract、selection rev
 本机锁与递增 owner epoch 约束派发和科学发布，心跳独立于模型调用。pause/stop 先禁止新动作，待在途请求收尾后确认；stop 为当前 execution 的终态。旧 worker 可追加保存响应和账单，不能修改当前研究指针。恢复按 operation/raw/提交回执判断，不按制品数量推断；unknown 只阻塞依赖链，其 hold 继续占用公共余额。
 
 控制收尾会把仍运行的子 job 标为 blocked，并追加中断事实；stop 另取消未开始的 queued job。Policy step 保留原阶段投影、observation、decision/audit/action 身份，暂停恢复不重新决策或购买已有结果。受管 Reviewer 在预留槽位时同事务登记发送协议；如果进程在创建调用前退出，只有原 owner 已失效且整条派发链没有发送或响应证据时，才能由新授权 consumer 首次调用。legacy/custom 无该证明时拒绝；已有 operation 始终沿原 operation 恢复。
+
+租约已过期、但 owner 身份／epoch 未被替换且控制 revision 和 run 意图未变化时，原 worker 只可将自身运行投影收尾为 `waiting/runtime_lease_lost`，不能发布成功或续租。原 raw、attempt、结算及 unknown 占用保留，续跑仍走同 execution 的原发布回执；旧 worker 不得覆盖新 owner 或新控制。由此避免 worker 已退出而根执行仍显示 running。
 
 rollback 是追加撤销或重新选择决策，不倒拨科学版本号。切回目标必须仍是 head 且符合当前资格；恢复历史内容使用新修订。preview/apply 校验当前契约、head、selection revision、控制边界和计划 hash；旧 status-only statepoint 只作历史查看。
 

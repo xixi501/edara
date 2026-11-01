@@ -645,7 +645,7 @@ def test_observed_material_leads_to_a_bound_user_request_without_budget_reset(re
     assert len({item["mandate"]["version_id"] for item in policy.observations}) == 1
 
 
-@pytest.mark.parametrize("boundary", ["version_commit", "child_job", "parent_job"])
+@pytest.mark.parametrize("boundary", ["version_commit", "publication_index", "child_job", "parent_job"])
 def test_committed_action_crash_recovers_outcome_before_rechecking_original_snapshot(research, monkeypatch, boundary):
     from tests.framework.test_research_recovery import FixtureCrash
     from tests.framework.test_research_versions import promotion
@@ -670,6 +670,13 @@ def test_committed_action_crash_recovers_outcome_before_rechecking_original_snap
     with monkeypatch.context() as interrupt:
         if boundary == "parent_job":
             interrupt.setattr(PolicyScienceService, "record_outcome", interrupt_after_commit)
+        elif boundary == "publication_index":
+            sync = PolicyScienceService.sync_families
+            def interrupt_index_after_version(service):
+                if db.fetchone("SELECT 1 FROM research_versions WHERE kind='method'"):
+                    raise FixtureCrash("Interrupted during publication indexing after the atomic version receipt.")
+                return sync(service)
+            interrupt.setattr(PolicyScienceService, "sync_families", interrupt_index_after_version)
         elif boundary == "child_job":
             from edara.framework.policy import actions
             finished = actions.finish_job

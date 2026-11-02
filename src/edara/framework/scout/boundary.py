@@ -146,5 +146,23 @@ def require_paper(conn, paper_id, boundary):
     if paper["raw_sha256"] in boundary["seed_document_sha256s"]:
         return
     hits = conn.execute("SELECT * FROM scout_hits WHERE admitted_paper_id=?", (paper_id,)).fetchall()
-    if not hits or not any(rejection(dict(hit), boundary) is None for hit in hits):
-        raise FrameworkError("source_boundary_rejected", "Parsed source lacks an eligible acquisition identity/date")
+    if any(rejection(dict(hit), boundary) is None for hit in hits):
+        return
+    # Targeted extraction happens before admission publishes admitted_paper_id.
+    # Reuse the completed download's original job/event/byte binding; a matching
+    # path or a merely similar title is never sufficient acquisition evidence.
+    from .admission import downloaded_document
+    receipts = conn.execute("SELECT payload FROM events WHERE kind='public_source_http_receipt' "
+        "AND json_extract(payload,'$.content_sha256')=?", (paper['raw_sha256'],)).fetchall()
+    for row in receipts:
+        receipt = json.loads(row[0])
+        hit = conn.execute('SELECT * FROM scout_hits WHERE hit_id=?', (receipt.get('hit_id'),)).fetchone()
+        job = conn.execute('SELECT parent_job_id FROM jobs WHERE job_id=?', (receipt.get('job_id'),)).fetchone()
+        if (hit and job and rejection(dict(hit), boundary) is None
+                and downloaded_document(conn, dict(hit), job[0]) == paper['raw_sha256']):
+            require_source({'url':receipt.get('final_url')}, boundary, identity_only=True)
+            for hop in receipt.get('redirects', []):
+                from urllib.parse import urljoin
+                require_source({'url':urljoin(hop['url'], hop['location'])}, boundary, identity_only=True)
+            return
+    raise FrameworkError("source_boundary_rejected", "Parsed source lacks an eligible acquisition identity/date")

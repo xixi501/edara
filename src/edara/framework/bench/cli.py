@@ -33,6 +33,20 @@ def _parser():
             sub.add_argument('--resume', action='store_true')
         else:
             sub.add_argument('--output', type=Path, required=True)
+    freeze_eval = c.add_parser('ideabench-freeze-evaluation')
+    freeze_eval.add_argument('--batch', type=Path, required=True)
+    freeze_eval.add_argument('--official-data', type=Path, required=True)
+    freeze_eval.add_argument('--exports', type=Path, required=True)
+    freeze_eval.add_argument('--output', type=Path, required=True)
+    judge = c.add_parser('ideabench-judge')
+    judge.add_argument('--bundle', type=Path, required=True)
+    judge.add_argument('--official-source', type=Path, required=True)
+    judge.add_argument('--profile', type=Path, required=True)
+    judge.add_argument('--output', type=Path, required=True)
+    semantic = c.add_parser('ideabench-semantic')
+    semantic.add_argument('--bundle', type=Path, required=True)
+    semantic.add_argument('--output', type=Path, required=True)
+    semantic.add_argument('--python', type=Path, help='Python in the isolated official metric environment')
     inspect = c.add_parser("inspect")
     inspect.add_argument("--case", type=Path, required=True)
     listing = c.add_parser("list")
@@ -91,6 +105,22 @@ def main(argv=None) -> int:
             from .ideabench_run import export_case
             value = export_case(args.case, args.root, args.output)
             _print({k:v for k,v in value.items() if k not in {'lineage','qualification'}})
+            return 0
+        if args.command == 'ideabench-freeze-evaluation':
+            from .ideabench_eval import freeze_evaluation
+            value = freeze_evaluation(args.batch, args.exports, args.output, source=args.official_data)
+            _print({'output':str(args.output), 'planned_denominator':value['planned_denominator']})
+            return 0
+        if args.command == 'ideabench-judge':
+            from .ideabench_eval import judge_bundle, load_protocol
+            from ..policy.runtime import load_profile
+            value = judge_bundle(args.bundle, load_protocol(args.official_source), load_profile(args.profile), args.output)
+            _print({'cases':len(value), 'results':str(args.output)})
+            return 0
+        if args.command == 'ideabench-semantic':
+            from .ideabench_eval import semantic_scores
+            value = semantic_scores(args.bundle, args.output, python=args.python)
+            _print({'cases':len(value['cases']), 'results':str(args.output)})
             return 0
         if args.command == "inspect":
             case = load_public_case(args.case)

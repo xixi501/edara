@@ -38591,7 +38591,9 @@
       },
       "implementation": {
         "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging.",
-        "commits": [],
+        "commits": [
+          "a32d8c8b9aa3be1788e2ef24574bdf0111465f0c"
+        ],
         "paths": [
           "src/edara/framework/bench/cli.py",
           "src/edara/framework/bench/ideabench.py",
@@ -38603,7 +38605,13 @@
           "src/edara/framework/policy/cli.py",
           "src/edara/framework/scout/boundary.py",
           "src/edara/framework/scout/runner.py",
-          "src/edara/framework/scout/admission.py"
+          "src/edara/framework/scout/admission.py",
+          "src/edara/framework/bench/ideabench_eval.py",
+          "src/edara/framework/bench/ideabench_metrics.py",
+          "src/edara/framework/domain/live.py",
+          "src/edara/framework/execution/operations.py",
+          "src/edara/framework/execution/output_wire.py",
+          "src/edara/framework/p1a/client.py"
         ]
       },
       "acceptance": {
@@ -38611,7 +38619,10 @@
           "tests/framework/test_policy_goal_context.py::test_saved_selection_uses_original_request",
           "tests/framework/test_ideabench.py::test_native_topic_to_plan_and_exact_export_with_fixed_provider",
           "tests/framework/test_ideabench.py::test_filtered_search_and_admission_block_before_model_or_download",
-          "tests/framework/test_stage_rubrics_v2.py::test_adoption_preserves_failed_v1_response_costs_and_requires_new_reviews"
+          "tests/framework/test_stage_rubrics_v2.py::test_adoption_preserves_failed_v1_response_costs_and_requires_new_reviews",
+          "tests/framework/test_source_boundary_acquisition.py::test_prepublication_source_requires_exact_completed_acquisition",
+          "tests/framework/test_ideabench_eval.py::test_three_plain_judge_calls_preserve_failures_budget_and_replay",
+          "tests/framework/test_text_model_client.py::test_text_alias_does_not_relax_independent_json_identity"
         ],
         "historical_backtest": {
           "applicable": false,

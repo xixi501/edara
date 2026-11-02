@@ -45,6 +45,8 @@ class ModelProfile(Contract):
     reasoning_in_output: bool | None = Field(default=None, strict=True, exclude_if=lambda value: value is None)
     structured_output: dict | None = Field(default=None, exclude_if=lambda value: value is None,
         description="Explicit endpoint-bound structured output capability: mode, endpoint, evidence and verified. Absent means only documented official endpoint defaults or prompt-only unknown capability.")
+    text_response_model_aliases: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None,
+        description="Explicit returned-model aliases for plain text consumers only. JSON scientific review identities remain exact.")
 
 
 class RetrievalPolicy(Contract):

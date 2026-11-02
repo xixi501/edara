@@ -10,6 +10,12 @@
 
 全部生成终止后运行 `edara-bench ideabench-export --case FROZEN/public/CASE.json --root RUNS --output EXPORTS`，将未完成题也冻结为缺失。导出只读研究库，不初始化或改写资格。GPT-4o 缺少配置只阻断付费外评，不阻断已授权的生成。独立外评不能修改生成结果，也不能向未结束的 run 反馈分数。
 
+`ideabench-freeze-evaluation --batch FROZEN --official-data SOURCE --exports EXPORTS --output EVALUATION` 绑定全部题目的确切导出，并对固定官方数据重新核验参考答案。导出携带原 attempt 与源码版本，不同源码 cohort 分开汇总；`ideabench-judge --bundle EVALUATION/bundle.json --official-source OFFICIAL_EVALUATORS --profile JUDGE.json --output JUDGE_RESULTS` 核验固定官方源码 blob 后原样发送三项评委提示。每题外评上限 1 美元，12 题至多 12 美元。只接受显式配置的 GPT-4o 或其日期快照；如渠道返回不同日期标识，必须事先在 `text_response_model_aliases` 中声明。请求模型、返回模型、原文、日期、参数和费用全部保留。解析无效、截断或 unknown 不触发重新评分；unknown 保持占款。
+
+`ideabench-semantic --bundle EVALUATION/bundle.json --output METRICS --python EVAL_PYTHON` 通过独立 Python 环境运行官方 BERTScore/ROUGE/BLEU，不要求生成环境安装旧版 PyTorch。按官方依赖固定 `bert-score==0.3.13`、`transformers==4.43.1`、`evaluate==0.4.2`、`datasets==2.20.0`、`pyarrow==17.0.0`、`rouge_score==0.1.2`，CPU 可采用 `torch==2.3.1+cpu` 和 `numpy==1.26.4`；保存完整环境版本、模型 revision、BERTScore hash 和辅助指标模块 hash。缺少依赖或权重是待配置状态，不能记作零分。空白答案不初始化模型。
+
+定向补证在来源最终准入发布前即可进行分段提取。来源边界复用已完成下载的原 job、HTTP event、来源 ID 和原始文件 SHA256 核验可读性，不要求尚未发布的 `admitted_paper_id`；路径或标题相似不能代替该证明。日期与禁止身份仍复核，读取资格不授予科学通过。修复部署须更换冻结源码，保留原版失败，不热改在跑 worker。
+
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。
 
 `output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。

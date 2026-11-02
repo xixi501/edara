@@ -8,6 +8,7 @@ from ..domain.contracts import FrameworkError
 from .store import canonical
 
 PROCESSING_VERSION = "structured-output-processing/v1"
+TEXT_PROCESSING_VERSION = "plain-text-processing/v1"
 
 
 def channel_for(profile):
@@ -82,6 +83,8 @@ def wire_schema(contract):
 
 def wire_messages(request):
     system = request["system"]
+    if request.get('response_mode') == 'text/v1' and system == '':
+        return [HumanMessage(content=request['user'])]
     if request.get("output_contract"):
         if request['output_contract'].get('wire_version') == 'packet-schema/v1':
             import json
@@ -133,6 +136,14 @@ def wire_parameters(request):
 
 
 def verify_output_wire(profile, prepared, request):
+    if request.get('response_mode') == 'text/v1':
+        if (request.get('output_contract') is not None or request.get('output_channel') is not None
+                or request.get('processing_version') != TEXT_PROCESSING_VERSION
+                or prepared.body.get('response_format') is not None):
+            raise FrameworkError('output_contract_invalid', 'Plain text must preserve the original prompts without a JSON channel')
+        return
+    if request.get('response_mode') not in {None, 'json'}:
+        raise FrameworkError('output_contract_invalid', 'Unknown response mode')
     if not request.get("output_contract"):
         return
     from .output_contract import OutputContract

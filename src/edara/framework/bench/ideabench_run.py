@@ -142,6 +142,12 @@ def export_case(case_path, root, output):
     result = {'schema_version':'ideabench-reviewed-export/v1', 'case_id':case['case_id'],
               'public_case_sha256':digest(case), 'setting':case['setting'], 'split':'development',
               'hypotheses':[], 'status':'missing', 'workspace':str(workspace), 'stages':{}, 'lineage':[]}
+    attempt_path = Path(root).resolve() / case['case_id'] / 'attempt.json'
+    if attempt_path.is_file():
+        attempt = json.loads(attempt_path.read_text())
+        if attempt.get('case_sha256') != digest(case):
+            raise FrameworkError('benchmark_export_invalid', 'Attempt belongs to another public case')
+        result.update(attempt_sha256=digest(attempt), source_revision=attempt.get('source_revision'))
     path = workspace / 'research.db'
     if path.is_file():
         conn = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)

@@ -247,6 +247,9 @@ class OperationService:
         value['raw'] = successful or (value['responses'][-1] if value['responses'] else None)
         raw_id = value['raw']['raw_id'] if value['raw'] else None
         processor = "effect/v1" if value["profile"].get("effect_type") else PROCESSOR_VERSION
+        if value['request'].get('response_mode') == 'text/v1' and not value['profile'].get('effect_type'):
+            from .output_wire import TEXT_PROCESSING_VERSION
+            processor = TEXT_PROCESSING_VERSION
         value["processing"] = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
                                   (operation_id, raw_id, processor))
         if processor == PROCESSOR_VERSION:
@@ -562,6 +565,9 @@ class OperationService:
             raise FrameworkError("outcome_unknown", "No complete raw response is saved; processing never resends")
         self._settle(operation, raw_record)
         existing = operation["processing"]
+        text_mode = operation['request'].get('response_mode') == 'text/v1'
+        from .output_wire import TEXT_PROCESSING_VERSION
+        processor_version = TEXT_PROCESSING_VERSION if text_mode else PROCESSOR_VERSION
         if existing is None:
             result, code, error = None, None, None
             try:
@@ -569,20 +575,28 @@ class OperationService:
                 raw_response = RawModelResponse.model_validate_json(raw_record["raw_json"])
                 prepared = PreparedModelCall.model_validate(operation["prepared"])
                 response = parse_response(raw_response, prepared=prepared, tools=[], operation_id=operation_id)
-                if str(response.response_metadata.get("model", "")).casefold() != operation["profile"]["model"].casefold():
+                allowed_models = [operation['profile']['model']]
+                if text_mode:
+                    allowed_models += list(operation['profile'].get('text_response_model_aliases') or ())
+                if str(response.response_metadata.get("model", "")).casefold() not in {m.casefold() for m in allowed_models}:
                     raise FrameworkError("response_model_mismatch", "Response model differs from the frozen reviewer identity")
                 if not isinstance(response.content, str) or not response.content.strip():
-                    raise FrameworkError("invalid_model_output", "No completed assistant JSON content")
-                try:
-                    result = parse_json_object(response.content)
-                except (ValueError, TypeError) as exc:
-                    raise FrameworkError("model_json_shape", "Completed model content is not one unambiguous JSON object") from exc
+                    raise FrameworkError("invalid_model_output", "No completed assistant content" if text_mode else "No completed assistant JSON content")
+                if text_mode:
+                    if response.response_metadata.get('finish_reason') != 'stop':
+                        raise FrameworkError('invalid_model_output', 'Text consumer requires a completed final response')
+                    result = response.content
+                else:
+                    try:
+                        result = parse_json_object(response.content)
+                    except (ValueError, TypeError) as exc:
+                        raise FrameworkError("model_json_shape", "Completed model content is not one unambiguous JSON object") from exc
             except Exception as exc:
                 code, error = getattr(exc, "code", "invalid_model_output"), str(exc)
-            identity = "process-" + digest([operation_id, raw_record["raw_id"], PROCESSOR_VERSION])[:32]
+            identity = "process-" + digest([operation_id, raw_record["raw_id"], processor_version])[:32]
             with transaction(self.conn):
                 self.conn.execute("INSERT OR IGNORE INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)",
-                                  (identity, operation_id, raw_record["raw_id"], PROCESSOR_VERSION,
+                                  (identity, operation_id, raw_record["raw_id"], processor_version,
                                    "valid" if result is not None else "invalid", canonical(result) if result is not None else None,
                                    code, error, now()))
         processed = self._operation(operation_id)["processing"]
@@ -663,10 +677,13 @@ class OperationService:
             verify_output_wire(profile, prepared, operation["request"])
             verify_prepared_call(profile, prepared, messages=wire_messages(operation["request"]), tools=[])
             parsed = parse_response(raw_response, prepared=prepared, tools=[], operation_id=operation_id)
-            if str(parsed.response_metadata.get("model", "")).casefold() != profile.model.casefold():
+            allowed_models = [profile.model]
+            if operation['request'].get('response_mode') == 'text/v1':
+                allowed_models += list(profile.text_response_model_aliases or ())
+            if str(parsed.response_metadata.get("model", "")).casefold() not in {m.casefold() for m in allowed_models}:
                 raise ValueError("Captured provider model differs from the frozen identity")
             if not isinstance(parsed.content, str):
-                raise ValueError("Captured content is not a completed JSON string")
+                raise ValueError("Captured content is not a completed string" if operation['request'].get('response_mode') == 'text/v1' else "Captured content is not a completed JSON string")
         except (ValueError, TypeError, KeyError, FrameworkError) as error:
             raise FrameworkError("operation_receipt_invalid", "Saved result proof failed: " + str(error)) from error
         return {"operation_id": operation_id, "call_id": operation_id, "raw_id": raw_record["raw_id"],
@@ -677,7 +694,8 @@ class OperationService:
                 "origin_execution_id": operation["execution_id"], "request_hash": operation["request_hash"],
                 "profile_hash": digest(operation["profile"]), "config_hash": execution["config_sha256"],
                 "model": profile.model, "model_family": profile.model_family,
-                "continuation_id": None}
+                "continuation_id": None,
+                **({'response_model': parsed.response_metadata.get('model')} if operation['request'].get('response_mode') == 'text/v1' else {})}
 
     def preview_json_recovery(self, operation_id, request=None):
         """Read-only proof using syntax first, then original field shape if needed."""
@@ -821,7 +839,13 @@ class OperationService:
             return {key: value for key, value in preview.items() if key != "existing_processing"}
         captured = self.captured_response(operation_id, request=request)
         try:
-            result = parse_json_object(captured["content"])
+            if operation['request'].get('response_mode') == 'text/v1':
+                from .output_wire import TEXT_PROCESSING_VERSION
+                if processing['processor_version'] != TEXT_PROCESSING_VERSION or captured['finish_reason'] != 'stop':
+                    raise ValueError('Plain text processor/finish reason differs')
+                result = captured['content']
+            else:
+                result = parse_json_object(captured["content"])
             if result != json.loads(processing["result_json"]):
                 raise ValueError("Saved parsed result differs from original raw content")
         except (ValueError, TypeError) as error:

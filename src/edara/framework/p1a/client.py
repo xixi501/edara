@@ -157,7 +157,8 @@ class LiveModelClient:
         if original is None:
             raise FrameworkError("operation_missing", "No saved operation can be resumed")
         request = original["request"]
-        return self.complete_json(request["system"], request["user"], job_id=job_id,
+        complete = self.complete_text if request.get('response_mode') == 'text/v1' else self.complete_json
+        return complete(request["system"], request["user"], job_id=job_id,
                                   kind=self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"],
                                   operation_id=operation_id)
 
@@ -167,7 +168,11 @@ class LiveModelClient:
             require_job(self.db.conn, job_id, publish=True)
         return result
 
-    def _processed(self, operations, operation_id, *, job_id: str, kind: str) -> dict:
+    def _processed(self, operations, operation_id, *, job_id: str, kind: str) -> dict | str:
+        if operations.get(operation_id)['request'].get('response_mode') == 'text/v1':
+            self.last_output_receipt = operations.process_saved(operation_id, job_id=job_id)
+            self.last_raw_result = self.last_output_receipt['result']
+            return self._consume(self.last_raw_result, job_id=job_id, kind=kind)
         from ..execution.output import process_captured
         from ..execution.output_contract import OutputIssue
         from ..execution.shape_recovery import receipt as shape_receipt, eligible, correct
@@ -243,15 +248,28 @@ class LiveModelClient:
     def prepare_json(self, system: str, user: str, *, job_id: str | None = None,
                      kind: str | None = None, capacity_budget: dict | None = None, output_contract=None):
         """Pure wire/quote preparation shared by preflight and actual dispatch."""
-        from ..providers.live import prepare_call
-        from ..execution.output_wire import wire_messages, wire_parameters
         request = self._output_request(system, user, kind, output_contract) if kind or output_contract else {
             "system": system, "user": user}
+        return self._prepare_request(request, job_id=job_id, kind=kind, capacity_budget=capacity_budget)
+
+    def _text_request(self, system, user):
+        from ..execution.output_wire import TEXT_PROCESSING_VERSION
+        if self.profile.parameters.get('response_format') is not None:
+            raise FrameworkError('output_capability_invalid', 'Plain text cannot inherit a JSON response_format')
+        return {'system':system, 'user':user, 'response_mode':'text/v1', 'processing_version':TEXT_PROCESSING_VERSION}
+
+    def prepare_text(self, system, user, *, job_id=None, kind=None, capacity_budget=None):
+        return self._prepare_request(self._text_request(system, user), job_id=job_id, kind=kind, capacity_budget=capacity_budget)
+
+    def _prepare_request(self, request, *, job_id=None, kind=None, capacity_budget=None):
+        from ..providers.live import prepare_call
+        from ..execution.output_wire import wire_messages, wire_parameters
         messages = wire_messages(request)
         parameters = wire_parameters(request)
+        identity_contract = ({'response_mode':'text/v1'} if request.get('response_mode') == 'text/v1' else request.get('output_contract'))
         if self.profile.capacity_policy in MAXIMUM_POLICIES:
             snapshot = capacity_budget if capacity_budget is not None else self.capacity_snapshot(
-                system, user, job_id=job_id, kind=kind, output_contract=request.get("output_contract"))
+                request['system'], request['user'], job_id=job_id, kind=kind, output_contract=identity_contract)
             return prepare_call(self.profile, messages, [], capacity_budget=snapshot, parameters=parameters)
         if capacity_budget is not None:
             raise FrameworkError("invalid_capacity_budget", "Fixed historical profiles do not accept maximum-capacity snapshots")
@@ -277,6 +295,20 @@ class LiveModelClient:
 
     def complete_json(self, system: str, user: str, *, job_id: str, kind: str,
                       operation_id: str | None = None, output_contract=None, capacity_recovery=None) -> dict:
+        return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
+                              output_contract=output_contract, capacity_recovery=capacity_recovery)
+
+    def complete_text(self, system: str, user: str, *, job_id: str, kind: str,
+                      operation_id: str | None = None) -> str:
+        """Preserve exact plain prompts/response through the existing R2 ledger.
+
+        Complete but unparseable judge answers are the caller's invalid records;
+        this channel never performs output correction or semantic resampling.
+        """
+        return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id, response_mode='text/v1')
+
+    def _complete(self, system: str, user: str, *, job_id: str, kind: str,
+                  operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None):
         from ..providers.live import _ready, send_raw
         from ..execution.operations import OperationService
         from ..execution.store import rows, has_table
@@ -300,6 +332,7 @@ class LiveModelClient:
             if bound:
                 existing = operations.get(bound[0]["operation_id"])
         if existing and (existing["request"].get("system") != system or existing["request"].get("user") != user
+                         or existing['request'].get('response_mode') != response_mode
                          or existing["profile"] != self.profile.model_dump(mode="json")
                          or self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (existing["operation_id"],))["kind"] != kind):
             raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
@@ -316,15 +349,18 @@ class LiveModelClient:
             call_id = existing["operation_id"]
             request = existing["request"]
         else:
-            request = self._output_request(system, user, kind, output_contract)
+            text_mode = response_mode == 'text/v1'
+            request = self._text_request(system, user) if text_mode else self._output_request(system, user, kind, output_contract)
+            prepare = self.prepare_text if text_mode else self.prepare_json
+            contract_kwargs = {} if text_mode else {'output_contract':request['output_contract']}
             if self.profile.capacity_policy in MAXIMUM_POLICIES:
                 from ..execution.context import require_job
                 require_job(self.db.conn, job_id)
-                prepared = self.prepare_json(system, user, job_id=job_id, kind=kind,
-                                             output_contract=request["output_contract"])
-                call_id = self._logical_operation_id(system, user, job_id, kind, request["output_contract"])
+                prepared = prepare(system, user, job_id=job_id, kind=kind, **contract_kwargs)
+                call_id = self._logical_operation_id(system, user, job_id, kind,
+                    {'response_mode':'text/v1'} if text_mode else request['output_contract'])
             else:
-                prepared = self.prepare_json(system, user, kind=kind, output_contract=request["output_contract"])
+                prepared = prepare(system, user, kind=kind, **contract_kwargs)
                 call_id = "call-" + _sha(f"{job_id}:{kind}:{prepared.request_fingerprint}")[:24]
             request["prepared"] = prepared.model_dump(mode="json")
         if capacity_recovery is not None:

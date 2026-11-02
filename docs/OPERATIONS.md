@@ -1,5 +1,15 @@
 # 操作、恢复与安全边界
 
+## KDD IdeaBench 开发批次（P333-X132）
+
+官方数据、eligibility、私有参考答案、模型配置和真实运行目录全部留在仓库外。先核对固定版本，再执行 `edara-bench ideabench-prepare --source SOURCE --eligibility ELIGIBILITY.json --output FROZEN`。`ideabench-candidates --source SOURCE --output CANDIDATES.json` 只输出筛选所需的公开参考文献和分组。准备操作原子发布且不覆盖已有不同输入。
+
+使用 `edara-bench ideabench-run --case FROZEN/public/CASE.json --root RUNS --config GENERATION.json --mode live`。配置引用显式环境变量凭据，不读取隐式密钥文件；启动者负责注入获准复用的环境变量。模型与价格、思考参数、源码版本、指导版本和 rubrics 在调用前冻结。单题累计上限为 7 美元，bootstrap 和 Policy 共用 topic 账本；重新运行不能重新获得预算。默认 fake 是停止夹具，完整固定响应演练见 `tests/framework/test_ideabench.py`。
+
+已有 attempt 必须显式 `--resume`，保持原参数、源码及原 R2 运行；终态直接返回原结果。unknown 走原结果核对，不能重发。需要修复时保存原失败与费用，另立注明源码版本的运行批次/原生恢复分支，不覆盖输入或把不同配置拼成一次成功。12 个固定题依次运行，前两题核对共同工程故障后再继续；长任务用具名 tmux，另存工作目录、日志和恢复命令。tmux 不负责容器重启恢复。
+
+全部生成终止后运行 `edara-bench ideabench-export --case FROZEN/public/CASE.json --root RUNS --output EXPORTS`，将未完成题也冻结为缺失。导出只读研究库，不初始化或改写资格。GPT-4o 缺少配置只阻断付费外评，不阻断已授权的生成。独立外评不能修改生成结果，也不能向未结束的 run 反馈分数。
+
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。
 
 `output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。

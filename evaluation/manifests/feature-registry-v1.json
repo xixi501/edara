@@ -38531,6 +38531,109 @@
           "reason": "After an authorized upstream revision, a stale Plan remains the sole Plan artifact and the current-task projection hides current independently reviewed upstream findings. Reuse existing eligibility and research-tree authority: only fresh observations of a broad research route decline the stale Plan focus, preserving all current stage feedback and exact old delivered packets. Narrow Plan/preparation projections and independent scientific gates remain unchanged. Reuse transitive version invalidation and verified ancestor reopening to repair the earliest affected design and its dependents, preserving unaffected nodes. New frozen Reviewer instructions distinguish missing central scientific definitions from unacquired resources without changing Gate classifications or historical review prompts."
         }
       }
+    },
+    {
+      "feature_id": "P333-X132",
+      "title": "Goal-context Policy guidance and isolated KDD IdeaBench development evaluation",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Existing action selection lacks an explicit goal-gap-action guide, and the current bench entrypoint does not exercise Policy through reviewed Plan or isolate KDD reference answers.",
+      "expected_behavior": "Freeze goal-context guidance without changing offers or review authority; prepare public-only deterministic cases, enforce literature boundaries, run current Policy under existing R2 budgets, export exact qualified Plan hypotheses and evaluate all planned outcomes with frozen official text judging.",
+      "non_goals": [
+        "No experimental execution, rewriting prior runs, replacement ledger, benchmark SOTA claim or causal ablation claim."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X131"
+        ],
+        "components": [
+          "Existing immutable selection requests, scientific review packets, R2 operations, literature admission and research rounds"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "213cffadee48128bfab59f4c624bbb7ec07b135b",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/model.py",
+            "sha256": "2ab2ba603f4e8f0493ea0dc6300e01eea42791b1e63cdf4a0399a5964824b7ad"
+          },
+          {
+            "path": "src/edara/framework/policy/runtime.py",
+            "sha256": "9ef7a30d301eda299295562721db05d53697e74067b4761a4b67710f8db37298"
+          },
+          {
+            "path": "src/edara/framework/p1a/client.py",
+            "sha256": "cd7c4670b6af8c3c5a704c2df20b6a084b47cf54242b9c9a3f2ce16212ddf1cd"
+          },
+          {
+            "path": "src/edara/framework/bench/cli.py",
+            "sha256": "160dfabcb7fdfc4fa843777035f30701a593c74a4e7b90135e0f249e9f0077c8"
+          }
+        ],
+        "input_bundle_sha256": "65b89d05fcc533865f8dfc5180e912ed97b1ae26f46ff15aa6e7a91fa346777b",
+        "observation": "Only user AGENTS.md modified. Historical judging inspected at 5246dfbebb^; retain its frozen-submission/denominator principles but use current R2 instead of retired PilotCalls/store_v2."
+      },
+      "implementation": {
+        "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/bench/cli.py",
+          "src/edara/framework/bench/ideabench.py",
+          "src/edara/framework/bench/ideabench_run.py",
+          "src/edara/framework/policy/bootstrap.py",
+          "src/edara/framework/policy/guidance.py",
+          "src/edara/framework/policy/model.py",
+          "src/edara/framework/policy/runtime.py",
+          "src/edara/framework/policy/cli.py",
+          "src/edara/framework/scout/boundary.py",
+          "src/edara/framework/scout/runner.py",
+          "src/edara/framework/scout/admission.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_goal_context.py::test_saved_selection_uses_original_request",
+          "tests/framework/test_ideabench.py::test_native_topic_to_plan_and_exact_export_with_fixed_provider",
+          "tests/framework/test_ideabench.py::test_filtered_search_and_admission_block_before_model_or_download",
+          "tests/framework/test_stage_rubrics_v2.py::test_adoption_preserves_failed_v1_response_costs_and_requires_new_reviews"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Original live runs remain read-only; fixed fixtures verify compatibility."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

@@ -193,6 +193,8 @@ class ScoutRunner:
             run=lambda: self._run(topic, queries, directions=directions, evidence_target=evidence_target))
 
     def _run(self, topic: str, queries: list[str] | None = None, *, directions=None, evidence_target=None) -> dict:
+        from .boundary import for_workspace, filter_sources, filter_source_results
+        boundary = for_workspace(self.workspace, self.db.conn)
         if evidence_target is not None:
             from ..policy.atom_evidence import validate_target
             evidence_target = validate_target(self.db.conn, evidence_target)
@@ -267,7 +269,7 @@ class ScoutRunner:
                 raise_if_control(error)
                 errors.append({"query": query, "error": str(error)})
                 transport_receipts = _transport_receipts(self.search_client)
-                source_results = deepcopy(getattr(self.search_client, "source_results", []))
+                source_results = filter_source_results(deepcopy(getattr(self.search_client, "source_results", [])), boundary)
                 unavailable = _source_unavailable(transport_receipts, source_results)
                 result = {"works": [], "hit_ids": [], "transport_receipts": transport_receipts,
                     "source_results": source_results,
@@ -283,6 +285,8 @@ class ScoutRunner:
                     skipped = planned[query_index + 1:]
                     break
                 continue
+            works, boundary_exclusions = filter_sources(works, boundary)
+            source_results = filter_source_results(source_results, boundary)
             unavailable = _source_unavailable(transport_receipts, source_results)
             self.db.execute("INSERT OR IGNORE INTO scout_queries(query_id,topic,query,source,status,result_count,error,created_at) "
                             "VALUES(?,?,?,?,?,?,?,?)",
@@ -328,6 +332,8 @@ class ScoutRunner:
                       "transport_receipts": transport_receipts, "source_results": source_results,
                       "directions": provenance, "reused_from": (prior["result"].get("reused_from") or prior["job_id"]) if prior else None,
                       "errors": source_errors, "scientific_acceptance": False, **(unavailable or {})}
+            if boundary is not None:
+                result["boundary_exclusions"] = boundary_exclusions
             if evidence_target is not None:
                 result.update(evidence_target=evidence_target, deferred_works=deferred_works,
                               duplicate_works=duplicate_works, selected_count=len(selected_works))

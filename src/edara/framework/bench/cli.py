@@ -1,4 +1,4 @@
-"""CLI for AI Idea Bench public-row intake."""
+"""Benchmark adapters: existing AI Idea Bench and isolated KDD IdeaBench."""
 from __future__ import annotations
 
 import argparse
@@ -14,8 +14,25 @@ from ..bench.pipeline import run_row
 
 
 def _parser():
-    p = argparse.ArgumentParser(description="AI Idea Bench public development rows")
+    p = argparse.ArgumentParser(description="Research benchmark preparation, native runs and frozen exports")
     c = p.add_subparsers(dest="command", required=True)
+    candidates = c.add_parser('ideabench-candidates')
+    candidates.add_argument('--source', type=Path, required=True)
+    candidates.add_argument('--output', type=Path, required=True)
+    prepare = c.add_parser('ideabench-prepare')
+    prepare.add_argument('--source', type=Path, required=True)
+    prepare.add_argument('--eligibility', type=Path, required=True)
+    prepare.add_argument('--output', type=Path, required=True)
+    for name in ('ideabench-run','ideabench-export'):
+        sub = c.add_parser(name)
+        sub.add_argument('--case', type=Path, required=True)
+        sub.add_argument('--root', type=Path, required=True)
+        if name == 'ideabench-run':
+            sub.add_argument('--config', type=Path, required=True)
+            sub.add_argument('--mode', choices=('fake','live'), default='fake')
+            sub.add_argument('--resume', action='store_true')
+        else:
+            sub.add_argument('--output', type=Path, required=True)
     inspect = c.add_parser("inspect")
     inspect.add_argument("--case", type=Path, required=True)
     listing = c.add_parser("list")
@@ -55,6 +72,26 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         args = restore_cli(parser, args, argv)
+        if args.command == 'ideabench-candidates':
+            from .ideabench import candidates, publish
+            values = candidates(args.source)
+            publish(args.output, values)
+            _print({'output':str(args.output), 'candidates':len(values)})
+            return 0
+        if args.command == 'ideabench-prepare':
+            from .ideabench import prepare
+            _print(prepare(args.source, args.eligibility, args.output))
+            return 0
+        if args.command == 'ideabench-run':
+            from .ideabench_run import run_case
+            value = run_case(args.case, args.root, json.loads(args.config.read_text()), mode=args.mode, resume=args.resume)
+            _print(value)
+            return 0 if value.get('status') in {'plan_reviewed','completed'} else 1
+        if args.command == 'ideabench-export':
+            from .ideabench_run import export_case
+            value = export_case(args.case, args.root, args.output)
+            _print({k:v for k,v in value.items() if k not in {'lineage','qualification'}})
+            return 0
         if args.command == "inspect":
             case = load_public_case(args.case)
             _print({"case_id": case["case_id"], "topic": case["topic"], "split": case["split"],

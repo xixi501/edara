@@ -1,5 +1,15 @@
 # 评价与验收
 
+## P333-X132：KDD IdeaBench 开发接入
+
+`edara-bench ideabench-candidates` / `ideabench-prepare` 固定官方版本 `9dbd125f2e72987a852a26afa3abd018bf518049` 的数据 blob，按公开参考摘要判断的外部 eligibility 清单和种子 `20261103` 冻结 12 题、每题 3 篇参考文献。分组不足转移名额；整体不足在调用前失败。所有题均为 development，失败后不换题。后续测试集必须排除这些目标及同一论文的重复版本。
+
+生成目录白名单只包括公开题号、任务要求、参考文献书目信息/摘要和来源约束。目标题名、摘要、已发布 `abstract_summary` 与引用上下文不进入生成包。筛选清单和排除原因在运行前保存，外评使用私有目标目录；不得重新生成参考答案。
+
+`ideabench-run` 使用当前原生 Policy 至 independently reviewed Plan，`ideabench-export` 只读冻结确切 `Plan.hypothesis`（仅规范空白）与完整依赖。`num_hyp=1`、额外检索、开发集和缺失数量必须一起报告；这不是官方多候选条件下的可直接排名结果。预算为每题累计 7 美元，共 84 美元生成、12 美元外评、4 美元探针/恢复预留，unknown 与在途预留计入上限。
+
+固定响应测试覆盖完整 bootstrap→来源准入→候选补检→Idea/Method/Proposal/Plan 独立 Review→冻结导出，以及重复启动拒绝、原请求恢复和缺失输出。它证明工程路径，不证明真实模型质量或科学有效性。目标外评为官方 BERTScore、Idea Overlap、novelty/feasibility Insight 和辅助指标；评委适配完成及 GPT-4o 配置可用前保持 pending，不把生成完成写成已完成外评。单次无对照开发运行不能证明指导收益、rubrics 优势、RSI 或 SOTA。
+
 ## P333-X131维护：完成run后的读取复用集成
 
 当前验收为 [local-read-reuse-integration-20261102.json](manifests/local-read-reuse-integration-20261102.json)。以包含最终来源绑定修复的 `6395f62a0` 为新基准，整合下述历史隔离补丁，并让正常输出、容量恢复及字段纠错的只读回执验证共用既有快照缓存。历史契约对象先转为等价JSON键；原验证器、消费者身份、请求及契约比对不变。没有更换数据库、放大缓存、跨阶段保存资格或省略科学检查。

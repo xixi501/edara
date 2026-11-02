@@ -320,7 +320,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               mode: Literal["fake", "live"] = "fake", idempotency_key: str | None = None,
               execution_id: str | None = None, resume: bool = False, fault=None,
               require_supplementary_search: bool | None = None,
-              evidence_search_policy=_UNSET, literature_preferences=None, round_id=None) -> dict:
+              evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     topic = " ".join(str(topic).split())
     if len(topic) < 3 or mode not in {"fake", "live"}:
@@ -334,6 +334,10 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
     from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    if planning_context is None and previous_request is not None:
+        planning_context = previous_request.get('planning_context')
+    if planning_context is not None and (not isinstance(planning_context, str) or not planning_context.strip()):
+        raise FrameworkError('startup_input_invalid', 'Planning context must be explicit nonempty source text')
     if evidence_search_policy is _UNSET:
         evidence_search_policy = (previous_request.get('evidence_search_policy') if previous_request is not None
                                   else round_record['evidence_search_policy'] if round_record else SEARCH_POLICY)
@@ -351,6 +355,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                "min_papers": min_papers, "max_papers": max_papers, "user_constraints": list(user_constraints),
                "out_of_scope": list(out_of_scope), "scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                "require_supplementary_search": require_supplementary_search}
+    if planning_context is not None:
+        request['planning_context'] = planning_context
     if evidence_search_policy:
         request['evidence_search_policy'] = evidence_search_policy
     if literature_preferences:
@@ -391,7 +397,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         planner_system, planner_user = planner_api.request(topic, context={"user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
                                                                          "requested_scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                                                                          "seed_documents": [{"title": item["title"], "sha256": item["sha256"]} for item in documents],
-                                                                          **({"literature_preferences": literature_preferences} if literature_preferences else {})})
+                                                                          **({"literature_preferences": literature_preferences} if literature_preferences else {}),
+                                                                          **({'source_context': planning_context} if planning_context is not None else {})})
         prompts = ({"planner_system": planner_system, "planner_user": planner_user, "audit_system": STARTUP_AUDIT_SYSTEM}
                    if previous is None else previous["config"]["prompts"])
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
@@ -450,7 +457,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 raise blocked from error
             TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
             audit_user = canonical({"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
-                                    "plan": payload, "brief": brief.model_dump(mode="json")})
+                                    "plan": payload, "brief": brief.model_dump(mode="json"),
+                                    **({'source_context': planning_context} if planning_context is not None else {})})
             audit_raw, audit_job = _call(db, execution, auditor, prompts["audit_system"], audit_user, "startup_audit", mode, fault)
             try:
                 audit = StartupAudit.model_validate(audit_raw)

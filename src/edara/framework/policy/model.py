@@ -134,13 +134,16 @@ omitting a fulfillment leaves the requirement open, even when output_requirement
 
 
 class PolicyModel:
-    def __init__(self, client, *, model_name: str = "policy"):
+    def __init__(self, client, *, model_name: str = "policy", guidance_version=None):
+        from .guidance import validate_version
+        self.guidance_version = validate_version(guidance_version)
         self.client = client
         self.model_name = model_name
 
     def select(self, offers: list[dict], observation: dict, *, repair_error: str | None = None,
                job_id: str | None = None) -> OfferSelection:
         frozen = [PolicyOffer.model_validate(item) for item in offers]
+        from .guidance import system_prompt
         from .selection_packet import selection_packet, saved_selection_request, verify_saved_selection
         from .offers import offer_to_decision
         from ..domain.contracts import FrameworkError
@@ -177,55 +180,7 @@ class PolicyModel:
         user = json.dumps(visible,
                           ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return complete_validated(self.client,
-            "Choose one enabled Offer and write its scientific task in this same response. Return only "
-            '{"offer_id":"offer-...","reason":"scientific reason","research_task":{...}}. '
-            "research_task must match task_schemas[the Offer's task_schema_ref]. The schemas are shared "
-            "by exact content identity. Use reference keys from references for "
-            "problems, materials, RQs and comparisons, never storage IDs. The program supplies transaction "
-            "bindings and authorization; do not invent or replace them. Explain the question, concrete "
-            "change and expected information. Use counterevidence and limitations; passing a Gate alone "
-            "is not scientific progress. Search hits are not admitted evidence. Compare actual candidates "
-            "with explicit reasons and uncertainty. Do not resample technical unknowns or independent "
-            "reviews. A design_ready conclusion means a reviewed design, never an empirical result. "
-            "Normal proposal_reviewed/design_ready delivery does not require alternatives; do not invent them. "
-            "Early scientific stopping (inconclusive/direction_abandoned) still needs considered alternatives. "
-            "The menu is a page, not the entire research history. Read omitted material through directory "
-            "Offers when needed; next/previous pages reveal exact actions without granting new scope. "
-            "Do not infer that omitted sources or historical notes are absent or irrelevant. "
-            "For one eligible candidate, a clear selection reason with retained limitations is sufficient; "
-            "do not manufacture competing candidates or a score table. Candidate-level uncertainty and "
-            "notes stay attached to that candidate; they never replace permissions or Review findings. "
-            "Respect observation.run_requirements as explicit user completion requirements, distinct from "
-            "R1 scientific eligibility. When search_completed is true, the required supplementary search "
-            "execution is already satisfied. completed=false with search_disposition_required means the "
-            "final report still needs a disposition; it is not a prerequisite for reading or admitting "
-            "sources, assessing evidence, or authoring otherwise eligible artifacts. search_dispositions "
-            "belongs to a conclude Offer's task_schema, not to seek_evidence. Another search alone cannot "
-            "close that reporting item. Further search remains allowed; decide whether it is useful from "
-            "the remaining scientific questions and available material, not from the pending reporting flag. "
-            "A supplementary search requirement does not dictate whether you "
-            "read seeds or search first. Before concluding, cite actual search references in search_dispositions "
-            "and explain which returned sources you selected or why no useful material was found. "
-            "When disposition_contract is search-dispositions/groups-v1, you may use search_refs with query or search_group aliases "
-            "to give one shared reason for an explicitly named group. Cover disposition_coverage's remaining queries, "
-            "not just representative examples. Groups describe actual batch/source status, not relevance or scientific coverage. "
-            "Use deferred when retaining results for later handling; give your actual reason without implying they are unread, "
-            "unadmitted or irrelevant. Use reading_summary/source records to distinguish extraction, admission, exact author inputs "
-            "and explicit target citations. Non-citation alone supplies no scientific exclusion reason. Metadata samples are incomplete; inspect query/source directories "
-            "when your judgment requires the omitted results. Group completion still needs a verified Policy report. "
-            "An attempted, failed or imaginary search is not a completed search. "
-            "Judge stopping against mandate.target_stage and required_rq_ids_by_stage. For a design target, "
-            "absence of experimental results or directly matching literature alone does not show that no "
-            "grounded hypothesis or discriminating design can be proposed. Explain why the remaining enabled "
-            "reading, evidence assessment, search and design routes are or are not worth pursuing. "
-            "processed source status means its selected extraction scope completed, not the whole paper. "
-            "Search summaries and omitted hits cannot establish that unread material is useless. "
-            "Do not force a candidate or a positive result; preserve a justified scoped stopping option."
-            + (" The active lightweight strategy ends at proposal_reviewed: an exact Proposal plus three valid independent opinions. "
-               "Disagreement does not prevent workflow completion. Report design qualification and open suggestions separately. "
-               "Idea and Method use one independent review each; ordinary gaps and refinements may be carried forward. "
-               "Unchanged rejected conclusions are unavailable; technical blockage is not scientific inconclusiveness."
-               if observation.get("completion_target") == "proposal_reviewed" else ""),
+            system_prompt(observation, self.guidance_version),
             user, job_id=job_id or "policy", kind="policy_selection", validator=validate)
 
     def _captured_selection(self, saved, frozen, observation, repair_error, job_id):

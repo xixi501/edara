@@ -35,6 +35,10 @@ def load_profile(path: str | Path) -> ModelProfile:
 
 def freeze_runtime_config(config: dict) -> dict:
     """Resolve explicitly supplied configuration files once, without reading credentials."""
+    from .guidance import validate_version
+    validate_version(config.get("policy_guidance_version"))
+    from ..scout.boundary import validate as validate_boundary
+    validate_boundary(config.get("literature_boundary"))
     from .research_tree import validate_config
     from .search_obligations import validate_policy, validate_preferences
     from ..execution.retained_liabilities import validate_config as validate_retained_billing
@@ -199,7 +203,8 @@ def build(workspace: str | Path, config: dict) -> Runtime:
         raise FrameworkError("model_config_required", "live policy needs policy_model_config")
     memory = Database(workspace / "research.db")
     policy = PolicyModel(LiveModelClient(memory, load_profile(config["policy_model_config"]),
-                                         budget_microusd=budget, phase="policy"))
+                                         budget_microusd=budget, phase="policy"),
+                         guidance_version=config.get("policy_guidance_version"))
     audit = None
     if config.get("audit_model_config"):
         audit = PolicyModel(LiveModelClient(memory, load_profile(config["audit_model_config"]),

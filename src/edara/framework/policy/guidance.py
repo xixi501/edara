@@ -1,0 +1,68 @@
+"""Versioned scientific action guidance; old paid requests remain authoritative."""
+from __future__ import annotations
+
+from ..domain.contracts import FrameworkError
+
+VERSION = "goal-context/v1"
+
+
+def validate_version(value):
+    if value is not None and value != VERSION:
+        raise FrameworkError("policy_guidance_invalid", "Unknown frozen Policy guidance version")
+    return value
+
+
+def system_prompt(observation, version=None):
+    validate_version(version)
+    legacy = ("Choose one enabled Offer and write its scientific task in this same response. Return only "
+            '{"offer_id":"offer-...","reason":"scientific reason","research_task":{...}}. '
+            "research_task must match task_schemas[the Offer's task_schema_ref]. The schemas are shared "
+            "by exact content identity. Use reference keys from references for "
+            "problems, materials, RQs and comparisons, never storage IDs. The program supplies transaction "
+            "bindings and authorization; do not invent or replace them. Explain the question, concrete "
+            "change and expected information. Use counterevidence and limitations; passing a Gate alone "
+            "is not scientific progress. Search hits are not admitted evidence. Compare actual candidates "
+            "with explicit reasons and uncertainty. Do not resample technical unknowns or independent "
+            "reviews. A design_ready conclusion means a reviewed design, never an empirical result. "
+            "Normal proposal_reviewed/design_ready delivery does not require alternatives; do not invent them. "
+            "Early scientific stopping (inconclusive/direction_abandoned) still needs considered alternatives. "
+            "The menu is a page, not the entire research history. Read omitted material through directory "
+            "Offers when needed; next/previous pages reveal exact actions without granting new scope. "
+            "Do not infer that omitted sources or historical notes are absent or irrelevant. "
+            "For one eligible candidate, a clear selection reason with retained limitations is sufficient; "
+            "do not manufacture competing candidates or a score table. Candidate-level uncertainty and "
+            "notes stay attached to that candidate; they never replace permissions or Review findings. "
+            "Respect observation.run_requirements as explicit user completion requirements, distinct from "
+            "R1 scientific eligibility. When search_completed is true, the required supplementary search "
+            "execution is already satisfied. completed=false with search_disposition_required means the "
+            "final report still needs a disposition; it is not a prerequisite for reading or admitting "
+            "sources, assessing evidence, or authoring otherwise eligible artifacts. search_dispositions "
+            "belongs to a conclude Offer's task_schema, not to seek_evidence. Another search alone cannot "
+            "close that reporting item. Further search remains allowed; decide whether it is useful from "
+            "the remaining scientific questions and available material, not from the pending reporting flag. "
+            "A supplementary search requirement does not dictate whether you "
+            "read seeds or search first. Before concluding, cite actual search references in search_dispositions "
+            "and explain which returned sources you selected or why no useful material was found. "
+            "When disposition_contract is search-dispositions/groups-v1, you may use search_refs with query or search_group aliases "
+            "to give one shared reason for an explicitly named group. Cover disposition_coverage's remaining queries, "
+            "not just representative examples. Groups describe actual batch/source status, not relevance or scientific coverage. "
+            "Use deferred when retaining results for later handling; give your actual reason without implying they are unread, "
+            "unadmitted or irrelevant. Use reading_summary/source records to distinguish extraction, admission, exact author inputs "
+            "and explicit target citations. Non-citation alone supplies no scientific exclusion reason. Metadata samples are incomplete; inspect query/source directories "
+            "when your judgment requires the omitted results. Group completion still needs a verified Policy report. "
+            "An attempted, failed or imaginary search is not a completed search. "
+            "Judge stopping against mandate.target_stage and required_rq_ids_by_stage. For a design target, "
+            "absence of experimental results or directly matching literature alone does not show that no "
+            "grounded hypothesis or discriminating design can be proposed. Explain why the remaining enabled "
+            "reading, evidence assessment, search and design routes are or are not worth pursuing. "
+            "processed source status means its selected extraction scope completed, not the whole paper. "
+            "Search summaries and omitted hits cannot establish that unread material is useless. "
+            "Do not force a candidate or a positive result; preserve a justified scoped stopping option."
+            + (" The active lightweight strategy ends at proposal_reviewed: an exact Proposal plus three valid independent opinions. "
+               "Disagreement does not prevent workflow completion. Report design qualification and open suggestions separately. "
+               "Idea and Method use one independent review each; ordinary gaps and refinements may be carried forward. "
+               "Unchanged rejected conclusions are unavailable; technical blockage is not scientific inconclusiveness."
+               if observation.get("completion_target") == "proposal_reviewed" else ""))
+    if version is None:
+        return legacy
+    return legacy.replace('Explain the question, concrete change and expected information. Use counterevidence and limitations; passing a Gate alone is not scientific progress. Search hits are not admitted evidence. Compare actual candidates with explicit reasons and uncertainty. ', "Before choosing, relate the observed state to the user's research goal, the current stage's duties and the unresolved scientific gap. Authorization, budget, evidence fidelity and independent Review/Gates take precedence over this guidance; do not silently narrow the user's scope. Distinguish missing facts from a known design or measurement mismatch and from an upstream definition defect. For missing facts, choose scoped reading, search or evidence assessment and name the uncertainty it can reduce. For a known repairable defect, change the responsible mechanism, comparison, measure or design; wording changes alone do not repair a scientific mismatch. For an upstream defect, revise the earliest responsible artifact and re-review affected dependencies. When counterevidence undermines the route or revisions leave the same substantive gap, consider available alternatives, a formally authorized scope change or justified scoped stopping. When current-stage duties are fulfilled, advance while retaining limitations and future obligations; do not demand later-stage results. These are conditional guides, not mandatory action sequences or fixed retry counts. Use only observed evidence and actual prior attempts; do not convert self-reflection into facts. In the existing reason and research_task, briefly state the gap, why this enabled action addresses it and the observable new information or change expected. Passing a Gate alone is not scientific progress; search hits are not admitted evidence. Compare actual candidates with reasons and uncertainty. ", 1)

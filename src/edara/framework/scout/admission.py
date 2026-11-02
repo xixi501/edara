@@ -105,7 +105,7 @@ def public_http_receipt(requested_url, final_url, status_code, headers, *, obser
             'scientific_acceptance':False}
 
 
-def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, receipt_sink=None) -> Path:
+def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, receipt_sink=None, source_boundary=None) -> Path:
     """Read one bounded public PDF; transport helpers grant no experiment authority."""
     from edara.artifacts import atomic_write_bytes
     from ..experiments.resources import ResourceService
@@ -139,6 +139,8 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                           transport=PublicHTTPTransport(addresses),
                           headers={"User-Agent": "E-DARA-scout/0.1", "Accept-Encoding": "identity"}) as client:
             for redirect in range(6):
+                from .boundary import require_source
+                require_source({"url": current}, source_boundary, identity_only=True)
                 resolved = ResourceService._public_url(current)
                 address = urllib.parse.urlsplit(current)
                 addresses[(address.hostname.lower(), address.port or 443)] = resolved
@@ -751,6 +753,9 @@ class AdmissionRunner:
             evidence_target = validate_target(self.db.conn, evidence_target)
         scope = processing_scope(self.db.conn, writing=True)
         hit = self._hit(hit_id)
+        from .boundary import for_workspace, require_source
+        boundary = for_workspace(self.workspace, self.db.conn)
+        require_source(hit, boundary, seed_document=document)
         if scope:
             try:
                 binding = json.loads(hit["dedupe_key"])
@@ -760,6 +765,8 @@ class AdmissionRunner:
                 raise FrameworkError("source_processing_scope_invalid", "Fresh admission requires a source reference from this round")
             if document is None:
                 document = self._original_input(hit, scope)
+                if document is not None:
+                    require_source(hit, boundary, seed_document=document)
         metadata_authorization = self._metadata_read_authorization(hit_id, metadata_step_id) if metadata_step_id else None
         if hit["status"] == "rejected" and not metadata_authorization:
             raise FrameworkError("scout_hit_rejected", "A rejected Scout hit cannot be admitted")
@@ -805,7 +812,8 @@ class AdmissionRunner:
                 self.db.event('scout','public_source_http_receipt',job,captured)
                 receipts.append(captured)
             try:
-                target = download_pdf(hit["url"], target, receipt_sink=record_http)
+                target = download_pdf(hit["url"], target, receipt_sink=record_http,
+                                      **({"source_boundary": boundary} if boundary else {}))
             except FrameworkError as error:
                 saved = receipts[-1] if receipts else getattr(error,'public_source_receipt',None)
                 if saved is not None:
@@ -921,6 +929,8 @@ class AdmissionRunner:
                       evidence_target=None, client=None):
         from ..execution.context import current_context, job_scope, require_job
         from ..execution.retained_liabilities import unresolved
+        from .boundary import for_workspace, require_paper
+        require_paper(self.db.conn, paper_id, for_workspace(self.workspace, self.db.conn))
         from ..p1a.agents import Atomizer, RuleReviewer
         client = client or (FakeModelClient(self.db, atomizer=heuristic_fake_atomizer, linker=heuristic_fake_linker) if mode == "fake" else
                            LiveModelClient(self.db, _profile(model_config), budget_microusd=budget_microusd, phase="p1a"))

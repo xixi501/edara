@@ -1,5 +1,15 @@
 # 架构与制品契约
 
+## X132：目标检查与隔离的 IdeaBench 接入
+
+新执行可显式冻结 `policy_guidance_version="goal-context/v1"`。Policy 在原一次选择中对照用户目标、阶段职责和具体缺口，通过原 `reason` / `research_task` 说明动作会新增什么信息或科学内容。情境指导服从授权、预算、来源真实性、独立 Review 和 Gate；不能自行缩小 RQ。未配置的执行保留原提示，已保存的选择请求始终按原消息重放。
+
+KDD IdeaBench 适配器复用 bootstrap、research round、PolicyLoop 和 R2，不调用旧 AI Idea Bench 的 P2→P4b `run-row`。三篇公开参考摘要作为冻结 `planning_context` 同时交给 Topic planner 和独立 startup Audit；短 Topic 与来源背景分开，避免把摘要变成用户硬约束。每题新 workspace 只启动一次，round 承接该题刚完成的 bootstrap 和原始摘要，采用 `stage-rubrics/v2` 和 `research_plan/plan_reviewed` 权限，不授予实验执行。
+
+`literature-boundary/v1` 以不可逆的目标身份摘要、补检日期和种子文件 SHA256 约束来源。查询顶层与逐来源结果均过滤后才能发布；正文下载逐跳检查身份；材料准入和后续分段读取复核同一冻结边界。缺少发表日期的补检材料不准入；公开种子仅豁免其确切原始字节。它是来源边界，不是科学相关性或支持性判断。
+
+冻结导出在只读连接上验证研究树的确切终态、Plan 资格及 Idea/Method/Proposal 依赖，只从该 Plan 的 `hypothesis` 规范空白形成单元素列表。未合格或未开始的案例仍保留缺失记录，不能换候选补位。开发批次与外评各自有制品目录；外评分数不得反馈到未完成的生成流程。
+
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。
 
 `output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。

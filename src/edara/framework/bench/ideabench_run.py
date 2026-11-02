@@ -1,0 +1,191 @@
+"""IdeaBench adapter to native bootstrap/Policy/R1/R2, without another executor.
+
+Each public case has one immutable attempt identity and a cumulative topic cap.
+Recovery uses its existing R2 execution; a failed case is never replaced.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sqlite3
+
+from .ideabench import load_case, publish, reference_text, OUTPUT_REQUIREMENT
+from ..domain.contracts import FrameworkError
+from ..execution.store import digest, has_table
+from ..execution.service import RuntimeService
+from ..execution.context import execution_scope
+from ..p1a.db import Database
+from ..policy.bootstrap import bootstrap
+from ..policy.guidance import VERSION
+from ..policy.loop import PolicyLoop
+from ..policy.runtime import build, freeze_runtime_config, load_profile
+from ..policy import research_tree, research_rounds
+from ..policy.science import PolicyScienceService
+from ..research import rubrics
+from ..research.policy import PLAN_POLICY
+from ..research.service import ResearchService
+from ..scout.boundary import FILE as BOUNDARY_FILE
+from ..topic.service import slug
+
+CAP = 7_000_000
+SEARCH_POLICY = 'idea-first-evidence/v3'
+
+
+def case_config(case, config, *, mode):
+    if mode not in {'fake', 'live'}:
+        raise FrameworkError('benchmark_config_invalid', 'Only explicit fake/live modes are supported')
+    expected = {'mode':mode, 'budget_microusd':CAP, 'policy_protocol':'research/offers-v2',
+        'policy_guidance_version':VERSION, 'authorization_scope':'research_plan',
+        'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':'plan_reviewed'},
+        'evidence_search_policy':SEARCH_POLICY, 'author_review_routing':'author-review/v1',
+        'literature_boundary':case['source_boundary'], 'rubric_policy':rubrics.PROTOCOL}
+    for key, value in expected.items():
+        if key in config and config[key] != value:
+            raise FrameworkError('benchmark_config_invalid', 'Pilot configuration mismatch: '+key)
+    return freeze_runtime_config({**config, **expected})
+
+
+def run_case(case_path, root, config, *, mode='live', resume=False,
+             bootstrap_options=None, runtime_factory=None):
+    """Consume only a public case. No evaluation-directory path is accepted."""
+    case = load_case(case_path)
+    config = case_config(case, config, mode=mode)
+    base = Path(root).resolve() / case['case_id']
+    request = {'protocol':'ideabench-native-attempt/v1', 'case_sha256':digest(case),
+               'config':config, 'policy_run_id':'policy-'+digest(case['case_id'])[:24],
+               'source_revision':config.get('source_revision'), 'mode':mode}
+    marker = base / 'attempt.json'
+    if marker.exists() and not resume:
+        raise FrameworkError('benchmark_attempt_exists', 'Use explicit recovery of the frozen attempt; do not rerun the case')
+    publish(marker, request)
+    files = []
+    for index, reference in enumerate(case['references']):
+        path = base / 'inputs' / f'reference-{index+1}.md'
+        raw = reference_text(reference)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            if path.read_text() != raw:
+                raise FrameworkError('benchmark_input_changed', 'A frozen seed document changed')
+        else:
+            with path.open('x') as stream:
+                stream.write(raw)
+        files.append(path)
+    options = dict(bootstrap_options or {})
+    if options and mode != 'fake':
+        raise FrameworkError('benchmark_config_invalid', 'Bootstrap fixture injection is fake-only')
+    if mode == 'live':
+        options.update(planner_profile=load_profile(config.get('topic_model_config') or config['policy_model_config']),
+                       audit_profile=load_profile(config['audit_model_config']))
+    start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
+        budget_microusd=CAP, idempotency_key='ideabench-startup:'+case['case_id'], resume=resume,
+        user_constraints=[OUTPUT_REQUIREMENT,
+            'Work ends at an independently reviewed prospective research Plan. No experiment execution is authorized.',
+            'Supplementary literature must satisfy the frozen source boundary; supplied excerpts are abstracts only.'],
+        out_of_scope=['Executing experiments or claiming unperformed results.'],
+        planning_context=json.dumps({'source_type':'provided_reference_abstracts', 'references':case['references']}, ensure_ascii=False),
+        require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
+    if start.get('status') != 'bootstrapped':
+        return {'case_id':case['case_id'], 'phase':'bootstrap', **start}
+    workspace = Path(start['workspace'])
+    publish(workspace / BOUNDARY_FILE, case['source_boundary'])
+    db = Database(workspace / 'research.db')
+    try:
+        research = ResearchService(db.conn)
+        round_key = 'ideabench-round:'+case['case_id']
+        round_record = research_rounds.active(db.conn)
+        if round_record is None:
+            preview = research_rounds.preview(db.conn, {
+                'expected_topic_contract_version':start['contract_version'],
+                'expected_mandate_version':PolicyScienceService(db.conn).mandate()['mandate_version'],
+                'evidence_search_policy':SEARCH_POLICY,
+                'material_carryover':{'paper_ids':[], 'document_sha256s':case['source_boundary']['seed_document_sha256s']},
+                'reason':'Start the approved development case from its new bootstrap and exact public seed abstracts.'})
+            with execution_scope(db, kind='research_round_start', source='cli', actor='ideabench',
+                                 config={'mode':'local'}, budget_microusd=0, idempotency_key=round_key) as execution:
+                round_record = research_rounds.start(db.conn, preview, idempotency_key=round_key,
+                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id']})
+                RuntimeService(db.conn).finish(execution['execution_id'], result=round_record)
+        if round_record['idempotency_key'] != round_key or rubrics.active(db.conn)['protocol'] != rubrics.PROTOCOL:
+            raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
+        config = {**config, 'round_id':round_record['round_id']}
+        publish(base/'policy-config.json', config)
+        previous = (db.fetchone('SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (request['policy_run_id'],))
+                    if has_table(db.conn, 'policy_runs') else None)
+        if previous:
+            execution = RuntimeService(db.conn).get_execution(previous['execution_id'])
+            if execution['status'] in {'completed','failed','cancelled'}:
+                return {'case_id':case['case_id'], 'workspace':str(workspace), 'execution_id':execution['execution_id'],
+                        'status':execution['status'], 'result':execution['result'], 'replayed':True}
+    finally:
+        db.close()
+    if runtime_factory is not None and mode != 'fake':
+        raise FrameworkError('benchmark_config_invalid', 'Runtime fixture injection is fake-only')
+    runtime = (runtime_factory or build)(workspace, config)
+    try:
+        loop = PolicyLoop(workspace, runtime.policy, runtime.dispatcher, mode=mode, budget_microusd=CAP,
+            allow_new_version=True, execute=True, audit_model=runtime.audit, config=config,
+            run_id=request['policy_run_id'], resume=bool(previous))
+        result = loop.run()
+        return {'case_id':case['case_id'], 'workspace':str(workspace), **result, 'execution_id':loop.execution_id}
+    finally:
+        runtime.close()
+
+
+def workspace_for(case, root):
+    return Path(root).resolve() / case['case_id'] / 'topics' / slug(' '.join(case['topic'].split()))
+
+
+def export_case(case_path, root, output):
+    """Freeze the exact eligible terminal Plan; all other states stay missing."""
+    case = load_case(case_path)
+    workspace = workspace_for(case, root)
+    result = {'schema_version':'ideabench-reviewed-export/v1', 'case_id':case['case_id'],
+              'public_case_sha256':digest(case), 'setting':case['setting'], 'split':'development',
+              'hypotheses':[], 'status':'missing', 'workspace':str(workspace), 'stages':{}, 'lineage':[]}
+    path = workspace / 'research.db'
+    if path.is_file():
+        conn = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA query_only=ON')
+        try:
+            research = ResearchService(conn)
+            result['budget'] = RuntimeService(conn).budget()
+            versions = [research.get_version(r[0]) for r in conn.execute('SELECT version_id FROM research_versions ORDER BY rowid')]
+            for version in versions:
+                stage = result['stages'].setdefault(version['kind'], {'authored':0,'eligible':0})
+                stage['authored'] += 1
+                stage['eligible'] += int(research.eligibility(version['version_id'])['qualification']=='eligible')
+            state = research_tree.view(conn) if research_tree.enabled(conn) else {}
+            result['terminal'] = state.get('status', 'no_research_tree')
+            identity = state.get('final_version_id')
+            if state.get('status') == 'plan_reviewed' and identity:
+                plan = research.get_version(identity)
+                qualification = research.eligibility(identity)
+                hypothesis = plan['payload'].get('hypothesis')
+                if (plan['kind'] != 'experiment_plan' or qualification['qualification'] != 'eligible'
+                        or not qualification['review_completed'] or not isinstance(hypothesis, str) or not hypothesis.strip()):
+                    raise FrameworkError('benchmark_export_invalid', 'Terminal Plan lacks its exact qualification/hypothesis')
+                pending, seen = [identity], set()
+                while pending:
+                    current = pending.pop()
+                    if current in seen:
+                        continue
+                    seen.add(current)
+                    version = research.get_version(current)
+                    if version is None:
+                        raise FrameworkError('benchmark_export_invalid', 'An exact dependency is missing')
+                    result['lineage'].append(version)
+                    pending.extend(d['version_id'] for d in version['dependencies'] if 'version_id' in d)
+                if not {'idea','method','proposal','experiment_plan'} <= {v['kind'] for v in result['lineage']}:
+                    raise FrameworkError('benchmark_export_invalid', 'Plan lineage is incomplete')
+                result.update(status='qualified', plan_version_id=identity, plan_content_hash=plan['content_hash'],
+                              qualification=qualification, hypotheses=[' '.join(hypothesis.split())])
+            result['executions'] = [dict(r) for r in conn.execute(
+                'SELECT s.execution_id,j.status,s.created_at,j.started_at,j.finished_at,s.config_sha256 '
+                'FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id ORDER BY s.rowid')]
+        finally:
+            conn.close()
+    else:
+        result['terminal'] = 'not_started'
+    publish(Path(output) / (case['case_id']+'.json'), result)
+    return result

@@ -481,7 +481,7 @@ def _history(conn, origin):
         return []
     # Identity is tied to the original logical output, never execution or profile.
     result = []
-    for number in (1, 2):
+    for number in (1, 2, 3):
         item = row(conn, "SELECT * FROM execution_commands WHERE idempotency_key=?",
                    (f"output-correction:{origin}:{number}",))
         if item:

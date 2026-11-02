@@ -47,6 +47,35 @@ def test_unique_short_evidence_alias_preserves_scientific_judgment(verdict):
     assert raw == before and request == frozen
 
 
+@pytest.mark.parametrize('verdict', ['pass', 'partial', 'insufficient', 'misaligned'])
+def test_unique_short_field_alias_keeps_the_exact_finding(verdict):
+    from edara.framework.execution.output_projection import FIELD_ALIAS_VERSION, _short_evidence_aliases
+    packet, request, contract, raw = shorthand()
+    item = raw['items']['review_output:duty']
+    expected = item['artifact_refs'][0]
+    alias = next(k for k, v in contract.reference_aliases.items() if v == expected)
+    item['artifact_refs'] = [alias.split('-')[0]]
+    item['verdict'] = verdict
+    item['required_changes'] = [] if verdict == 'pass' else ['Keep the original negative finding.']
+    before = deepcopy(raw)
+    recovered = recover_projection(raw, contract, request)
+    assert recovered['recovery_protocol'] == FIELD_ALIAS_VERSION
+    actual = recovered['payload']['items']['review_output:duty']
+    assert actual == {**item, 'artifact_refs': [expected]}
+    assert raw == before
+    historical = _short_evidence_aliases(packet, contract, request['output_contract'], field_aliases=False)
+    assert alias.split('-')[0] not in historical
+
+
+@pytest.mark.parametrize('suffix', ['-0000000000', '-foreign', ' ', '0'])
+def test_field_shorthand_does_not_rebind_foreign_or_malformed_ids(suffix):
+    _, request, contract, raw = shorthand()
+    item = raw['items']['review_output:duty']
+    alias = next(k for k, v in contract.reference_aliases.items() if v == item['artifact_refs'][0])
+    item['artifact_refs'] = [alias.split('-')[0] + suffix]
+    assert recover_projection(raw, contract, request) is None
+
+
 @pytest.mark.parametrize("bad", ["e2", "e01", " e1", "e1 ", "e1-0000000000",
                                   "e1-foreign", "f1", "unknown-source"])
 def test_unrecognized_or_foreign_alias_is_not_rebound(bad):

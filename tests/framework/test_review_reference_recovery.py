@@ -141,3 +141,75 @@ def test_original_review_consumer_revalidates_completed_negative_finding(env, mo
     assert result['items']['scope']['verdict'] == 'partial'
     assert result['items']['scope']['required_changes'] == previous['items']['scope']['required_changes']
     assert len(sent) == 3
+
+
+@pytest.mark.parametrize('final_response', ['citations', 'new_judgment', 'unknown', 'capacity_rejection'])
+def test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child(env, monkeypatch, final_response):
+    from edara.framework.research.references import with_review_catalog, reference_aliases, REVIEW_REFERENCE_FIELDS
+    from edara.framework.execution.output import process_captured
+    from tests.framework.test_capacity_recovery import rejection
+    from tests.framework.test_execution_operations import _raw
+    db, client, _, _, _ = env
+    user, contract, output = task()
+    packet = with_review_catalog(json.loads(user)['packet'])
+    contract = contract.model_copy(update={'reference_aliases': reference_aliases(packet),
+                                           'reference_fields': REVIEW_REFERENCE_FIELDS})
+    aliases = contract.reference_aliases
+    alias = next(k for k, v in aliases.items() if v == UPSTREAM).split('-')[0]
+    original = deepcopy(output); original['items']['scope']['artifact_refs'] = [alias]
+    db.execute("UPDATE jobs SET payload=? WHERE job_id='origin'", (canonical({'reviewer_id': 'reviewer'}),))
+    db.conn.commit()
+    sends = []
+    async def send(prepared, profile):
+        sends.append(prepared.body['max_tokens'])
+        if len(sends) in (2, 3):
+            return rejection(prepared)
+        if len(sends) == 4 and final_response == 'unknown':
+            raise RuntimeError('Uncertain citation child after dispatch')
+        if len(sends) == 4 and final_response == 'capacity_rejection':
+            return rejection(prepared)
+        value = original if len(sends) == 1 else addition() if final_response == 'citations' else {'verdict': 'pass'}
+        return _raw(prepared, content=canonical(value), model=profile.model)
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    with monkeypatch.context() as old:
+        from edara.framework.execution import shape_recovery as shape
+        if hasattr(shape, 'CONTEXT_PROTOCOL'):
+            old.setattr(shape, 'PROTOCOL', shape.CONTEXT_PROTOCOL)
+        old.setattr('edara.framework.execution.output_projection._short_evidence_aliases', lambda *a, **k: {})
+        with pytest.raises(FrameworkError):
+            client.complete_json('review', canonical({'packet': packet, 'role': 'reviewer', 'stage': 'method'}),
+                job_id='origin', kind='research_reviewer', output_contract=contract)
+    origin = client.last_call_id
+    assert len(sends) == 3
+    failures = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+    holds = RuntimeService(db.conn).budget()['unknown_hold_microusd']
+    assert holds > 0
+    process_captured(db.conn, origin, job_id='origin')
+    preview = correction_preview(db.conn, origin)
+    assert preview['attempt_limit'] == 3 and preview['remaining_attempts'] == 1
+    if final_response != 'citations':
+        for _ in range(2):
+            with pytest.raises(FrameworkError):
+                correct(client, origin, job_id='origin')
+        assert sends == [4096, 4096, 2048, 1024]
+        assert RuntimeService(db.conn).budget()['unknown_hold_microusd'] >= holds
+        after = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+        assert all(r in after for r in failures)
+        return
+    completed = correct(client, origin, job_id='origin')
+    assert completed['items']['scope'] == {**output['items']['scope'], 'artifact_refs': [UPSTREAM, OWN]}
+    assert sends == [4096, 4096, 2048, 1024]
+    assert RuntimeService(db.conn).budget()['unknown_hold_microusd'] == holds
+    assert consumed_output_receipt(db.conn, origin)['result'] == completed
+    assert correct(client, origin, job_id='origin') == completed and len(sends) == 4
+    from edara.framework.execution.operations import _profile_authorized
+    from edara.framework.domain.live import ModelProfile
+    receipt = consumed_output_receipt(db.conn, origin)
+    child = OperationService(db.conn).get(receipt['correction_operation_id'])
+    config = {'runtime_config_schema': 'execution-config/v1', 'profile': client.profile.model_dump(mode='json')}
+    profile = ModelProfile.model_validate(child['profile'])
+    assert _profile_authorized(db.conn, config, profile, child['request'])
+    with pytest.raises(FrameworkError):
+        _profile_authorized(db.conn, config, profile.model_copy(update={'max_output_tokens': 1025}), child['request'])
+    after = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
+    assert all(r in after for r in failures)

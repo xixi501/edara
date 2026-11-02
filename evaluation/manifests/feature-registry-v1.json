@@ -38192,7 +38192,12 @@
         ],
         "review_reference_completion": {
           "protocol": "review-reference-completion/v1",
-          "boundary": "Complete only missing citations to the already assigned responsible version, using original ReviewPacket, reviewer profile and remaining R2 correction slots. Retain every prior scientific field, reference, failure and fee; revalidate through the original consumer. No new vote, budget or refreshed attempt allowance."
+          "boundary": "Complete only missing citations to the already assigned responsible version using the original ReviewPacket and Reviewer. Ordinary repair retains two shared R2 slots. Exactly two verified judgment-free context rejections may enable one citation-only third slot after local interpretation of the paid Review; halve the last proved rejected output cap. Never reset counters, release unknown fees, alter captured judgments, create a fourth slot, or blindly resend unknown. Original consumer and scientific Gates remain mandatory."
+        },
+        "short_field_reference_recovery": {
+          "protocol": "output-review-field-alias/v1",
+          "boundary": "Extend the exact frozen Review catalog interpretation from evidence shorthand to unambiguous field shorthand. Preserve all scientific fields, qualified foreign IDs, failed corrections and fees; recover captured output locally without another model request.",
+          "supersedes": "Evidence-only shorthand parsing; field shorthand is now interpreted only under the exact frozen catalog. Historical correction requests retain their original normalization and evidence."
         }
       },
       "acceptance": {
@@ -38220,7 +38225,10 @@
           "tests/framework/test_read_reuse.py::test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding",
           "tests/framework/test_review_reference_recovery.py::test_append_only_preserves_negative_judgment_and_replays_without_spending",
           "tests/framework/test_review_reference_recovery.py::test_last_slot_cannot_change_responsibility_or_rebuy_a_review",
-          "tests/framework/test_review_reference_recovery.py::test_unknown_correction_keeps_its_original_slot"
+          "tests/framework/test_review_reference_recovery.py::test_unknown_correction_keeps_its_original_slot",
+          "tests/framework/test_review_short_alias_recovery.py::test_unique_short_field_alias_keeps_the_exact_finding",
+          "tests/framework/test_review_short_alias_recovery.py::test_field_shorthand_does_not_rebind_foreign_or_malformed_ids",
+          "tests/framework/test_review_reference_recovery.py::test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child"
         ],
         "metrics": [
           {

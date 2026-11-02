@@ -11,6 +11,7 @@ from .store import digest
 
 PROJECTION_VERSION = "output-local-projection/v1"
 EVIDENCE_ALIAS_VERSION = "output-review-evidence-alias/v1"
+FIELD_ALIAS_VERSION = "output-review-field-alias/v1"
 ATOMIZER_LIMITATION_VERSION = "output-atomizer-limitations/v1"
 REVIEW_PACKET_ECHO_VERSION = "output-review-packet-echo/v1"
 UNCONSUMED_VERSION = "output-undeclared-fields/v1"
@@ -101,8 +102,8 @@ def _exact_members(value, expected):
     return strict_equal(value, expected)
 
 
-def _short_evidence_aliases(packet, contract, frozen):
-    """Resolve only unique evidence shorthand from this exact frozen directory."""
+def _short_evidence_aliases(packet, contract, frozen, *, field_aliases=True):
+    """Resolve unique evidence/field shorthand from the exact frozen directory."""
     if not frozen or not contract.reference_aliases:
         return {}
     from ..research.references import reference_aliases
@@ -116,7 +117,7 @@ def _short_evidence_aliases(packet, contract, frozen):
         return {}
     grouped = {}
     for alias, reference in aliases.items():
-        if re.fullmatch(r"e[1-9][0-9]*-[0-9a-f]{10}", alias):
+        if re.fullmatch((r"[ef]" if field_aliases else r"e") + r"[1-9][0-9]*-[0-9a-f]{10}", alias):
             grouped.setdefault(alias.split("-")[0], []).append((alias, reference))
     # A canonical reference remains itself, even if its spelling looks like shorthand.
     canonical = set(aliases.values())
@@ -193,7 +194,7 @@ def _review_packet_echo(candidate, contract, request):
             'outer_packet_id': identity['packet_id'], 'packet_sha256': identity['packet_sha256']}
 
 
-def recover_projection(raw, contract, request):
+def recover_projection(raw, contract, request, *, field_aliases=True):
     """Return a complete schema-valid interpretation, or retain the original error."""
     from .output_wire import wire_schema
     candidate, changes, metadata = deepcopy(raw), [], {}
@@ -230,13 +231,13 @@ def recover_projection(raw, contract, request):
         from ..research.reviews import _valid_ref
         if not isinstance(packet, dict):
             return None
-        short_aliases = _short_evidence_aliases(packet, contract, frozen)
+        short_aliases = _short_evidence_aliases(packet, contract, frozen, field_aliases=field_aliases)
         fields = tuple(field for field in contract.reference_fields if field in REVIEW_REFERENCE_FIELDS)
         if short_aliases and fields:
             candidate, mapped = project_references(
                 candidate, {short: match[1] for short, match in short_aliases.items()}, fields)
             short_alias_changes = [
-                {**change, "rule": "unique_packet_evidence_alias",
+                {**change, "rule": "unique_packet_field_alias" if change["before"].startswith("f") else "unique_packet_evidence_alias",
                  "frozen_alias": short_aliases[change["before"]][0]}
                 for change in mapped]
             changes.extend(short_alias_changes)
@@ -312,5 +313,6 @@ def recover_projection(raw, contract, request):
             "recovery_protocol": (REVIEW_CHECK_ID_VERSION if check_id_changes else
                                   EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
                                   ATOMIZER_LIMITATION_VERSION if limitation_changes else
+                                  FIELD_ALIAS_VERSION if any(c['rule'] == 'unique_packet_field_alias' for c in short_alias_changes) else
                                   EVIDENCE_ALIAS_VERSION if short_alias_changes else
                                   "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}

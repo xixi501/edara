@@ -196,6 +196,11 @@ def _profile_authorized(conn, config, profile, request):
     if profile.model_dump(mode='json') in profiles:
         return True
     if request.get('output_contract', {}).get('role') == 'output_correction':
+        from .review_reference_recovery import profile_authority
+        original = profile_authority(conn, request, profile)
+        if original is not None:
+            return _profile_authorized(conn, config, ModelProfile.model_validate(original),
+                OperationService(conn).get(json.loads(request['user'])['origin_operation_id'])['request'])
         from .shape_recovery import validate_profile, validate_request, PROTOCOL
         if json.loads(request['user']).get('protocol') == PROTOCOL:
             material = json.loads(request['user'])

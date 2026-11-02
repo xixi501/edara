@@ -80,7 +80,73 @@ def _basis(conn, operation_id):
     return (origin, contract, previous, specs) if specs else None
 
 
-def _material(basis, number):
+def _rejected_shape(conn, origin, number):
+    """Verify a captured transport rejection with no scientific response."""
+    from .operations import OperationService
+    from .correction import captured_capacity_failure
+    from .shape_recovery import validate_request as validate_shape_request
+    saved = row(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                (origin['operation_id'], f'output-correction/v1:{number}'))
+    if not saved or saved['status'] != 'invalid' or saved['error_code'] != 'model_context_exceeded':
+        return False
+    fact = json.loads(saved['result_json'])
+    if not fact.get('capacity_failure'):
+        return False
+    child = OperationService(conn).get(fact['correction_operation_id'])
+    failure = captured_capacity_failure(conn, child)
+    if not failure or failure != fact['capacity_failure']:
+        return False
+    validate_shape_request(conn, child['job_id'], child['request'])
+    return True
+
+
+def _limit(conn, origin):
+    # Two schema requests can be rejected before producing any correction.
+    # One final citation-only child may then consume the original captured vote.
+    return 3 if all(_rejected_shape(conn, origin, number) for number in (1, 2)) else 2
+
+
+def _capacity(conn, origin, number):
+    if number < 2:
+        return None
+    from .correction import captured_capacity_failure, COMPLETION_CAPACITY_PROTOCOL
+    from .operations import OperationService
+    saved = row(conn, 'SELECT result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
+        (origin['operation_id'], f'output-correction/v1:{number-1}'))
+    fact = json.loads(saved['result_json']) if saved else {}
+    if not fact.get('capacity_failure'):
+        return None
+    child = OperationService(conn).get(fact['correction_operation_id'])
+    failure = captured_capacity_failure(conn, child)
+    if not failure or failure != fact['capacity_failure'] or failure['output_limit'] < 2:
+        raise FrameworkError('output_correction_unbound', 'Citation capacity requires its exact reducible rejection')
+    return {'rejection': failure, 'capacity': {'protocol': COMPLETION_CAPACITY_PROTOCOL,
+        'origin_profile_sha256': digest(origin['profile']), 'max_output_tokens': failure['output_limit'] // 2}}
+
+
+def _profile(origin, capacity):
+    from .correction import _completion_profile
+    return _completion_profile(origin, capacity['capacity'] if capacity else None)
+
+
+def profile_authority(conn, request, profile):
+    material = json.loads(request.get('user', '{}'))
+    if material.get('protocol') != PROTOCOL:
+        return None
+    from .operations import OperationService
+    slot = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
+        (f"output-correction:{material['origin_operation_id']}:{material['correction_number']}",))
+    if not slot:
+        raise FrameworkError('output_correction_unbound', 'A reduced citation profile requires its registered slot')
+    validate_request(conn, json.loads(slot['result_json'])['job_id'], request)
+    origin = OperationService(conn).get(material['origin_operation_id'])
+    expected = _profile(origin, _capacity(conn, origin, material['correction_number']))
+    if expected.model_dump(mode='json') != profile.model_dump(mode='json'):
+        raise FrameworkError('output_correction_unbound', 'Only the exact proved child output reduction is permitted')
+    return origin['profile']
+
+
+def _material(basis, number, *, capacity=None):
     origin, contract, previous, specs = basis
     choices = []
     for spec in specs:
@@ -93,7 +159,8 @@ def _material(basis, number):
         'correction_number': number, 'source_raw_id': previous['raw_id'],
         'source_processing_id': previous['processing_id'], 'preserved_output_sha256': digest(previous['result']),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
-        'missing_references': specs, 'output_schema': schema}
+        'missing_references': specs, 'output_schema': schema,
+        **({'capacity_recovery': capacity} if capacity else {})}
 
 
 def _contract(material):
@@ -127,16 +194,17 @@ def validate_request(conn, job_id, request):
     material = json.loads(request['user'])
     origin_id, number = material['origin_operation_id'], material['correction_number']
     basis = _basis(conn, origin_id)
-    if not basis or type(number) is not int or number not in (1, 2):
-        raise FrameworkError('output_correction_unbound', 'Reference completion retains the original two slots')
+    if not basis or type(number) is not int or not 1 <= number <= _limit(conn, basis[0]):
+        raise FrameworkError('output_correction_unbound', 'Reference completion exceeded its verified bounded slot allowance')
     origin = basis[0]
-    expected = _material(basis, number)
+    capacity = _capacity(conn, origin, number)
+    expected = _material(basis, number, capacity=capacity)
     if request['system'] != SYSTEM or not strict_equal(material, expected) or request['output_contract'] != _contract(expected).model_dump(mode='json', by_alias=True):
         raise FrameworkError('output_correction_unbound', 'Reference completion changed its exact captured finding or packet')
-    from ..domain.live import ModelProfile, PreparedModelCall
+    from ..domain.live import PreparedModelCall
     from ..providers.live import verify_prepared_call
     from .output_wire import wire_messages
-    verify_prepared_call(ModelProfile.model_validate(origin['profile']), PreparedModelCall.model_validate(request['prepared']),
+    verify_prepared_call(_profile(origin, capacity), PreparedModelCall.model_validate(request['prepared']),
                          messages=wire_messages(request), tools=[])
     for prior_number in range(1, number):
         prior = row(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?',
@@ -147,7 +215,7 @@ def validate_request(conn, job_id, request):
         if fact.get('protocol') == PROTOCOL:
             if prior['status'] != 'invalid':
                 raise FrameworkError('output_correction_unbound', 'Completed citations cannot be resampled')
-        elif basis[2].get('correction_number') != prior_number:
+        elif basis[2].get('correction_number') != prior_number and not _rejected_shape(conn, origin, prior_number):
             raise FrameworkError('output_correction_unbound', 'Prior correction is not the captured source of these findings')
     slot = RuntimeService(conn)._command(f'output-correction:{origin_id}:{number}', {
         'origin_operation_id': origin_id, 'request_hash': origin['request_hash'],
@@ -171,7 +239,7 @@ def receipt(conn, operation_id, *, job_id=None):
     basis = _basis(conn, operation_id)
     saved = facts[0]; fact = json.loads(saved['result_json'])
     operations = OperationService(conn); child = operations.get(fact['correction_operation_id'])
-    if child['profile'] != basis[0]['profile']:
+    if child['profile'] != _profile(basis[0], _capacity(conn, basis[0], fact['number'])).model_dump(mode='json'):
         raise FrameworkError('output_correction_unbound', 'Citation completion changed its original Reviewer profile')
     if job_id:
         operations._binding(basis[0], job_id, publish=False)
@@ -216,17 +284,21 @@ def correct(client, operation_id, *, job_id):
         "AND processor_version LIKE 'output-correction/v1:%'", (operation_id,))
     start = max([int(r['processor_version'].rsplit(':', 1)[1]) for r in completed] or [0]) + 1
     try:
-        for number in range(start, 3):
-            material = _material(basis, number)
+        for number in range(start, _limit(conn, origin) + 1):
+            capacity = _capacity(conn, origin, number)
+            material = _material(basis, number, capacity=capacity)
+            from copy import copy
+            child_client = copy(client)
+            child_client.profile = _profile(origin, capacity)
             child, saved_op = _child(conn, origin, number, material, job_id)
             try:
                 with job_scope(client.db, child, reference_existing=True):
-                    additions = client.complete_json(SYSTEM, canonical(material), job_id=child,
+                    additions = child_client.complete_json(SYSTEM, canonical(material), job_id=child,
                         kind='output_correction', operation_id=saved_op, output_contract=_contract(material))
-                child_id = client.last_call_id
+                child_id = child_client.last_call_id
                 result = _apply(basis, material, additions)
             except OutputIssue as error:
-                child_id = client.last_call_id
+                child_id = child_client.last_call_id
                 op = OperationService(conn).get(child_id)
                 if not op or op['request']['user'] != canonical(material) or not op.get('raw'):
                     raise
@@ -257,7 +329,7 @@ def preview(conn, operation_id):
             return None
         saved = receipt(conn, operation_id)
         history = _history(conn, operation_id)
-        used = len(history); remaining = max(0, 2 - used)
+        used = len(history); limit = _limit(conn, basis[0]); remaining = max(0, limit - used)
         pending = None
         for number, slot in history:
             if not row(conn, 'SELECT 1 FROM execution_processing WHERE operation_id=? AND processor_version=?',
@@ -268,12 +340,14 @@ def preview(conn, operation_id):
         uncertain = pending is not None and pending.get('transport_status') in {'dispatching', 'outcome_unknown'}
         quote = {}
         if not saved and pending is None and remaining:
-            material = _material(basis, used + 1)
-            quote = _request_quote(conn, basis[0], basis[2], material, _contract(material), SYSTEM, PROTOCOL)
+            capacity = _capacity(conn, basis[0], used + 1)
+            material = _material(basis, used + 1, capacity=capacity)
+            quote = _request_quote(conn, basis[0], basis[2], material, _contract(material), SYSTEM, PROTOCOL,
+                capacity=capacity['capacity'] if capacity else None)
         return {**quote, 'mode': 'schema_repair', 'recovery_kind': PROTOCOL,
             'status': 'corrected_pending_consumer' if saved else 'waiting_original_correction' if uncertain else
                 'available_to_original_consumer' if remaining or pending is not None else 'exhausted',
-            'remaining_attempts': remaining, 'consumer_valid': bool(saved), 'consumer_correctable': not saved,
+            'remaining_attempts': remaining, 'attempt_limit': limit, 'consumer_valid': bool(saved), 'consumer_correctable': not saved,
             'repair_fields': [s['criterion'] for s in basis[3]], 'scientific_fields_preserved': True,
             'existing_attempt_pending': pending is not None,
             'model_calls_required': 0 if saved or pending and pending.get('raw') else 1,

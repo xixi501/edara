@@ -1,0 +1,282 @@
+"""Append missing responsibility citations within the original R2 repair slots.
+
+The original Reviewer selects citations. Every other captured field stays exact;
+the original scientific consumer, not this technical receipt, decides acceptance.
+"""
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+
+from ..domain.contracts import FrameworkError
+from .output_contract import OutputContract, OutputIssue, decode_output, strict_equal
+from .store import canonical, digest, row, rows, transaction, now, has_table
+
+PROTOCOL = 'review-reference-completion/v1'
+SYSTEM = '''Add only the missing field citations for the listed existing Reviewer findings.
+Use the exact original ReviewPacket and responsible_version. Select actual fields that
+support each existing finding. Existing verdicts, reasons, requirements, responsibility,
+deadlines and references are immutable; the system retains them without regeneration.
+Return only the requested additions matching output_schema. Negative findings remain
+negative. Do not reinterpret findings, invent references or claim scientific acceptance.'''
+
+
+def missing_reference(item, packet):
+    """Classify a missing own-version citation; invalid/out-of-scope refs still fail."""
+    from ..research.reviews import _valid_ref
+    rubric = item.get('rubric') or {}
+    versions = [packet['target'], *packet.get('upstream', [])]
+    indices = [i for i, v in enumerate(versions) if v['version_id'] == rubric.get('responsible_version')]
+    refs = item.get('artifact_refs')
+    if len(indices) != 1 or not isinstance(refs, list) or not refs or any(
+            not isinstance(r, str) or not _valid_ref(r, packet) for r in refs):
+        return None
+    prefix = 'packet:/target/payload/' if indices[0] == 0 else f'packet:/upstream/{indices[0]-1}/payload/'
+    return prefix if not any(r.startswith(prefix) for r in refs) else None
+
+
+def specification(request, value):
+    contract = OutputContract.model_validate(request['output_contract'])
+    if contract.role != 'research_reviewer' or contract.correction_policy:
+        return []
+    decode_output(value, contract)  # Other structural defects retain their original path.
+    packet = json.loads(request['user'])['packet']
+    from ..research.reviews import _valid_ref
+    properties = contract.output_schema['properties']['items']['properties']
+    result = []
+    for criterion, item in sorted(value.get('items', {}).items()):
+        prefix = missing_reference(item, packet)
+        if prefix is None:
+            continue
+        allowed = properties[criterion]['properties']['artifact_refs']['items'].get('enum', [])
+        allowed = sorted(r for r in allowed if isinstance(r, str) and r.startswith(prefix) and _valid_ref(r, packet))
+        if not allowed:
+            raise OutputIssue('No frozen responsible-version citation can complete this finding')
+        result.append({'criterion': criterion, 'allowed_references': allowed,
+                       'finding': deepcopy(item)})
+    return result
+
+
+def _basis(conn, operation_id):
+    from .operations import OperationService
+    from .shape_recovery import receipt as shape_receipt
+    from .output import processed_receipt
+    operations = OperationService(conn)
+    origin = operations.get(operation_id)
+    if not origin or not origin['request'].get('output_contract'):
+        return None
+    contract = OutputContract.model_validate(origin['request']['output_contract'])
+    if contract.role != 'research_reviewer' or contract.correction_policy:
+        return None
+    items = contract.output_schema.get('properties', {}).get('items', {}).get('properties', {})
+    if not any('rubric' in item.get('properties', {}) for item in items.values()):
+        return None
+    captured = operations.captured_response(operation_id)
+    if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
+        return None
+    previous = shape_receipt(conn, operation_id, include_superseded=True)
+    previous = previous or processed_receipt(conn, operation_id)
+    specs = specification(origin['request'], previous['result'])
+    return (origin, contract, previous, specs) if specs else None
+
+
+def _material(basis, number):
+    origin, contract, previous, specs = basis
+    choices = []
+    for spec in specs:
+        fields = {'criterion': {'const': spec['criterion']}, 'references': {'type': 'array',
+            'minItems': 1, 'uniqueItems': True, 'items': {'enum': spec['allowed_references']}}}
+        choices.append({'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False})
+    schema = {'type': 'object', 'properties': {'additions': {'type': 'array', 'minItems': len(specs),
+        'maxItems': len(specs), 'items': {'oneOf': choices}}}, 'required': ['additions'], 'additionalProperties': False}
+    return {'protocol': PROTOCOL, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
+        'correction_number': number, 'source_raw_id': previous['raw_id'],
+        'source_processing_id': previous['processing_id'], 'preserved_output_sha256': digest(previous['result']),
+        'original_request': {k: origin['request'][k] for k in ('system', 'user')},
+        'missing_references': specs, 'output_schema': schema}
+
+
+def _contract(material):
+    return OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator=PROTOCOL)
+
+
+def _apply(basis, material, additions):
+    additions = decode_output(additions, _contract(material))['payload']['additions']
+    expected = {s['criterion']: s for s in basis[3]}
+    if len(additions) != len(expected) or {a['criterion'] for a in additions} != set(expected):
+        raise OutputIssue('Each existing finding needs exactly one citation addition')
+    result = deepcopy(basis[2]['result'])
+    for addition in additions:
+        result['items'][addition['criterion']]['artifact_refs'].extend(addition['references'])
+    # The delta schema cannot express any edit to judgments or earlier citations.
+    if specification(basis[0]['request'], result):
+        raise OutputIssue('Responsible-version citations remain incomplete')
+    return result
+
+
+def _facts(conn, operation_id):
+    if not has_table(conn, 'execution_processing'):
+        return []
+    return [r for r in rows(conn, 'SELECT * FROM execution_processing WHERE operation_id=? '
+        "AND processor_version LIKE 'output-correction/v1:%' ORDER BY processor_version", (operation_id,))
+        if json.loads(r['result_json'] or '{}').get('protocol') == PROTOCOL]
+
+
+def validate_request(conn, job_id, request):
+    from .service import RuntimeService
+    material = json.loads(request['user'])
+    origin_id, number = material['origin_operation_id'], material['correction_number']
+    basis = _basis(conn, origin_id)
+    if not basis or type(number) is not int or number not in (1, 2):
+        raise FrameworkError('output_correction_unbound', 'Reference completion retains the original two slots')
+    origin = basis[0]
+    expected = _material(basis, number)
+    if request['system'] != SYSTEM or not strict_equal(material, expected) or request['output_contract'] != _contract(expected).model_dump(mode='json', by_alias=True):
+        raise FrameworkError('output_correction_unbound', 'Reference completion changed its exact captured finding or packet')
+    from ..domain.live import ModelProfile, PreparedModelCall
+    from ..providers.live import verify_prepared_call
+    from .output_wire import wire_messages
+    verify_prepared_call(ModelProfile.model_validate(origin['profile']), PreparedModelCall.model_validate(request['prepared']),
+                         messages=wire_messages(request), tools=[])
+    for prior_number in range(1, number):
+        prior = row(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                    (origin_id, f'output-correction/v1:{prior_number}'))
+        if not prior:
+            raise FrameworkError('output_correction_unbound', 'Earlier correction must be durably settled')
+        fact = json.loads(prior['result_json'])
+        if fact.get('protocol') == PROTOCOL:
+            if prior['status'] != 'invalid':
+                raise FrameworkError('output_correction_unbound', 'Completed citations cannot be resampled')
+        elif basis[2].get('correction_number') != prior_number:
+            raise FrameworkError('output_correction_unbound', 'Prior correction is not the captured source of these findings')
+    slot = RuntimeService(conn)._command(f'output-correction:{origin_id}:{number}', {
+        'origin_operation_id': origin_id, 'request_hash': origin['request_hash'],
+        'raw_hash': origin['raw']['raw_hash'], 'material': material})
+    job = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (job_id,))
+    payload = json.loads(job['payload']) if job else {}
+    if not slot or slot['job_id'] != job_id and payload.get('origin_correction_job') != slot['job_id']:
+        raise FrameworkError('output_correction_unbound', 'Reference completion must own its original repair slot')
+
+
+def receipt(conn, operation_id, *, job_id=None):
+    from .correction import _slot_operations
+    from .operations import OperationService
+    from .output import processed_receipt
+    from .service import RuntimeService
+    facts = [r for r in _facts(conn, operation_id) if r['status'] == 'valid']
+    if not facts:
+        return None
+    if len(facts) != 1:
+        raise FrameworkError('output_correction_receipt_conflict', 'Only one citation completion may succeed')
+    basis = _basis(conn, operation_id)
+    saved = facts[0]; fact = json.loads(saved['result_json'])
+    operations = OperationService(conn); child = operations.get(fact['correction_operation_id'])
+    if child['profile'] != basis[0]['profile']:
+        raise FrameworkError('output_correction_unbound', 'Citation completion changed its original Reviewer profile')
+    if job_id:
+        operations._binding(basis[0], job_id, publish=False)
+    validate_request(conn, child['job_id'], child['request'])
+    material = json.loads(child['request']['user'])
+    slot = RuntimeService(conn)._command(f"output-correction:{operation_id}:{material['correction_number']}", {
+        'origin_operation_id': operation_id, 'request_hash': basis[0]['request_hash'],
+        'raw_hash': basis[0]['raw']['raw_hash'], 'material': material})
+    if _slot_operations(conn, slot['job_id']) != [{'operation_id': child['operation_id']}]:
+        raise FrameworkError('output_correction_receipt_conflict', 'Citation receipt must bind the unique original repair operation')
+    captured = processed_receipt(conn, child['operation_id'], job_id=child['job_id'])
+    result = _apply(basis, material, captured['result'])
+    number = material['correction_number']
+    expected = {'protocol': PROTOCOL, 'number': number, 'correction_operation_id': child['operation_id'],
+        'before': basis[2]['result'], 'after': result, 'preserved_output_sha256': digest(basis[2]['result'])}
+    if (not strict_equal(fact, expected) or saved['processor_version'] != f'output-correction/v1:{number}'
+            or saved['raw_id'] != basis[0]['raw']['raw_id'] or saved['error_code'] or saved['error']
+            or saved['processing_id'] != 'process-' + digest([operation_id, saved['raw_id'], saved['processor_version']])[:32]):
+        raise FrameworkError('output_correction_receipt_conflict', 'Citation receipt differs from its immutable delta')
+    return {**captured, 'result': result, 'origin_operation_id': operation_id,
+        'correction_operation_id': child['operation_id'], 'correction_number': number,
+        'correction_receipt_id': saved['processing_id'], 'semantic_validation_required': True,
+        'metadata': {'reference_completion': PROTOCOL, 'scientific_fields_preserved': True}}
+
+
+def correct(client, operation_id, *, job_id):
+    from .correction import _child, _append
+    from .context import job_scope, require_job
+    from .operations import OperationService
+    from .service import RuntimeService
+    conn = client.db.conn
+    saved = receipt(conn, operation_id, job_id=job_id)
+    if saved:
+        client.last_output_receipt = saved
+        return saved['result']
+    basis = _basis(conn, operation_id)
+    if not basis or client.profile.model_dump(mode='json') != basis[0]['profile']:
+        raise FrameworkError('output_correction_unbound', 'Citations require the exact original Reviewer and packet')
+    origin = basis[0]
+    OperationService(conn)._binding(origin, job_id, publish=False)
+    completed = rows(conn, 'SELECT processor_version FROM execution_processing WHERE operation_id=? '
+        "AND processor_version LIKE 'output-correction/v1:%'", (operation_id,))
+    start = max([int(r['processor_version'].rsplit(':', 1)[1]) for r in completed] or [0]) + 1
+    try:
+        for number in range(start, 3):
+            material = _material(basis, number)
+            child, saved_op = _child(conn, origin, number, material, job_id)
+            try:
+                with job_scope(client.db, child, reference_existing=True):
+                    additions = client.complete_json(SYSTEM, canonical(material), job_id=child,
+                        kind='output_correction', operation_id=saved_op, output_contract=_contract(material))
+                child_id = client.last_call_id
+                result = _apply(basis, material, additions)
+            except OutputIssue as error:
+                child_id = client.last_call_id
+                op = OperationService(conn).get(child_id)
+                if not op or op['request']['user'] != canonical(material) or not op.get('raw'):
+                    raise
+                _append(conn, origin, number, child_id, {'protocol': PROTOCOL, 'number': number,
+                    'diagnostics': error.diagnostics}, error=error)
+                with transaction(conn):
+                    conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=?", (str(error), now(), child))
+                continue
+            require_job(conn, job_id, publish=True)
+            RuntimeService(conn).check_job_dependencies(job_id)
+            _append(conn, origin, number, child_id, {'protocol': PROTOCOL, 'number': number,
+                'before': basis[2]['result'], 'after': result, 'preserved_output_sha256': digest(basis[2]['result'])})
+            with transaction(conn):
+                conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?", (canonical(result), now(), child))
+            client.last_output_receipt = receipt(conn, operation_id, job_id=job_id)
+            return result
+        raise OutputIssue('Original correction slots exhausted before citation completion', classification='correction_exhausted')
+    finally:
+        client.last_call_id = operation_id
+
+
+def preview(conn, operation_id):
+    from .correction import _history, _request_quote, _slot_operations
+    from .operations import OperationService
+    try:
+        basis = _basis(conn, operation_id)
+        if not basis:
+            return None
+        saved = receipt(conn, operation_id)
+        history = _history(conn, operation_id)
+        used = len(history); remaining = max(0, 2 - used)
+        pending = None
+        for number, slot in history:
+            if not row(conn, 'SELECT 1 FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                       (operation_id, f'output-correction/v1:{number}')):
+                children = _slot_operations(conn, json.loads(slot['result_json'])['job_id'])
+                pending = OperationService(conn).get(children[0]['operation_id']) if len(children) == 1 else {}
+                break
+        uncertain = pending is not None and pending.get('transport_status') in {'dispatching', 'outcome_unknown'}
+        quote = {}
+        if not saved and pending is None and remaining:
+            material = _material(basis, used + 1)
+            quote = _request_quote(conn, basis[0], basis[2], material, _contract(material), SYSTEM, PROTOCOL)
+        return {**quote, 'mode': 'schema_repair', 'recovery_kind': PROTOCOL,
+            'status': 'corrected_pending_consumer' if saved else 'waiting_original_correction' if uncertain else
+                'available_to_original_consumer' if remaining or pending is not None else 'exhausted',
+            'remaining_attempts': remaining, 'consumer_valid': bool(saved), 'consumer_correctable': not saved,
+            'repair_fields': [s['criterion'] for s in basis[3]], 'scientific_fields_preserved': True,
+            'existing_attempt_pending': pending is not None,
+            'model_calls_required': 0 if saved or pending and pending.get('raw') else 1,
+            'semantic_validation_required': True}
+    except FrameworkError:
+        return None

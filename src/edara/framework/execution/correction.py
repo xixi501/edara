@@ -1092,6 +1092,10 @@ def consumed_output_receipt(conn, origin_operation_id, *, job_id=None):
 Downstream domain services still check the returned payload against their exact
 saved decision. A recorded correction is not scientific acceptance.
 """
+    from .review_reference_recovery import receipt as reference_receipt
+    referenced = reference_receipt(conn, origin_operation_id, job_id=job_id)
+    if referenced:
+        return referenced
     from .capacity_recovery import receipt as capacity_receipt
     capacity = capacity_receipt(conn, origin_operation_id, job_id=job_id)
     if capacity:
@@ -1240,6 +1244,10 @@ def correction_preview(conn, operation_id, *, completion_execution_id=None):
     if not op or not op["request"].get("output_contract"):
         return base
     contract = OutputContract.model_validate(op["request"]["output_contract"])
+    from .review_reference_recovery import preview as reference_preview
+    referenced = reference_preview(conn, operation_id)
+    if referenced is not None:
+        return {**base, **referenced}
     from .shape_recovery import preview as shape_preview
     shape = shape_preview(conn, operation_id)
     if shape is not None:
@@ -1393,6 +1401,9 @@ def validate_correction_request(conn, job_id, request):
         from .capacity_recovery import validate_request
         return validate_request(conn, job_id, request)
     material = json.loads(request["user"])
+    from .review_reference_recovery import PROTOCOL as REFERENCES, validate_request as validate_references
+    if material.get("protocol") == REFERENCES:
+        return validate_references(conn, job_id, request)
     from .shape_recovery import PROTOCOL as SHAPE, validate_request as validate_shape_request
     if material.get('protocol') == SHAPE:
         return validate_shape_request(conn, job_id, request)

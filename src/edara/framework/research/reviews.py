@@ -429,6 +429,19 @@ def _valid_ref(reference: str, packet: dict, *, evidence_ids=None) -> bool:
         return False
 
 
+def _validate_or_complete_references(db, client, raw, criteria, packet, *, job_id, operation_id=None, arbiter=False):
+    try:
+        return _validate_output(raw, criteria, packet, arbiter=arbiter)
+    except FrameworkError as error:
+        from ..execution.review_reference_recovery import PROTOCOL, correct
+        if (arbiter or getattr(error, 'diagnostics', {}).get('classification') != PROTOCOL
+                or not hasattr(client, 'profile') or not hasattr(client, 'db')):
+            raise
+        original = operation_id or client.last_call_id
+        completed = correct(client, original, job_id=job_id)
+        return _validate_output(completed, criteria, packet, arbiter=arbiter)
+
+
 def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter: bool) -> dict:
     from .references import normalize_review_output
     raw = normalize_review_output(raw, packet)
@@ -815,7 +828,8 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
             elif call["phase"] not in {"received", "fake"}:
                 _fail("review_call_unsettled", "An unsettled call cannot support scientific review")
         try:
-            output = _validate_output(raw, criteria, bundle["packet"], arbiter=role == "arbiter")
+            output = _validate_or_complete_references(db, reviewer.client, raw, criteria, bundle["packet"],
+                job_id=job_id, arbiter=role == "arbiter")
         except FrameworkError as exc:
             from ..execution.output_catalog import semantic_failure
             raise semantic_failure(db, reviewer.client, exc, "research-review/v1") from exc
@@ -1127,7 +1141,9 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
                 raise
             receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
         criteria = delivered.get("disputed_criteria", []) if attempt["role"] == "arbiter" else bundle["policy"]["required_criteria"]
-        output = _validate_output(receipt["result"], criteria, bundle["packet"], arbiter=attempt["role"] == "arbiter")
+        output = _validate_or_complete_references(db, source.client if source else None, receipt["result"], criteria,
+            bundle["packet"], job_id=consumer, operation_id=call["call_id"], arbiter=attempt["role"] == "arbiter")
+        receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
         recovery_id = "rrr-" + _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])[:32]
         with _write_transaction(conn):
             conn.execute("INSERT OR IGNORE INTO research_review_recoveries VALUES(?,?,?,?,?,?,?,?,?)",

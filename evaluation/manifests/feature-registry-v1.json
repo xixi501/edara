@@ -38187,8 +38187,13 @@
           "tests/framework/test_search_obligations_browser.py",
           "tests/framework/test_search_obligations_ui.py",
           "tests/framework/test_topic_core_gate.py",
-          "tests/framework/test_topic_core_workflow.py"
-        ]
+          "tests/framework/test_topic_core_workflow.py",
+          "src/edara/framework/execution/review_reference_recovery.py"
+        ],
+        "review_reference_completion": {
+          "protocol": "review-reference-completion/v1",
+          "boundary": "Complete only missing citations to the already assigned responsible version, using original ReviewPacket, reviewer profile and remaining R2 correction slots. Retain every prior scientific field, reference, failure and fee; revalidate through the original consumer. No new vote, budget or refreshed attempt allowance."
+        }
       },
       "acceptance": {
         "fixed_tests": [
@@ -38212,7 +38217,10 @@
           "tests/framework/test_read_reuse.py::test_execution_lookup_uses_roots_and_invalidates_on_a_new_successor",
           "tests/framework/test_read_reuse.py::test_atom_proof_reuse_keeps_negative_and_observes_changed_material",
           "tests/framework/test_read_reuse.py::test_catalog_walk_keeps_all_exact_paths_and_cannot_expand_review_scope",
-          "tests/framework/test_read_reuse.py::test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding"
+          "tests/framework/test_read_reuse.py::test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding",
+          "tests/framework/test_review_reference_recovery.py::test_append_only_preserves_negative_judgment_and_replays_without_spending",
+          "tests/framework/test_review_reference_recovery.py::test_last_slot_cannot_change_responsibility_or_rebuy_a_review",
+          "tests/framework/test_review_reference_recovery.py::test_unknown_correction_keeps_its_original_slot"
         ],
         "metrics": [
           {

@@ -7,7 +7,7 @@ constrains structure and references supplied by the actual frozen packet.
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
-from pydantic import Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 from ..domain.contracts import Contract, FrameworkError
 from ..research.models import TRANSITIONS
 
@@ -260,8 +260,33 @@ class LegacyQuestionTask(Contract):
     independent_work_remaining: bool = False
 
 
-class QuestionTask(LegacyQuestionTask):
+class UnstructuredQuestionTask(LegacyQuestionTask):
     requirements: tuple[dict, ...] = Field(default=(), exclude_if=lambda value: not value)
+
+
+def _resource_question_schema(schema):
+    from ..experiments.catalog import ResourceNeed
+    schema['allOf'] = [{
+        'if': {'properties': {'status': {'const': 'needs_resources'}}},
+        'then': {'properties': {'requirements': {'items': ResourceNeed.model_json_schema()}}},
+    }]
+
+
+class QuestionTask(UnstructuredQuestionTask):
+    model_config = ConfigDict(json_schema_extra=_resource_question_schema)
+
+    @model_validator(mode='after')
+    def typed_resource_requirements(self):
+        if self.status == 'needs_resources':
+            from ..experiments.catalog import ResourceNeed
+            for requirement in self.requirements:
+                ResourceNeed.model_validate(requirement)
+        return self
+
+
+def unstructured_question_schema():
+    """The delivered schema before resource requirements became conditional."""
+    return {**UnstructuredQuestionTask.model_json_schema(), "title": "QuestionTask"}
 
 
 def legacy_question_schema():
@@ -463,6 +488,8 @@ def validate_task(task, *, action, operation, kind, target, catalog, input_contr
     typ = task_type(action, operation, kind, target, input_contract=input_contract, disposition_contract=disposition_contract)
     if action == 'request_user_input' and frozen_schema == legacy_question_schema():
         typ = LegacyQuestionTask
+    elif action == 'request_user_input' and frozen_schema == unstructured_question_schema():
+        typ = UnstructuredQuestionTask
     try:
         value = typ.model_validate(task).model_dump(mode="json")
     except ValidationError as error:

@@ -63,12 +63,14 @@ def _selected(frozen):
 
 
 @pytest.mark.parametrize('version', [None, LEGACY_PACKET_VERSION, PACKET_VERSION])
-def test_frozen_question_schema_replays_without_accepting_schema_or_input_changes(version):
-    from edara.framework.policy.action_contract import legacy_question_schema
+@pytest.mark.parametrize('schema_kind', ['legacy', 'unstructured'])
+def test_frozen_question_schema_replays_without_accepting_schema_or_input_changes(version, schema_kind):
+    from edara.framework.policy.action_contract import legacy_question_schema, unstructured_question_schema
     from edara.framework.policy.selection_packet import verify_saved_selection
+    old_schema = (legacy_question_schema if schema_kind == 'legacy' else unstructured_question_schema)()
     view = _view()
     current = offers_from_view(view)
-    old = [o.model_copy(update={'task_schema': legacy_question_schema()})
+    old = [o.model_copy(update={'task_schema': old_schema})
            if o.action == 'request_user_input' else o for o in current]
     packet = _plain(_inline(old, view) if version is None else selection_packet(old, view, version=version))
     saved = {'user': json.dumps(packet)}
@@ -76,12 +78,16 @@ def test_frozen_question_schema_replays_without_accepting_schema_or_input_change
     replay = verify_saved_selection(saved, current, view)
     assert saved == before
     question = next(o for o in replay if o.action == 'request_user_input')
-    assert question.task_schema == legacy_question_schema()
+    assert question.task_schema == old_schema
     assert 'requirements' in next(o for o in current if o.action == 'request_user_input').task_schema['properties']
     from edara.framework.policy.offers import offer_to_decision
-    with pytest.raises(FrameworkError):
-        offer_to_decision(question, {'offer_id': question.offer_id, 'reason': 'A fixed request',
-            'research_task': {'question': 'Supply a resource', 'status': 'needs_resources', 'requirements': [{'kind': 'model'}]}})
+    selection = {'offer_id': question.offer_id, 'reason': 'A fixed request',
+        'research_task': {'question': 'Supply a resource', 'status': 'needs_resources', 'requirements': [{'kind': 'model'}]}}
+    if schema_kind == 'legacy':
+        with pytest.raises(FrameworkError):
+            offer_to_decision(question, selection)
+    else:
+        assert offer_to_decision(question, selection).parameters['requirements'] == [{'kind': 'model'}]
     changed = deepcopy(view); changed['budget']['remaining_microusd'] += 1
     with pytest.raises(FrameworkError):
         verify_saved_selection(saved, offers_from_view(changed), changed)
@@ -100,10 +106,12 @@ def test_frozen_question_schema_replays_without_accepting_schema_or_input_change
         verify_saved_selection({'user': json.dumps(mutated)}, current, view)
 
 
-def test_paid_legacy_selection_reuses_original_response_after_question_schema_change(db, monkeypatch):
-    from edara.framework.policy.action_contract import legacy_question_schema
+@pytest.mark.parametrize('schema_kind', ['legacy', 'unstructured'])
+def test_paid_legacy_selection_reuses_original_response_after_question_schema_change(db, monkeypatch, schema_kind):
+    from edara.framework.policy.action_contract import legacy_question_schema, unstructured_question_schema
+    old_schema = (legacy_question_schema if schema_kind == 'legacy' else unstructured_question_schema)()
     view = _view(); current = offers_from_view(view)
-    old = [o.model_copy(update={'task_schema': legacy_question_schema()})
+    old = [o.model_copy(update={'task_schema': old_schema})
            if o.action == 'request_user_input' else o for o in current]
     selected = _selected(old)
     sent = _http_transport(monkeypatch, selected)

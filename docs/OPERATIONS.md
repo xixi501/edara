@@ -84,6 +84,8 @@ v3 的合法推进路径围绕候选实际依赖：单篇下载失败记录为�
 
 如果完整交接已经送达而 Policy 仍改写同一作者任务，核对原 author-packet 回执中的实际输入。`author-material-wait/v1` 对已验证的 `evidence_needed` 禁止以新措辞重复购买相同材料上的作者工作，记录 `revision_no_progress` 并通过原重规划入口继续；新菜单显示 `author_material_required`。补充真实输入或按新 Review 依据调整上游设计后重新评估，不能重置旧失败、费用或未解决的科学要求。旧付费选择保留，尚未发送的重复作者动作可记录为未执行；已经发送或 unknown 的操作不受新工作拦截替代。
 
+新的资源请求在选择阶段按状态校验 requirements；若 needs_resources 给出自由文本对象，原有 Policy task 纠错可改为合法 ResourceNeed，再由原消费者绑定等待 job。两次纠错额度、预算和授权检查不变。历史已派发的无类型资源请求保留原失败，不自动重买问题或伪造资源；开发批次的后续新案例才使用修复后的冻结源码。
+
 若已付费的 `request_user_input` 因研究决策上下文被误按资源需求校验而隔离，修复消费者后通过既有技术恢复 preview/apply 重入原任务，保留原 question、options、requirements、失败和费用，不重新购买问题。`needs_user_decision` 的上下文保持原文；`needs_resources` 仍要求有效 ResourceNeed 和原等待任务，不能用决策上下文申请资源或扩大权限。 新的 Policy 输入使用 `research-user-response/v1` 保留已保存人类答复原文及其请求绑定；旧冻结请求仍按原投影核验，不重写历史。回答本身不授予预算，权限变化只能来自现有 respond 入口显式保存的 mandate_changes。
 
 广义研究树授权中的 Proposal→Plan 绑定是阶段交接，不缩减已授权的上游设计范围。新的 `research-tree-upstream-reopen/v1` 输入只允许在当前活动路径上，凭既有 qualified reopening 入口核验的新证据、独立下游 Review 或明确人类变更，重开合格 Idea/Method/Proposal。仍限原 allowed_artifact_kinds；普通 revise/fork、无新依据、非活动路径和窄 Plan-only 授权继续受阻。新上游版本必须重新独立评审，旧 Plan 因依赖失效而不能交付；正常阶段交接负责绑定新 Proposal，不改写旧授权、评审、费用或冻结菜单。
@@ -552,7 +554,7 @@ P333-X85替代“准备中所有设计细化必须先由用户选择调整方案
 
 Policy实验委派的live客户端必须绑定当前动作服务的同一SQLite连接。运行时原客户端可持有同库另一连接，委派只创建动作局部客户端，保留冻结profile、phase和预算，不改写共享客户端；不同数据库直接拒绝。ExperimentService仍核对客户端类型、连接对象、冻结角色配置、原R2回执及控制/预算，不以路径相同替代服务内绑定检查。
 
-历史Policy菜单按原请求的冻结schema回放。P333-X115把既有已交付schema恢复从单一preparation协议推广到所有已冻结OutputContract的Policy请求：先验证原包生成的完整输出schema与保存的合同一致，再恢复同一Offer的原schema；整个菜单、引用、观察和repair输入仍需完全相等。没有OutputContract的历史QuestionTask仍只接受完整匹配的旧schema（无requirements）。新请求使用当前schema；旧请求不能借恢复获得新字段权限。organize_evidence的problem_refs现在与其他ReadTask共用引用目录和字段诊断，错误引用只能通过原合同已授权的有界policy_task纠正，offer_id保持锁定。原失败、响应和费用保留；恢复后仍执行正常行动审计和科学Gate。原检索与处置须重新核对实际回执，不能把schema兼容直接当作完成证明。
+历史Policy菜单按原请求的冻结schema回放。P333-X115把既有已交付schema恢复从单一preparation协议推广到所有已冻结OutputContract的Policy请求：先验证原包生成的完整输出schema与保存的合同一致，再恢复同一Offer的原schema；整个菜单、引用、观察和repair输入仍需完全相等。没有OutputContract的历史QuestionTask仍只接受完整匹配的两种旧schema（无requirements、或无条件的requirements）。新请求使用当前schema；旧请求不能借恢复获得新字段权限。organize_evidence的problem_refs现在与其他ReadTask共用引用目录和字段诊断，错误引用只能通过原合同已授权的有界policy_task纠正，offer_id保持锁定。原失败、响应和费用保留；恢复后仍执行正常行动审计和科学Gate。原检索与处置须重新核对实际回执，不能把schema兼容直接当作完成证明。
 
 恢复预览必须区分paused/waiting与failed终态。普通RuntimeService.control和execution_scope仍拒绝failed执行直接resume；不得手工改jobs状态、清除失败或暗中新建执行。P333-X83 的 `policy-technical-recovery/v1` 处理原 Policy 决定已捕获并结算、preparation 本地客户端绑定失败且尚无 action operation/提交的情况；X127 复用同一协议处理上文精确核验的来源获取失败。它不开放通用失败重试。
 

@@ -44,6 +44,88 @@ def test_resource_requests_keep_strict_typed_requirements_and_task_binding():
     assert accepted.requirements == (need,)
 
 
+def test_resource_question_schema_rejects_untyped_needs_before_dispatch():
+    from jsonschema import Draft202012Validator
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.policy.action_contract import validate_task, unstructured_question_schema
+    task = {'status': 'needs_resources', 'question': 'Supply the missing research material?',
+            'requirements': CONTEXT}
+    schema = QuestionTask.model_json_schema()
+    assert not Draft202012Validator(schema).is_valid(task)
+    args = dict(action='request_user_input', operation=None, kind=None, target=None, catalog={})
+    with pytest.raises(FrameworkError) as caught:
+        validate_task(task, **args, frozen_schema=schema)
+    assert caught.value.diagnostics['correctable'] is True
+    assert all(item['field_path'].startswith('research_task.requirements')
+               for item in caught.value.diagnostics['failures'])
+    with pytest.raises(ValidationError):
+        QuestionTask.model_validate(task)
+    # Research-choice context is preserved; it is not converted to an authorization.
+    decision = {**task, 'status': 'needs_user_decision'}
+    assert Draft202012Validator(schema).is_valid(decision)
+    assert validate_task(decision, **args, frozen_schema=schema)['requirements'] == CONTEXT
+    # A historical response keeps its original schema and consumer failure, not a
+    # retrospectively tightened contract or silently manufactured ResourceNeed.
+    assert validate_task(task, **args, frozen_schema=unstructured_question_schema())['requirements'] == CONTEXT
+
+
+def test_valid_resource_question_reaches_bound_wait_without_authorizing_resources(research):
+    from jsonschema import Draft202012Validator
+    db, _, _, science, mandate = _science(research)
+    need = {'need_id': 'material-1', 'kind': 'material', 'reason': 'The bound research task needs a public input.'}
+    task = {'status': 'needs_resources', 'question': 'Supply the publicly checkable input?',
+            'requirements': [need], 'independent_work_remaining': False}
+    assert Draft202012Validator(QuestionTask.model_json_schema()).is_valid(task)
+    policy = ObservingPolicy(lambda view: decision_for(view, 'request_user_input', parameters=task))
+    result, dispatcher = run_policy(db, policy, steps=1)
+    assert result['status'] == 'needs_resources', result
+    assert [d['action'] for d in dispatcher.dispatched] == ['request_user_input']
+    saved = science.observation()['requests']
+    assert len(saved) == 1 and saved[0]['requirements'] == [need]
+    assert saved[0]['job_id'] and not saved[0]['answered']
+    assert science.mandate() == mandate
+
+
+def test_resource_question_uses_existing_offer_locked_correction_and_free_replay(research, monkeypatch):
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.p1a.client import LiveModelClient
+    from edara.framework.policy.model import PolicyModel
+    from edara.framework.policy.offers import offers_from_view, offer_to_decision
+    from tests.framework.test_execution_operations import _job, _raw
+    from tests.framework.test_p1a_live_ledger import _profile
+    from tests.framework.test_policy_offers import view
+    db = research[0]
+    observation = view(research)
+    offers = offers_from_view(observation)
+    chosen = next(o for o in offers if o.enabled and o.action == 'request_user_input')
+    good = {'offer_id': chosen.offer_id, 'reason': 'A bound material requirement remains unresolved.',
+            'research_task': {'question': 'Supply the missing public input?', 'status': 'needs_resources',
+                             'requirements': [{'need_id': 'material-1', 'kind': 'material',
+                                               'reason': 'The research comparison needs an identifiable input.'}]}}
+    bad = deepcopy(good); bad['research_task']['requirements'] = CONTEXT
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content']); sent.append(packet)
+        return _raw(prepared, model=profile.model, content=json.dumps(good if packet.get('mode') == 'policy_task' else bad))
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    policy = PolicyModel(LiveModelClient(db, _profile(), budget_microusd=200_000))
+    public = [o.model_dump(mode='json') for o in offers]
+    with execution_scope(db, kind='resource-question-fixture', budget_microusd=200_000,
+                         config={'profile': _profile().model_dump(mode='json')}):
+        _job(db, 'resource-question')
+        selected = policy.select(public, observation, job_id='resource-question')
+        assert selected.model_dump(mode='json') == good
+        assert offer_to_decision(chosen, selected).parameters['requirements'] == good['research_task']['requirements']
+        budget = RuntimeService(db.conn).budget()
+        assert policy.select(public, observation, job_id='resource-question') == selected
+        assert RuntimeService(db.conn).budget() == budget
+    assert len(sent) == 2 and sent[1]['locked_fields'] == {'offer_id': chosen.offer_id}
+    assert sent[1]['original_output'] == bad
+    assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='policy_selection'")['n'] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='output_correction'")['n'] == 1
+
+
 def test_context_neither_grants_resources_nor_changes_mandate_or_budget(research):
     db, _, _, science, mandate = _science(research)
     initialize(db.conn)

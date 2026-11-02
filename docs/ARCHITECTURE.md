@@ -82,6 +82,8 @@ Policy 精简观察保留原作者 `needs_policy` 的完整 `handoff`，包括�
 
 作者明确返回 `evidence_needed` 且内容未变时，`author-material-wait/v1` 复用原 author-packet 回执验证基础版本、原决定、输入摘要和旧工作指纹。材料指纹排除任务改写，保留目标、上游、证据、要求、资源和授权；同材料新请求在付费前沿既有 `revision_no_progress` 路径返回 Policy。新菜单根据原观察与当前科学材料绑定暂停同一版本修订，实际材料或上游设计变化后重新评估；已发送或 unknown 的原操作继续走原恢复，普通科学选择和原精确任务保护不变。
 
+新建 QuestionTask 的条件 schema 向 Policy 明示：`needs_resources` 的 requirements 必须满足既有 ResourceNeed（need_id、kind、reason 及允许的能力字段），`needs_user_decision` 则保留研究决策上下文。格式错误在派发前进入原有、锁定 offer_id 的有界 Policy task 纠错；不新增反思调用、不把上下文转换成资源授权。旧冻结 schema（无 requirements 或无条件 requirements）仍按原请求核验和消费，原失败与费用不改写。
+
 研究决策请求的 `needs_user_decision / requirements` 保留模型原样提供的上下文，不进入资源供给授权。只有 `needs_resources` 的 requirements 按 `ResourceNeed` 验证，并绑定原等待 task/job；资源供给入口继续检查请求状态、执行范围、原任务和独立授权。二者共用问题保存与人类答复机制，但研究决策的说明不能被当作资源清单或自动授权。 新的 Policy 输入使用 `research-user-response/v1` 保留已保存人类答复原文及其请求绑定；旧冻结请求仍按原投影核验，不重写历史。回答本身不授予预算，权限变化只能来自现有 respond 入口显式保存的 mandate_changes。
 
 广义研究树授权中的 Proposal→Plan 绑定是阶段交接，不缩减已授权的上游设计范围。新的 `research-tree-upstream-reopen/v1` 输入只允许在当前活动路径上，凭既有 qualified reopening 入口核验的新证据、独立下游 Review 或明确人类变更，重开合格 Idea/Method/Proposal。仍限原 allowed_artifact_kinds；普通 revise/fork、无新依据、非活动路径和窄 Plan-only 授权继续受阻。新上游版本必须重新独立评审，旧 Plan 因依赖失效而不能交付；正常阶段交接负责绑定新 Proposal，不改写旧授权、评审、费用或冻结菜单。

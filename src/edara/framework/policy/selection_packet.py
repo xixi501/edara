@@ -239,19 +239,19 @@ def verify_saved_selection(saved, frozen, observation, repair_error=None):
         entries={item['offer_id']:item for item in packet.get('offers',[])}
         frozen=[item.model_copy(update={'task_schema':task_schema(packet,entries[item.offer_id])})
                 if item.offer_id in entries else item for item in frozen]
-    # Question schemas predate resource requirements. Their content-addressed
+    # Question schemas predate conditional resource requirements. Their content-addressed
     # wire schema is the contract: recognize that exact historical shape only,
     # then still compare the complete menu, observation and repair input below.
-    from .action_contract import legacy_question_schema, QuestionTask
-    legacy = legacy_question_schema()
+    from .action_contract import legacy_question_schema, unstructured_question_schema, QuestionTask
+    historical = (legacy_question_schema(), unstructured_question_schema())
     current = QuestionTask.model_json_schema()
     delivered = {item["offer_id"]: item for item in packet.get("offers", [])}
     replay = []
     for item in frozen:
         original = delivered.get(item.offer_id)
         if (item.action == "request_user_input" and original
-                and item.task_schema == current and task_schema(packet, original) == legacy):
-            item = item.model_copy(update={"task_schema": legacy})
+                and item.task_schema == current and task_schema(packet, original) in historical):
+            item = item.model_copy(update={"task_schema": task_schema(packet, original)})
         replay.append(item)
     frozen = replay
     if packet.get("packet_version") is None:

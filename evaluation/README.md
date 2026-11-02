@@ -10,6 +10,8 @@
 
 `ideabench-run` 使用当前原生 Policy 至 independently reviewed Plan，`ideabench-export` 只读冻结确切 `Plan.hypothesis`（仅规范空白）与完整依赖。`num_hyp=1`、额外检索、开发集和缺失数量必须一起报告；这不是官方多候选条件下的可直接排名结果。预算为每题累计 7 美元，共 84 美元生成、12 美元外评、4 美元探针/恢复预留，unknown 与在途预留计入上限。
 
+资源请求的固定响应验收检查 needs_resources 的条件 schema、派发前有界纠错、精确等待任务绑定与免费重放；needs_user_decision 上下文和历史请求保持原契约。它不把格式修复计为科研通过。
+
 固定响应测试覆盖完整 bootstrap→来源准入→候选补检→Idea/Method/Proposal/Plan 独立 Review→冻结导出，以及重复启动拒绝、原请求恢复和缺失输出。文本评委接入覆盖三项原提示、实际返回模型、越界/重复/缺项、截断、unknown、预算耗尽和重放不重复收费。下载已完成但准入尚未发布的读取路径核对原 job/event/字节证明，禁止来源和超期材料继续拒绝。它们证明工程路径，不证明真实模型质量或科学有效性。
 
 外评入口为 `ideabench-freeze-evaluation`、`ideabench-judge`、`ideabench-semantic`。语义指标用官方 `microsoft/deberta-xlarge-mnli` 对目标摘要计算 BERTScore，同时保留 ROUGE/BLEU；排序用参考假设和唯一 Plan 假设。GPT-4o 尚未配置时保留 pending，不能将其分数填为零或称为完成外评。单次无对照开发运行不能证明指导收益、rubrics 优势、RSI 或 SOTA。

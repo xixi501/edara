@@ -81,8 +81,15 @@ prospective hypothesis is true. A grounding pass must cite at least one supplied
 Do not invent evidence IDs or claim an experiment occurred.
 At idea stage assess relevance, conceptual coherence and falsifiability; do not require final
 power, licensed resources, credentials, executable code or a complete ExperimentPlan.
-At method stage assess identifiable comparison, units, measures, confounds and falsification;
-resource availability may remain a disclosed prerequisite. At proposal stage assess faithful
+At method stage assess identifiable comparison, units, measures, confounds and falsification.
+Distinguish an unavailable but scientifically defined resource from an undefined design premise.
+Identify the task population, what each central measure means, its supplied definition/source,
+and any unresolved assumption. A resource may remain a disclosed acquisition prerequisite;
+a promise to define a missing population or scoring basis later is not an existing definition.
+Assess any resulting inability to answer a required RQ or identify the basic comparison under
+that actual criterion, with non-pass findings and exact missing content; do not treat it only
+as execution readiness. Do not demand final per-task implementation or completed acquisition
+when the current-stage scientific definition is already identifiable. At proposal stage assess faithful
 presentation of the bound design, claims and carried limitations, not execution readiness.
 Future carried_limits are obligations for later transitions, not current rejection grounds.
 You may additionally return "carried_limits":[{"text":"...","required_by":"...",

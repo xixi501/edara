@@ -480,7 +480,7 @@ def model_gate(conn, job_id, profile):
 
 def effect_gate(conn, job_id, definition):
     bound = binding_for(conn, job_id)
-    if bound is None or definition['kind'] not in {'docker', 'environment_probe', 'environment_prepare'}:
+    if bound is None or definition['kind'] not in {'docker', 'local_process', 'environment_probe', 'environment_prepare'}:
         return None
     binding, config = bound
     request = definition['request']

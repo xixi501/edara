@@ -285,6 +285,7 @@ class ActionSpec:
     output_kind: str = "problem"
     body_evidence: bool = False
     required_target: bool = False
+    bound_work: bool = False
 
 
 PROBLEMS = ReferenceField("problem_refs.*", ("problem",), ("properties", "problem_refs", "items"))
@@ -324,7 +325,7 @@ SPECS = {
     "request_user_input": ActionSpec(QuestionTask),
     "review_result": ActionSpec(ReviewTask, (PROBLEMS,), ("version",), "review", required_target=True),
     "synthesize_study": ActionSpec(AuthorTask, (PROBLEMS, EVIDENCE, MOTIVATION), ("version",), "artifact", True),
-    **{name: ActionSpec(ReadTask, (PROBLEMS,), ("version",)) for name in
+    **{name: ActionSpec(ReadTask, (PROBLEMS,), ("version",), bound_work=True) for name in
        ("prepare_resources", "implement_experiment", "verify_implementation", "execute_experiment", "analyze_result", "handoff_writing")},
 }
 TASKS = {name: spec.task for name, spec in SPECS.items()}
@@ -585,7 +586,8 @@ def binding_errors(action, kind, operation, target, parents, view):
     plan_scope = plan_only(view)
     proposal_id = (view.get('mandate') or {}).get('plan_proposal_version_id')
     proposal = versions.get(proposal_id)
-    if plan_scope and (action == 'author_artifact' or action == 'review_version' or
+    from .reopening import upstream_reopen
+    if plan_scope and not upstream_reopen(view, action, kind, operation, target) and (action == 'author_artifact' or action == 'review_version' or
                        action == 'conclude' and operation == 'plan_reviewed'):
         if not proposal or proposal.get('kind') != 'proposal' or proposal.get('eligibility', {}).get('qualification') != 'eligible':
             errors.append('authorized_proposal_ineligible')

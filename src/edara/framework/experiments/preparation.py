@@ -251,6 +251,17 @@ class PreparationCoordinator:
         from .tasks import ensure, transition, PROTOCOL as TASK_PROTOCOL
         task_id = ensure(self.conn, request)
         transition(self.conn,task_id,'running')
+        # Admit only exact frozen grants through the existing resource service.
+        # This lets system-owned preparation inspect supplied resource facts and
+        # inputs before deciding that a user must provide them again. Effects
+        # replay on the original job, so restart neither recopies nor repays.
+        if system_owned:
+            grants = effective_config(self.conn, execution_id=context['execution_id']).get('resource_grants', [])
+            if grants:
+                resources = [{**{k: g[k] for k in ('path', 'url', 'max_bytes', 'visibility', 'media_type') if g.get(k) is not None},
+                              'expected_sha256': g['sha256']} for g in grants]
+                self.service.prepare_resources({**request, 'resources': resources,
+                    'idempotency_key': request['idempotency_key'] + ':frozen-resource-grants'}, transport=transport)
         tools = PreparationTools(db_view(self.conn), backend=backend, transport=transport, root=self.service.root)
         if system_owned:
             from .tasks import recover_candidates

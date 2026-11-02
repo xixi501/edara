@@ -126,7 +126,7 @@ def selection_for(offers, choice):
                               if isinstance(value, str) else value for value in task.get("unresolved", [])]
         task["evidence_refs"] = evidence
     elif action == "request_user_input":
-        task = {key: params[key] for key in ("question", "status", "options", "independent_work_remaining") if key in params}
+        task = {key: params[key] for key in ("question", "status", "options", "requirements", "independent_work_remaining") if key in params}
     else:
         task = {"purpose": choice["reason"]}
     return OfferSelection(offer_id=offer["offer_id"], reason=choice["reason"], research_task=task)

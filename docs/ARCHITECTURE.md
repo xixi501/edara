@@ -2,7 +2,7 @@
 
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。
 
-`output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。
+`output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。
 
 新候选审核材料使用 `candidate-evidence/v2`。查询的逐平台 `source_results` 保留完整检索结果、失败和回执；仅当顶层 `works` 与逐平台结果按原顺序展开完全相同时，省去这个重复副本。不删查询、来源内容、反证或限制。当前材料与已冻结 v1 包完全相同则继续按 v1 投影，保持旧请求和审核身份；新材料生成新包、引用目录及绑定哈希，不能套用旧意见。
 
@@ -59,6 +59,20 @@ X130（冻结 v2）收敛主链约束和恢复。`research_scope.query_contract`
 主链仍使用原 Policy、R2 operation/attempt 与 `output-correction:<origin>:1|2`，没有新执行器。确定性的未声明字段投影先行，额外值保存在不可变解释回执中，不授予执行或科研权限。其余 schema 缺项、类型、引用和数量缺陷使用字段清单纠正；独立评估仅取得原冻结材料和待修字段，不取得前一报告的有效判断或文字。原已有效判断保持不变，补齐结果仍由原消费者和科学 Gate 决定。新响应与待发布响应共用 Core 正式消费边界；结构投影已完成时，预检不得再次把原额外字段列为可纠错任务。后续消费者否决已通过格式检查的纠错时，追加 `output-revalidation/v1`，保留原通过回执并仅消耗余下槽位。
 
 独立阶段 Reviewer 的纠错任务边界为已有 `research_review_attempts` 冻结槽位：普通纠错每个原输出最多两次，容量恢复与字段纠错仍共用原槽位；本页责任引用补全规定的已证明容量拒绝例外仅多一个引用槽。不同 Reviewer 不互相消耗次数；原 bundle、Reviewer 身份、材料及 operation 在重启／换 step 后继续复用，不能重新抽取有效科学判断。替换此前把整个多 Reviewer 动作的纠错合计当作单个 Reviewer 上限的实现，普通 Policy 任务与失败重规划的共享上限不变。
+
+结构恢复 v10（保留 v8/v9 原请求核验）复用本地投影器的中间结果，将表示转换与剩余字段修复组合；中间结果没有发布或科学资格。旧 v8 两个失败槽若被证明丢失了可确定的投影，且新投影严格减少坏字段，R2 可在同一原 operation 追加最多两个槽，总上限四次。原请求、局部成功补丁、失败、判断与费用均保留并重新验证，不按进程或新 job 刷新计数。新纠错请求只显示坏字段及其有限上下文；已有效的判断由服务端锁定，最终输出仍按冻结 schema 和原 R1 消费者验收。
+
+Policy 精简观察保留原作者 `needs_policy` 的完整 `handoff`，包括准确基础版本、需求类别和原因。`author-policy-handoff/v1` 从已有 outcome 投影当前版本的最近交接，携带原步骤和结果摘要；它不受最近三项 outcome 窗口截断，旧版本交接不冒充当前版本反馈。交接不是科学接受或派发授权，调度仍使用已有补证、科学选择和范围变更入口；换写请求不能视为补齐材料。冻结的旧模型请求保持原样，不补写历史交接、审核或费用。
+
+作者明确返回 `evidence_needed` 且内容未变时，`author-material-wait/v1` 复用原 author-packet 回执验证基础版本、原决定、输入摘要和旧工作指纹。材料指纹排除任务改写，保留目标、上游、证据、要求、资源和授权；同材料新请求在付费前沿既有 `revision_no_progress` 路径返回 Policy。新菜单根据原观察与当前科学材料绑定暂停同一版本修订，实际材料或上游设计变化后重新评估；已发送或 unknown 的原操作继续走原恢复，普通科学选择和原精确任务保护不变。
+
+研究决策请求的 `needs_user_decision / requirements` 保留模型原样提供的上下文，不进入资源供给授权。只有 `needs_resources` 的 requirements 按 `ResourceNeed` 验证，并绑定原等待 task/job；资源供给入口继续检查请求状态、执行范围、原任务和独立授权。二者共用问题保存与人类答复机制，但研究决策的说明不能被当作资源清单或自动授权。 新的 Policy 输入使用 `research-user-response/v1` 保留已保存人类答复原文及其请求绑定；旧冻结请求仍按原投影核验，不重写历史。回答本身不授予预算，权限变化只能来自现有 respond 入口显式保存的 mandate_changes。
+
+广义研究树授权中的 Proposal→Plan 绑定是阶段交接，不缩减已授权的上游设计范围。新的 `research-tree-upstream-reopen/v1` 输入只允许在当前活动路径上，凭既有 qualified reopening 入口核验的新证据、独立下游 Review 或明确人类变更，重开合格 Idea/Method/Proposal。仍限原 allowed_artifact_kinds；普通 revise/fork、无新依据、非活动路径和窄 Plan-only 授权继续受阻。新上游版本必须重新独立评审，旧 Plan 因依赖失效而不能交付；正常阶段交接负责绑定新 Proposal，不改写旧授权、评审、费用或冻结菜单。
+
+广义研究树的新观察若发现唯一 Plan 已由既有资格判定标为 `stale`，便不再将它投影为 `current_task`。当前上游问题、独立 Review 原文和引用保留在原研究观察中，避免旧 Plan 的单阶段过滤隐藏修订依据。未失效 Plan、窄 Plan-only 授权及不属于当前研究树的准备任务继续使用原投影；冻结观察与付费请求仍按其原 `wire_view` 重放，资格、费用和科学 Gate 不变。
+
+新发现或获授权的范围变化需要沿依赖路径定位最早定义受影响任务总体、比较或测量的节点，通过既有 reopening 修订并独立评审，再更新所有受影响的下游版本。复用 R1 的传递依赖失效判定；只改下游说明不算修改上游，未受影响节点保留。新的 Reviewer 指令要求在 Method 阶段区分“定义明确但尚未取得的资源”和“未明确的核心科学定义”，将后者对必答 RQ 或基本比较的影响如实评审，不能仅归类为未来资源准备。这不把所有 Method 细节升级为硬门槛，也不改写既有 Gate 分类、已冻结评审指令或历史意见。
 
 任务故障的材料摘要保留目标版本内容、依赖和证据，排除派生的 `eligibility` 进度；部分审核完成不能让同一失败消失。历史摘要先与原步骤的冻结 observation 核验，再投影同一材料摘要，原失败回执不改写。原审核任务的技术恢复仅排除该目标自身的资格进度；其他版本的审核状态、授权和材料仍须一致，并重新核对任务树内原 bundle 与当前 ReviewPacket 的完整绑定。真实材料变化仍要求重新观察和检查当前依赖。
 
@@ -304,7 +318,7 @@ bootstrap 后先取得当前授权链内的普通 Topic query 回执及事实性
 
 Plan 范围只有设计权限。profile、runtime 和实际资源/环境/Implementation/Backend/subject/Effect 入口均检查当前及原 job 冻结授权，拒绝实现、准备及实验副作用。前瞻性模型需求可以作为设计元数据保留，不授予执行权。Reviewer 材料仍由系统 ReviewPacket/ScopeProjector 构造。
 
-批次冻结每题目标，保留精确完成 execution、Plan、资格、结论、耗时及费用。`goal_verified` 表示交付证据有效；`completion_origin=this_execution` 才表示本批执行新完成，`prior_topic_record` 是旧交付复用。暂停/停止控制不被树终态覆盖。已保存的 Plan 树尚未提供后续切换到 preparation Policy 的回执迁移协议；独立人工授权命令仍保留，不能把修改 profile 当作已有树的升级授权。
+批次冻结每题目标，保留精确完成 execution、Plan、资格、结论、耗时及费用。`goal_verified` 表示交付证据有效；`completion_origin=this_execution` 才表示本批执行新完成，`prior_topic_record` 是旧交付复用。暂停/停止控制不被树终态覆盖。已完成的 Plan 树可在独立人工 preparation 授权后，使用 `reviewed-preparation-handoff/v1` 的只读 preview 与 R2 submit 回执进入同轮次后继 Policy。原 execution、冻结配置、完成结论和 Review 不变；DFS 追加包含原终态 cursor 的阶段事件，活动配置从回执投影。新阶段沿用准备协调器与 Designer/Review，保留原费用、unknown 占用和恢复计数；修改 profile 本身仍不构成升级授权，实验执行仍须独立的执行授权和 readiness Gate。
 
 ## 当前状态、合格后交接与定义来源（P333-X91）
 
@@ -348,6 +362,10 @@ Implementation通过put_draft_file、read_draft_file、list_draft_files逐文件
 
 ## 实验自主准备（P333-X77）
 
+同一 Topic 的检索要求按实际回执父链追溯，人工授权、程序阶段绑定和策略转换可以交替出现；不能按回执类型的固定顺序推定历史。新准备阶段用 R2 交接回执证明原合格 Plan 的绑定，后续准备中的 Plan 路径变化使用 `research-stage-handoff/v2`，原 `research-plan-handoff/v1` 按原记录验证。显式实验授权也保留原 Topic 检索依据；每条边仍核对原契约、要求、执行身份和命令回执，不把授权当作检索完成或科学合格。缺失或损坏的边保持阻塞。
+
+系统负责的准备任务首先通过现有 `prepare_resources` 服务消费精确冻结的 resource grants，让实际已有材料可被 agent 检查；原 Effect、内容哈希和可见范围照常验证。重启复用原资源回执，不重复下载或重置费用。此步骤不导入环境变量或未授权目录。
+
 准备是独立的`preparation`授权范围。P333-X85的`system-preparation/v1`明确用户只提供API、算力和访问权限；系统负责设计细化、获取或生成材料、实现、环境与合成验证。Policy把完整科学委派交给Implementation；遇到设计缺口用needs_design交回Designer并沿用独立Review，不再要求用户先选择revise_plan。常规工具衔接不增加Policy决策或行动审计。`preparation_ready`仅交付确切Plan、实现、资源、环境、验证与保守报价，不开放subject调用或正式实验。
 
 新准备packet冻结responsibility_policy、原delegated_task、阶段权限与PreparationStepV2。原Plan和原委派文本作为不可变依据保留，用户明确采用的新职责策略取代其中把准备产物交给用户的责任分配，不替代科学定义。系统提出并验证前瞻设计选择，不等于编造经验事实；改变Plan仍生成新版本并走现有单人Review。needs_design存入原preparation_steps，Policy可见同execution内的任务，Designer仅接收确切目标Plan的任务；原版本存在未解决设计任务时不能重复实施该版。
@@ -364,6 +382,12 @@ ExternalRequest仅描述model_api、compute_host或绑定已有资源的access_p
 
 环境配方由Implementation提出，在隔离容器内构建和合成验证；联网获取与离线构建分开。SSH仅连接用户指定主机与host key，凭据仅在宿主适配器使用；远端冻结输入经SFTP放入授权目录。GPU按明确设备选择并检查实际可见性。用户提供运行时与驱动，系统不安装宿主组件、不购云实例。环境事实保存image/build/probe原Effect证明；有配置不等于已安装，有成功输出不等于费用已结清。
 
+已有外层容器禁止嵌套 namespace 时，可显式选择 `nsjail://` 本地适配器。它复用同一 `ProgramRequest`、授权检查、R2 Effect、并发占用与结果回执，固定 NsJail 二进制、动态库和根文件清单的哈希；不模拟 Docker，也不退回宿主 shell。当前能力是单进程 CPU Python：chroot 后降权、清空环境和凭据、只读输入、禁 socket/fork、受限线程、地址空间和墙钟上限；只有预建结果及 Bridge 请求文件可写，输出另经总量校验。整个进程组属于独立会话，取消与超时终止它；未知启动保持原 intent，不重新启动。GPU、多进程测试框架、任意环境构建命令不属于此能力；实际探测和环境导入验证通过才发布能力或环境资格。
+
+Policy 的“仍有独立工作”判断读取动作登记中的 `bound_work` 及 artifact/review 输出类别，使用当前已启用、已绑定对象的菜单。历史已隔离的无关任务不能使合法准备动作消失；同目标技术等待、unknown、预算、依赖和科学 Gate 继续阻塞其对应动作。阶段完成项包括登记的 `preparation_ready`，不会因为旧判断仅认识 Plan 前阶段而提前结束。
+
+准备资格、准备授权及待审核作者输出的只读检查复用已有 `read_scope`。同一次检查内共享依赖、Review 与原响应的验证结果；检查结束即释放读取事务，下一次检查重新验证。完整依赖链的 live Review 检查按版本去重，所有依赖仍须满足原条件。缓存不跨越模型调用或副作用，预算、控制、owner 和发布权限继续读取当前状态；不增加跨步骤的“已通过”缓存。
+
 ImplementationBundle新增可选`execution_schedule`、`resource_inputs`、`node_schemas`。有限slots明确逻辑节点、模型、participant、样本、条件、轮次、重复及依赖，编译到现有Bridge，不做节点×所有条件的机械展开。compute前置按原Effect的Plan、implementation、输入hash、raw及结果验证，作者bundle不回填运行回执；系统另行组合有效调度。节点映射必须指向实际文件，运行消费者验证输入输出schema。subject只接收显式subject材料，executor/evaluator内容不混入；二进制材料用明确base64信封保留字节。
 
 新`preparation_step`输出契约允许同一原任务最多两次字段/工具参数纠正，合法action、原Plan、工具集合和权限保持冻结。旧v1、未知非空内容、截断、独立Review和subject不因此获得权限。科学修改仍产生新Plan并独立Review。技术验证绑定实际环境、计算配置和材料，后来的blocked验证不能被较早ready掩盖。最终准备回执仍须通过检索要求证明、资格、控制、资源与预算检查。
@@ -379,6 +403,8 @@ Bridge 的稳定槽位由 commitment、node、unit、condition、repetition 唯�
 该修复不等于完整Plan可执行。当前模型节点只支持模型依赖；compute前置回执消费、条件/多模型/多轮槽位展开、实现输入输出schema的实际校验仍须接通。真实执行前还应按资源角色投影，不能把executor/evaluator资源合并给被试。可复用现有ImplementationBundle、Backend、EffectService、ResourceService；不需要新增DAG框架。离线手工冻结的多节点fixture仅验证Bridge能力，不能冒充自动Plan编译或实际科研运行。
 
 ## 单次快照内的读取复用（P333-X75）
+
+任务原子绑定和发送前依赖检查各自划定纯读取阶段，复用同一快照内的父版本、独立 Review 和来源证明；任务登记写入在范围外，历史轮次与当前轮次的证明仍使用不同键。下次检查重新读取，不缓存 owner、控制或预算。模型和实验效果在耗时依赖校验后再次执行租约／控制检查，确认仍有派发权限才预留费用或记录启动意图；已有 unknown 和费用不受影响。该修复减少写锁内重复验证，未延长租约，也未把准备资格当成实验资格。
 
 科学观察和资格读取使用同一连接的一次SQLite读取快照，复用R1版本/资格/ReviewPacket、Review bundle及按原operation和消费者绑定的已验证回执。缓存按估算保留大小限制为64 MiB，同时最多2048项、单项最多1 MiB；超大或无法计量的对象不进入缓存，不能挤掉整批验证结果。默认参数、显式默认值及位置／关键字调用使用相同读取身份。外层读取结束即销毁，返回副本避免调用者修改污染。任意调用者事务保守绕过缓存；已核验的不间断原子命令（版本发布、审核准备、晋升、科研准入／结果／结论及路径事件）显式复用写入前的纯读取。首次本地写入后禁用余下范围的复用，事务/数据库/模式版本变化失效，不缓存异常。
 

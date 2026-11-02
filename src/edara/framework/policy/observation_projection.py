@@ -455,29 +455,54 @@ def policy_detail_refs(view):
 DECISION_PROJECTION = "policy-observation/v2"
 ATOM_DECISION_PROJECTION = "policy-observation/v3"
 RESEARCH_ONLY_PROJECTION = "policy-observation/v4"
+AUTHOR_HANDOFF_PROTOCOL = "author-policy-handoff/v1"
+USER_RESPONSE_PROTOCOL = "research-user-response/v1"
 
 
 def _fields(value, names):
     return {key: deepcopy(value[key]) for key in names if key in value} if isinstance(value, dict) else value
 
 
-def _decision_outcome(value):
+def _decision_outcome(value, *, author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL):
     result = _fields(value, ("step_id", "family_id", "admission_id", "execution_result", "research_progress",
         "effective_research_progress", "independently_checked", "resolved_problem_ids", "problem_ids", "material_changes"))
     body = value.get("result") or {}
     result["result"] = _fields(body, ("status", "code", "reason", "error", "version_id", "bundle_id",
-        "origin_version_id", "scientific_acceptance", "executed", "not_executed", "author_result"))
+        "origin_version_id", "scientific_acceptance", "executed", "not_executed", "author_result")
+        + (("handoff",) if author_handoff_protocol else ()))
     result["detail_ref"] = _detail("policy_decision", value.get("step_id"))
     return result
 
 
-def compact_decision_observation(view, *, atom_summary=False):
+def _author_handoffs(outcomes, current_version_ids):
+    """Retain exact current-version author feedback beyond the recent window."""
+    latest = {}
+    for outcome in outcomes:
+        body = outcome.get("result") or {}
+        handoff = body.get("handoff")
+        identity = body.get("version_id")
+        if (body.get("status") != "needs_policy" or body.get("author_result") != "unchanged"
+                or identity not in current_version_ids or not isinstance(handoff, dict)
+                or handoff.get("base_version_id") != identity):
+            continue
+        latest[identity] = {"version_id": identity, "step_id": outcome.get("step_id"),
+            "handoff": deepcopy(handoff), "result_sha256": _hash(body),
+            "detail_ref": _detail("policy_decision", outcome.get("step_id"))}
+    return list(latest.values())
+
+
+def compact_decision_observation(view, *, atom_summary=False, author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL,
+                                 user_response_protocol=USER_RESPONSE_PROTOCOL):
     """Current facts once; no admissions/input snapshots or recursively copied results.
 
     This is a wire-only projection. Current scientific meaning, unresolved
     findings and exact detail identities remain available without changing the
     authoritative snapshot or using model-generated summaries.
     """
+    if author_handoff_protocol not in {None, AUTHOR_HANDOFF_PROTOCOL}:
+        raise ValueError("Unsupported author handoff projection")
+    if user_response_protocol not in {None, USER_RESPONSE_PROTOCOL}:
+        raise ValueError("Unsupported user response projection")
     research_only = view.get("research_scope") is not None
     projection_version = (RESEARCH_ONLY_PROJECTION if research_only else
                           ATOM_DECISION_PROJECTION if atom_summary else DECISION_PROJECTION)
@@ -488,10 +513,12 @@ def compact_decision_observation(view, *, atom_summary=False):
         "active_candidate_artifact_ids", "budget", "search_availability", "search_limits", "research_scope",
         "core_evidence_budget", "task_failures", "task_constraint_protocol", "recovery_guidance",
         "atom_evidence_limits", "atom_evidence_targets", "atom_evidence_needs", "search_obligations", "literature_preferences", "retained_billing_liabilities",
-        "research_tree", "round_id", "research_round", "topic_core",
+        "research_tree", "upstream_reopen_protocol", "round_id", "research_round", "topic_core",
         "coverage_scope", "coverage_unavailable", "research_blockers", "requests", "rejected_conclusions",
-        "author_review_routing", "pending_author_reviews", "preparation_responsibility",
+        "author_review_routing", "pending_author_reviews", "author_material_waits", "preparation_responsibility",
         "preparation_guidance", "preparation_design_tasks", "preparation_task_runtime", "preparation_tasks"))
+    if user_response_protocol:
+        result["responses"] = deepcopy(view.get("responses", []))
     if research_only:
         result['atom_evidence_needs'] = [atom_research_memory(n, view) for n in view.get('atom_evidence_needs', [])]
     elif atom_summary:
@@ -542,6 +569,14 @@ def compact_decision_observation(view, *, atom_summary=False):
     result["problems"] = [_fields(item, ("problem_id", "family_id", "stage", "criterion", "question", "text",
         "required_action", "status", "target_type", "required_by", "source_ref", "severity", "feedback", "applicability", "blocking_current")) for item in view.get("problems", [])]
     current_version_ids = {item["version_id"] for item in artifacts}
+    if author_handoff_protocol:
+        result["author_handoffs"] = _author_handoffs(view.get("outcomes", []), current_version_ids)
+    if result.get("author_handoffs"):
+        result["author_handoff_guidance"] = (
+            "These are saved author handoffs for current versions, not scientific acceptance. "
+            "Resolve the reported evidence, scope or scientific-choice need through existing Policy actions "
+            "before resubmitting the same work. Rewording a request does not supply missing material; "
+            "do not assume an unavailable artifact is present. Preserve the original Review and authorization scope.")
     result["families"] = [_fields(item, ("family_id", "active", "counts_by_action", "accounting",
         "historical_accounting", "historical_admission_count", "auto_revision_count", "manual_version_count")) |
         {"admission_count": len(item.get("admissions", [])), "outcome_count": len(item.get("outcomes", [])),
@@ -557,7 +592,8 @@ def compact_decision_observation(view, *, atom_summary=False):
         latest = current_routes.get(item.get("family_id"), {})
         if item.get("window_id") == latest.get("window_id"):
             item["strategy"] = deepcopy(latest.get("strategy", {}))
-    result["outcomes"] = [_decision_outcome(item) for item in view.get("outcomes", [])[-3:]]
+    result["outcomes"] = [_decision_outcome(item, author_handoff_protocol=author_handoff_protocol)
+                          for item in view.get("outcomes", [])[-3:]]
     result["recent_steps"] = []
     inspected = False
     for step in view.get("recent_steps", [])[:5]:
@@ -569,7 +605,8 @@ def compact_decision_observation(view, *, atom_summary=False):
             body = {}
         if not isinstance(body, dict):
             body = {}
-        item["result"] = _fields(body, ("status", "code", "reason", "version_id", "bundle_id", "scientific_acceptance"))
+        item["result"] = _fields(body, ("status", "code", "reason", "version_id", "bundle_id", "scientific_acceptance")
+                                + (("author_result", "handoff") if author_handoff_protocol else ()))
         if step.get("action") == "inspect" and step.get("status") in {"done", "done_recovered", None} and not inspected:
             inspected = True
             exact = {key: deepcopy(value) for key, value in body.items() if key != "outcome"}
@@ -636,7 +673,10 @@ def compact_decision_observation(view, *, atom_summary=False):
         result["search_history"] = [_fields(item, ("job_id", "query", "status", "work_count", "partial"))
                                     for item in result["search_history"]]
         result["recent_steps"] = []
-    result["model_projection"] = {"version": projection_version, "full_observation_sha256": _hash(view),
+    result["model_projection"] = {"version": projection_version,
+        **({"author_handoff_protocol": author_handoff_protocol} if author_handoff_protocol else {}),
+        **({"user_response_protocol": user_response_protocol} if user_response_protocol else {}),
+        "full_observation_sha256": _hash(view),
         "omitted": {"duplicate_artifacts": "One authoritative research.artifacts list; candidates contain references only",
                     "family_admissions": "Historical full inputs remain on the family and original action jobs",
                     "historical_outcomes": max(0, len(view.get("outcomes", [])) - len(result["outcomes"])),

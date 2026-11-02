@@ -15,12 +15,59 @@ from .output_diagnostics import unknown_fields, selected_schema, _resolved, empt
 from .read_scope import memoized_read
 from .store import canonical, digest, row, rows, has_table
 
-PROTOCOL = 'output-correction/v8'
+LEGACY_PROTOCOL = 'output-correction/v8'
+CONTEXT_PROTOCOL = 'output-correction/v9'
+PROTOCOL = 'output-correction/v10'
+PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL}
 SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
 Do not repeat the prior report, change valid scientific judgments, invent evidence, or treat formatting as scientific acceptance.
 For a missing scientific check, independently assess only that check using the original materials. Negative findings are valid.
 An undeclared field may be removed from the executable object; its original content remains permanently recorded.'''
+CONTEXT_SYSTEM = SYSTEM + '''
+The system has already applied verified representation mappings. Repair every listed field exactly once.
+field_context contains the invalid value and, where safe, locked context from that same incomplete record.
+It is context for interpreting the field, not permission to rewrite other fields or scientific judgments.
+Preserve the meaning of obligations; do not move their deadlines merely to obtain an accepted report.'''
+
+
+def system_for(protocol):
+    return SYSTEM if protocol == LEGACY_PROTOCOL else CONTEXT_SYSTEM
+
+
+def normalized(previous, contract, request, *, protocol=PROTOCOL):
+    from .output_projection import projection_candidate
+    projected = projection_candidate(previous, contract, request, field_aliases=protocol != CONTEXT_PROTOCOL)
+    value = projected['payload'] if projected else previous
+    payload, _, changes = _project(value, contract)
+    return payload, [*(projected['changes'] if projected else []), *changes]
+
+
+def _field_context(previous, specs):
+    """Only a failed field's own record; never expose a valid reviewer finding."""
+    context = []
+    for spec in specs:
+        path = spec['path']
+        item = {'field': spec['field']}
+        try:
+            value = _get(previous, path)
+            if isinstance(value, dict) or isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
+                item['invalid_value_type'] = type(value).__name__
+            else:
+                item['invalid_value'] = deepcopy(value)
+        except (KeyError, IndexError, TypeError):
+            item['missing'] = True
+        if path:
+            parent = _get(previous, path[:-1])
+            if isinstance(parent, dict) and not {'verdict', 'decision', 'reason', 'required_changes'} & set(parent):
+                # Immediate siblings only. Do not copy unrelated nested reports.
+                unlocked = {s['path'][-1] for s in specs if s['path'] and s['path'][:-1] == path[:-1]}
+                siblings = {key: deepcopy(value) for key, value in parent.items()
+                    if key not in unlocked and isinstance(value, (str, int, float, bool))}
+                if siblings:
+                    item['locked_context'] = siblings
+        context.append(item)
+    return context
 
 
 def _pointer(path):
@@ -191,26 +238,85 @@ def _origin(conn, operation_id, *, preview=False):
     return operation, contract, proof, _project(proof['result'], contract)[0]
 
 
-def repair_material(origin, contract, proof, previous, number, *, collection_repair=True, capacity=None):
+def repair_material(origin, contract, proof, previous, number, *, collection_repair=True, capacity=None,
+                    protocol=PROTOCOL):
+    projection = []
+    if protocol != LEGACY_PROTOCOL:
+        previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
+        _, projection = normalized(proof['result'], contract, origin['request'], protocol=protocol)
     specs = specification(previous, contract, collection_repair=collection_repair)
-    return {'protocol': PROTOCOL, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
+    return {'protocol': protocol, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
         **({'collection_repair': 'empty-collections/v1'} if collection_repair and
            empty_collections(previous, contract.output_schema) else {}),
         'correction_number': number, 'source_raw_id': proof['raw_id'],
         'original_output_sha256': digest(proof['result']), 'previous_output_sha256': digest(previous),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
         'repair_specification': specs, 'output_schema': repair_schema(specs, contract),
+        **({'field_context': _field_context(previous, specs), 'projection': projection} if protocol != LEGACY_PROTOCOL else {}),
         **({'capacity_recovery': capacity} if capacity else {})}
+
+
+@memoized_read
+def slot_limit(conn, operation):
+    """A single bounded continuation for proved projection loss in legacy slots.
+
+    Both old failures, children, requests and partial results are verified first.
+    The new protocol has at most two additional slots, never a refreshed counter.
+    """
+    from .correction import _slot_operations
+    from .operations import OperationService
+    from .service import RuntimeService
+    if not has_table(conn, 'execution_processing') or not operation.get('request', {}).get('output_contract'):
+        return 2
+    contract = OutputContract.model_validate(operation['request']['output_contract'])
+    if not eligible(contract):
+        return 2
+    facts = rows(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version IN "
+        "('output-correction/v1:1','output-correction/v1:2') ORDER BY processor_version", (operation['operation_id'],))
+    if len(facts) != 2 or any(f['status'] != 'invalid' or
+            json.loads(f['result_json'] or '{}').get('protocol') != LEGACY_PROTOCOL for f in facts):
+        return 2
+    origin, contract, proof, previous = _origin(conn, operation['operation_id'])
+    ops = OperationService(conn)
+    for number, saved in enumerate(facts, 1):
+        fact = json.loads(saved['result_json'])
+        child = ops.get(fact['correction_operation_id'])
+        material = json.loads(child['request']['user'])
+        expected = repair_material(origin, contract, proof, previous, number,
+            collection_repair=material.get('collection_repair') == 'empty-collections/v1',
+            capacity=_capacity(conn, origin, number), protocol=LEGACY_PROTOCOL)
+        child_contract = OutputContract(role='output_correction', schema=expected['output_schema'],
+                                        semantic_validator='schema-fields/v1')
+        slot = RuntimeService(conn)._command(f"output-correction:{origin['operation_id']}:{number}", {
+            'origin_operation_id': origin['operation_id'], 'request_hash': origin['request_hash'],
+            'raw_hash': origin['raw']['raw_hash'], 'material': material})
+        if (material != expected or child['request']['system'] != SYSTEM or not slot or
+                child['request']['output_contract'] != child_contract.model_dump(mode='json', by_alias=True) or
+                saved['processing_id'] != 'process-' + digest([origin['operation_id'], proof['raw_id'],
+                    f'output-correction/v1:{number}'])[:32] or
+                _slot_operations(conn, slot['job_id']) != [{'operation_id': child['operation_id']}] or
+                saved['raw_id'] != proof['raw_id'] or fact['before'] != previous or fact['number'] != number):
+            raise FrameworkError('output_correction_receipt_conflict', 'Legacy projection recovery lost its frozen binding')
+        from ..domain.live import ModelProfile
+        validate_profile(conn, child['request'], ModelProfile.model_validate(child['profile']))
+        candidate = failed_candidate(conn, child, previous, contract, material)
+        if not strict_equal(candidate, fact['candidate']):
+            raise FrameworkError('output_correction_receipt_conflict', 'Legacy partial repair differs from captured bytes')
+        previous = candidate
+    candidate, changes = normalized(previous, contract, origin['request'])
+    before = {s['field'] for s in specification(previous, contract)}
+    after = {s['field'] for s in specification(candidate, contract)}
+    return 4 if changes and after and after < before else 2
 
 
 def _capacity(conn, origin, number):
     """Only an exact prior rejection can reduce the next original slot's cap."""
-    if number != 2:
+    if number < 2:
         return None
     from .correction import captured_capacity_failure, COMPLETION_CAPACITY_PROTOCOL
     from .operations import OperationService
     prior = row(conn, 'SELECT result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
-                (origin['operation_id'], 'output-correction/v1:1'))
+                (origin['operation_id'], f'output-correction/v1:{number-1}'))
     fact = json.loads(prior['result_json']) if prior else {}
     if not fact.get('capacity_failure'):
         return None
@@ -224,7 +330,7 @@ def _capacity(conn, origin, number):
 
 def validate_profile(conn, request, profile):
     material = json.loads(request['user'])
-    if material.get('protocol') != PROTOCOL:
+    if material.get('protocol') not in PROTOCOLS:
         return
     from .operations import OperationService
     from .correction import _completion_profile
@@ -249,20 +355,29 @@ def correct(client, operation_id, *, job_id, error):
         return saved['result']
     OperationService(conn)._binding(origin, job_id, publish=False)
     try:
-        for number in range(1, 3):
+        limit = slot_limit(conn, origin)
+        for number in range(1, limit + 1):
+            old = next((r for n, r in _history(conn, operation_id) if n == number), None)
+            protocol = PROTOCOL
+            if old:
+                from .correction import _slot_operations
+                calls = _slot_operations(conn, json.loads(old['result_json'])['job_id'])
+                if calls:
+                    protocol = json.loads(OperationService(conn).get(calls[0]['operation_id'])['request']['user'])['protocol']
+            if protocol != LEGACY_PROTOCOL:
+                previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
             specs = specification(previous, contract)
             if not specs:
                 raise OutputIssue('No structural defect remains; the scientific consumer must handle this output')
             capacity = _capacity(conn, origin, number)
-            material = repair_material(origin, contract, proof, previous, number, capacity=capacity)
+            material = repair_material(origin, contract, proof, previous, number, capacity=capacity, protocol=protocol)
             # Existing slot requests are immutable even after a process restart.
-            old = next((r for n, r in _history(conn, operation_id) if n == number), None)
             if old:
                 from .correction import _slot_operations
                 calls = _slot_operations(conn, json.loads(old['result_json'])['job_id'])
                 if calls:
                     material = json.loads(OperationService(conn).get(calls[0]['operation_id'])['request']['user'])
-                    if material.get('protocol') != PROTOCOL or material['previous_output_sha256'] != digest(previous):
+                    if material.get('protocol') not in PROTOCOLS or material['previous_output_sha256'] != digest(previous):
                         raise OutputIssue('Original correction slots are already consumed by another recovery')
             specs = material['repair_specification']
             child, saved_op = _child(conn, origin, number, material, job_id)
@@ -275,7 +390,7 @@ def correct(client, operation_id, *, job_id, error):
             child_client.profile = _completion_profile(origin, capacity['capacity'] if capacity else None)
             try:
                 with job_scope(client.db, child, reference_existing=True):
-                    patches = child_client.complete_json(SYSTEM, canonical(material), job_id=child,
+                    patches = child_client.complete_json(system_for(protocol), canonical(material), job_id=child,
                         kind='output_correction', operation_id=saved_op, output_contract=child_contract)
                 child_id = child_client.last_call_id
                 candidate = apply_fields(previous, patches, specs, contract)
@@ -290,7 +405,7 @@ def correct(client, operation_id, *, job_id, error):
                 if not isinstance(failure, OutputIssue) and not rejected:
                     raise
                 candidate = failed_candidate(conn, child_op, previous, contract, material)
-                _append(conn, origin, number, child_id, {'protocol': PROTOCOL, 'number': number,
+                _append(conn, origin, number, child_id, {'protocol': protocol, 'number': number,
                     'before': previous, 'candidate': candidate,
                     **({'capacity_failure': rejected} if rejected else {}),
                     'diagnostics': getattr(failure, 'diagnostics', {'code': failure.code, 'message': str(failure)})}, error=failure)
@@ -303,7 +418,7 @@ def correct(client, operation_id, *, job_id, error):
             require_job(conn, job_id, publish=True)
             from .service import RuntimeService
             RuntimeService(conn).check_job_dependencies(job_id)
-            payload = {'protocol': PROTOCOL, 'number': number, 'before': previous, 'after': decoded,
+            payload = {'protocol': protocol, 'number': number, 'before': previous, 'after': decoded,
                        'repair_specification': specs, 'original_output_sha256': digest(proof['result'])}
             processing_id = _append(conn, origin, number, child_id, payload)
             from .store import transaction, now
@@ -312,7 +427,7 @@ def correct(client, operation_id, *, job_id, error):
                              (canonical({'correction_receipt_id': processing_id, 'result': decoded}), now(), child))
             client.last_output_receipt = receipt(conn, operation_id, job_id=job_id)
             return decoded
-        raise OutputIssue('Two structural recovery attempts were exhausted', classification='correction_exhausted')
+        raise OutputIssue(f'All {limit} structural recovery attempts were exhausted', classification='correction_exhausted')
     finally:
         client.last_call_id = operation_id
 
@@ -327,7 +442,7 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         return None
     history = rows(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version LIKE ? ORDER BY processor_version",
                    (operation_id, LEDGER + ':%'))
-    values = [r for r in history if json.loads(r['result_json'] or '{}').get('protocol') == PROTOCOL]
+    values = [r for r in history if json.loads(r['result_json'] or '{}').get('protocol') in PROTOCOLS]
     if not any(r['status'] == 'valid' for r in values):
         return None
     if not include_superseded and any(r['status'] == 'valid' and r not in values and
@@ -342,17 +457,20 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         fact = json.loads(item['result_json']); number = fact['number']
         child = operations.get(fact['correction_operation_id'])
         request = child['request']; material = json.loads(request['user'])
+        protocol = material['protocol']
+        if protocol != LEGACY_PROTOCOL:
+            previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
         expected = repair_material(origin, contract, proof, previous, number,
             collection_repair=material.get('collection_repair') == 'empty-collections/v1',
-            capacity=_capacity(conn, origin, number))
+            capacity=_capacity(conn, origin, number), protocol=protocol)
         from ..domain.live import ModelProfile
         validate_profile(conn, request, ModelProfile.model_validate(child['profile']))
         slot = RuntimeService(conn)._command(f'output-correction:{operation_id}:{number}', {
             'origin_operation_id': operation_id, 'request_hash': origin['request_hash'],
             'raw_hash': origin['raw']['raw_hash'], 'material': material})
-        if (number != sequence or number > 2 or item['processor_version'] != f'{LEDGER}:{number}' or
+        if (number != sequence or number > slot_limit(conn, origin) or item['processor_version'] != f'{LEDGER}:{number}' or
                 item['processing_id'] != 'process-' + digest([operation_id, proof['raw_id'], f'{LEDGER}:{number}'])[:32] or
-                material != expected or request['system'] != SYSTEM or not slot or
+                material != expected or request['system'] != system_for(protocol) or not slot or
                 _slot_operations(conn, slot['job_id']) != [{'operation_id': child['operation_id']}] or
                 item['raw_id'] != proof['raw_id'] or fact['before'] != previous):
             raise FrameworkError('output_correction_receipt_conflict', 'Schema recovery lost its original field/slot binding')
@@ -366,7 +484,7 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         decoded = apply_fields(previous, child_receipt['result'], expected['repair_specification'], contract)
         from .output_contract import decode_output
         decoded = decode_output(decoded, contract)['payload']
-        expected_fact = {'correction_operation_id': child['operation_id'], 'protocol': PROTOCOL, 'number': number,
+        expected_fact = {'correction_operation_id': child['operation_id'], 'protocol': protocol, 'number': number,
             'before': previous, 'after': decoded, 'repair_specification': expected['repair_specification'],
             'original_output_sha256': digest(proof['result'])}
         if accepted is not None or not strict_equal(expected_fact, fact) or item['error_code'] is not None or item['error'] is not None:
@@ -374,7 +492,8 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         accepted = {**child_receipt, 'result': decoded, 'raw_result': proof['result'],
             'origin_operation_id': operation_id, 'correction_operation_id': child['operation_id'],
             'correction_number': number, 'correction_receipt_id': item['processing_id'],
-            'semantic_validation_required': True, 'metadata': {'schema_recovery': PROTOCOL,
+            'semantic_validation_required': True, 'metadata': {'schema_recovery': protocol,
+                **({'representation_projection': material.get('projection', [])} if protocol != LEGACY_PROTOCOL else {}),
                 'unconsumed_fields': [{'path': p, 'value': v} for p, v in unknown_fields(previous, contract.output_schema)]}}
     return accepted
 
@@ -425,23 +544,31 @@ def validate_request(conn, job_id, request):
     material = json.loads(request['user'])
     origin, contract, proof, previous = _origin(conn, material['origin_operation_id'])
     number = material.get('correction_number')
-    if number not in (1, 2) or request['system'] != SYSTEM:
+    protocol = material.get('protocol')
+    if (protocol not in PROTOCOLS or type(number) is not int or number < 1 or
+            number > (2 if protocol == LEGACY_PROTOCOL else slot_limit(conn, origin)) or
+            request['system'] != system_for(protocol)):
         raise FrameworkError('output_correction_unbound', 'Invalid schema recovery slot')
-    if number == 2:
+    for prior_number in range(1, number):
         prior = row(conn, "SELECT result_json FROM execution_processing WHERE operation_id=? AND processor_version=?",
-                    (origin['operation_id'], 'output-correction/v1:1'))
+                    (origin['operation_id'], f'output-correction/v1:{prior_number}'))
         if prior is None:
             raise FrameworkError('output_correction_unbound', 'Second repair needs its first retained failure')
         from .operations import OperationService
         fact = json.loads(prior['result_json'])
         child = OperationService(conn).get(fact['correction_operation_id'])
         validate_request(conn, child['job_id'], child['request'])
-        previous = failed_candidate(conn, child, previous, contract, json.loads(child['request']['user']))
+        old_material = json.loads(child['request']['user'])
+        if old_material['protocol'] != LEGACY_PROTOCOL:
+            previous, _ = normalized(previous, contract, origin['request'], protocol=old_material['protocol'])
+        previous = failed_candidate(conn, child, previous, contract, old_material)
         if not strict_equal(previous, fact.get('candidate')):
             raise FrameworkError('output_correction_unbound', 'Second repair must retain the verified first failure')
+    if protocol != LEGACY_PROTOCOL:
+        previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
     expected = repair_material(origin, contract, proof, previous, number,
         collection_repair=material.get('collection_repair') == 'empty-collections/v1',
-        capacity=_capacity(conn, origin, number))
+        capacity=_capacity(conn, origin, number), protocol=protocol)
     expected_contract = OutputContract(role='output_correction', schema=expected['output_schema'],
                                       semantic_validator='schema-fields/v1')
     if material != expected or request['output_contract'] != expected_contract.model_dump(mode='json', by_alias=True):
@@ -510,24 +637,29 @@ def preview(conn, operation_id):
             if fact['status'] == 'invalid' and len(calls) == 1:
                 child = OperationService(conn).get(calls[0]['operation_id'])
                 material = json.loads(child['request']['user'])
+                if material.get('protocol') in PROTOCOLS and material['protocol'] != LEGACY_PROTOCOL:
+                    original, _ = normalized(original, contract, origin['request'], protocol=material['protocol'])
                 candidate = failed_candidate(conn, child, original, contract, material)
                 if not strict_equal(candidate, json.loads(fact['result_json'])['candidate']):
                     return {'status': 'blocked', 'remaining_attempts': 0, 'reason': 'Repair candidate receipt mismatch'}
                 original = candidate
+        original, _ = normalized(original, contract, origin['request'])
         specs = specification(original, contract)
     from ..policy.failure_recovery import correction_allowance
-    remaining = min(2-used, correction_allowance(conn, operation))
+    limit = slot_limit(conn, operation)
+    remaining = min(limit-used, correction_allowance(conn, operation))
     quote = {}
     if not saved and not pending and remaining > 0:
         from .correction import _request_quote
         capacity = _capacity(conn, origin, used+1)
         material = repair_material(origin, contract, proof, original, used+1, capacity=capacity)
         child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')
-        quote = _request_quote(conn, origin, proof, material, child, SYSTEM, PROTOCOL,
+        quote = _request_quote(conn, origin, proof, material, child, system_for(PROTOCOL), PROTOCOL,
                                capacity=capacity['capacity'] if capacity else None)
     return {**quote, 'mode': 'schema_repair', 'status': 'corrected_pending_consumer' if saved else
             'available_to_original_consumer' if remaining > 0 or pending else 'exhausted',
             'remaining_attempts': max(0, remaining), 'consumer_valid': bool(saved),
+            'attempt_limit': limit, 'legacy_projection_continuation': limit > 2,
             'consumer_correctable': bool(specs), 'repair_fields': [s['field'] for s in specs],
             'existing_attempt_pending': pending,
             **({'recovery_kind': 'reduce_child_output_capacity', 'capacity_failure': capacity_failure,

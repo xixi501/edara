@@ -11,6 +11,7 @@ import time
 import uuid
 
 from ..domain.contracts import FrameworkError
+from .read_scope import read_scope
 from .store import canonical, digest, has_table, initialize, now, row, rows, transaction
 
 
@@ -190,6 +191,11 @@ class RuntimeService:
                 return self.get_execution(old["execution_id"])
             from .batch import guard_submission
             guard_submission(self.conn, command, frozen, idempotency_key, budget_microusd)
+            from ..policy import preparation_handoff as handoff
+            preparation_handoff = None
+            if frozen.get(handoff.FIELD) is not None:
+                preparation_handoff = handoff.validate_submission(self.conn, command, frozen,
+                    source=source, budget_microusd=budget_microusd)
             source_transition=None
             mainline_transition=None
             if frozen.get('mainline_transition') is not None:
@@ -216,7 +222,7 @@ class RuntimeService:
                 fresh_startup=(command.get('kind')=='topic_bootstrap' and source in {'human','cli'}
                     and frozen.get('round_id')==research_rounds.processing_scope(self.conn)
                     and frozen.get('processing_policy')==research_rounds.FRESH_PROCESSING)
-                if frozen.get('retained_billing_liabilities') is not None and ((source not in {'human', 'cli'} and (source, actor) != ('system', 'policy-commander')) or command.get('kind') != 'policy' and not fresh_startup and not core_completion):
+                if frozen.get('retained_billing_liabilities') is not None and ((source not in {'human', 'cli'} and (source, actor) != ('system', 'policy-commander')) or command.get('kind') != 'policy' and not fresh_startup and not core_completion and not preparation_handoff):
                     raise RuntimeControlError('retained_billing_continuation_invalid', 'Only explicit Policy, fresh startup or exactly authorized Core completion may retain the original rejection')
                 retention = preview(self.conn, frozen)
                 if not retention['valid']:
@@ -231,6 +237,8 @@ class RuntimeService:
                               (identity, source, actor, canonical(frozen), digest(frozen), now()))
             self.conn.execute("INSERT INTO execution_scopes VALUES(?,'topic','run',?,0)", ("run:" + identity, budget_microusd))
             receipt={"execution_id":identity,"job_id":identity}
+            if preparation_handoff:
+                receipt[handoff.FIELD] = handoff.record(self, preparation_handoff, identity, idempotency_key=idempotency_key)
             if mainline_transition:
                 receipt['mainline_transition'] = mainline.record(self, mainline_transition, identity,
                                                                 idempotency_key=idempotency_key)
@@ -332,7 +340,11 @@ class RuntimeService:
             self.conn.execute("UPDATE jobs SET execution_id=?,parent_job_id=COALESCE(parent_job_id,?),action_scope_id=?,origin=COALESCE(origin,?) WHERE job_id=?",
                               (execution_id, parent_job_id or execution_id, scope, root["source"], job_id))
             if job.get("input_bindings_json") is None:
-                bindings = self._job_bindings(job, parent, root["config"])
+                # Only this uninterrupted, pure read phase shares scientific
+                # proofs. Earlier job writes and later publication stay outside
+                # it; no owner, control or budget decision is memoized.
+                with read_scope(self.conn, stable_transaction=True):
+                    bindings = self._job_bindings(job, parent, root["config"])
                 self.conn.execute("UPDATE jobs SET input_bindings_json=? WHERE job_id=?", (canonical(bindings), job_id))
             return row(self.conn, "SELECT * FROM jobs WHERE job_id=?", (job_id,))
 
@@ -403,6 +415,10 @@ class RuntimeService:
 
     def check_job_dependencies(self, job_id):
         """Validate frozen scientific reads in the same transaction as send permission."""
+        with read_scope(self.conn, stable_transaction=True):
+            return self._check_job_dependencies(job_id)
+
+    def _check_job_dependencies(self, job_id):
         from .context import current_context
         context = current_context(self.conn)
         for check in (context or {}).get("effect_preconditions", ()):

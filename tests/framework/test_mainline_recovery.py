@@ -205,7 +205,9 @@ def test_exhausted_empty_collection_repairs_reuse_raw_without_resetting_slots(tm
             _job(db, 'empty-original'); client = LiveModelClient(db, _profile(), budget_microusd=200_000)
             with monkeypatch.context() as old:
                 old.setattr(output_diagnostics, 'project_empty_collections', lambda value, contract: (value, []))
-                old.setattr(shape_recovery, 'repair_material', lambda *a, **kw: material(*a, collection_repair=False))
+                old.setattr(shape_recovery, 'PROTOCOL', shape_recovery.LEGACY_PROTOCOL)
+                old.setattr(shape_recovery, 'repair_material', lambda *a, **kw: material(*a,
+                    collection_repair=False, protocol=shape_recovery.LEGACY_PROTOCOL))
                 with pytest.raises(OutputIssue, match='exhausted'):
                     client.complete_json('Independent task', '{}', job_id='empty-original',
                         kind=contract.role, output_contract=contract)

@@ -17,7 +17,7 @@ from ..execution.store import canonical, digest, has_table, now, row, rows, tran
 
 
 class EffectRequest(Contract):
-    kind: Literal["docker", "resource_download", "resource_copy", "environment_probe", "environment_prepare"]
+    kind: Literal["docker", "local_process", "resource_download", "resource_copy", "environment_probe", "environment_prepare"]
     request: dict
     quote_microusd: int = Field(default=0, ge=0, strict=True)
     capacity_key: str | None = None
@@ -163,6 +163,7 @@ class EffectService:
                     raise FrameworkError("resource_capacity_wait", "Capacity is held by an active or unknown operation")
             quote = definition["quote_microusd"]
             self.runtime.check_job_dependencies(context["job_id"])
+            self.runtime.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
             # Zero-cost local computation needs no monetary grant; paid effects do.
             if quote:
                 self.runtime.check_budget(context["execution_id"], context["action_scope_id"], quote)
@@ -232,6 +233,7 @@ class EffectService:
                 raise FrameworkError("effect_not_dispatchable", "No active claimed effect")
             if action != "cancel":
                 self.runtime.check_job_dependencies(context["job_id"])
+                self.runtime.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
             inserted = self.conn.execute("INSERT OR IGNORE INTO execution_effect_intents VALUES(?,?,?,?)",
                                          (effect_id, action, canonical(context["owner_token"]), now())).rowcount
             return bool(inserted)

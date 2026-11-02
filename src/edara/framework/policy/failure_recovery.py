@@ -319,6 +319,9 @@ def correction_allowance(conn, operation):
     """Share original task slots across replacement steps and process restarts."""
     capacity = operation.get('request', {}).get('capacity_recovery')
     intrinsic = 2
+    if not capacity:
+        from ..execution.shape_recovery import slot_limit
+        intrinsic = slot_limit(conn, operation)
     if capacity:
         from ..execution.correction import _history
         intrinsic = max(0, 2 - capacity['correction_number'] - len(_history(conn, operation['operation_id'])))
@@ -333,7 +336,8 @@ def correction_allowance(conn, operation):
     if has_table(conn, 'research_review_attempts') and row(conn,
             'SELECT attempt_id FROM research_review_attempts WHERE job_id=?', (origin['job_id'],)):
         from ..execution.correction import _history
-        return min(intrinsic, max(0, 2 - len(_history(conn, operation['operation_id']))))
+        limit = intrinsic
+        return min(limit, max(0, limit - len(_history(conn, operation['operation_id']))))
     if not has_table(conn, 'policy_steps'):
         return intrinsic
     job = operation['job_id']
@@ -373,4 +377,4 @@ def correction_allowance(conn, operation):
     slots = rows(conn, "SELECT result_json FROM execution_commands WHERE kind='output_correction'")
     used = sum(json.loads(r['result_json'])['job_id'] in job_ids for r in slots)
     consumed = max([reserved + used] + [r['model_rounds_used'] for r in previous if r['job_id'] in job_ids])
-    return min(intrinsic, max(0, 2 - consumed))
+    return min(intrinsic, max(0, intrinsic - consumed))

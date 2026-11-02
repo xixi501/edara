@@ -194,8 +194,12 @@ def _review_packet_echo(candidate, contract, request):
             'outer_packet_id': identity['packet_id'], 'packet_sha256': identity['packet_sha256']}
 
 
-def recover_projection(raw, contract, request, *, field_aliases=True):
-    """Return a complete schema-valid interpretation, or retain the original error."""
+def projection_candidate(raw, contract, request, *, field_aliases=True):
+    """Retain proved representation changes even when other fields remain invalid.
+
+    This is an intermediate value, never a validated output or permission to
+    publish. Consumers must still apply the frozen schema and scientific gate.
+    """
     from .output_wire import wire_schema
     candidate, changes, metadata = deepcopy(raw), [], {}
     short_alias_changes = []
@@ -290,6 +294,21 @@ def recover_projection(raw, contract, request, *, field_aliases=True):
         if empty:
             metadata['unconsumed_collection_members'] = empty
             changes.extend({'rule': 'frozen_empty_collection', **item} for item in empty)
+    return {'payload': candidate, 'metadata': metadata, 'changes': changes,
+            'recovery_protocol': (REVIEW_CHECK_ID_VERSION if check_id_changes else
+                EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
+                ATOMIZER_LIMITATION_VERSION if limitation_changes else
+                FIELD_ALIAS_VERSION if any(c['rule'] == 'unique_packet_field_alias' for c in short_alias_changes) else
+                EVIDENCE_ALIAS_VERSION if short_alias_changes else
+                'output-explanatory-projection/v1' if annotations else PROJECTION_VERSION)}
+
+
+def recover_projection(raw, contract, request):
+    """Return a complete schema-valid interpretation, or retain the original error."""
+    projected = projection_candidate(raw, contract, request)
+    if projected is None:
+        return None
+    candidate, metadata, changes = (projected[key] for key in ('payload', 'metadata', 'changes'))
     try:
         value = decode_output(candidate, contract)
     except OutputIssue:
@@ -310,9 +329,4 @@ def recover_projection(raw, contract, request, *, field_aliases=True):
         return None
     return {**value, "metadata": {**metadata, **value["metadata"]},
             "changes": [*changes, *value["changes"]],
-            "recovery_protocol": (REVIEW_CHECK_ID_VERSION if check_id_changes else
-                                  EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
-                                  ATOMIZER_LIMITATION_VERSION if limitation_changes else
-                                  FIELD_ALIAS_VERSION if any(c['rule'] == 'unique_packet_field_alias' for c in short_alias_changes) else
-                                  EVIDENCE_ALIAS_VERSION if short_alias_changes else
-                                  "output-explanatory-projection/v1" if annotations else PROJECTION_VERSION)}
+            "recovery_protocol": projected['recovery_protocol']}

@@ -1,0 +1,86 @@
+{
+  "schema_version": "engineering-verification/v1",
+  "feature_id": "P333-X77",
+  "verification": {
+    "status": "accepted_engineering",
+    "baseline_commit": "eebf41ba0526224856b1d26eb8f65d0c62476c7b",
+    "source_inputs": [
+      {
+        "path": "src/edara/framework/experiments/backend.py",
+        "sha256": "02c3b5ba327d93022d17e3a9696b59e9a8a5def494dcf54bacc658669c2bbf5f"
+      },
+      {
+        "path": "src/edara/framework/experiments/local_backend.py",
+        "sha256": "b951d5184268f9b15af890a755ef319c35760832deb04716cb8a892c9d71c9ee"
+      },
+      {
+        "path": "src/edara/framework/experiments/effects.py",
+        "sha256": "dfb8a872ec8726bf66a850d9ac549b6000f5104c9a7ece2b53ce750688f4f08c"
+      },
+      {
+        "path": "src/edara/framework/experiments/preparation_tools.py",
+        "sha256": "88f8aabd2459c7f8764b5b8bb8ecdcd9717d9861e61cf9abbb06496e199bc47f"
+      },
+      {
+        "path": "src/edara/framework/experiments/service.py",
+        "sha256": "28d1bb3c9294098b4e8bafc07ddad24ab2b05da0955d34bd6601bbdb0c06293a"
+      },
+      {
+        "path": "src/edara/framework/execution/shared_capacity.py",
+        "sha256": "5b87a83873e080c7a1d3ca3aa93890ecb5852888ff73adf27525cdd9b7c92f96"
+      },
+      {
+        "path": "src/edara/framework/policy/action_contract.py",
+        "sha256": "8016efe75906882168c75e0bb3f9a71b584dcf6f309953c3dfdd82a54305dbf0"
+      },
+      {
+        "path": "src/edara/framework/policy/offers.py",
+        "sha256": "9f4a8489773274ccd7a8945b35f818aa02828c20397c89f460e7bd8f83d8c5d9"
+      },
+      {
+        "path": "tests/framework/test_local_experiment_backend.py",
+        "sha256": "0dca04680aae1e2a8131fab9666d9f2d3a3016b53cf9ee58d0bc86f1bc432b9c"
+      },
+      {
+        "path": "tests/framework/test_reviewed_preparation_handoff.py",
+        "sha256": "b371d22cd94fbf448d86e99240dad2479281ba25df9283239ca447e400c37125"
+      }
+    ],
+    "scope": "Namespace-free CPU Python backend with actual local isolation tests and original R2 effect replay; preparation work after historical task isolation. No GPU or scientific experiment acceptance.",
+    "verification": {
+      "initial_backend": {
+        "passed": 39,
+        "skipped": 1,
+        "seconds": 5.42
+      },
+      "handoff_and_recovery": {
+        "passed": 63,
+        "skipped": 0,
+        "seconds": 38.57
+      },
+      "final_integration": {
+        "passed": 94,
+        "skipped": 1,
+        "seconds": 129.82,
+        "skip_reason": "Docker engine not configured; actual NsJail tests ran"
+      }
+    },
+    "readonly_historical_preview": {
+      "changes": 0,
+      "provider_calls": 0,
+      "old_concrete_work": false,
+      "corrected_concrete_work": true,
+      "eligible_preparation_offer": true
+    },
+    "not_verified": [
+      "GPU access",
+      "multi-process benchmark harnesses",
+      "arbitrary environment shell builds",
+      "real scientific results"
+    ],
+    "failed_attempts_retained": [
+      "Static/Python policy bring-up failures before final successful capability tests",
+      "One test command named a nonexistent test file; no tests ran; corrected command passed"
+    ]
+  }
+}

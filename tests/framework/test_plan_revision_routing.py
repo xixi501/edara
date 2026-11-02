@@ -103,7 +103,7 @@ def test_explicit_legacy_requirement_split_preserves_source_and_never_claims_com
     assert unclassified['design_requirements']==[original]
 
 
-@pytest.mark.parametrize('unchanged,interruption',[(False,None),(False,'revision_saved'),(True,None),('needs_policy',None)])
+@pytest.mark.parametrize('unchanged,interruption',[(False,None),(False,'revision_saved'),(True,None),('needs_policy',None),('evidence_needed',None)])
 def test_plan_review_continues_designer_without_another_policy_decision(research,monkeypatch,unchanged,interruption):
     db,service,science,proposal,_=prepared_proposal(research,monkeypatch)
     authorize_plan(db,service,science,proposal)
@@ -126,8 +126,8 @@ def test_plan_review_continues_designer_without_another_policy_decision(research
         if packet.get('author_contract_version') in {'experiment-plan-design/v3','experiment-plan-design/v4'}:
             result['resource_requirements']={}
             if packet.get('target'):
-                if unchanged == 'needs_policy':
-                    return {'base_version_id':packet['base_version_id'],'needs_policy':'scientific_choice',
+                if unchanged in ('needs_policy', 'evidence_needed'):
+                    return {'base_version_id':packet['base_version_id'],'needs_policy':'evidence_needed' if unchanged == 'evidence_needed' else 'scientific_choice',
                             'reason':'The two prospective interpretations require an explicit scientific route choice.'}
                 analysis=deepcopy(packet['target']['analysis'])
                 if not unchanged:analysis['aggregation']='Sum each paired difference and divide by the fixed case count.'
@@ -157,6 +157,12 @@ def test_plan_review_continues_designer_without_another_policy_decision(research
         original_select=policy.select
         def choose(offers,observation,**kwargs):
             if len(authors)>1:
+                if unchanged == 'evidence_needed':
+                    waits = observation['author_material_waits']['items']
+                    assert len(waits) == 1
+                    revisions = [o for o in offers if o['action'] == 'author_artifact'
+                                 and o.get('operation') == 'revise' and o.get('target_version') == waits[0]['version_id']]
+                    assert revisions and all(not o['enabled'] and 'author_material_required' in o['blocking_reasons'] for o in revisions)
                 raise FrameworkError('fixture_policy_handoff','Unchanged scientific output returned to Policy')
             return original_select(offers,observation,**kwargs)
         monkeypatch.setattr(policy,'select',choose)

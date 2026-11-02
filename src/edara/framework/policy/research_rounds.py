@@ -557,7 +557,10 @@ def validate_submission(conn, command, config):
         expected_scope = for_policy(stored.get('request', {}).get('research_scope'), config.get('evidence_search_policy'))
         if for_policy(config.get('research_scope'), config.get('evidence_search_policy')) != expected_scope:
             raise FrameworkError('research_round_scope_conflict', 'The execution must retain its exact focused research scope')
-        if config.get('authorization_scope') != 'research_plan' or config.get('research_tree', {}).get('completion_target') != 'plan_reviewed':
+        from . import preparation_handoff
+        if config.get(preparation_handoff.FIELD) is not None:
+            preparation_handoff.parent_binding(conn, config)  # Runtime submit validates the live Gate atomically.
+        elif config.get('authorization_scope') != 'research_plan' or config.get('research_tree', {}).get('completion_target') != 'plan_reviewed':
             raise FrameworkError('research_round_scope_conflict', 'This round authorizes research only through plan_reviewed')
         frozen_source_policy=_latest_source_policy(conn,identity)
         requested_source_policy=config.get('source_selection_policy')

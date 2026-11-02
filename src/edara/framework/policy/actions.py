@@ -12,7 +12,7 @@ from ..domain.contracts import Contract, FrameworkError
 from ..domain.review_packet import _filter_artifact
 from ..execution.context import current_context, job_scope, require_job
 from ..execution.output_catalog import semantic_failure
-from ..execution.read_scope import scoped_read
+from ..execution.read_scope import read_scope, scoped_read
 from ..p1a.db import now
 from ..p2.models import MethodDraft, P2IdeaDraft
 from ..p3.models import ProposalDraft
@@ -63,6 +63,7 @@ class ResearchActions:
     def _check(self, decision):
         from . import research_tree as tree
         tree.check_action(self.db.conn, decision)
+        view = {}
         if decision.get("action_contract_version"):
             from .action_contract import require_decision
             if decision.get('action') == 'author_artifact' and decision.get('artifact_kind') == 'experiment_plan':
@@ -98,7 +99,10 @@ class ResearchActions:
             if not parent or (self.research.head(parent["artifact_id"]) or {}).get("version_id") != identity:
                 raise FrameworkError("dependency_stale", "A delegated parent is no longer current")
         mandate = self.science.mandate() or {}
-        if mandate.get("plan_proposal_version_id") and decision.get("action") in {"author_artifact", "review_version"}:
+        from .reopening import upstream_reopen
+        reopening_upstream = upstream_reopen(view, decision.get('action'), decision.get('artifact_kind'),
+            'reopen' if (decision.get('parameters') or {}).get('reopen_basis') else '', decision.get('target_version'))
+        if mandate.get("plan_proposal_version_id") and not reopening_upstream and decision.get("action") in {"author_artifact", "review_version"}:
             proposal_id = mandate["plan_proposal_version_id"]
             if decision.get("mandate_version") != mandate["mandate_version"]:
                 raise FrameworkError("stale_snapshot", "The Plan-only mandate changed")
@@ -760,6 +764,15 @@ class ResearchActions:
         return self.research._material("gap", identity)
 
     def _author_packet(self, decision, *, persist=False):
+        # Creating an Idea motivation can write and commit. Other author packet
+        # assembly is pure: share its existing proof reads until it returns,
+        # before packet persistence, quoting or any model call.
+        if decision['artifact_kind'] == 'idea' and persist:
+            return self._build_author_packet(decision, persist=persist)
+        with read_scope(self.db.conn):
+            return self._build_author_packet(decision, persist=persist)
+
+    def _build_author_packet(self, decision, *, persist=False):
         kind = decision["artifact_kind"]
         packet = self._packet(decision, kind=kind)
         if kind == "idea":
@@ -941,14 +954,15 @@ class ResearchActions:
                    "proposal": self.dispatcher.p3_editor, **self.dispatcher.experiment_clients}
         if kind not in clients or clients[kind] is None:
             raise FrameworkError("author_not_configured", "Configure the author for the exact requested artifact kind")
-        _, previous = self._check(decision)
-        if previous:
-            qualification = self.research.eligibility(previous["version_id"])
-            if (qualification.get("review_bundle_id") and not qualification.get("review_completed")
-                    and evaluate_bundle(self.db.conn, qualification["review_bundle_id"])["status"] in {"pending", "unavailable"}):
-                raise FrameworkError("review_unavailable", "Recover the existing review operation before revising its target")
-            if previous["kind"] != kind:
-                raise FrameworkError("invalid_artifact", "Revision cannot change the artifact kind")
+        with read_scope(self.db.conn):
+            _, previous = self._check(decision)
+            if previous:
+                qualification = self.research.eligibility(previous["version_id"])
+                if (qualification.get("review_bundle_id") and not qualification.get("review_completed")
+                        and evaluate_bundle(self.db.conn, qualification["review_bundle_id"])["status"] in {"pending", "unavailable"}):
+                    raise FrameworkError("review_unavailable", "Recover the existing review operation before revising its target")
+                if previous["kind"] != kind:
+                    raise FrameworkError("invalid_artifact", "Revision cannot change the artifact kind")
         packet = self._author_packet_for_job(decision, job)
         from .author_review import reject_repeated_author, bind_author_task, author_result
         reject_repeated_author(self.db.conn, packet, job)

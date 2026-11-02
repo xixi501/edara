@@ -73,11 +73,46 @@ def validate_experiment_config(value):
         raise ValueError("Dependency environment ID must identify an immutable manifest")
     if type(dependency_limit) is not int or not 0 < dependency_limit <= 1073741824:
         raise ValueError("Dependency byte limit must be a positive integer no larger than 1 GiB")
-    result = {**DockerConfig.model_validate(value).model_dump(mode="json"), "limits": limits.model_dump(mode="json")}
+    if str(value.get('endpoint', '')).startswith('nsjail:'):
+        from .local_backend import NsJailConfig
+        config_type = NsJailConfig
+    else:
+        config_type = DockerConfig
+    result = {**config_type.model_validate(value).model_dump(mode="json"), "limits": limits.model_dump(mode="json")}
     if dependency_id is not None:
         result["dependency_environment_id"] = dependency_id
     result["dependency_bytes_limit"] = dependency_limit
     return result
+
+
+def backend_for(conn, root, config):
+    """One backend selection for preparation, verification and execution."""
+    if str(config.get('endpoint', '')).startswith('nsjail:'):
+        from .local_backend import NsJailBackend
+        return NsJailBackend(conn, root, config)
+    return DockerBackend(conn, root, config)
+
+
+def authorize_program(conn, job_id, program, config, limits, dependency_id=None, dependency_limit=0):
+    """The same authority and finite program contract apply to every backend."""
+    from .responsibility import deny_plan_execution, preparation_authorized
+    from ..execution.service import RuntimeService
+    deny_plan_execution(conn, job_id=job_id)
+    context = require_job(conn, job_id)
+    runtime_config = RuntimeService(conn).get_execution(context['execution_id'])['config']
+    if runtime_config.get('authorization_scope') in {'preparation', 'research_preparation'} and program.task_kind in {'experiment', 'analysis'}:
+        raise FrameworkError('experiment_not_authorized', 'Preparation cannot execute research or empirical analysis')
+    if runtime_config.get('authorization_scope') == 'research_preparation' and not preparation_authorized(conn, runtime_config):
+        raise FrameworkError('preparation_not_authorized', 'Research preparation requires its active reviewed Plan binding')
+    if not set(program.gpu_devices) <= set(config.gpu_devices):
+        raise FrameworkError('environment_limit_exceeded', 'Program requests an unauthorized GPU')
+    if program.environment_id != config.environment_id or program.image_id not in {None, config.image_id}:
+        raise FrameworkError('environment_identity_conflict', 'Program does not bind the prepared image/environment')
+    if any(getattr(program.limits, name) > getattr(limits, name) for name in Limits.model_fields):
+        raise FrameworkError('environment_limit_exceeded', 'Program exceeds its frozen environment limits')
+    if program.dependencies and (program.dependencies.size_bytes > dependency_limit or program.dependency_environment_id != dependency_id):
+        raise FrameworkError('environment_limit_exceeded', 'Dependency installation differs from its frozen manifest/capacity')
+    return context
 
 
 def quote_compute(config, *, timeout_seconds=None):
@@ -363,25 +398,9 @@ class DockerBackend:
             raise FrameworkError("container_identity_conflict", "Container has unapproved host access or retention settings")
 
     def prepare(self, job_id, request):
-        from .responsibility import deny_plan_execution
-        deny_plan_execution(self.conn, job_id=job_id)
         program = ProgramRequest.model_validate(request)
-        context = require_job(self.conn, job_id)
-        runtime_config = self.effects.runtime.get_execution(context["execution_id"])["config"]
-        if runtime_config.get("authorization_scope") in {"preparation", "research_preparation"} and program.task_kind in {"experiment", "analysis"}:
-            raise FrameworkError("experiment_not_authorized", "Preparation cannot execute research or empirical analysis")
-        if runtime_config.get("authorization_scope") == "research_preparation":
-            from .responsibility import preparation_authorized
-            if not preparation_authorized(self.conn, runtime_config):
-                raise FrameworkError("preparation_not_authorized", "Research preparation requires its active reviewed Plan binding")
-        if not set(program.gpu_devices) <= set(self.config.gpu_devices):
-            raise FrameworkError("environment_limit_exceeded", "Program requests an unauthorized GPU")
-        if program.environment_id != self.config.environment_id or program.image_id not in {None, self.config.image_id}:
-            raise FrameworkError("environment_identity_conflict", "Program does not bind the prepared image/environment")
-        if any(getattr(program.limits, name) > getattr(self.limits, name) for name in Limits.model_fields):
-            raise FrameworkError("environment_limit_exceeded", "Program exceeds its frozen environment limits")
-        if program.dependencies and (program.dependencies.size_bytes > self.dependency_bytes_limit or program.dependency_environment_id != self.dependency_environment_id):
-            raise FrameworkError("environment_limit_exceeded", "Dependency installation differs from its frozen manifest/capacity")
+        authorize_program(self.conn, job_id, program, self.config, self.limits,
+                          self.dependency_environment_id, self.dependency_bytes_limit)
         require_job(self.conn, job_id)
         self.probe()
         effect_id = "docker-" + digest([program.commitment_id, program.node_id, program.task_kind])[:40]

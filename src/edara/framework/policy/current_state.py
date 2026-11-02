@@ -80,6 +80,15 @@ def _plan(conn, observation):
     if not seed and mandate.get('target_stage') != 'experiment_plan': return None
     if len(plans) != 1: return None
     selected = deepcopy(plans[0])
+    tree = observation.get('research_tree') or {}
+    if (tree.get('enabled') and tree.get('authorization_scope') == mandate.get('authorization_scope')
+            and mandate.get('authorization_scope') in {'research_plan', 'research_preparation'}
+            and set(mandate.get('allowed_artifact_kinds', [])) & {'idea', 'method', 'proposal'}
+            and selected.get('eligibility', {}).get('qualification') == 'stale'):
+        # A superseded or unqualified upstream dependency makes this Plan a
+        # historical work object, not a scope filter for current research.
+        # Only fresh observations enter here; frozen packets keep wire_view.
+        return None
     if conn is not None:
         from ..research.service import ResearchService
         saved = ResearchService(conn).get_version(selected['version_id'])

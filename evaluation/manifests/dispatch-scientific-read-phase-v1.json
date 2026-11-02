@@ -1,0 +1,82 @@
+{
+  "schema_version": "engineering-verification/v1",
+  "feature_id": "P333-X75",
+  "verification": {
+    "status": "in_progress",
+    "baseline_commit": "ca9f6d5efa52c76f2873693714992d5395153d49",
+    "source_inputs": [
+      {
+        "path": "src/edara/framework/execution/service.py",
+        "sha256": "a8285187026d0396d8eb9d9f6dc2d87eb1438df4f095f7fd013a0b81b2cf05fd"
+      },
+      {
+        "path": "src/edara/framework/execution/operations.py",
+        "sha256": "652e44cba424e7b7e0dad5012628e80b646e0b0ec2b6dddc8ae668b8670caf27"
+      },
+      {
+        "path": "src/edara/framework/experiments/effects.py",
+        "sha256": "d845823098992e7e8c1ac348283d8cbc728b816573770e1a1494cda970168e42"
+      },
+      {
+        "path": "src/edara/framework/policy/actions.py",
+        "sha256": "552dc1878f232ebc0884027c6675148c7adc64074810cdbb45f5edcd2f7817fa"
+      },
+      {
+        "path": "tests/framework/test_execution_scientific_read_phase.py",
+        "sha256": "e4d33947958109712c28ca7b7ce5a83739a3c15f84bc16c66970ce22d3d2cc3f"
+      }
+    ],
+    "scope": "Task binding, send dependency phase and pure author assembly only; exact prior ledger and science retained.",
+    "historical_child_claim": {
+      "baseline_seconds": 100.53524948656559,
+      "changed_seconds": 24.701570838689804,
+      "binding_equal": true,
+      "fixed_child_and_admission_seconds": 52.979601547122,
+      "financial_and_scientific_record_counts_unchanged": true,
+      "default_lease_seconds": 120,
+      "provider_calls": 0
+    },
+    "limits": [
+      "Local historical replay is engineering validation, not experimental readiness or a scientific result.",
+      "Timing includes host load and is not a guaranteed duration for future tasks.",
+      "No clean full-suite pass claimed: three unchanged baseline test failures remain documented."
+    ],
+    "offline_tests": {
+      "current_passed": 160,
+      "current_failed": 3,
+      "seconds": 47.31,
+      "baseline_confirmation": {
+        "passed": 7,
+        "failed": 3,
+        "seconds": 1.72,
+        "test_file": "tests/framework/test_idea_author_contract.py",
+        "same_failing_test": "test_invalid_idea_citations_block_at_common_output_boundary_and_cannot_buy_rewrite",
+        "variants": [
+          "missing",
+          "empty",
+          "outside"
+        ],
+        "failure": "The historical fixture expects one call, but current baseline and changed source both perform three bounded attempts. No production behavior changed to hide these failures."
+      },
+      "earlier_targeted_group": {
+        "passed": 136,
+        "seconds": 42.21
+      },
+      "new_test_initial_failure": "Evidence read count initially omitted historical-vs-current round scope; corrected instrumentation to count full proof identity."
+    },
+    "author_packet_comparison": {
+      "original_assembly_seconds": 151.27259810641408,
+      "shared_assembly_seconds": 69.67332062497735,
+      "request_equal": true,
+      "user_sha256": "e73472ec640c2cbea9341975ba3815b17ab7748334fe1c228cbf7328754e6547",
+      "provider_calls": 0,
+      "financial_and_scientific_record_counts_unchanged": true,
+      "scope": "Private DB copy direct author dispatch; the identical copied context did not include the topic upload manifest. Reached send boundary, but a duplicate argument in the probe event logger then failed; this is not complete Policy resume acceptance."
+    },
+    "pending": [
+      "Complete a fresh offline resume from the actual saved Policy step with topic.json and referenced resources copied/bound; the DB-only replay omitted staged uploads and marked the step stale, so it was stopped without a send. Do not mutate or reuse that isolated stale projection as live history.",
+      "Corrected the replay event logger; final full Policy replay was deferred on user wrap-up request.",
+      "No live deployment or resume; the existing real execution is explicitly paused by user."
+    ]
+  }
+}

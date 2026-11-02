@@ -152,6 +152,7 @@ class ExperimentService:
         execution = {**execution, "config": effective_config(self.conn, job_id=job_id)}
         return context, execution
 
+    @scoped_read
     def _check_plan(self, identity, mandate_version=None, *, action="execute_experiment", readiness_replay=False):
         from .responsibility import deny_plan_execution
         deny_plan_execution(self.conn)
@@ -188,9 +189,13 @@ class ExperimentService:
                 raise FrameworkError("resource_changed", material["resource_id"])
             resource_service.read(material["resource_id"], material["consumer"])
         if execution and execution["config"].get("mode") == "live":
-            pending = [identity]
+            pending, checked = [identity], set()
             while pending:
-                target = self.research.get_version(pending.pop())
+                next_id = pending.pop()
+                if next_id in checked:
+                    continue
+                checked.add(next_id)
+                target = self.research.get_version(next_id)
                 if self.research.eligibility(target["version_id"]).get("mode") != "live":
                     raise FrameworkError("mode_mismatch", "Live experiments require a complete independently live-reviewed research chain")
                 pending.extend(d["version_id"] for d in target["dependencies"])
@@ -434,9 +439,9 @@ class ExperimentService:
             if execution["config"].get("mode") != "fake":
                 raise FrameworkError("mode_mismatch", "Injected experimental backends are fixture-only")
             return backend
-        from .backend import DockerBackend
+        from .backend import backend_for
         config = configuration if configuration is not None else execution["config"].get("experiment", {})
-        return DockerBackend(self.conn, self.root, config)
+        return backend_for(self.conn, self.root, config)
 
     def _run(self, request, bundle, *, task_kind, input_data, backend=None, reference=False, token=""):
         implementation = bundle["reference"] if reference else bundle["implementation"]

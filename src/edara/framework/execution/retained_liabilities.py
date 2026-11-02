@@ -12,6 +12,7 @@ import re
 from ..domain.contracts import FrameworkError
 from .store import digest, has_table, row, rows
 from .read_scope import memoized_read
+from ..policy.preparation_handoff import FIELD as PREPARATION_HANDOFF
 
 PROTOCOL = 'retained-rejected-billing/v1'
 FIELD = 'retained_billing_liabilities'
@@ -59,7 +60,7 @@ def validate_config(config):
 def _execution(conn, identity):
     if not has_table(conn, 'execution_state'):
         return None
-    value = row(conn, 'SELECT s.execution_id,s.config_json,s.config_sha256,s.desired_control,s.owner_epoch,j.status,j.payload FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE s.execution_id=?', (identity,))
+    value = row(conn, 'SELECT s.execution_id,s.source,s.config_json,s.config_sha256,s.desired_control,s.owner_epoch,j.status,j.payload FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE s.execution_id=?', (identity,))
     if value:
         value['config'] = json.loads(value['config_json'])
         value['command'] = json.loads(value['payload'])
@@ -150,6 +151,12 @@ def validated_operation_ids(conn, config):
     authorization = validate_config(config)
     if authorization is None:
         return set()
+    if config.get(PREPARATION_HANDOFF) is not None:
+        from ..policy.preparation_handoff import parent_binding
+        predecessor = parent_binding(conn, config)
+        # The completed research execution already proved these exact immutable
+        # requests. Preparation extends purpose, never the list or the liability.
+        return validated_operation_ids(conn, predecessor['config'])
     if config.get('authorization_scope') != 'research_plan' or config.get('research_tree', {}).get('completion_target') != 'plan_reviewed':
         _fail('Retained rejection authority is limited to research ending at plan_reviewed')
     if config.get('round_id'):
@@ -258,13 +265,13 @@ def retained_schema_rejection(conn, operation):
         _validate_named(conn, authority, {operation['execution_id']}, context_statuses=(400, 413, 422))
         return True
     from .correction import captured_capacity_failure
-    from .shape_recovery import PROTOCOL as SHAPE, validate_request, validate_profile
+    from .shape_recovery import PROTOCOLS as SHAPES, validate_request, validate_profile
     from ..domain.live import ModelProfile
     if (not operation or operation['request'].get('output_contract', {}).get('role') != 'output_correction'
             or not captured_capacity_failure(conn, operation)):
         return False
     material = json.loads(operation['request']['user'])
-    if material.get('protocol') != SHAPE or material.get('mode') != 'schema_repair':
+    if material.get('protocol') not in SHAPES or material.get('mode') != 'schema_repair':
         return False
     number = material.get('correction_number')
     fact = row(conn, "SELECT result_json,status FROM execution_processing WHERE operation_id=? AND processor_version=?",

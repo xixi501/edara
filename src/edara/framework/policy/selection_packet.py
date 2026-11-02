@@ -5,6 +5,7 @@ import json
 
 from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table, rows
+from .observation_projection import AUTHOR_HANDOFF_PROTOCOL, USER_RESPONSE_PROTOCOL
 
 LEGACY_PACKET_VERSION = "policy-selection-packet/v1"
 SHARED_PACKET_VERSION = "policy-selection-packet/v2"
@@ -168,7 +169,8 @@ def visible_offers(frozen, observation):
     return selected
 
 
-def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_VERSION):
+def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_VERSION,
+                     author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL, user_response_protocol=USER_RESPONSE_PROTOCOL):
     if version == LEGACY_PACKET_VERSION:
         return _legacy_selection_packet(frozen, observation, repair_error)
     if version not in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
@@ -201,7 +203,9 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
         reference = "schema-" + digest(schema)
         schemas[reference] = schema
         offers.append({**public, "task_schema_ref": reference})
-    projected = compact_decision_observation(observation, atom_summary=version == PACKET_VERSION)
+    projected = compact_decision_observation(observation, atom_summary=version == PACKET_VERSION,
+                                            author_handoff_protocol=author_handoff_protocol,
+                                            user_response_protocol=user_response_protocol)
     if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
         projected.update(current)
         if isinstance(projected.get('science'), dict):
@@ -256,7 +260,9 @@ def verify_saved_selection(saved, frozen, observation, repair_error=None):
                     "references": {key: {k: v for k, v in value.items() if k != "id"} for key, value in catalog.items()},
                     "observation": observation, "repair_error": repair_error}
     elif packet["packet_version"] in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
-        expected = selection_packet(frozen, observation, repair_error, version=packet["packet_version"])
+        expected = selection_packet(frozen, observation, repair_error, version=packet["packet_version"],
+            author_handoff_protocol=packet.get('observation', {}).get('model_projection', {}).get('author_handoff_protocol'),
+            user_response_protocol=packet.get('observation', {}).get('model_projection', {}).get('user_response_protocol'))
     else:
         raise FrameworkError("operation_identity_conflict", "Unknown original Policy packet version")
     if packet != json.loads(json.dumps(expected, ensure_ascii=False)):
@@ -303,7 +309,9 @@ def verify_selected_packet(saved, selected, observation, repair_error=None):
     # Reuse the packet's existing versioned observation projection without
     # regenerating the historical menu through current action availability rules.
     projected = (observation if packet.get('packet_version') is None else
-                 selection_packet([offer],observation,repair_error,version=packet['packet_version'])['observation'])
+                 selection_packet([offer],observation,repair_error,version=packet['packet_version'],
+                    author_handoff_protocol=packet.get('observation', {}).get('model_projection', {}).get('author_handoff_protocol'),
+                    user_response_protocol=packet.get('observation', {}).get('model_projection', {}).get('user_response_protocol'))['observation'])
     if packet.get('observation') != json.loads(json.dumps(projected,ensure_ascii=False)):
         raise FrameworkError('operation_identity_conflict','The original observation differs from its delivered projection')
     return offer

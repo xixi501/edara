@@ -29153,6 +29153,13 @@
           "problem": "Historical unresolved calls cause source_pending to expand every completed source tree on each observation. Same-snapshot read-only comparison: 10.745 seconds and 172 SQL statements versus 0.009 seconds and 4 statements; identical result.",
           "expected_behavior": "Select possible action ancestors of unresolved calls before the unchanged exact source ownership check. Preserve all unresolved phases, descendants, same-execution boundary, decision matching, action order and read-only receipts. No cache, authority, schema, model or control change.",
           "evidence": "evaluation/manifests/current-capabilities-v1.json#pending_source_ancestors_20261030"
+        },
+        "dispatch_scientific_reads_20261102": {
+          "status": "in_progress",
+          "baseline_commit": "ca9f6d5efa52c76f2873693714992d5395153d49",
+          "problem": "Unscoped parent Review binding held the SQLite writer lock across redundant scientific reads; heartbeat busy retries could exhaust the existing owner lease. Adjacent author packet assembly repeated the same proofs.",
+          "expected_behavior": "Reuse only existing bounded scientific read phases, preserve exact bindings and author materials, and recheck current dispatch authority after slow verification. No TTL increase, cross-phase cache, scientific relaxation or historical fee mutation.",
+          "evidence": "evaluation/manifests/dispatch-scientific-read-phase-v1.json#verification"
         }
       }
     },
@@ -29504,6 +29511,24 @@
           "mode": "recovered_historical_inputs",
           "note": "Snapshot input bytes are verified separately from the parent Git commit. Previous baseline metadata is retained verbatim. Historical full patch reconstruction is not claimed; fresh baselines are newly captured registration references, not historical acceptance.",
           "previous_baseline_reference": "evaluation/manifests/registry-baseline-snapshots-20261027.json#entries.P333-X77.previous_baseline"
+        },
+        "reviewed_preparation_handoff": {
+          "status": "accepted",
+          "baseline_commit": "849f19c38e955b4a4a516088450367b22f4da97f",
+          "evidence": "evaluation/manifests/reviewed-preparation-handoff-v1.json#verification",
+          "reason": "Use existing R2 submissions, DFS events, preparation tasks and original search receipts across explicit stage authorization; keep terminal history and all liabilities."
+        },
+        "namespace_free_local_backend": {
+          "status": "accepted",
+          "baseline_commit": "eebf41ba0526224856b1d26eb8f65d0c62476c7b",
+          "reason": "Reuse R2 effects and preparation tools with an explicitly frozen NsJail local backend when an outer container forbids nested namespaces. Prove non-root read-only inputs, denied sockets/fork, bounded threads, memory, output and lifetime. No Docker emulation, host-shell fallback or scientific Gate exemption. CPU single-process capability is explicit; GPU and subprocess-heavy harnesses require separately verified support.",
+          "evidence": "evaluation/manifests/local-cpu-preparation-v1.json#verification"
+        },
+        "preparation_read_phase": {
+          "status": "accepted",
+          "baseline_commit": "55665592201e7cf195eb29516a470d4f7a118376",
+          "evidence": "evaluation/manifests/preparation-read-phase-v1.json#verification",
+          "reason": "Share pure eligibility proofs within one bounded read phase; discard before model/effects and recheck on subsequent phases."
         }
       }
     },
@@ -38474,6 +38499,36 @@
           "new_rounds": "New explicit round-start previews/receipts freeze v2 by default; old round records and historical qualification do not change.",
           "evidence": "evaluation/manifests/stage-rubrics-v2-validation.json#maintenance",
           "source_sha256": "bd68fbe6ecdce480c5c55c57ef2cbeb883141568ad1a358890c42585cb7b41e2"
+        },
+        "normalized_structural_recovery": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/cross-thread-integration-v1.json#recovery.normalized_structural_recovery",
+          "reason": "Reuse verified local representation projections before field repair. Preserve frozen legacy correction requests and failures; permit at most two additional fields-only attempts only when a legacy exhausted chain demonstrably discarded a deterministic projection. Maintain original reviewer judgments, bindings, budget and all fees."
+        },
+        "policy_author_handoff_projection": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/cross-thread-integration-v1.json#recovery.policy_author_handoff_projection",
+          "reason": "Preserve the existing structured author-to-Policy handoff in compact decision inputs, including current-version handoffs beyond the recent-outcome window. The full stored outcome already contains the handoff but the wire projection discards its reason. Reuse observation projection and existing Policy actions; do not change scientific qualification, frozen requests, budget or historical outcomes."
+        },
+        "author_missing_material_guard": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/cross-thread-integration-v1.json#recovery.author_missing_material_guard",
+          "reason": "A real current-version evidence_needed handoff is now delivered to Policy, but Policy rephrases the same task with unchanged actual author inputs. Reuse exact author task/packet receipts and the existing no-progress replan route; prevent another paid author call when required material has not changed. New menus expose the wait; historical requests and sent/unknown operations retain original recovery."
+        },
+        "research_decision_requirements": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/cross-thread-integration-v1.json#recovery.research_decision_requirements",
+          "reason": "QuestionTask permits contextual requirements on needs_user_decision, but UserResearchRequest validates all such entries as ResourceNeed and rejects the exact paid question. Distinguish research-decision context from resource-supply requirements while preserving strict typed resource requests, task binding and separate authorization. Recover the original isolated consumer without another model call. The compact Policy input also drops saved human answers; preserve the exact answer in new version-marked projections and verify historical packets under their original delivered projection."
+        },
+        "research_tree_upstream_reopen": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/cross-thread-integration-v1.json#recovery.research_tree_upstream_reopen",
+          "reason": "A live broad research_plan mandate authorizes Idea/Method/Proposal/Plan, and the existing qualified reopening ledger exposes a downstream independent Review trigger, but the Plan Proposal handoff is incorrectly enforced as Plan-only authorization. Permit only verified qualified upstream reopening on the active research path; preserve narrow Plan-only mandates, exact Plan binding, new-source validation, old menus, budget and independent Review."
+        },
+        "research_tree_current_feedback": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/cross-thread-integration-v1.json#recovery.research_tree_current_feedback",
+          "reason": "After an authorized upstream revision, a stale Plan remains the sole Plan artifact and the current-task projection hides current independently reviewed upstream findings. Reuse existing eligibility and research-tree authority: only fresh observations of a broad research route decline the stale Plan focus, preserving all current stage feedback and exact old delivered packets. Narrow Plan/preparation projections and independent scientific gates remain unchanged. Reuse transitive version invalidation and verified ancestor reopening to repair the earliest affected design and its dependents, preserving unaffected nodes. New frozen Reviewer instructions distinguish missing central scientific definitions from unacquired resources without changing Gate classifications or historical review prompts."
         }
       }
     }

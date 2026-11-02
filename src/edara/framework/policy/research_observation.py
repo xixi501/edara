@@ -646,6 +646,9 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             display_tree = display_tree and bool(explicit_execution and tree_configured(explicit_execution['config']))
         if display_tree:
             view['research_tree'] = tree_projection(conn)
+            from .reopening import RESEARCH_PROTOCOL, UPSTREAM_PROTOCOL
+            if view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL:
+                view['upstream_reopen_protocol'] = UPSTREAM_PROTOCOL
         from .search_obligations import observation_projection as search_obligations
         view['search_obligations'] = search_obligations(conn, view)
         if atom_config.get('atom_evidence_limits'):
@@ -722,12 +725,19 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             view['completion_target'] = view['research_tree'].get('completion_target', 'preparation_ready')
         from .failure_recovery import current as current_failures
         view['task_failures'] = current_failures(conn, view)
+        from .author_review import author_material_waits
+        view['author_material_waits'] = author_material_waits(conn, view)
         view['recovery_guidance'] = (
             'Treat task failures as planning input. Preserve valid paid results, scientific judgments and cumulative budgets. '
             'Use remaining bounded correction or an independent executable alternative. Do not repeat isolated tasks. '
             'Public-paper acquisition failure calls for another source or abandoning that source, never user-supplied papers. '
             'Advance qualified research toward the next authorized stage. Reopening a qualified artifact requires '
             'a newly recorded scientific basis; old limitations already accepted by its Review do not justify repeating it. '
+            'When new findings or an authorized scope change conflict with a bound design, trace the dependency path '
+            'to the earliest artifact that defines the affected task population, comparison or measurement. '
+            'Use the existing verified reopening action for that artifact; changing only a downstream description '
+            'does not amend its upstream design. Re-review the revised upstream version, then update and independently '
+            'review every affected dependent version before delivery. Preserve unaffected nodes and original opinions. '
             'An authorized CoreSet revision requires a new independent review and disclosure of uncovered questions. '
             'Pause only when no legal path remains, or budget, authorization or uncertain side effects require it.')
         if protocol == "research/offers-v2" and include_action_menu:

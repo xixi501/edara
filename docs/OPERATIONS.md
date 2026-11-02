@@ -2,7 +2,7 @@
 
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。
 
-`output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。
+`output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。
 
 本地处理耗时先用 `tools/framework_profile_step.py --workspace <paused-copy> --execution-id <id> --step <completed-step> --output <new-directory> --profile` 定位，再以相同冻结库、同一候选源码并固定CPU亲和性，去掉 `--profile` 测量实际耗时。入口只读源库，在新目录复制后复用该步骤原付费结果、验证幂等消费和下一步准备；下一次模型调用前强制停止，socket及真实传输均禁止。输出包含阶段时间、SQL次数／取回量、缓存统计、cProfile及原记录／预算／冻结配置校验。离线回放延长的owner租约仅用于测量，不能作为真实心跳和暂停及时性的证明。
 
@@ -24,6 +24,8 @@
 
 多 Reviewer 审核的恢复次数按每个已冻结 Reviewer 槽位核对。阶段任务的历史失败计数仍保留，不能把兄弟 Reviewer 已用的纠错当作该 Reviewer 已用次数；具体剩余次数以原 operation 的输出恢复预览为准，普通纠错每个原输出最多两次，包含容量纠错；本页责任引用补全规定的容量拒绝例外仅多一个引用槽。先用技术恢复 preview/apply 接回原消费者，再正常 resume；已完成 Reviewer 不重审，旧 raw、失败和费用不变。部分审核使 `eligibility` 改变时，原任务故障仍然有效，不因此新建同一审核机会。
 
+`output-correction/v9` 在列出坏字段前保留既有本地表示映射，原值、映射依据和同一未完成记录的有限上下文随纠错请求绑定；有效 Reviewer 判词、理由和要求不发送给纠错模型且不可修改。旧 v8 两次均失败时，只有逐项验证旧请求、raw、失败槽和部分修复，并证明确定性投影严格减少待修字段，才允许追加第 3、4 槽。预览显示 `legacy_projection_continuation` 和 `attempt_limit`；这是一次上限为 4 的协议修复，旧次数与费用不清零，新 v9 普通调用仍最多两次。预算、控制、unknown 和原科学消费者校验继续生效，字段修复不授予科学接受。故障隔离的原任务通过既有技术恢复 preview/apply 和 resume 接回，不新建审核意见。
+
 字段纠错收到完整的上下文拒绝时，占用原纠错次数并保留全额未知费用；系统只在剩余原槽位降低输出上限，不重发旧拒绝请求。预览显示 `reduce_child_output_capacity`、拒绝 operation、下一输出上限和保留费用。普通两次耗尽后仅本页已证明容量拒绝的责任引用补全可使用唯一第三槽；余额不足、控制暂停或取消仍阻止新发送。完整原 Reviewer 结果继续复用；字段修复不改变有效判词、理由和要求，正式 R1 消费后仍可能进入科研修订。
 
 暂停步骤恢复时，程序路由继续核验原请求及原执行轮次，不能把系统附加轮次后的回执结果误作原请求。恢复同一冻结路由不购买新的 Selection 或重做独立审核；状态或材料变更仍按既有重观察规则处理。
@@ -33,6 +35,8 @@
 审核响应引用了原 packet 的正文／RQ／约束字段时，先走既有输出 preview 检查本地引用类型解释。历史 schema 必须与原 packet 精确匹配；来源检查编号的单字符遗漏还须由项内完整来源引用和原清单唯一证明。预检 `ready` 只说明原响应可消费，不代表科学通过；`partial`、`insufficient` 和 `misaligned` 保持原样。即使两次额外模型回合已耗尽，已付费结果的本地解释仍不新增调用或重置额度。先在副本贯通原容量子调用、审核回执及 Policy 发布，再恢复原 execution。
 
 数据库锁竞争先检查写事务内的工作量，不盲目重发整批或扩大超时。路径版本保护只读当前 cursor；子任务领取与绑定原子提交，绑定失败整体回滚。异常保留到既有 failure 记录，预览／应用继续复用原 action 和成功兄弟成员，不重买原 Policy 选择。已完成的 `done` 和 `partial` 子任务保持原记录；部分成功搜索的有效平台结果仍可消费。
+
+若停止发生在作者子任务尚未登记时，还应测量 `bind_job` 内父版本审核绑定，而非仅检查模型响应后的发布。绑定与发送前依赖校验共用已有的阶段内读取复用；发送及实验启动在校验结束后再次核对租约。隔离副本用原决定贯通子任务登记、科研准入、报价和下一次模型调用边界，并核对绑定、费用与原科研记录不变；使用原租约时长验证，禁止真实传输。按原 execution 的控制版本恢复，保留旧失败，不重新购买已保存的 Policy 决定。
 
 若 `heartbeat_diagnostics` 出现 busy 重试及租约过期，核对是否已存在原 `research_commands` 的版本发布回执。科研家族／问题索引的全量读取已移到写锁外；结果记录也不在外层写事务中嵌套这次扫描。未被新 owner 或控制替换的过期 worker 收尾为 `waiting/runtime_lease_lost`。先在数据库副本禁止新模型调用，验证同一步消费已提交版本、费用和历史逐项保留，再按原 control revision 恢复；不重新生成已发布作者结果，也不延长租约来掩盖锁占用。既有独立审核及 Gate 仍决定科学晋升。
 
@@ -55,6 +59,18 @@ v3 的合法推进路径围绕候选实际依赖：单篇下载失败记录为�
 阶段独立审核已通过后应推进下一阶段。若 Policy 再次选择修订同一合格稿，先核对是否有 Review 之后的真实新依据；已接受的限制或旧研究理由不能单独触发重做。新观察的 `qualified-research-reopen/v1` 使用原 `plan_reopen_candidates` 目录和科学准入账本，提供精确来源绑定的 reopen；作者获得原保存的新依据，修订后仍须独立审核。下游独立否定只对当前同轮祖先链开放，未审核文字不算新发现。部署修复后，对尚未发送的过期选择先在副本禁止新调用，验证原选择／审核／费用留存并进入重新规划，再通过原控制 revision 恢复同一 run。停止边界保持 `plan_reviewed`。
 
 若新的科研制品已发布，但路径推进被旧 `stale` 步骤的 blocked 子任务挡住，先核对原响应、结算及零在途。统一步骤入口会用原 R2 supersession 回执关闭过期任务树；若根执行已 failed，`technical-recovery-preview` 提供 `recovery_kind=stale_work`，核验最后一步已完成、原任务树／执行归属、配置摘要、控制和预算。按 preview/revision 应用后根执行保持 paused，最后的 done 步骤及原失败子任务不改写；resume 才在原 worker 收尾历史任务并推进下游独立 Review。原失败快照、原响应和所有费用保留，不重写科学结论或重新购买已完成作者结果。
+
+若作者已返回 `needs_policy / evidence_needed` 等交接而 Policy 继续要求同一稿补写缺失材料，检查实际冻结 Policy 请求中的 `author_handoffs`，不能只检查数据库原结果。新观察通过 `author-policy-handoff/v1` 保留当前版本交接的完整原因、基础版本和原步骤；历史窗口缩短不会抹去尚属当前版本的交接。先结算在途并使用既有 pause/resume 入口部署观察修复，原付费选择和作者结果继续按原身份处理。新 Policy 应先处理交接所指输入或科学选择，不能把格式重试当成新材料，也不能改写独立否定来达到终点。
+
+如果完整交接已经送达而 Policy 仍改写同一作者任务，核对原 author-packet 回执中的实际输入。`author-material-wait/v1` 对已验证的 `evidence_needed` 禁止以新措辞重复购买相同材料上的作者工作，记录 `revision_no_progress` 并通过原重规划入口继续；新菜单显示 `author_material_required`。补充真实输入或按新 Review 依据调整上游设计后重新评估，不能重置旧失败、费用或未解决的科学要求。旧付费选择保留，尚未发送的重复作者动作可记录为未执行；已经发送或 unknown 的操作不受新工作拦截替代。
+
+若已付费的 `request_user_input` 因研究决策上下文被误按资源需求校验而隔离，修复消费者后通过既有技术恢复 preview/apply 重入原任务，保留原 question、options、requirements、失败和费用，不重新购买问题。`needs_user_decision` 的上下文保持原文；`needs_resources` 仍要求有效 ResourceNeed 和原等待任务，不能用决策上下文申请资源或扩大权限。 新的 Policy 输入使用 `research-user-response/v1` 保留已保存人类答复原文及其请求绑定；旧冻结请求仍按原投影核验，不重写历史。回答本身不授予预算，权限变化只能来自现有 respond 入口显式保存的 mandate_changes。
+
+广义研究树授权中的 Proposal→Plan 绑定是阶段交接，不缩减已授权的上游设计范围。新的 `research-tree-upstream-reopen/v1` 输入只允许在当前活动路径上，凭既有 qualified reopening 入口核验的新证据、独立下游 Review 或明确人类变更，重开合格 Idea/Method/Proposal。仍限原 allowed_artifact_kinds；普通 revise/fork、无新依据、非活动路径和窄 Plan-only 授权继续受阻。新上游版本必须重新独立评审，旧 Plan 因依赖失效而不能交付；正常阶段交接负责绑定新 Proposal，不改写旧授权、评审、费用或冻结菜单。
+
+若上游修订后的当前阻塞意见存在于保存的观察，却未进入实际 Policy 请求，检查 `current_task` 是否仍指向资格为 `stale` 的旧 Plan。广义研究树的新观察不再应用该 Plan 的单阶段过滤，保留当前上游反馈和可选问题引用；原请求、评审、失败和费用均保留。通过既有暂停/恢复边界继续原运行，冻结步骤依旧消费其原观察，后续新步骤使用新观察；不得修改旧输入以伪装反馈已经送达。
+
+验收上游修订时，核对最早受影响节点是否形成新版本、该版本是否独立评审，以及绑定旧版本的 Proposal/Plan 是否保持 `stale`，直至各自更新依赖并重新评审。未受影响祖先不应被强制重写。Method 的历史 `eligible` 可能同时带有非阻塞意见，不等于材料可得性或所有测量细节都已通过；新的评审必须明确区分定义缺失与资源未取得，冻结的旧 Review 继续保留原指令和原判决。
 
 若未送审草稿因来源依赖无法绑定，或检索额度／轮次耗尽而受阻，`candidate-source-revision/v2` 在原 author offer 展示完整依赖诊断、受限查询、已完成检索的可用依据和下一步独立审核。旧 v1 请求保留原规则；新版本只开放草稿修订，不替作者建立关系、补写来源或授予科学资格。Policy 可修订候选，使其实际依赖落在可完成的证据范围内；不能隐藏必要 RQ、反证或保留 gap／上游仍依赖的来源。已有或 unknown Review 必须先沿原恢复路径处理。该入口不重置查询、恢复次数或费用；旧暂停的停止决策在新观察下过期后保留并重新规划。续跑前核对暂停／drain、原付费响应和费用、额度及新菜单，副本重放禁止外网和新模型调用。
 
@@ -375,6 +391,8 @@ Linker引用类型错误不能通过人工换ID或丢边修成成功。新合同
 
 当前登记一致性已修复（P333-X96）：完整211条校验通过。历史来源、当前引用与dirty输入快照分别核验，原验收结果及旧基线保留。详情见[登记修复报告](../evaluation/manifests/registry-repair-20261027.json)及[evaluation说明](../evaluation/README.md)。下方历史段落中的Registry阻塞不代表当前状态；当前课题继续paused/revision8。
 
+完成 Plan 后接续准备：先对原精确 Plan 执行 `preparation_authorization_preview`，通过正式 human `experiment_authorize(scope="preparation")` 命令追加授权。随后使用 `policy.preparation_handoff.preview(conn, completed_execution_id, preparation_config, budget_microusd=remaining_cap)` 与 `apply(..., idempotency_key=...)` 创建同轮次后继 Policy。配置保留原来源/研究范围/费用绑定，增加实际准备角色与有界工具配置；预览和应用检查当前 Review、依赖、控制、预算和 unknown。后继 execution 由现有 worker 接管，重复 apply 返回同一个 execution。该入口不重开已完成 run、不授权实验、不释放旧占用；与终止路径缺陷的 `research-route-continuation/v1` 用途不同。
+
 ## Linux 远程开发与迁移（2026-10-27，工程验收完成）
 
 当前已授权本地收尾、代码和完整研究历史迁移、Linux 环境准备、离线工程测试、已有论文副本解析及工作台验收。服务器将作为活动开发位置，本机保留 Codex、VS Code 和浏览器；本地原文件先全部保留。当前研究案例继续 `paused/revision8`，不恢复、不加入批次、不调用真实科研模型，不运行真实 Docker/GPU 实验，不追加预算，不提交或 push。本轮已完成分批校验发布、快照恢复、SSH重连及工作台重启检查，本机旧工作台已停止。原源码、研究数据和历史失败继续保留。详见 `current-capabilities-v1.json#server_migration_validation`，机器侧完整证据位于 `data_root/migration-20261027`。
@@ -450,17 +468,21 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8782:127.0.0.1:8781 <ssh-host>
 
 ### 实验 Backend 负责人对接要求
 
-个人容器可见 GPU 不等于框架已有实验执行能力。现有执行器需要明确 Docker 入口，优先复用已实现的 SSH Docker Backend；接口未接通时记录“待接通”，不替换为直接执行任意生成代码。
+个人容器可见 GPU 不等于框架已有实验执行能力。先核对已授权的实际环境；Docker socket 或 SSH Docker 是已有选择，用户排除 SSH 时不反复索要另一台主机。已有外层 Linux 容器可使用显式冻结的 NsJail 本地 CPU 适配器，先做真实隔离探测；不能替换成直接执行任意宿主代码。
 
 负责人需明确：
 
-1. 个人容器可访问且获准使用的 Docker 执行入口；若采用 SSH，提供容器可直连的主机、端口、账号及认证方式。
+1. 可访问且获准使用的执行入口。Docker 需 socket；SSH 需用户明确指定主机；NsJail 需实际可用的 chroot/setuid/seccomp 能力、固定二进制与私有根文件清单。系统可在任务目录构建这些用户态工具，不修改共享环境或宿主安全配置。
 2. SSH 公钥校验与专用凭据引用，以及执行节点上的持久化暂存目录。框架使用显式 SSH 配置，不自动读取本机 SSH alias 或 ProxyJump。
 3. 获准使用的 CPU、内存、GPU 设备和容量，allocation 计费规则或明确的自有零费用。
 4. 对只读输入挂载、禁网执行、CPU/内存/PID/超时限制及有界输出回收的支持；挂载路径须在 daemon 所在节点可见。
 5. 镜像准备方式、固定镜像身份与 GPU runtime 支持。
 
-接通后另行确定真实 Docker/GPU smoke 的范围和预算，再保存实际验证证据。模型 profile 完整、网络可达或 GPU 可见均不能代替真实调用授权，也不自动恢复旧课题。
+NsJail 配置使用 `endpoint=nsjail:///absolute/executable`、`nsjail_sha256`、`launcher_libraries`、`rootfs_path`、`rootfs_manifest_path`、`image_id`、`environment_id`、明确费用和现有 `limits`。根清单 `nsjail-rootfs/v1` 绑定 interpreter、python_home、每个普通文件的 SHA-256 与 executable 属性；不接受链接、设备、proc/sys 或预填任务目录。当前只支持已经安装并固定的 CPU Python 环境，准备工具可探测目标 tags、验证导入、发布既有环境回执；不支持 GPU、fork、任意 shell 安装或额外输出文件。不得把 CPU 测试写成 GPU 或科研实验验证。CI 的实际本地执行测试需显式设置 `EDARA_TEST_NSJAIL_CONFIG`，否则明确跳过；日常 fixture 不启动机器上的未授权环境。
+
+若准备派发前长期占用 CPU，先在历史副本测量 `_check_plan` 等只读入口，不把这段时间算成模型等待。一次检查内使用已有读取缓存，随后释放；用关闭 profiler 后的耗时、返回内容哈希和零写入核对优化。某个资格检查加速不能表述为完整步骤已达到同等加速，真实 worker 的冻结源码也不会随开发目录变化自动更新。
+
+接通后在已有授权和预算内确定有界 smoke 范围并保存验证证据。模型 profile 完整、网络可达或 GPU 可见均不能代替真实实验 Gate，也不自动恢复旧课题。需要新增资源或越过已授权范围时才向用户提出具体缺口。
 
 ## 当前状态统一的同run接入（P333-X91，历史交付边界）
 

@@ -367,100 +367,139 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
         return result
     cursor, reused = actual, set()
     disposition_mandates = {identity}
-    # New bounded Plan DFS carries the same Topic-level search requirement
-    # across system-owned stage handoffs. Revalidate original receipts below.
-    while cursor.get('program_handoff', {}).get('protocol') == 'research-plan-handoff/v1':
-        from . import research_tree
-        from ..execution.service import RuntimeService
-        handoff = cursor['program_handoff']
-        parent = next((r for r in records if r['mandate_version'] == handoff.get('previous_mandate_version')), None)
-        command = row(conn, 'SELECT request_hash,result_json FROM policy_science_commands WHERE idempotency_key=?',
-                      (handoff.get('command_idempotency_key'),)) if has_table(conn, 'policy_science_commands') else None
-        proof = _json((command or {}).get('result_json'), {})
-        origin = RuntimeService(conn).get_execution(handoff.get('execution_id')) if handoff.get('execution_id') else None
-        configured = bool(origin and research_tree.validate_config(origin['config'])
-                          and origin['config'].get('authorization_scope') == research_tree.PLAN_SCOPE)
-        request = {key: proof.get(key) for key in ('scope', 'execution_id', 'config_sha256', 'previous_mandate_version',
-            'topic_contract_version', 'active_path_revision', 'desired')}
-        current_row = next((r for r in records if r['mandate_version'] == cursor.get('mandate_version')), {})
-        parent_value = _json(parent['data_json'], {}) if parent else {}
-        if (not parent or not configured or cursor['mandate_version'] in reused
-                or current_row.get('previous_version') != parent['mandate_version']
-                or cursor.get('authorization_scope') != research_tree.PLAN_SCOPE
-                or parent_value.get('authorization_scope') != research_tree.PLAN_SCOPE
-                or parent_value.get('topic_contract_version') != contract['version_id']
-                or parent_value.get('require_supplementary_search', False) != cursor.get('require_supplementary_search', False)
-                or parent_value.get('evidence_search_policy') != cursor.get('evidence_search_policy')
-                or (command or {}).get('request_hash') != digest(request)
-                or handoff.get('command_idempotency_key') != 'research-plan-handoff:' + digest(request)
-                or proof.get('desired') != {key: cursor.get(key) for key in ('plan_proposal_version_id', 'preparation_plan_version_id')}
-                or proof.get('scope') != research_tree.PLAN_SCOPE or proof.get('mandate_version') != cursor['mandate_version']
-                or proof.get('previous_mandate_version') != parent['mandate_version']
-                or proof.get('execution_id') != handoff.get('execution_id')
-                or proof.get('config_sha256') != handoff.get('config_sha256')
-                or proof.get('config_sha256') != digest(origin['config'])
-                or proof.get('active_path_revision') != handoff.get('active_path_revision')
-                or proof.get('topic_contract_version') != contract['version_id']
-                or proof.get('budget_granted') is not False or proof.get('execution_authorized') is not False):
-            result['blocking_reasons'] = ['search_requirement_reuse_invalid']
-            return result
-        reused.add(cursor['mandate_version'])
-        identity = parent['mandate_version']
-        disposition_mandates.add(identity)
-        result['requirement_origin'] = {'mandate_version': identity, 'protocol': 'research-plan-handoff/v1'}
-        cursor = {**parent_value, 'mandate_version': identity}
-    while cursor.get('mainline_transition'):
-        handoff = cursor['mainline_transition']
-        command = row(conn, "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='mainline_policy_transition'",
-                      (handoff.get('command_idempotency_key'),))
-        proof = _json((command or {}).get('result_json'), {})
-        parent = next((r for r in records if r['mandate_version'] == handoff.get('previous_mandate_version')), None)
-        current_row = next((r for r in records if r['mandate_version'] == cursor['mandate_version']), {})
-        if (not parent or cursor['mandate_version'] in reused
-                or current_row.get('previous_version') != parent['mandate_version']
-                or proof.get('mandate_version') != cursor['mandate_version']
-                or proof.get('previous_mandate_version') != parent['mandate_version']
-                or proof.get('topic_contract_version') != contract['version_id']
-                or proof.get('preview_id') != handoff.get('preview_id')
-                or proof.get('round_id') != round_id or proof.get('policy') != cursor.get('evidence_search_policy')
-                or proof.get('budget_granted') is not False):
-            result['blocking_reasons'] = ['search_requirement_reuse_invalid']
-            return result
-        reused.add(cursor['mandate_version'])
-        identity = parent['mandate_version']
-        disposition_mandates.add(identity)
-        result['requirement_origin'] = {'mandate_version': identity, 'protocol': handoff['protocol']}
-        cursor = {**_json(parent['data_json']), 'mandate_version': identity}
-    reuse = cursor.get("authorization", {}).get("search_requirement_reuse")
-    while cursor.get("target_stage") == "experiment_plan" and reuse:
-        if cursor.get("mandate_version") in reused:
-            result["blocking_reasons"] = ["search_requirement_reuse_invalid"]
-            return result
-        reused.add(cursor.get("mandate_version"))
-        parent = next((r for r in records if r["mandate_version"] == reuse.get("mandate_version")), None)
-        authorization = cursor.get("authorization", {})
-        command = row(conn, "SELECT result_json FROM policy_science_commands WHERE idempotency_key=?",
-                      (authorization.get("command_idempotency_key"),)) if has_table(conn, "policy_science_commands") else None
-        proof = _json((command or {}).get("result_json"), {})
-        from ..execution.service import RuntimeService
-        origin = RuntimeService(conn).get_execution(authorization.get("execution_id")) if authorization.get("execution_id") else None
-        if (not parent or next((r for r in records if r["mandate_version"] == cursor["mandate_version"]), {}).get("previous_version") != parent["mandate_version"]
-                or reuse.get("topic_contract_version") != contract["version_id"]
-                or reuse.get("proposal_version_id") != cursor.get("plan_proposal_version_id")
-                or _json(parent["data_json"]).get("topic_contract_version") != contract["version_id"]
-                or authorization.get("source") != "human" or authorization.get("scope") not in {"plan", "preparation"}
-                or proof.get("scope") != authorization.get("scope") or proof.get("mandate_version") != cursor["mandate_version"]
-                or proof.get("job_id") != authorization.get("job_id")
-                or not origin or origin.get("source") != "human" or origin.get("command", {}).get("kind") != "experiment_authorize"):
-            result["blocking_reasons"] = ["search_requirement_reuse_invalid"]
-            return result
-        # Revalidate original query/Policy receipts. Do not manufacture new
-        # dispositions or treat authorization as proof that search is complete.
-        identity = parent["mandate_version"]
-        result["requirement_origin"] = reuse
-        cursor = {**_json(parent["data_json"]), "mandate_version": parent["mandate_version"]}
+    # Follow each exact receipted edge in historical order. Human, program
+    # and policy handoffs can alternate; category order is not a history order.
+    while True:
+        if cursor.get('stage_handoff', {}).get('protocol') == 'reviewed-preparation-handoff/v1':
+            from .preparation_handoff import latest, FIELD
+            from ..execution.service import RuntimeService
+            edge = cursor['stage_handoff']
+            proof = latest(conn, round_id) or {}
+            parent = next((r for r in records if r['mandate_version'] == edge.get('previous_mandate_version')), None)
+            current_row = next((r for r in records if r['mandate_version'] == cursor['mandate_version']), {})
+            origin = RuntimeService(conn).get_execution(edge.get('execution_id')) if edge.get('execution_id') else None
+            previous = _json(parent['data_json'], {}) if parent else {}
+            if (not parent or not origin or cursor['mandate_version'] in reused
+                    or current_row.get('previous_version') != parent['mandate_version']
+                    or proof.get('adopted_mandate_version') != cursor['mandate_version']
+                    or proof.get('successor_execution_id') != edge.get('execution_id')
+                    or proof.get('successor_config_sha256') != origin['config_sha256']
+                    or proof.get('marker') != origin['config'].get(FIELD)
+                    or proof.get('marker', {}).get('mandate_version') != parent['mandate_version']
+                    or proof.get('round_id') != round_id or not proof.get('route_handoff')
+                    or any(previous.get(k) != cursor.get(k) for k in
+                           ('topic_contract_version', 'require_supplementary_search', 'evidence_search_policy'))):
+                result['blocking_reasons'] = ['search_requirement_reuse_invalid']
+                return result
+            reused.add(cursor['mandate_version'])
+            identity = parent['mandate_version']
+            disposition_mandates.add(identity)
+            result['requirement_origin'] = {'mandate_version': identity, 'protocol': edge['protocol']}
+            cursor = {**previous, 'mandate_version': identity}
+            continue
+        if cursor.get('program_handoff', {}).get('protocol') in {'research-plan-handoff/v1', 'research-stage-handoff/v2'}:
+            from . import research_tree
+            from ..execution.service import RuntimeService
+            handoff = cursor['program_handoff']
+            expected_scope = research_tree.PLAN_SCOPE if handoff['protocol'] == 'research-plan-handoff/v1' else research_tree.SCOPE
+            prefix = 'research-plan-handoff:' if expected_scope == research_tree.PLAN_SCOPE else 'research-stage-handoff:'
+            parent = next((r for r in records if r['mandate_version'] == handoff.get('previous_mandate_version')), None)
+            command = row(conn, 'SELECT request_hash,result_json FROM policy_science_commands WHERE idempotency_key=?',
+                          (handoff.get('command_idempotency_key'),)) if has_table(conn, 'policy_science_commands') else None
+            proof = _json((command or {}).get('result_json'), {})
+            origin = RuntimeService(conn).get_execution(handoff.get('execution_id')) if handoff.get('execution_id') else None
+            configured = bool(origin and research_tree.validate_config(origin['config'])
+                              and origin['config'].get('authorization_scope') == expected_scope)
+            request = {key: proof.get(key) for key in ('scope', 'execution_id', 'config_sha256', 'previous_mandate_version',
+                'topic_contract_version', 'active_path_revision', 'desired')}
+            current_row = next((r for r in records if r['mandate_version'] == cursor.get('mandate_version')), {})
+            parent_value = _json(parent['data_json'], {}) if parent else {}
+            if (not parent or not configured or cursor['mandate_version'] in reused
+                    or current_row.get('previous_version') != parent['mandate_version']
+                    or cursor.get('authorization_scope') != expected_scope
+                    or parent_value.get('authorization_scope') != expected_scope
+                    or parent_value.get('topic_contract_version') != contract['version_id']
+                    or parent_value.get('require_supplementary_search', False) != cursor.get('require_supplementary_search', False)
+                    or parent_value.get('evidence_search_policy') != cursor.get('evidence_search_policy')
+                    or (command or {}).get('request_hash') != digest(request)
+                    or handoff.get('command_idempotency_key') != prefix + digest(request)
+                    or proof.get('desired') != {key: cursor.get(key) for key in ('plan_proposal_version_id', 'preparation_plan_version_id')}
+                    or proof.get('scope') != expected_scope or proof.get('mandate_version') != cursor['mandate_version']
+                    or proof.get('previous_mandate_version') != parent['mandate_version']
+                    or proof.get('execution_id') != handoff.get('execution_id')
+                    or proof.get('config_sha256') != handoff.get('config_sha256')
+                    or proof.get('config_sha256') != digest(origin['config'])
+                    or proof.get('active_path_revision') != handoff.get('active_path_revision')
+                    or proof.get('topic_contract_version') != contract['version_id']
+                    or proof.get('budget_granted') is not False or proof.get('execution_authorized') is not False):
+                result['blocking_reasons'] = ['search_requirement_reuse_invalid']
+                return result
+            reused.add(cursor['mandate_version'])
+            identity = parent['mandate_version']
+            disposition_mandates.add(identity)
+            result['requirement_origin'] = {'mandate_version': identity, 'protocol': handoff['protocol']}
+            cursor = {**parent_value, 'mandate_version': identity}
+            continue
+        if cursor.get('mainline_transition'):
+            handoff = cursor['mainline_transition']
+            command = row(conn, "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='mainline_policy_transition'",
+                          (handoff.get('command_idempotency_key'),))
+            proof = _json((command or {}).get('result_json'), {})
+            parent = next((r for r in records if r['mandate_version'] == handoff.get('previous_mandate_version')), None)
+            current_row = next((r for r in records if r['mandate_version'] == cursor['mandate_version']), {})
+            if (not parent or cursor['mandate_version'] in reused
+                    or current_row.get('previous_version') != parent['mandate_version']
+                    or proof.get('mandate_version') != cursor['mandate_version']
+                    or proof.get('previous_mandate_version') != parent['mandate_version']
+                    or proof.get('topic_contract_version') != contract['version_id']
+                    or proof.get('preview_id') != handoff.get('preview_id')
+                    or proof.get('round_id') != round_id or proof.get('policy') != cursor.get('evidence_search_policy')
+                    or proof.get('budget_granted') is not False):
+                result['blocking_reasons'] = ['search_requirement_reuse_invalid']
+                return result
+            reused.add(cursor['mandate_version'])
+            identity = parent['mandate_version']
+            disposition_mandates.add(identity)
+            result['requirement_origin'] = {'mandate_version': identity, 'protocol': handoff['protocol']}
+            cursor = {**_json(parent['data_json']), 'mandate_version': identity}
+            continue
         reuse = cursor.get("authorization", {}).get("search_requirement_reuse")
-    if not reused or actual.get("authorization_scope") != "research_plan":
+        if reuse:
+            if cursor.get("mandate_version") in reused:
+                result["blocking_reasons"] = ["search_requirement_reuse_invalid"]
+                return result
+            reused.add(cursor.get("mandate_version"))
+            parent = next((r for r in records if r["mandate_version"] == reuse.get("mandate_version")), None)
+            authorization = cursor.get("authorization", {})
+            command = row(conn, "SELECT result_json FROM policy_science_commands WHERE idempotency_key=?",
+                          (authorization.get("command_idempotency_key"),)) if has_table(conn, "policy_science_commands") else None
+            proof = _json((command or {}).get("result_json"), {})
+            from ..execution.service import RuntimeService
+            origin = RuntimeService(conn).get_execution(authorization.get("execution_id")) if authorization.get("execution_id") else None
+            if (not parent or next((r for r in records if r["mandate_version"] == cursor["mandate_version"]), {}).get("previous_version") != parent["mandate_version"]
+                    or reuse.get("topic_contract_version") != contract["version_id"]
+                    or reuse.get("proposal_version_id") != (
+                        _json(parent["data_json"]).get("plan_proposal_version_id")
+                        if authorization.get("scope") == "execution" else cursor.get("plan_proposal_version_id"))
+                    or _json(parent["data_json"]).get("topic_contract_version") != contract["version_id"]
+                    or any(_json(parent["data_json"]).get(k) != cursor.get(k) for k in
+                           ("require_supplementary_search", "evidence_search_policy"))
+                    or authorization.get("source") != "human" or authorization.get("scope") not in {"plan", "preparation", "execution"}
+                    or proof.get("scope") != authorization.get("scope") or proof.get("mandate_version") != cursor["mandate_version"]
+                    or proof.get("job_id") != authorization.get("job_id")
+                    or not origin or origin.get("source") != "human" or origin.get("command", {}).get("kind") != "experiment_authorize"):
+                result["blocking_reasons"] = ["search_requirement_reuse_invalid"]
+                return result
+            # Revalidate original query/Policy receipts. Do not manufacture new
+            # dispositions or treat authorization as proof that search is complete.
+            identity = parent["mandate_version"]
+            disposition_mandates.add(identity)
+            result["requirement_origin"] = reuse
+            cursor = {**_json(parent["data_json"]), "mandate_version": parent["mandate_version"]}
+            reuse = cursor.get("authorization", {}).get("search_requirement_reuse")
+            continue
+        break
+    if not reused:
         disposition_mandates = {identity}
     jobs, steps, runs = _completion_records(conn, contract["version_id"], identity, disposition_mandates=disposition_mandates,
         topic_only=actual.get('evidence_search_policy') in {'topic-first-atom/v1', 'topic-core-first-atom/v2', 'idea-first-evidence/v3'})

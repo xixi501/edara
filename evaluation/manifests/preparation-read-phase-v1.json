@@ -1,0 +1,48 @@
+{
+  "schema_version": "engineering-verification/v1",
+  "feature_id": "P333-X77",
+  "verification": {
+    "status": "accepted_engineering",
+    "baseline_commit": "55665592201e7cf195eb29516a470d4f7a118376",
+    "source_inputs": [
+      {
+        "path": "src/edara/framework/experiments/service.py",
+        "sha256": "60cda6748645944e80735098f645f8738ca0216e9009a179632531635bb94755"
+      },
+      {
+        "path": "src/edara/framework/experiments/responsibility.py",
+        "sha256": "c52871531edacafbb92030429c64d9d7b03d67090e9fbe99cb8bc038ab1ca013"
+      },
+      {
+        "path": "src/edara/framework/policy/author_review.py",
+        "sha256": "fdaf3e2e26bec8c46dee5a9c25ba34d2a850d99e8368c6282b2629f871f6d5d7"
+      },
+      {
+        "path": "tests/framework/test_reviewed_preparation_handoff.py",
+        "sha256": "101a6f1e9d1052892f7bf9763e7b41f7d255c1b75bdc843e9c310966d9a22266"
+      }
+    ],
+    "scope": "One pure preparation authorization and Plan dependency verification phase; existing read_scope only. No cross-call authority cache or scientific rule change.",
+    "offline_tests": {
+      "passed": 57,
+      "seconds": 29.26,
+      "initial_failure": "New fixture attempted a write under a read-only inherited context without owner; moved scientific revision to its ordinary author context; original failure log retained."
+    },
+    "historical_readonly_comparison": {
+      "profiled_before_seconds": 203.4228141978383,
+      "profiled_shared_seconds": 27.932271797209978,
+      "unprofiled_before_seconds": 149.39172462373972,
+      "unprofiled_shared_seconds": 22.573645561933517,
+      "same_result_sha256": "bbc4a2a18fdcc1308e98530fe03b6f7f99215c99b05358d42fcce9dc6dd649c1",
+      "database_changes": 0,
+      "provider_calls": 0,
+      "fee_changes": 0,
+      "unprofiled_changed_source_seconds": 28.63104037195444,
+      "changed_source_result_equal": true
+    },
+    "limits": [
+      "Comparison is a single Plan check, not a full Policy step",
+      "No live worker timing improvement claimed before source adoption"
+    ]
+  }
+}

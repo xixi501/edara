@@ -93,7 +93,7 @@ class PreparationTools:
     @contextmanager
     def _backend_for(self, job_id):
         from .bindings import effective_config
-        from .backend import DockerBackend
+        from .backend import backend_for
         config = effective_config(self.conn, job_id=job_id)
         if self.backend is not None:
             if config.get('mode', 'fake') != 'fake':
@@ -103,7 +103,7 @@ class PreparationTools:
         selected = config.get('experiment')
         if not selected:
             raise FrameworkError('experiment_backend_required', 'Select an authorized compute environment')
-        backend = DockerBackend(self.conn, self.root, selected)
+        backend = backend_for(self.conn, self.root, selected)
         try:
             yield backend
         finally:
@@ -116,12 +116,14 @@ class PreparationTools:
             raise FrameworkError('effect_missing', identity)
         definition = effect['definition']
         program = effect['request'].get('program', {})
-        if definition['kind'] == 'docker' and program.get('task_kind') != 'environment':
+        if definition['kind'] in {'docker', 'local_process'} and program.get('task_kind') != 'environment':
             raise FrameworkError('preparation_scope_required', 'Preparation cannot read experimental or scoring result logs')
         if python_probe:
             from .preparation_backend import PYTHON_PROBE_SCRIPT
-            if (definition['kind'] != 'docker' or program.get('node_id') != 'python-target'
-                    or program.get('files') != {'probe.py': PYTHON_PROBE_SCRIPT}
+            from .local_backend import PYTHON_PROBE_SCRIPT as LOCAL_PYTHON_PROBE_SCRIPT
+            expected_script = LOCAL_PYTHON_PROBE_SCRIPT if definition['kind'] == 'local_process' else PYTHON_PROBE_SCRIPT
+            if (definition['kind'] not in {'docker', 'local_process'} or program.get('node_id') != 'python-target'
+                    or program.get('files') != {'probe.py': expected_script}
                     or program.get('entrypoint') != 'probe.py'):
                 raise FrameworkError('environment_target_required', 'Target platform needs the exact system-produced probe')
         # The next preparation step is a new consumer of the same immutable

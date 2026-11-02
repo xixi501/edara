@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 from ..domain.contracts import Contract, FrameworkError
 from ..execution.context import current_context
+from ..execution.read_scope import scoped_read
 from ..execution.service import RuntimeService
 from ..execution.store import digest, has_table, row, rows, transaction, now
 from .catalog import ResourceNeed, match_requirements
@@ -77,6 +78,7 @@ def adopted(conn, execution_id):
     return json.loads(item['result_json']) if item else None
 
 
+@scoped_read
 def preparation_authorized(conn, config, *, plan_version_id=None, mandate_version=None, readiness_replay=False):
     """The DFS grant reaches only its exact independently qualified active Plan."""
     if config.get('authorization_scope') == 'preparation':
@@ -110,6 +112,7 @@ def preparation_authorized(conn, config, *, plan_version_id=None, mandate_versio
                 and research.eligibility(identity)['qualification'] == 'eligible')
 
 
+@scoped_read
 def enabled(conn, execution_id=None):
     context = current_context(conn) or {}
     identity = execution_id or context.get('execution_id')

@@ -261,6 +261,11 @@ def offers_from_view(view):
             params = {**(params or {}), 'search_disposition_inputs': view['run_requirements'].get('disposition_inputs', [])}
         action_catalog = catalog_override or catalog
         if action == 'author_artifact':
+            from .author_review import MATERIAL_WAIT_PROTOCOL
+            waits = view.get('author_material_waits') or {}
+            if (op in {'revise', 'fork'} and waits.get('protocol') == MATERIAL_WAIT_PROTOCOL
+                    and any(item.get('version_id') == target for item in waits.get('items', []))):
+                reasons.append('author_material_required')
             from .search_obligations import author_offer_basis, source_revision
             recovery = source_revision(view, target)
             if recovery:
@@ -561,14 +566,17 @@ def independent_output_work(view):
             return True
         if offer.action == 'seek_evidence' and offer.operation in {'atom_evidence', 'atom_evidence_batch'}:
             return True
-        if offer.action in {'author_artifact', 'review_version'} and (offer.target_version or offer.parent_versions):
+        from .action_contract import action_spec
+        spec = action_spec(offer.action)
+        if (spec.bound_work or spec.output_kind in {'artifact', 'review'}) and (offer.target_version or offer.parent_versions):
             return True
         if (offer.action == 'author_artifact' and offer.artifact_kind == 'idea'
                 and view.get('search_obligations', {}).get('protocol') == 'idea-first-evidence/v3'):
             return True
         if offer.action == 'admit_evidence' and any(offer.parameters.get(key) for key in ('hit_id', 'document_sha256', 'paper_id')):
             return True
-        if offer.action == 'conclude' and offer.operation in {'design_ready', 'proposal_reviewed', 'plan_reviewed'} and offer.target_version:
+        from .research_tree import TERMINAL_TARGETS
+        if offer.action == 'conclude' and offer.operation in {'design_ready', 'proposal_reviewed', *TERMINAL_TARGETS} and offer.target_version:
             chain, remaining = set(), [offer.target_version]
             while remaining:
                 identity = remaining.pop()

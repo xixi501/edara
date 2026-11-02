@@ -73,11 +73,13 @@ class UserResearchRequest(Contract):
 
     @model_validator(mode="after")
     def resource_requirements(self):
-        if self.requirements:
+        # Decision requirements are contextual information from QuestionTask.
+        # Only needs_resources enters the typed, task-bound resource workflow.
+        if self.requirements and self.status == "needs_resources":
             from ..experiments.catalog import ResourceNeed
             for requirement in self.requirements:
                 ResourceNeed.model_validate(requirement)
-            if self.status != "needs_resources" or not (self.task_id or self.job_id):
+            if not (self.task_id or self.job_id):
                 raise ValueError("Resource requirements need their exact waiting task")
         return self
 

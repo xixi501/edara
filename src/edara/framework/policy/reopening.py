@@ -9,8 +9,25 @@ from ..execution.store import digest, has_table, row, rows
 
 PROTOCOL = 'qualified-plan-reopen/v1'
 RESEARCH_PROTOCOL = 'qualified-research-reopen/v1'
+UPSTREAM_PROTOCOL = 'research-tree-upstream-reopen/v1'
 PROTOCOLS = {PROTOCOL, RESEARCH_PROTOCOL}
 KINDS = {'idea', 'method', 'proposal', 'experiment_plan'}
+
+
+def upstream_reopen(view, action, kind, operation, target):
+    """A broad route's Plan handoff is not a narrower authorization grant."""
+    mandate, tree = view.get('mandate') or {}, view.get('research_tree') or {}
+    return bool(view.get('upstream_reopen_protocol') == UPSTREAM_PROTOCOL
+        and view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL
+        and tree.get('authorization_scope') in {'research_plan', 'research_preparation'}
+        and mandate.get('authorization_scope') == tree.get('authorization_scope')
+        and action == 'author_artifact' and operation == 'reopen'
+        and kind in {'idea', 'method', 'proposal'} and kind in mandate.get('allowed_artifact_kinds', [])
+        and target in tree.get('active_version_ids', [])
+        and any(v['version_id'] == target and v['kind'] == kind
+                and v.get('eligibility', {}).get('qualification') == 'eligible'
+                for v in view.get('research', {}).get('artifacts', []))
+        and any(c.get('target_version') == target for c in view.get('plan_reopen_candidates', [])))
 
 
 def editable_fields(kind):

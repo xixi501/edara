@@ -268,27 +268,29 @@ class PolicyScienceService:
             body.update({k: v for k, v in desired.items() if v})
             body['program_handoff'] = {'active_path_revision': state['revision'], 'previous_mandate_version': current['mandate_version'],
                                       'budget_granted': False, 'execution_authorized': False}
+            # Each new stage binding has one immediate, receipted parent.
+            # Do not carry a former stage edge as if it described this mandate.
+            body.pop('stage_handoff', None)
             with transaction(self.conn):
-                if state['authorization_scope'] == tree.PLAN_SCOPE:
-                    from ..execution.context import current_context
-                    from ..execution.service import RuntimeService
-                    context = current_context(self.conn) or {}
-                    execution = RuntimeService(self.conn).get_execution(context.get('execution_id'))
-                    if not execution or not tree.validate_config(execution['config']) or execution['config']['authorization_scope'] != tree.PLAN_SCOPE:
-                        raise FrameworkError('research_tree_authorization_invalid', 'Plan handoff requires its frozen current execution')
-                    request = {'scope': tree.PLAN_SCOPE, 'execution_id': execution['execution_id'],
-                        'config_sha256': digest(execution['config']), 'previous_mandate_version': current['mandate_version'],
-                        'topic_contract_version': current['topic_contract_version'], 'active_path_revision': state['revision'],
-                        'desired': desired}
-                    key = 'research-plan-handoff:' + digest(request)
-                    body['program_handoff'].update(protocol='research-plan-handoff/v1',
-                        command_idempotency_key=key, execution_id=execution['execution_id'],
-                        config_sha256=request['config_sha256'])
-                    created = self._save_mandate(body, current['mandate_version'])
-                    self._receipt(key, request, {**request, 'mandate_version': created['mandate_version'],
-                        'budget_granted': False, 'execution_authorized': False})
-                else:
-                    self._save_mandate(body, current['mandate_version'])
+                from ..execution.context import current_context
+                from ..execution.service import RuntimeService
+                context = current_context(self.conn) or {}
+                execution = RuntimeService(self.conn).get_execution(context.get('execution_id'))
+                scope = state['authorization_scope']
+                if not execution or not tree.validate_config(execution['config']) or execution['config']['authorization_scope'] != scope:
+                    raise FrameworkError('research_tree_authorization_invalid', 'Stage handoff requires its frozen current execution')
+                request = {'scope': scope, 'execution_id': execution['execution_id'],
+                    'config_sha256': digest(execution['config']), 'previous_mandate_version': current['mandate_version'],
+                    'topic_contract_version': current['topic_contract_version'], 'active_path_revision': state['revision'],
+                    'desired': desired}
+                protocol = 'research-plan-handoff/v1' if scope == tree.PLAN_SCOPE else 'research-stage-handoff/v2'
+                key = ('research-plan-handoff:' if scope == tree.PLAN_SCOPE else 'research-stage-handoff:') + digest(request)
+                body['program_handoff'].update(protocol=protocol,
+                    command_idempotency_key=key, execution_id=execution['execution_id'],
+                    config_sha256=request['config_sha256'])
+                created = self._save_mandate(body, current['mandate_version'])
+                self._receipt(key, request, {**request, 'mandate_version': created['mandate_version'],
+                    'budget_granted': False, 'execution_authorized': False})
         return tree.view(self.conn)
 
     def plan_authorization_preview(self, *, expected_mandate_version, expected_proposal_version):
@@ -328,6 +330,7 @@ class PolicyScienceService:
             "new_execution_required": True, "blocking_reasons": blockers, "applicable": not blockers}
         return {**body, "preview_id": digest(body)}
 
+    @scoped_read
     def preparation_authorization_preview(self, *, expected_mandate_version, expected_plan_version):
         """Preparation is a distinct human authority, not permission for subjects."""
         from ..execution.service import RuntimeService
@@ -418,9 +421,13 @@ class PolicyScienceService:
             policy.pop("plan_proposal_version_id", None)
             authorized = MandatePolicy.model_validate(policy).model_dump(mode="json")
             mandate = self._save_mandate({**authorized, "topic_contract_version": current["topic_contract_version"],
-                "authorization": {"source": "human", "actor": execution["actor"], "job_id": job_id,
-                                  "execution_id": execution["execution_id"], "reason": reason}}, expected_mandate_version)
-            result = {"status": "authorized", "mandate": mandate, "mandate_version": mandate["mandate_version"],
+                "authorization": {"source": "human", "scope": "execution", "actor": execution["actor"], "job_id": job_id,
+                    "execution_id": execution["execution_id"], "reason": reason,
+                    "command_idempotency_key": idempotency_key,
+                    "search_requirement_reuse": {"mandate_version": expected_mandate_version,
+                        "topic_contract_version": current["topic_contract_version"],
+                        "proposal_version_id": current.get("plan_proposal_version_id")}}}, expected_mandate_version)
+            result = {"status": "authorized", "scope": "execution", "mandate": mandate, "mandate_version": mandate["mandate_version"],
                       "job_id": job_id, "budget_granted": False}
             return self._receipt(idempotency_key, request, result)
 

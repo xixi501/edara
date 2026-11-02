@@ -1,5 +1,7 @@
 # E-DARA 上下文与决策记录
 
+2026-11-02 开发整合：主仓库统一收纳原隔离源码中的结构恢复、作者材料等待、人类答复投影、上游重开与失效 Plan 反馈，以及独立准备分支的 Plan→Preparation 交接、可选本地 CPU 后端和派发读取复用。阶段评分继续采用 `stage-rubrics/v2`；旧运行的冻结评审口径与源绑定不会因代码整合自动切换。X75 的派发性能改进保留完整原步骤离线续跑尚待验收的限制；可选 CPU 后端不代表 GPU 实验能力。代码来源、历史验证和组合回归见 [整合证据](../evaluation/manifests/cross-thread-integration-v1.json)。真实运行与本地恢复位置由仓库外交接记录承载，不能据 Git HEAD 推断 worker 已部署或研究已合格。
+
 2026-10-31 16:53 UTC 真实续跑：修复 9c4c0c902 已提交并同步，原 execution 显式从 waiting/revision 4 恢复到 running/revision 5，worker 和五分钟只读监测均已确认。启动时无新增调用费用，原 Reviewer 尚待最后一次字段纠错；保留原 Core Review、旧失败和未知占用。继续目标仍为 research_plan/plan_reviewed，后续状态以实时观察为准。
 
 2026-10-31 16:52 UTC 原审核恢复衔接已验收：修复程序路由把系统附加的 round_id 当作原请求计算哈希，以及未消费的 Review 被当作新准入、成功缓存的衔接。原步骤和原准入继续消费，旧技术失败 outcome 保留，既有完成回执投影到当前进度，原科研轮次和停滞统计不重置。最终相邻回归 173 项、审核结论矩阵 3 项通过；最终源码真实副本用一次固定字段纠错复用原审核，保留 insufficient，进入下一次 Policy 决策；全部旧 raw、尝试、结算、Core、版本、准入、outcome 与审核记录无改变。真实库只读预检通过，waiting/revision 4、无在途调用；用户已授权继续到 plan_reviewed，尚无实验执行授权。

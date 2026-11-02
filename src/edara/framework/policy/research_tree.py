@@ -83,6 +83,10 @@ def configuration(conn):
         return None
     scoped = _round_tree(conn)
     saved = json.loads(scoped['config_json'] if scoped else row(conn, 'SELECT data_json FROM policy_research_tree_config WHERE singleton=1')['data_json'])
+    from .preparation_handoff import latest
+    stage = latest(conn, research_rounds.scope_id(conn))
+    if stage and stage['route_handoff']:
+        saved = stage['route_config']
     from ..execution.retained_liabilities import effective_execution_id
     origin = saved.get('execution_id')
     return {**saved, 'origin_execution_id': origin, 'execution_id': effective_execution_id(conn, origin)}
@@ -307,7 +311,7 @@ def forward_candidates(conn, state):
     return candidates
 
 
-def _event(conn, key, request, mutate):
+def _event(conn, key, request, mutate, *, stage_handoff=False):
     if research_rounds.scope_id(conn) != research_rounds.active_id(conn):
         raise FrameworkError('research_round_read_only', 'Historical round projections cannot mutate route state')
     if research_rounds.active_id(conn):
@@ -320,7 +324,7 @@ def _event(conn, key, request, mutate):
                 raise FrameworkError('idempotency_conflict', 'A route event cannot change its original decision')
             return json.loads(saved['result_json'])
         cursor = current_cursor(conn)
-        if cursor['status'] in TERMINAL_TARGETS:
+        if cursor['status'] in TERMINAL_TARGETS and not stage_handoff:
             raise FrameworkError('research_tree_complete', 'The first qualified route already completed this Topic')
         result = mutate(cursor)
         cursor['revision'] += 1
@@ -328,6 +332,24 @@ def _event(conn, key, request, mutate):
         _write_cursor(conn, cursor)
         conn.execute('INSERT INTO policy_research_tree_events VALUES(?,?,?,?)', (key, canonical(request), canonical(result), now()))
         return result
+
+
+def begin_preparation(conn, receipt):
+    """Append a stage event; preserve the prior terminal cursor in its receipt."""
+    from .preparation_handoff import latest
+    if latest(conn, research_rounds.scope_id(conn)) != receipt or not receipt['route_handoff']:
+        raise FrameworkError('preparation_handoff_invalid', 'An original R2 stage receipt is required')
+    request = {'operation': 'begin_preparation', 'execution_id': receipt['successor_execution_id'],
+               'predecessor_execution_id': receipt['predecessor_execution_id'],
+               'plan_version_id': receipt['plan_version_id']}
+    def change(cursor):
+        if cursor['status'] != 'plan_reviewed' or cursor['final_version_id'] != receipt['plan_version_id']:
+            raise FrameworkError('preparation_handoff_invalid', 'The delivered route changed')
+        previous = json.loads(canonical(cursor))
+        cursor.update(status='active', final_version_id=None)
+        cursor['states'][cursor['active_branch_id']] = 'active'
+        return {'status': 'active', 'previous_cursor': previous}
+    return _event(conn, 'preparation:' + receipt['successor_execution_id'], request, change, stage_handoff=True)
 
 
 def register_version(conn, version, origin_version_id=None, fork=False):

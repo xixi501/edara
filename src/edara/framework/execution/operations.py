@@ -201,8 +201,8 @@ def _profile_authorized(conn, config, profile, request):
         if original is not None:
             return _profile_authorized(conn, config, ModelProfile.model_validate(original),
                 OperationService(conn).get(json.loads(request['user'])['origin_operation_id'])['request'])
-        from .shape_recovery import validate_profile, validate_request, PROTOCOL
-        if json.loads(request['user']).get('protocol') == PROTOCOL:
+        from .shape_recovery import validate_profile, validate_request, PROTOCOLS
+        if json.loads(request['user']).get('protocol') in PROTOCOLS:
             material = json.loads(request['user'])
             slot = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
                        (f"output-correction:{material['origin_operation_id']}:{material['correction_number']}",))
@@ -417,6 +417,9 @@ class OperationService:
             if row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"] == "output_correction":
                 from .correction import check_original_action_budget
                 check_original_action_budget(self.conn, operation, quote)
+            # Scientific verification can take time even without DB changes.
+            # Never reserve or send on an owner lease checked before that work.
+            self.runtime.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
             self.runtime.check_budget(context["execution_id"], context["action_scope_id"], quote)
             self.conn.execute("INSERT INTO execution_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (operation_id, number, context["execution_id"], context["action_scope_id"],

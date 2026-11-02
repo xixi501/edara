@@ -481,7 +481,7 @@ def _history(conn, origin):
         return []
     # Identity is tied to the original logical output, never execution or profile.
     result = []
-    for number in (1, 2, 3):
+    for number in (1, 2, 3, 4):
         item = row(conn, "SELECT * FROM execution_commands WHERE idempotency_key=?",
                    (f"output-correction:{origin}:{number}",))
         if item:
@@ -1404,8 +1404,8 @@ def validate_correction_request(conn, job_id, request):
     from .review_reference_recovery import PROTOCOL as REFERENCES, validate_request as validate_references
     if material.get("protocol") == REFERENCES:
         return validate_references(conn, job_id, request)
-    from .shape_recovery import PROTOCOL as SHAPE, validate_request as validate_shape_request
-    if material.get('protocol') == SHAPE:
+    from .shape_recovery import PROTOCOLS as SHAPES, validate_request as validate_shape_request
+    if material.get('protocol') in SHAPES:
         return validate_shape_request(conn, job_id, request)
     origin_id, number = material.get("origin_operation_id"), material.get("correction_number")
     protocol=material.get('protocol')

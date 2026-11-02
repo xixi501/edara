@@ -5,11 +5,13 @@ import json
 
 from ..domain.contracts import FrameworkError
 from ..execution.store import canonical, digest, has_table, row, rows, transaction
+from ..execution.read_scope import scoped_read
 
 ROUTING = "author-review/v1"
 META_KEY = "author_review_routing"
 REVISION_ROUTING = "review-designer/v1"
 PREPARATION_ROUTING = 'review-preparation/v1'
+MATERIAL_WAIT_PROTOCOL = 'author-material-wait/v1'
 
 
 def active(conn, config=None):
@@ -30,6 +32,7 @@ def active(conn, config=None):
     return (config or {}).get(META_KEY) == ROUTING
 
 
+@scoped_read
 def pending(conn, research, *, run_id=None):
     """Only actual Policy-authored current heads; human saves never buy a Review."""
     if not has_table(conn, "policy_steps"):
@@ -462,12 +465,92 @@ def author_work_fingerprint(packet):
         "change": " ".join((packet.get("task", {}).get("proposed_change") or "").split())})
 
 
+def author_material_fingerprint(packet):
+    """A missing-input handoff cannot be cleared by rephrasing the same task."""
+    from .science import _normalize
+    material = {**packet, 'task': {**packet.get('task', {}), 'proposed_change': ''}}
+    return digest({'protocol': MATERIAL_WAIT_PROTOCOL, 'material': author_work_fingerprint(material),
+        'experimental_materials': _normalize(packet.get('experimental_materials')),
+        'plan_requirements': _normalize(packet.get('plan_requirements')),
+        'mandate_version': packet.get('mandate_version')})
+
+
+def _evidence_handoff_packets(conn):
+    """Verify existing author packet receipts; never synthesize a past input."""
+    if not all(has_table(conn, table) for table in ('policy_steps', 'policy_science_commands', 'jobs')):
+        return
+    if 'parent_job_id' not in {column[1] for column in conn.execute('PRAGMA table_info(jobs)')}:
+        return  # Legacy databases have no ownership proof; do not migrate on reads.
+    for step in rows(conn, "SELECT step_id,action_job_id,decision_json,result_json,observation_json FROM policy_steps "
+            "WHERE action='author_artifact' AND status IN ('done','done_recovered') "
+            "AND json_extract(result_json,'$.status')='needs_policy' "
+            "AND json_extract(result_json,'$.handoff.needs_policy')='evidence_needed' ORDER BY rowid"):
+        result = json.loads(step['result_json'])
+        handoff = result.get('handoff') or {}
+        if (result.get('author_result') != 'unchanged' or not result.get('version_id')
+                or handoff.get('base_version_id') != result['version_id']):
+            continue
+        records = rows(conn, 'WITH RECURSIVE branch(job_id) AS (SELECT ? UNION '
+            'SELECT j.job_id FROM jobs j JOIN branch b ON j.parent_job_id=b.job_id) '
+            "SELECT b.job_id,s.request_hash,s.result_json FROM branch b JOIN policy_science_commands s "
+            "ON s.idempotency_key='author-packet:'||b.job_id", (step['action_job_id'],))
+        if len(records) != 1:
+            continue  # No exact historical packet proof: retain the ordinary work guard.
+        saved = records[0]
+        receipt = json.loads(saved['result_json'])
+        packet = receipt.get('packet')
+        request = {'protocol': 'author-packet/v1', 'job_id': saved['job_id'],
+                   'decision_sha256': digest(json.loads(step['decision_json']))}
+        if (not isinstance(packet, dict) or receipt.get('packet_sha256') != digest(packet)
+                or saved['request_hash'] != digest(request)
+                or packet.get('base_version_id') != result['version_id']
+                or result.get('author_work_fingerprint') != author_work_fingerprint(packet)):
+            raise FrameworkError('operation_identity_conflict', 'The saved author handoff has no matching frozen input')
+        yield step, result, packet
+
+
+def _material_observation_basis(view):
+    from .research_observation import scientific_binding
+    binding = scientific_binding(view)
+    # Search counters, scheduling and budget changes do not supply material.
+    return digest({key: binding.get(key) for key in ('research', 'mandate', 'evidence_bindings',
+        'uploads', 'assessments', 'experimental_inputs', 'active_path_revision')})
+
+
+def author_material_waits(conn, view):
+    """Disable unchanged current-head revisions using existing saved observations."""
+    current = {v['version_id'] for v in view.get('research', {}).get('artifacts', [])}
+    basis = _material_observation_basis(view)
+    waits = {}
+    for step, result, packet in _evidence_handoff_packets(conn):
+        identity = result['version_id']
+        if identity not in current or not step.get('observation_json'):
+            continue
+        original = json.loads(step['observation_json'])
+        if _material_observation_basis(original) != basis:
+            continue
+        waits[identity] = {'version_id': identity, 'step_id': step['step_id'],
+            'handoff': result['handoff'], 'material_fingerprint': author_material_fingerprint(packet),
+            'observation_basis_sha256': basis}
+    return {'protocol': MATERIAL_WAIT_PROTOCOL, 'items': list(waits.values()),
+        'guidance': 'A saved evidence_needed handoff requires actual new inputs or a changed upstream design. '
+            'Rephrasing the same author task cannot supply material. Use existing evidence actions or a recorded '
+            'basis to revise upstream research; request a user decision when authorization or research scope requires it.'}
+
+
 def reject_repeated_author(conn, packet, job):
     if has_author_operation(conn, job):
         return  # Original raw/unknown recovery always precedes new-work checks.
     key = author_work_fingerprint(packet)
     if not has_table(conn, 'policy_steps'):
         return key
+    material = author_material_fingerprint(packet)
+    for step, result, previous in _evidence_handoff_packets(conn):
+        if (packet.get('base_version_id') == result['version_id']
+                and author_material_fingerprint(previous) == material):
+            raise FrameworkError('revision_no_progress',
+                'The author already requested missing evidence for these unchanged inputs (' + step['step_id'] +
+                '). Rewording the task cannot resolve the saved handoff: ' + result['handoff']['reason'])
     for stored in rows(conn, "SELECT result_json FROM policy_steps WHERE action='author_artifact' AND status IN ('done','done_recovered')"):
         result = json.loads(stored["result_json"] or "{}")
         if result.get("author_work_fingerprint") == key and result.get("author_result") == "unchanged":

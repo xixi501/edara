@@ -59,7 +59,7 @@ def plan_output_schema(packet):
     schema["properties"]["rq_ids"] = {"type": "array", "items": {"enum": sorted(selected)},
         "uniqueItems": True, "minItems": len(selected), "maxItems": len(selected)}
     if version in PLAN_EDIT_CONTRACTS:
-        resource = resource_schema()
+        resource = resource_schema(packet)
         schema.setdefault('$defs', {}).update(resource.pop('$defs', {}))
         schema['properties']['resource_requirements'] = resource
         requirement_ids = sorted({item['requirement_id'] for item in packet.get('plan_requirements', [])
@@ -163,7 +163,7 @@ def original_author_request(conn, *, job_id, kind, system, packet):
     current = json.loads(json.dumps(packet, ensure_ascii=False))
     def science(value):
         value = {key: item for key, item in value.items()
-                 if key not in {"output_schema", "author_contract_version", "authoring_guidance"}}
+                 if key not in {"output_schema", "author_contract_version", "authoring_guidance", "resource_reference_contract"}}
         # These fields are a current read projection, not changes to the frozen task.
         value["problems"] = [{k: v for k, v in problem.items()
                               if k not in {"feedback", "applicability", "blocking_current", "status"}}

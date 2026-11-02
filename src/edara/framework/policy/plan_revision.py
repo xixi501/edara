@@ -12,6 +12,7 @@ from ..experiments.catalog import ResourceNeed
 
 PLAN_REVISION_CONTRACT = "experiment-plan-design/v3"
 PLAN_SOURCE_CONTRACT = "experiment-plan-design/v4"
+RESOURCE_REFERENCE_CONTRACT = "plan-resource-references/v1"
 PLAN_EDIT_CONTRACTS = {PLAN_REVISION_CONTRACT, PLAN_SOURCE_CONTRACT}
 POLICY_REASONS = ('scope_change', 'evidence_needed', 'scientific_choice', 'declined')
 LOCKED_FIELDS = frozenset({"proposal_version_id", "mandate_version", "rq_ids",
@@ -45,8 +46,20 @@ class PlanResourceRequirements(Contract):
     access: tuple[PlanAccessNeed, ...] = ()
 
 
-def resource_schema():
-    return PlanResourceRequirements.model_json_schema()
+def resource_schema(packet=None):
+    schema = PlanResourceRequirements.model_json_schema()
+    if packet is None or packet.get('resource_reference_contract') is None:
+        return schema
+    if packet['resource_reference_contract'] != RESOURCE_REFERENCE_CONTRACT:
+        raise FrameworkError('author_contract_invalid', 'Unknown Plan resource reference contract')
+    entries = packet.get('experimental_materials', {}).get('resource_inventory', {}).get('entries', [])
+    def references(kind=None):
+        ids = sorted({entry['id'] for entry in entries if kind is None or entry.get('kind') == kind})
+        return {'type': 'string', 'enum': ids} if ids else False
+    for name, kind in (('PlanModelNeed', 'model'), ('PlanComputeNeed', 'compute')):
+        schema['$defs'][name]['properties']['candidate_ids']['items'] = references(kind)
+    schema['$defs']['PlanAccessNeed']['properties']['resource_id'] = references()
+    return schema
 
 
 def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=False, version=PLAN_SOURCE_CONTRACT):
@@ -82,6 +95,7 @@ def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=
         "new evidence or a scientific choice, or you decline to revise, return base_version_id, needs_policy "
         "(scope_change, evidence_needed, scientific_choice or declined), and reason instead of an artifact.")
     if version == PLAN_SOURCE_CONTRACT:
+        packet['resource_reference_contract'] = RESOURCE_REFERENCE_CONTRACT
         guidance = (
             " Revise only the delegated scientific defect. Do not normalize an accepted legacy Plan merely because "
             "its fields differ from current conventions. Omitted fields retain their exact values. Return "
@@ -97,7 +111,12 @@ def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=
             "add words. Historical requirement_interpretations cannot strengthen source authority. Propose a new "
             "scientific obligation through needs_policy/scientific_choice, not under an inherited requirement ID. "
             "Review references remain frozen; your reason is not proof of resolution. Return needs_policy for scope "
-            "change, new evidence, scientific choice or refusal; retaining an ineligible Plan cannot qualify it.")
+            "change, new evidence, scientific choice or refusal; retaining an ineligible Plan cannot qualify it. "
+            "Resource candidate_ids and access.resource_id name only supplied resource_inventory entries, not "
+            "placeholders. With no matching entries, model_api/compute may still state prospective capabilities "
+            "with empty candidate_ids; access must be empty. Preserve unregistered future resource and access "
+            "dependencies explicitly in the prospective protocol and limitations instead of inventing IDs or "
+            "discarding those obligations. Empty references do not prove availability or authorize execution.")
     packet["authoring_guidance"] = packet.get("authoring_guidance", "") + guidance
     packet["output_schema"] = plan_output_schema(packet)
     return packet
@@ -183,12 +202,22 @@ def assemble_plan(value, packet):
     material = packet.get('experimental_materials', {})
     entries = material.get('resource_inventory', {}).get('entries', [])
     identities = {entry.get('id') for entry in entries}
-    for need in (*requirements.model_api, *requirements.compute):
-        permitted = {entry.get('id') for entry in entries if entry.get('kind') == need.kind}
-        if not set(need.candidate_ids) <= permitted:
-            raise FrameworkError('plan_resource_reference_invalid','Candidate resources must come from the actual supplied catalogue')
-    if any(need.resource_id not in identities for need in requirements.access):
-        raise FrameworkError('plan_resource_reference_invalid','Access requirements must name supplied registered resources')
+    def reference_failure(message, path, allowed, actual):
+        if packet.get('resource_reference_contract') == RESOURCE_REFERENCE_CONTRACT:
+            from .authoring import _reference_error
+            return _reference_error('plan_resource_reference_invalid', message,
+                path=path, allowed=sorted(allowed), actual=actual)
+        return FrameworkError('plan_resource_reference_invalid', message)
+    for field in ('model_api', 'compute'):
+        for index, need in enumerate(getattr(requirements, field)):
+            permitted = {entry.get('id') for entry in entries if entry.get('kind') == need.kind}
+            if not set(need.candidate_ids) <= permitted:
+                raise reference_failure('Candidate resources must come from the actual supplied catalogue',
+                    f'resource_requirements.{field}.{index}.candidate_ids', permitted, list(need.candidate_ids))
+    for index, need in enumerate(requirements.access):
+        if need.resource_id not in identities:
+            raise reference_failure('Access requirements must name supplied registered resources',
+                f'resource_requirements.access.{index}.resource_id', identities, need.resource_id)
     resources = {entry['resource_id']: entry for entry in material.get('resources', []) if entry.get('status') == 'available'}
     retained = {(item['resource_id'],item['content_hash'],item['consumer']) for item in (target or {}).get('data', [])}
     for item in result.get('data', []):

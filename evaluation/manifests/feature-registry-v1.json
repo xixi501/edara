@@ -38590,7 +38590,7 @@
         "observation": "Only user AGENTS.md modified. Historical judging inspected at 5246dfbebb^; retain its frozen-submission/denominator principles but use current R2 instead of retired PilotCalls/store_v2."
       },
       "implementation": {
-        "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging.",
+        "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging. New unsent Plan packets bind resource IDs to their actual inventory and route invalid draft references through existing bounded correction; frozen packets, scientific Review and preparation authority remain unchanged.",
         "commits": [
           "a32d8c8b9aa3be1788e2ef24574bdf0111465f0c",
           "516aad8000f5ddd8171ae3f79717ff42868c5cde"
@@ -38612,7 +38612,9 @@
           "src/edara/framework/domain/live.py",
           "src/edara/framework/execution/operations.py",
           "src/edara/framework/execution/output_wire.py",
-          "src/edara/framework/p1a/client.py"
+          "src/edara/framework/p1a/client.py",
+          "src/edara/framework/policy/plan_revision.py",
+          "src/edara/framework/policy/author_contract.py"
         ]
       },
       "acceptance": {
@@ -38624,7 +38626,8 @@
           "tests/framework/test_source_boundary_acquisition.py::test_prepublication_source_requires_exact_completed_acquisition",
           "tests/framework/test_ideabench_eval.py::test_three_plain_judge_calls_preserve_failures_budget_and_replay",
           "tests/framework/test_text_model_client.py::test_text_alias_does_not_relax_independent_json_identity",
-          "tests/framework/test_ideabench_eval.py::test_missing_judge_credentials_leave_new_batch_unstarted"
+          "tests/framework/test_ideabench_eval.py::test_missing_judge_credentials_leave_new_batch_unstarted",
+          "tests/framework/test_plan_resource_references.py::test_unknown_access_is_corrected_as_a_new_draft_and_replay_is_free"
         ],
         "historical_backtest": {
           "applicable": false,

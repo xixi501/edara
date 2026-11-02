@@ -202,6 +202,11 @@ class RuntimeService:
                 source_transition=research_rounds.validate_source_selection_transition(self.conn,command,frozen,
                     source=source,budget_microusd=budget_microusd)
             unstarted_replacement=None
+            route_continuation=None
+            if frozen.get('research_route_continuation') is not None:
+                from ..policy import route_continuation as route
+                route_continuation=route.validate_submission(self.conn,command,frozen,
+                    source=source,budget_microusd=budget_microusd)
             if frozen.get("unstarted_execution_replacement") is not None:
                 from .retained_liabilities import validate_unstarted_replacement
                 unstarted_replacement=validate_unstarted_replacement(self.conn,command,frozen,
@@ -238,6 +243,9 @@ class RuntimeService:
                 receipt["unstarted_execution_replacement"]=record_unstarted_replacement(
                     self,unstarted_replacement,identity,idempotency_key=idempotency_key,
                     reason=frozen["unstarted_execution_replacement"]["reason"])
+            if route_continuation:
+                receipt['research_route_continuation']=route.record(self,route_continuation,identity,
+                    idempotency_key=idempotency_key)
             self._receipt(idempotency_key, request, "submit", identity, receipt)
             self._event("execution_submitted", identity, request)
             return self.get_execution(identity)

@@ -1041,6 +1041,8 @@ Policy 启动请求可指定 `execution_profile_version`；独立审核使用 `/
 
 修复代码不会重启已经结束的 run。若旧 run 曾因路径不可达以 `inconclusive` 结束，应保存旧结论，核对原累计预算、未知责任、材料及 Review 绑定，按授权和现有恢复入口承接后续执行；不得直接改写终态、清除费用或重发原操作。已达到 `plan_reviewed` 的 run 继续进入准备阶段时，也需要匹配准备范围的正式授权和资源绑定，Plan 通过不等于实现或真实实验通过。
 
+对仍存在精确依赖修复证明的历史 `completed/inconclusive`，使用原 `technical-recovery-preview`。`recovery_kind=terminal_route_continuation` 表示 apply 创建暂停的后继，不恢复旧 run；返回 `successor_execution_id`、新 Policy 身份和控制 revision。按原 preview ID/control revision 调用 `technical-recover` 后，再显式 resume 该后继。读取和 apply 均不调用模型，重复 apply 返回原回执，原 Topic 预算与历史费用不变。预检过期时重新查看，不得通过新建研究轮丢弃已评审成果或刷新纠错次数。
+
 准备工具必须匹配当前路径、原mandate的精确合格Plan和资源授权。`research_preparation` 不能调用正式实验或分析subject执行。首条完成后仅允许原结果/Gate的只读核验，不能继续准备派发。当前默认工作仍是离线实现验收，真实Topic、预算和资源调用需后续单独授权。
 
 

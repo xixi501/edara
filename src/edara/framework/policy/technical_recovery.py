@@ -46,6 +46,9 @@ def task_binding(view, decision):
 def _checked(conn, execution_id):
     runtime = RuntimeService(conn)
     execution = runtime.get_execution(execution_id)
+    if execution and execution['status'] == 'completed':
+        from .route_continuation import preview as route_preview
+        return route_preview(conn, execution_id)
     closed = _closed_step_preview(conn, execution) if execution else None
     if closed is not None:
         return closed
@@ -483,6 +486,15 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
             value = _checked(conn, execution_id)
         _require(value['control_revision'] == expected_control_revision and value['preview_id'] == expected_preview_id,
                  'conflict', 'Recovery preview changed; inspect a fresh preview')
+        if value.get('recovery_kind') == 'terminal_route_continuation':
+            successor = runtime.submit(value['command'], idempotency_key=idempotency_key + ':submit',
+                source='cli', actor=actor, config=value['config'], budget_microusd=value['budget_microusd'])
+            submission = runtime._command(idempotency_key + ':submit', {
+                'command': value['command'], 'source': 'cli', 'actor': actor,
+                'config': value['config'], 'budget_microusd': value['budget_microusd']})
+            receipt = {**submission['research_route_continuation'], 'reason': reason, 'actor': actor,
+                       'applicable': True, 'next_control': 'resume', 'worker_started': False}
+            return runtime._receipt(idempotency_key, request, KIND, successor['execution_id'], receipt)
         revision = expected_control_revision + 1
         receipt = {**value, 'status': 'recovered_paused', 'control_revision': revision,
                    'original_control_revision': expected_control_revision, 'actor': actor, 'reason': reason}

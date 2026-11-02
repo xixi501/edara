@@ -431,7 +431,10 @@ def preview(conn, config):
         predecessor_id = config.get('engineering_predecessor_execution_id')
         predecessor = _execution(conn, predecessor_id) if predecessor_id else None
         if predecessor_id:
-            if config.get('mainline_transition') is not None:
+            if config.get('research_route_continuation') is not None:
+                from ..policy.route_continuation import validate_retention
+                validate_retention(conn, config)
+            elif config.get('mainline_transition') is not None:
                 from ..policy.mainline_transition import validate_submission
                 if not predecessor:
                     _fail('The mainline policy predecessor is missing')

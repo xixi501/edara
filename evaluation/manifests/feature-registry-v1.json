@@ -32957,7 +32957,7 @@
         "dirty_patch_sha256": "bd96240781c069033f0237a063ed504ee559db97aeef00e20f0861a803d93072"
       },
       "implementation": {
-        "boundary": "Reuse existing scientific artifacts, exact dependencies, ReviewPacket, execution operations, budgets and owners; no parallel workflow or financial ledger. research-route-repair/v1 replaces stale-leaf-only traversal with immutable dependency proofs and deterministic rewinds; scientific branch rejection still requires its independent basis. No original records, spending, or terminal outcomes are rewritten.",
+        "boundary": "Reuse existing scientific artifacts, exact dependencies, ReviewPacket, execution operations, budgets and owners; no parallel workflow or financial ledger. research-route-repair/v1 replaces stale-leaf-only traversal with immutable dependency proofs and deterministic rewinds; scientific branch rejection still requires its independent basis. No original records, spending, or terminal outcomes are rewritten. Explicit technical recovery may create a paused same-round successor for a completed inconclusive run only when an exact pending dependency repair proves a reachable continuation; preserve the predecessor terminal record and inherit only its unspent allowance.",
         "commits": [],
         "paths": [
           "src/edara/framework/policy/research_tree.py",
@@ -32988,7 +32988,8 @@
           "src/edara/framework/experiments/backend.py",
           "src/edara/framework/experiments/bridge.py",
           "src/edara/framework/experiments/service.py",
-          "src/edara/framework/experiments/tasks.py"
+          "src/edara/framework/experiments/tasks.py",
+          "src/edara/framework/policy/route_continuation.py"
         ]
       },
       "acceptance": {
@@ -33038,7 +33039,12 @@
           "tests/framework/test_dfs_path_repair.py::test_repair_rejects_outdated_proof",
           "tests/framework/test_dfs_path_repair.py::test_completed_tree_is_not_reopened_by_dependency_repair",
           "tests/framework/test_dfs_path_repair.py::test_ordinary_independent_rejection_remains_scientific_backtracking",
-          "tests/framework/test_dfs_path_repair.py::test_scientific_backtrack_skips_stale_sibling_and_selects_current_alternative"
+          "tests/framework/test_dfs_path_repair.py::test_scientific_backtrack_skips_stale_sibling_and_selects_current_alternative",
+          "tests/framework/test_route_continuation.py::test_continuation_preserves_terminal_history_and_pauses_a_bounded_successor",
+          "tests/framework/test_route_continuation.py::test_successor_repairs_then_reviews_saved_work_without_reauthoring",
+          "tests/framework/test_route_continuation.py::test_continuation_refuses_nonrecoverable_or_unsettled_states",
+          "tests/framework/test_route_continuation.py::test_continuation_rejects_stale_preview_and_scope_or_source_escalation",
+          "tests/framework/test_route_continuation.py::test_continuation_transaction_rolls_back_if_successor_cannot_pause"
         ],
         "metrics": [
           {

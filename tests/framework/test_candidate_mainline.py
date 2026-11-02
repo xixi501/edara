@@ -146,8 +146,10 @@ def test_grounded_drafts_then_actual_dependency_search_and_independent_plan_gate
     source_revision = source_cap or source_binding
     def cite_actual_question(self, request):
         value = original_opinion(self, request)
-        if request.get('role') == 'reviewer' and 'alignment' in value.get('items', {}):
-            value['items']['alignment']['evidence_ids'].append('packet:/topic/questions/0')
+        # v2 merges alignment into the always-on constraints/RQ guards.
+        guard = 'alignment' if 'alignment' in value.get('items', {}) else 'constraints'
+        if request.get('role') == 'reviewer' and guard in value.get('items', {}):
+            value['items'][guard]['evidence_ids'].append('packet:/topic/questions/0')
             typed_review_stages.add(request['stage'])
             if source_revision and request['stage'] == 'idea' and not partial_versions:
                 partial_versions.append(request['packet']['target']['version_id'])

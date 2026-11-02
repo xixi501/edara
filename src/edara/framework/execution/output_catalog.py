@@ -164,7 +164,8 @@ def _review(packet, arbiter, *, field_references=True):
                             "reason": {"type": "string", "minLength": 1},
                             "evidence_ids": _strings(evidence), "required_changes": _strings()})
             passed = {"required_changes": {"maxItems": 0}}
-            if criterion == "grounding":
+            from ..research.rubrics import staged
+            if criterion == "grounding" or staged(material) and criterion == 'rubric:dat-01':
                 passed["evidence_ids"] = {"minItems": 1}
             from ..policy.candidate_evidence import check_for
             source_check = check_for(material, criterion)
@@ -187,8 +188,26 @@ def _review(packet, arbiter, *, field_references=True):
             if (material.get('change_context') or {}).get('protocol') == 'review-field-changes/v1':
                 item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs if ref.startswith('packet:/target/payload/')))
                 if 'artifact_refs' not in item['required']:item['required'].append('artifact_refs')
+            from ..research.rubrics import check_for as rubric_for, properties as rubric_properties
+            if rubric_for(material, criterion):
+                item['properties']['rubric'] = rubric_properties(material)
+                item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs
+                    if ref.startswith(('packet:/target/payload/', 'packet:/upstream/'))), minimum=1)
+                item['required'] = list(dict.fromkeys([*item['required'], 'rubric', 'artifact_refs']))
             item["allOf"] = [{"if": {"properties": {"verdict": {"const": "pass"}}},
                               "then": {"properties": passed}}]
+            if rubric_for(material, criterion) and staged(material):
+                item['allOf'].append({
+                    'if': {'properties': {'verdict': {'const': 'pass'}}},
+                    'then': {'properties': {'rubric': {'properties': {
+                        **item['properties']['rubric']['properties'],
+                        'level': {'enum': ['stage_adequate', 'well_supported']},
+                        'required_by': {'type': 'null'}, 'verification_stage': {'type': 'null'}}}}},
+                    'else': {'properties': {'required_changes': {'minItems': 1}, 'rubric': {'properties': {
+                        **item['properties']['rubric']['properties'],
+                        'level': {'enum': ['not_met', 'major_gap']},
+                        'required_by': {'const': TRANSITIONS[material['target']['kind']]},
+                        'verification_stage': {'const': 'design'}}}}}})
             if material.get('change_context'):
                 item['allOf'].append({'if':{'properties':{'verdict':{'enum':['partial','insufficient','misaligned']}}},
                                       'then':{'properties':{'artifact_refs':{'minItems':1}}}})
@@ -201,13 +220,19 @@ def _review(packet, arbiter, *, field_references=True):
             "text": {"type": "string", "minLength": 3},
             "required_by": {"enum": future} if future else False,
             "evidence_refs": _strings(sorted(refs), minimum=1)})
-        if material.get('review_purpose') == 'plan_design/v1':
+        from ..research.rubrics import staged
+        if material.get('review_purpose') == 'plan_design/v1' or staged(material):
             limit['properties']['verification_stage'] = {'enum':['design','preparation','execution']}
             limit['required'].append('verification_stage')
-            limit['properties']['required_by'] = {'enum':['plan_to_execution', *future]}
+            ready = ['plan_to_execution'] if material['target']['kind'] == 'experiment_plan' else []
+            limit['properties']['required_by'] = {'enum':list(dict.fromkeys([*ready, *future]))} if ready or future else False
             limit['allOf'] = [{'if':{'properties':{'verification_stage':{'const':'design'}},
                                       'required':['verification_stage']},
                               'then':{'properties':{'required_by':{'enum':future} if future else False}}}]
+        if staged(material):
+            limit['properties']['responsible_version'] = {'enum': [v['version_id'] for v in
+                [material['target'], *material.get('upstream', [])]]}
+            limit['required'].append('responsible_version')
         properties["carried_limits"] = {"type": "array", "items": limit}
     return _object(properties, ["items"])
 

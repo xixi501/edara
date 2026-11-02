@@ -40,6 +40,12 @@
 
 ## X131：主链转换与有界恢复
 
+新建研究轮次默认在现有 start 预览和回执冻结 v2；旧轮次不会静默改变。旧轮次采用阶段子集时，先暂停并 drain 原运行，核对 worker、预算、unknown 和未完成 Review。使用现有 `edara-policy review-policy-preview --workspace WORKSPACE --policy-version research-stage/light-plan-v1 --rubric-policy stage-rubrics/v2`，或 `ResearchService.review_policy_preview(active_policy, rubric_policy='stage-rubrics/v2')`；保存预览，再通过 `review-policy-apply --workspace WORKSPACE --preview-file PREVIEW --idempotency-key KEY` 或同一 service 的人工入口采用。预览和采用本身零模型调用、零新增费用；后续科学重评走原预算。
+
+检查回执中的规范摘要、上一 rubric、当前 head 绑定、retained_reviews 和 requires_new_bound_reviews。v2 可以保留已终结而结构未完成的旧契约评审，不先付费补齐旧全 14 项；它不会把旧无效输出变成有效意见，失败与费用不删除。未决传输、未承接负债或未终结 attempt 必须先沿原恢复入口处理。相同 key 返回原回执，新 key 重复采用及降级被拒绝。不要修改历史规范、raw、Review、round 或冻结配置。
+
+采用后按依赖顺序重新评审，核对真实 Author/Reviewer 包和输出 schema 分别只有 Idea 5、Method 8、Proposal 4、Plan 8 个 rubric，并保留 constraints、必需 RQ、来源和到期义务检查。每项均为当前职责，不能通过 future/N/A 规避。Result 为 7 项，Synthesis 为 6 项；Preparation 仍查确切 Plan 的工程回执。旧合格状态不等于新绑定通过；上游修订会使后续绑定失效。运行到合格 Plan 不代表实验已经执行或获得实证结论。
+
 新 Topic 默认候选驱动 `idea-first-evidence/v3`，范围协议为 `edara.research-scope/candidate-v1`。已有 execution 不自动升级。使用现有命令 `edara-policy technical-recovery-preview --workspace WORKSPACE --execution-id ID --evidence-search-policy idea-first-evidence/v3` 读取规则变化、原响应复用、剩余纠错次数、待处理任务和预算。HTTP 同入口接受 `policy=idea-first-evidence/v3`，apply 请求也显式绑定此值、preview ID 和控制 revision。
 
 apply 只创建同轮后继、追加授权和不可变回执，并保持暂停；需要后续明确 resume 才会执行任何消费者。预检要求原 Policy 已暂停且 drain 完成、没有有效 worker 租约和其他派发授权、无未承接的未知负债，且本轮尚未发布科研候选。转换保留 Topic 总额度、历史失败及 unknown 占用。恢复原付费来源响应只运行原 schema／消费者和本地来源核验，无法本地处理的响应保留原恢复入口；不自动继续未开始的全局探索。

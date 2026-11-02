@@ -234,10 +234,15 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
             any(not isinstance(item, str) or not item for item in criteria) or
             len(set(criteria)) != len(criteria) or criteria != packet.get("required_criteria")):
         _fail("review_policy_invalid", "Required criteria must exactly match the projected packet")
-    expected = BASE_CRITERIA | {STAGE_CRITERIA[stage]}
+    from .rubrics import criteria_for
+    expected = set(criteria_for(packet, BASE_CRITERIA | {STAGE_CRITERIA[stage]}))
     expected |= {"rq:" + rq for rq in packet.get("topic", {}).get("required_rq_ids", [])}
     if not expected <= set(criteria):
         _fail("review_policy_invalid", "The packet omits required stage criteria")
+    from .rubrics import validate_packet
+    validate_packet(packet)
+    if policy.get('rubric_protocol') != (packet.get('canonical_rubrics') or {}).get('protocol'):
+        _fail('review_policy_invalid', 'Canonical rubric policy must match its complete frozen packet')
     candidate = packet.get('candidate_evidence')
     if policy.get('candidate_evidence_protocol') != (candidate or {}).get('protocol'):
         _fail('review_policy_invalid', 'Candidate evidence policy must match its exact packet')
@@ -272,8 +277,10 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
 
 
 def _freeze_prompts(policy: dict) -> dict:
-    reviewer_system = REVIEW_SYSTEM + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
-    if is_light(policy.get("policy_version")):
+    from .rubrics import PROTOCOL as STAGE_PROTOCOL, LEGACY_PROTOCOL as OLD_RUBRICS, STAGE_SYSTEM
+    stage_duties = policy.get('rubric_protocol') == STAGE_PROTOCOL
+    reviewer_system = (STAGE_SYSTEM if stage_duties else REVIEW_SYSTEM) + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
+    if is_light(policy.get("policy_version")) and not stage_duties:
         reviewer_system += LIGHT_REVIEW_SYSTEM
     if policy.get('candidate_evidence_protocol'):
         from ..policy.candidate_evidence import PROTOCOL, LEGACY_PROTOCOL, SYSTEM
@@ -284,12 +291,23 @@ def _freeze_prompts(policy: dict) -> dict:
             reviewer_system += ('\nEach multi-provider query retains its complete results in source_results. '
                 'A top-level works list is omitted only when it exactly duplicates those results in provider order; '
                 'absence of that duplicate is not absence of search results. Failed providers remain explicit.\n')
+    if policy.get('rubric_protocol'):
+        from .rubrics import PROTOCOLS, SYSTEM
+        if policy['rubric_protocol'] not in PROTOCOLS:
+            _fail('review_policy_invalid', 'Unknown canonical rubric policy')
+        if policy['rubric_protocol'] == OLD_RUBRICS:
+            reviewer_system += SYSTEM
     if policy.get('review_purpose') == 'plan_design/v1':
         reviewer_system += PLAN_DESIGN_SYSTEM
     if policy.get('review_change_protocol') == 'review-field-changes/v1':
+        field_duty = (
+            'For rubric items cite actual fields of responsible_version, including supplied upstream fields. '
+            'For every non-rubric non-pass item cite nonempty artifact_refs to exact packet:/target/payload/... '
+            'fields; a non-rubric pass may use an empty list. ' if stage_duties else
+            'For every non-pass item cite nonempty artifact_refs '
+            'to exact packet:/target/payload/... fields; pass may use an empty list. ')
         reviewer_system += ('\nThe change_context contains program-computed field changes, never prior votes. '
-            'Independently judge the complete current artifact. For every non-pass item cite nonempty artifact_refs '
-            'to exact packet:/target/payload/... fields; pass may use an empty list. Unchanged content can still contain '
+            'Independently judge the complete current artifact. ' + field_duty + 'Unchanged content can still contain '
             'a newly discovered error. Do not assume a change caused the issue. Requirement classifications cite only '
             'original text: newly proposed stronger scientific requirements cannot inherit original user authority. '
             'Historical interpretation references are provenance only, not additional current obligations.\n')
@@ -457,6 +475,9 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
             "verdict", "reason", "evidence_ids", "required_changes"}
         delivery = not arbiter and criterion.startswith("review_output:")
         field_changes = not arbiter and (packet.get('change_context') or {}).get('protocol') == 'review-field-changes/v1'
+        from .rubrics import check_for as rubric_for, validate_finding
+        rubric = not arbiter and rubric_for(packet, criterion)
+        if rubric: fields |= {'rubric', 'artifact_refs'}
         if delivery:
             fields |= {"review_refs", "artifact_refs"}
         if field_changes: fields.add('artifact_refs')
@@ -483,7 +504,9 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
                     any(not isinstance(change, str) or not change.strip() for change in item["required_changes"]) or
                     (item["verdict"] == "pass" and item["required_changes"])):
                 _fail("review_output_invalid", f"Contradictory or invalid finding for {criterion}")
-            if field_changes:
+            if rubric:
+                validate_finding(item, packet)
+            if field_changes and not rubric:
                 refs = item['artifact_refs']
                 if (not isinstance(refs,list) or any(not isinstance(ref,str) or not ref.startswith('packet:/target/payload/')
                     or not _valid_ref(ref,packet) for ref in refs) or item['verdict']!='pass' and not refs):
@@ -501,10 +524,16 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
         if not isinstance(limits, list):
             _fail("review_output_invalid", "Future carried_limits must be a list")
         for limit in limits:
-            typed = packet.get('review_purpose') == 'plan_design/v1'
-            fields = {'text', 'required_by', 'evidence_refs'} | ({'verification_stage'} if typed else set())
-            ready = typed and isinstance(limit, dict) and limit.get('verification_stage') in {'preparation', 'execution'}
+            from .rubrics import staged
+            stage_duties = staged(packet)
+            typed = packet.get('review_purpose') == 'plan_design/v1' or stage_duties
+            fields = ({'text', 'required_by', 'evidence_refs'} | ({'verification_stage'} if typed else set())
+                      | ({'responsible_version'} if stage_duties else set()))
+            ready = (typed and packet['target']['kind'] == 'experiment_plan' and isinstance(limit, dict)
+                     and limit.get('verification_stage') in {'preparation', 'execution'})
             if (not isinstance(limit, dict) or set(limit) != fields or
+                    (stage_duties and limit.get('responsible_version') not in
+                     {v['version_id'] for v in [packet['target'], *packet.get('upstream', [])]}) or
                     (typed and limit.get('verification_stage') not in {'design', 'preparation', 'execution'}) or
                     not isinstance(limit["text"], str) or len(limit["text"].strip()) < 3 or
                     limit["required_by"] not in REQUIREMENT_TRANSITIONS or
@@ -684,12 +713,18 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     for attempt in attempts:
         if attempt["status"] != "complete" or attempt["role"] != "reviewer":
             continue
+        from .rubrics import future_limits
+        for derived in future_limits(attempt):
+            if derived['requirement_id'] not in limit_ids:
+                limits.append(derived); limit_ids.add(derived['requirement_id'])
         for limit in attempt["result"].get("carried_limits", []):
             identity = "rql-" + _sha([attempt["attempt_id"], limit["text"], limit["required_by"]]
-                                    + ([limit['verification_stage']] if 'verification_stage' in limit else []))[:24]
+                                    + ([limit['verification_stage']] if 'verification_stage' in limit else [])
+                                    + ([limit['responsible_version']] if 'responsible_version' in limit else []))[:24]
             if identity not in limit_ids:
                 limits.append({"requirement_id": identity, "text": limit["text"],
                                "required_by": limit["required_by"], "source_ref": attempt["attempt_id"],
+                               **({'responsible_version': limit['responsible_version']} if 'responsible_version' in limit else {}),
                                **({'verification_stage': limit['verification_stage']} if 'verification_stage' in limit else {})})
                 limit_ids.add(identity)
     result["carried_limits"] = limits
@@ -746,7 +781,7 @@ def _light_assessment(bundle, attempts, result):
             from .review_changes import classify_finding
             for vote in nonpass: vote['change_relation'] = classify_finding(vote,bundle['packet']['change_context'])
         hard = [vote for vote in nonpass if blocking_finding(bundle["stage"], criterion, vote["verdict"],
-                bundle["policy"]["policy_version"], bundle["packet"])]
+                bundle["policy"]["policy_version"], bundle["packet"], finding=vote)]
         item["blocking"] = bool(hard)
         if hard:
             blocking.append(criterion)

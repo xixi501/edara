@@ -66,6 +66,9 @@ def pending(conn, research, *, run_id=None):
         qualification = research.eligibility(identity)
         if qualification.get("review_completed"):
             continue
+        if any(research.eligibility(dep['version_id'])['qualification'] != 'eligible'
+               for dep in version['dependencies']):
+            continue  # Requalify the earliest dependency before scheduling its descendants.
         # An unmet source duty is a pending action, not a constructible Review
         # packet. Keep its diagnostics visible so Policy can repair the draft.
         blocked_sources = qualification.get('search_obligations', {}).get('blocking_reasons')
@@ -455,6 +458,7 @@ def author_work_fingerprint(packet):
         "upstream": [_normalize(v.get("payload"), evidence) for v in packet.get("upstream", [])],
         "evidence": sorted(set(evidence.values())), "topic": packet.get("topic"),
         "requirements": packet.get("requirements", []), "materials": packet.get("materials", []),
+        **({'authoring_rubrics': packet['authoring_rubrics']} if packet.get('authoring_rubrics') else {}),
         "change": " ".join((packet.get("task", {}).get("proposed_change") or "").split())})
 
 

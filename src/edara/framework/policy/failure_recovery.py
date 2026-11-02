@@ -65,6 +65,8 @@ def basis(view, task, *, include_progress=False):
     return digest({'round': view.get('topic_core', {}).get('round_id'),
         'core_set_id': view.get('topic_core', {}).get('core_set_id'),
         'topic': (view.get('research', {}).get('topic_contract') or {}).get('version_id'),
+        **({'review_rubrics': view['research']['review_rubrics']}
+           if view.get('research', {}).get('review_rubrics') else {}),
         'evidence': {key: view.get('evidence_bindings', {}).get(key) for key in keys},
         'versions': versions})
 

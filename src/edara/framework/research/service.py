@@ -609,6 +609,12 @@ class ResearchService:
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
                 from ..policy.topic_core import author_context
                 result["topic_core_context"] = author_context(self.conn, version=version)
+        from .rubrics import packet as rubric_packet, PREFIX, criteria_for
+        rubric = rubric_packet(self.conn, version['kind'], result['target'], result['upstream'])
+        if rubric:
+            result['canonical_rubrics'] = rubric
+            result['required_criteria'] = criteria_for(result, result['required_criteria'])
+            result['required_criteria'].extend(PREFIX + key for key in rubric['criterion_ids'])
         selected = stage_policy(version["kind"], policy_version or active_policy(self.conn))
         if is_light(selected["policy_version"]):
             result["review_policy_version"] = selected["policy_version"]
@@ -637,6 +643,7 @@ class ResearchService:
                 **({'review_purpose': packet['review_purpose']} if packet.get('review_purpose') else {}),
                 **({'review_change_protocol':packet['change_context']['protocol']} if packet.get('change_context') else {}),
                 **({'candidate_evidence_protocol':packet['candidate_evidence']['protocol']} if packet.get('candidate_evidence') else {}),
+                **({'rubric_protocol':packet['canonical_rubrics']['protocol']} if packet.get('canonical_rubrics') else {}),
                 **({"required_reviewers": strategy["required_reviewers"], "auto_arbitrate": False} if is_light(strategy["policy_version"]) else {}),
                 **({"review_output_protocol": "review-delivery/v1"} if packet.get("review_output_requirements") else {})}
 
@@ -683,7 +690,7 @@ class ResearchService:
                 original = pending_original(self, version)
                 if original:
                     raise FrameworkError("review_recovery_required", "Reuse the original paid review and policy assessment receipt: " + original["bundle_id"])
-            for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose"):
+            for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose", "rubric_protocol"):
                 if key in policy and policy[key] != expected_policy.get(key):
                     raise FrameworkError("review_policy_mismatch", f"Caller changed required {key}")
             frozen = {**expected_policy, "mode": request.mode, "budget_microusd": request.budget_microusd,
@@ -822,9 +829,9 @@ class ResearchService:
             raise FrameworkError("stale_snapshot", "Review binding differs from the requested recovery")
         return bundle
 
-    def review_policy_preview(self, policy_version=LIGHT_POLICY, *, author_review_routing=None):
+    def review_policy_preview(self, policy_version=LIGHT_POLICY, *, author_review_routing=None, rubric_policy=None):
         from .policy_transition import preview
-        return preview(self, policy_version, author_review_routing=author_review_routing)
+        return preview(self, policy_version, author_review_routing=author_review_routing, rubric_policy=rubric_policy)
 
     def apply_review_policy(self, preview, *, idempotency_key, execution_context):
         from .policy_transition import apply
@@ -943,11 +950,16 @@ class ResearchService:
                     if version:
                         artifacts.append({**version, "eligibility": self.eligibility(version["version_id"])})
             selection_revision = self.selection_revision()
+            from .rubrics import active as active_rubrics
+            rubric = active_rubrics(self.conn)
+            rubric_binding = {'review_rubrics': rubric} if rubric else {}
             token = digest({"contract": (contract or {}).get("version_id"), "selection": selected,
                             "review_policy_version": active_policy(self.conn),
+                            **rubric_binding,
                             "selection_revision": selection_revision,
                             "artifacts": [(a["version_id"], a["eligibility"]) for a in artifacts]})
             return {"schema_version": "research-state/v1", "snapshot_token": token,
+                    **rubric_binding,
                     "review_policy_version": active_policy(self.conn),
                     "topic_contract": contract, "current_selection": selected, "selection_revision": selection_revision,
                     "artifacts": artifacts, "candidates": [a for a in artifacts if a["kind"] == "idea"],

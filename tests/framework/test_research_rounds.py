@@ -353,14 +353,47 @@ def test_carried_evidence_cannot_import_old_scientific_gap(research):
 
 def test_round_freezes_review_policy_without_changing_old_meta_or_qualification(research):
     from edara.framework.research.policy import active_policy, PLAN_POLICY
+    from edara.framework.research import rubrics
     from edara.framework.policy.author_review import active as routing_active
     db,service,contract=research
     initialize(db,service,contract)
     old_policy=active_policy(db.conn);old_routing=routing_active(db.conn)
+    old_rubric=rubrics.active(db.conn)
     old_meta=[tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]
     receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract)))
     assert receipt['review_policy_version']==active_policy(db.conn)==PLAN_POLICY
+    assert receipt['rubric_policy'] == rubrics.descriptor()
+    assert rubrics.active(db.conn)['adoption_id'] == receipt['idempotency_key']
+    assert rubrics.author_packet(db.conn, 'method')['criterion_ids'] == list(rubrics.QUESTIONS['method'])
     assert routing_active(db.conn)
     with rounds.historical_scope(db.conn,None):
         assert active_policy(db.conn)==old_policy and routing_active(db.conn)==old_routing
+        assert rubrics.active(db.conn) == old_rubric
     assert [tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]==old_meta
+
+
+def test_cli_rubric_migration_retains_explicit_round_binding(research, monkeypatch, tmp_path):
+    from edara.framework.research import rubrics
+    from edara.framework.research.policy import PLAN_POLICY
+    from edara.framework.policy.cli import _parser, _review_policy_command
+    db, service, contract = research
+    original = rubrics.descriptor
+    # Reconstruct the explicit historical v1 start contract, then upgrade through
+    # the real local CLI entry rather than bypassing execution ownership.
+    with monkeypatch.context() as scope:
+        scope.setattr(rubrics, 'descriptor', lambda protocol=rubrics.PROTOCOL:
+            original(rubrics.LEGACY_PROTOCOL if protocol == rubrics.PROTOCOL else protocol))
+        old = start_round(db, rounds.preview(db.conn, make_round_request(db, service, contract)))
+    before = RuntimeService(db.conn).budget()
+    preview = service.review_policy_preview(PLAN_POLICY, rubric_policy=rubrics.PROTOCOL)
+    assert preview['applicable'] and preview['rubric_round_id'] == old['round_id']
+    path = tmp_path/'rubric-preview.json';path.write_text(json.dumps(preview))
+    args = _parser().parse_args(['review-policy-apply', '--workspace', str(db.path.parent),
+        '--preview-file', str(path), '--idempotency-key', 'cli-stage-adoption'])
+    receipt = _review_policy_command(args)
+    assert receipt['status'] == 'completed'
+    assert receipt['config']['round_id'] == old['round_id']
+    assert rubrics.active(db.conn)['protocol'] == rubrics.PROTOCOL
+    assert RuntimeService(db.conn).budget() == before
+    assert _review_policy_command(args) == receipt
+    assert rounds.get(db.conn, old['round_id']) == old

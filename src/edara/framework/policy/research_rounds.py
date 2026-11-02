@@ -727,9 +727,11 @@ def preview(conn, request):
     materials = _materials(conn, request['material_carryover'])
     heads = rows(conn, 'SELECT artifact_id,version_id FROM research_heads ORDER BY artifact_id')
     from ..research.policy import PLAN_POLICY, active_policy
+    from ..research.rubrics import descriptor as rubric_descriptor
     from .author_review import ROUTING, active as author_review_active
     body = {'protocol': PROTOCOL, 'request': request, 'previous_round_id': (current or {}).get(FIELD),
         'review_policy_version':PLAN_POLICY, 'author_review_routing':ROUTING,
+        'rubric_policy':rubric_descriptor(),
         'previous_review_policy_version':active_policy(conn),
         'previous_author_review_routing':ROUTING if author_review_active(conn) else None,
         'topic_contract_version': (contract or {}).get('version_id'), 'mandate_version': (mandate or {}).get('mandate_version'),

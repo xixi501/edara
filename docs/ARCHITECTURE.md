@@ -408,6 +408,27 @@ ProtocolNode保留历史profile_version/max_calls字段，未提供或零只表�
 
 ## Plan-only 阶段（P333-X73）
 
+R1 的 `stage-rubrics/v2` 复用 `review_policy_preview/apply_review_policy`、ReviewPacket、原生 Gate 与依赖修订。规范位于 `design/stage_rubrics.py`：保留原 14 项的主体，调整原理相容性、归因、分析、资源和判别规则，新增 `mea-01` 研究对象与测量有效性，共 15 项；历史 `design/rubrics_data.py` v1 不改写，旧 20 项 `design/rubrics_v2.py` 候选不是本协议。
+
+| 阶段 | 当前必评条款 | 数量 |
+| --- | --- | --- |
+| Idea | prb-01、prb-02、att-01、dat-01、val-02 | 5 |
+| Method | bas-01、bas-02、att-01、att-02、dat-02、mea-01、res-01、val-01 | 8 |
+| Proposal | prb-01、prb-02、dat-01、ana-02 | 4 |
+| ExperimentPlan | bas-02、dat-02、mea-01、ana-01、res-01、res-02、val-01、val-02 | 8 |
+| ResultAssessment | bas-02、dat-02、mea-01、ana-01、ana-02、val-01、val-02 | 7 |
+| StudySynthesis | prb-01、prb-02、dat-01、ana-02、val-01、val-02 | 6 |
+
+Author 与 Reviewer 收到相同阶段的定义、分级锚点和验收问题，只输出已分配条款。Method 必须核对 RQ→研究对象/任务总体→可观测量→指标→比较：资源公开和易获取不证明测量适用。Idea 用定性可反驳方向，Plan 才落实选择规则、可计算评分、分析与判别协议；Result 检查实际执行与偏差。描述、复现、比较及因果研究按实际主张判断，不强加因果目标、创新或正向结果。
+
+旧 grounding/alignment/consistency 和单一阶段总括评分由上述条款承担，不再重复计分；`constraints`、必需 `rq:*`、具体到期义务及候选来源检查继续存在。constraints 同时约束用户范围、语义漂移、来源忠实性与观察真实性。`dat-01` 通过须引用来源 Evidence，不能只引用作者自己的字段。原 Reviewer 数量不变：前四阶段为 1/1/3/1；后续阶段沿用原独立评审与仲裁规则。
+
+每项当前 rubric 保留等级、依据、范围内责任版本和字段；非 pass 阻断 Gate，不能用其他分数抵消，也不能把已分配科学职责标为 future/not_applicable。真正的未来义务走 `carried_limits`，绑定责任版本、期限和 design/preparation/execution 核验阶段；到期科学义务成为当前必需检查。Preparation 读取确切 Plan 的工程准备要求和真实回执，不另做整库科学评分。原子与证据关系仍用既有来源、条件和关系检查。
+
+新研究轮次的显式 start 预览和回执默认冻结 v2；旧轮次缺少该字段时保持原策略，通过人工采用入口迁移。采用回执限定 research round，规范摘要进入评审绑定、科学快照及 Author 输入指纹。旧意见、失败、raw 与费用保留，新政策不推断旧评分、不授予科学合格，依赖按最早未合格节点重新 Review；修订上游后既有失效机制约束其后续节点。新发现的问题可引用范围内最早责任版本。旧包继续按自己的冻结规范验证，但不能作为新绑定通过。Reviewer 不接收历史投票；Author/Policy 保留修订历史。
+
+历史 `stage-rubrics/v1` 要求前四阶段全 14 项并允许 future/not_applicable。v2 的显式人工采用取代该契约：可以保留终结但结构未完成的旧评审并购买新契约下的独立 Review，不要求先购买旧契约补全；回执绑定所保留 bundle/attempt/raw/result/call 身份。unknown、未承接负债、未终结 attempt 或在途调用仍阻止迁移，不能借迁移重发未知请求。重复同一 key 复用回执，换 key 重复采用及从 v2 降回 v1 被拒绝。策略迁移不修改冻结 round/config，不发模型调用，不改变预算或执行权限。这套阶段划分是待跨课题校准的初始规范，结构测试不证明模型评审与专家一致。
+
 `authorize_experiments(scope="plan", expected_proposal_version=...)` 沿用正式R2本地人工授权命令，绑定确切当前合格Proposal；只开放inspect、Plan作者、Review、conclude和用户请求，目标为experiment_plan。原完整实验授权仍为显式execution范围的历史接口，不能由计划评审隐式取得。新授权不拨款、不恢复旧run；后续Plan工作应创建独立execution，在同课题累计余额内运行。
 
 新选择器 `research-stage/light-plan-v1` 仅将Plan阶段设为单人独立Review、auto_arbitrate=false；Idea/Method/Proposal的有效策略仍映射原light-v1，保留原绑定、意见和费用。旧Plan bundle不自动改算单评，需单独迁移协议。作者提交通过author-review/v1安排独立step/job，使用系统ReviewPacket；人工保存不自动购买评审。已保存raw、pending或unknown复用原槽位，预算/控制检查不变。

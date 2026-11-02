@@ -135,6 +135,8 @@ def _parser():
         if name == "review-policy-preview":
             command.add_argument("--policy-version", default="research-stage/light-v1")
             command.add_argument("--author-review-routing", choices=["author-review/v1"])
+            from ..research.rubrics import PROTOCOLS
+            command.add_argument("--rubric-policy", choices=PROTOCOLS)
         else:
             command.add_argument("--preview-file", type=Path, required=True)
             command.add_argument("--idempotency-key", required=True)
@@ -226,7 +228,8 @@ def _review_policy_command(args):
         with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA query_only=ON")
-            return ResearchService(conn).review_policy_preview(args.policy_version, author_review_routing=args.author_review_routing)
+            return ResearchService(conn).review_policy_preview(args.policy_version,
+                author_review_routing=args.author_review_routing, rubric_policy=args.rubric_policy)
     from ..execution.service import RuntimeService, TERMINAL
     from ..execution.context import execution_scope
     preview = json.loads(args.preview_file.read_text(encoding="utf-8"))
@@ -235,14 +238,17 @@ def _review_policy_command(args):
         service, runtime = ResearchService(db.conn), RuntimeService(db.conn)
         runtime.initialize()
         command = {"kind": "research_policy_change", "preview": preview}
+        from .research_rounds import active_id
+        round_id = preview.get('rubric_round_id', active_id(db.conn))
         execution = runtime.submit(command, idempotency_key=args.idempotency_key, source="cli", actor="user",
-                                   budget_microusd=0, config={"mode": "local"})
+                                   budget_microusd=0, config={"mode": "local", **({'round_id': round_id} if round_id else {})})
         if execution["status"] in TERMINAL:
             return execution
         try:
             with execution_scope(db, kind="research_policy_change", execution_id=execution["execution_id"]):
                 result = service.apply_review_policy(preview, idempotency_key=args.idempotency_key,
-                    execution_context={"source": "cli", "actor": "user", "execution_id": execution["execution_id"]})
+                    execution_context={"source": "cli", "actor": "user", "execution_id": execution["execution_id"],
+                                       **({'round_id': round_id} if round_id else {})})
                 runtime.finish(execution["execution_id"], result=result)
         except Exception as error:
             runtime.finish(execution["execution_id"], "failed", error=error)

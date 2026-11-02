@@ -32,8 +32,10 @@ class FakeStageClient:
                         if isinstance(item, dict) and isinstance(item.get("evidence_id"), str)]
         for criterion in request["packet"]["required_criteria"]:
             verdict = self.overrides.get(criterion, self.verdict)
+            from .rubrics import staged
+            source_duty = criterion == 'grounding' or staged(request['packet']) and criterion == 'rubric:dat-01'
             items[criterion] = {"verdict": verdict, "reason": "Explicit offline fixture finding.",
-                                "evidence_ids": evidence_ids[:1] if criterion == "grounding" and verdict == "pass" else [],
+                                "evidence_ids": evidence_ids[:1] if source_duty and verdict == "pass" else [],
                                 "required_changes": [] if verdict == "pass" else ["Resolve fixture finding."]}
             from ..policy.candidate_evidence import check_for
             check = check_for(request['packet'], criterion)
@@ -41,6 +43,16 @@ class FakeStageClient:
                 items[criterion]['evidence_ids'] = check['allowed_evidence_ids'][:1]
             if request['packet'].get('change_context'):
                 items[criterion]['artifact_refs'] = [] if verdict=='pass' else ['packet:/target/payload/objective']
+            from .rubrics import check_for as rubric_for
+            if rubric_for(request['packet'], criterion):
+                from .models import TRANSITIONS
+                target = request['packet']['target']
+                field = next(k for k,v in target['payload'].items() if v)
+                items[criterion]['artifact_refs'] = ['packet:/target/payload/' + field]
+                items[criterion]['rubric'] = {'level':'stage_adequate' if verdict=='pass' else 'major_gap',
+                    'applicability':'current', 'responsible_version':target['version_id'],
+                    'required_by':None if verdict=='pass' else TRANSITIONS[target['kind']],
+                    'verification_stage':None if verdict=='pass' else 'design'}
         return {"items": items}
 
     def complete_json(self, system, user, *, job_id, kind):

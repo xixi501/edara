@@ -1,0 +1,251 @@
+"""Versioned stage duties through the existing R1 review and adoption receipts."""
+from copy import deepcopy
+import json
+
+from ..design.rubrics_data import SPEC
+from ..design.stage_rubrics import SPEC as STAGE_SPEC, QUESTIONS, MERGED_CRITERIA, projection
+from ..domain.contracts import FrameworkError
+from .models import TRANSITIONS
+from .store import digest, has_table
+
+LEGACY_PROTOCOL = 'stage-rubrics/v1'
+PROTOCOL = 'stage-rubrics/v2'
+PROTOCOLS = (LEGACY_PROTOCOL, PROTOCOL)
+PREFIX = 'rubric:'
+STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
+IDS = tuple(item['criterion_id'] for item in SPEC['criteria'])
+LEVELS = [*SPEC['rating_policy']['levels'], *SPEC['rating_policy']['additional']]
+
+SYSTEM = """
+The canonical_rubrics packet binds the original fourteen v1 criteria, anchors and
+stage_policy. Assess every rubric:* item explicitly at the target's current stage.
+These duties supplement topic alignment, required RQs, constraints and source checks.
+Do not replace the rubric with a total score or infer acceptance from complete fields.
+Each rubric item also needs artifact_refs to actual target/upstream fields and a rubric
+object: level, applicability (current|future|not_applicable), responsible_version,
+required_by, verification_stage. Use only version identities in responsibility_versions.
+For current adequate items use stage_adequate/well_supported and pass; deadline and
+verification_stage are null. For a current gap use not_met/major_gap, a non-pass verdict,
+concrete required_changes, the current transition, and verification_stage design.
+For a genuinely future duty use pending, applicability future, verdict insufficient,
+concrete required_changes and a later transition. A Plan preparation/execution duty may
+be due at plan_to_execution with that verification_stage. These remain visible obligations,
+not current scientific rejections or claims of completion. For justified inapplicability
+use not_applicable, pass, no required_changes and null deadline/verification_stage.
+Every choice needs its substantive reason. Stage adequacy concerns prospective design,
+not evidence that unperformed experiments succeeded. Do not classify missing scientific
+definitions or an unanswered required RQ as future resource acquisition. A resource
+with a clear scientific definition can be acquired later; its missing definition cannot.
+Locate a gap in the earliest supplied version that defines it. Do not rewrite its content,
+weaken a current duty into a future one, or assume all fourteen duties have identical maturity
+requirements. Preserve meaningful negative, inconclusive and unknown possibilities.
+"""
+
+STAGE_SYSTEM = """You independently review one immutable research artifact at its stated stage.
+You are blind to other reviewers and prior votes. Use only the system-projected packet.
+Return {"items":{"criterion_id":{"verdict":"pass|partial|insufficient|misaligned",
+"reason":"...","evidence_ids":[],"required_changes":[]}}} with exactly required_criteria.
+pass means adequate at this stage with no required_changes; partial means a substantive gap;
+insufficient means the supplied material cannot support judgment; misaligned means a mismatch.
+Use canonical_rubrics.spec.stage_policy.acceptance_questions for this exact stage. Score only
+assigned rubric items, never the whole library. Each assigned duty is current and mandatory;
+do not use future/not_applicable or compensate one gap with another item's high score.
+Each rubric item also has artifact_refs locating actual target/upstream fields and a rubric
+object with level, applicability=current, responsible_version, required_by, verification_stage.
+Use stage_adequate/well_supported with pass and null deadline/verification_stage; otherwise use
+not_met/major_gap, a non-pass verdict, concrete required_changes, current_transition and design.
+responsible_version must be supplied in responsibility_versions; cite its actual fields.
+Locate newly discovered upstream defects at the earliest supplied responsible version. Exact
+inherited eligibility does not excuse a newly visible defect. Never accept an inherited duty
+on the basis of an unbound version, changed evidence or a different rubric policy.
+constraints checks user RQ/scope/exclusions and explicit requirements, truthful observations
+and source use across all stages. A semantic change to the research population or question
+cannot be approved as a wording change. rq:<id> requires direct coverage of that question.
+For rubric:dat-01 a pass must cite supplied source evidence, not just the artifact's own text.
+Never invent evidence IDs, resources, observations or results. Source checklists remain binding.
+Apply the actual research type: descriptive, replication, method comparison or causal claims.
+Do not impose causal identification on descriptive work or novelty on legitimate replication.
+Design adequacy does not assert that an unperformed experiment succeeded. Negative and
+inconclusive valid results are legitimate; failed execution and unknown data are not results.
+Future obligations are separate carried_limits, each with text, required_by, evidence_refs,
+verification_stage (design|preparation|execution) and responsible_version from this packet.
+The ordered transitions are idea_to_method, method_to_proposal, proposal_to_plan_design,
+plan_to_execution, result_to_synthesis, study_to_writing. An obligation must be due later,
+except Plan preparation/execution duties may be due at plan_to_execution. Never defer a
+current scientific gap into this list. A later duty does not make its parent criterion pass.
+Preparation verifies exact Plan engineering requirements from actual receipts; author prose
+does not satisfy readiness and scientific Plan approval does not authorize execution.
+"""
+
+
+def descriptor(protocol=PROTOCOL):
+    if protocol == LEGACY_PROTOCOL:
+        return {'protocol': protocol, 'spec_version': SPEC['schema_version'],
+                'spec_sha256': digest(SPEC), 'criterion_ids': list(IDS)}
+    if protocol != PROTOCOL:
+        raise FrameworkError('rubric_policy_invalid', 'Unknown stage rubric protocol')
+    return {'protocol': protocol, 'spec_version': STAGE_SPEC['schema_version'],
+            'spec_sha256': digest(STAGE_SPEC),
+            'library_criterion_ids': [item['criterion_id'] for item in STAGE_SPEC['criteria']],
+            'stage_criterion_ids': {stage: list(keys) for stage, keys in QUESTIONS.items()}}
+
+
+def staged(packet):
+    return (packet.get('canonical_rubrics') or {}).get('protocol') == PROTOCOL
+
+
+def criteria_for(packet, criteria):
+    """Remove duplicated broad scores, preserving user duties and source checklists."""
+    return [key for key in criteria if not staged(packet) or key not in MERGED_CRITERIA]
+
+
+def _content(protocol, stage):
+    if protocol == LEGACY_PROTOCOL:
+        return {'spec': deepcopy(SPEC)} if stage in STAGES else None
+    if protocol == PROTOCOL and stage in QUESTIONS:
+        return {'spec': projection(stage), 'criterion_ids': list(QUESTIONS[stage])}
+    return None
+
+
+def active(conn):
+    """Read an explicit adoption in this round; never mutate a frozen round/config."""
+    from ..policy.research_rounds import scope_id, get
+    scope = scope_id(conn)
+    commands = (conn.execute("SELECT idempotency_key,result_json FROM research_commands "
+                             "WHERE kind='review_policy_change' ORDER BY rowid DESC")
+                if has_table(conn, 'research_commands') else [])
+    for record in commands:
+        value = json.loads(record[1])
+        if value.get('rubric_policy') and value.get('rubric_round_id') == scope:
+            if value['rubric_policy'] != descriptor(value['rubric_policy'].get('protocol')):
+                raise FrameworkError('rubric_policy_changed', 'The adopted frozen rubric definition differs')
+            return {**value['rubric_policy'], 'adoption_id': record[0], 'round_id': scope}
+    # A newly approved round freezes its default in its existing start receipt.
+    # Older rounds lacking this field do not silently acquire a new contract.
+    current = get(conn, scope) or {}
+    if current.get('rubric_policy'):
+        value = current['rubric_policy']
+        if value != descriptor(value.get('protocol')):
+            raise FrameworkError('rubric_policy_changed', 'The round rubric definition differs')
+        return {**value, 'adoption_id': current['idempotency_key'], 'round_id': scope}
+    return None
+
+
+def packet(conn, stage, target, upstream):
+    value = author_packet(conn, stage)
+    if not value:
+        return None
+    return {**value,
+        'responsibility_versions': [{'version_id':v['version_id'], 'kind':v['kind']}
+                                    for v in [target, *upstream]]}
+
+
+def author_packet(conn, stage):
+    adopted = active(conn)
+    if not adopted:
+        return None
+    content = _content(adopted['protocol'], stage)
+    if not content:
+        return None
+    return {**adopted, **content, 'stage': stage,
+            'current_transition': TRANSITIONS[stage]}
+
+
+def check_for(packet, criterion):
+    value = packet.get('canonical_rubrics')
+    return value if (value and value.get('protocol') in PROTOCOLS
+                     and criterion in {PREFIX + key for key in value['criterion_ids']}) else None
+
+
+def validate_packet(packet):
+    value = packet.get('canonical_rubrics')
+    if not value:
+        if any(c.startswith(PREFIX) for c in packet.get('required_criteria', [])):
+            raise FrameworkError('rubric_policy_unbound', 'Rubric findings require the canonical packet')
+        return
+    expected = descriptor(value.get('protocol'))
+    content = _content(value.get('protocol'), packet['target']['kind'])
+    if not content:
+        raise FrameworkError('rubric_policy_unbound', 'The rubric does not cover this stage')
+    expected.update(content)
+    if (any(value.get(key) != item for key, item in expected.items())
+            or value.get('stage') != packet['target']['kind']
+            or value.get('current_transition') != TRANSITIONS[packet['target']['kind']]
+            or {c for c in packet['required_criteria'] if c.startswith(PREFIX)} != {PREFIX+k for k in expected['criterion_ids']}
+            or staged(packet) and any(key in MERGED_CRITERIA for key in packet['required_criteria'])
+            or value.get('responsibility_versions') != [{'version_id':v['version_id'], 'kind':v['kind']}
+                for v in [packet['target'], *packet.get('upstream', [])]]):
+        raise FrameworkError('rubric_policy_unbound', 'The unchanged assigned rubric duties and exact stage must be bound')
+
+
+def properties(packet):
+    value = packet['canonical_rubrics']
+    nullable = lambda values: {'anyOf': [{'enum': values}, {'type': 'null'}]}
+    fields = {'level': {'enum': SPEC['rating_policy']['levels'] if staged(packet) else LEVELS},
+        'applicability': {'enum': ['current'] if staged(packet) else ['current','future','not_applicable']},
+        'responsible_version': {'enum': [v['version_id'] for v in value['responsibility_versions']]},
+        'required_by': nullable([TRANSITIONS[value['stage']]] if staged(packet) else list(TRANSITIONS.values())),
+        'verification_stage': nullable(['design'] if staged(packet) else ['design','preparation','execution'])}
+    return {'type':'object', 'properties':fields, 'required':list(fields), 'additionalProperties':False}
+
+
+def validate_finding(item, packet):
+    from .reviews import _valid_ref
+    value = item.get('rubric')
+    if not isinstance(value, dict) or set(value) != set(properties(packet)['properties']):
+        raise FrameworkError('review_output_invalid', 'Each canonical rubric needs its complete stage judgment')
+    version = value['responsible_version']
+    versions = [packet['target'], *packet.get('upstream', [])]
+    matches = [index for index, v in enumerate(versions) if v['version_id'] == version]
+    if not matches:
+        raise FrameworkError('review_output_invalid', 'Rubric responsibility must name an in-scope version')
+    prefix = 'packet:/target/payload/' if matches[0] == 0 else f'packet:/upstream/{matches[0]-1}/payload/'
+    refs = item.get('artifact_refs')
+    if (not isinstance(refs, list) or not refs or any(not isinstance(r,str) or not _valid_ref(r,packet) for r in refs)):
+        raise FrameworkError('review_output_invalid', 'Rubric findings need actual fields of the responsible version')
+    if not any(r.startswith(prefix) for r in refs):
+        from ..execution.review_reference_recovery import PROTOCOL as REFERENCE_PROTOCOL
+        error = FrameworkError('review_output_invalid', 'Rubric findings need actual fields of the responsible version')
+        error.diagnostics = {'classification': REFERENCE_PROTOCOL, 'responsible_version': version, 'required_prefix': prefix}
+        raise error
+    applicability, level = value['applicability'], value['level']
+    if staged(packet) and applicability != 'current':
+        raise FrameworkError('review_output_invalid', 'An assigned current rubric cannot be deferred or marked inapplicable')
+    passed = item['verdict'] == 'pass'
+    current = TRANSITIONS[packet['target']['kind']]
+    order = list(TRANSITIONS.values())
+    if applicability == 'current':
+        valid = (level in SPEC['rating_policy']['levels'] and
+                 passed == (level in {'stage_adequate','well_supported'}) and
+                 ((passed and value['required_by'] is None and value['verification_stage'] is None)
+                  or (not passed and bool(item['required_changes']) and value['required_by'] == current
+                      and value['verification_stage'] == 'design')))
+    elif applicability == 'future':
+        due = value['required_by']
+        ready = (packet['target']['kind'] == 'experiment_plan' and due == current
+                 and value['verification_stage'] in {'preparation','execution'})
+        valid = (level == 'pending' and item['verdict'] == 'insufficient' and bool(item['required_changes'])
+                 and due in order and (order.index(due) > order.index(current) or ready)
+                 and value['verification_stage'] in {'design','preparation','execution'})
+    elif applicability == 'not_applicable':
+        valid = (level == 'not_applicable' and passed and not item['required_changes']
+                 and value['required_by'] is None and value['verification_stage'] is None)
+    else:
+        valid = False
+    if not valid:
+        raise FrameworkError('review_output_invalid', 'Rubric level, stage duty, deadline and verdict conflict')
+
+
+def blocking(item):
+    """Unknown/absent metadata cannot silently excuse a non-pass judgment."""
+    return item.get('verdict') != 'pass' and (item.get('rubric') or {}).get('applicability') != 'future'
+
+
+def future_limits(attempt):
+    for criterion, item in attempt['result'].get('items', {}).items():
+        value = item.get('rubric') or {}
+        if criterion.startswith(PREFIX) and value.get('applicability') == 'future':
+            yield {'requirement_id':'rql-'+digest([attempt['attempt_id'],criterion,item])[:24],
+                'text': criterion + ': ' + '; '.join(item['required_changes']),
+                'required_by':value['required_by'], 'verification_stage':value['verification_stage'],
+                'source_ref':attempt['attempt_id']}

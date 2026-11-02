@@ -34,6 +34,7 @@ class Requirement(Contract):
     source_ref: str = Field(min_length=1)
     delivery_deadline: Literal["action_completion"] | None = Field(default=None, exclude_if=lambda value: value is None)
     verification_stage: Literal["design", "preparation", "execution"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    responsible_version: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
 
 
 class ArtifactVersion(Contract):

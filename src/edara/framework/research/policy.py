@@ -59,12 +59,18 @@ def stage_policy(stage, version=LEGACY_POLICY):
                 "proposal_reviewed" if is_light(effective) else "design_ready")}
 
 
-def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=None):
+def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=None, *, finding=None):
     """Classify a recorded judgment, never infer scientific meaning from prose."""
     if verdict == "pass":
         return False
+    if criterion.startswith('rubric:'):
+        from .rubrics import check_for, blocking
+        return blocking(finding or {'verdict':verdict}) if check_for(packet or {}, criterion) else True
     if criterion.startswith('source:'):
         return True
+    from .rubrics import staged
+    if staged(packet or {}) and criterion.startswith('requirement:'):
+        return True  # A future scientific obligation becomes mandatory when due.
     plan = stage == "experiment_plan" and version == PLAN_POLICY
     if not is_light(version) or stage not in DESIGN_STAGES and not plan:
         return True

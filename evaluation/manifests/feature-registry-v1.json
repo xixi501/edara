@@ -38188,17 +38188,10 @@
           "tests/framework/test_search_obligations_ui.py",
           "tests/framework/test_topic_core_gate.py",
           "tests/framework/test_topic_core_workflow.py",
-          "src/edara/framework/execution/review_reference_recovery.py"
-        ],
-        "review_reference_completion": {
-          "protocol": "review-reference-completion/v1",
-          "boundary": "Complete only missing citations to the already assigned responsible version using the original ReviewPacket and Reviewer. Ordinary repair retains two shared R2 slots. Exactly two verified judgment-free context rejections may enable one citation-only third slot after local interpretation of the paid Review; halve the last proved rejected output cap. Never reset counters, release unknown fees, alter captured judgments, create a fourth slot, or blindly resend unknown. Original consumer and scientific Gates remain mandatory."
-        },
-        "short_field_reference_recovery": {
-          "protocol": "output-review-field-alias/v1",
-          "boundary": "Extend the exact frozen Review catalog interpretation from evidence shorthand to unambiguous field shorthand. Preserve all scientific fields, qualified foreign IDs, failed corrections and fees; recover captured output locally without another model request.",
-          "supersedes": "Evidence-only shorthand parsing; field shorthand is now interpreted only under the exact frozen catalog. Historical correction requests retain their original normalization and evidence."
-        }
+          "src/edara/framework/execution/review_reference_recovery.py",
+          "src/edara/framework/design/stage_rubrics.py",
+          "src/edara/framework/research/rubrics.py"
+        ]
       },
       "acceptance": {
         "fixed_tests": [
@@ -38228,7 +38221,12 @@
           "tests/framework/test_review_reference_recovery.py::test_unknown_correction_keeps_its_original_slot",
           "tests/framework/test_review_short_alias_recovery.py::test_unique_short_field_alias_keeps_the_exact_finding",
           "tests/framework/test_review_short_alias_recovery.py::test_field_shorthand_does_not_rebind_foreign_or_malformed_ids",
-          "tests/framework/test_review_reference_recovery.py::test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child"
+          "tests/framework/test_review_reference_recovery.py::test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child",
+          "tests/framework/test_stage_rubrics_v2.py::test_full_chain_uses_stage_subsets_on_actual_reviewer_wire_and_preserves_counts",
+          "tests/framework/test_stage_rubrics_v2.py::test_method_measurement_mismatch_blocks_even_with_available_resources",
+          "tests/framework/test_stage_rubrics_v2.py::test_adoption_preserves_failed_v1_response_costs_and_requires_new_reviews",
+          "tests/framework/test_stage_rubrics_v2.py::test_unknown_operation_blocks_policy_migration_without_new_calls",
+          "tests/framework/test_research_rounds.py::test_cli_rubric_migration_retains_explicit_round_binding"
         ],
         "metrics": [
           {
@@ -38447,6 +38445,35 @@
           "deployment_status": "integrated_after_run_completed_no_run_started",
           "evidence": "evaluation/manifests/local-read-reuse-integration-20261102.json#maintenance",
           "reason": "Integrate measured local proof reuse after run completion; verify exact paid-step and completed-Plan outputs, scientific gates, live history and costs without starting experiments."
+        },
+        "review_reference_completion": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/stage-rubrics-v2-validation.json#historical_registration.review_reference_completion",
+          "protocol": "review-reference-completion/v1",
+          "boundary": "Complete only missing citations to the already assigned responsible version using the original ReviewPacket and Reviewer. Ordinary repair retains two shared R2 slots. Exactly two verified judgment-free context rejections may enable one citation-only third slot after local interpretation of the paid Review; halve the last proved rejected output cap. Never reset counters, release unknown fees, alter captured judgments, create a fourth slot, or blindly resend unknown. Original consumer and scientific Gates remain mandatory."
+        },
+        "short_field_reference_recovery": {
+          "status": "accepted",
+          "evidence": "evaluation/manifests/stage-rubrics-v2-validation.json#historical_registration.short_field_reference_recovery",
+          "protocol": "output-review-field-alias/v1",
+          "boundary": "Extend the exact frozen Review catalog interpretation from evidence shorthand to unambiguous field shorthand. Preserve all scientific fields, qualified foreign IDs, failed corrections and fees; recover captured output locally without another model request.",
+          "supersedes": "Evidence-only shorthand parsing; field shorthand is now interpreted only under the exact frozen catalog. Historical correction requests retain their original normalization and evidence."
+        },
+        "stage_rubrics": {
+          "status": "accepted",
+          "baseline_commit": "a4610d4282b8d384f60aecd096a750e066ab1ced",
+          "reason": "Human-approved stage-rubrics/v2 replaces all-fourteen stage scoring with a fifteen-criterion library and explicit stage subsets/questions: Idea 5, Method 8, Proposal 4, Plan 8, Result 7, Synthesis 6. Measurement validity is explicit; source integrity, user scope, independent reviews and exact inherited bindings remain mandatory.",
+          "replaced_contract": "stage-rubrics/v1 asks every early stage to score all fourteen items, allowing future/not-applicable findings. Retain its frozen specification, original judgments, attempts and costs for audit; v2 assigned duties are current and cannot be deferred.",
+          "boundary": "Reuse review-policy preview/apply, ReviewPacket, existing schema/Gates and dependency repair. No scientific acceptance from policy migration, no execution authorization, no training or model-specific logic.",
+          "tests": [
+            "tests/framework/test_stage_rubrics.py",
+            "tests/framework/test_stage_rubrics_v2.py",
+            "tests/framework/test_light_review_core.py",
+            "tests/framework/test_plan_design_binding.py"
+          ],
+          "new_rounds": "New explicit round-start previews/receipts freeze v2 by default; old round records and historical qualification do not change.",
+          "evidence": "evaluation/manifests/stage-rubrics-v2-validation.json#maintenance",
+          "source_sha256": "bd68fbe6ecdce480c5c55c57ef2cbeb883141568ad1a358890c42585cb7b41e2"
         }
       }
     }

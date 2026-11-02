@@ -77,7 +77,7 @@ def _index_rows(science, records):
                 "source_revision": version["revision_number"], "source_review": stored["bundle_id"],
                 "passed": finding.get("passed"), "votes": votes,
                 "blocking": any(blocking_finding(version["kind"], criterion, vote["verdict"], policy,
-                                                 packet) for vote in votes)}
+                                                 packet, finding=vote) for vote in votes)}
             result.setdefault(key, []).append(entry)
     return result
 

@@ -82,7 +82,7 @@ def reassess(service, bundle, *, policy_version=LIGHT_POLICY):
     return {**proof, "assessment_hash": digest(proof)}
 
 
-def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None):
+def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None, rubric_policy=None):
     if policy_version not in POLICIES:
         raise FrameworkError("review_policy_invalid", "Unknown target policy")
     heads = [v for v in _heads(service) if v]
@@ -96,8 +96,41 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None)
         # This transition introduces new Plan work. Existing Plan judgments and
         # slots require a separate explicit migration, not a silent one-vote reuse.
         blockers.append("plan_policy_migration_required")
+    rubric, previous_rubric, retained = None, None, []
+    if rubric_policy is not None:
+        from .rubrics import PROTOCOL, PROTOCOLS, descriptor, active
+        if rubric_policy not in PROTOCOLS or not is_light(policy_version):
+            raise FrameworkError('rubric_policy_invalid', 'Canonical stage rubrics require the supported explicit policy')
+        rubric = descriptor(rubric_policy)
+        previous_rubric = active(service.conn)
+        if previous_rubric and previous_rubric['protocol'] == rubric_policy:
+            blockers.append('rubric_policy_already_adopted')
+        elif previous_rubric and previous_rubric['protocol'] == PROTOCOL:
+            blockers.append('rubric_policy_downgrade_forbidden')
+        if rubric_policy == PROTOCOL:
+            # An explicit new scientific contract does not need to buy repairs
+            # for the retired contract. It must retain every paid response and
+            # liability and cannot abandon an unknown/in-flight operation.
+            from ..execution.retained_liabilities import unresolved
+            if unresolved(service.conn, include_not_sent=True):
+                blockers.append('rubric_policy_unresolved_operations')
+        from .reviews import get_bundle, evaluate_bundle
+        for saved in rows(service.conn, 'SELECT bundle_id FROM research_review_bundles ORDER BY rowid') if has_table(service.conn, 'research_review_bundles') else []:
+            bundle = get_bundle(service.conn, saved['bundle_id'])
+            if bundle['binding']['version_id'] not in {v['version_id'] for v in heads} or not bundle['attempts']:
+                continue
+            if rubric_policy == PROTOCOL:
+                if any(a['status'] == 'reserved' for a in bundle['attempts']):
+                    blockers.append('original_review_attempt_unsettled')
+                retained.append({'bundle_id': bundle['bundle_id'], 'binding_sha256': bundle['binding_sha256'],
+                    'attempts': [{'attempt_id': a['attempt_id'], 'status': a['status'],
+                        'raw_sha256': digest(a['raw_json']), 'result_sha256': digest(a['result']),
+                        'call_ids': a['call_ids']} for a in bundle['attempts']],
+                    'disposition': 'historical_only_new_bound_review_required'})
+            elif not evaluate_bundle(service.conn, bundle['bundle_id']).get('review_completed'):
+                blockers.append('original_review_recovery_required')
     assessments = []
-    if is_light(policy_version) and has_table(service.conn, "research_review_bundles"):
+    if rubric is None and is_light(policy_version) and has_table(service.conn, "research_review_bundles"):
         from .reviews import get_bundle
         considered = set()
         for item in rows(service.conn, "SELECT bundle_id FROM research_review_bundles ORDER BY rowid"):
@@ -125,6 +158,13 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None)
             "head_bindings": {v["artifact_id"]: {"version_id": v["version_id"], "content_hash": v["content_hash"]} for v in heads},
             "assessments": assessments, "applicable": not blockers, "status": "blocked" if blockers else "ready",
             "blocking_reasons": blockers, "model_calls_required": 0, "cost_microusd": 0}
+    if rubric is not None:
+        from ..policy.research_rounds import scope_id
+        body.update(rubric_policy=rubric, rubric_round_id=scope_id(service.conn),
+                    rubric_reassessment='New bound reviews required; old opinions are retained without inferred rubric judgments.')
+        if rubric_policy == PROTOCOL:
+            body.update(previous_rubric_policy=previous_rubric, retained_reviews=retained,
+                        requires_new_bound_reviews=True)
     if author_review_routing is not None:
         from ..policy.author_review import ROUTING, active, pending
         if author_review_routing != ROUTING or not is_light(policy_version):
@@ -143,7 +183,10 @@ def apply(service, provided, *, idempotency_key, execution_context):
         replay = service._replay(idempotency_key, command)
         if replay is not None:
             return replay
-        fresh = preview(service, provided.get("policy_version"), author_review_routing=provided.get("author_review_routing"))
+        if provided.get('rubric_policy') and context.source not in {'human','cli','test'}:
+            raise FrameworkError('rubric_policy_authorization_required', 'Canonical rubric adoption requires an explicit human policy action')
+        fresh = preview(service, provided.get("policy_version"), author_review_routing=provided.get("author_review_routing"),
+                        rubric_policy=(provided.get('rubric_policy') or {}).get('protocol'))
         if fresh != provided:
             raise FrameworkError("stale_snapshot", "Review policy preview changed")
         if not fresh["applicable"]:

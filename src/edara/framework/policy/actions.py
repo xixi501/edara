@@ -780,6 +780,16 @@ class ResearchActions:
             from .experiment_actions import author_materials
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
+        from ..research.rubrics import author_packet, PROTOCOL
+        rubric = author_packet(self.db.conn, kind)
+        if rubric:
+            packet['authoring_rubrics'] = rubric
+            packet['authoring_guidance'] += (
+                (' Use only the assigned authoring_rubrics and acceptance questions for this stage. '
+                 if rubric['protocol'] == PROTOCOL else
+                 ' Use the complete canonical authoring_rubrics as stage-relative design duties. ') +
+                'Keep current scientific definitions separate from future validation or resource acquisition. '
+                'Address upstream responsibility explicitly; independent Review decides adequacy.')
         if (decision.get('parameters') or {}).get('reopen_basis'):
             from .reopening import source_for_basis
             packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],

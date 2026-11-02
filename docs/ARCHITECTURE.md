@@ -16,6 +16,8 @@ KDD IdeaBench 适配器复用 bootstrap、research round、PolicyLoop 和 R2，�
 
 新建的 v4 Plan 作者包冻结 `plan-resource-references/v1`，将 model/compute 的 candidate IDs 与 access 的 resource ID 直接约束为包内对应资源目录。目录为空时，允许未绑定的能力需求，access 列表为空；未取得的资源与访问条件继续作为 protocol／limitations 中的准备义务，不伪造登记 ID、不丢弃条件，也不授予执行权限。资源引用错误沿已有作者两次有界纠错产生新草稿，独立 Review 与 Gate 不变。该标记只改变新请求的表示契约；无标记的历史 schema、提示及错误处理保持原样，已发送作者请求仍按原包重放。
 
+新 v4 作者包同时冻结 `plan-source-classifications/v1`，只向 `requirement_classifications` 暴露尚无 `verification_stage` 的原始要求。已分类的设计、准备和执行义务继续完整保留，作者不能重复分类或改变其阶段；没有未分类条目时只能省略分类或返回空列表。schema 与原消费者的权限范围一致，错误的新草稿复用既有有界纠错。无此标记的历史 schema、原响应和失败仍按原请求核验；本地技术修复不授予科学通过。
+
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。
 
 `output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。

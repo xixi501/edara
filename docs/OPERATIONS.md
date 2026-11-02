@@ -4,6 +4,8 @@
 
 Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需求与未来准备义务。目录为空不意味着必须取消研究设计；也不能将占位 ID 注册成已取得资源。新作者包将真实目录范围写入 schema，纠错仍使用原 R2 槽位并保留原草稿和费用。历史失败不自动重写或重跑；开发试跑若因此修复源码，剩余案例须冻结新的源码批次并分别报告。
 
+若 Plan 修订报 `requirement_classification_unbound`，核对原包中的要求是否已经带有 `verification_stage`。新包只允许分类原本未分类的条目，已有阶段不重复回显；不能删除原义务或通过改阶段绕过 Gate。旧失败与修订草稿保留，已发送请求继续按原 schema 重放；新源码仅用于另行冻结的后续案例。
+
 官方数据、eligibility、私有参考答案、模型配置和真实运行目录全部留在仓库外。先核对固定版本，再执行 `edara-bench ideabench-prepare --source SOURCE --eligibility ELIGIBILITY.json --output FROZEN`。`ideabench-candidates --source SOURCE --output CANDIDATES.json` 只输出筛选所需的公开参考文献和分组。准备操作原子发布且不覆盖已有不同输入。
 
 使用 `edara-bench ideabench-run --case FROZEN/public/CASE.json --root RUNS --config GENERATION.json --mode live`。配置引用显式环境变量凭据，不读取隐式密钥文件；启动者负责注入获准复用的环境变量。模型与价格、思考参数、源码版本、指导版本和 rubrics 在调用前冻结。单题累计上限为 7 美元，bootstrap 和 Policy 共用 topic 账本；重新运行不能重新获得预算。默认 fake 是停止夹具，完整固定响应演练见 `tests/framework/test_ideabench.py`。

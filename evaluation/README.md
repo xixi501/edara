@@ -12,6 +12,8 @@
 
 资源请求的固定响应验收检查 needs_resources 的条件 schema、派发前有界纠错、精确等待任务绑定与免费重放；needs_user_decision 上下文和历史请求保持原契约。它不把格式修复计为科研通过。
 
+Plan 要求分类验收覆盖初稿和修订稿的未分类来源范围、已有阶段保持、空集合、原两次纠错上限，以及历史成功和失败请求的原 schema／原文／费用重放。分类只标注原始义务的核验阶段，不补造履行证据或替代独立 Review。
+
 固定响应测试覆盖完整 bootstrap→来源准入→候选补检→Idea/Method/Proposal/Plan 独立 Review→冻结导出，以及重复启动拒绝、原请求恢复和缺失输出。文本评委接入覆盖三项原提示、实际返回模型、越界/重复/缺项、截断、unknown、预算耗尽和重放不重复收费。下载已完成但准入尚未发布的读取路径核对原 job/event/字节证明，禁止来源和超期材料继续拒绝。它们证明工程路径，不证明真实模型质量或科学有效性。
 
 外评入口为 `ideabench-freeze-evaluation`、`ideabench-judge`、`ideabench-semantic`。语义指标用官方 `microsoft/deberta-xlarge-mnli` 对目标摘要计算 BERTScore，同时保留 ROUGE/BLEU；排序用参考假设和唯一 Plan 假设。GPT-4o 尚未配置时保留 pending，不能将其分数填为零或称为完成外评。单次无对照开发运行不能证明指导收益、rubrics 优势、RSI 或 SOTA。

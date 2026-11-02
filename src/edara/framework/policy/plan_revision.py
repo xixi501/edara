@@ -13,6 +13,7 @@ from ..experiments.catalog import ResourceNeed
 PLAN_REVISION_CONTRACT = "experiment-plan-design/v3"
 PLAN_SOURCE_CONTRACT = "experiment-plan-design/v4"
 RESOURCE_REFERENCE_CONTRACT = "plan-resource-references/v1"
+REQUIREMENT_CLASSIFICATION_CONTRACT = "plan-source-classifications/v1"
 PLAN_EDIT_CONTRACTS = {PLAN_REVISION_CONTRACT, PLAN_SOURCE_CONTRACT}
 POLICY_REASONS = ('scope_change', 'evidence_needed', 'scientific_choice', 'declined')
 LOCKED_FIELDS = frozenset({"proposal_version_id", "mandate_version", "rq_ids",
@@ -62,6 +63,15 @@ def resource_schema(packet=None):
     return schema
 
 
+def classification_requirement_ids(packet):
+    marker = packet.get('requirement_classification_contract')
+    if marker not in {None, REQUIREMENT_CLASSIFICATION_CONTRACT}:
+        raise FrameworkError('author_contract_invalid', 'Unknown Plan requirement classification contract')
+    return sorted({item['requirement_id'] for item in packet.get('plan_requirements', [])
+                   if isinstance(item, dict) and item.get('requirement_id')
+                   and (marker is None or item.get('verification_stage') is None)})
+
+
 def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=False, version=PLAN_SOURCE_CONTRACT):
     """Called only while constructing a new, unsent author packet."""
     from .author_contract import plan_output_schema
@@ -96,6 +106,7 @@ def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=
         "(scope_change, evidence_needed, scientific_choice or declined), and reason instead of an artifact.")
     if version == PLAN_SOURCE_CONTRACT:
         packet['resource_reference_contract'] = RESOURCE_REFERENCE_CONTRACT
+        packet['requirement_classification_contract'] = REQUIREMENT_CLASSIFICATION_CONTRACT
         guidance = (
             " Revise only the delegated scientific defect. Do not normalize an accepted legacy Plan merely because "
             "its fields differ from current conventions. Omitted fields retain their exact values. Return "
@@ -105,7 +116,9 @@ def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=
             "Replace complete top-level values, including whole arrays or objects. Use field_ownership for new "
             "definitions; do not copy scientific parameters into decision_rules as a substitute for references. "
             "Only new or explicitly replaced resource_requirements must contain model_api/compute/access; untouched "
-            "legacy content stays in place. Classify original obligations with requirement_classifications: exact "
+            "legacy content stays in place. Only original obligations without verification_stage may be classified; "
+            "already classified obligations retain their existing stage and must not be echoed or reclassified. "
+            "Use requirement_classifications for unclassified originals only: exact "
             "requirement_id, reason, and either verification_stage for the whole original text or parts of exact "
             "source quotes with stages. Parts must cover all non-whitespace source wording without overlap. Do not "
             "add words. Historical requirement_interpretations cannot strengthen source authority. Propose a new "

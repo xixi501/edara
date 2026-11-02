@@ -35,7 +35,7 @@ def keep_plan_payload(value, packet):
 def plan_output_schema(packet):
     """The author and its consumer share exact task scope, not execution grants."""
     from ..experiments.models import ExperimentPlan
-    from .plan_revision import PLAN_REVISION_CONTRACT, PLAN_SOURCE_CONTRACT, PLAN_EDIT_CONTRACTS, LOCKED_FIELDS, POLICY_REASONS, resource_schema
+    from .plan_revision import PLAN_REVISION_CONTRACT, PLAN_SOURCE_CONTRACT, PLAN_EDIT_CONTRACTS, LOCKED_FIELDS, POLICY_REASONS, resource_schema, classification_requirement_ids
     parents = [p["version_id"] for p in packet.get("upstream", []) if p.get("kind") == "proposal"]
     selected = packet.get("experimental_materials", {}).get("target_rq_ids", [])
     version = packet.get("author_contract_version")
@@ -64,6 +64,8 @@ def plan_output_schema(packet):
         schema['properties']['resource_requirements'] = resource
         requirement_ids = sorted({item['requirement_id'] for item in packet.get('plan_requirements', [])
                                   if isinstance(item, dict) and item.get('requirement_id')})
+        if version == PLAN_SOURCE_CONTRACT:
+            requirement_ids = classification_requirement_ids(packet)
         requirement_type = 'RequirementClassification' if version == PLAN_SOURCE_CONTRACT else 'RequirementInterpretation'
         schema['$defs'][requirement_type]['properties']['requirement_id'] = (
             {'type':'string','enum':requirement_ids} if requirement_ids else False)
@@ -163,7 +165,8 @@ def original_author_request(conn, *, job_id, kind, system, packet):
     current = json.loads(json.dumps(packet, ensure_ascii=False))
     def science(value):
         value = {key: item for key, item in value.items()
-                 if key not in {"output_schema", "author_contract_version", "authoring_guidance", "resource_reference_contract"}}
+                 if key not in {"output_schema", "author_contract_version", "authoring_guidance", "resource_reference_contract",
+                                "requirement_classification_contract"}}
         # These fields are a current read projection, not changes to the frozen task.
         value["problems"] = [{k: v for k, v in problem.items()
                               if k not in {"feedback", "applicability", "blocking_current", "status"}}

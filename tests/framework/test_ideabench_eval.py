@@ -137,3 +137,13 @@ def test_published_reference_cannot_be_rewritten(bundle,tmp_path):
     path.write_text(json.dumps(value))
     with pytest.raises(FrameworkError,match='pinned published release'):
         ev.freeze_evaluation(tmp_path/'frozen',tmp_path/'exports',tmp_path/'changed',source=tmp_path/'official')
+
+
+def test_missing_judge_credentials_leave_new_batch_unstarted(bundle,protocol,tmp_path,monkeypatch):
+    profile=maximum_profile(model='gpt-4o')
+    monkeypatch.delenv(profile.credential_env,raising=False)
+    root=tmp_path/'unconfigured'
+    with pytest.raises(FrameworkError) as error:ev.judge_bundle(bundle,protocol,profile,root)
+    assert error.value.code=='credential_missing' and not root.exists()
+    with pytest.raises(FrameworkError):ev.judge_case(bundle['cases'][0],protocol,profile,root)
+    assert not root.exists()

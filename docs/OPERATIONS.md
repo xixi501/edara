@@ -12,6 +12,8 @@
 
 `ideabench-freeze-evaluation --batch FROZEN --official-data SOURCE --exports EXPORTS --output EVALUATION` 绑定全部题目的确切导出，并对固定官方数据重新核验参考答案。导出携带原 attempt 与源码版本，不同源码 cohort 分开汇总；`ideabench-judge --bundle EVALUATION/bundle.json --official-source OFFICIAL_EVALUATORS --profile JUDGE.json --output JUDGE_RESULTS` 核验固定官方源码 blob 后原样发送三项评委提示。每题外评上限 1 美元，12 题至多 12 美元。只接受显式配置的 GPT-4o 或其日期快照；如渠道返回不同日期标识，必须事先在 `text_response_model_aliases` 中声明。请求模型、返回模型、原文、日期、参数和费用全部保留。解析无效、截断或 unknown 不触发重新评分；unknown 保持占款。
 
+新外评在创建批次/尝试记录前核对冻结能力、计价和显式凭据环境变量。凭据缺失时保留“未开始”，不生成无效分数；已完成的原结果重放无需再次提供凭据。渠道和模型的实际可用性仍需在已授权探针预算内核验，失败时不自动更换评委。
+
 `ideabench-semantic --bundle EVALUATION/bundle.json --output METRICS --python EVAL_PYTHON` 通过独立 Python 环境运行官方 BERTScore/ROUGE/BLEU，不要求生成环境安装旧版 PyTorch。按官方依赖固定 `bert-score==0.3.13`、`transformers==4.43.1`、`evaluate==0.4.2`、`datasets==2.20.0`、`pyarrow==17.0.0`、`rouge_score==0.1.2`，CPU 可采用 `torch==2.3.1+cpu` 和 `numpy==1.26.4`；保存完整环境版本、模型 revision、BERTScore hash 和辅助指标模块 hash。缺少依赖或权重是待配置状态，不能记作零分。空白答案不初始化模型。
 
 定向补证在来源最终准入发布前即可进行分段提取。来源边界复用已完成下载的原 job、HTTP event、来源 ID 和原始文件 SHA256 核验可读性，不要求尚未发布的 `admitted_paper_id`；路径或标题相似不能代替该证明。日期与禁止身份仍复核，读取资格不授予科学通过。修复部署须更换冻结源码，保留原版失败，不热改在跑 worker。

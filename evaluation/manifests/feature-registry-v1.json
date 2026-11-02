@@ -38592,7 +38592,8 @@
       "implementation": {
         "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging.",
         "commits": [
-          "a32d8c8b9aa3be1788e2ef24574bdf0111465f0c"
+          "a32d8c8b9aa3be1788e2ef24574bdf0111465f0c",
+          "516aad8000f5ddd8171ae3f79717ff42868c5cde"
         ],
         "paths": [
           "src/edara/framework/bench/cli.py",
@@ -38622,7 +38623,8 @@
           "tests/framework/test_stage_rubrics_v2.py::test_adoption_preserves_failed_v1_response_costs_and_requires_new_reviews",
           "tests/framework/test_source_boundary_acquisition.py::test_prepublication_source_requires_exact_completed_acquisition",
           "tests/framework/test_ideabench_eval.py::test_three_plain_judge_calls_preserve_failures_budget_and_replay",
-          "tests/framework/test_text_model_client.py::test_text_alias_does_not_relax_independent_json_identity"
+          "tests/framework/test_text_model_client.py::test_text_alias_does_not_relax_independent_json_identity",
+          "tests/framework/test_ideabench_eval.py::test_missing_judge_credentials_leave_new_batch_unstarted"
         ],
         "historical_backtest": {
           "applicable": false,

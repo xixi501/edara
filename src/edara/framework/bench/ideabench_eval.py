@@ -153,6 +153,16 @@ def validate_judge(profile):
         raise FrameworkError('benchmark_judge_invalid','Official evaluator prompts require plain text responses')
 
 
+def preflight_judge(profile):
+    """Reject unconfigured new judging before creating score/attempt records."""
+    import os
+    from ..providers.live import _ready
+    validate_judge(profile)
+    _ready(profile)
+    if not os.environ.get(profile.credential_env):
+        raise FrameworkError('credential_missing','Configure the declared judge credential before starting a new evaluation')
+
+
 def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000):
     """Three official text calls; parsing failure never starts another attempt."""
     from ..execution.context import execution_scope, job_scope
@@ -162,6 +172,8 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000):
     from ..policy.entrypoints import start_job, finish_job
     validate_judge(profile)
     root = Path(root)/case['case_id']
+    if case['status']=='qualified' and not (root/'request.json').exists():
+        preflight_judge(profile)
     request = {'schema_version':'ideabench-judge-request/v1','case':case,'protocol_sha256':digest(protocol),
                'profile':profile.model_dump(mode='json'),'budget_microusd':budget_microusd}
     if type(budget_microusd) is not int or not 0 < budget_microusd <= 1_000_000:
@@ -228,6 +240,9 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000):
 
 def judge_bundle(bundle, protocol, profile, root):
     bundle = load_bundle(bundle)
+    validate_judge(profile)
+    if any(c['status']=='qualified' and not (Path(root)/c['case_id']/'request.json').exists() for c in bundle['cases']):
+        preflight_judge(profile)
     publish(Path(root)/'batch.json',{'bundle_sha256':digest(bundle),'protocol_sha256':digest(protocol),
         'profile':profile.model_dump(mode='json'),'per_case_cap_microusd':1_000_000,'total_cap_microusd':12_000_000})
     return [judge_case(case,protocol,profile,root) for case in bundle['cases']]

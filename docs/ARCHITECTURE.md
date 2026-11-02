@@ -798,6 +798,12 @@ R1 改造复用归档 `archive/pre-legacy-retirement-20261020` 的 `proposal_fac
 
 科学回退必须引用当前路线有效的独立拒绝、既有停滞结论或有来源的新反证，逐级回到最近仍有候选的分叉点；普通修订留在原路。技术、访问、资源、预算和unknown保留原任务等待，不能通过换路径重发。新范围内的合格Proposal/Plan由程序绑定到同一准备授权；既有准备Gate成立且保存第一条preparation_ready结论后锁定Topic，未探索候选仍保留，不声称全局最优，不授权正式subject实验。
 
+`research-route-repair/v1` 补齐上游版本替换后的路径恢复。只读树投影按精确版本依赖识别最早失效的路径节点；执行循环在静止边界追加修复事件，将受影响的后续分支标为 `invalidated`，退回对应祖先。失效不等于科学拒绝，也不修改旧版本、Review、原始响应或费用。当前祖先尚未合格时先完成其独立评审；只有一条依赖有效的后续分支时程序接入，有多条时保留给 Policy 排序选择，没有后续分支时保留正常作者入口。已失效或父评审未通过的候选不能被自动推进、激活或科学回退误选；同一分支的新版本修好依赖后可以重新接入，仍须独立 Review。
+
+修复证明绑定原路径 revision、祖先当前版本和被替代依赖，事务内重新核对并幂等记账。它复用原 `_no_pending` 检查，未结算/未知操作仍先恢复；历史 R1 任务表可只读识别直接 Review，无需迁移 schema。Plan 的路径导航不再依赖当前 Proposal 已合格，因此上游失效时仍有回退入口。有待处理的确定性路径修复时，动作菜单和结论发布入口都拒绝直接收尾；已完成的研究树和旧 `inconclusive` 记录不自动重开。
+
+此设计采用 [ToT](https://arxiv.org/html/2305.10601v2) 的候选生成、评价与搜索分离，以及 [AIDE](https://arxiv.org/html/2502.13138v1) 的程序化搜索控制。依赖失效参考 [Skyframe](https://bazel.build/reference/skyframe)，保留历史并从既有节点延续参考 [LangGraph](https://docs.langchain.com/oss/python/langgraph/use-time-travel)。这些是工程设计依据，不是本系统科研效果的验证；当前不引入模型训练或 MCTS，也不把 Reviewer 分数当作经过校准的搜索奖励。
+
 工作台的研究树读取真实节点与版本归属，当前链优先使用active path。分支费用读取原作者、Review与精确目标任务的R2记录，共享规划费用继续计入Topic总额，不创建树费用账本。旧discovery/continuation执行节点和P1b先完成多分支再比较的调度不作为DFS复用；已有family、版本/head、Review、owner及恢复机制继续使用。
 
 

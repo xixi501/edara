@@ -15,6 +15,7 @@ from ..research.service import ResearchService
 from . import research_rounds
 
 PROTOCOL = 'priority-dfs/v1'
+REPAIR_PROTOCOL = 'research-route-repair/v1'
 SCOPE = 'research_preparation'
 PLAN_SCOPE = 'research_plan'
 TARGETS = {SCOPE: 'preparation_ready', PLAN_SCOPE: 'plan_reviewed'}
@@ -198,6 +199,9 @@ def view(conn):
         branch.update(state=cursor['states'].get(branch['branch_id'], 'unexplored'),
                       active=branch['branch_id'] in path, version_ids=[v['version_id'] for v in versions],
                       current_version_ids=[v['version_id'] for v in heads],
+                      route_version_ids=[v['version_id'] for v in heads if v['kind'] == branch['kind']],
+                      parent_qualifications={d['version_id']: service.eligibility(d['version_id'])['qualification']
+                          for v in heads if v['kind'] == branch['kind'] for d in v['dependencies']},
                       qualifications={v['version_id']: service.eligibility(v['version_id']) for v in heads},
                       evidence_refs=sorted({e['evidence_id'] for v in heads for e in v['evidence']}))
         order = cursor['priority'].get(branch['parent_id'] or 'root', [])
@@ -227,10 +231,80 @@ def view(conn):
                         and (not mandate.get('require_supplementary_search') or completion(conn, mandate)['search_completed'])):
                     ready = {'goal_ready_version_id': identity}
                     break
-    return {**cursor, **ready, 'protocol': PROTOCOL, 'completion_target': settings['completion_target'],
+    result = {**cursor, **ready, 'protocol': PROTOCOL, 'completion_target': settings['completion_target'],
             'authorization_scope': settings['authorization_scope'], 'active_path_revision': cursor['revision'], 'active_path': path,
             'active_version_ids': active, 'branches': branches,
             'events': [json.loads(e['result_json']) for e in _events(conn)]}
+    repair = dependency_repair(result)
+    if repair:
+        result['pending_repair'] = repair
+    return result
+
+
+def dependency_repair(state):
+    """Find the first route bound to a superseded version on its ancestor path.
+
+    A version change invalidates dependent work; it is not a scientific rejection.
+    The proof uses immutable version identities, never Policy prose or scores.
+    """
+    if state.get('status') in TERMINAL_TARGETS | {'inconclusive'}:
+        return None
+    branches = {b['branch_id']: b for b in state.get('branches', [])}
+    path = state.get('active_path', [])
+    superseded = set()
+    for index, identity in enumerate(path):
+        branch = branches[identity]
+        affected = []
+        for version in branch['route_version_ids']:
+            qualification = branch['qualifications'][version]
+            reasons = [r for r in qualification.get('blocking_reasons', [])
+                       if isinstance(r, dict) and r.get('code') == 'version_superseded' and r.get('target') in superseded]
+            if qualification.get('qualification') == 'stale' and reasons:
+                affected.append({'version_id': version, 'blocking_reasons': reasons})
+        if affected and index:
+            return {'protocol': REPAIR_PROTOCOL, 'expected_active_path_revision': state['active_path_revision'],
+                    'from_branch_id': path[-1], 'ancestor_branch_id': path[index - 1],
+                    'ancestor_version_ids': branches[path[index - 1]]['current_version_ids'],
+                    'invalidated_branch_ids': path[index:], 'affected_versions': affected}
+        superseded.update(set(branch['version_ids']) - set(branch['current_version_ids']))
+    return None
+
+
+def repair_path(conn, repair):
+    """Append an exact, idempotent rewind without changing artifacts or Reviews."""
+    request = {'operation': 'repair_dependencies', 'repair': repair}
+    def change(cursor):
+        _no_pending(conn)
+        if dependency_repair(view(conn)) != repair:
+            raise FrameworkError('research_tree_repair_stale', 'Recompute repair from the current exact dependency path')
+        for identity in repair['invalidated_branch_ids']:
+            cursor['states'][identity] = 'invalidated'
+        ancestor = repair['ancestor_branch_id']
+        cursor.update(active_branch_id=ancestor, status='active')
+        cursor['states'][ancestor] = 'active'
+        return {'status': 'active', 'branch_id': ancestor, 'scientific_rejection': False,
+                'invalidated_branch_ids': repair['invalidated_branch_ids']}
+    return _event(conn, 'repair-dependencies:' + digest(repair), request, change)
+
+
+def forward_candidates(conn, state):
+    """Current direct children whose exact parents permit stage work.
+
+    A Method branch may also contain an obsolete Proposal. Only its route head
+    determines whether the Method itself can be selected and independently reviewed.
+    """
+    service = ResearchService(conn)
+    candidates = []
+    for branch in state.get('branches', []):
+        if branch['parent_id'] != state.get('active_branch_id') or branch['state'] not in {'unexplored', 'invalidated'}:
+            continue
+        versions = [service.get_version(v) for v in branch['route_version_ids']]
+        if (not versions or any(branch['qualifications'][v['version_id']]['qualification'] == 'stale' for v in versions)
+                or any(service.eligibility(d['version_id'])['qualification'] != 'eligible'
+                       for v in versions for d in v['dependencies'])):
+            continue
+        candidates.append(branch)
+    return candidates
 
 
 def _event(conn, key, request, mutate):
@@ -392,11 +466,14 @@ def _no_pending(conn):
         return True
 
     if has_table(conn, 'jobs'):
+        # Older R1-only journals have direct Review jobs but no R2 parent column.
+        # Read that exact job without migrating the historical database.
+        parent = 'parent_job_id' if any(r['name'] == 'parent_job_id' for r in rows(conn, 'PRAGMA table_info(jobs)')) else 'NULL'
         for job in rows(conn, "SELECT job_id,kind FROM jobs WHERE status IN ('blocked','waiting')"):
             if not research_rounds.job_in_round(conn, job['job_id']):
                 continue
-            bundle = row(conn, 'WITH RECURSIVE a(job_id,parent_job_id,kind,payload) AS (SELECT job_id,parent_job_id,kind,payload FROM jobs WHERE job_id=? '
-                'UNION SELECT j.job_id,j.parent_job_id,j.kind,j.payload FROM jobs j JOIN a ON j.job_id=a.parent_job_id) '
+            bundle = row(conn, f'WITH RECURSIVE a(job_id,parent_job_id,kind,payload) AS (SELECT job_id,{parent},kind,payload FROM jobs WHERE job_id=? '
+                f"UNION SELECT j.job_id,{'j.parent_job_id' if parent != 'NULL' else 'NULL'},j.kind,j.payload FROM jobs j JOIN a ON j.job_id=a.parent_job_id) "
                 "SELECT b.bundle_id FROM research_review_bundles b LEFT JOIN research_review_attempts r ON r.bundle_id=b.bundle_id "
                 "JOIN a ON a.job_id=b.job_id OR a.job_id=r.job_id OR (a.kind='review_bundle_continuation' "
                 "AND json_extract(a.payload,'$.origin_job_id')=b.job_id AND json_extract(a.payload,'$.bundle_id')=b.bundle_id)",
@@ -428,6 +505,12 @@ def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), p
             raise FrameworkError('research_tree_path_active', 'Finish or scientifically backtrack the current path before another route')
         if cursor['states'].get(branch_id) in {'abandoned', 'exhausted'}:
             raise FrameworkError('research_tree_branch_closed', 'An abandoned route cannot be silently reopened')
+        service = ResearchService(conn)
+        route = service.head(branch['artifact_id'])
+        if not route or service._version_issues(route):
+            raise FrameworkError('research_tree_stale_branch', 'Revise the exact dependencies before selecting an invalidated route')
+        if any(service.eligibility(d['version_id'])['qualification'] != 'eligible' for d in route['dependencies']):
+            raise FrameworkError('parent_ineligible', 'Requalify the exact ancestor before selecting its descendant')
         ordered = [branch_for(conn, v) or v for v in priority]
         siblings = [b for b in _branches(conn) if b['parent_id'] == branch['parent_id']]
         ids = {b['branch_id'] for b in siblings}
@@ -501,11 +584,14 @@ def backtrack(conn, *, reason, basis, idempotency_key):
             raise FrameworkError('research_tree_branch_invalid', 'Backtracking needs the current path and scientific rationale')
         scientific_basis(conn, current, basis)
         branches = {b['branch_id']: b for b in _branches(conn)}
+        state = view(conn)
         abandoned = current
         while current:
             cursor['states'][current] = 'abandoned' if current == abandoned else 'exhausted'
             parent = branches[current]['parent_id']
-            siblings = [b for b in branches if branches[b]['parent_id'] == parent and cursor['states'].get(b, 'unexplored') == 'unexplored']
+            frontier = {**state, 'active_branch_id': parent, 'branches': [
+                {**b, 'state': cursor['states'].get(b['branch_id'], 'unexplored')} for b in state['branches']]}
+            siblings = [b['branch_id'] for b in forward_candidates(conn, frontier)]
             ranked = cursor['priority'].get(parent or 'root', [])
             siblings.sort(key=lambda b: ranked.index(b) if b in ranked else len(ranked) + list(branches).index(b))
             if siblings:
@@ -559,6 +645,8 @@ def action_errors(state, decision):
     action, params = decision.get('action'), decision.get('parameters') or {}
     if state['status'] in TERMINAL_TARGETS:
         return [] if action == 'inspect' else ['research_tree_complete']
+    if action == 'conclude' and state.get('pending_repair'):
+        return ['research_tree_repair_required']
     target = completion_target(state)
     if state.get('goal_ready_version_id'):
         if action == 'inspect' or (action == 'conclude' and params.get('status') == target
@@ -573,7 +661,12 @@ def action_errors(state, decision):
         if params.get('tree_operation') == 'backtrack':
             return [] if state['active_branch_id'] else ['research_tree_branch_invalid']
         branch = next((b for b in state['branches'] if decision.get('target_version') in b['current_version_ids']), None)
-        return [] if branch and branch['state'] == 'unexplored' and (not state['active_branch_id'] or branch['parent_id'] == state['active_branch_id']) else ['research_tree_path_active']
+        if not branch or branch['state'] not in {'unexplored', 'invalidated'} or (state['active_branch_id'] and branch['parent_id'] != state['active_branch_id']):
+            return ['research_tree_path_active']
+        if any(branch['qualifications'][v]['qualification'] == 'stale'
+               for v in branch.get('route_version_ids', branch['current_version_ids'])):
+            return ['stale_dependencies']
+        return ['parent_ineligible'] if any(q != 'eligible' for q in branch.get('parent_qualifications', {}).values()) else []
     if action in {'inspect', 'request_user_input', 'seek_evidence', 'admit_evidence', 'assess_evidence', 'organize_evidence'}:
         return []
     if action == 'author_artifact' and decision.get('artifact_kind') == 'idea' and not decision.get('target_version'):

@@ -242,18 +242,18 @@ class PolicyScienceService:
         state = tree.view(self.conn)
         if state['status'] in tree.TERMINAL_TARGETS | {'inconclusive'}:
             return state
+        if state.get('pending_repair'):
+            tree.repair_path(self.conn, state['pending_repair'])
+            state = tree.view(self.conn)
         # A single existing forward stage is an exact program continuation;
         # two scientific alternatives still require Policy to choose.
         while state['active_branch_id']:
-            children = [b for b in state['branches'] if b['parent_id'] == state['active_branch_id'] and b['state'] == 'unexplored']
+            children = tree.forward_candidates(self.conn, state)
             if len(children) != 1:
                 break
             child = children[0]
-            versions = [self.research.get_version(v) for v in child['current_version_ids']]
-            if not versions or any(self.research.eligibility(d['version_id'])['qualification'] != 'eligible' for v in versions for d in v['dependencies']):
-                break
             tree.activate(self.conn, child['branch_id'], reason='Continue the only exact forward stage',
-                idempotency_key='continue-stage:' + child['branch_id'], program=True)
+                idempotency_key='continue-stage:' + digest([child['branch_id'], child['route_version_ids'], state['active_path_revision']]), program=True)
             state = tree.view(self.conn)
         current = self.mandate()
         if current.get('authorization_scope') != state['authorization_scope']:
@@ -1379,6 +1379,9 @@ class PolicyScienceService:
             replay = self._replay(report["idempotency_key"], report)
             if replay is not None:
                 return replay
+            from . import research_tree as tree
+            if tree.in_execution(self.conn) and tree.view(self.conn).get('pending_repair'):
+                raise FrameworkError('research_tree_repair_required', 'Repair the exact invalidated path before publishing a conclusion')
             if job_id:
                 from .science_models import conclusion_field_errors
                 errors = conclusion_field_errors(report["status"], report["scope"], report["alternatives"])

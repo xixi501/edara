@@ -473,6 +473,17 @@ def offers_from_view(view):
             summary='Design a bounded ExperimentPlan from the authorized exact Proposal')
     for item in versions:
         kind, target = item['kind'], item['version_id']
+        # Route navigation survives a missing Proposal binding. In particular,
+        # an active Plan must still expose backtracking after its parent changes.
+        if tree and kind in {'idea', 'method', 'experiment_plan'}:
+            add('focus_candidate', op='activate_path', target=target,
+                params={'tree_operation': 'activate_path'},
+                summary='Choose this research route and record priority: '+item['artifact_id'])
+            if target in tree.get('active_version_ids', []) and any(
+                    b['branch_id'] == tree['active_branch_id'] and target in b['current_version_ids']
+                    for b in tree['branches']):
+                add('focus_candidate', op='backtrack', target=target, params={'tree_operation': 'backtrack'},
+                    summary='Backtrack only from explicit independent rejection, verified stagnation or new contradictory evidence')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):
             continue
         qual = item.get('eligibility', {})
@@ -492,11 +503,9 @@ def offers_from_view(view):
                     if kind == 'experiment_plan' else 'Reopen qualified research from new evidence, a downstream Review or an explicit user change')
         if kind == 'idea' or tree and kind in {'method', 'experiment_plan'}:
             add('author_artifact', kind=kind, op='fork', target=target, parents=parents, params={'fork': True}, summary='Preserve a mutually exclusive scientific alternative to '+item['artifact_id'])
-            add('focus_candidate', op='activate_path' if tree else 'focus', target=target,
-                params={'tree_operation':'activate_path'} if tree else {}, summary='Choose this research route and record priority: '+item['artifact_id'])
-            if tree and target in tree.get('active_version_ids', []) and any(b['branch_id']==tree['active_branch_id'] and target in b['current_version_ids'] for b in tree['branches']):
-                add('focus_candidate', op='backtrack', target=target, params={'tree_operation':'backtrack'},
-                    summary='Backtrack only from explicit independent rejection, verified stagnation or new contradictory evidence')
+            if not tree:
+                add('focus_candidate', op='focus', target=target, params={},
+                    summary='Choose this research route and record priority: '+item['artifact_id'])
         if (pending or not qual.get('review_bundle_id')) and (not plan_scope or kind == 'experiment_plan'):
             add('review_version', op='recover' if pending else 'review', target=target,
                 params={'bundle_id': pending['bundle_id']} if pending and pending.get('bundle_id') else {}, summary='Recover original review' if pending else 'Request independent review')

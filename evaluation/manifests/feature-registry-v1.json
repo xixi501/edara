@@ -32917,7 +32917,7 @@
         "cross-stage"
       ],
       "problem": "Global selection invalidates otherwise valid sibling chains; there is no persistent single-path scientific DFS.",
-      "expected_behavior": "Separate branch qualification, active path and recommendation; backtrack only on recorded scientific grounds, preserve waits and stop on the first preparation_ready path.",
+      "expected_behavior": "Separate qualification, active path and recommendation; repair exact ancestor-version invalidation deterministically, backtrack scientific rejection to the nearest viable alternative, preserve waits and records, and stop only at the frozen completion target or justified bounded exhaustion.",
       "non_goals": [
         "No real research model, original research database mutation, Docker/GPU/experiment execution, budget addition, commit or push. Historical paused revision8 Topic is excluded."
       ],
@@ -32957,7 +32957,7 @@
         "dirty_patch_sha256": "bd96240781c069033f0237a063ed504ee559db97aeef00e20f0861a803d93072"
       },
       "implementation": {
-        "boundary": "Reuse existing scientific artifacts, exact dependencies, ReviewPacket, execution operations, budgets and owners; no parallel workflow or financial ledger.",
+        "boundary": "Reuse existing scientific artifacts, exact dependencies, ReviewPacket, execution operations, budgets and owners; no parallel workflow or financial ledger. research-route-repair/v1 replaces stale-leaf-only traversal with immutable dependency proofs and deterministic rewinds; scientific branch rejection still requires its independent basis. No original records, spending, or terminal outcomes are rewritten.",
         "commits": [],
         "paths": [
           "src/edara/framework/policy/research_tree.py",
@@ -33026,7 +33026,19 @@
           "tests/framework/test_dfs_entrypoints.py::test_automatic_review_only_advances_the_active_candidate",
           "tests/framework/test_dfs_browser.py::test_tree_renders_active_and_unexplored_routes_without_starting_work",
           "tests/framework/test_dfs_superseded_preparation.py::test_resolved_superseded_preparation_does_not_block_current_scientific_backtrack",
-          "tests/framework/test_dfs_superseded_preparation.py::test_superseded_task_without_resolution_or_with_original_liability_still_blocks"
+          "tests/framework/test_dfs_superseded_preparation.py::test_superseded_task_without_resolution_or_with_original_liability_still_blocks",
+          "tests/framework/test_dfs_path_repair.py::test_repair_reaches_saved_method_and_its_independent_review",
+          "tests/framework/test_dfs_path_repair.py::test_policy_loop_repairs_path_then_reviews_the_saved_method_without_reauthoring",
+          "tests/framework/test_dfs_path_repair.py::test_repair_keeps_generation_and_multiple_alternatives_reachable",
+          "tests/framework/test_dfs_path_repair.py::test_stale_unexplored_sibling_does_not_hide_the_only_current_successor",
+          "tests/framework/test_dfs_path_repair.py::test_repair_stops_at_unreviewed_ancestor_before_reviewing_its_child",
+          "tests/framework/test_dfs_path_repair.py::test_proposal_revision_rewinds_only_plan_and_retains_qualified_method",
+          "tests/framework/test_dfs_path_repair.py::test_active_plan_navigation_does_not_depend_on_proposal_qualification",
+          "tests/framework/test_dfs_path_repair.py::test_repair_preserves_original_uncertain_operation_and_path",
+          "tests/framework/test_dfs_path_repair.py::test_repair_rejects_outdated_proof",
+          "tests/framework/test_dfs_path_repair.py::test_completed_tree_is_not_reopened_by_dependency_repair",
+          "tests/framework/test_dfs_path_repair.py::test_ordinary_independent_rejection_remains_scientific_backtracking",
+          "tests/framework/test_dfs_path_repair.py::test_scientific_backtrack_skips_stale_sibling_and_selects_current_alternative"
         ],
         "metrics": [
           {

@@ -1037,6 +1037,10 @@ Policy 启动请求可指定 `execution_profile_version`；独立审核使用 `/
 
 执行profile同时指定 `research_tree`（protocol=`priority-dfs/v1`、completion_target=`preparation_ready`）、`authorization_scope=research_preparation` 与原有 bounded `preparation` 配置。正式Policy启动入口验证角色与授权；不从旧Plan-only、旧preparation或paused执行推断新权限。已冻结旧执行按原配置恢复，GET `/api/runs/{run_id}/research-tree` 只读且不会使历史Topic加入DFS。
 
+上游版本替换造成路径失效时，树投影显示 `pending_repair`。新源码的执行循环在原任务静止后追加 `repair_dependencies` 事件，退回受影响节点的祖先，再接入依赖当前且父评审合格的后续分支；多条可用分支继续由 Policy 选择。`invalidated` 表示依赖过期，不表示科学拒绝或预算耗尽；旧记录和费用保留。只读查看不会执行修复，`unknown` 不会因回退而解除。当前 Plan 的导航始终可见，科学回退仍需其有效独立依据。
+
+修复代码不会重启已经结束的 run。若旧 run 曾因路径不可达以 `inconclusive` 结束，应保存旧结论，核对原累计预算、未知责任、材料及 Review 绑定，按授权和现有恢复入口承接后续执行；不得直接改写终态、清除费用或重发原操作。已达到 `plan_reviewed` 的 run 继续进入准备阶段时，也需要匹配准备范围的正式授权和资源绑定，Plan 通过不等于实现或真实实验通过。
+
 准备工具必须匹配当前路径、原mandate的精确合格Plan和资源授权。`research_preparation` 不能调用正式实验或分析subject执行。首条完成后仅允许原结果/Gate的只读核验，不能继续准备派发。当前默认工作仍是离线实现验收，真实Topic、预算和资源调用需后续单独授权。
 
 

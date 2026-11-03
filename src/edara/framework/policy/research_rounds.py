@@ -83,6 +83,14 @@ def contract_version(conn):
         return values[0]['topic_contract_version'] if values else None
     current = get(conn,identity)
     if current is None:return None
+    # Explicit human amendments append to the existing contract event journal;
+    # the original round receipt and all prior contract versions remain intact.
+    amendment = row(conn, "SELECT reference FROM events WHERE paper_id='research' "
+        "AND kind='research_contract_selected' AND json_extract(payload,'$.round_id')=? "
+        "AND json_extract(payload,'$.amendment_protocol')='round-contract-amendment/v1' ORDER BY rowid DESC LIMIT 1",
+        (identity,))
+    if amendment:
+        return amendment['reference']
     if current.get('processing_policy') == FRESH_PROCESSING:
         return (contract_binding(conn,identity) or {}).get('contract_version')
     return current['topic_contract_version']

@@ -170,6 +170,8 @@ class RuntimeService:
         self._amount(budget_microusd, zero=True)
         frozen = dict(config or {})
         frozen.setdefault("recovery_policy", DEFAULT_RECOVERY)
+        if frozen.get('scientific_predecessor_execution_id') and not (frozen.get('research_route_continuation') or {}).get('scientific_revision'):
+            raise RuntimeControlError('research_route_continuation_invalid', 'Scientific ancestry requires its explicit bound continuation')
         from ..policy import research_rounds
         if (command.get("kind") in LOCAL_KINDS - {"research_round_start"} and research_rounds.active_id(self.conn)
                 and frozen.get("round_id") != research_rounds.active_id(self.conn)):
@@ -752,7 +754,7 @@ class RuntimeService:
         context = current_context(self.conn)
         current = self.get_execution(context["execution_id"]) if context else None
         kind = (current or {}).get("command", {}).get("kind", "")
-        own = context["execution_id"] if context and kind in {"rollback", "restore", "research_rollback", "research_restore", "research_policy_change", "experiment_authorize", "research_round_start"} else None
+        own = context["execution_id"] if context and kind in {"rollback", "restore", "research_rollback", "research_restore", "research_contract", "research_policy_change", "experiment_authorize", "research_round_start"} else None
         maintenance = None
         if context and context.get("selection_maintenance"):
             maintenance = validate_selection_maintenance(self.conn, context["selection_maintenance"]["job_id"])

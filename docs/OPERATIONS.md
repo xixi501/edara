@@ -6,6 +6,8 @@
 
 用户同意缩小范围后，保存答复只是第一步。正式契约需记录当前范围与原未回答问题，受影响依赖重新评审；有条件的替代授权须先核验条件。不同指导版本、范围和续跑阶段分别记录与汇总，原每题累计预算不重置。校准后的真实模型效果仍待观察，不把离线边界测试当作指导收益。
 
+已启动轮次的范围变更使用原 Workbench 契约版本命令，或绑定当前 round 的零预算 `research_contract` execution_scope 内调用 `register_contract(..., expected_version=OLD)` 与 `ensure_mandate(NEW)`。先暂停/停止并 drain 原 Policy；unknown 必须先核对。保留全部旧问题及原未回答范围，不将条件授权视为条件已经满足。指导变更的后继先正式停止原 root，再用 `route_continuation.preview_scientific(conn, execution_id, changes=..., response_ids=[...])` 查看预览，通过原 `RuntimeService.submit` 原样提交其中 command/config/剩余额度，保存回执后显式 resume。后继只复用原科学记录与累计账本，原 failure、outcome、raw 不改写；不得填造工程失败来换取续跑权限。
+
 若字段纠错明明补齐 null，却提示替换有效科学判断，先查看原 operation 的输出恢复预览。`schema-null-retention-recovery/v1` 且 `model_calls_required=0` 表示原第一份付费补丁可免费消费；仍须在副本验证原 Review 消费后恢复，不能改原失败为成功。已绑定旧修复源码的后继不直接换代码运行；明确停止并保存当前状态后，通过原 technical-recovery 的后继入口冻结新源码和剩余额度。
 
 候选问题的补证动作若因 `problem_unbound` 隔离，先核对所选当前轮问题是否属于同一候选，再按原 technical recovery 恢复付费决策；无需重新选择动作或变更 RQ。来源日期、屏蔽和准入边界继续生效。

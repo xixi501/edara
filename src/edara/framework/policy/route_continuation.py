@@ -151,6 +151,12 @@ def repaired_failure_ids(conn):
     from ..execution.retained_liabilities import active_config
     from ..version import source_version
     config = active_config(conn)
+    if (config.get(FIELD) or {}).get('scientific_revision'):
+        if current_context(conn) is not None:
+            receipt = validate_retention(conn, config)
+            _require(receipt['pending_repair']['source_version'] == source_version(),
+                     'Resume using the exact frozen scientific-continuation source')
+        return set()  # A scientific amendment never clears engineering failures.
     repair = (config.get(FIELD) or {}).get('engineering_repair')
     if not repair:
         return set()
@@ -164,11 +170,100 @@ def repaired_failure_ids(conn):
     return set(repair['failure_ids'])
 
 
+@scoped_read
+def preview_scientific(conn, execution_id, *, changes, response_ids):
+    """Bind human answers and newly adopted science to a stopped, funded route.
+
+    Reuse R2 submission and the existing route receipt. This is neither an
+    engineering exemption nor permission to resample an unchanged review.
+    """
+    from ..execution.service import RuntimeService
+    from ..execution.retained_liabilities import unresolved
+    from ..research.service import ResearchService
+    from ..research.rubrics import active as active_rubrics
+    from ..version import source_version
+    from .guidance import validate_version
+    from .science import PolicyScienceService
+    _require(current_context(conn) is None, 'A worker cannot authorize its own scientific continuation')
+    runtime = RuntimeService(conn)
+    parent = runtime.get_execution(execution_id)
+    _require(parent and parent['command'].get('kind') == 'policy' and parent['status'] == 'stopped'
+             and parent['desired_control'] == 'stop' and parent['control_revision'] == parent['acknowledged_revision'],
+             'Stop and drain the predecessor before changing scientific configuration')
+    rid = research_rounds.active_id(conn)
+    _require(rid and rid == parent['config'].get('round_id') == research_rounds.scope_id(conn),
+             'Retain the original active scientific round')
+    _require(parent['config'].get('authorization_scope') == research_tree.PLAN_SCOPE,
+             'Retain research only through independent Plan review')
+    runtime.assert_quiescent()
+    owner = row(conn, 'SELECT owner_id,expires_at FROM execution_owner WHERE singleton=1')
+    _require(not owner or not owner['owner_id'] or (owner['expires_at'] or 0) <= time.time(),
+             'Release the previous coordinator before continuation')
+    _require(not unresolved(conn, include_not_sent=True), 'Reconcile unresolved operations before scientific continuation')
+    previous = row(conn, "SELECT e.execution_id FROM execution_state e JOIN jobs j ON j.job_id=e.execution_id "
+        "WHERE json_extract(j.payload,'$.kind')='policy' AND json_extract(e.config_json,'$.round_id')=? ORDER BY j.rowid DESC LIMIT 1", (rid,))
+    _require(previous and previous['execution_id'] == execution_id, 'Continue only the latest Policy owner of this round')
+    allowed = {'source_revision','policy_guidance_version','rubric_policy','benchmark_input_guidance_version'}
+    _require(isinstance(changes, dict) and bool(changes) and not set(changes)-allowed,
+             'Only explicitly versioned source, guidance and adopted rubric fields may change')
+    _require(any(parent['config'].get(k) != v for k,v in changes.items()), 'An unchanged configuration is not a new scientific phase')
+    _require(isinstance(response_ids, list) and bool(response_ids) and len(set(response_ids)) == len(response_ids),
+             'Bind the recorded human answers supporting this continuation')
+    answers = []
+    for identity in sorted(response_ids):
+        saved = row(conn, 'SELECT data_json FROM policy_science_responses WHERE response_id=?', (identity,))
+        answer = json.loads(saved['data_json']) if saved else None
+        _require(answer and answer.get('round_id') == rid, 'A recorded answer must belong to this scientific round')
+        answers.append(answer)
+    contract = ResearchService(conn).current_contract()
+    mandate = PolicyScienceService(conn).mandate()
+    _require(contract and mandate and mandate['topic_contract_version'] == contract['version_id'],
+             'Explicitly authorize the current contract before continuation')
+    rubric = active_rubrics(conn)
+    config = {k:v for k,v in parent['config'].items() if k not in {
+        FIELD,'engineering_predecessor_execution_id','scientific_predecessor_execution_id',
+        'source_selection_transition','unstarted_execution_replacement','mainline_transition'}}
+    config.update(changes)
+    validate_version(config.get('policy_guidance_version'))
+    _require(rubric and config.get('rubric_policy') == rubric['protocol'], 'Freeze the explicitly adopted rubric policy')
+    _require(config.get('benchmark_input_guidance_version') in (None,'public-supplement/v1'),
+             'Retain an explicit supported input clarification')
+    budget = runtime.budget()
+    remaining = min(budget['available_microusd'] or 0, parent['budget']['available_microusd'] or 0)
+    _require(not budget['blocked'] and not parent['budget']['blocked'] and remaining > 0, 'Retain only remaining original funds')
+    revision = {'protocol':'scientific-route-revision/v1','changes':changes,'response_ids':sorted(response_ids)}
+    facts = {'protocol':PROTOCOL,'execution_id':execution_id,'round_id':rid,
+        'control_revision':parent['control_revision'],'predecessor_config_sha256':parent['config_sha256'],
+        'contract_version':contract['version_id'],'mandate_version':mandate['mandate_version'],
+        'rubric_policy':rubric,'answers':answers,'source_version':source_version(),
+        'topic_budget':budget,'parent_budget':parent['budget'],'revision':revision}
+    marker = {'protocol':PROTOCOL,'predecessor_execution_id':execution_id,
+        'binding_sha256':digest(facts),'expected_control_revision':parent['control_revision'],
+        'scientific_revision':revision}
+    config.update({FIELD:marker,'scientific_predecessor_execution_id':execution_id})
+    command = {**parent['command'],'policy_run_id':'policy-'+digest(marker)[:16]}
+    value = {**facts,'config':config,'command':command,'budget_microusd':remaining,
+        'pending_repair':{'kind':'authorized_scientific_revision','contract_version':contract['version_id'],
+                          'rubric_policy':rubric,'source_version':facts['source_version']},
+        'model_calls_required':0,'applicable':True,'old_terminal_preserved':True,
+        'holds_released':False,'budget_granted':False,'scientific_acceptance':False,'worker_started':False}
+    return {**value,'preview_id':digest(value)}
+
+
+def _marker_preview(conn, marker):
+    revision = marker.get('scientific_revision')
+    if revision:
+        _require(revision.get('protocol') == 'scientific-route-revision/v1', 'Unknown scientific continuation protocol')
+        return preview_scientific(conn, marker.get('predecessor_execution_id'),
+            changes=revision.get('changes'), response_ids=revision.get('response_ids'))
+    return preview(conn, marker.get('predecessor_execution_id'))
+
+
 def validate_submission(conn, command, config, *, source=None, budget_microusd=None):
     marker = config.get(FIELD) or {}
     _require(marker.get('protocol') == PROTOCOL, 'Bind the exact route continuation protocol')
     _require(source is None or source in {'human', 'cli'}, 'Terminal continuation requires explicit human authorization')
-    proposed = preview(conn, marker.get('predecessor_execution_id'))
+    proposed = _marker_preview(conn, marker)
     _require(command == proposed['command'] and config == proposed['config'],
              'Only the previewed successor identity may change; preserve scope, models and recovery limits')
     _require(budget_microusd is None or budget_microusd == proposed['budget_microusd'],
@@ -189,7 +284,7 @@ def validate_retention(conn, config):
         _require(result['marker'] == marker and successor and successor['config'] == config,
                  'Retain the exact receipted successor configuration')
         return result
-    proposed = preview(conn, marker.get('predecessor_execution_id'))
+    proposed = _marker_preview(conn, marker)
     _require(config == proposed['config'], 'Retain the exact previewed successor configuration')
     return proposed
 

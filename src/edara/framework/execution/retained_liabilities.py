@@ -78,7 +78,8 @@ def ancestor_ids(conn, predecessor):
         if execution is None or execution['command'].get('kind') != 'policy':
             _fail('The engineering ancestor must be an existing Policy execution')
         result.append(cursor)
-        cursor = execution['config'].get('engineering_predecessor_execution_id')
+        cursor = (execution['config'].get('engineering_predecessor_execution_id')
+                  or execution['config'].get('scientific_predecessor_execution_id'))
     return result
 
 
@@ -505,7 +506,8 @@ def effective_execution_id(conn, origin):
     # potentially large payload merely to find the few execution roots.
     for item in rows(conn, "SELECT s.execution_id,s.config_json FROM execution_state s CROSS JOIN jobs j ON j.job_id=s.execution_id WHERE json_extract(j.payload,'$.kind')='policy' ORDER BY j.rowid DESC"):
         configuration = json.loads(item['config_json'])
-        predecessor = configuration.get('engineering_predecessor_execution_id')
+        predecessor = (configuration.get('engineering_predecessor_execution_id')
+                       or configuration.get('scientific_predecessor_execution_id'))
         if original and any(configuration.get(k) != original['config'].get(k) for k in ('research_tree','authorization_scope','mode')):
             continue
         if item['execution_id'] == origin:

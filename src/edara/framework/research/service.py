@@ -239,6 +239,10 @@ class ResearchService:
         self.conn.execute("INSERT INTO research_commands VALUES(?,?,?,?,?,?)",
                           (key, digest(request), kind, job_id, canonical(result), now()))
 
+    def contract_identity(self, payload):
+        scope = research_rounds.processing_scope(self.conn)
+        return 'rtc-' + digest({'round_id':scope,'payload':payload} if scope else payload)
+
     def register_contract(self, contract, *, expected_version=None, legacy_constraints=False):
         """Explicitly adopt a frozen research contract; never adopt old reviews."""
         from ..execution.store import transaction as atomic_contract
@@ -246,14 +250,17 @@ class ResearchService:
         payload = contract_payload(contract, legacy_constraints=legacy_constraints)
         from ..policy import research_rounds
         scope = research_rounds.processing_scope(self.conn)
+        from ..execution.context import current_context
+        from ..execution.service import RuntimeService
+        context = current_context(self.conn) or {}
+        runtime = RuntimeService(self.conn)
+        execution = runtime.get_execution(context.get('execution_id')) if context.get('execution_id') else None
+        human_amendment = bool(research_rounds.active_id(self.conn) and context.get('local') and execution
+            and execution['command'].get('kind') == 'research_contract')
         if scope:
-            from ..execution.context import current_context
-            from ..execution.service import RuntimeService
-            context=current_context(self.conn) or {}
-            execution=RuntimeService(self.conn).get_execution(context.get('execution_id')) if context.get('execution_id') else None
-            if not execution or execution['command'].get('kind')!='topic_bootstrap' or execution['config'].get('round_id')!=scope:
+            if not human_amendment and (not execution or execution['command'].get('kind')!='topic_bootstrap' or execution['config'].get('round_id')!=scope):
                 raise FrameworkError('research_round_startup_required','Fresh contracts are authored by the round startup command')
-        identity = "rtc-" + digest({'round_id':scope,'payload':payload} if scope else payload)
+        identity = self.contract_identity(payload)
         with atomic_contract(self.conn):
             current = self.current_contract()
             if expected_version is not None and (current or {}).get("version_id") != expected_version:
@@ -262,10 +269,26 @@ class ResearchService:
                 return current
             if current and expected_version is None:
                 raise FrameworkError("stale_snapshot", "Changing the research contract requires its expected current version")
+            amendment = {}
+            if research_rounds.active_id(self.conn) and current:
+                from ..execution.retained_liabilities import unresolved
+                if not human_amendment:
+                    raise FrameworkError('research_contract_authority_invalid', 'An active round amendment requires its explicit local human contract command')
+                runtime.assert_local_publish(execution['execution_id'], context['control_revision'])
+                runtime.assert_quiescent()
+                owners = [item for item in runtime.executions() if item['command'].get('kind') == 'policy'
+                    and item['status'] not in {'completed','failed','stopped','cancelled'}
+                    and item['desired_control'] != 'pause']
+                if owners or unresolved(self.conn, include_not_sent=True):
+                    raise FrameworkError('research_contract_amendment_blocked', 'Pause/drain existing Policy owners and reconcile unresolved operations before amending scope')
+                amendment = {'amendment_protocol':'round-contract-amendment/v1',
+                    'round_id':research_rounds.active_id(self.conn), 'execution_id':execution['execution_id'],
+                    'original_unresolved_rq_ids':sorted(set(current['payload']['scope_rq_ids']) - set(payload['scope_rq_ids'])),
+                    'requires_new_bound_science':True, 'scientific_acceptance':False, 'budget_granted':False}
             self.conn.execute("INSERT OR IGNORE INTO research_contracts VALUES(?,?,?,?)", (identity, digest(payload), canonical(payload), now()))
-            if not scope:
+            if research_rounds.active_id(self.conn) is None:
                 self.conn.execute("INSERT INTO research_heads VALUES('@contract',?) ON CONFLICT(artifact_id) DO UPDATE SET version_id=excluded.version_id", (identity,))
-            self._event("research_contract_selected", identity, {"previous": (current or {}).get("version_id")})
+            self._event("research_contract_selected", identity, {"previous": (current or {}).get("version_id"), **amendment})
         return self._contract(identity)
 
     def current_contract(self):

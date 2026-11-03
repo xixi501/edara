@@ -38763,6 +38763,106 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X134",
+      "title": "Explicit active-round contract amendments and scientific continuations",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "The existing human contract command appends a new contract but an active round still reads its original binding; a recorded scope answer therefore cannot take effect through the native command.",
+      "expected_behavior": "Reuse the human research_contract command to append a round-bound amendment. Preserve old contracts, artifacts, reviews and fees; require new bound science. A human-approved scientific continuation freezes new guidance and existing rubric adoption under the original Topic cap without fabricating an engineering failure.",
+      "non_goals": [
+        "No inferred scientific pass, silent scope narrowing, new experimental execution, reset of Topic budgets or causal improvement claim.",
+        "No retroactive replacement of frozen goal-context/v1 or stage-rubrics/v2 prompts."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X133"
+        ],
+        "components": [
+          "Native research_contract commands, round binding, route continuation and R2 accounting"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "ebbc6eb34a376cd549a4a847d3f0057e9fd7ac49",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/research/service.py",
+            "sha256": "41c97b6c587e4d83c9613e23e07890b011c48ee8b78f8ba24d80958e22eee01e"
+          },
+          {
+            "path": "src/edara/framework/policy/research_rounds.py",
+            "sha256": "852b289a59350dfba6df14f9bbdb5a0568d757d934fd5949d89976e131d99e9c"
+          },
+          {
+            "path": "src/edara/framework/policy/route_continuation.py",
+            "sha256": "7662e95dcc7c646c1d2483d6a8ad2713599daee19acc20a551325bb4987c0b6c"
+          },
+          {
+            "path": "src/edara/framework/execution/service.py",
+            "sha256": "a8285187026d0396d8eb9d9f6dc2d87eb1438df4f095f7fd013a0b81b2cf05fd"
+          },
+          {
+            "path": "src/edara/framework/execution/retained_liabilities.py",
+            "sha256": "6b3d23950c77f9ad5cf9bea572fcabbbf2c69725f6607576eb9ca1e2c6031060"
+          }
+        ],
+        "input_bundle_sha256": "3930825a4483a6e7c1e07542e8814c1bafe001d3e49768d23b837d87ad4dbbd0",
+        "observation": "User explicitly approved one narrowed scope and conditional alternatives, and authorized justified guidance improvements. Only user AGENTS.md is dirty before registration."
+      },
+      "implementation": {
+        "boundary": "Amendment requires a zero-send local human/CLI command with the active round, exact prior contract, paused/terminal scientific owners and no unresolved transport. Scientific successor binds actual recorded user response, current contract and rubric, unchanged models/boundaries and only remaining funds; it grants no scientific pass or engineering failure exemption.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/policy/research_rounds.py",
+          "src/edara/framework/policy/route_continuation.py",
+          "src/edara/framework/execution/service.py",
+          "src/edara/framework/execution/retained_liabilities.py",
+          "src/edara/framework/ui/workbench_api.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_round_contract_amendment.py::test_amendment_changes_active_contract_and_invalidates_old_science_without_rewriting_history",
+          "tests/framework/test_round_contract_amendment.py::test_scientific_continuation_retains_budget_history_and_explicit_new_versions"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Development evidence motivates changes; offline fixtures prove contract boundaries, not model-quality improvement."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

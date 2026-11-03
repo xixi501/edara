@@ -159,13 +159,14 @@ def test_budget_changes_without_matching_topic_receipts_remain_invalid(research,
     assert liability_rows(db.conn,old['operation_id'])==old['rows']
 
 
-def pending_zero_cost_operation(db, *, kind):
+def pending_zero_cost_operation(db, *, kind, round_id=None):
     """A distinct later R2 liability with zero money, but a real unresolved state."""
     from edara.framework.execution.store import digest
     profile=_profile();profile=profile.model_copy(update={'pricing':profile.pricing.model_copy(update={
         'input_microusd_per_million':0,'output_microusd_per_million':0,'cached_input_microusd_per_million':0})})
     identity='future-'+uuid.uuid4().hex
-    with execution_scope(db,kind='pending-fixture',config={'mode':'fake','profile':profile.model_dump(mode='json')},budget_microusd=1_000_000) as execution:
+    with execution_scope(db,kind='pending-fixture',config={'mode':'fake','profile':profile.model_dump(mode='json'),
+            **({'round_id':round_id} if round_id else {})},budget_microusd=1_000_000) as execution:
         job=start_job(db,kind='model',phase='fixture',payload={'identity':identity})
         prepared=prepare_call(profile,[SystemMessage(content='Future independent request'),HumanMessage(content=identity)],[],output_limit=100)
         request={'system':'Future independent request','user':identity,'prepared':prepared.model_dump(mode='json')}

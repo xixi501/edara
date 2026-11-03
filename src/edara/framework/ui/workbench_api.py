@@ -259,7 +259,7 @@ def _contract_preview(service, request):
     if (current or {}).get("version_id") != request.expected_version:
         raise FrameworkError("stale_snapshot", "Research contract changed; refresh before editing")
     payload = contract_payload(_contract_input(service, request))
-    identity = "rtc-" + digest(payload)
+    identity = service.contract_identity(payload)
     changed = identity != (current or {}).get("version_id")
     research = service.snapshot()
     return {"expected_version": request.expected_version, "proposed_version_id": identity, "payload": payload,

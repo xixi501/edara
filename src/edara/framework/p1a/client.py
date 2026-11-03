@@ -188,7 +188,10 @@ class LiveModelClient:
             try:
                 self.last_raw_result = operations.saved_result(operation_id)["result"]
             except FrameworkError:
-                raise error  # Ambiguous JSON stays with the existing syntax recovery.
+                from ..execution.shape_recovery import empty_review_proof
+                if not empty_review_proof(self.db.conn, operation_id):
+                    raise error  # Nonempty ambiguous JSON retains its existing recovery.
+                self.last_raw_result = operations.captured_response(operation_id)['content']
             contract = OutputContract.model_validate(operations.get(operation_id)['request']['output_contract'])
             if not eligible(contract):
                 raise

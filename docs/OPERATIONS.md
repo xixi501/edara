@@ -1,5 +1,7 @@
 # 操作、恢复与安全边界
 
+内部评审返回空白最终答案时，先核对原 raw、完成原因和结算状态。X135 仅允许完整已结算空输出通过原 schema recovery 补全；预览列出剩余共享槽和预算，续跑复用原评委及原材料。已有有效意见不重抽，reasoning 内容不能充当判词，未知送达先保留占款。用新冻结源码在副本验证原 Review 消费后，再通过既有 technical-recovery 恢复原任务；不热改活动 worker 或重置单题费用。
+
 ## KDD IdeaBench 开发批次（P333-X132）
 
 开发诊断支持新配置同时指定 `policy_guidance_version="goal-context/v2"`、`rubric_policy="stage-rubrics/v3"` 和 `benchmark_input_guidance_version="public-supplement/v1"`（P333-X133）。先验证并冻结源码、配置与待运行样本，再启动新 cohort；不要热改现有 worker 或替换旧 attempt。新题的 rubric 采用使用绑定同一 round 的零调用本地命令。已有题须先停稳并核对未知费用，再通过原 review-policy 入口显式采用 v3、安排新独立评审；旧通过不自动继承。

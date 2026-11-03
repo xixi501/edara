@@ -18,7 +18,8 @@ from .store import canonical, digest, row, rows, has_table
 LEGACY_PROTOCOL = 'output-correction/v8'
 CONTEXT_PROTOCOL = 'output-correction/v9'
 PROTOCOL = 'output-correction/v10'
-PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL}
+EMPTY_REVIEW_PROTOCOL = 'output-correction/v11'
+PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL}
 NULL_RETENTION = 'schema-null-retention-recovery/v1'
 SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
@@ -232,6 +233,36 @@ def eligible(contract):
             contract.role in {'policy_author_' + kind for kind in _AUTHORS})
 
 
+def _empty_final(conn, operation):
+    """Prove absence of final content; never interpret a reasoning field."""
+    from .operations import OperationService
+    captured = OperationService(conn).captured_response(operation['operation_id'])
+    failed = operation.get('original_processing')
+    if (operation['request'].get('response_mode') == 'text/v1'
+            or captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled'
+            or captured['content'].strip() or not failed or failed['status'] != 'invalid'
+            or failed['raw_id'] != captured['raw_id']
+            or failed['error_code'] not in {'invalid_model_output', 'model_json_shape'}):
+        return None
+    return captured
+
+
+def empty_review_proof(conn, operation_id):
+    """An empty Review has missing checks, not an accepted empty JSON object."""
+    from .operations import OperationService
+    operation = OperationService(conn).get(operation_id)
+    contract = OutputContract.model_validate(operation['request']['output_contract'])
+    if contract.role not in {'research_reviewer', 'research_arbiter'} or not eligible(contract):
+        return None
+    captured = _empty_final(conn, operation)
+    if captured is None:
+        return None
+    return {**{k: v for k, v in captured.items() if k not in {'content', 'finish_reason'}},
+        'result': {}, 'missing_final_content': {'protocol': 'empty-final-review/v1',
+            'content_sha256': digest(captured['content']),
+            'original_failure_id': operation['original_processing']['processing_id']}}
+
+
 def _origin(conn, operation_id, *, preview=False):
     from .operations import OperationService
     operations = OperationService(conn)
@@ -242,6 +273,9 @@ def _origin(conn, operation_id, *, preview=False):
     captured = operations.captured_response(operation_id)
     if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
         raise OutputIssue('Schema completion requires a complete settled response')
+    missing = empty_review_proof(conn, operation_id)
+    if missing:
+        return operation, contract, missing, {}
     try:
         proof = operations.saved_result(operation_id)
     except FrameworkError as error:
@@ -256,6 +290,9 @@ def _origin(conn, operation_id, *, preview=False):
 
 def repair_material(origin, contract, proof, previous, number, *, collection_repair=True, capacity=None,
                     protocol=PROTOCOL):
+    missing = proof.get('missing_final_content')
+    if bool(missing) != (protocol == EMPTY_REVIEW_PROTOCOL):
+        raise OutputIssue('Missing final Review content requires its distinct completion protocol')
     projection = []
     if protocol != LEGACY_PROTOCOL:
         previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
@@ -266,6 +303,7 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
            empty_collections(previous, contract.output_schema) else {}),
         'correction_number': number, 'source_raw_id': proof['raw_id'],
         'original_output_sha256': digest(proof['result']), 'previous_output_sha256': digest(previous),
+        **({'missing_final_content': missing} if missing else {}),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
         'repair_specification': specs, 'output_schema': repair_schema(specs, contract),
         **({'field_context': _field_context(previous, specs), 'projection': projection} if protocol != LEGACY_PROTOCOL else {}),
@@ -464,7 +502,7 @@ def correct(client, operation_id, *, job_id, error):
         limit = slot_limit(conn, origin)
         for number in range(1, limit + 1):
             old = next((r for n, r in _history(conn, operation_id) if n == number), None)
-            protocol = PROTOCOL
+            protocol = EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content') else PROTOCOL
             if old:
                 from .correction import _slot_operations
                 calls = _slot_operations(conn, json.loads(old['result_json'])['job_id'])
@@ -598,10 +636,12 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
             'original_output_sha256': digest(proof['result'])}
         if accepted is not None or not strict_equal(expected_fact, fact) or item['error_code'] is not None or item['error'] is not None:
             raise FrameworkError('output_correction_receipt_conflict', 'Schema repair has conflicting accepted outputs')
-        accepted = {**child_receipt, 'result': decoded, 'raw_result': proof['result'],
+        accepted = {**child_receipt, 'result': decoded,
+            'raw_result': operations.captured_response(operation_id)['content'] if proof.get('missing_final_content') else proof['result'],
             'origin_operation_id': operation_id, 'correction_operation_id': child['operation_id'],
             'correction_number': number, 'correction_receipt_id': item['processing_id'],
             'semantic_validation_required': True, 'metadata': {'schema_recovery': protocol,
+                **({'missing_final_content': proof['missing_final_content']} if proof.get('missing_final_content') else {}),
                 **({'representation_projection': material.get('projection', [])} if protocol != LEGACY_PROTOCOL else {}),
                 'unconsumed_fields': [{'path': p, 'value': v} for p, v in unknown_fields(previous, contract.output_schema)]}}
     return accepted
@@ -614,6 +654,8 @@ def failed_candidate(conn, child, previous, contract, material):
     from .correction import captured_capacity_failure
     if captured_capacity_failure(conn, child):
         return previous  # No scientific output was returned; retain every value.
+    if material.get('protocol') == EMPTY_REVIEW_PROTOCOL and _empty_final(conn, child):
+        return previous  # A second empty final consumes a slot, never resets it.
     candidate = previous
     raw = None
     try:
@@ -766,9 +808,10 @@ def preview(conn, operation_id):
     if not saved and not pending and remaining > 0:
         from .correction import _request_quote
         capacity = _capacity(conn, origin, used+1)
-        material = repair_material(origin, contract, proof, original, used+1, capacity=capacity)
+        protocol = EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content') else PROTOCOL
+        material = repair_material(origin, contract, proof, original, used+1, capacity=capacity, protocol=protocol)
         child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')
-        quote = _request_quote(conn, origin, proof, material, child, system_for(PROTOCOL), PROTOCOL,
+        quote = _request_quote(conn, origin, proof, material, child, system_for(protocol), protocol,
                                capacity=capacity['capacity'] if capacity else None)
     return {**quote, 'mode': 'schema_repair', 'status': 'corrected_pending_consumer' if saved else
             'available_to_original_consumer' if remaining > 0 or pending else 'exhausted',

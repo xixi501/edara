@@ -38863,6 +38863,92 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X135",
+      "title": "Bounded completion for provably empty independent Review responses",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A captured settled HTTP success can contain no final answer; the existing shape recovery requires a parsed JSON object and cannot complete the missing independent checks.",
+      "expected_behavior": "Reuse original correction slots and frozen reviewer/materials to complete only a provably empty final Review. Append a distinct missing-output proof and paid child receipt; preserve original raw, failures, cost and independent scientific validation.",
+      "non_goals": [
+        "No use of reasoning text as a scientific verdict; no replacement of nonempty or valid judgments.",
+        "No unknown retry, budget reset, extra correction slots or external benchmark judge retry."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X134"
+        ],
+        "components": [
+          "R2 captured responses, immutable shape-recovery slots and original Review consumers"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "784c559074191f7fc8128afe7ca38c3713642f8a",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/shape_recovery.py",
+            "sha256": "812e3fc9ceb1d9aa906f648730c0065d1fc90d0b9882b40f01b9240633f4cc47"
+          },
+          {
+            "path": "src/edara/framework/p1a/client.py",
+            "sha256": "cd305583fd65339b0b93cf58e5940cabfc7b97d02068c13325d8bf792019dd91"
+          }
+        ],
+        "input_bundle_sha256": "0629994cc8cfb1f6c41682d6c26b7d29272c0cbabd1bd25052fe56b5f600edf3",
+        "observation": "Captured empty final independent Review during authorized development; existing R2/shape recovery reused. User AGENTS.md remains untouched."
+      },
+      "implementation": {
+        "boundary": "Only settled finish=stop blank final research_reviewer/research_arbiter responses; original profile, packet, two shared correction slots, cumulative budget, no nonempty scientific resampling. A new explicit output-correction/v11 receipt records missing final content rather than pretending empty JSON was returned.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/shape_recovery.py",
+          "src/edara/framework/p1a/client.py",
+          "src/edara/framework/execution/operations.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_empty_review_completion.py::test_empty_review_completes_original_checks_and_replays_without_charge",
+          "tests/framework/test_empty_review_completion.py::test_two_empty_children_exhaust_shared_slots_without_resending",
+          "tests/framework/test_empty_review_completion.py::test_empty_completion_reaches_original_policy_review_gate_without_acceptance"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline original-response diagnosis plus fake-provider boundary and replay checks; not evidence of scientific quality."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

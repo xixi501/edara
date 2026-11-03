@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## X135：空白最终评审输出的有界补全
+
+只有原 `research_reviewer` / `research_arbiter` 响应已完整捕获、费用已结算、`finish_reason=stop` 且最终内容仅为空白时，才以 `empty-final-review/v1` 证明缺失输出。`output-correction/v11` 复用原字段纠错的两次共享槽、原模型与原 ReviewPacket，补做缺失检查；不把内部工作用的空对象伪称为原始 JSON，不读取或转用 reasoning 字段。原空响应、失败、费用保留，新的独立负面意见照常阻断。非空意见、截断、unknown 和未结算响应不获得此权限；官方纯文本评委通道不变。每次空白子响应也消耗原槽，恢复和重放不重新计数。
+
 ## X133：有版本的动作指导与阶段职责校准
 
 X134 修复已启动 round 的人工契约绑定：原 `research_contract` 本地命令追加 `round-contract-amendment/v1` 事件，当前轮次读取该确切新契约；原 round/startup 绑定、契约、制品、意见和费用不改写。原范围中移出的 RQ 保留为未回答记录，旧契约制品由原资格检查标为过期。写入需当前轮次、原契约 CAS、零调用人工权限、停稳的 Policy 和无未决操作；历史轮次不能修改。Workbench 预览和保存共用同一版本身份计算。

@@ -630,7 +630,19 @@ class OperationService:
         if receipt is not None and request is not None and any(operation['request'].get(k) != v for k, v in request.items()):
             raise FrameworkError('operation_receipt_invalid', 'Actual request differs from expected consumer input')
         if receipt is None:
-            receipt = self.saved_result(operation_id, request=request)
+            try:
+                receipt = self.saved_result(operation_id, request=request)
+            except FrameworkError as error:
+                if error.code != 'operation_not_processed' or not operation['request'].get('output_contract'):
+                    raise
+                from .shape_recovery import empty_review_proof, receipt as shape_receipt
+                if not empty_review_proof(self.conn, operation_id):
+                    raise
+                receipt = shape_receipt(self.conn, operation_id, job_id=job_id)
+                if receipt is None:
+                    raise
+                if request is not None and any(operation['request'].get(k) != v for k, v in request.items()):
+                    raise FrameworkError('operation_receipt_invalid', 'Actual request differs from expected consumer input')
         return {**receipt, "job_id": job_id, "continuation_id": continuation["continuation_id"] if continuation else None}
 
     @memoized_read

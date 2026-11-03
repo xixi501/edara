@@ -43,6 +43,7 @@ def _parser():
     judge.add_argument('--official-source', type=Path, required=True)
     judge.add_argument('--profile', type=Path, required=True)
     judge.add_argument('--output', type=Path, required=True)
+    judge.add_argument('--alternate-judge-model', help='Explicit alternative model; must match the profile and is frozen separately from GPT-4o results')
     semantic = c.add_parser('ideabench-semantic')
     semantic.add_argument('--bundle', type=Path, required=True)
     semantic.add_argument('--output', type=Path, required=True)
@@ -114,7 +115,8 @@ def main(argv=None) -> int:
         if args.command == 'ideabench-judge':
             from .ideabench_eval import judge_bundle, load_protocol
             from ..policy.runtime import load_profile
-            value = judge_bundle(args.bundle, load_protocol(args.official_source), load_profile(args.profile), args.output)
+            value = judge_bundle(args.bundle, load_protocol(args.official_source), load_profile(args.profile), args.output,
+                                 alternate_judge_model=args.alternate_judge_model)
             _print({'cases':len(value), 'results':str(args.output)})
             return 0
         if args.command == 'ideabench-semantic':

@@ -145,37 +145,42 @@ def load_bundle(path):
     return value
 
 
-def validate_judge(profile):
+def validate_judge(profile, *, alternate_judge_model=None):
     accepted = lambda name: re.fullmatch(r'gpt-4o(?:-\d{4}-\d{2}-\d{2})?',name) is not None
-    if not accepted(profile.model) or any(not accepted(m) for m in profile.text_response_model_aliases or ()):
+    if alternate_judge_model is not None:
+        if not isinstance(alternate_judge_model,str) or not alternate_judge_model.strip() or profile.model != alternate_judge_model:
+            raise FrameworkError('benchmark_judge_invalid','Explicit alternative must match the configured judge model')
+    elif not accepted(profile.model) or any(not accepted(m) for m in profile.text_response_model_aliases or ()):
         raise FrameworkError('benchmark_judge_unavailable','This frozen protocol requires GPT-4o; no automatic judge substitution')
     if profile.parameters.get('response_format') is not None:
         raise FrameworkError('benchmark_judge_invalid','Official evaluator prompts require plain text responses')
 
 
-def preflight_judge(profile):
+def preflight_judge(profile, *, alternate_judge_model=None):
     """Reject unconfigured new judging before creating score/attempt records."""
     import os
     from ..providers.live import _ready
-    validate_judge(profile)
+    validate_judge(profile,alternate_judge_model=alternate_judge_model)
     _ready(profile)
     if not os.environ.get(profile.credential_env):
         raise FrameworkError('credential_missing','Configure the declared judge credential before starting a new evaluation')
 
 
-def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000):
+def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000, alternate_judge_model=None):
     """Three official text calls; parsing failure never starts another attempt."""
     from ..execution.context import execution_scope, job_scope
     from ..execution.service import RuntimeService
     from ..p1a.db import Database
     from ..p1a.client import LiveModelClient
     from ..policy.entrypoints import start_job, finish_job
-    validate_judge(profile)
+    validate_judge(profile,alternate_judge_model=alternate_judge_model)
     root = Path(root)/case['case_id']
     if case['status']=='qualified' and not (root/'request.json').exists():
-        preflight_judge(profile)
+        preflight_judge(profile,alternate_judge_model=alternate_judge_model)
     request = {'schema_version':'ideabench-judge-request/v1','case':case,'protocol_sha256':digest(protocol),
                'profile':profile.model_dump(mode='json'),'budget_microusd':budget_microusd}
+    if alternate_judge_model is not None:
+        request['judge_override'] = {'model':alternate_judge_model,'official_judge':'gpt-4o'}
     if type(budget_microusd) is not int or not 0 < budget_microusd <= 1_000_000:
         raise FrameworkError('benchmark_budget_invalid','Each judge case has at most one dollar of the external pool')
     publish(root/'request.json',request)
@@ -188,6 +193,8 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000):
     result = {'case_id':case['case_id'],'request_sha256':digest(request),'requested_model':profile.model,
               'parameters':profile.parameters,'date':now(),'scores':{},'num_hyp':1,
               'source_revision':case.get('source_revision')}
+    if 'judge_override' in request:
+        result['judge_override'] = request['judge_override']
     if case['status'] != 'qualified':
         result.update(status='missing_generation')
         publish(result_path,result)
@@ -238,14 +245,17 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000):
         db.close()
 
 
-def judge_bundle(bundle, protocol, profile, root):
+def judge_bundle(bundle, protocol, profile, root, *, alternate_judge_model=None):
     bundle = load_bundle(bundle)
-    validate_judge(profile)
+    validate_judge(profile,alternate_judge_model=alternate_judge_model)
     if any(c['status']=='qualified' and not (Path(root)/c['case_id']/'request.json').exists() for c in bundle['cases']):
-        preflight_judge(profile)
-    publish(Path(root)/'batch.json',{'bundle_sha256':digest(bundle),'protocol_sha256':digest(protocol),
-        'profile':profile.model_dump(mode='json'),'per_case_cap_microusd':1_000_000,'total_cap_microusd':12_000_000})
-    return [judge_case(case,protocol,profile,root) for case in bundle['cases']]
+        preflight_judge(profile,alternate_judge_model=alternate_judge_model)
+    batch = {'bundle_sha256':digest(bundle),'protocol_sha256':digest(protocol),
+        'profile':profile.model_dump(mode='json'),'per_case_cap_microusd':1_000_000,'total_cap_microusd':12_000_000}
+    if alternate_judge_model is not None:
+        batch['judge_override'] = {'model':alternate_judge_model,'official_judge':'gpt-4o'}
+    publish(Path(root)/'batch.json',batch)
+    return [judge_case(case,protocol,profile,root,alternate_judge_model=alternate_judge_model) for case in bundle['cases']]
 
 
 def semantic_scores(bundle, output, *, scorer=None, python=None):

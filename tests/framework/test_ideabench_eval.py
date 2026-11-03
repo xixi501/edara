@@ -101,8 +101,12 @@ def test_all_denominators_missing_and_semantic_reference_remain_frozen(bundle,tm
 
 
 @pytest.mark.parametrize('failure',[None,'invalid','unknown','budget'])
-def test_three_plain_judge_calls_preserve_failures_budget_and_replay(bundle,protocol,tmp_path,monkeypatch,failure):
-    profile=maximum_profile(model='gpt-4o',text_response_model_aliases=('gpt-4o-2024-08-06',))
+@pytest.mark.parametrize('alternate',[False,True])
+def test_three_plain_judge_calls_preserve_failures_budget_and_replay(bundle,protocol,tmp_path,monkeypatch,failure,alternate):
+    model='alternate-judge' if alternate else 'gpt-4o'
+    returned='alternate-judge-snapshot' if alternate else 'gpt-4o-2024-08-06'
+    profile=maximum_profile(model=model,text_response_model_aliases=(returned,))
+    selection={'alternate_judge_model':model} if alternate else {}
     monkeypatch.setenv(profile.credential_env,'offline-fixture')
     sent=[]
     async def send(prepared,configured):
@@ -110,19 +114,68 @@ def test_three_plain_judge_calls_preserve_failures_budget_and_replay(bundle,prot
         if failure=='unknown':raise FrameworkError('outcome_unknown','Fixture lost response')
         question=prepared.body['messages'][0]['content']
         text=('Rating: 12\nExplanation: Invalid.' if failure=='invalid' else 'Rating: 8\nExplanation: Fixed overlap.') if question.startswith('Rating') else '1. Hypothesis B: Better.\n2. Hypothesis A: Lower.'
-        return _raw(prepared,content=text,model='gpt-4o-2024-08-06')
+        return _raw(prepared,content=text,model=returned)
     monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
     root=tmp_path/'judge';cap=1 if failure=='budget' else 1_000_000
-    result=ev.judge_case(bundle['cases'][0],protocol,profile,root,budget_microusd=cap)
+    result=ev.judge_case(bundle['cases'][0],protocol,profile,root,budget_microusd=cap,**selection)
     assert len(sent)==(1 if failure=='unknown' else 0 if failure=='budget' else 3)
     assert result['scores']['idea_overlap']['status']==('valid' if failure is None else 'invalid')
     if failure=='invalid':assert result['scores']['novelty']['score']==1
     if failure=='unknown':assert result['budget']['unknown_hold_microusd']>0
+    request=json.loads((root/bundle['cases'][0]['case_id']/'request.json').read_text())
+    assert ('judge_override' in request)==alternate
+    assert ('judge_override' in result)==alternate
+    if alternate:assert result['judge_override']=={'model':model,'official_judge':'gpt-4o'}
+    if failure is None:
+        expected=ev.prompts(protocol,bundle['cases'][0]['hypotheses'][0],
+            bundle['cases'][0]['target_abstract'],bundle['cases'][0]['reference_hypothesis'])
+        assert [body['messages'] for body in sent]==[[{'role':'user','content':prompt}] for prompt in expected.values()]
+        assert all(item['response_model']==returned for item in result['scores'].values())
     count=len(sent)
     monkeypatch.delenv(profile.credential_env)
-    assert ev.judge_case(bundle['cases'][0],protocol,profile,root,budget_microusd=cap)==result
-    missing=ev.judge_case(bundle['cases'][1],protocol,profile,root)
+    assert ev.judge_case(bundle['cases'][0],protocol,profile,root,budget_microusd=cap,**selection)==result
+    missing=ev.judge_case(bundle['cases'][1],protocol,profile,root,**selection)
     assert missing['status']=='missing_generation' and len(sent)==count
+    assert not (root/bundle['cases'][1]['case_id']/'research.db').exists()
+
+
+def test_alternate_judge_requires_exact_selection_and_separate_frozen_request(bundle,protocol,tmp_path):
+    profile=maximum_profile(model='alternate-judge')
+    for selection in (None,'','different-judge'):
+        with pytest.raises(FrameworkError):
+            ev.judge_case(bundle['cases'][1],protocol,profile,tmp_path/'rejected',alternate_judge_model=selection)
+    assert not (tmp_path/'rejected').exists()
+    # Even the same profile cannot relabel a saved default evaluation as an override.
+    official=maximum_profile(model='gpt-4o')
+    result=ev.judge_case(bundle['cases'][1],protocol,official,tmp_path/'frozen')
+    with pytest.raises(FrameworkError):
+        ev.judge_case(bundle['cases'][1],protocol,official,tmp_path/'frozen',alternate_judge_model='gpt-4o')
+    assert ev.judge_case(bundle['cases'][1],protocol,official,tmp_path/'frozen')==result
+    with pytest.raises(FrameworkError):
+        ev.validate_judge(maximum_profile(model='alternate-judge',parameters={'response_format':{'type':'json_object'}}),
+            alternate_judge_model='alternate-judge')
+
+
+def test_alternate_judge_bundle_freezes_selection_without_generation_calls(bundle,protocol,tmp_path,monkeypatch):
+    profile=maximum_profile(model='alternate-judge')
+    monkeypatch.setenv(profile.credential_env,'offline-fixture')
+    sent=[]
+    async def send(prepared,configured):
+        sent.append(prepared.body)
+        question=prepared.body['messages'][0]['content']
+        raw='Rating: 8\nExplanation: Fixture.' if question.startswith('Rating') else '1. Hypothesis B: Better.\n2. Hypothesis A: Lower.'
+        return _raw(prepared,content=raw,model=profile.model)
+    monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
+    root=tmp_path/'alternate-batch'
+    results=ev.judge_bundle(bundle,protocol,profile,root,alternate_judge_model=profile.model)
+    assert len(results)==12 and len(sent)==3
+    assert sum(r['status']=='missing_generation' for r in results)==11
+    batch=json.loads((root/'batch.json').read_text())
+    assert batch['judge_override']=={'model':profile.model,'official_judge':'gpt-4o'}
+    assert batch['bundle_sha256']==digest(bundle)
+    monkeypatch.delenv(profile.credential_env)
+    assert ev.judge_bundle(bundle,protocol,profile,root,alternate_judge_model=profile.model)==results
+    assert len(sent)==3
 
 
 def test_bundle_and_judge_cannot_expand_frozen_protocol(bundle):

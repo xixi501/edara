@@ -40,9 +40,9 @@ Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需
 
 对已经 stop 的工程中断，不能直接 resume 或把旧状态改成 failed。使用 technical-recovery-preview 核对原失败、停止确认、当前科学绑定、无 owner／在途／unknown，以及原剩余预算；technical-recover 通过 route-continuation 创建新的 paused 后继，记录确切修复源码指纹，随后对后继 resume。继续使用原 Topic、round、模型和评审权限，保留已付费阶段成果。原作者失败之后若只追加了证据评估，原生恢复可接回原冻结草稿；修改、删除旧评估或改变来源、版本、授权时仍拒绝。恢复阶段与初次失败分别报告；不能重建 attempt 或替换原导出。
 
-全部生成终止后运行 `edara-bench ideabench-export --case FROZEN/public/CASE.json --root RUNS --output EXPORTS`，将未完成题也冻结为缺失。导出只读研究库，不初始化或改写资格。GPT-4o 缺少配置只阻断付费外评，不阻断已授权的生成。独立外评不能修改生成结果，也不能向未结束的 run 反馈分数。
+全部生成终止后运行 `edara-bench ideabench-export --case FROZEN/public/CASE.json --root RUNS --output EXPORTS`，将未完成题也冻结为缺失。导出只读研究库，不初始化或改写资格。默认 GPT-4o 缺少配置只阻断该评委的付费外评，不阻断已授权的生成。独立外评不能修改生成结果，也不能向未结束的 run 反馈分数。
 
-`ideabench-freeze-evaluation --batch FROZEN --official-data SOURCE --exports EXPORTS --output EVALUATION` 绑定全部题目的确切导出，并对固定官方数据重新核验参考答案。导出携带原 attempt 与源码版本，不同源码 cohort 分开汇总；`ideabench-judge --bundle EVALUATION/bundle.json --official-source OFFICIAL_EVALUATORS --profile JUDGE.json --output JUDGE_RESULTS` 核验固定官方源码 blob 后原样发送三项评委提示。每题外评上限 1 美元，12 题至多 12 美元。只接受显式配置的 GPT-4o 或其日期快照；如渠道返回不同日期标识，必须事先在 `text_response_model_aliases` 中声明。请求模型、返回模型、原文、日期、参数和费用全部保留。解析无效、截断或 unknown 不触发重新评分；unknown 保持占款。
+`ideabench-freeze-evaluation --batch FROZEN --official-data SOURCE --exports EXPORTS --output EVALUATION` 绑定全部题目的确切导出，并对固定官方数据重新核验参考答案。导出携带原 attempt 与源码版本，不同源码 cohort 分开汇总；`ideabench-judge --bundle EVALUATION/bundle.json --official-source OFFICIAL_EVALUATORS --profile JUDGE.json --output JUDGE_RESULTS` 核验固定官方源码 blob 后原样发送三项评委提示。每题外评上限 1 美元，12 题至多 12 美元。默认接受显式配置的 GPT-4o 或其日期快照。用户明确选择替代评委时，添加 `--alternate-judge-model MODEL`，其值必须与 profile 的请求模型完全一致，并使用独立输出目录；此选择写入批次、请求及结果，不能将替代分数标为官方 GPT-4o 配置成绩。返回别名必须事先在 `text_response_model_aliases` 中声明。请求模型、返回模型、原文、日期、参数和费用全部保留。解析无效、截断或 unknown 不触发重新评分；unknown 保持占款。
 
 新外评在创建批次/尝试记录前核对冻结能力、计价和显式凭据环境变量。凭据缺失时保留“未开始”，不生成无效分数；已完成的原结果重放无需再次提供凭据。渠道和模型的实际可用性仍需在已授权探针预算内核验，失败时不自动更换评委。
 

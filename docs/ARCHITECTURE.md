@@ -66,7 +66,7 @@ KDD IdeaBench 适配器复用 bootstrap、research round、PolicyLoop 和 R2，�
 
 普通文本模型调用采用 `response_mode="text/v1"` / `plain-text-processing/v1`，复用 R2 请求、传输、预留、结算与原始回复存储。空 system 保持官方 Human-only 提示，不添加 JSON 指令、schema 或 response_format，也不做输出纠错和语义重采样。可显式冻结文本专用的返回模型别名，JSON 科学 Review 仍要求原模型身份完全相同；无新字段的历史 profile 序列化保持原样。
 
-外评解析器从经 Git blob 核验的官方源码 AST 提取提示，不执行官方脚本。排序保持参考假设 A、唯一候选 B 的原顺序；重复、缺项及范围外评分为 invalid。语义指标以已发布目标摘要为 reference，排序以已发布参考假设为 A。各指标分别报告有效数量，缺失与无效均保留在冻结分母中。
+外评解析器从经 Git blob 核验的官方源码 AST 提取提示，不执行官方脚本。默认评委为 GPT-4o；显式替代评委须与 profile 请求模型一致，覆盖选择绑定批次、每题请求和结果。未指定替代时原请求序列化及重放保持不变，已冻结的评委选择不可更改；两种路径共用官方提示、解析器及 R2 预算，不自动换评委或重评。排序保持参考假设 A、唯一候选 B 的原顺序；重复、缺项及范围外评分为 invalid。语义指标以已发布目标摘要为 reference，排序以已发布参考假设为 A。各指标分别报告有效数量，缺失与无效均保留在冻结分母中。
 
 新建的 v4 Plan 作者包冻结 `plan-resource-references/v1`，将 model/compute 的 candidate IDs 与 access 的 resource ID 直接约束为包内对应资源目录。目录为空时，允许未绑定的能力需求，access 列表为空；未取得的资源与访问条件继续作为 protocol／limitations 中的准备义务，不伪造登记 ID、不丢弃条件，也不授予执行权限。资源引用错误沿已有作者两次有界纠错产生新草稿，独立 Review 与 Gate 不变。该标记只改变新请求的表示契约；历史 schema、提示及原失败保持原样，已发送作者请求仍按原包重放。
 

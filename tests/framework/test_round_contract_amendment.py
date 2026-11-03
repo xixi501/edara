@@ -21,7 +21,7 @@ from tests.framework.test_policy_research_loop import ObservingPolicy, run_polic
 from tests.framework.test_policy_run_requirements import NoHits, choose
 
 
-def fixture(research, *, query_count=1):
+def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=False):
     db, service, contract = research
     request = make_round_request(db, service, contract)
     request['evidence_search_policy'] = CANDIDATE_PROTOCOL
@@ -30,6 +30,8 @@ def fixture(research, *, query_count=1):
     OperationService(db.conn).initialize()
     config = {**policy_config(receipt),'evidence_search_policy':CANDIDATE_PROTOCOL,
         'policy_guidance_version':'goal-context/v1','rubric_policy':'stage-rubrics/v2'}
+    if policy_protocol is not None:
+        config['policy_protocol'] = policy_protocol
     def search_choice(observation):
         choice = choose(observation)
         if query_count != 1:
@@ -52,6 +54,10 @@ def fixture(research, *, query_count=1):
             'job_id':parent['execution_id'],'round_id':receipt['round_id'],
             'material_sha256':service._material('gap','g')['content_hash']})
         idea = service.create_version(request)
+        if activate_idea:
+            research_tree.sync(db.conn)
+            research_tree.activate(db.conn, idea['version_id'], reason='Revise this original active route',
+                idempotency_key='activate-original-idea')
         question = science.request_user_input({'status':'needs_user_decision','question':'Narrow the prospective design?',
             'reason':'Original questions cannot all be addressed by the available design.',
             'expected_mandate_version':science.mandate()['mandate_version'],'idempotency_key':'question'})

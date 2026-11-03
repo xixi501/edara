@@ -39034,6 +39034,90 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X137",
+      "title": "Read admitted stale drafts as revision targets without inheriting scientific validity",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "R2 treats an explicitly selected stale draft to be revised as a current scientific dependency, preventing a legitimate author action after contract or upstream changes.",
+      "expected_behavior": "Allow only the exact current-head revision target of an admitted author action to be read. Keep current contract, mandate, path, evidence and parent Review checks; newly saved versions require fresh independent Review.",
+      "non_goals": [
+        "No stale upstream dependency, arbitrary old version, changed head or unadmitted author action exemption.",
+        "No scientific acceptance, scope change, retry-budget reset or modification of old inputs."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X134",
+          "P333-X136"
+        ],
+        "components": [
+          "R2 scientific input validation and native Policy scientific admission"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "3eb7c18afd3c2383ad0033c12439507460d0f639",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/service.py",
+            "sha256": "5507039cd2a53c0c149e9ce73b181f8c5053e8034d9a4a59102ac8bd6a5bfead"
+          },
+          {
+            "path": "src/edara/framework/policy/science.py",
+            "sha256": "2aad10d1eb7a54c9e027c0db215451e5c3209fec8a3d0b8520761acd3d78427b"
+          }
+        ],
+        "input_bundle_sha256": "9771d46992e0649cf087ec1c9abfa3d0f6973acdabb36b0e43207dc8cf90a05c",
+        "observation": "Actual admitted revisions paused before author dispatch after an authorized contract amendment; retain original choices, failures and paid amounts."
+      },
+      "implementation": {
+        "boundary": "Read-purpose proof from the original exact admitted author action and immutable current head; all non-target scientific inputs retain existing validity checks.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/service.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_revision_input_binding.py::test_amended_revision_reaches_author_and_saves_current_contract_draft",
+          "tests/framework/test_revision_input_binding.py::test_stale_input_requires_exact_admitted_author_target"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Fake author through native Policy and R2 checks plus isolated original-workspace verification; no empirical-result claim."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

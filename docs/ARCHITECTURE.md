@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## X137：旧草稿修订输入与合格依赖分离
+
+R2 依赖检查允许读取准入时已过期的确切待修订草稿，但它必须仍是当前 head，并与同一 execution 的原 `policy_author_artifact` 准入快照逐项一致：动作、目标、当前 contract/mandate、原内容和全部过期原因均不变。该目标不能兼作新产物的 parent；其他输入和父级 Review 资格仍使用原检查。新出现的失效、head 变化、缺失准入及非作者动作继续拒绝。
+
+这项修复承接 X134 的正式范围变更与 X136 的原检索证明，让作者生成绑定当前契约的新版本；旧版本和科学判词不改写，新草稿仍须独立 Review，费用和查询次数不重置。
+
 ## X136：范围变更后的原检索回执承接
 
 `amended-topic-search-reuse/v1` 沿原 mandate 的 `contract_change` 和同轮 `round-contract-amendment/v1` 事件核验已经完成的本地人工契约命令。只有 Topic 文本相同、当前范围为原范围子集且保留问题内容完全相同时，才允许按各自原 contract/mandate 重新验证原 Policy 决定、查询和处置回执。范围扩大、问题变化、缺失授权或失效查询不承接。

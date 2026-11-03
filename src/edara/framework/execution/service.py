@@ -420,6 +420,44 @@ class RuntimeService:
         with read_scope(self.conn, stable_transaction=True):
             return self._check_job_dependencies(job_id)
 
+    def _admitted_revision_input(self, job_id, version, issues, bindings):
+        """An unchanged admitted draft may be read for repair, never as a parent."""
+        if not version or not has_table(self.conn, 'policy_science_admissions'):
+            return False
+        from ..research.service import ResearchService
+        research = ResearchService(self.conn)
+        identity = version['version_id']
+        if (research.head(version['artifact_id']) or {}).get('version_id') != identity:
+            return False
+        ancestors = rows(self.conn, 'WITH RECURSIVE chain AS ('
+            'SELECT job_id,parent_job_id,execution_id,kind,payload FROM jobs WHERE job_id=? UNION ALL '
+            'SELECT j.job_id,j.parent_job_id,j.execution_id,j.kind,j.payload FROM jobs j '
+            'JOIN chain c ON j.job_id=c.parent_job_id AND j.execution_id=c.execution_id) '
+            "SELECT * FROM chain WHERE kind='policy_author_artifact'", (job_id,))
+        for action in ancestors:
+            decision = json.loads(action['payload']).get('decision') or {}
+            if (decision.get('action') != 'author_artifact' or decision.get('target_version') != identity
+                    or decision.get('expected_head') != identity or identity in decision.get('parent_versions', [])
+                    or decision.get('contract_version') != bindings.get('topic_contract_version')
+                    or decision.get('mandate_version') != bindings.get('mandate_version')):
+                continue
+            saved = row(self.conn, 'SELECT data_json FROM policy_science_admissions WHERE job_id=?', (action['job_id'],))
+            admission = json.loads(saved['data_json']) if saved else {}
+            if admission.get('decision') != {k:v for k,v in decision.items() if k != 'step_id'}:
+                continue
+            original = next((v for v in admission.get('input_snapshot', {}).get('versions', [])
+                             if v.get('version_id') == identity), None)
+            if (not original or original.get('eligibility', {}).get('qualification') != 'stale'
+                    or original['eligibility'].get('blocking_reasons') != issues):
+                continue
+            from ..policy.science import PolicyScienceService
+            try:
+                if original['content'] == PolicyScienceService(self.conn)._content(identity):
+                    return True
+            except FrameworkError:
+                continue
+        return False
+
     def _check_job_dependencies(self, job_id):
         from .context import current_context
         context = current_context(self.conn)
@@ -480,7 +518,8 @@ class RuntimeService:
                 raise RuntimeControlError("runtime_inputs_changed", "The active research path changed before dispatch")
         for identity in bindings.get("version_ids", []):
             version = research.get_version(identity)
-            if not version or research._version_issues(version):
+            issues = research._version_issues(version) if version else []
+            if not version or issues and not self._admitted_revision_input(job_id, version, issues, bindings):
                 raise RuntimeControlError("runtime_inputs_changed", "Scientific input is no longer current: " + identity)
         for identity, expected in bindings.get("parent_review_bindings", {}).items():
             qualification = research.eligibility(identity)

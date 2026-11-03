@@ -144,7 +144,8 @@ def test_valid_negative_review_never_uses_missing_output_completion(db, monkeypa
         assert shape.empty_review_proof(db.conn, client.last_call_id) is None
 
 
-def test_empty_completion_reaches_original_policy_review_gate_without_acceptance(research, monkeypatch):
+@pytest.mark.parametrize('historical', [False, True])
+def test_empty_completion_reaches_original_policy_review_gate_without_acceptance(research, monkeypatch, historical):
     from edara.framework.research.fake import FakeStageClient
     from tests.framework.policy_test_control import ControlledPolicyLoop
     from tests.framework.test_author_review_routing import enable
@@ -173,6 +174,26 @@ def test_empty_completion_reaches_original_policy_review_gate_without_acceptance
         TracingDispatcher(db.path.parent, mode='live', reviewers=reviewers),
         mode='live', execute=True, audit_model=policy, max_steps=1, budget_microusd=300_000,
         config={'fixture_model_config': _profile().model_dump(mode='json')})
+    if historical:
+        from edara.framework.policy.technical_recovery import preview, apply
+        with monkeypatch.context() as old:
+            old.setattr(shape, 'empty_review_proof', lambda *a, **kw: None)
+            loop.run()
+        original = [tuple(r) for r in db.fetchall('SELECT * FROM research_review_attempts')]
+        assert len(sent) == 1
+        runtime = RuntimeService(db.conn)
+        ready = preview(db.conn, loop.execution_id)
+        assert ready['applicable'], ready
+        receipt = apply(db.conn, loop.execution_id, expected_preview_id=ready['preview_id'],
+            expected_control_revision=ready['control_revision'], idempotency_key='empty-review-recovery',
+            reason='Complete the original missing checks after the engine fix', actor='fixture')
+        runtime.control(loop.execution_id, 'resume', expected_control_revision=receipt['control_revision'],
+            idempotency_key='resume-empty-review')
+        loop = ControlledPolicyLoop(db.path.parent, policy,
+            TracingDispatcher(db.path.parent, mode='live', reviewers=reviewers),
+            mode='live', execute=True, audit_model=policy, max_steps=1, budget_microusd=300_000,
+            config={'fixture_model_config': _profile().model_dump(mode='json')},
+            run_id=loop.run_id, execution_id=loop.execution_id)
     result = loop.run()
     assert result['status'] == 'paused', result
     step = db.fetchone("SELECT result_json,status FROM policy_steps WHERE action='review_version'")
@@ -180,3 +201,5 @@ def test_empty_completion_reaches_original_policy_review_gate_without_acceptance
     assert step['status'] == 'done' and output['review_status'] == 'needs_revision', output
     assert output['eligibility']['qualification'] == 'ineligible'
     assert len(sent) == 2
+    if historical:
+        assert [tuple(r) for r in db.fetchall('SELECT * FROM research_review_attempts')] == original

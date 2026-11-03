@@ -251,6 +251,8 @@ def empty_review_proof(conn, operation_id):
     """An empty Review has missing checks, not an accepted empty JSON object."""
     from .operations import OperationService
     operation = OperationService(conn).get(operation_id)
+    if not operation or not operation['request'].get('output_contract'):
+        return None
     contract = OutputContract.model_validate(operation['request']['output_contract'])
     if contract.role not in {'research_reviewer', 'research_arbiter'} or not eligible(contract):
         return None

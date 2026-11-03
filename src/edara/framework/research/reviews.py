@@ -1181,7 +1181,9 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
             receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
         except FrameworkError as error:
             from ..execution.capacity_recovery import preview as capacity_preview
-            if (isinstance(error, OutputIssue) or capacity_preview(conn, call['call_id'])) and source is not None and hasattr(source.client, 'resume_operation'):
+            from ..execution.shape_recovery import empty_review_proof
+            if (isinstance(error, OutputIssue) or capacity_preview(conn, call['call_id'])
+                    or empty_review_proof(conn, call['call_id'])) and source is not None and hasattr(source.client, 'resume_operation'):
                 source.client.resume_operation(call["call_id"], job_id=consumer)
             elif getattr(error, 'code', None) in {'operation_not_processed', 'output_not_processed'}:
                 process_captured(conn, call["call_id"], job_id=consumer)

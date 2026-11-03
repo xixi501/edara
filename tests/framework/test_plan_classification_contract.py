@@ -62,6 +62,19 @@ def test_no_unclassified_obligations_allows_omission_or_empty_list_only():
     assert list(Draft202012Validator(p['output_schema']).iter_errors(edit(requirement_classifications=[declaration()])))
 
 
+def test_legacy_consumer_reports_all_invalid_classification_references_together():
+    p = classified_packet(include_unclassified=True)
+    p.pop('requirement_classification_contract')
+    p['output_schema'] = plan_output_schema(p)
+    bad = edit(requirement_classifications=[declaration(), declaration(), declaration('req-source')])
+    with pytest.raises(FrameworkError) as error:
+        assemble_plan(bad, p)
+    problem = error.value.diagnostics['failures'][0]
+    assert problem['field_path'] == 'replacements.requirement_classifications'
+    assert problem['expected'] == ['req-source']
+    assert problem['actual'] == ['already-typed', 'already-typed', 'req-source']
+
+
 def test_typed_requirement_echo_is_corrected_and_replay_is_free(env):
     db, client, responses, sent, _ = env
     p = classified_packet(); before = deepcopy(p['plan_requirements'])
@@ -80,9 +93,13 @@ def test_typed_requirement_echo_is_corrected_and_replay_is_free(env):
     assert len(sent) == 2 and RuntimeService(db.conn).budget() == money
 
 
-def test_classification_errors_use_only_the_existing_two_correction_slots(env):
+@pytest.mark.parametrize('legacy', [False, True])
+def test_classification_errors_use_only_the_existing_two_correction_slots(env, legacy):
     db, client, responses, sent, _ = env
     p = classified_packet(); bad = edit(requirement_classifications=[declaration()])
+    if legacy:
+        p.pop('requirement_classification_contract')
+        p['output_schema'] = plan_output_schema(p)
     responses.extend([bad, bad, bad])
     for _ in range(2):
         with pytest.raises(OutputIssue) as error:
@@ -92,7 +109,7 @@ def test_classification_errors_use_only_the_existing_two_correction_slots(env):
 
 
 @pytest.mark.parametrize('invalid', [False, True])
-def test_saved_schema_wire_and_original_failure_stay_frozen(env, invalid):
+def test_saved_schema_wire_and_original_failure_stay_frozen(env, invalid, monkeypatch):
     db, client, responses, sent, _ = env
     current = classified_packet(); old = deepcopy(current)
     old.pop('requirement_classification_contract')
@@ -102,17 +119,33 @@ def test_saved_schema_wire_and_original_failure_stay_frozen(env, invalid):
     value = edit(requirement_classifications=[declaration()]) if invalid else edit(objective='Clarify the comparison.')
     assert not list(Draft202012Validator(old['output_schema']).iter_errors(value))
     responses.append(value)
-    def consume(packet):
-        if invalid:
+    if invalid:
+        # Reproduce the old consumer's uncorrectable diagnostic before upgrading.
+        from edara.framework.policy import authoring
+        with monkeypatch.context() as patch:
+            def legacy_consumer(*args):
+                raise FrameworkError('requirement_classification_unbound',
+                    'Only the exact unclassified original requirement may be classified')
+            patch.setattr(authoring, 'validate_author_payload', legacy_consumer)
             with pytest.raises(OutputIssue) as error:
-                author_payload(db, client, packet, job_id='origin', kind='experiment_plan')
+                author_payload(db, client, old, job_id='origin', kind='experiment_plan')
             assert error.value.diagnostics['classification'] == 'correction_blocked'
-            return None
-        return author_payload(db, client, packet, job_id='origin', kind='experiment_plan')
-    result = consume(old)
+    else:
+        result = author_payload(db, client, old, job_id='origin', kind='experiment_plan')
     origin = client.last_call_id; saved = OperationService(db.conn).get(origin)['request']
+    failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")]
+    if invalid:
+        responses.append(edit(objective='Clarify the comparison.'))
+        result = author_payload(db, client, current, job_id='origin', kind='experiment_plan')
+        assert result['objective'] == 'Clarify the comparison.'
+        assert not result.get('requirement_classifications')
+        assert client.last_output_receipt['requires'] == ['independent_stage_review']
+        for failure in failures:
+            assert dict(db.fetchone('SELECT * FROM execution_processing WHERE processing_id=?',
+                                    (failure['processing_id'],))) == failure
     money = RuntimeService(db.conn).budget()
-    assert consume(current) == result
-    assert len(sent) == 1 and RuntimeService(db.conn).budget() == money
+    assert author_payload(db, client, current, job_id='origin', kind='experiment_plan') == result
+    assert len(sent) == (2 if invalid else 1) and RuntimeService(db.conn).budget() == money
+    assert OperationService(db.conn).saved_result(origin)['result'] == value
     assert json.loads(saved['user']) == old
     assert OperationService(db.conn).get(origin)['request'] == saved

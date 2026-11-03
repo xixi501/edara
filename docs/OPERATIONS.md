@@ -2,9 +2,9 @@
 
 ## KDD IdeaBench 开发批次（P333-X132）
 
-Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需求与未来准备义务。目录为空不意味着必须取消研究设计；也不能将占位 ID 注册成已取得资源。新作者包将真实目录范围写入 schema，纠错仍使用原 R2 槽位并保留原草稿和费用。历史失败不自动重写或重跑；开发试跑若因此修复源码，剩余案例须冻结新的源码批次并分别报告。
+Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需求与未来准备义务。目录为空不意味着必须取消研究设计；也不能将占位 ID 注册成已取得资源。新作者包将真实目录范围写入 schema，纠错仍使用原 R2 槽位并保留原草稿和费用。开发试跑若因此修复源码，须冻结新的源码批次并分别报告初次失败与修复后续跑；修复不只适用于尚未开始的案例。
 
-若 Plan 修订报 `requirement_classification_unbound`，核对原包中的要求是否已经带有 `verification_stage`。新包只允许分类原本未分类的条目，已有阶段不重复回显；不能删除原义务或通过改阶段绕过 Gate。旧失败与修订草稿保留，已发送请求继续按原 schema 重放；新源码仅用于另行冻结的后续案例。
+若 Plan 修订报 `requirement_classification_unbound`，核对原包中的要求是否已经带有 `verification_stage`。新包只允许分类原本未分类的条目，已有阶段不重复回显；不能删除原义务或通过改阶段绕过 Gate。对历史资源或分类引用失败，先用原生 technical-recovery 预览核对科学绑定、owner、在途操作、剩余纠错槽和累计预算，再在获准的恢复阶段 apply/resume。已发送请求继续按原 schema 免费重放，字段诊断可使用尚未消耗的原纠错槽购买纠正草稿；原失败、响应及费用保留。不从 Topic 重启、不重置每题预算，也不能将恢复成功记成独立 Review 通过。
 
 官方数据、eligibility、私有参考答案、模型配置和真实运行目录全部留在仓库外。先核对固定版本，再执行 `edara-bench ideabench-prepare --source SOURCE --eligibility ELIGIBILITY.json --output FROZEN`。`ideabench-candidates --source SOURCE --output CANDIDATES.json` 只输出筛选所需的公开参考文献和分组。准备操作原子发布且不覆盖已有不同输入。
 

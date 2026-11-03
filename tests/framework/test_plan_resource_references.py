@@ -64,6 +64,20 @@ def test_empty_inventory_allows_unbound_capabilities_but_never_access_placeholde
     assert list(Draft202012Validator(p['output_schema']).iter_errors(v))
 
 
+def test_legacy_resource_errors_are_reported_together_within_the_original_inventory():
+    p = packet(); p.pop('resource_reference_contract')
+    p['output_schema'] = plan_output_schema(p)
+    bad = value()
+    bad['resource_requirements'] = {'access': [
+        {'resource_id': identity, 'purpose': 'Obtain before execution.'}
+        for identity in ('future-data', 'future-platform', 'future-compute')]}
+    with pytest.raises(FrameworkError) as error:
+        assemble_plan(bad, p)
+    failures = error.value.diagnostics['failures']
+    assert len(failures) == 3 and all(item['expected'] == [] for item in failures)
+    assert [item['actual'] for item in failures] == ['future-data', 'future-platform', 'future-compute']
+
+
 def test_unknown_access_is_corrected_as_a_new_draft_and_replay_is_free(env):
     db, client, responses, sent, _ = env
     p = packet(); bad = value(); need = 'Preparation must obtain access and verify the declared capability.'
@@ -83,9 +97,13 @@ def test_unknown_access_is_corrected_as_a_new_draft_and_replay_is_free(env):
     assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE name='experiment_resources'")
 
 
-def test_invalid_references_exhaust_the_existing_two_slots(env):
+@pytest.mark.parametrize('legacy', [False, True])
+def test_invalid_references_exhaust_the_existing_two_slots(env, legacy):
     db, client, responses, sent, _ = env
     p = packet(); bad = value()
+    if legacy:
+        p.pop('resource_reference_contract')
+        p['output_schema'] = plan_output_schema(p)
     bad['resource_requirements'] = {'access': [{'resource_id': 'foreign', 'purpose': 'Unverified future access.'}]}
     responses.extend([bad, bad, bad])
     for _ in range(2):
@@ -110,3 +128,41 @@ def test_saved_plan_packet_keeps_its_original_schema_and_wire(env):
     assert len(sent) == 1 and RuntimeService(db.conn).budget() == money
     assert json.loads(original['user']) == old
     assert OperationService(db.conn).get(client.last_call_id)['request'] == original
+
+
+def test_saved_invalid_resource_uses_unused_correction_without_rewriting_history(env, monkeypatch):
+    from edara.framework.policy import authoring
+    db, client, responses, sent, _ = env
+    current = packet(); old = deepcopy(current)
+    old.pop('resource_reference_contract')
+    old['output_schema'] = plan_output_schema(old)
+    bad = value()
+    bad['resource_requirements'] = {'access': [{'resource_id': 'future-access',
+        'purpose': 'Preparation must obtain and verify access.'}]}
+    assert not list(Draft202012Validator(old['output_schema']).iter_errors(bad))
+    responses.append(bad)
+    with monkeypatch.context() as patch:
+        def legacy_consumer(*args):
+            raise FrameworkError('plan_resource_reference_invalid',
+                'Access requirements must name supplied registered resources')
+        patch.setattr(authoring, 'validate_author_payload', legacy_consumer)
+        with pytest.raises(OutputIssue) as error:
+            author_payload(db, client, old, job_id='origin', kind='experiment_plan')
+        assert error.value.diagnostics['classification'] == 'correction_blocked'
+    origin = client.last_call_id
+    original = OperationService(db.conn).get(origin)['request']
+    failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")]
+    good = value(); good['limitations'] = ['Preparation must obtain and verify access.']
+    responses.append(good)
+    result = author_payload(db, client, current, job_id='origin', kind='experiment_plan')
+    assert result['limitations'] == good['limitations'] and result['resource_requirements'] == {}
+    assert len(sent) == 2 and client.last_output_receipt['requires'] == ['independent_stage_review']
+    assert OperationService(db.conn).get(origin)['request'] == original
+    assert OperationService(db.conn).saved_result(origin)['result'] == bad
+    for failure in failures:
+        assert dict(db.fetchone('SELECT * FROM execution_processing WHERE processing_id=?',
+                                (failure['processing_id'],))) == failure
+    money = RuntimeService(db.conn).budget()
+    assert author_payload(db, client, current, job_id='origin', kind='experiment_plan') == result
+    assert len(sent) == 2 and RuntimeService(db.conn).budget() == money
+    assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE name='experiment_resources'")

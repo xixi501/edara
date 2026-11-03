@@ -203,12 +203,18 @@ def assemble_plan(value, packet):
         raise FrameworkError('plan_requirement_reference_invalid','Interpret each original supplied requirement at most once')
     if contract == PLAN_SOURCE_CONTRACT:
         from ..research.obligations import classify_source_requirement
-        declared=set()
-        for item in result.get('requirement_classifications',[]):
-            identity=item.get('requirement_id')
-            if identity not in allowed_requirements or identity in declared:
-                raise FrameworkError('requirement_classification_unbound','Classify each exact original requirement at most once')
-            classify_source_requirement(allowed_requirements[identity],item);declared.add(identity)
+        from .authoring import _reference_error
+        unclassified = {key for key, requirement in allowed_requirements.items()
+                        if not requirement.get('verification_stage')}
+        classifications = result.get('requirement_classifications',[])
+        declared = [item.get('requirement_id') for item in classifications]
+        if not set(declared) <= unclassified or len(declared) != len(set(declared)):
+            prefix = 'replacements.' if target is not None else ''
+            raise _reference_error('requirement_classification_unbound',
+                'Classify each exact unclassified original requirement at most once; retain already typed obligations unchanged',
+                path=prefix + 'requirement_classifications', allowed=sorted(unclassified), actual=declared)
+        for item in classifications:
+            classify_source_requirement(allowed_requirements[item['requirement_id']],item)
     resources_changed = target is None or 'resource_requirements' in value.get('replacements',{})
     requirements = (PlanResourceRequirements.model_validate(result.get('resource_requirements'))
                     if contract == PLAN_REVISION_CONTRACT or resources_changed else PlanResourceRequirements())
@@ -216,21 +222,28 @@ def assemble_plan(value, packet):
     entries = material.get('resource_inventory', {}).get('entries', [])
     identities = {entry.get('id') for entry in entries}
     def reference_failure(message, path, allowed, actual):
-        if packet.get('resource_reference_contract') == RESOURCE_REFERENCE_CONTRACT:
-            from .authoring import _reference_error
-            return _reference_error('plan_resource_reference_invalid', message,
-                path=path, allowed=sorted(allowed), actual=actual)
-        return FrameworkError('plan_resource_reference_invalid', message)
+        # Old schemas may have admitted this reference. Preserve their wire and
+        # raw failure while using the original output's remaining correction slots.
+        from .authoring import _reference_error
+        return _reference_error('plan_resource_reference_invalid', message,
+            path=('replacements.' if target is not None else '') + path,
+            allowed=sorted(allowed), actual=actual)
+    reference_errors = []
     for field in ('model_api', 'compute'):
         for index, need in enumerate(getattr(requirements, field)):
             permitted = {entry.get('id') for entry in entries if entry.get('kind') == need.kind}
             if not set(need.candidate_ids) <= permitted:
-                raise reference_failure('Candidate resources must come from the actual supplied catalogue',
-                    f'resource_requirements.{field}.{index}.candidate_ids', permitted, list(need.candidate_ids))
+                reference_errors.append(reference_failure('Candidate resources must come from the actual supplied catalogue',
+                    f'resource_requirements.{field}.{index}.candidate_ids', permitted, list(need.candidate_ids)))
     for index, need in enumerate(requirements.access):
         if need.resource_id not in identities:
-            raise reference_failure('Access requirements must name supplied registered resources',
-                f'resource_requirements.access.{index}.resource_id', identities, need.resource_id)
+            reference_errors.append(reference_failure('Access requirements must name supplied registered resources',
+                f'resource_requirements.access.{index}.resource_id', identities, need.resource_id))
+    if reference_errors:
+        error = reference_errors[0]
+        error.diagnostics['failures'] = [failure for issue in reference_errors
+                                        for failure in issue.diagnostics['failures']]
+        raise error
     resources = {entry['resource_id']: entry for entry in material.get('resources', []) if entry.get('status') == 'available'}
     retained = {(item['resource_id'],item['content_hash'],item['consumer']) for item in (target or {}).get('data', [])}
     for item in result.get('data', []):

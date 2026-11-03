@@ -390,6 +390,48 @@ def _review_progress_continuation(conn, job_id, decision, before, after):
     return json.loads(saved[0]['binding_json']) == ResearchService(conn).review_binding(target)
 
 
+def _unclaimed_input_step(conn, execution):
+    """A persisted request rejected before claim is not an uncertain send."""
+    if execution['status'] != 'paused' or not (execution.get('error') or '').startswith('Scientific input is no longer current:'):
+        return None
+    step = row(conn, 'SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id '
+        'WHERE r.execution_id=? ORDER BY s.step DESC,s.attempt DESC LIMIT 1', (execution['execution_id'],))
+    if not step or step['status'] != 'paused' or step['action'] != 'author_artifact':
+        return None
+    decision = json.loads(step['decision_json'])
+    _require(decision.get('target_version') and decision.get('expected_head') == decision['target_version'],
+             'technical_recovery_binding', 'Recover only the exact admitted revision target')
+    branch = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION ALL SELECT j.job_id FROM jobs j '
+        'JOIN b ON j.parent_job_id=b.job_id) SELECT j.job_id FROM jobs j JOIN b ON j.job_id=b.job_id', (step['action_job_id'],))
+    identities = {j['job_id'] for j in branch}
+    operations = [o for o in rows(conn, 'SELECT operation_id,job_id FROM execution_operations') if o['job_id'] in identities]
+    _require(bool(operations), 'technical_recovery_binding', 'No original prepared author request exists')
+    for item in operations:
+        op = OperationService(conn).get(item['operation_id'])
+        call = row(conn, 'SELECT phase,attempt,cost_microusd,held_microusd FROM calls WHERE call_id=?', (item['operation_id'],))
+        _require(not op['attempts'] and not op.get('raw') and call and call['phase'] == 'prepared'
+                 and call['attempt'] == call['cost_microusd'] == call['held_microusd'] == 0,
+                 'technical_recovery_integrity', 'An attempted or charged request cannot use zero-send recovery')
+    from ..execution.retained_liabilities import unresolved
+    _require(not unresolved(conn, covered=[o['operation_id'] for o in operations], include_not_sent=True),
+             'technical_recovery_integrity', 'Resolve other pending operations before input recovery')
+    return step, {'side_effects':'not_started', 'next_action':'resume_original_consumer',
+        'remaining_model_rounds':None, 'code':'runtime_inputs_changed', 'message':execution['error'],
+        'prepared_operation_ids':[o['operation_id'] for o in operations]}
+
+
+def repaired_source_authorized(conn, execution_id):
+    """Only an explicit native recovery receipt can adopt this repair source."""
+    from ..version import source_version
+    saved = row(conn, 'SELECT result_json FROM execution_commands WHERE kind=? AND execution_id=? '
+        'ORDER BY rowid DESC LIMIT 1', (KIND, execution_id))
+    receipt = json.loads(saved['result_json']) if saved else {}
+    execution = RuntimeService(conn).get_execution(execution_id)
+    return bool(execution and receipt.get('recovery_kind') == 'unclaimed_scientific_input'
+        and receipt.get('repair_source_version') == source_version()
+        and receipt.get('config_sha256') == execution['config_sha256'])
+
+
 def _task_failure_preview(conn, execution):
     """Re-enter an isolated original consumer after an explicit repair command.
 
@@ -400,14 +442,19 @@ def _task_failure_preview(conn, execution):
         return None
     step = row(conn, "SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id "
         "WHERE r.execution_id=? AND s.status='isolated' ORDER BY s.step DESC LIMIT 1", (execution['execution_id'],))
-    if not step:
-        return None
-    from .failure_recovery import history
-    failed_job = step.get('action_job_id') or step.get('audit_job_id') or step.get('decision_job_id')
-    failures = [f for f in history(conn) if f['job_id'] == failed_job]
-    if not failures:
-        return None
-    failure = failures[-1]
+    unclaimed = _unclaimed_input_step(conn, execution) if not step else None
+    if unclaimed:
+        step, failure = unclaimed
+        failed_job = step['action_job_id']
+    else:
+        if not step:
+            return None
+        from .failure_recovery import history
+        failed_job = step.get('action_job_id') or step.get('audit_job_id') or step.get('decision_job_id')
+        failures = [f for f in history(conn) if f['job_id'] == failed_job]
+        if not failures:
+            return None
+        failure = failures[-1]
     _require(current_context(conn) is None, 'technical_recovery_human_required', 'Apply task recovery outside the worker')
     runtime = RuntimeService(conn); runtime.assert_quiescent()
     owner = row(conn, 'SELECT owner_id FROM execution_owner WHERE singleton=1')
@@ -449,6 +496,9 @@ def _task_failure_preview(conn, execution):
         'prior_failure': {'step': step, 'jobs': [{k:j[k] for k in ('job_id','status','error','result','finished_at')} for j in branch]},
         'next_action':'resume_original_consumer_after_engineering_repair', 'worker_started':False,
         'next_control':'resume', 'applied_state':'paused', 'reset_recovery_count':False}
+    if unclaimed:
+        from ..version import source_version
+        value.update(recovery_kind='unclaimed_scientific_input', repair_source_version=source_version())
     return {**value, 'preview_id':digest(value), 'applicable':True, 'blocking_reasons':[]}
 
 

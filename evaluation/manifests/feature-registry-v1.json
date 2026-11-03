@@ -39118,6 +39118,90 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X138",
+      "title": "Resume a prepared but unclaimed scientific author after a verified input repair",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "An original zero-send author operation remains prepared after a local dependency rejection; the frozen scientific successor needs an explicit source repair receipt to continue the same request.",
+      "expected_behavior": "Use native technical recovery to verify the same paid decision, immutable scientific bindings, zero attempts and liabilities, current dependency checks and exact repair source. Continue the original operation without buying a replacement Policy decision or changing science.",
+      "non_goals": [
+        "No unknown or previously sent operation recovery permission.",
+        "No changed original inputs, budget resets, scientific acceptance or implicit source switching."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X137"
+        ],
+        "components": [
+          "R2 scientific input validation and native Policy scientific admission"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e57b51033fafbbc0cb013aaa0f539acd7b595155",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/technical_recovery.py",
+            "sha256": "39bc70a85346d0721a0ef3ce83b0d7b6757d16883009a673c7619768bc56ecec"
+          },
+          {
+            "path": "src/edara/framework/policy/route_continuation.py",
+            "sha256": "c74a2e1ae58f19142041023f9f5bbd43d141ef5a1cb05ff84265f1fc72ed4aff"
+          }
+        ],
+        "input_bundle_sha256": "e5fc67c7cc735b589852a038fa23ed0267f431ea328d52430f5992511689f1d6",
+        "observation": "Original admitted author operations are durably prepared with no attempts, raw response, settled cost or held amount; local dependency checks pass under X137. Preserve each original Policy choice and unsent request."
+      },
+      "implementation": {
+        "boundary": "Native technical recovery for verified zero-send dependency failures, bound to the exact repair source.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/technical_recovery.py",
+          "src/edara/framework/policy/route_continuation.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_revision_input_binding.py::test_unclaimed_author_recovery_preserves_original_request_and_selection",
+          "tests/framework/test_revision_input_binding.py::test_zero_cost_unsettled_call_is_not_an_unclaimed_recovery"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Fake author through native Policy and R2 checks plus isolated original-workspace verification; no empirical-result claim."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

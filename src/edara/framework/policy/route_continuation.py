@@ -154,7 +154,9 @@ def repaired_failure_ids(conn):
     if (config.get(FIELD) or {}).get('scientific_revision'):
         if current_context(conn) is not None:
             receipt = validate_retention(conn, config)
-            _require(receipt['pending_repair']['source_version'] == source_version(),
+            from .technical_recovery import repaired_source_authorized
+            _require(receipt['pending_repair']['source_version'] == source_version()
+                     or repaired_source_authorized(conn, current_context(conn)['execution_id']),
                      'Resume using the exact frozen scientific-continuation source')
         return set()  # A scientific amendment never clears engineering failures.
     repair = (config.get(FIELD) or {}).get('engineering_repair')

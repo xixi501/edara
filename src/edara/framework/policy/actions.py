@@ -453,7 +453,8 @@ class ResearchActions:
         if hasattr(client, "disabled_sources"):
             client.disabled_sources = set(source["blocked_sources"])
         if not source["available"]:
-            raise FrameworkError("resource_unavailable", "Search source is rate limited until " + str(source["retry_at"]))
+            raise FrameworkError("resource_unavailable", "Search source is rate limited until " + str(source["retry_at"]),
+                                 classification='source_unavailable')
         requested_results = params.get("max_results", 4)
         return client, queries, requested_results
 

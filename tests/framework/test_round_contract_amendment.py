@@ -208,6 +208,30 @@ def test_scientific_successor_has_no_engineering_exemption_and_requires_frozen_s
     assert runtime.budget() == before
 
 
+@pytest.mark.parametrize('pending', ['decision', 'current_review', 'obsolete_review'])
+def test_scientific_continuation_checks_original_pending_work_before_submission(research, pending):
+    from edara.framework.p1a.db import now
+    db, service, old, science, parent, answer, idea = fixture(research)
+    if pending == 'obsolete_review':
+        amend(db, service, old)
+    decision = {'action':'review_version', 'target_version':idea['version_id'],
+                'contract_version':old['version_id']}
+    db.execute('INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at,execution_id) '
+        'VALUES(?,?,?,?,?,?,?,?)', ('unfinished-predecessor', 'fixture',
+        'policy' if pending == 'decision' else 'policy_review_version', 'policy_actions',
+        'blocked', json.dumps({'decision':decision}), now(), parent['execution_id']))
+    db.conn.commit()
+    before, budget, writes = protected(db), RuntimeService(db.conn).budget(), db.conn.total_changes
+    args = {'changes':{'policy_guidance_version':'goal-context/v2'}, 'response_ids':[answer['response_id']]}
+    if pending == 'obsolete_review':
+        assert preview_scientific(db.conn, parent['execution_id'], **args)['applicable']
+    else:
+        with pytest.raises(FrameworkError, match='unfinished-predecessor'):
+            preview_scientific(db.conn, parent['execution_id'], **args)
+    assert protected(db) == before and RuntimeService(db.conn).budget() == budget
+    assert db.conn.total_changes == writes
+
+
 @pytest.mark.parametrize('fault',['missing_answer','wrong_answer','models','budget','rubric','unknown'])
 def test_scientific_continuation_rejects_unapproved_changes_and_unknown(research, fault):
     db, service, old, science, parent, answer, idea = fixture(research)

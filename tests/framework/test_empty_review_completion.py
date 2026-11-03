@@ -32,9 +32,10 @@ def transport(monkeypatch, *, content='', empty_children=False, usage=True, fini
         task = json.loads(prepared.body['messages'][-1]['content'])
         sent.append(deepcopy(task))
         if task.get('mode') == 'schema_repair':
-            assert task['protocol'] == shape.EMPTY_REVIEW_PROTOCOL
+            assert task['protocol'] == (shape.EMPTY_REVIEW_PROTOCOL if not content.strip() else shape.PROTOCOL)
             assert task['original_request'] == {k: request[k] for k in ('system', 'user')}
-            assert task['missing_final_content']['protocol'] == 'empty-final-review/v1'
+            if not content.strip():
+                assert task['missing_final_content']['protocol'] == 'empty-final-review/v1'
             assert 'private unfinished reasoning' not in json.dumps(task)
             value = '' if empty_children else json.dumps({'repairs': [
                 {'field': spec['field'], 'operation': 'set', 'value': negative[spec['path'][0]]}
@@ -79,8 +80,12 @@ def test_empty_review_completes_original_checks_and_replays_without_charge(db, m
             operations.verify_receipt(identity, 'origin', {'system': 'changed'})
 
 
-def test_two_empty_children_exhaust_shared_slots_without_resending(db, monkeypatch):
-    request, contract, _, sent = transport(monkeypatch, empty_children=True)
+@pytest.mark.parametrize('original_empty', [False, True])
+def test_two_empty_children_exhaust_shared_slots_without_resending(db, monkeypatch, original_empty):
+    original = opinion()
+    original['items']['grounding']['evidence_ids'] = ['foreign']
+    request, contract, _, sent = transport(monkeypatch, empty_children=True,
+        content='' if original_empty else json.dumps(original))
     with execution_scope(db, kind='fixture', budget_microusd=200_000):
         review_job(db, 'origin')
         client = LiveModelClient(db, _profile(), budget_microusd=200_000)

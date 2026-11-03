@@ -11296,5 +11296,79 @@
     },
     "boundary": "Ancestor preselection only. Original exact decision and same-execution descendant checks remain; all four unresolved call phases and row order preserved. No new cache, schema, model calls or scientific authority.",
     "full_workflow": "Previous frozen-source full workflow remains historical evidence; this internal query-only change is covered by actual source timeout/unknown, receipts, observation and read-scope tests; no repeat of the complete historical audit."
+  },
+  "unified_closeout_20261103": {
+    "status": "accepted_offline",
+    "baseline_commit": "69fd0e1f4187f3f36eab85ae064653140f2a0020",
+    "scope": "Offline unified regression after all development workers stop; no real run restarted, no claim of uniform-source live qualification.",
+    "changes": [
+      "source-local public search unavailability",
+      "bounded empty correction consumption and original-response readiness",
+      "scientific continuation rejects unfinished predecessor jobs before submission"
+    ],
+    "policy_guidance_version": "goal-context/v2",
+    "rubric_policy": "stage-rubrics/v3",
+    "verification": {
+      "passed": 491,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "duration_seconds": 393.44,
+      "command": [
+        "python",
+        "tools/test_runner.py",
+        "run",
+        "--",
+        "-q",
+        "tests/framework/test_revision_input_binding.py",
+        "tests/framework/test_round_contract_amendment.py",
+        "tests/framework/test_amended_search_reuse.py",
+        "tests/framework/test_author_review_routing.py",
+        "tests/framework/test_empty_review_completion.py",
+        "tests/framework/test_execution_scientific_read_phase.py",
+        "tests/framework/test_execution_operations.py",
+        "tests/framework/test_execution_service.py",
+        "tests/framework/test_route_continuation.py",
+        "tests/framework/test_research_dfs.py",
+        "tests/framework/test_dfs_path_repair.py",
+        "tests/framework/test_dfs_superseded_preparation.py",
+        "tests/framework/test_policy_run_requirements.py",
+        "tests/framework/test_grouped_search_dispositions.py",
+        "tests/framework/test_core_source_selection.py",
+        "tests/framework/test_ideabench.py",
+        "tests/framework/test_ideabench_eval.py",
+        "tests/framework/test_search_failure_isolation.py",
+        "tests/framework/test_research_plan_tree.py",
+        "tests/framework/test_atom_evidence.py",
+        "tests/framework/test_scout_multi_transport.py",
+        "tests/framework/test_atom_round_resume.py",
+        "tests/framework/test_atom_evidence_loop.py",
+        "tests/framework/test_candidate_mainline.py",
+        "tests/framework/test_policy_review_consumption.py",
+        "tests/framework/test_schema_capacity_recovery.py",
+        "tests/framework/test_stage_rubrics.py",
+        "tests/framework/test_stage_rubrics_v2.py",
+        "tests/framework/test_stage_rubrics_v3.py",
+        "tests/framework/test_mainline_recovery.py::test_batch_unknown_fault_isolated_and_successes_reused_after_restart",
+        "tests/framework/test_mainline_recovery.py::test_unknown_local_fault_has_receipt_bound_resume_without_reset"
+      ],
+      "result_xml_sha256": "49aeaa9ea3d474dc2bba0a1b7e7219d7b706a7be9187ad1f99709352d01184e7",
+      "paid_calls": 0,
+      "source_tree_sha256": "c07a3ee4c5d289a0ea25beef3ce1ab731d1a36809f4149b90948745058b5f330",
+      "source_file_count": 598,
+      "source_hash_rule": "SHA256 of compact JSON [relative POSIX path, SHA256(file bytes)] pairs sorted by path, for src/edara/**/*.py, tests/framework/**/*.py and pyproject.toml."
+    },
+    "prior_failures": {
+      "committed_baseline_reproduction": {
+        "failed": 1,
+        "setup_errors": 1
+      },
+      "first_unified_targeted_attempt": {
+        "passed": 69,
+        "failed": 3,
+        "setup_errors": 5
+      },
+      "resolved": "Updated stale recovery/snapshot expectations and corrected finite test termination assertions; original failed results retained outside the source repository. Final combined regression passed."
+    }
   }
 }

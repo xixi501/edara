@@ -202,6 +202,7 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     _require(not owner or not owner['owner_id'] or (owner['expires_at'] or 0) <= time.time(),
              'Release the previous coordinator before continuation')
     _require(not unresolved(conn, include_not_sent=True), 'Reconcile unresolved operations before scientific continuation')
+    research_tree._no_pending(conn)  # Reject unfinished predecessor work before any new paid selection.
     previous = row(conn, "SELECT e.execution_id FROM execution_state e JOIN jobs j ON j.job_id=e.execution_id "
         "WHERE json_extract(j.payload,'$.kind')='policy' AND json_extract(e.config_json,'$.round_id')=? ORDER BY j.rowid DESC LIMIT 1", (rid,))
     _require(previous and previous['execution_id'] == execution_id, 'Continue only the latest Policy owner of this round')

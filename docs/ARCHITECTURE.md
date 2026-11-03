@@ -1,5 +1,7 @@
 # 架构与制品契约
 
+统一收尾维护复用现有机制。公开检索限流和失败使用 X127 的 `source_unavailable` 分类，允许独立工作但不完成原补证义务。结构纠错中已结算、完整结束却没有最终内容的回复，保留原有效字段并消耗原纠错名额；未知或不可用子回复不再被当作可立即消费的 Review。X134 科学续跑预检复用研究树的未完成任务检查，在新付费决策前拒绝未关闭的旧任务；X139 已有的明确失效分支例外保持。历史请求、失败、费用和独立评审不改写。
+
 ## X140：明确范围变更后的发现记录承接
 
 X136 的默认相同问题/范围子集规则保持。若用户明确授权改变研究问题，本地 `research_contract` 命令可显式冻结 `topic_discovery_carryover={protocol: amended-topic-discovery/v1, response_id: ...}`。回执须引用同轮、原 mandate 的真实人工答复，其中 `scope_change_authorization.changed_questions=true`，且没有授予新预算；Topic 文本、轮次和原来源边界保持。

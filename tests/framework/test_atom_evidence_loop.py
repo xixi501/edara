@@ -209,7 +209,7 @@ def test_atom_offers_continue_original_scope_and_disable_exhausted_need(research
         assert 'support' not in new.task_schema['properties']['requested_need']['enum']
 
 
-@pytest.mark.parametrize('changed', [None, 'target', 'reference', 'focus', 'research', 'round_id', 'core_set_id'])
+@pytest.mark.parametrize('changed', [None, 'target', 'reference', 'focus', 'research', 'progress_only', 'round_id', 'core_set_id'])
 def test_atomic_continuation_uses_task_bindings(research, changed):
     from copy import deepcopy
     from edara.framework.policy.atom_evidence import begin_round, continuation
@@ -226,7 +226,8 @@ def test_atomic_continuation_uses_task_bindings(research, changed):
     if changed == 'target':after['evidence_bindings']['e1'] = 'changed'
     if changed == 'reference':after['evidence_bindings']['explicit'] = 'changed'
     if changed == 'focus':after['focus'] = 'changed'
-    if changed == 'research':after['research']['snapshot_token'] = 'changed'
+    if changed in {'research', 'progress_only'}:after['research']['snapshot_token'] = 'changed'
+    if changed == 'research':after['research']['topic_contract'] = {'version_id':'changed-contract'}
     if changed in {'round_id','core_set_id'}:after['topic_core'][changed] = 'changed'
     with execution_scope(db, kind='atomic-continuation', budget_microusd=0):
         parent = start_job(db, kind='policy_seek_evidence', phase='policy_dispatch', payload={})
@@ -235,4 +236,4 @@ def test_atomic_continuation_uses_task_bindings(research, changed):
             begin_round(db.conn, target, child, ['frozen query'])
             decision = {'action': 'seek_evidence', 'evidence_refs': ['explicit'],
                         'parameters': {'evidence_target': target, 'queries': ['frozen query']}}
-            assert continuation(db.conn, parent, decision, before, after) is (changed is None)
+            assert continuation(db.conn, parent, decision, before, after) is (changed in {None, 'progress_only'})

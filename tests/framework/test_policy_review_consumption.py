@@ -113,3 +113,66 @@ def test_original_pending_review_reuses_admission_caches_and_immutable_outcome(r
     assert complete_review_recovery(db.conn, step, decision, {k:v for k,v in output.items() if k != 'outcome'})['recovery_completion'] == completion
     with pytest.raises(FrameworkError, match='original admission'):
         complete_review_recovery(db.conn, step, decision, {**output, 'bundle_id': 'foreign'})
+
+
+@pytest.mark.parametrize('fault', ['empty', 'null', 'unknown'])
+def test_failed_original_correction_stops_without_local_review_recovery_spin(research, monkeypatch, fault):
+    import base64
+    import httpx
+    from edara.framework.execution.correction import _history
+    from edara.framework.execution.operations import OperationService
+    db, scientific, contract = research
+    enable(scientific)
+    idea = scientific.create_version(idea_request(contract))
+    reviewers = _live_suite(db)[:1]
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content'])
+        sent.append(packet)
+        if packet.get('mode') == 'schema_repair':
+            if fault == 'unknown':
+                raise httpx.ReadTimeout('The original correction response was lost')
+            raw = _raw(prepared, content='')
+            return raw.model_copy(update={'body_base64':base64.b64encode(b'null').decode()}) if fault == 'null' else raw
+        value = FakeStageClient(db).response(packet)
+        value['items']['grounding'].update(verdict='partial', reason='Keep this scientific objection.',
+            required_changes=['Provide the missing evidence.'], evidence_ids=['foreign'])
+        return _raw(prepared, content=json.dumps(value))
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-correction-readiness')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    class FailOnSpin(ControlledPolicyLoop):
+        def _step(self, number):
+            if number in self._fixture_steps:
+                raise AssertionError('Unavailable correction re-entered the same Policy step')
+            return super()._step(number)
+    policy = ObservingPolicy(choose_design_action)
+    loop = FailOnSpin(db.path.parent, policy,
+        TracingDispatcher(db.path.parent, mode='live', reviewers=reviewers),
+        mode='live', execute=True, audit_model=policy, max_steps=1, budget_microusd=300_000,
+        config={'fixture_model_config':_profile().model_dump(mode='json')})
+    result = loop.run()
+    assert result['status'] == 'paused', result  # Finite fixture pauses before another Policy decision.
+    step = dict(db.fetchone("SELECT * FROM policy_steps WHERE action='review_version'"))
+    output = json.loads(step['result_json'])
+    if fault == 'empty':
+        assert step['status'] == 'isolated' and 'exhausted' in step['error']
+    else:
+        assert output['review_status'] in {'pending', 'unavailable'}
+    assert scientific.eligibility(idea['version_id'])['qualification'] != 'eligible'
+    original = db.fetchone("SELECT call_id FROM calls WHERE kind='research_reviewer'")[0]
+    count = len(_history(db.conn, original))
+    assert count == (2 if fault == 'empty' else 1)
+    assert len(sent) == count + 1
+    before = {t:[tuple(r) for r in db.fetchall('SELECT * FROM '+t)] for t in
+        ('calls','execution_attempts','execution_processing','policy_science_outcomes','research_review_attempts')}
+    budget = RuntimeService(db.conn).budget()
+    for _ in range(2):
+        assert not pending_review_recovery(db.conn, step)
+    assert {t:[tuple(r) for r in db.fetchall('SELECT * FROM '+t)] for t in before} == before
+    assert RuntimeService(db.conn).budget() == budget
+    if fault != 'empty':
+        assert budget['unknown_hold_microusd'] > 0
+        assert shape_recovery.preview(db.conn, original)['status'] in {'blocked','waiting_original_correction'}
+    else:
+        assert shape_recovery.preview(db.conn, original)['remaining_attempts'] == 0
+        assert len(OperationService(db.conn).get(original)['attempts']) == 1

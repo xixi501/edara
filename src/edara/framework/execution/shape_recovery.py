@@ -656,8 +656,8 @@ def failed_candidate(conn, child, previous, contract, material):
     from .correction import captured_capacity_failure
     if captured_capacity_failure(conn, child):
         return previous  # No scientific output was returned; retain every value.
-    if material.get('protocol') == EMPTY_REVIEW_PROTOCOL and _empty_final(conn, child):
-        return previous  # A second empty final consumes a slot, never resets it.
+    if _empty_final(conn, child):
+        return previous  # An empty field patch consumes its original slot without changing valid content.
     candidate = previous
     raw = None
     try:
@@ -780,6 +780,7 @@ def preview(conn, operation_id):
     pending = False
     saved_raw = False
     capacity_failure = None
+    pending_blocker = {}
     if not saved:
         for number, slot in history:
             fact = row(conn, 'SELECT status,result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
@@ -791,6 +792,18 @@ def preview(conn, operation_id):
                 saved_raw = bool(child and child.get('selected_raw_id'))
                 from .correction import captured_capacity_failure
                 capacity_failure = captured_capacity_failure(conn, child)
+                if child and not capacity_failure:
+                    if child['transport_status'] in {'dispatching', 'outcome_unknown'}:
+                        pending_blocker = {'status': 'waiting_original_correction',
+                            'operation_id': child['operation_id'], 'reason': 'Reconcile the original correction response'}
+                    elif saved_raw:
+                        try:
+                            captured = OperationService(conn).captured_response(child['operation_id'])
+                            if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
+                                raise OutputIssue('The original correction has no complete settled response')
+                        except FrameworkError as error:
+                            pending_blocker = {'status': 'blocked', 'operation_id': child['operation_id'],
+                                'reason': str(error)}
                 break
             if fact['status'] == 'invalid' and len(calls) == 1:
                 child = OperationService(conn).get(calls[0]['operation_id'])
@@ -825,4 +838,5 @@ def preview(conn, operation_id):
                 'next_output_limit': capacity_failure['output_limit'] // 2,
                 'retained_fee_microusd': sum(a['held_microusd'] for a in child['attempts'])}
                if capacity_failure else {}),
-            'model_calls_required': 0 if saved or saved_raw else 1, 'semantic_validation_required': True}
+            'model_calls_required': 0 if saved or saved_raw or pending_blocker else 1,
+            'semantic_validation_required': True, **pending_blocker}

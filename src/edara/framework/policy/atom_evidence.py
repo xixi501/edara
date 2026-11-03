@@ -526,7 +526,8 @@ def run(actions, decision, job_id):
     if search.get('status') != 'done' and not search.get('literature_hits'):
         # Retain the original pending round and query receipts for recovery.
         # An unavailable transport is not an empty scientific search.
-        raise FrameworkError('resource_unavailable', 'Evidence search is unavailable; recover the original round')
+        raise FrameworkError('resource_unavailable', 'Evidence search is unavailable; recover the original round',
+                             classification='source_unavailable')
     hits, seen, duplicates = [], set(), []
     for hit in search.get("literature_hits", []):
         key = source_keys(hit)[0]

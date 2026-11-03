@@ -114,7 +114,7 @@ def waiting_round(research, tmp_path, monkeypatch):
         waiting.setattr(admission,'_pdf_url',wait_second)
         result=loop.run()
     runtime=RuntimeService(db.conn);execution=runtime.get_execution(loop.execution_id)
-    assert result['status']=='needs_resources' and execution['status']=='waiting'
+    assert result['status']=='dispatch_failed' and execution['status']=='failed'
     assert metadata==[('openalex','mechanism query'),('unavailable','mechanism query')]
     assert downloads==[works[0].url]
     assert sends==['screen','sections','extract','relate','critic']
@@ -129,7 +129,13 @@ def waiting_round(research, tmp_path, monkeypatch):
 
 def test_partial_queries_and_screen_survive_second_source_wait_in_same_execution(waiting_round):
     f=waiting_round;db=f['db'];execution=f['execution'];loop=f['loop']
-    f['runtime'].control(loop.execution_id,'resume',expected_control_revision=0,idempotency_key='resume-second-source',reason='Resume original verified partial round after downloader repair.')
+    from edara.framework.policy.technical_recovery import preview, apply
+    ready=preview(db.conn,loop.execution_id)
+    assert ready['applicable'] and ready['recovery_kind']=='task_failure'
+    receipt=apply(db.conn,loop.execution_id,expected_preview_id=ready['preview_id'],
+        expected_control_revision=execution['control_revision'],idempotency_key='repair-second-source',
+        reason='Offline verified downloader repair; preserve the original partial source round.')
+    f['runtime'].control(loop.execution_id,'resume',expected_control_revision=receipt['control_revision'],idempotency_key='resume-second-source',reason='Resume original verified partial round after downloader repair.')
     result=PolicyLoop(f['workspace'],f['policy'],f['dispatcher'],mode='fake',execute=True,budget_microusd=1_000_000,
         audit_model=f['policy'],config=execution['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
     assert result['status']=='needs_resources',result

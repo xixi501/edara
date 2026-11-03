@@ -206,7 +206,8 @@ def pending_review_recovery(conn, step):
                 continue
             for call in attempt['call_ids']:
                 recovery = preview(conn, call)
-                if recovery and (recovery.get('consumer_valid') or recovery.get('remaining_attempts', 0) > 0 or recovery.get('existing_attempt_pending')):
+                if recovery and recovery.get('status') in {'available_to_original_consumer', 'corrected_pending_consumer'} and (
+                        recovery.get('consumer_valid') or recovery.get('remaining_attempts', 0) > 0 or recovery.get('existing_attempt_pending')):
                     return True
         return False
     if result.get('code') != 'audit_requirements_unbound':

@@ -5,7 +5,20 @@ from ..domain.contracts import FrameworkError
 
 VERSION = "goal-context/v1"
 REVISION_VERSION = "goal-context/v2"
-VERSIONS = (VERSION, REVISION_VERSION)
+CALIBRATION_VERSION = "goal-context/v3"
+VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION)
+
+SCOPE_VERSION = "scope-calibration/v1"
+SCOPE_GUIDANCE = """
+Distinguish the user's explicit research requirements from necessary validation and
+extensions proposed by the planner. Include an extension in required scope only when
+its necessity follows from the user's goal or the scientific claim being proposed.
+Do not turn every interesting comparison, population or transfer setting into a
+mandatory contribution. Keep necessary controls, measurement validity and falsification.
+There is no fixed number of questions or contributions. Explain the chosen commitments
+and their basis in the existing scope/coverage/reason fields. Once frozen, commitments
+remain binding until a formally authorized amendment; difficulty grants no narrowing authority.
+"""
 
 
 def validate_version(value):
@@ -70,7 +83,7 @@ def system_prompt(observation, version=None):
     guided = legacy.replace('Explain the question, concrete change and expected information. Use counterevidence and limitations; passing a Gate alone is not scientific progress. Search hits are not admitted evidence. Compare actual candidates with explicit reasons and uncertainty. ', "Before choosing, relate the observed state to the user's research goal, the current stage's duties and the unresolved scientific gap. Authorization, budget, evidence fidelity and independent Review/Gates take precedence over this guidance; do not silently narrow the user's scope. Distinguish missing facts from a known design or measurement mismatch and from an upstream definition defect. For missing facts, choose scoped reading, search or evidence assessment and name the uncertainty it can reduce. For a known repairable defect, change the responsible mechanism, comparison, measure or design; wording changes alone do not repair a scientific mismatch. For an upstream defect, revise the earliest responsible artifact and re-review affected dependencies. When counterevidence undermines the route or revisions leave the same substantive gap, consider available alternatives, a formally authorized scope change or justified scoped stopping. When current-stage duties are fulfilled, advance while retaining limitations and future obligations; do not demand later-stage results. These are conditional guides, not mandatory action sequences or fixed retry counts. Use only observed evidence and actual prior attempts; do not convert self-reflection into facts. In the existing reason and research_task, briefly state the gap, why this enabled action addresses it and the observable new information or change expected. Passing a Gate alone is not scientific progress; search hits are not admitted evidence. Compare actual candidates with reasons and uncertainty. ", 1)
     if version == VERSION:
         return guided
-    return guided + (
+    revision = guided + (
         " Before another revision, inspect what the current artifact already says. In the existing reason "
         "and research_task, identify the concrete new evidence or change to mechanism, comparison, measurement "
         "or design, and the specific remaining finding it can address. Repeating an existing caveat, "
@@ -88,4 +101,15 @@ def system_prompt(observation, version=None):
         "A recorded user scope decision permits only its stated change and conditions. Apply the formal scope "
         "amendment, retain the original unresolved questions, and re-review affected dependencies; neither the "
         "answer nor a revised label establishes evidence or scientific acceptance."
+    )
+    if version == REVISION_VERSION:
+        return revision
+    return revision + (
+        " Use revision_context to connect an exact unresolved finding with earlier author tasks, "
+        "program-computed field differences and the subsequent independent Review, when available. "
+        "A changed field proves only a textual change; a prior intention is not an achieved result. "
+        "Inspect referenced versions or steps when the compact history is insufficient. Distinguish "
+        "a repeated unsupported repair from a new discriminating design change. Do not turn a "
+        "history length or revision count into a mandatory stop, and do not infer missing history "
+        "means no prior attempt. Preserve justified negative and inconclusive outcomes."
     )

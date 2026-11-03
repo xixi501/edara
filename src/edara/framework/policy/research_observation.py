@@ -379,6 +379,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                         "audit_json,result_json,error FROM policy_steps ORDER BY rowid DESC LIMIT 20")
         from ..scout.admission import source_pending
         history = [x for x in history if research_rounds.scoped_step(conn, x)]
+        from .revision_context import build as revision_context
+        revisions = revision_context(conn, artifacts, problems)
         pending_sources = [x for x in source_pending(conn) if research_rounds.scoped_job(conn, x.get("job_id"))]
         from .topic_core import approved_set
         frozen_core = approved_set(conn)
@@ -585,6 +587,7 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                 "runtime": runtime, "technical_pending": technical_pending, "output_pending": output_pending,
                 "budget": {**budget, "remaining_microusd": remaining},
                 "recent_steps": recent_steps if recent_steps is not None else history,
+                "revision_context": revisions,
                 "state": {"research_blockers": blockers},
                 "omitted": {"literature_hits": max(0, total_hits - len(hits)),
                             "admitted_evidence": max(0, evidence_total - len(evidence)),

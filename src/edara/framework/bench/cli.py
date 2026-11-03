@@ -23,6 +23,18 @@ def _parser():
     prepare.add_argument('--source', type=Path, required=True)
     prepare.add_argument('--eligibility', type=Path, required=True)
     prepare.add_argument('--output', type=Path, required=True)
+    comparison = c.add_parser('ideabench-comparison-prepare')
+    comparison.add_argument('--batch', type=Path, required=True)
+    comparison.add_argument('--output', type=Path, required=True)
+    comparison.add_argument('--ordinals', nargs='+', type=int, required=True)
+    comparison.add_argument('--prior-consumed-microusd', type=int, required=True)
+    comparison.add_argument('--total-cap-microusd', type=int, default=100_000_000)
+    direct = c.add_parser('ideabench-direct')
+    direct.add_argument('--case', type=Path, required=True)
+    direct.add_argument('--root', type=Path, required=True)
+    direct.add_argument('--profile', type=Path, required=True)
+    direct.add_argument('--source-revision', required=True)
+    direct.add_argument('--budget-microusd', type=int, default=1_000_000)
     for name in ('ideabench-run','ideabench-export'):
         sub = c.add_parser(name)
         sub.add_argument('--case', type=Path, required=True)
@@ -38,6 +50,7 @@ def _parser():
     freeze_eval.add_argument('--official-data', type=Path, required=True)
     freeze_eval.add_argument('--exports', type=Path, required=True)
     freeze_eval.add_argument('--output', type=Path, required=True)
+    freeze_eval.add_argument('--arm', choices=('system','direct'))
     judge = c.add_parser('ideabench-judge')
     judge.add_argument('--bundle', type=Path, required=True)
     judge.add_argument('--official-source', type=Path, required=True)
@@ -97,6 +110,18 @@ def main(argv=None) -> int:
             from .ideabench import prepare
             _print(prepare(args.source, args.eligibility, args.output))
             return 0
+        if args.command == 'ideabench-comparison-prepare':
+            from .ideabench_comparison import prepare_comparison
+            result = prepare_comparison(args.batch, args.output, args.ordinals,
+                prior_consumed_microusd=args.prior_consumed_microusd, total_cap_microusd=args.total_cap_microusd)
+            print(json.dumps(result, ensure_ascii=False, indent=2)); return 0
+        if args.command == 'ideabench-direct':
+            from .ideabench_direct import run_direct
+            from ..policy.runtime import load_profile
+            result = run_direct(args.case, args.root, load_profile(args.profile),
+                source_revision=args.source_revision, budget_microusd=args.budget_microusd)
+            _print({k: result.get(k) for k in ('case_id', 'status', 'reason', 'budget')})
+            return 0 if result['status'] == 'generated' else 1
         if args.command == 'ideabench-run':
             from .ideabench_run import run_case
             value = run_case(args.case, args.root, json.loads(args.config.read_text()), mode=args.mode, resume=args.resume)
@@ -109,7 +134,7 @@ def main(argv=None) -> int:
             return 0
         if args.command == 'ideabench-freeze-evaluation':
             from .ideabench_eval import freeze_evaluation
-            value = freeze_evaluation(args.batch, args.exports, args.output, source=args.official_data)
+            value = freeze_evaluation(args.batch, args.exports, args.output, source=args.official_data, arm=args.arm)
             _print({'output':str(args.output), 'planned_denominator':value['planned_denominator']})
             return 0
         if args.command == 'ideabench-judge':

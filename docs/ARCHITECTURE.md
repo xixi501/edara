@@ -961,3 +961,11 @@ DFS等待投影补充：已经由现有任务投影判定superseded的历史设�
 当前Science反馈仅在精确有效Review已覆盖criterion时使用当前bundle；缺criterion或未审新稿保留原历史回退。原Policy默认完整索引/审计和Reviewer allowed scope不变。精确非head依赖的pending Review仍显示；多未终态执行没有唯一Plan归属证明时明确标记歧义，不按新旧顺序猜测。首屏不重构旧admissions、outcomes、strategy windows、实验结果、资源目录或运行配置。
 
 完整内容由现有版本、Review、operation、job、family、实验等接口读取；`/workbench-history`提供有界摘要分页与精确detail_url，`?view=full`保留原完整workbench/v1。问题和回答、契约版本、原始账本仍有显式入口。历史原行、原文、失败和费用不修改。超大详情按顶层字段懒展开；单字段显示按64Ki文本分页，可下载完整JSON，分页不是原记录截断。
+
+### X141：决策校准与开发对照
+
+`goal-context/v3` 通过 `policy-selection-packet/v6` 展示最多三条精确修订关联：当前问题、原动作意图、版本字段差异和已有独立评审。差异仅为文本事实，不能推断科学进步；完整历史仍通过原 inspect 入口读取。v1–v5 的冻结请求和动作 schema 保持原样。`scope-calibration/v1` 在原 TopicPlanner 与启动 Audit 中区分用户要求、必要验证和建议扩展，不限制 RQ 数量，不授予范围缩减权。
+
+`stage-rubrics/v4` 保持 5/8/4/8 投影，要求资源阻断说明缺失信息、当前科学后果与核验阶段。Proposal 作者忠实整合绑定上游；Plan 假设简洁表达机制与预测，细节仍在原权威字段。独立 Review、真实测量缺口、依赖资格及旧评审不被替代。
+
+IdeaBench 对照复用原 R2 调用和费用机制；直接生成使用独立 `ideabench-direct-export/v1`，不冒充合格 Plan。新评测 bundle v2 冻结实验组、每题/总预算和 `official-and-strict/v1` 解析，旧 bundle v1 保留原行为。

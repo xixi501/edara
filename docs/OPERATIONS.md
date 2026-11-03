@@ -1158,3 +1158,11 @@ output-recover 从原 operation 的 execution 读取并冻结 round_id，提交�
 ### X109 通用决策证明与来源准入
 
 来源准入也消费通用的冻结selected证明，不能把该证明限定成search/conclusion；检索完成统计仍由自己的action过滤限制。当前run、租约、父任务、目标hit及批准动作的来源入口检查保持。实际来源拒绝、12项原权限检查与当前轮次live-mode固定HTTP正反检查分别保留于data_root/topic-core-round-20261028/new-round/external-source-authorization/。
+
+### X141：统一开发批次
+
+用 `edara-bench ideabench-comparison-prepare --batch OLD_FROZEN --output NEW_FROZEN --ordinals ... --prior-consumed-microusd N --total-cap-microusd N` 固定旧开发子集与既有占款；该命令不启动模型调用。原公开材料逐值保留，参考答案仅在 private 评测目录。新完整流程配置显式选择 `goal-context/v3`、`scope-calibration/v1`、`stage-rubrics/v4` 和 `benchmark_output_guidance_version=concise-hypothesis/v1`。
+
+`ideabench-direct --case PUBLIC_CASE --root DIRECT_ROOT --profile PROFILE --source-revision COMMIT` 每题只进行一个逻辑生成请求，默认上限 1 美元，保留无效与 unknown，不科学重采样；完成结果可无凭据重放。两组各用独立输出目录，再分别 `ideabench-freeze-evaluation --arm system|direct`。新版评测预算来自冻结清单；默认 GPT-4o 与显式替代模型选择规则不变。
+
+批次源码与配置先冻结；长任务使用具名 tmux 并保存日志、工作目录和恢复命令。未知占款计入总额；仅既定恢复机制可续跑。需要源码/准则改动时停止新题派发，封存旧批次后建立新版本，不混合统计。

@@ -5,6 +5,7 @@ import json
 from ..design.rubrics_data import SPEC
 from ..design.stage_rubrics import SPEC as STAGE_SPEC, QUESTIONS, MERGED_CRITERIA, projection
 from ..design.stage_rubrics_v3 import SPEC as CALIBRATED_SPEC, QUESTIONS as CALIBRATED_QUESTIONS, projection as calibrated_projection
+from ..design.stage_rubrics_v4 import SPEC as EXPLAINED_SPEC, QUESTIONS as EXPLAINED_QUESTIONS, projection as explained_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -12,7 +13,8 @@ from .store import digest, has_table
 LEGACY_PROTOCOL = 'stage-rubrics/v1'
 PROTOCOL = 'stage-rubrics/v2'
 CALIBRATED_PROTOCOL = 'stage-rubrics/v3'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL)
+EXPLAINED_PROTOCOL = 'stage-rubrics/v4'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -96,6 +98,20 @@ defer any current requirement or assert readiness. These examples calibrate the 
 not the desired outcome, and never override explicit user constraints or independent evidence.
 """
 
+EXPLAINED_SYSTEM = """
+For a resource-related non-pass finding, use the existing reason to identify the missing
+information, its concrete consequence for judgment at this stage, and the latest stage
+where it must be established. A grounded deterministic resource-selection or collection
+procedure can be sufficient without actual acquisition receipts; vague future choices cannot.
+Do not substitute device names, recruitment locations or receipts for the scientific question
+of whether the stated design can be evaluated. Require such specifics when they materially
+determine measurement, comparability or feasibility, and explain that dependence.
+Proposal integrates its bound Idea, Method and authorized questions; neither extra unsupported
+promises nor deletion of required validation establishes coverage. Concise hypothesis wording
+does not remove definitions in the rest of the Plan. Do not judge feasibility by whether all
+predicted effects must occur: a well-defined negative result can still be valid research.
+"""
+
 
 def descriptor(protocol=PROTOCOL):
     if protocol == LEGACY_PROTOCOL:
@@ -103,8 +119,9 @@ def descriptor(protocol=PROTOCOL):
                 'spec_sha256': digest(SPEC), 'criterion_ids': list(IDS)}
     if protocol not in STAGED_PROTOCOLS:
         raise FrameworkError('rubric_policy_invalid', 'Unknown stage rubric protocol')
-    spec, questions = ((STAGE_SPEC, QUESTIONS) if protocol == PROTOCOL
-                       else (CALIBRATED_SPEC, CALIBRATED_QUESTIONS))
+    spec, questions = {PROTOCOL: (STAGE_SPEC, QUESTIONS),
+        CALIBRATED_PROTOCOL: (CALIBRATED_SPEC, CALIBRATED_QUESTIONS),
+        EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS)}[protocol]
     return {'protocol': protocol, 'spec_version': spec['schema_version'],
             'spec_sha256': digest(spec),
             'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
@@ -127,6 +144,8 @@ def _content(protocol, stage):
         return {'spec': projection(stage), 'criterion_ids': list(QUESTIONS[stage])}
     if protocol == CALIBRATED_PROTOCOL and stage in CALIBRATED_QUESTIONS:
         return {'spec': calibrated_projection(stage), 'criterion_ids': list(CALIBRATED_QUESTIONS[stage])}
+    if protocol == EXPLAINED_PROTOCOL and stage in EXPLAINED_QUESTIONS:
+        return {'spec': explained_projection(stage), 'criterion_ids': list(EXPLAINED_QUESTIONS[stage])}
     return None
 
 

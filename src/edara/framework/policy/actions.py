@@ -794,16 +794,24 @@ class ResearchActions:
             from .experiment_actions import author_materials
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
-        from ..research.rubrics import author_packet, PROTOCOL
+        from ..research.rubrics import author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOL
         rubric = author_packet(self.db.conn, kind)
         if rubric:
             packet['authoring_rubrics'] = rubric
             packet['authoring_guidance'] += (
                 (' Use only the assigned authoring_rubrics and acceptance questions for this stage. '
-                 if rubric['protocol'] == PROTOCOL else
+                 if rubric['protocol'] in STAGED_PROTOCOLS else
                  ' Use the complete canonical authoring_rubrics as stage-relative design duties. ') +
                 'Keep current scientific definitions separate from future validation or resource acquisition. '
                 'Address upstream responsibility explicitly; independent Review decides adequacy.')
+            if rubric['protocol'] == EXPLAINED_PROTOCOL and kind in {'proposal', 'experiment_plan'}:
+                packet['authoring_guidance'] += (
+                    ' Integrate the exact bound Idea, Method and authorized research questions without adding '
+                    'unsupported contributions, extra populations or mandatory success promises. Preserve necessary '
+                    'controls, measurement conditions and unresolved limitations. A Plan hypothesis is a concise, '
+                    'self-contained mechanism and main testable prediction; keep detailed statistical rules and '
+                    'operational obligations in their authoritative Plan fields. A negative result can be valid '
+                    'research. Short wording does not authorize changing scope or deleting necessary validation.')
         if (decision.get('parameters') or {}).get('reopen_basis'):
             from .reopening import source_for_basis
             packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],

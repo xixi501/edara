@@ -39399,6 +39399,103 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X141",
+      "title": "Bounded decision calibration and paired IdeaBench development comparison",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Repeated revisions, stage-duty ambiguity and overloaded hypotheses require a unified version and a direct-generation comparison with explicit missing outcomes.",
+      "expected_behavior": "Version grounded action history and stage guidance; preserve independent scientific review and saved requests. Run isolated reviewed and direct arms with exact source bindings, configurable bounded evaluation budgets and dual parser records.",
+      "non_goals": [
+        "No forced RQ count, automatic scope reduction, extra reflection loop or empirical-result claim.",
+        "No historical run mutation, score-driven resampling, relaxed scientific gates or hidden budget reset."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X132",
+          "P333-X134"
+        ],
+        "components": [
+          "Native Policy packets, R1 reviews, R2 operations and IdeaBench adapters"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "8e4e6c76740266e87e6df1f77327494d84983349",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/guidance.py",
+            "sha256": "6159a43e6b7ae52b3899049412f4e49d1e5fe13eb2f977ff5d8821d73a55f5ff"
+          },
+          {
+            "path": "src/edara/framework/research/rubrics.py",
+            "sha256": "7adee7ef6e221c4c5c8a7a529c83cf89c90fd10001f8e33f290ea9fc1154fbc8"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_eval.py",
+            "sha256": "06f58514f2964555fe98c3c7aead0c3352c6cc0e2f59003e9d9ac0d4e22e346a"
+          }
+        ],
+        "input_bundle_sha256": "e9912a42b3fce465d42ea8270f376848ef895708d9746f226a7602155a4519f1",
+        "observation": "User-approved six-case development comparison following the retained twelve-case pilot and GLM assessment."
+      },
+      "implementation": {
+        "boundary": "Versioned guidance and bounded native benchmark adapters; existing execution and evidence authorities remain authoritative.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/guidance.py",
+          "src/edara/framework/policy/revision_context.py",
+          "src/edara/framework/policy/selection_packet.py",
+          "src/edara/framework/policy/bootstrap.py",
+          "src/edara/framework/research/rubrics.py",
+          "src/edara/framework/design/stage_rubrics_v4.py",
+          "src/edara/framework/bench/ideabench_direct.py",
+          "src/edara/framework/bench/ideabench_comparison.py",
+          "src/edara/framework/bench/ideabench_eval.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_selection_packet.py::test_revision_context_only_enters_new_packet_and_does_not_change_action_schema",
+          "tests/framework/test_stage_rubrics_v4.py::test_v4_retains_scientific_blockers_and_requires_fresh_review",
+          "tests/framework/test_ideabench_comparison.py::test_comparison_binding_budget_and_arm_isolation"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Prospective six-case development comparison; historical states support calibration, not unbiased performance estimation."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

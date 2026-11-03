@@ -12,6 +12,7 @@ SHARED_PACKET_VERSION = "policy-selection-packet/v2"
 FEEDBACK_PACKET_VERSION = "policy-selection-packet/v3"
 CURRENT_TASK_PACKET_VERSION = "policy-selection-packet/v4"
 PACKET_VERSION = "policy-selection-packet/v5"
+REVISION_PACKET_VERSION = "policy-selection-packet/v6"
 PAGE_SIZE = 12
 
 
@@ -21,7 +22,7 @@ def task_schema(packet, offer):
         if not isinstance(offer.get("task_schema"), dict):
             raise FrameworkError("output_contract_missing", "Historical offer has no inline task schema")
         return offer["task_schema"]
-    if packet["packet_version"] not in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    if packet["packet_version"] not in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         raise FrameworkError("output_contract_missing", "Unsupported saved Policy packet projection")
     reference = offer.get("task_schema_ref")
     schema = packet.get("task_schemas", {}).get(reference)
@@ -41,7 +42,7 @@ def contains_offer(packet, expected):
         restored = {key: value for key, value in offer.items() if key != "task_schema_ref"}
         restored["task_schema"] = task_schema(packet, offer)
         projected = dict(expected)
-        if packet.get("packet_version") in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+        if packet.get("packet_version") in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
             projected["task_schema"] = _visible_schema(expected["task_schema"], expected,
                                                         set(packet.get("references", {})))
         return restored == projected
@@ -171,20 +172,23 @@ def visible_offers(frozen, observation):
 
 def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_VERSION,
                      author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL, user_response_protocol=USER_RESPONSE_PROTOCOL):
+    if version != REVISION_PACKET_VERSION and 'revision_context' in observation:
+        # Even a projection's source hash must remain identical for old wires.
+        observation = {key: value for key, value in observation.items() if key != 'revision_context'}
     if version == LEGACY_PACKET_VERSION:
         return _legacy_selection_packet(frozen, observation, repair_error)
-    if version not in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    if version not in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         raise FrameworkError("output_contract_missing", "Unsupported Policy packet projection")
     from .observation_projection import compact_decision_observation
     selected = visible_offers(frozen, observation)
     catalog = frozen[0].catalog if frozen else {}
     needed = {key for key, item in catalog.items() if item.get("kind") in {"problem", "evidence", "version", "rq", "search", "search_group"}}
     needed.update(ref for entry in catalog.values() for ref in entry.get('returned_source_refs', []))
-    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         needed.update(key for key, item in catalog.items() if item.get('kind') == 'design_trigger')
-    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         from .review_feedback import current_packet
-        if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+        if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
             from .current_state import wire_view
             current_view = wire_view(observation)
         else:
@@ -203,18 +207,21 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
         reference = "schema-" + digest(schema)
         schemas[reference] = schema
         offers.append({**public, "task_schema_ref": reference})
-    projected = compact_decision_observation(observation, atom_summary=version == PACKET_VERSION,
+    projected = compact_decision_observation(observation, atom_summary=version in {PACKET_VERSION, REVISION_PACKET_VERSION},
                                             author_handoff_protocol=author_handoff_protocol,
                                             user_response_protocol=user_response_protocol)
-    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         projected.update(current)
         if isinstance(projected.get('science'), dict):
             projected['science'].update(current_packet(projected['science'].get('problems', [])))
-    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         # Compact legacy history first, then remove every stale narrative route.
         for key in ('current_task','projection','plan_reopen_candidates','qualified_reopen_protocol','historical_context','historical_pending'):
             if key in observation: projected[key] = observation[key]
         projected = wire_view(projected)
+    if version == REVISION_PACKET_VERSION:
+        from copy import deepcopy
+        projected["revision_context"] = deepcopy(observation.get("revision_context", {"protocol": "revision-context/v1", "attempts": [], "complete_history": False}))
     return {"packet_version": version, "offers": offers, "task_schemas": schemas,
             "references": references, "observation": projected,
             "menu": {"total_offers": len(frozen), "visible_offers": len(selected),
@@ -259,7 +266,7 @@ def verify_saved_selection(saved, frozen, observation, repair_error=None):
         expected = {"offers": [item.public() for item in frozen],
                     "references": {key: {k: v for k, v in value.items() if k != "id"} for key, value in catalog.items()},
                     "observation": observation, "repair_error": repair_error}
-    elif packet["packet_version"] in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION}:
+    elif packet["packet_version"] in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
         expected = selection_packet(frozen, observation, repair_error, version=packet["packet_version"],
             author_handoff_protocol=packet.get('observation', {}).get('model_projection', {}).get('author_handoff_protocol'),
             user_response_protocol=packet.get('observation', {}).get('model_projection', {}).get('user_response_protocol'))

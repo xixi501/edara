@@ -17,7 +17,7 @@ from edara.framework.policy.audit_recovery import preview_recovery
 from edara.framework.policy.model import PolicyModel
 from edara.framework.policy.offers import OfferSelection, PolicyOffer, offers_from_view
 from edara.framework.policy.selection_packet import (
-    LEGACY_PACKET_VERSION, PACKET_VERSION, contains_offer, saved_selection_request, selection_packet, task_schema,
+    LEGACY_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, contains_offer, saved_selection_request, selection_packet, task_schema,
     visible_offers,
 )
 from tests.framework.test_execution_operations import _job
@@ -62,7 +62,26 @@ def _selected(frozen):
             "research_task": {"purpose": "Inspect the frozen source content."}}
 
 
-@pytest.mark.parametrize('version', [None, LEGACY_PACKET_VERSION, PACKET_VERSION])
+def test_revision_context_only_enters_new_packet_and_does_not_change_action_schema():
+    view = _view()
+    offers = offers_from_view(view)
+    old = selection_packet(offers, view)
+    view['revision_context'] = {'protocol': 'revision-context/v1', 'complete_history': False,
+        'attempts': [{'version_id': 'version-current', 'base_version_id': 'version-prior',
+            'intent': {'proposed_change': 'Repair the measured contrast.'}, 'changed_paths': ['/measurement'],
+            'subsequent_review': [{'applicability': 'current_blocker'}]}]}
+    assert selection_packet(offers, view) == old
+    new = selection_packet(offers, view, version=REVISION_PACKET_VERSION)
+    assert new['offers'] == old['offers'] and new['task_schemas'] == old['task_schemas']
+    assert new['observation']['revision_context'] == view['revision_context']
+    from edara.framework.policy.selection_packet import verify_saved_selection
+    saved = {'user': json.dumps(new)}
+    assert verify_saved_selection(saved, offers, view)
+    changed = deepcopy(view); changed['revision_context']['attempts'][0]['changed_paths'] = []
+    with pytest.raises(FrameworkError): verify_saved_selection(saved, offers, changed)
+
+
+@pytest.mark.parametrize('version', [None, LEGACY_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION])
 @pytest.mark.parametrize('schema_kind', ['legacy', 'unstructured'])
 def test_frozen_question_schema_replays_without_accepting_schema_or_input_changes(version, schema_kind):
     from edara.framework.policy.action_contract import legacy_question_schema, unstructured_question_schema

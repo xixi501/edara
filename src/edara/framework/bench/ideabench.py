@@ -25,6 +25,12 @@ REFERENCE_FIELDS = {"reference_id", "title", "abstract", "year", "externalIds"}
 OUTPUT_REQUIREMENT = ("The final reviewed Plan.hypothesis must be a self-contained concise English paragraph "
                       "describing the proposed mechanism and a testable prediction. Report a prospective design, "
                       "not unperformed experimental results. The supplied seed documents contain abstracts only.")
+CONCISE_OUTPUT_VERSION = 'concise-hypothesis/v1'
+CONCISE_OUTPUT_REQUIREMENT = (
+    'Write one self-contained English paragraph, preferably 80-150 words, describing the core mechanism '
+    'and main testable prediction. Retain conditions necessary to understand the claim. Detailed statistical '
+    'and operational protocols belong in the full design rather than the hypothesis. This length is guidance, '
+    'not a scientific rejection threshold. Describe prospective research, not unperformed results.')
 
 
 def publish(path, value):

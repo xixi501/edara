@@ -34,7 +34,11 @@ Rules:
 
 
 class TopicPlanner:
-    def __init__(self, client=None, *, min_papers: int = 3, max_papers: int = 12):
+    def __init__(self, client=None, *, min_papers: int = 3, max_papers: int = 12, scope_guidance_version=None):
+        from ..policy.guidance import SCOPE_VERSION
+        if scope_guidance_version not in {None, SCOPE_VERSION}:
+            raise ValueError('Unsupported scope guidance')
+        self.scope_guidance_version = scope_guidance_version
         self.client = client
         self.min_papers = int(min_papers)
         self.max_papers = int(max_papers)
@@ -54,7 +58,9 @@ class TopicPlanner:
         return self.parse(raw)
 
     def request(self, topic: str, *, context=None):
-        return SYSTEM, json.dumps({"topic": topic, "min_papers": self.min_papers,
+        from ..policy.guidance import SCOPE_GUIDANCE
+        system = SYSTEM + (SCOPE_GUIDANCE if self.scope_guidance_version else '')
+        return system, json.dumps({"topic": topic, "min_papers": self.min_papers,
                                    "max_papers": self.max_papers, "context": context or {}},
                                   ensure_ascii=False, sort_keys=True)
 

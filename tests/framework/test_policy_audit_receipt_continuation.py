@@ -67,7 +67,9 @@ class NoNewModelCalls:
 
 def run_original(research, monkeypatch, *, fault="null", automatic=False):
     db, _, _ = research
-    profile = _profile()
+    # Exercise receipt recovery rather than the unrelated capacity boundary.
+    # The complete current action catalog exceeds the old 128k byte estimate.
+    profile = _profile().model_copy(update={'context_window': 1_000_000})
     monkeypatch.setenv(profile.credential_env, "offline-receipt-fixture")
     sends = []
 
@@ -104,7 +106,18 @@ def run_original(research, monkeypatch, *, fault="null", automatic=False):
     dispatcher = TracingDispatcher(db.path.parent, mode="live")
     loop = PolicyLoop(db.path.parent, model, dispatcher, mode="live", audit_model=auditor,
         budget_microusd=100_000, config={"fixture_model_config": profile.model_dump(mode="json")})
-    result = loop.run()
+    # This fixture represents a retained pre-isolation failure. Today's loop
+    # would isolate and replan it, so reproduce the old propagation boundary
+    # while keeping actual native jobs, raw responses and fees intact.
+    from edara.framework.policy import failure_recovery
+    capture = failure_recovery.capture
+    def historical_failure(conn, decision, observation, error, **kwargs):
+        if kwargs.get('phase') == 'audit' and not automatic:
+            raise error
+        return capture(conn, decision, observation, error, **kwargs)
+    with monkeypatch.context() as historical_loop:
+        historical_loop.setattr(failure_recovery, 'capture', historical_failure)
+        result = loop.run()
     step = dict(db.fetchone("SELECT * FROM policy_steps WHERE policy_run_id=?", (loop.run_id,)))
     return loop, step, result, sends, dispatcher, profile
 
@@ -206,9 +219,20 @@ def test_nonempty_or_unknown_audit_cannot_be_recovered_as_empty_representation(r
     db, _, _ = research
     old, step, _, sends, _, _ = run_original(research, monkeypatch, fault=fault)
     before, money = frozen_origin(db, old, step), financial_state(db)
-    with pytest.raises(FrameworkError) as rejected:
-        preview_recovery(db.conn, step["step_id"])
-    assert rejected.value.code == ("output_contract_blocked" if fault == "nonempty" else "audit_recovery_ineligible")
+    if fault == 'nonempty':
+        # Current output processing retains undeclared nonempty content as
+        # unconsumed metadata; it is neither erased nor granted authority.
+        preview = preview_recovery(db.conn, step['step_id'])
+        compilation = preview['audit']['compilation']
+        assert 'representation_recovery' not in compilation
+        notes = compilation['output_processing']['metadata']['unconsumed_fields']
+        assert notes[0]['path'] == ['risk_note']
+        assert notes[0]['value'] == 'This nonempty note must not be discarded.'
+        assert notes[0]['grants_authority'] is False
+    else:
+        with pytest.raises(FrameworkError) as rejected:
+            preview_recovery(db.conn, step["step_id"])
+        assert rejected.value.code == "audit_recovery_ineligible"
     assert frozen_origin(db, old, step) == before and financial_state(db) == money
     assert db.fetchone("SELECT COUNT(*) n FROM execution_processing WHERE processor_version=?", (PROCESSOR,))["n"] == 0
     assert db.fetchone("SELECT COUNT(*) n FROM policy_science_conclusions")["n"] == 0

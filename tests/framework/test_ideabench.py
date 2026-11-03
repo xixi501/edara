@@ -169,7 +169,10 @@ def test_input_clarification_is_explicit_and_does_not_change_source_boundary(cas
 
 
 @pytest.mark.parametrize('pilot_config', [{}, {'policy_guidance_version':'goal-context/v2',
-    'rubric_policy':'stage-rubrics/v3','benchmark_input_guidance_version':'public-supplement/v1'}])
+    'rubric_policy':'stage-rubrics/v3','benchmark_input_guidance_version':'public-supplement/v1'},
+    {'policy_guidance_version':'goal-context/v3', 'rubric_policy':'stage-rubrics/v4',
+     'benchmark_input_guidance_version':'public-supplement/v1', 'scope_guidance_version':'scope-calibration/v1',
+     'benchmark_output_guidance_version':'concise-hypothesis/v1'}])
 def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,pilot_config):
     from edara.framework.p1a.db import Database
     from edara.framework.policy.offers import OfferSelection

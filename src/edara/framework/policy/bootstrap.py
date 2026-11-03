@@ -320,8 +320,12 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               mode: Literal["fake", "live"] = "fake", idempotency_key: str | None = None,
               execution_id: str | None = None, resume: bool = False, fault=None,
               require_supplementary_search: bool | None = None,
-              evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None) -> dict:
+              evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
+              scope_guidance_version=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
+    from .guidance import SCOPE_VERSION, SCOPE_GUIDANCE
+    if scope_guidance_version not in {None, SCOPE_VERSION}:
+        raise FrameworkError('startup_input_invalid', 'Unsupported scope guidance')
     topic = " ".join(str(topic).split())
     if len(topic) < 3 or mode not in {"fake", "live"}:
         raise FrameworkError("startup_input_invalid", "An explicit topic and supported mode are required")
@@ -357,6 +361,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                "require_supplementary_search": require_supplementary_search}
     if planning_context is not None:
         request['planning_context'] = planning_context
+    if scope_guidance_version is not None:
+        request['scope_guidance_version'] = scope_guidance_version
     if evidence_search_policy:
         request['evidence_search_policy'] = evidence_search_policy
     if literature_preferences:
@@ -393,13 +399,15 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
             audit_profile = audit_profile or previous["config"]["profiles"].get("audit")
         planner = _client(db, planner_client, planner_factory, planner_profile, mode, budget_microusd, "planner")
         auditor = _client(db, audit_client, audit_factory, audit_profile, mode, budget_microusd, "auditor")
-        planner_api = TopicPlanner(planner, min_papers=min_papers, max_papers=max_papers)
+        planner_api = TopicPlanner(planner, min_papers=min_papers, max_papers=max_papers,
+                                   scope_guidance_version=scope_guidance_version)
         planner_system, planner_user = planner_api.request(topic, context={"user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
                                                                          "requested_scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                                                                          "seed_documents": [{"title": item["title"], "sha256": item["sha256"]} for item in documents],
                                                                           **({"literature_preferences": literature_preferences} if literature_preferences else {}),
                                                                           **({'source_context': planning_context} if planning_context is not None else {})})
-        prompts = ({"planner_system": planner_system, "planner_user": planner_user, "audit_system": STARTUP_AUDIT_SYSTEM}
+        prompts = ({"planner_system": planner_system, "planner_user": planner_user,
+                    "audit_system": STARTUP_AUDIT_SYSTEM + (SCOPE_GUIDANCE if scope_guidance_version else '')}
                    if previous is None else previous["config"]["prompts"])
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
                   "profiles": {name: getattr(client, "profile").model_dump(mode="json")

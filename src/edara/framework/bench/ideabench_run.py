@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .ideabench import load_case, publish, reference_text, OUTPUT_REQUIREMENT
+from .ideabench import (load_case, publish, reference_text, OUTPUT_REQUIREMENT,
+                        CONCISE_OUTPUT_VERSION, CONCISE_OUTPUT_REQUIREMENT)
 from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table
 from ..execution.service import RuntimeService
@@ -39,7 +40,10 @@ def input_constraints(config):
         'and read, including available full text and public resource documentation, only after satisfying the frozen '
         'identity and publication-date boundary. The seed format is not an abstract-only restriction on supplementary '
         'material. This grants no private access, resource possession or experiment execution authority.')
-    return [OUTPUT_REQUIREMENT,
+    output = OUTPUT_REQUIREMENT
+    if config.get('benchmark_output_guidance_version') == CONCISE_OUTPUT_VERSION:
+        output += ' ' + CONCISE_OUTPUT_REQUIREMENT
+    return [output,
         'Work ends at an independently reviewed prospective research Plan. No experiment execution is authorized.',
         boundary]
 
@@ -53,6 +57,11 @@ def case_config(case, config, *, mode):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen Policy or stage-rubric version')
     if config.get('benchmark_input_guidance_version') not in (None, INPUT_GUIDANCE):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark input guidance')
+    if config.get('benchmark_output_guidance_version') not in (None, CONCISE_OUTPUT_VERSION):
+        raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark output guidance')
+    from ..policy.guidance import SCOPE_VERSION
+    if config.get('scope_guidance_version') not in (None, SCOPE_VERSION):
+        raise FrameworkError('benchmark_config_invalid', 'Unknown frozen scope guidance')
     expected = {'mode':mode, 'budget_microusd':CAP, 'policy_protocol':'research/offers-v2',
         'policy_guidance_version':guidance, 'authorization_scope':'research_plan',
         'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':'plan_reviewed'},
@@ -100,6 +109,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         user_constraints=input_constraints(config),
         out_of_scope=['Executing experiments or claiming unperformed results.'],
         planning_context=json.dumps({'source_type':'provided_reference_abstracts', 'references':case['references']}, ensure_ascii=False),
+        scope_guidance_version=config.get('scope_guidance_version'),
         require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
     if start.get('status') != 'bootstrapped':
         return {'case_id':case['case_id'], 'phase':'bootstrap', **start}

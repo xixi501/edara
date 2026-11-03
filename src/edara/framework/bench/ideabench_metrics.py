@@ -37,7 +37,7 @@ def score_cases(cases, scorer=None):
     results = []
     for case in cases:
         row = {'case_id':case['case_id'], 'export_sha256':case['export_sha256']}
-        if case['status'] != 'qualified':
+        if not (case['status'] == 'qualified' or case.get('arm') == 'direct' and case['status'] == 'generated'):
             row['status'] = 'missing_generation'
         else:
             # Dependency/model-loading failure is a batch setup failure, not an

@@ -21,7 +21,7 @@ from tests.framework.test_policy_research_loop import ObservingPolicy, run_polic
 from tests.framework.test_policy_run_requirements import NoHits, choose
 
 
-def fixture(research):
+def fixture(research, *, query_count=1):
     db, service, contract = research
     request = make_round_request(db, service, contract)
     request['evidence_search_policy'] = CANDIDATE_PROTOCOL
@@ -30,7 +30,12 @@ def fixture(research):
     OperationService(db.conn).initialize()
     config = {**policy_config(receipt),'evidence_search_policy':CANDIDATE_PROTOCOL,
         'policy_guidance_version':'goal-context/v1','rubric_policy':'stage-rubrics/v2'}
-    searched, _ = run_policy(db, ObservingPolicy(choose), steps=1, scout_search=NoHits(), policy_config=config)
+    def search_choice(observation):
+        choice = choose(observation)
+        if query_count != 1:
+            choice['parameters']['queries'] = ['reserve allocation condition '+str(i) for i in range(query_count)]
+        return choice
+    searched, _ = run_policy(db, ObservingPolicy(search_choice), steps=1, scout_search=NoHits(), policy_config=config)
     search_owner = runtime.get_execution(searched['execution_id'])
     runtime.control(search_owner['execution_id'], 'stop', expected_control_revision=search_owner['control_revision'],
         idempotency_key='close-search-fixture', reason='Fixed search fixture completed')

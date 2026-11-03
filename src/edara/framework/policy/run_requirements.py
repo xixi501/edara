@@ -45,12 +45,18 @@ def _all(conn, table):
     return rows(conn, f"SELECT * FROM {table} ORDER BY rowid") if has_table(conn, table) else []
 
 
-def _completion_records(conn, contract, mandate, *, disposition_mandates=(), topic_only=False):
+def _completion_records(conn, contract, mandate, *, disposition_mandates=(), topic_only=False, mandate_contracts=None):
     """Keep ancestry metadata, loading large bodies only for this proof's roles.
 
     Old schemas remain readable. Actual acceptance still uses _decision/_query/
     _disposition_proof below, including their original request and receipt checks.
     """
+    bindings = mandate_contracts or {}
+
+    def matches(decision):
+        identity = decision.get('mandate_version')
+        return identity in {mandate, *disposition_mandates} and decision.get('contract_version') == bindings.get(identity, contract)
+
     def project(table, fields):
         if not has_table(conn, table):
             return []
@@ -71,8 +77,7 @@ def _completion_records(conn, contract, mandate, *, disposition_mandates=(), top
             decision = _json(step.get("decision_json"), {})
         except (TypeError, ValueError):
             continue
-        if (decision.get("contract_version") != contract or
-                decision.get("mandate_version") not in {mandate, *disposition_mandates}):
+        if not matches(decision):
             continue
         # Targeted exploration cannot discharge the Topic search obligation.
         # Exclude it before loading and proving its large paid selection.
@@ -106,7 +111,7 @@ def _completion_records(conn, contract, mandate, *, disposition_mandates=(), top
             decision = _json(step.get("decision_json"), {})
         except (TypeError, ValueError):
             continue
-        if decision.get("contract_version") == contract and decision.get("mandate_version") in {mandate, *disposition_mandates}:
+        if matches(decision):
             needed.update(identity for identity in (step.get("decision_job_id"), step.get("action_job_id")) if identity in jobs)
     loaded = set()
     while needed - loaded:
@@ -341,6 +346,56 @@ def _disposition_proof(conn, child_id, dispositions, jobs, steps, runs, contract
     return True
 
 
+def _amended_search_parent(conn, cursor, records, round_id):
+    """Verify a recorded local amendment; retain metadata work, not coverage.
+
+    Contract constraints and stage obligations remain subject to fresh Review.
+    The searches retain their original contracts and frozen source boundaries.
+    Changed topics, changed questions and scope expansion cannot reuse this edge.
+    """
+    change = cursor.get('contract_change') or {}
+    current = next((r for r in records if r['mandate_version'] == cursor['mandate_version']), None)
+    parent = next((r for r in records if current and r['mandate_version'] == current['previous_version']), None)
+    if not round_id or not parent or not has_table(conn, 'events'):
+        return None
+    previous = _json(parent['data_json'], {})
+    old_id, new_id = previous.get('topic_contract_version'), cursor.get('topic_contract_version')
+    if (change != {'previous_contract_version':old_id, 'authorized_current_contract_version':new_id}
+            or old_id == new_id or any(previous.get(k) != cursor.get(k) for k in
+                ('round_id', 'require_supplementary_search', 'evidence_search_policy'))):
+        return None
+    event = row(conn, "SELECT payload FROM events WHERE paper_id='research' "
+        "AND kind='research_contract_selected' AND reference=? "
+        "AND json_extract(payload,'$.amendment_protocol')='round-contract-amendment/v1' ORDER BY rowid DESC LIMIT 1", (new_id,))
+    proof = _json((event or {}).get('payload'), {})
+    from ..execution.service import RuntimeService
+    origin = RuntimeService(conn).get_execution(proof['execution_id']) if proof.get('execution_id') else None
+    if (proof.get('previous') != old_id or proof.get('round_id') != round_id
+            or proof.get('requires_new_bound_science') is not True
+            or proof.get('scientific_acceptance') is not False or proof.get('budget_granted') is not False
+            or not origin or origin['command'].get('kind') != 'research_contract'
+            or origin['config'].get('mode') != 'local' or origin['config'].get('round_id') != round_id
+            or origin['status'] != 'completed'):
+        return None
+    service = ResearchService(conn)
+    try:
+        old, new = service._contract(old_id), service._contract(new_id)
+    except FrameworkError:
+        return None
+    if (not old or not new or any(digest(c['payload']) != c['content_hash'] for c in (old, new))):
+        return None
+    before, after = old['payload'], new['payload']
+    old_questions = {q['rq_id']:q for q in before['questions']}
+    new_questions = {q['rq_id']:q for q in after['questions']}
+    if (before['topic'] != after['topic'] or not after['scope_rq_ids']
+            or not set(after['scope_rq_ids']) <= set(before['scope_rq_ids'])
+            or any(old_questions.get(k) != new_questions.get(k) for k in after['scope_rq_ids'])):
+        return None
+    return parent, {'protocol':'amended-topic-search-reuse/v1', 'previous_contract_version':old_id,
+        'current_contract_version':new_id, 'amendment_execution_id':origin['execution_id'],
+        'metadata_work_only':True, 'scientific_acceptance':False, 'query_allowance_reset':False}
+
+
 @memoized_read
 def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
     """Check a frozen user requirement using existing immutable work and audit facts."""
@@ -367,9 +422,12 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
         return result
     cursor, reused = actual, set()
     disposition_mandates = {identity}
+    mandate_contracts = {}
     # Follow each exact receipted edge in historical order. Human, program
     # and policy handoffs can alternate; category order is not a history order.
     while True:
+        cursor_contract = cursor['topic_contract_version']
+        mandate_contracts[cursor['mandate_version']] = cursor_contract
         if cursor.get('stage_handoff', {}).get('protocol') == 'reviewed-preparation-handoff/v1':
             from .preparation_handoff import latest, FIELD
             from ..execution.service import RuntimeService
@@ -418,7 +476,7 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
                     or current_row.get('previous_version') != parent['mandate_version']
                     or cursor.get('authorization_scope') != expected_scope
                     or parent_value.get('authorization_scope') != expected_scope
-                    or parent_value.get('topic_contract_version') != contract['version_id']
+                    or parent_value.get('topic_contract_version') != cursor_contract
                     or parent_value.get('require_supplementary_search', False) != cursor.get('require_supplementary_search', False)
                     or parent_value.get('evidence_search_policy') != cursor.get('evidence_search_policy')
                     or (command or {}).get('request_hash') != digest(request)
@@ -430,7 +488,7 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
                     or proof.get('config_sha256') != handoff.get('config_sha256')
                     or proof.get('config_sha256') != digest(origin['config'])
                     or proof.get('active_path_revision') != handoff.get('active_path_revision')
-                    or proof.get('topic_contract_version') != contract['version_id']
+                    or proof.get('topic_contract_version') != cursor_contract
                     or proof.get('budget_granted') is not False or proof.get('execution_authorized') is not False):
                 result['blocking_reasons'] = ['search_requirement_reuse_invalid']
                 return result
@@ -451,7 +509,7 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
                     or current_row.get('previous_version') != parent['mandate_version']
                     or proof.get('mandate_version') != cursor['mandate_version']
                     or proof.get('previous_mandate_version') != parent['mandate_version']
-                    or proof.get('topic_contract_version') != contract['version_id']
+                    or proof.get('topic_contract_version') != cursor_contract
                     or proof.get('preview_id') != handoff.get('preview_id')
                     or proof.get('round_id') != round_id or proof.get('policy') != cursor.get('evidence_search_policy')
                     or proof.get('budget_granted') is not False):
@@ -477,11 +535,11 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
             from ..execution.service import RuntimeService
             origin = RuntimeService(conn).get_execution(authorization.get("execution_id")) if authorization.get("execution_id") else None
             if (not parent or next((r for r in records if r["mandate_version"] == cursor["mandate_version"]), {}).get("previous_version") != parent["mandate_version"]
-                    or reuse.get("topic_contract_version") != contract["version_id"]
+                    or reuse.get("topic_contract_version") != cursor_contract
                     or reuse.get("proposal_version_id") != (
                         _json(parent["data_json"]).get("plan_proposal_version_id")
                         if authorization.get("scope") == "execution" else cursor.get("plan_proposal_version_id"))
-                    or _json(parent["data_json"]).get("topic_contract_version") != contract["version_id"]
+                    or _json(parent["data_json"]).get("topic_contract_version") != cursor_contract
                     or any(_json(parent["data_json"]).get(k) != cursor.get(k) for k in
                            ("require_supplementary_search", "evidence_search_policy"))
                     or authorization.get("source") != "human" or authorization.get("scope") not in {"plan", "preparation", "execution"}
@@ -498,11 +556,28 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
             cursor = {**_json(parent["data_json"]), "mandate_version": parent["mandate_version"]}
             reuse = cursor.get("authorization", {}).get("search_requirement_reuse")
             continue
+        if cursor.get('contract_change'):
+            edge = _amended_search_parent(conn, cursor, records, round_id)
+            if edge:
+                parent, proof = edge
+                if cursor['mandate_version'] in reused:
+                    result['blocking_reasons'] = ['search_requirement_reuse_invalid']
+                    return result
+                reused.add(cursor['mandate_version'])
+                identity = parent['mandate_version']
+                disposition_mandates.add(identity)
+                result.setdefault('contract_amendment_reuse', []).append(proof)
+                cursor = {**_json(parent['data_json'], {}), 'mandate_version':identity}
+                continue
+            # New work under this contract may still satisfy its obligation.
+            # A non-reusable amendment never imports older contracts implicitly.
+            break
         break
     if not reused:
         disposition_mandates = {identity}
     jobs, steps, runs = _completion_records(conn, contract["version_id"], identity, disposition_mandates=disposition_mandates,
-        topic_only=actual.get('evidence_search_policy') in {'topic-first-atom/v1', 'topic-core-first-atom/v2', 'idea-first-evidence/v3'})
+        topic_only=actual.get('evidence_search_policy') in {'topic-first-atom/v1', 'topic-core-first-atom/v2', 'idea-first-evidence/v3'},
+        mandate_contracts=mandate_contracts)
     if mode is None:
         recorded = row(conn, "SELECT value FROM meta WHERE key='research_mode'") if has_table(conn, "meta") else None
         mode = (recorded or {}).get("value") or next((r["mode"] for r in reversed(list(runs.values()))), "live")
@@ -514,7 +589,8 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
             continue
         try:
             decision_mandate = _json(step.get("decision_json"), {}).get("mandate_version")
-            decision = (_decision(conn, step, jobs, runs, contract["version_id"], decision_mandate, mode)
+            decision_contract = mandate_contracts.get(decision_mandate, contract["version_id"])
+            decision = (_decision(conn, step, jobs, runs, decision_contract, decision_mandate, mode)
                         if decision_mandate in disposition_mandates else None)
             if not decision:
                 continue
@@ -541,24 +617,25 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
                     recorded = _json(parent.get('result'), {}).get('topic_search_disposition')
                     if recorded is None or recorded != metadata_disposition(conn, parent['job_id']):
                         continue
-                if (inputs.get("topic") != contract["payload"]["topic"] or receipt["query"] not in params.get("queries", []) or
+                original_contract = ResearchService(conn)._contract(decision_contract)
+                if (not original_contract or inputs.get("topic") != original_contract["payload"]["topic"] or receipt["query"] not in params.get("queries", []) or
                         inputs.get("max_results") != params.get("max_results", 4)):
                     continue
-                result["searches"].append({**receipt, "policy_step_id": step["step_id"], "contract_version": contract["version_id"],
+                result["searches"].append({**receipt, "policy_step_id": step["step_id"], "contract_version": decision_contract,
                                            "mandate_version": decision_mandate})
         except (FrameworkError, ValueError, TypeError, KeyError):
             continue
     result["search_completed"] = bool(result["searches"])
     candidates = []
     if dispositions:
-        if job_id and any(_disposition_proof(conn, job_id, dispositions, jobs, steps, runs, contract["version_id"], key, mode) for key in disposition_mandates):
+        if job_id and any(_disposition_proof(conn, job_id, dispositions, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode) for key in disposition_mandates):
             candidates.extend(dispositions)
         else:
             result["blocking_reasons"].append("search_disposition_unverified")
     else:
         for child in jobs.values():
             value = _json(child.get("payload"), {}).get("decision", {}).get("parameters", {}).get("search_dispositions", [])
-            if value and any(_disposition_proof(conn, child["job_id"], value, jobs, steps, runs, contract["version_id"], key, mode, historical=True) for key in disposition_mandates):
+            if value and any(_disposition_proof(conn, child["job_id"], value, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode, historical=True) for key in disposition_mandates):
                 candidates.extend(value)
     searches = {r["job_id"]: r for r in result["searches"]}
     covered = set()

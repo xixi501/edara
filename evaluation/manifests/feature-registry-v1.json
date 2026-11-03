@@ -38950,6 +38950,90 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X136",
+      "title": "Reuse verified Topic searches across authorized scope amendments",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "An authorized same-Topic scope amendment drops the original search proof while retaining cumulative query usage, blocking every design action after queries are exhausted.",
+      "expected_behavior": "Follow verified local-human contract-amendment receipts and original mandate/decision/query bindings for unchanged or reduced RQs. Reuse only historical search work; old scientific versions stay superseded and require new independent review.",
+      "non_goals": [
+        "No query-budget reset, fabricated search, scope expansion, changed question or inherited scientific acceptance.",
+        "No rewriting old mandates, responses, source boundaries, failures or fees."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X134"
+        ],
+        "components": [
+          "Existing R1 contract-amendment events and R2 original search receipts"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "39a7166d1bd5f11be4f5e8d0dd330367a046f48d",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/run_requirements.py",
+            "sha256": "5763aabbde9c88880f0e0fb5a183f8b4a747434e6a77678255c50d4668ea5e08"
+          },
+          {
+            "path": "src/edara/framework/policy/research_rounds.py",
+            "sha256": "797dca825ff392032aa9969f493708832217bd902eebe26fc49dbcc6989efa92"
+          }
+        ],
+        "input_bundle_sha256": "b483b3680669ce956af402209d463ed7e9219db370be4850081f5b3fb472117f",
+        "observation": "Two authorized reduced/clarified scopes expose the same historical-search proof loss; use the original mandate chain and read-only proof layer. User AGENTS.md preserved."
+      },
+      "implementation": {
+        "boundary": "Read-only metadata-work proof across explicitly authorized unchanged/reduced questions; exact original contracts and query receipts, no new scientific qualification.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/run_requirements.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_amended_search_reuse.py::test_amendment_reuses_real_search_without_resetting_queries_or_accepting_old_science",
+          "tests/framework/test_amended_search_reuse.py::test_amendment_does_not_reuse_changed_topic_or_question",
+          "tests/framework/test_amended_search_reuse.py::test_amendment_requires_original_receipts_and_local_authority"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline fake-provider proof and read-only real-case projection; no scientific-effect claim."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

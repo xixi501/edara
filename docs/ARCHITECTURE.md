@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## X136：范围变更后的原检索回执承接
+
+`amended-topic-search-reuse/v1` 沿原 mandate 的 `contract_change` 和同轮 `round-contract-amendment/v1` 事件核验已经完成的本地人工契约命令。只有 Topic 文本相同、当前范围为原范围子集且保留问题内容完全相同时，才允许按各自原 contract/mandate 重新验证原 Policy 决定、查询和处置回执。范围扩大、问题变化、缺失授权或失效查询不承接。
+
+它只证明已做过实际检索，不证明新约束下材料充分，也不恢复旧科学资格。累计查询数和费用不重置，旧材料仍因 `contract_superseded` 失效；新设计与当前约束仍需独立评审。读取不改写任何原合同、授权、响应或运行状态，冻结的来源边界保持。
+
 ## X135：空白最终评审输出的有界补全
 
 只有原 `research_reviewer` / `research_arbiter` 响应已完整捕获、费用已结算、`finish_reason=stop` 且最终内容仅为空白时，才以 `empty-final-review/v1` 证明缺失输出。`output-correction/v11` 复用原字段纠错的两次共享槽、原模型与原 ReviewPacket，补做缺失检查；不把内部工作用的空对象伪称为原始 JSON，不读取或转用 reasoning 字段。原空响应、失败、费用保留，新的独立负面意见照常阻断。非空意见、截断、unknown 和未结算响应不获得此权限；官方纯文本评委通道不变。每次空白子响应也消耗原槽，恢复和重放不重新计数。

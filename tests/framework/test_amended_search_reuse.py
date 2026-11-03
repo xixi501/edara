@@ -77,3 +77,34 @@ def test_amendment_requires_original_receipts_and_local_authority(research, faul
     else:
         db.execute("UPDATE jobs SET result='{}' WHERE kind='scout_query'")
     assert not completion(db.conn, science.mandate())['search_completed']
+
+
+@pytest.mark.parametrize('fault',[None,'no_explicit_scope_authority','missing_response','changed_topic'])
+def test_changed_questions_require_explicit_discovery_carryover_and_fresh_dispositions(research,fault):
+    db,service,old,science,parent,answer,idea=fixture(research,query_count=6,
+        changed_questions=fault!='no_explicit_scope_authority',report_dispositions=True)
+    original=completion(db.conn,science.mandate())
+    assert original['accepted_dispositions']
+    payload=amended_input(old)
+    payload['questions'].append({'rq_id':'rq-new','question':'Does the authorized replacement design support a different prospective prediction?'})
+    payload['research_questions']=[q['question'] for q in payload['questions']]
+    payload['rq_ids']=[q['rq_id'] for q in payload['questions']]
+    payload['scope_rq_ids']=['rq-new']
+    payload['required_rq_ids_by_stage']={s:['rq-new'] for s in ('idea','method','proposal')}
+    if fault=='changed_topic':payload['topic']+=' with different source materials'
+    config={'mode':'local','round_id':research_rounds.active_id(db.conn),
+        'topic_discovery_carryover':{'protocol':'amended-topic-discovery/v1',
+            'response_id':'missing' if fault=='missing_response' else answer['response_id']}}
+    with execution_scope(db,kind='research_contract',source='cli',config=config,budget_microusd=0,idempotency_key='authorized-question-change'):
+        new=service.register_contract(payload,expected_version=old['version_id']);science.ensure_mandate(new['version_id'])
+    before=protected(db);budget=RuntimeService(db.conn).budget()
+    value=completion(db.conn,science.mandate())
+    assert value['search_completed'] is (fault is None)
+    if fault is None:
+        assert {x['job_id'] for x in value['searches']}=={x['job_id'] for x in original['searches']}
+        assert value['contract_amendment_reuse'][0]['requires_current_scope_dispositions']
+        assert value['accepted_dispositions']==[] and not value['completed']
+        assert 'search_disposition_required' in value['blocking_reasons']
+        assert research_scope.topic_query_usage(db.conn,research_rounds.active_id(db.conn))==6
+        assert not service.eligibility(idea['version_id'])['review_completed']
+    assert protected(db)==before and RuntimeService(db.conn).budget()==budget

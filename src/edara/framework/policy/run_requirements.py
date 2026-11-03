@@ -351,7 +351,7 @@ def _amended_search_parent(conn, cursor, records, round_id):
 
     Contract constraints and stage obligations remain subject to fresh Review.
     The searches retain their original contracts and frozen source boundaries.
-    Changed topics, changed questions and scope expansion cannot reuse this edge.
+    Changed questions require explicit human discovery-only carryover authority.
     """
     change = cursor.get('contract_change') or {}
     current = next((r for r in records if r['mandate_version'] == cursor['mandate_version']), None)
@@ -387,13 +387,27 @@ def _amended_search_parent(conn, cursor, records, round_id):
     before, after = old['payload'], new['payload']
     old_questions = {q['rq_id']:q for q in before['questions']}
     new_questions = {q['rq_id']:q for q in after['questions']}
-    if (before['topic'] != after['topic'] or not after['scope_rq_ids']
-            or not set(after['scope_rq_ids']) <= set(before['scope_rq_ids'])
-            or any(old_questions.get(k) != new_questions.get(k) for k in after['scope_rq_ids'])):
+    if before['topic'] != after['topic'] or not after['scope_rq_ids']:
         return None
+    unchanged = (set(after['scope_rq_ids']) <= set(before['scope_rq_ids'])
+        and all(old_questions.get(k) == new_questions.get(k) for k in after['scope_rq_ids']))
+    extra = {}
+    if not unchanged:
+        authority = origin['config'].get('topic_discovery_carryover') or {}
+        if (set(authority) != {'protocol','response_id'} or authority.get('protocol') != 'amended-topic-discovery/v1'
+                or not has_table(conn, 'policy_science_responses')):
+            return None
+        saved = row(conn, 'SELECT data_json FROM policy_science_responses WHERE response_id=?', (authority['response_id'],))
+        answer = _json((saved or {}).get('data_json'), {})
+        if (answer.get('round_id') != round_id or answer.get('expected_mandate_version') != parent['mandate_version']
+                or answer.get('budget_granted') is not False
+                or answer.get('answer', {}).get('scope_change_authorization', {}).get('changed_questions') is not True):
+            return None
+        extra = {'protocol':'amended-topic-discovery/v1', 'response_id':authority['response_id'],
+                 'requires_current_scope_dispositions':True}
     return parent, {'protocol':'amended-topic-search-reuse/v1', 'previous_contract_version':old_id,
         'current_contract_version':new_id, 'amendment_execution_id':origin['execution_id'],
-        'metadata_work_only':True, 'scientific_acceptance':False, 'query_allowance_reset':False}
+        'metadata_work_only':True, 'scientific_acceptance':False, 'query_allowance_reset':False, **extra}
 
 
 @memoized_read
@@ -627,15 +641,18 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
             continue
     result["search_completed"] = bool(result["searches"])
     candidates = []
+    current_dispositions = (any(p.get('requires_current_scope_dispositions') for p in result.get('contract_amendment_reuse', [])))
+    disposition_authorities = {k for k in disposition_mandates if not current_dispositions
+        or mandate_contracts.get(k, contract['version_id']) == contract['version_id']}
     if dispositions:
-        if job_id and any(_disposition_proof(conn, job_id, dispositions, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode) for key in disposition_mandates):
+        if job_id and any(_disposition_proof(conn, job_id, dispositions, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode) for key in disposition_authorities):
             candidates.extend(dispositions)
         else:
             result["blocking_reasons"].append("search_disposition_unverified")
     else:
         for child in jobs.values():
             value = _json(child.get("payload"), {}).get("decision", {}).get("parameters", {}).get("search_dispositions", [])
-            if value and any(_disposition_proof(conn, child["job_id"], value, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode, historical=True) for key in disposition_mandates):
+            if value and any(_disposition_proof(conn, child["job_id"], value, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode, historical=True) for key in disposition_authorities):
                 candidates.extend(value)
     searches = {r["job_id"]: r for r in result["searches"]}
     covered = set()

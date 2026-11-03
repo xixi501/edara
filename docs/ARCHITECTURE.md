@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## X140：明确范围变更后的发现记录承接
+
+X136 的默认相同问题/范围子集规则保持。若用户明确授权改变研究问题，本地 `research_contract` 命令可显式冻结 `topic_discovery_carryover={protocol: amended-topic-discovery/v1, response_id: ...}`。回执须引用同轮、原 mandate 的真实人工答复，其中 `scope_change_authorization.changed_questions=true`，且没有授予新预算；Topic 文本、轮次和原来源边界保持。
+
+该例外只承接经原合同核验的实际检索发现，不承接旧相关性处置。新契约下必须重新处置全部原查询，重新评价证据并独立评审新设计；原问题保留为未回答，旧资格继续失效，累计查询和费用不重置。缺失明确答复、改变 Topic 或失效原检索记录仍不承接。它不证明新问题已有充分证据，也不限制在原额度内进行必要的定向补证。
+
 ## X139：已停止旧范围任务的适用性
 
 研究树推进时，只读识别旧 contract 下已停止的作者/Review 分支：原 owner 必须 stop 且已确认、无在途任务或占款，确切目标绑定已被正式新契约替代，分支内没有 unknown、prepared 或其他未决调用。该类历史设计任务不再阻止当前契约的新稿推进；所有历史状态、失败和意见保留，不赋予旧稿科学资格。当前 contract、活动 owner、未绑定目标及其他任务继续阻断。
@@ -20,7 +26,7 @@ R2 依赖检查允许读取准入时已过期的确切待修订草稿，但它�
 
 ## X136：范围变更后的原检索回执承接
 
-`amended-topic-search-reuse/v1` 沿原 mandate 的 `contract_change` 和同轮 `round-contract-amendment/v1` 事件核验已经完成的本地人工契约命令。只有 Topic 文本相同、当前范围为原范围子集且保留问题内容完全相同时，才允许按各自原 contract/mandate 重新验证原 Policy 决定、查询和处置回执。范围扩大、问题变化、缺失授权或失效查询不承接。
+`amended-topic-search-reuse/v1` 沿原 mandate 的 `contract_change` 和同轮 `round-contract-amendment/v1` 事件核验已经完成的本地人工契约命令。只有 Topic 文本相同、当前范围为原范围子集且保留问题内容完全相同时，才允许按各自原 contract/mandate 重新验证原 Policy 决定、查询和处置回执。默认不承接范围扩大、问题变化、缺失授权或失效查询；明确改变问题只能使用 X140 的显式发现记录协议。
 
 它只证明已做过实际检索，不证明新约束下材料充分，也不恢复旧科学资格。累计查询数和费用不重置，旧材料仍因 `contract_superseded` 失效；新设计与当前约束仍需独立评审。读取不改写任何原合同、授权、响应或运行状态，冻结的来源边界保持。
 

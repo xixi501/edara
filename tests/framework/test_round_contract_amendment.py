@@ -21,7 +21,8 @@ from tests.framework.test_policy_research_loop import ObservingPolicy, run_polic
 from tests.framework.test_policy_run_requirements import NoHits, choose
 
 
-def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=False):
+def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=False, changed_questions=False,
+            report_dispositions=False):
     db, service, contract = research
     request = make_round_request(db, service, contract)
     request['evidence_search_policy'] = CANDIDATE_PROTOCOL
@@ -34,13 +35,19 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
         config['policy_protocol'] = policy_protocol
     def search_choice(observation):
         choice = choose(observation)
-        if query_count != 1:
+        if choice['action'] == 'seek_evidence' and query_count != 1:
             choice['parameters']['queries'] = ['reserve allocation condition '+str(i) for i in range(query_count)]
         return choice
-    searched, _ = run_policy(db, ObservingPolicy(search_choice), steps=1, scout_search=NoHits(), policy_config=config)
+    from tests.framework.test_policy_offer_integration import SearchDispositionPolicy
+    policy = SearchDispositionPolicy(search_choice) if report_dispositions else ObservingPolicy(search_choice)
+    searched, _ = run_policy(db, policy, steps=2 if report_dispositions else 1,
+        scout_search=NoHits(), policy_config=config)
+    if report_dispositions:
+        assert searched['run_requirements']['completed'], searched
     search_owner = runtime.get_execution(searched['execution_id'])
-    runtime.control(search_owner['execution_id'], 'stop', expected_control_revision=search_owner['control_revision'],
-        idempotency_key='close-search-fixture', reason='Fixed search fixture completed')
+    if search_owner['status'] not in {'completed','stopped'}:
+        runtime.control(search_owner['execution_id'], 'stop', expected_control_revision=search_owner['control_revision'],
+            idempotency_key='close-search-fixture', reason='Fixed search fixture completed')
     parent = runtime.submit({'kind':'policy','policy_run_id':'original'}, source='cli',
         idempotency_key='original', budget_microusd=CAP, config=config)
     science = PolicyScienceService(db.conn)
@@ -63,7 +70,8 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
             'expected_mandate_version':science.mandate()['mandate_version'],'idempotency_key':'question'})
         runtime.finish(parent['execution_id'], 'waiting', result={'status':'needs_user_decision'})
     answer = science.respond(question['request_id'], expected_mandate_version=science.mandate()['mandate_version'],
-        idempotency_key='answer', answer={'decision':'Narrow scope and independently review the revised design.'})
+        idempotency_key='answer', answer={'decision':'Narrow scope and independently review the revised design.',
+            **({'scope_change_authorization':{'changed_questions':True}} if changed_questions else {})})
     current = runtime.get_execution(parent['execution_id'])
     runtime.control(parent['execution_id'], 'stop', expected_control_revision=current['control_revision'],
         idempotency_key='stop-for-amendment', reason='User-authorized scope and guidance amendment')

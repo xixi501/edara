@@ -39282,6 +39282,85 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X140",
+      "title": "Explicit discovery-only carryover after authorized research-question changes",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A human-authorized change of research questions needs fresh relevance judgments, but already completed Topic discovery is rejected while its cumulative query allowance remains consumed.",
+      "expected_behavior": "A local contract amendment may explicitly bind its original human scope-change response to carry only validated same-Topic, same-round discovery receipts. Current-contract dispositions, evidence assessment and independent Review remain required; original questions, query counts and costs stay recorded.",
+      "non_goals": [
+        "No changed-Topic carryover, implicit acceptance of changed questions, inherited relevance judgments or old scientific qualification.",
+        "No reset of query or monetary allowances, model-created scope authority or fabricated searches."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X134",
+          "P333-X136"
+        ],
+        "components": [
+          "R2 scientific input validation and native Policy scientific admission"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "e2c99f7cb0f50ca21bc681a147502fbaf08b228b",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/run_requirements.py",
+            "sha256": "3566c09a54c01f033eac8392ab8ed2837288679173a15d2174f4ab508d13a176"
+          }
+        ],
+        "input_bundle_sha256": "c42dc185cce40f65d8e918c2212a25f105acd1210a7a79a8c204ef9bb3810713",
+        "observation": "Explicit user approval changes research questions within the existing Topic and source boundary. Prior six discovery queries are real and retained, but current relevance and scientific validity must be reassessed."
+      },
+      "implementation": {
+        "boundary": "Opt-in local amendment receipt tied to a same-round native human response; discovery proof only, with current-contract dispositions mandatory.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/run_requirements.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_amended_search_reuse.py::test_changed_questions_require_explicit_discovery_carryover_and_fresh_dispositions"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Fake author through native Policy and R2 checks plus isolated original-workspace verification; no empirical-result claim."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

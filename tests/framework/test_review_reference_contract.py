@@ -223,3 +223,18 @@ def test_original_capacity_and_exhausted_field_repair_resume_paid_review_without
         assert [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")] == failures
         assert RuntimeService(db.conn).budget() == budget
         assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='output_correction'")['n'] == 2
+
+
+def test_scoped_pointer_fast_path_retains_exact_reference_domain():
+    from edara.framework.research.reviews import _valid_ref
+    packet={'target':{'payload':{'zero':0,'no':False,'blank':'','none':None,'a/b':{'~key':'value'}}},
+            'evidence':[{'evidence_id':'ev-known'}, {'evidence_id':'packet:/unusual-id'}],
+            'secret':{'text':'outside material scope'}}
+    for ref in ('packet:/target/payload/zero','packet:/target/payload/no',
+                'packet:/target/payload/a~1b/~0key','ev-known','packet:/unusual-id'):
+        assert _valid_ref(ref,packet)
+    for ref in ('packet:/','packet:/target/payload/blank','packet:/target/payload/none',
+                'packet:/secret/text','packet:/target/payload/missing','ev-unknown'):
+        assert not _valid_ref(ref,packet)
+    assert not _valid_ref('ev-known',packet,evidence_ids=set())
+    assert _valid_ref('packet:/target/payload/zero',packet,evidence_ids=set())

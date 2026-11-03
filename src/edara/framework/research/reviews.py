@@ -438,20 +438,22 @@ def _citable_value(value) -> bool:
 
 
 def _valid_ref(reference: str, packet: dict, *, evidence_ids=None) -> bool:
-    if reference in (_evidence_ids(packet) if evidence_ids is None else evidence_ids):
-        return True
-    if not reference.startswith("packet:/") or reference == "packet:/":
-        return False
-    parts = [part.replace("~1", "/").replace("~0", "~") for part in reference[len("packet:/"):].split("/")]
-    if not _material_path(parts):
-        return False
-    value = packet
-    try:
-        for key in parts:
-            value = value[int(key)] if isinstance(value, list) else value[key]
-        return _citable_value(value)
-    except (KeyError, IndexError, TypeError, ValueError):
-        return False
+    # Resolve a valid scoped pointer directly. Rewalking every evidence record
+    # for each artifact citation makes receipt replay quadratic in packet size.
+    if reference.startswith("packet:/") and reference != "packet:/":
+        parts = [part.replace("~1", "/").replace("~0", "~") for part in reference[len("packet:/"):].split("/")]
+        if _material_path(parts):
+            value = packet
+            try:
+                for key in parts:
+                    value = value[int(key)] if isinstance(value, list) else value[key]
+                if _citable_value(value):
+                    return True
+            except (KeyError, IndexError, TypeError, ValueError):
+                pass
+    # Preserve exact evidence-ID acceptance, including unusual IDs that happen
+    # to use pointer syntax, and the caller's already scoped evidence inventory.
+    return reference in (_evidence_ids(packet) if evidence_ids is None else evidence_ids)
 
 
 def _validate_or_complete_references(db, client, raw, criteria, packet, *, job_id, operation_id=None, arbiter=False):

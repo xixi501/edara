@@ -147,6 +147,9 @@ def choose(loop, step, observation):
         bundle = get_bundle(loop.db.conn, bundle_id)
         if bundle and any(a["status"] == "unknown" for a in bundle["attempts"]):
             raise FrameworkError("author_review_waiting", "The original Review slot has an unknown outcome; reconcile its receipt before continuing")
+        if bundle and any(a['status'] in {'unavailable','invalid_output'} for a in bundle['attempts']):
+            raise FrameworkError('author_review_waiting',
+                'The original Review needs bounded technical recovery before scheduling its next action')
     offer = next((o for o in offers_from_view(observation) if o.action == "review_version" and o.target_version == target["version_id"]), None)
     if offer is None or not offer.enabled:
         from .search_obligations import GATE_CODES

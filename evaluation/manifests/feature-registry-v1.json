@@ -28164,7 +28164,7 @@
       "feature_id": "P333-X69",
       "title": "Deterministic author-to-review routing and version-bound feedback",
       "problem": "An unchanged draft is repeatedly authored while historical findings look current and diffs compare the wrong parent.",
-      "expected_behavior": "After automated draft publication schedule a separate independent Review without a Policy/audit purchase; preserve version-bound feedback, exact no-change outcomes and durable recovery.",
+      "expected_behavior": "After automated draft publication schedule a separate independent Review without a Policy/audit purchase; preserve version-bound feedback, exact no-change outcomes and durable recovery. Original unavailable or invalid Review slots wait for bounded technical recovery instead of repeatedly scheduling the same non-executable review; appended effective recovery statuses remain usable.",
       "non_goals": [
         "No live run, real workspace mutation, new model purchase, R5, commit or push."
       ],
@@ -28270,7 +28270,8 @@
           "tests/framework/test_author_review_routing.py::test_program_review_has_separate_receipt_revalidates_and_cannot_be_forged",
           "tests/framework/test_author_review_routing.py::test_zero_budget_keeps_draft_pending_without_a_model_decision",
           "tests/framework/test_author_review_routing.py::test_unsent_old_author_decision_is_superseded_but_existing_raw_is_not",
-          "tests/framework/test_light_policy_loop.py::test_light_topic_to_reviewed_proposal_retains_corrections_and_core_rejection"
+          "tests/framework/test_light_policy_loop.py::test_light_topic_to_reviewed_proposal_retains_corrections_and_core_rejection",
+          "tests/framework/test_author_review_routing.py::test_failed_original_review_does_not_spin_program_scheduling"
         ],
         "metrics": [
           {
@@ -39180,6 +39181,85 @@
         "fixed_tests": [
           "tests/framework/test_revision_input_binding.py::test_unclaimed_author_recovery_preserves_original_request_and_selection",
           "tests/framework/test_revision_input_binding.py::test_zero_cost_unsettled_call_is_not_an_unclaimed_recovery"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Fake author through native Policy and R2 checks plus isolated original-workspace verification; no empirical-result claim."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X139",
+      "title": "Keep obsolete stopped design work from blocking current-scope research routes",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A stopped historical Review under a formally superseded contract still blocks tree advancement after a new author successfully publishes current-contract science.",
+      "expected_behavior": "Exclude only quiescent design-only task branches whose exact bound contract was superseded after their owner stopped. Require zero unresolved operations and holds; retain historical failures and independent current Reviews.",
+      "non_goals": [
+        "No unknown, unclaimed, active, physical-effect, current-contract or unbound task exemption.",
+        "No old Review acceptance, state rewriting or scientific completion."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X134",
+          "P333-X137"
+        ],
+        "components": [
+          "R2 scientific input validation and native Policy scientific admission"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "234dbbd124a8a1b5ef439819392b3c2900dedb71",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/research_tree.py",
+            "sha256": "6bc913f36e9197ac8cd20a6db484ef3e515ffe4dbed813cf636be480a4da2a6f"
+          }
+        ],
+        "input_bundle_sha256": "574b0ec38cb43ec50825b802ef3b5e49afa89169b5d056ce5425ebe34a9d87fb",
+        "observation": "Read-only original-workspace recovery clone successfully publishes the corrected author, then tree advancement encounters a stopped old-contract Review branch. All original records and failure evidence remain."
+      },
+      "implementation": {
+        "boundary": "Read-only applicability proof over an exact stopped design task and superseded contract.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/research_tree.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_round_contract_amendment.py::test_stopped_obsolete_review_does_not_block_current_route"
         ],
         "historical_backtest": {
           "applicable": false,

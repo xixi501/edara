@@ -445,6 +445,41 @@ def _resolved_source_failure(conn, job):
     return True
 
 
+def _stopped_obsolete_design(conn, job_id):
+    """A prior contract's stopped design work cannot qualify or block new science."""
+    from ..execution.service import RuntimeService
+    from ..execution.retained_liabilities import unresolved
+    from ..execution.store import has_table
+    if not has_table(conn, 'execution_state'):
+        return False
+    action = row(conn, 'WITH RECURSIVE a AS (SELECT * FROM jobs WHERE job_id=? UNION ALL '
+        'SELECT j.* FROM jobs j JOIN a ON j.job_id=a.parent_job_id AND j.execution_id=a.execution_id) '
+        "SELECT * FROM a WHERE kind IN ('policy_author_artifact','policy_review_version') LIMIT 1", (job_id,))
+    if not action:
+        return False
+    owner = RuntimeService(conn).get_execution(action['execution_id'])
+    if (not owner or owner['status'] != 'stopped' or owner['desired_control'] != 'stop'
+            or owner['control_revision'] != owner['acknowledged_revision'] or owner['inflight']
+            or owner['budget']['outstanding_hold_microusd']):
+        return False
+    decision = json.loads(action['payload']).get('decision') or {}
+    service = ResearchService(conn)
+    target = service.get_version(decision.get('target_version')) if decision.get('target_version') else None
+    if (not target or target['kind'] not in {'idea','method','proposal','experiment_plan'}
+            or decision.get('contract_version') != target['topic_contract_version']
+            or not any(i.get('code') == 'contract_superseded' for i in service._version_issues(target))):
+        return False
+    branch = rows(conn, 'WITH RECURSIVE b AS (SELECT * FROM jobs WHERE job_id=? UNION ALL '
+        'SELECT j.* FROM jobs j JOIN b ON j.parent_job_id=b.job_id) SELECT * FROM b', (action['job_id'],))
+    if any(j['execution_id'] != owner['execution_id'] or j['status'] in {'running','queued','reserved'} for j in branch):
+        return False
+    ids = [j['job_id'] for j in branch]
+    if unresolved(conn, include_not_sent=True, job_ids=ids):
+        return False
+    marks = ','.join('?' for _ in ids)
+    return not row(conn, f'SELECT 1 FROM calls WHERE job_id IN ({marks}) AND held_microusd>0 LIMIT 1', tuple(ids))
+
+
 def _no_pending(conn):
     from ..execution.retained_liabilities import active_config, validated_operation_ids, unresolved
     covered = validated_operation_ids(conn, active_config(conn))
@@ -493,6 +528,8 @@ def _no_pending(conn):
         parent = 'parent_job_id' if any(r['name'] == 'parent_job_id' for r in rows(conn, 'PRAGMA table_info(jobs)')) else 'NULL'
         for job in rows(conn, "SELECT job_id,kind FROM jobs WHERE status IN ('blocked','waiting')"):
             if not research_rounds.job_in_round(conn, job['job_id']):
+                continue
+            if parent != 'NULL' and _stopped_obsolete_design(conn, job['job_id']):
                 continue
             bundle = row(conn, f'WITH RECURSIVE a(job_id,parent_job_id,kind,payload) AS (SELECT job_id,{parent},kind,payload FROM jobs WHERE job_id=? '
                 f"UNION SELECT j.job_id,{'j.parent_job_id' if parent != 'NULL' else 'NULL'},j.kind,j.payload FROM jobs j JOIN a ON j.job_id=a.parent_job_id) "

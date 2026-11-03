@@ -115,6 +115,28 @@ def test_amendment_changes_active_contract_and_invalidates_old_science_without_r
         service.register_contract(amended_input(old), expected_version=old['version_id'])
 
 
+@pytest.mark.parametrize('defect',[None,'current_contract','active_owner','unknown_zero_cost','prepared','unbound'])
+def test_stopped_obsolete_review_does_not_block_current_route(research,defect):
+    from edara.framework.policy.research_tree import _stopped_obsolete_design
+    from edara.framework.p1a.db import now
+    db,service,old,science,parent,answer,idea=fixture(research)
+    if defect!='current_contract':
+        amend(db,service,old)
+    decision={'action':'review_version','target_version':idea['version_id'],
+        'contract_version':'unbound' if defect=='unbound' else old['version_id']}
+    db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at,execution_id) VALUES(?,?,?,?,?,?,?,?)",
+        ('old-review','fixture','policy_review_version','policy_actions','blocked',json.dumps({'decision':decision}),now(),parent['execution_id']))
+    if defect=='active_owner':
+        db.execute("UPDATE jobs SET status='running' WHERE job_id=?",(parent['execution_id'],))
+    if defect in ('unknown_zero_cost','prepared'):
+        db.execute('INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,cost_microusd,held_microusd,created_at,updated_at) VALUES(?,?,?,?,?,?,0,0,0,?,?)',
+            ('uncertain','old-review','research_reviewer','live','fixture','unknown' if defect=='unknown_zero_cost' else 'prepared',now(),now()))
+    db.conn.commit()
+    before=protected(db)
+    assert _stopped_obsolete_design(db.conn,'old-review') is (defect is None)
+    assert protected(db)==before
+
+
 def test_fresh_round_amendment_keeps_bootstrap_binding_and_preview_identity(research):
     from edara.framework.policy.bootstrap import bootstrap
     from edara.framework.research.service import contract_payload

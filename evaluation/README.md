@@ -1,5 +1,7 @@
 # 评价与验收
 
+P333-X139 验证停止且 contract 已替代的旧 Review 不阻止当前路径，原历史逐项不变；当前 contract、活动 owner、unknown（含零费用）、prepared 和未绑定目标均拒绝例外。作者后调度另覆盖 unavailable/invalid_output 的重复观察不会追加 Review 请求，并结合空白 Review 的原消费者恢复回归验证恢复后的有效状态仍可继续。
+
 P333-X138 先复现原 R2 guard 在 prepared 后、claim 前拒绝旧稿修订，再沿 native preview/apply/resume 验证只发送原作者请求一次，复用原 Policy 选择，生成待独立 Review 的新稿。恢复前预算不变；零费用 unknown、dispatching 和未处理 raw 不获得零发送恢复权限，其他源码不能复用本次修复回执。
 
 P333-X137 串联正式范围修改、科学后继、原检索证明和真实作者调用前检查，验证新草稿绑定当前契约，旧版本仍失效且新稿尚未通过 Review。缺失准入、非作者动作和混入其他失效输入均在发送前拒绝；R2 的父级资格与 lease 回归继续适用。集成测试证明修复组合能运行，不证明科学质量或统一版本的 benchmark 效果。

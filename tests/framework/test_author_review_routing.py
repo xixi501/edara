@@ -245,3 +245,33 @@ def test_unsent_old_author_decision_is_superseded_but_existing_raw_is_not(resear
                 assert json.loads(after["result_json"])["original_decision_preserved"]
     finally:
         loop.db.close()
+
+
+@pytest.mark.parametrize('failure',['unavailable','invalid_output'])
+def test_failed_original_review_does_not_spin_program_scheduling(research,failure):
+    from edara.framework.policy.author_review import choose
+    from edara.framework.policy.research_observation import snapshot
+    from edara.framework.research.fake import fake_reviewers
+    from edara.framework.research.reviews import run_bundle
+    db,svc,contract,science,_=_science(research)
+    enable(svc)
+    version=svc.create_version(idea_request(contract));science.sync_families();saved_author(db,version)
+    suite=fake_reviewers(db)[:1]
+    if failure=='invalid_output':
+        suite[0].client.response=lambda _:{}
+    else:
+        def unavailable(*a,**kw):raise FrameworkError('fixture_unavailable','The original Reviewer could not return a result')
+        suite[0].client.complete_json=unavailable
+    bundle=svc.prepare_review({'version_id':version['version_id'],'expected_head':version['version_id'],
+        'expected_topic_contract_version':contract['version_id'],'idempotency_key':'failed-original-review','mode':'fake',
+        'execution_context':{'source':'test','actor':'reviewer'}},svc.review_policy(version['version_id'],reviewers=[r.descriptor() for r in suite]))
+    run_bundle(db,bundle['bundle_id'],suite)
+    before=[tuple(r) for r in db.conn.execute('SELECT * FROM research_review_attempts')]
+    calls=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+    loop=SimpleNamespace(db=db,config={},run_id='test-run',_budget=lambda:{'available_microusd':1000000})
+    for _ in range(2):
+        with pytest.raises(FrameworkError,match='bounded technical recovery') as blocked:
+            choose(loop,{'step_id':'not-created'},snapshot(db.conn,budget_microusd=1000000))
+        assert blocked.value.code=='author_review_waiting'
+    assert before==[tuple(r) for r in db.conn.execute('SELECT * FROM research_review_attempts')]
+    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n']==calls

@@ -4,13 +4,16 @@ import json
 
 from ..design.rubrics_data import SPEC
 from ..design.stage_rubrics import SPEC as STAGE_SPEC, QUESTIONS, MERGED_CRITERIA, projection
+from ..design.stage_rubrics_v3 import SPEC as CALIBRATED_SPEC, QUESTIONS as CALIBRATED_QUESTIONS, projection as calibrated_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
 
 LEGACY_PROTOCOL = 'stage-rubrics/v1'
 PROTOCOL = 'stage-rubrics/v2'
-PROTOCOLS = (LEGACY_PROTOCOL, PROTOCOL)
+CALIBRATED_PROTOCOL = 'stage-rubrics/v3'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL)
+PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
 IDS = tuple(item['criterion_id'] for item in SPEC['criteria'])
@@ -77,21 +80,39 @@ Preparation verifies exact Plan engineering requirements from actual receipts; a
 does not satisfy readiness and scientific Plan approval does not authorize execution.
 """
 
+CALIBRATED_SYSTEM = """
+Use the projected calibration_examples to distinguish current design sufficiency from later
+acquisition. At prospective stages RQ coverage means that the proposed mechanism/comparison/
+measurement could address the question; an observed result is not required. An undefined
+comparison, unsupported proxy or silently narrowed question still lacks current coverage.
+For each resource objection distinguish missing scientific definition or verifiable existence/
+acquisition basis from missing actual possession, installation, permission or execution receipts.
+Require the former when assigned now; record the latter at its proper readiness stage. For new
+data collection or construction, judge the defined procedure and grounded feasibility rather
+than requiring future data to exist already. A name, owner, deadline or promised future check
+does not supply missing scientific content. A current duty may pass when its actual stage
+requirements are met while distinct later obligations remain in carried_limits; this does not
+defer any current requirement or assert readiness. These examples calibrate the stated duties,
+not the desired outcome, and never override explicit user constraints or independent evidence.
+"""
+
 
 def descriptor(protocol=PROTOCOL):
     if protocol == LEGACY_PROTOCOL:
         return {'protocol': protocol, 'spec_version': SPEC['schema_version'],
                 'spec_sha256': digest(SPEC), 'criterion_ids': list(IDS)}
-    if protocol != PROTOCOL:
+    if protocol not in STAGED_PROTOCOLS:
         raise FrameworkError('rubric_policy_invalid', 'Unknown stage rubric protocol')
-    return {'protocol': protocol, 'spec_version': STAGE_SPEC['schema_version'],
-            'spec_sha256': digest(STAGE_SPEC),
-            'library_criterion_ids': [item['criterion_id'] for item in STAGE_SPEC['criteria']],
-            'stage_criterion_ids': {stage: list(keys) for stage, keys in QUESTIONS.items()}}
+    spec, questions = ((STAGE_SPEC, QUESTIONS) if protocol == PROTOCOL
+                       else (CALIBRATED_SPEC, CALIBRATED_QUESTIONS))
+    return {'protocol': protocol, 'spec_version': spec['schema_version'],
+            'spec_sha256': digest(spec),
+            'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
+            'stage_criterion_ids': {stage: list(keys) for stage, keys in questions.items()}}
 
 
 def staged(packet):
-    return (packet.get('canonical_rubrics') or {}).get('protocol') == PROTOCOL
+    return (packet.get('canonical_rubrics') or {}).get('protocol') in STAGED_PROTOCOLS
 
 
 def criteria_for(packet, criteria):
@@ -104,6 +125,8 @@ def _content(protocol, stage):
         return {'spec': deepcopy(SPEC)} if stage in STAGES else None
     if protocol == PROTOCOL and stage in QUESTIONS:
         return {'spec': projection(stage), 'criterion_ids': list(QUESTIONS[stage])}
+    if protocol == CALIBRATED_PROTOCOL and stage in CALIBRATED_QUESTIONS:
+        return {'spec': calibrated_projection(stage), 'criterion_ids': list(CALIBRATED_QUESTIONS[stage])}
     return None
 
 

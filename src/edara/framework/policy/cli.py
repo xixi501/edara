@@ -12,6 +12,7 @@ from .control import set_status
 from .loop import PolicyLoop
 from .state import plan
 from .runtime import build as build_runtime
+from .guidance import VERSIONS as GUIDANCE_VERSIONS
 
 
 def _parser():
@@ -83,7 +84,7 @@ def _parser():
     run.add_argument("--allow-new-version", action="store_true")
     run.add_argument("--budget-microusd", type=int, default=50_000)
     run.add_argument("--policy-model-config", type=Path)
-    run.add_argument("--policy-guidance-version", choices=["goal-context/v1"])
+    run.add_argument("--policy-guidance-version", choices=GUIDANCE_VERSIONS)
     run.add_argument("--audit-model-config", type=Path)
     run.add_argument("--review-model-config", dest="review_model_configs", type=Path, action="append", default=[])
     run.add_argument("--review-arbiter-model-config", type=Path)

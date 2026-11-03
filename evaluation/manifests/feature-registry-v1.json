@@ -38664,6 +38664,105 @@
         "commits": [],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X133",
+      "title": "Evidence-based Policy revision guidance and stage-relative rubric calibration",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Development trajectories repeat already-present scope gates, confuse initial abstract inputs with supplementary-source authority, and mix current design definitions with later resource acquisition receipts.",
+      "expected_behavior": "Explicit goal-context/v2 and stage-rubrics/v3 clarify concrete revision deltas, authorized evidence acquisition and stage-relative resource/measurement duties. Preserve old versions and paid-request replay; new rubric adoption requires fresh independent reviews and retains prior failures and costs.",
+      "non_goals": [
+        "No inferred scientific pass, silent scope narrowing, new experimental execution, reset of Topic budgets or causal improvement claim.",
+        "No retroactive replacement of frozen goal-context/v1 or stage-rubrics/v2 prompts."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "edara-bench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X132"
+        ],
+        "components": [
+          "Existing frozen guidance, rubric projection, policy transition and native benchmark adapter"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "55953f9195776cdefca9fcdcdd01812cda27ff3a",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/guidance.py",
+            "sha256": "1e61d9cb48745eb662888d09982965919c41f44723e723d753da79579073e09d"
+          },
+          {
+            "path": "src/edara/framework/research/rubrics.py",
+            "sha256": "316f9250d45a09816c554d5d47ac3c41259fae6c516b3ea1174713256e36dd56"
+          },
+          {
+            "path": "src/edara/framework/research/reviews.py",
+            "sha256": "8c63f0b480276aa3a339690418fc84beae574ad56932fa6949f207e59ea5793f"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_run.py",
+            "sha256": "b147df1a8f7b6945426ac34d88cfd9dfe69c0be069f66aec6b28372acf78bbf9"
+          }
+        ],
+        "input_bundle_sha256": "61f9c9fc5cebb3c19ce073213819eb0bd14f9f152d02d1be5de6107ce39b315a",
+        "observation": "User authorizes applying justified improvements during the development pilot; original runs and failed trajectories remain auditable. Only user AGENTS.md is dirty before this registration."
+      },
+      "implementation": {
+        "boundary": "New explicit versions only. Distinguish prospective design adequacy, verifiable resource identity/access basis and actual Preparation receipts; retain measurement mismatch and unsupported feasibility as current blockers. Scope changes require recorded user authority and re-review. Old defaults and paid wire requests remain unchanged.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/guidance.py",
+          "src/edara/framework/research/rubrics.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/bench/ideabench_run.py",
+          "src/edara/framework/design/stage_rubrics_v3.py",
+          "src/edara/framework/research/policy_transition.py",
+          "src/edara/framework/policy/cli.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_goal_context.py::test_saved_selection_uses_original_request",
+          "tests/framework/test_stage_rubrics_v3.py::test_v3_adoption_preserves_v2_and_requires_new_reviews",
+          "tests/framework/test_stage_rubrics_v3.py::test_v3_keeps_measurement_and_resource_gaps_blocking",
+          "tests/framework/test_ideabench.py::test_native_topic_to_plan_and_exact_export_with_fixed_provider"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Development evidence motivates changes; offline fixtures prove contract boundaries, not model-quality improvement."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

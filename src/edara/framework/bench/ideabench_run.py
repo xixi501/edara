@@ -16,7 +16,7 @@ from ..execution.service import RuntimeService
 from ..execution.context import execution_scope
 from ..p1a.db import Database
 from ..policy.bootstrap import bootstrap
-from ..policy.guidance import VERSION
+from ..policy.guidance import VERSION, VERSIONS
 from ..policy.loop import PolicyLoop
 from ..policy.runtime import build, freeze_runtime_config, load_profile
 from ..policy import research_tree, research_rounds
@@ -29,16 +29,35 @@ from ..topic.service import slug
 
 CAP = 7_000_000
 SEARCH_POLICY = 'idea-first-evidence/v3'
+INPUT_GUIDANCE = 'public-supplement/v1'
+
+
+def input_constraints(config):
+    boundary = ('Supplementary literature must satisfy the frozen source boundary; supplied excerpts are abstracts only.'
+        if config.get('benchmark_input_guidance_version') is None else
+        'Only the supplied seed excerpts are abstracts. Authorized supplementary public literature may be searched '
+        'and read, including available full text and public resource documentation, only after satisfying the frozen '
+        'identity and publication-date boundary. The seed format is not an abstract-only restriction on supplementary '
+        'material. This grants no private access, resource possession or experiment execution authority.')
+    return [OUTPUT_REQUIREMENT,
+        'Work ends at an independently reviewed prospective research Plan. No experiment execution is authorized.',
+        boundary]
 
 
 def case_config(case, config, *, mode):
     if mode not in {'fake', 'live'}:
         raise FrameworkError('benchmark_config_invalid', 'Only explicit fake/live modes are supported')
+    guidance = config.get('policy_guidance_version', VERSION)
+    rubric = config.get('rubric_policy', rubrics.PROTOCOL)
+    if guidance not in VERSIONS or rubric not in rubrics.STAGED_PROTOCOLS:
+        raise FrameworkError('benchmark_config_invalid', 'Unknown frozen Policy or stage-rubric version')
+    if config.get('benchmark_input_guidance_version') not in (None, INPUT_GUIDANCE):
+        raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark input guidance')
     expected = {'mode':mode, 'budget_microusd':CAP, 'policy_protocol':'research/offers-v2',
-        'policy_guidance_version':VERSION, 'authorization_scope':'research_plan',
+        'policy_guidance_version':guidance, 'authorization_scope':'research_plan',
         'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':'plan_reviewed'},
         'evidence_search_policy':SEARCH_POLICY, 'author_review_routing':'author-review/v1',
-        'literature_boundary':case['source_boundary'], 'rubric_policy':rubrics.PROTOCOL}
+        'literature_boundary':case['source_boundary'], 'rubric_policy':rubric}
     for key, value in expected.items():
         if key in config and config[key] != value:
             raise FrameworkError('benchmark_config_invalid', 'Pilot configuration mismatch: '+key)
@@ -78,9 +97,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
                        audit_profile=load_profile(config['audit_model_config']))
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
         budget_microusd=CAP, idempotency_key='ideabench-startup:'+case['case_id'], resume=resume,
-        user_constraints=[OUTPUT_REQUIREMENT,
-            'Work ends at an independently reviewed prospective research Plan. No experiment execution is authorized.',
-            'Supplementary literature must satisfy the frozen source boundary; supplied excerpts are abstracts only.'],
+        user_constraints=input_constraints(config),
         out_of_scope=['Executing experiments or claiming unperformed results.'],
         planning_context=json.dumps({'source_type':'provided_reference_abstracts', 'references':case['references']}, ensure_ascii=False),
         require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
@@ -105,8 +122,26 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
                 round_record = research_rounds.start(db.conn, preview, idempotency_key=round_key,
                     execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id']})
                 RuntimeService(db.conn).finish(execution['execution_id'], result=round_record)
-        if round_record['idempotency_key'] != round_key or rubrics.active(db.conn)['protocol'] != rubrics.PROTOCOL:
+        if round_record['idempotency_key'] != round_key:
             raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
+        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
+            # Only a new attempt's explicit configuration can adopt a later rubric.
+            # Existing artifacts/runs require the separate native migration workflow.
+            if db.fetchone('SELECT 1 FROM research_versions LIMIT 1') or (
+                    has_table(db.conn, 'policy_runs') and db.fetchone('SELECT 1 FROM policy_runs LIMIT 1')):
+                raise FrameworkError('benchmark_attempt_changed', 'An existing scientific run requires explicit rubric migration')
+            proposed = research.review_policy_preview(PLAN_POLICY, rubric_policy=config['rubric_policy'])
+            adoption_key = 'ideabench-rubric:'+case['case_id']+':'+config['rubric_policy']
+            with execution_scope(db, kind='research_policy_change', source='cli', actor='ideabench',
+                    config={'mode':'local', 'round_id':round_record['round_id']},
+                    budget_microusd=0, idempotency_key=adoption_key) as execution:
+                receipt = research.apply_review_policy(proposed, idempotency_key=adoption_key,
+                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id'],
+                                       'round_id':round_record['round_id']})
+                RuntimeService(db.conn).finish(execution['execution_id'], result=receipt)
+            publish(base/'rubric-adoption.json', receipt)
+        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
+            raise FrameworkError('benchmark_attempt_changed', 'Case rubric adoption differs from its frozen configuration')
         config = {**config, 'round_id':round_record['round_id']}
         publish(base/'policy-config.json', config)
         previous = (db.fetchone('SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (request['policy_run_id'],))

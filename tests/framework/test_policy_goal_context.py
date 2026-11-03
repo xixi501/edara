@@ -1,6 +1,7 @@
 """Frozen guidance must not expand authority or replace a paid decision."""
 from copy import deepcopy
 import json
+import hashlib
 
 import pytest
 
@@ -8,7 +9,7 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.client import LiveModelClient
-from edara.framework.policy.guidance import VERSION, system_prompt
+from edara.framework.policy.guidance import VERSION, VERSIONS, system_prompt
 from edara.framework.policy.model import PolicyModel
 from edara.framework.policy.offers import offers_from_view
 from edara.framework.policy.runtime import freeze_runtime_config
@@ -20,7 +21,8 @@ from tests.framework.test_policy_audit_receipt_continuation import HistoricalAud
 from tests.framework.test_policy_selection_packet import _view, _selected
 
 
-def test_saved_selection_uses_original_request(db, monkeypatch):
+@pytest.mark.parametrize('guidance_version', VERSIONS)
+def test_saved_selection_uses_original_request(db, monkeypatch, guidance_version):
     view = _view()
     offers = offers_from_view(view)
     selected = _selected(visible_offers(offers, view))
@@ -33,7 +35,7 @@ def test_saved_selection_uses_original_request(db, monkeypatch):
         request = deepcopy(saved_selection_request(client, "saved-policy"))
         before = RuntimeService(db.conn).budget()
         result = PolicyModel(LiveModelClient(db, _profile(), budget_microusd=100_000),
-                             guidance_version=VERSION).select(
+                             guidance_version=guidance_version).select(
             [o.model_dump(mode="json") for o in offers], view, job_id="saved-policy")
         assert result.model_dump(mode="json") == selected
         assert saved_selection_request(client, "saved-policy") == request
@@ -41,7 +43,8 @@ def test_saved_selection_uses_original_request(db, monkeypatch):
         assert len(sent) == 1
 
 
-def test_new_guidance_keeps_exact_menu_and_response_schema(db, monkeypatch):
+@pytest.mark.parametrize('guidance_version', VERSIONS)
+def test_new_guidance_keeps_exact_menu_and_response_schema(db, monkeypatch, guidance_version):
     view = _view()
     offers = offers_from_view(view)
     selected = _selected(visible_offers(offers, view))
@@ -49,12 +52,12 @@ def test_new_guidance_keeps_exact_menu_and_response_schema(db, monkeypatch):
     client = LiveModelClient(db, _profile(), budget_microusd=100_000)
     with execution_scope(db, kind="guidance-new", budget_microusd=100_000):
         _job(db, "new-policy")
-        result = PolicyModel(client, guidance_version=VERSION).select(
+        result = PolicyModel(client, guidance_version=guidance_version).select(
             [o.model_dump(mode="json") for o in offers], view, job_id="new-policy")
         request = saved_selection_request(client, "new-policy")
         assert json.loads(request["user"]) == json.loads(json.dumps(selection_packet(offers, view)))
         assert result.model_dump(mode="json") == selected
-        assert request["system"] == system_prompt(view, VERSION)
+        assert request["system"] == system_prompt(view, guidance_version)
         assert request["system"] != system_prompt(view)
         assert len(sent) == 1
 
@@ -70,3 +73,10 @@ def test_guidance_version_is_frozen():
     config = freeze_runtime_config({"policy_guidance_version": VERSION})
     assert freeze_runtime_config(config) == config
     assert config["policy_guidance_version"] == VERSION
+
+
+def test_old_prompts_remain_exact_after_versioned_guidance_update():
+    sha = lambda text: hashlib.sha256(text.encode()).hexdigest()
+    assert sha(system_prompt({})) == '6a10746ce2d2fd180eb325aedea0f0bcf6bf1422979992567d2fbc1938c25995'
+    assert sha(system_prompt({}, VERSION)) == 'b9c1976d8e6a30fc621987cbff319154aa024a2b376c848b3344808e9c368b78'
+    assert sha(system_prompt({'completion_target':'proposal_reviewed'}, VERSION)) == '97ba3159ae3145941b92f0ee49fb89ac17c3bbbf7035bd9c33c4bc9aebb2b329'

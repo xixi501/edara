@@ -2,6 +2,10 @@
 
 ## KDD IdeaBench 开发批次（P333-X132）
 
+开发诊断支持新配置同时指定 `policy_guidance_version="goal-context/v2"`、`rubric_policy="stage-rubrics/v3"` 和 `benchmark_input_guidance_version="public-supplement/v1"`（P333-X133）。先验证并冻结源码、配置与待运行样本，再启动新 cohort；不要热改现有 worker 或替换旧 attempt。新题的 rubric 采用使用绑定同一 round 的零调用本地命令。已有题须先停稳并核对未知费用，再通过原 review-policy 入口显式采用 v3、安排新独立评审；旧通过不自动继承。
+
+用户同意缩小范围后，保存答复只是第一步。正式契约需记录当前范围与原未回答问题，受影响依赖重新评审；有条件的替代授权须先核验条件。不同指导版本、范围和续跑阶段分别记录与汇总，原每题累计预算不重置。校准后的真实模型效果仍待观察，不把离线边界测试当作指导收益。
+
 若字段纠错明明补齐 null，却提示替换有效科学判断，先查看原 operation 的输出恢复预览。`schema-null-retention-recovery/v1` 且 `model_calls_required=0` 表示原第一份付费补丁可免费消费；仍须在副本验证原 Review 消费后恢复，不能改原失败为成功。已绑定旧修复源码的后继不直接换代码运行；明确停止并保存当前状态后，通过原 technical-recovery 的后继入口冻结新源码和剩余额度。
 
 候选问题的补证动作若因 `problem_unbound` 隔离，先核对所选当前轮问题是否属于同一候选，再按原 technical recovery 恢复付费决策；无需重新选择动作或变更 RQ。来源日期、屏蔽和准入边界继续生效。

@@ -41,7 +41,8 @@ def gap(raw, packet, criterion, *, responsible=None):
     return raw
 
 
-def test_full_chain_uses_stage_subsets_on_actual_reviewer_wire_and_preserves_counts(research):
+@pytest.mark.parametrize('protocol', rubrics.STAGED_PROTOCOLS)
+def test_full_chain_uses_stage_subsets_on_actual_reviewer_wire_and_preserves_counts(research, protocol):
     with authorized(research) as (db, service, contract, science, _, _):
         plan, _ = chain(db, service, contract, science)
         plan = service.create_version({'artifact_id':plan['artifact_id'], 'kind':'experiment_plan',
@@ -54,7 +55,7 @@ def test_full_chain_uses_stage_subsets_on_actual_reviewer_wire_and_preserves_cou
     while versions[-1]['dependencies']:
         versions.append(service.get_version(versions[-1]['dependencies'][0]['version_id']))
     old = [dict(r) for r in db.fetchall('SELECT * FROM research_review_bundles')]
-    adopt(service, protocol=rubrics.PROTOCOL)
+    adopt(service, protocol=protocol)
     assert len(SPEC['criteria']) == 15
     counts = {'idea': 1, 'method': 1, 'proposal': 3, 'experiment_plan': 1}
     sizes = {'idea': 5, 'method': 8, 'proposal': 4, 'experiment_plan': 8}
@@ -237,7 +238,8 @@ def test_author_packet_uses_same_projection_and_changes_material_fingerprint(res
     assert author_work_fingerprint(previous) != author_work_fingerprint(current)
 
 
-def test_unknown_operation_blocks_policy_migration_without_new_calls(research):
+@pytest.mark.parametrize('protocol', rubrics.STAGED_PROTOCOLS)
+def test_unknown_operation_blocks_policy_migration_without_new_calls(research, protocol):
     from edara.framework.execution.context import execution_scope, job_scope
     from edara.framework.execution.operations import OperationService
     from edara.framework.policy.entrypoints import start_job
@@ -256,7 +258,7 @@ def test_unknown_operation_blocks_policy_migration_without_new_calls(research):
             ops.claim('unknown-policy-operation')
             ops.record_failure('unknown-policy-operation', 1, FrameworkError('outcome_unknown', 'No response'))
     before = db.conn.total_changes
-    preview = service.review_policy_preview(PLAN_POLICY, rubric_policy=rubrics.PROTOCOL)
+    preview = service.review_policy_preview(PLAN_POLICY, rubric_policy=protocol)
     assert not preview['applicable'] and 'rubric_policy_unresolved_operations' in preview['blocking_reasons']
     assert db.conn.total_changes == before
 

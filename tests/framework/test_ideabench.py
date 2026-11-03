@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from edara.framework.bench import ideabench as ib
-from edara.framework.bench.ideabench_run import run_case, export_case, case_config, workspace_for, CAP
+from edara.framework.bench.ideabench_run import run_case, export_case, case_config, workspace_for, input_constraints, CAP
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
@@ -156,7 +156,21 @@ def test_frozen_pilot_cannot_expand_scope_or_per_case_budget(case):
         with pytest.raises(FrameworkError):case_config(case,config,mode='live')
 
 
-def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path):
+def test_input_clarification_is_explicit_and_does_not_change_source_boundary(case):
+    old = case_config(case, {}, mode='live')
+    new = case_config(case, {'benchmark_input_guidance_version':'public-supplement/v1'}, mode='live')
+    assert 'benchmark_input_guidance_version' not in old
+    assert old['literature_boundary'] == new['literature_boundary'] == case['source_boundary']
+    assert input_constraints(old)[-1] == 'Supplementary literature must satisfy the frozen source boundary; supplied excerpts are abstracts only.'
+    assert input_constraints(new)[:2] == input_constraints(old)[:2]
+    assert 'available full text' in input_constraints(new)[-1]
+    with pytest.raises(FrameworkError):
+        case_config(case, {'benchmark_input_guidance_version':'unrestricted'}, mode='live')
+
+
+@pytest.mark.parametrize('pilot_config', [{}, {'policy_guidance_version':'goal-context/v2',
+    'rubric_policy':'stage-rubrics/v3','benchmark_input_guidance_version':'public-supplement/v1'}])
+def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,pilot_config):
     from edara.framework.p1a.db import Database
     from edara.framework.policy.offers import OfferSelection
     from edara.framework.policy.runtime import Runtime
@@ -216,7 +230,7 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
         instances.append(policy)
         return Runtime(policy,policy,dispatcher,memory=db,config=config)
     options={'planner_factory':lambda db,b:BootstrapResponse(db),'audit_factory':lambda db,b:BootstrapResponse(db)}
-    result=run_case(case,tmp_path/'runs',{},mode='fake',bootstrap_options=options,runtime_factory=factory)
+    result=run_case(case,tmp_path/'runs',pilot_config,mode='fake',bootstrap_options=options,runtime_factory=factory)
     assert result['status']=='plan_reviewed',result
     exported=export_case(case,tmp_path/'runs',tmp_path/'export')
     assert exported['status']=='qualified' and len(exported['hypotheses'])==1
@@ -224,6 +238,6 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
     assert exported['hypotheses']==[' '.join(plan['payload']['hypothesis'].split())]
     assert {'idea','method','proposal','experiment_plan'} <= {v['kind'] for v in exported['lineage']}
     assert exported['qualification']['required_reviewers']==1
-    replay=run_case(case,tmp_path/'runs',{},mode='fake',resume=True,bootstrap_options=options,runtime_factory=factory)
+    replay=run_case(case,tmp_path/'runs',pilot_config,mode='fake',resume=True,bootstrap_options=options,runtime_factory=factory)
     assert replay['replayed']
     assert export_case(case,tmp_path/'runs',tmp_path/'export')==exported

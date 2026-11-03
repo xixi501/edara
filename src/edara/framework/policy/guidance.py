@@ -4,10 +4,12 @@ from __future__ import annotations
 from ..domain.contracts import FrameworkError
 
 VERSION = "goal-context/v1"
+REVISION_VERSION = "goal-context/v2"
+VERSIONS = (VERSION, REVISION_VERSION)
 
 
 def validate_version(value):
-    if value is not None and value != VERSION:
+    if value is not None and value not in VERSIONS:
         raise FrameworkError("policy_guidance_invalid", "Unknown frozen Policy guidance version")
     return value
 
@@ -65,4 +67,25 @@ def system_prompt(observation, version=None):
                if observation.get("completion_target") == "proposal_reviewed" else ""))
     if version is None:
         return legacy
-    return legacy.replace('Explain the question, concrete change and expected information. Use counterevidence and limitations; passing a Gate alone is not scientific progress. Search hits are not admitted evidence. Compare actual candidates with explicit reasons and uncertainty. ', "Before choosing, relate the observed state to the user's research goal, the current stage's duties and the unresolved scientific gap. Authorization, budget, evidence fidelity and independent Review/Gates take precedence over this guidance; do not silently narrow the user's scope. Distinguish missing facts from a known design or measurement mismatch and from an upstream definition defect. For missing facts, choose scoped reading, search or evidence assessment and name the uncertainty it can reduce. For a known repairable defect, change the responsible mechanism, comparison, measure or design; wording changes alone do not repair a scientific mismatch. For an upstream defect, revise the earliest responsible artifact and re-review affected dependencies. When counterevidence undermines the route or revisions leave the same substantive gap, consider available alternatives, a formally authorized scope change or justified scoped stopping. When current-stage duties are fulfilled, advance while retaining limitations and future obligations; do not demand later-stage results. These are conditional guides, not mandatory action sequences or fixed retry counts. Use only observed evidence and actual prior attempts; do not convert self-reflection into facts. In the existing reason and research_task, briefly state the gap, why this enabled action addresses it and the observable new information or change expected. Passing a Gate alone is not scientific progress; search hits are not admitted evidence. Compare actual candidates with reasons and uncertainty. ", 1)
+    guided = legacy.replace('Explain the question, concrete change and expected information. Use counterevidence and limitations; passing a Gate alone is not scientific progress. Search hits are not admitted evidence. Compare actual candidates with explicit reasons and uncertainty. ', "Before choosing, relate the observed state to the user's research goal, the current stage's duties and the unresolved scientific gap. Authorization, budget, evidence fidelity and independent Review/Gates take precedence over this guidance; do not silently narrow the user's scope. Distinguish missing facts from a known design or measurement mismatch and from an upstream definition defect. For missing facts, choose scoped reading, search or evidence assessment and name the uncertainty it can reduce. For a known repairable defect, change the responsible mechanism, comparison, measure or design; wording changes alone do not repair a scientific mismatch. For an upstream defect, revise the earliest responsible artifact and re-review affected dependencies. When counterevidence undermines the route or revisions leave the same substantive gap, consider available alternatives, a formally authorized scope change or justified scoped stopping. When current-stage duties are fulfilled, advance while retaining limitations and future obligations; do not demand later-stage results. These are conditional guides, not mandatory action sequences or fixed retry counts. Use only observed evidence and actual prior attempts; do not convert self-reflection into facts. In the existing reason and research_task, briefly state the gap, why this enabled action addresses it and the observable new information or change expected. Passing a Gate alone is not scientific progress; search hits are not admitted evidence. Compare actual candidates with reasons and uncertainty. ", 1)
+    if version == VERSION:
+        return guided
+    return guided + (
+        " Before another revision, inspect what the current artifact already says. In the existing reason "
+        "and research_task, identify the concrete new evidence or change to mechanism, comparison, measurement "
+        "or design, and the specific remaining finding it can address. Repeating an existing caveat, "
+        "activation gate, non-coverage statement or future verification promise does not itself close that gap. "
+        "A substantive design repair may be useful without new literature; do not impose a fixed revision count. "
+        "Use the actual next independent Review to assess progress, not the author's claim that the revision solved it. "
+        "Distinguish an explicit source restriction from the format or incompleteness of the supplied material. "
+        "Seed abstracts alone do not forbid reading supplementary public material when that acquisition is authorized. "
+        "Before asking the user for ordinary public facts, inspect enabled reading/search/assessment routes "
+        "and their recorded outcomes. Honor identity/date restrictions, private access and real permissions; "
+        "search failure is not evidence that a resource does not exist. Do not repeatedly request authority already recorded. "
+        "A prospective resource definition needs a verifiable existence/acquisition basis or a scientifically "
+        "defined collection/construction path, not an assertion of possession. Actual acquisition receipts belong "
+        "to the assigned readiness stage; missing measurement definitions and unsupported feasibility remain current gaps. "
+        "A recorded user scope decision permits only its stated change and conditions. Apply the formal scope "
+        "amendment, retain the original unresolved questions, and re-review affected dependencies; neither the "
+        "answer nor a revised label establishes evidence or scientific acceptance."
+    )

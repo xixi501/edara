@@ -284,9 +284,13 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
 
 
 def _freeze_prompts(policy: dict) -> dict:
-    from .rubrics import PROTOCOL as STAGE_PROTOCOL, LEGACY_PROTOCOL as OLD_RUBRICS, STAGE_SYSTEM
-    stage_duties = policy.get('rubric_protocol') == STAGE_PROTOCOL
+    from .rubrics import STAGED_PROTOCOLS, LEGACY_PROTOCOL as OLD_RUBRICS, STAGE_SYSTEM, CALIBRATED_PROTOCOL, CALIBRATED_SYSTEM
+    stage_duties = policy.get('rubric_protocol') in STAGED_PROTOCOLS
     reviewer_system = (STAGE_SYSTEM if stage_duties else REVIEW_SYSTEM) + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
+    arbiter_system = ARBITER_SYSTEM
+    if policy.get('rubric_protocol') == CALIBRATED_PROTOCOL:
+        reviewer_system += CALIBRATED_SYSTEM
+        arbiter_system += CALIBRATED_SYSTEM
     if is_light(policy.get("policy_version")) and not stage_duties:
         reviewer_system += LIGHT_REVIEW_SYSTEM
     if policy.get('candidate_evidence_protocol'):
@@ -319,7 +323,7 @@ def _freeze_prompts(policy: dict) -> dict:
             'original text: newly proposed stronger scientific requirements cannot inherit original user authority. '
             'Historical interpretation references are provenance only, not additional current obligations.\n')
     prompts = {role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
-               for role, text in (("reviewer", reviewer_system), ("arbiter", ARBITER_SYSTEM))}
+               for role, text in (("reviewer", reviewer_system), ("arbiter", arbiter_system))}
     if "prompts" in policy and policy["prompts"] != prompts:
         _fail("review_policy_invalid", "Caller cannot replace the stage-review system instructions")
     return {**policy, "prompts": prompts}

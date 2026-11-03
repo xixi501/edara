@@ -98,16 +98,16 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None,
         blockers.append("plan_policy_migration_required")
     rubric, previous_rubric, retained = None, None, []
     if rubric_policy is not None:
-        from .rubrics import PROTOCOL, PROTOCOLS, descriptor, active
+        from .rubrics import PROTOCOLS, STAGED_PROTOCOLS, descriptor, active
         if rubric_policy not in PROTOCOLS or not is_light(policy_version):
             raise FrameworkError('rubric_policy_invalid', 'Canonical stage rubrics require the supported explicit policy')
         rubric = descriptor(rubric_policy)
         previous_rubric = active(service.conn)
         if previous_rubric and previous_rubric['protocol'] == rubric_policy:
             blockers.append('rubric_policy_already_adopted')
-        elif previous_rubric and previous_rubric['protocol'] == PROTOCOL:
+        elif previous_rubric and PROTOCOLS.index(previous_rubric['protocol']) > PROTOCOLS.index(rubric_policy):
             blockers.append('rubric_policy_downgrade_forbidden')
-        if rubric_policy == PROTOCOL:
+        if rubric_policy in STAGED_PROTOCOLS:
             # An explicit new scientific contract does not need to buy repairs
             # for the retired contract. It must retain every paid response and
             # liability and cannot abandon an unknown/in-flight operation.
@@ -119,7 +119,7 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None,
             bundle = get_bundle(service.conn, saved['bundle_id'])
             if bundle['binding']['version_id'] not in {v['version_id'] for v in heads} or not bundle['attempts']:
                 continue
-            if rubric_policy == PROTOCOL:
+            if rubric_policy in STAGED_PROTOCOLS:
                 if any(a['status'] == 'reserved' for a in bundle['attempts']):
                     blockers.append('original_review_attempt_unsettled')
                 retained.append({'bundle_id': bundle['bundle_id'], 'binding_sha256': bundle['binding_sha256'],
@@ -162,7 +162,7 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None,
         from ..policy.research_rounds import scope_id
         body.update(rubric_policy=rubric, rubric_round_id=scope_id(service.conn),
                     rubric_reassessment='New bound reviews required; old opinions are retained without inferred rubric judgments.')
-        if rubric_policy == PROTOCOL:
+        if rubric_policy in STAGED_PROTOCOLS:
             body.update(previous_rubric_policy=previous_rubric, retained_reviews=retained,
                         requires_new_bound_reviews=True)
     if author_review_routing is not None:

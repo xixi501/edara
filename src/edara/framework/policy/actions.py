@@ -794,7 +794,7 @@ class ResearchActions:
             from .experiment_actions import author_materials
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
-        from ..research.rubrics import author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOL
+        from ..research.rubrics import author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOL, TIMED_PROTOCOL
         rubric = author_packet(self.db.conn, kind)
         if rubric:
             packet['authoring_rubrics'] = rubric
@@ -804,7 +804,7 @@ class ResearchActions:
                  ' Use the complete canonical authoring_rubrics as stage-relative design duties. ') +
                 'Keep current scientific definitions separate from future validation or resource acquisition. '
                 'Address upstream responsibility explicitly; independent Review decides adequacy.')
-            if rubric['protocol'] == EXPLAINED_PROTOCOL and kind in {'proposal', 'experiment_plan'}:
+            if rubric['protocol'] in {EXPLAINED_PROTOCOL, TIMED_PROTOCOL} and kind in {'proposal', 'experiment_plan'}:
                 packet['authoring_guidance'] += (
                     ' Integrate the exact bound Idea, Method and authorized research questions without adding '
                     'unsupported contributions, extra populations or mandatory success promises. Preserve necessary '

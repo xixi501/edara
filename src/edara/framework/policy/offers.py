@@ -505,7 +505,9 @@ def offers_from_view(view):
         if guarded_plan and qual.get('qualification')=='eligible' and reopen:
             add('author_artifact',kind=kind,op='reopen',target=target,parents=parents,params=params,
                 summary='Reopen this qualified Plan only from a newly saved design finding, evidence or user change'
-                    if kind == 'experiment_plan' else 'Reopen qualified research from new evidence, a downstream Review or an explicit user change')
+                    if kind == 'experiment_plan' else
+                    'Reopen this qualified '+kind+' to revise its own scientific definition before rebuilding '
+                    'dependent artifacts; bind new evidence, a downstream Review or an explicit user change')
         if kind == 'idea' or tree and kind in {'method', 'experiment_plan'}:
             add('author_artifact', kind=kind, op='fork', target=target, parents=parents, params={'fork': True}, summary='Preserve a mutually exclusive scientific alternative to '+item['artifact_id'])
             if not tree:

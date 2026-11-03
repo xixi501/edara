@@ -6,6 +6,7 @@ from ..design.rubrics_data import SPEC
 from ..design.stage_rubrics import SPEC as STAGE_SPEC, QUESTIONS, MERGED_CRITERIA, projection
 from ..design.stage_rubrics_v3 import SPEC as CALIBRATED_SPEC, QUESTIONS as CALIBRATED_QUESTIONS, projection as calibrated_projection
 from ..design.stage_rubrics_v4 import SPEC as EXPLAINED_SPEC, QUESTIONS as EXPLAINED_QUESTIONS, projection as explained_projection
+from ..design.stage_rubrics_v5 import SPEC as TIMED_SPEC, QUESTIONS as TIMED_QUESTIONS, projection as timed_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -14,7 +15,8 @@ LEGACY_PROTOCOL = 'stage-rubrics/v1'
 PROTOCOL = 'stage-rubrics/v2'
 CALIBRATED_PROTOCOL = 'stage-rubrics/v3'
 EXPLAINED_PROTOCOL = 'stage-rubrics/v4'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL)
+TIMED_PROTOCOL = 'stage-rubrics/v5'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -112,6 +114,24 @@ does not remove definitions in the rest of the Plan. Do not judge feasibility by
 predicted effects must occur: a well-defined negative result can still be valid research.
 """
 
+TIMED_SYSTEM = """
+Use artifact_completion_transitions to assign each future obligation to completion of the
+artifact that can actually satisfy it. proposal_to_plan_design reviews the Proposal before
+Plan authoring; it does not verify a final Plan. A duty about the final Plan or Plan.hypothesis
+belongs to plan_to_execution with verification_stage=design, where Plan design is reviewed
+before any execution. Actual possession/access/calibration receipts remain preparation duties.
+Do not require a not-yet-authored downstream artifact as a prerequisite to author that artifact.
+Distinguish this from a current missing mechanism, measure, comparison or scope definition;
+those remain scientific blockers even if a later artifact will describe them in more detail.
+Keep explicit user deadlines and saved requirement bindings; do not silently reinterpret an
+already due obligation as future or claim it was satisfied. If a saved deadline contradicts
+its text, explain that inconsistency instead of requesting fictional downstream evidence.
+Do not add another carried_limit for an unchanged obligation already in the packet. Suggested
+hypothesis length is expression guidance, not a scientific gate; assess its mechanism,
+testability, necessary conditions and fidelity without requiring preliminary stages to supply
+the final hypothesis field or demanding an observed positive result.
+"""
+
 
 def descriptor(protocol=PROTOCOL):
     if protocol == LEGACY_PROTOCOL:
@@ -121,7 +141,8 @@ def descriptor(protocol=PROTOCOL):
         raise FrameworkError('rubric_policy_invalid', 'Unknown stage rubric protocol')
     spec, questions = {PROTOCOL: (STAGE_SPEC, QUESTIONS),
         CALIBRATED_PROTOCOL: (CALIBRATED_SPEC, CALIBRATED_QUESTIONS),
-        EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS)}[protocol]
+        EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS),
+        TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS)}[protocol]
     return {'protocol': protocol, 'spec_version': spec['schema_version'],
             'spec_sha256': digest(spec),
             'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
@@ -146,6 +167,8 @@ def _content(protocol, stage):
         return {'spec': calibrated_projection(stage), 'criterion_ids': list(CALIBRATED_QUESTIONS[stage])}
     if protocol == EXPLAINED_PROTOCOL and stage in EXPLAINED_QUESTIONS:
         return {'spec': explained_projection(stage), 'criterion_ids': list(EXPLAINED_QUESTIONS[stage])}
+    if protocol == TIMED_PROTOCOL and stage in TIMED_QUESTIONS:
+        return {'spec': timed_projection(stage), 'criterion_ids': list(TIMED_QUESTIONS[stage])}
     return None
 
 

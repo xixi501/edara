@@ -1168,3 +1168,5 @@ output-recover 从原 operation 的 execution 读取并冻结 round_id，提交�
 `ideabench-direct --case PUBLIC_CASE --root DIRECT_ROOT --profile PROFILE --source-revision COMMIT` 每题只进行一个逻辑生成请求，默认上限 1 美元，保留无效与 unknown，不科学重采样；完成结果可无凭据重放。两组各用独立输出目录，再分别 `ideabench-freeze-evaluation --arm system|direct`。新版评测预算来自冻结清单；默认 GPT-4o 与显式替代模型选择规则不变。
 
 批次源码与配置先冻结；长任务使用具名 tmux 并保存日志、工作目录和恢复命令。未知占款计入总额；仅既定恢复机制可续跑。需要源码/准则改动时停止新题派发，封存旧批次后建立新版本，不混合统计。
+
+后续用户已授权在确认通用缺陷后修复并尝试接续，安全接续不合适时可封存当前题并推进下一题。兼容消费者修复沿已有原生恢复路径记录实际源码分段；科学提示或 rubrics 变更必须显式冻结、接入并重评受影响内容，不能覆盖旧配置或将旧拒绝改为通过。旧题、修复后接续和新题的版本分别记录，不能继续称为单一冻结版本的六题验证。`stage-rubrics/v5` 是未来阶段时限的指导修正；行为效果须从新的真实评审判断，离线集成测试不代替该证据。

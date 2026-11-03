@@ -12,14 +12,15 @@ from tests.framework.test_stage_rubrics_v2 import seed, gap
 
 
 @pytest.mark.parametrize('criterion', ['rubric:res-01', 'rubric:mea-01', 'rubric:dat-02'])
-def test_v4_retains_scientific_blockers_and_requires_fresh_review(research, criterion):
+@pytest.mark.parametrize('protocol', [rubrics.EXPLAINED_PROTOCOL, rubrics.TIMED_PROTOCOL])
+def test_v4_retains_scientific_blockers_and_requires_fresh_review(research, criterion, protocol):
     from tests.framework.test_research_dfs import method
     db, service, idea = seed(research)
     adopt(service, key='v3', protocol=rubrics.CALIBRATED_PROTOCOL)
     approve(db, service, idea, key='v3-idea')
     old = [dict(r) for r in db.fetchall('SELECT * FROM research_review_bundles')]
     budget = RuntimeService(db.conn).budget()
-    adopted = adopt(service, key='v4', protocol=rubrics.EXPLAINED_PROTOCOL)
+    adopted = adopt(service, key='candidate', protocol=protocol)
     assert adopted['requires_new_bound_reviews']
     assert service.eligibility(idea['version_id'])['qualification'] != 'eligible'
     assert [dict(r) for r in db.fetchall('SELECT * FROM research_review_bundles')] == old

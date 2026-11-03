@@ -285,16 +285,20 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
 
 def _freeze_prompts(policy: dict) -> dict:
     from .rubrics import (STAGED_PROTOCOLS, LEGACY_PROTOCOL as OLD_RUBRICS, STAGE_SYSTEM,
-                         CALIBRATED_PROTOCOL, CALIBRATED_SYSTEM, EXPLAINED_PROTOCOL, EXPLAINED_SYSTEM)
+                         CALIBRATED_PROTOCOL, CALIBRATED_SYSTEM, EXPLAINED_PROTOCOL, EXPLAINED_SYSTEM,
+                         TIMED_PROTOCOL, TIMED_SYSTEM)
     stage_duties = policy.get('rubric_protocol') in STAGED_PROTOCOLS
     reviewer_system = (STAGE_SYSTEM if stage_duties else REVIEW_SYSTEM) + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
     arbiter_system = ARBITER_SYSTEM
-    if policy.get('rubric_protocol') in {CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL}:
+    if policy.get('rubric_protocol') in {CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL}:
         reviewer_system += CALIBRATED_SYSTEM
         arbiter_system += CALIBRATED_SYSTEM
-    if policy.get('rubric_protocol') == EXPLAINED_PROTOCOL:
+    if policy.get('rubric_protocol') in {EXPLAINED_PROTOCOL, TIMED_PROTOCOL}:
         reviewer_system += EXPLAINED_SYSTEM
         arbiter_system += EXPLAINED_SYSTEM
+    if policy.get('rubric_protocol') == TIMED_PROTOCOL:
+        reviewer_system += TIMED_SYSTEM
+        arbiter_system += TIMED_SYSTEM
     if is_light(policy.get("policy_version")) and not stage_duties:
         reviewer_system += LIGHT_REVIEW_SYSTEM
     if policy.get('candidate_evidence_protocol'):

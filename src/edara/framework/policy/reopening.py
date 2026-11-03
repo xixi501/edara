@@ -148,7 +148,11 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
                 pending.extend((parent or {}).get('dependencies', []))
             if target_version not in visited: continue
             qualification = research.eligibility(descendant['version_id'])
-            if (qualification.get('qualification') != 'ineligible' or not qualification.get('review_completed')
+            # A completed panel can combine a concrete mismatch with insufficient
+            # information. Both need a repair route; neither is scientific approval.
+            # Missing/invalid/pending reviews still fail the completed-binding check.
+            if (qualification.get('qualification') not in {'ineligible', 'undetermined'}
+                    or not qualification.get('review_completed')
                     or qualification.get('review_bundle_id') != finding['bundle_id']): continue
             source = {'binding': finding['binding'], 'assessment': evaluate_bundle(conn, finding['bundle_id'])}
             add('review_finding', finding['bundle_id'], source,

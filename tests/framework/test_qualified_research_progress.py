@@ -42,6 +42,8 @@ def new_evidence(db, identity, *, claim=None, status='admitted'):
 def reopened(observation, target, source, field):
     observation['plan_reopen_candidates'] = [source]
     offer = next(o for o in offers_from_view(observation) if o.operation == 'reopen' and o.target_version == target)
+    assert 'qualified '+offer.artifact_kind in offer.summary
+    assert 'before rebuilding dependent artifacts' in offer.summary
     trigger = next(k for k, v in offer.catalog.items() if v['kind'] == 'design_trigger')
     task = {'problem_refs': [], 'evidence_refs': [k for k, v in offer.catalog.items() if v['kind'] == 'evidence'],
         'change': 'Revise the precise scientific definition affected by the new fact.',
@@ -139,7 +141,13 @@ def test_new_evidence_binds_schema_compiler_dispatch_and_one_existing_admission(
     assert service.eligibility(target)['qualification'] == 'eligible'
 
 
-def test_downstream_scientific_failure_can_reopen_qualified_ancestor_without_erasing_review(research):
+@pytest.mark.parametrize('overrides,qualification', [
+    ({'rq:rq-1': 'partial'}, 'ineligible'),
+    ({'rq:rq-1': 'partial', 'grounding': 'insufficient'}, 'undetermined'),
+    ({'grounding': 'insufficient'}, 'undetermined'),
+])
+def test_downstream_scientific_failure_can_reopen_qualified_ancestor_without_erasing_review(
+        research, overrides, qualification):
     observation = qualified(research)
     db, service, contract = research
     idea = next(v for v in observation['research']['artifacts'] if v['kind'] == 'idea')
@@ -151,8 +159,8 @@ def test_downstream_scientific_failure_can_reopen_qualified_ancestor_without_era
         reason='Develop a concrete downstream comparison.', execution_context=ExecutionContext(source='test', actor='author'),
         payload={**method['payload'], 'steps': [*method['payload']['steps'], 'Compare the previously untested boundary.']}))
     assert not reopening.candidates(db.conn, idea['version_id'])  # Unreviewed text is not an independent finding.
-    negative = approve(db, service, changed, overrides={'rq:rq-1': 'partial'})
-    assert negative['qualification'] == 'ineligible'
+    negative = approve(db, service, changed, overrides=overrides)
+    assert negative['qualification'] == qualification and negative['review_completed']
     source, = reopening.candidates(db.conn, idea['version_id'])
     assert source['trigger_kind'] == 'review_finding' and source['trigger_ref'] == negative['review_bundle_id']
     observation = view(research) | {'qualified_reopen_protocol': reopening.RESEARCH_PROTOCOL}

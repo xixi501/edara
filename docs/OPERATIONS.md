@@ -1161,7 +1161,7 @@ output-recover 从原 operation 的 execution 读取并冻结 round_id，提交�
 
 ### X141：统一开发批次
 
-用 `edara-bench ideabench-comparison-prepare --batch OLD_FROZEN --output NEW_FROZEN --ordinals ... --prior-consumed-microusd N --total-cap-microusd N` 固定旧开发子集与既有占款；该命令不启动模型调用。原公开材料逐值保留，参考答案仅在 private 评测目录。新完整流程配置显式选择 `goal-context/v3`、`scope-calibration/v1`、`stage-rubrics/v4` 和 `benchmark_output_guidance_version=concise-hypothesis/v1`。
+用 `edara-bench ideabench-comparison-prepare --batch OLD_FROZEN --output NEW_FROZEN --ordinals ... --prior-consumed-microusd N --total-cap-microusd N` 固定旧开发子集与既有占款；该命令不启动模型调用。原公开材料逐值保留，参考答案仅在 private 评测目录。新完整流程配置显式选择 `goal-context/v4`、`scope-calibration/v2`、`stage-rubrics/v4` 和 `benchmark_output_guidance_version=concise-hypothesis/v1`。上下游归责与额外范围承诺的校准反例保留；未经行为复核，不把提示修改宣称为行为改善。
 
 `ideabench-direct --case PUBLIC_CASE --root DIRECT_ROOT --profile PROFILE --source-revision COMMIT` 每题只进行一个逻辑生成请求，默认上限 1 美元，保留无效与 unknown，不科学重采样；完成结果可无凭据重放。两组各用独立输出目录，再分别 `ideabench-freeze-evaluation --arm system|direct`。新版评测预算来自冻结清单；默认 GPT-4o 与显式替代模型选择规则不变。
 

@@ -39408,7 +39408,7 @@
         "cross-stage"
       ],
       "problem": "Repeated revisions, stage-duty ambiguity and overloaded hypotheses require a unified version and a direct-generation comparison with explicit missing outcomes.",
-      "expected_behavior": "Version grounded action history and stage guidance; preserve independent scientific review and saved requests. Run isolated reviewed and direct arms with exact source bindings, configurable bounded evaluation budgets and dual parser records.",
+      "expected_behavior": "Version grounded action history and stage guidance; preserve independent scientific review and saved requests. Run isolated reviewed and direct arms with exact source bindings, configurable bounded evaluation budgets and dual parser records. Reconcile a proposed repair with exact upstream scientific commitments before choosing its owner; a downstream detection point does not authorize contradictory edits. Startup must justify mandatory extensions against the user goal without circularly manufacturing broader claims.",
       "non_goals": [
         "No forced RQ count, automatic scope reduction, extra reflection loop or empirical-result claim.",
         "No historical run mutation, score-driven resampling, relaxed scientific gates or hidden budget reset."
@@ -39456,17 +39456,22 @@
       },
       "implementation": {
         "boundary": "Versioned guidance and bounded native benchmark adapters; existing execution and evidence authorities remain authoritative.",
-        "commits": [],
+        "commits": [
+          "be5dcc3ed3007fa0d1d3da784ee377012efe20b0"
+        ],
         "paths": [
+          "src/edara/framework/bench/ideabench_comparison.py",
+          "src/edara/framework/bench/ideabench_direct.py",
+          "src/edara/framework/bench/ideabench_eval.py",
+          "src/edara/framework/bench/ideabench_run.py",
+          "src/edara/framework/design/stage_rubrics_v4.py",
+          "src/edara/framework/policy/bootstrap.py",
           "src/edara/framework/policy/guidance.py",
+          "src/edara/framework/policy/model.py",
           "src/edara/framework/policy/revision_context.py",
           "src/edara/framework/policy/selection_packet.py",
-          "src/edara/framework/policy/bootstrap.py",
           "src/edara/framework/research/rubrics.py",
-          "src/edara/framework/design/stage_rubrics_v4.py",
-          "src/edara/framework/bench/ideabench_direct.py",
-          "src/edara/framework/bench/ideabench_comparison.py",
-          "src/edara/framework/bench/ideabench_eval.py"
+          "src/edara/framework/topic/planner.py"
         ]
       },
       "acceptance": {

@@ -172,6 +172,9 @@ def test_input_clarification_is_explicit_and_does_not_change_source_boundary(cas
     'rubric_policy':'stage-rubrics/v3','benchmark_input_guidance_version':'public-supplement/v1'},
     {'policy_guidance_version':'goal-context/v3', 'rubric_policy':'stage-rubrics/v4',
      'benchmark_input_guidance_version':'public-supplement/v1', 'scope_guidance_version':'scope-calibration/v1',
+     'benchmark_output_guidance_version':'concise-hypothesis/v1'},
+    {'policy_guidance_version':'goal-context/v4', 'rubric_policy':'stage-rubrics/v4',
+     'benchmark_input_guidance_version':'public-supplement/v1', 'scope_guidance_version':'scope-calibration/v2',
      'benchmark_output_guidance_version':'concise-hypothesis/v1'}])
 def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,pilot_config):
     from edara.framework.p1a.db import Database

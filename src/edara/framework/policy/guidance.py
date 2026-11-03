@@ -6,9 +6,12 @@ from ..domain.contracts import FrameworkError
 VERSION = "goal-context/v1"
 REVISION_VERSION = "goal-context/v2"
 CALIBRATION_VERSION = "goal-context/v3"
-VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION)
+RESPONSIBILITY_VERSION = "goal-context/v4"
+VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION)
 
 SCOPE_VERSION = "scope-calibration/v1"
+JUSTIFIED_SCOPE_VERSION = "scope-calibration/v2"
+SCOPE_VERSIONS = (SCOPE_VERSION, JUSTIFIED_SCOPE_VERSION)
 SCOPE_GUIDANCE = """
 Distinguish the user's explicit research requirements from necessary validation and
 extensions proposed by the planner. Include an extension in required scope only when
@@ -18,6 +21,25 @@ mandatory contribution. Keep necessary controls, measurement validity and falsif
 There is no fixed number of questions or contributions. Explain the chosen commitments
 and their basis in the existing scope/coverage/reason fields. Once frozen, commitments
 remain binding until a formally authorized amendment; difficulty grants no narrowing authority.
+"""
+
+
+def scope_prompt(version=None):
+    if version is None:
+        return ''
+    if version not in SCOPE_VERSIONS:
+        raise FrameworkError('scope_guidance_invalid', 'Unsupported scope guidance')
+    if version == SCOPE_VERSION:
+        return SCOPE_GUIDANCE
+    return SCOPE_GUIDANCE + """
+In the existing scope explanation, identify which commitments are explicit user requirements,
+which are indispensable tests of the chosen claim, and which are optional research extensions.
+For every mandatory extension, state why the claim cannot be tested without it. A request for
+a testable Plan alone does not require multiple environments, populations or transfer studies.
+Do not manufacture a broader claim merely to justify its additional validation obligations.
+Choose a coherent claim supported by the task and material; preserve the comparisons, controls,
+measurement conditions and falsification that this claim really needs. Optional extensions
+must not become required research questions or stage-coverage obligations by default.
 """
 
 
@@ -104,7 +126,7 @@ def system_prompt(observation, version=None):
     )
     if version == REVISION_VERSION:
         return revision
-    return revision + (
+    calibration = revision + (
         " Use revision_context to connect an exact unresolved finding with earlier author tasks, "
         "program-computed field differences and the subsequent independent Review, when available. "
         "A changed field proves only a textual change; a prior intention is not an achieved result. "
@@ -112,4 +134,17 @@ def system_prompt(observation, version=None):
         "a repeated unsupported repair from a new discriminating design change. Do not turn a "
         "history length or revision count into a mandatory stop, and do not infer missing history "
         "means no prior attempt. Preserve justified negative and inconclusive outcomes."
+    )
+    if version == CALIBRATION_VERSION:
+        return calibration
+    return calibration + (
+        " A finding's detection stage is not necessarily the owner of the defect. Before choosing "
+        "a revision target, reconcile the proposed scientific change with the exact bound upstream "
+        "hypotheses, measured outcomes, comparisons and falsifiers. If the repair would contradict "
+        "an upstream commitment, use an enabled reopening or revision of the earliest conflicting "
+        "owner before rebuilding dependent artifacts; a downstream edit cannot repair that binding "
+        "by itself. Compact revision history describes prior work, not a recommendation to keep "
+        "editing its displayed target. Explain this ownership choice briefly in the existing reason. "
+        "Changing an artifact definition through a permitted reopening does not authorize changing "
+        "the user's research questions; a genuine scope change still requires a formal user decision."
     )

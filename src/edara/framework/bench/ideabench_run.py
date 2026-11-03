@@ -59,8 +59,8 @@ def case_config(case, config, *, mode):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark input guidance')
     if config.get('benchmark_output_guidance_version') not in (None, CONCISE_OUTPUT_VERSION):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark output guidance')
-    from ..policy.guidance import SCOPE_VERSION
-    if config.get('scope_guidance_version') not in (None, SCOPE_VERSION):
+    from ..policy.guidance import SCOPE_VERSIONS
+    if config.get('scope_guidance_version') not in (None, *SCOPE_VERSIONS):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen scope guidance')
     expected = {'mode':mode, 'budget_microusd':CAP, 'policy_protocol':'research/offers-v2',
         'policy_guidance_version':guidance, 'authorization_scope':'research_plan',

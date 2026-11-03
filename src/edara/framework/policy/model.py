@@ -162,10 +162,11 @@ class PolicyModel:
                 return captured
             visible = json.loads(saved["user"])
         else:
-            from .guidance import CALIBRATION_VERSION
+            from .guidance import CALIBRATION_VERSION, RESPONSIBILITY_VERSION
             from .selection_packet import PACKET_VERSION, REVISION_PACKET_VERSION
             visible = selection_packet(frozen, observation, repair_error,
-                version=REVISION_PACKET_VERSION if self.guidance_version == CALIBRATION_VERSION else PACKET_VERSION)
+                version=REVISION_PACKET_VERSION if self.guidance_version in {
+                    CALIBRATION_VERSION, RESPONSIBILITY_VERSION} else PACKET_VERSION)
         offered_ids = {item["offer_id"] for item in visible["offers"] if item["enabled"]}
 
         def validate(payload):

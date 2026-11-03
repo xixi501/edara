@@ -323,8 +323,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
               scope_guidance_version=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
-    from .guidance import SCOPE_VERSION, SCOPE_GUIDANCE
-    if scope_guidance_version not in {None, SCOPE_VERSION}:
+    from .guidance import SCOPE_VERSIONS, scope_prompt
+    if scope_guidance_version not in (None, *SCOPE_VERSIONS):
         raise FrameworkError('startup_input_invalid', 'Unsupported scope guidance')
     topic = " ".join(str(topic).split())
     if len(topic) < 3 or mode not in {"fake", "live"}:
@@ -407,7 +407,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                                                           **({"literature_preferences": literature_preferences} if literature_preferences else {}),
                                                                           **({'source_context': planning_context} if planning_context is not None else {})})
         prompts = ({"planner_system": planner_system, "planner_user": planner_user,
-                    "audit_system": STARTUP_AUDIT_SYSTEM + (SCOPE_GUIDANCE if scope_guidance_version else '')}
+                    "audit_system": STARTUP_AUDIT_SYSTEM + scope_prompt(scope_guidance_version)}
                    if previous is None else previous["config"]["prompts"])
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
                   "profiles": {name: getattr(client, "profile").model_dump(mode="json")

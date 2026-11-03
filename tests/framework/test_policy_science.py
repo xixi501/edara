@@ -86,6 +86,54 @@ def test_projection_preserves_scientific_factor_names_and_labels():
     assert _normalize(first, strip={"title"}) == _normalize({**first, "title": "Renamed"}, strip={"title"})
 
 
+@pytest.mark.parametrize('action', ['seek_evidence', 'admit_evidence', 'assess_evidence'])
+def test_targetless_evidence_action_retains_selected_problem_family(research, action):
+    import copy
+    db, service, contract, science, mandate = _science(research)
+    idea = service.create_version(idea_request(contract))
+    science.sync_families()
+    family = science.family_for(idea['version_id'])
+    problem = science.register_problem(family, {'criterion': 'measurement', 'stage': 'idea'})
+    shared = science.register_problem('topic', {'criterion': 'rq:rq-1', 'stage': 'idea'})
+    decision = {**_decision(mandate, idea, science, action=action, problems=[problem, shared]),
+                'target_version': None, 'family_id': None, 'artifact_kind': None,
+                'parameters': {'queries': ['measurement instrument validation'], 'max_results': 4}}
+    frozen = copy.deepcopy(decision)
+    receipt = science.admit(decision, _job(db, 'targetless-evidence'))
+    assert receipt['family_id'] == family
+    assert receipt['decision'] == decision == frozen
+    assert set(receipt['problem_ids']) == {problem, shared}
+    assert science.admit(decision, 'targetless-evidence') == receipt
+    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == 0
+
+
+@pytest.mark.parametrize('defect', ['mixed_families', 'unknown_problem', 'explicit_topic', 'other_target'])
+def test_evidence_problem_family_inference_does_not_relax_ancestry(research, defect):
+    db, service, contract, science, mandate = _science(research)
+    idea = service.create_version(idea_request(contract))
+    other = service.create_version(idea_request(contract, artifact='other', key='other',
+        payload={**idea['payload'], 'mechanism': 'A different scientific mechanism.'}))
+    science.sync_families()
+    family = science.family_for(idea['version_id'])
+    other_family = science.family_for(other['version_id'])
+    assert family != other_family
+    problem = science.register_problem(family, {'criterion': 'measurement', 'stage': 'idea'})
+    decision = {**_decision(mandate, idea, science, action='seek_evidence', problems=[problem]),
+                'target_version': None, 'family_id': None, 'artifact_kind': None}
+    if defect == 'mixed_families':
+        decision['problem_ids'].append(science.register_problem(other_family, {'criterion': 'control', 'stage': 'idea'}))
+    elif defect == 'unknown_problem':
+        decision['problem_ids'].append('problem-missing')
+    elif defect == 'explicit_topic':
+        decision['family_id'] = 'topic'
+    else:
+        decision['target_version'] = other['version_id']
+    with pytest.raises(FrameworkError) as error:
+        science.admit(decision, _job(db, 'conflicting-evidence'))
+    assert error.value.code in {'family_conflict', 'problem_unbound'}
+    assert not db.fetchone('SELECT 1 FROM policy_science_admissions WHERE job_id=?', ('conflicting-evidence',))
+
+
 def test_concrete_change_admits_new_work_without_resetting_strategy_window(research):
     db, service, contract, science, mandate = _science(research)
     version = service.create_version(idea_request(contract))

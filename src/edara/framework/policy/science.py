@@ -702,6 +702,17 @@ class PolicyScienceService:
                 mapped = self.family_for(head['version_id']) if head and research_rounds.belongs(self.conn, head) else None
                 family = mapped or family
             parent_families = {self.family_for(v) for v in decision.get("parent_versions") or []} - {None}
+            if (not family and not target and not decision.get("parent_versions")
+                    and action in {"seek_evidence", "admit_evidence", "assess_evidence"}):
+                # Evidence offers have no artifact target. Their selected
+                # current-round problems still retain exact candidate ancestry.
+                selected = set(decision.get("problem_ids") or [])
+                problem_families = {p["family_id"] for p in self._values("policy_science_problems")
+                                    if p["problem_id"] in selected} - {"topic"}
+                if len(problem_families) > 1:
+                    raise FrameworkError("family_conflict", "Select problems from one candidate family for this evidence action")
+                if problem_families:
+                    family = next(iter(problem_families))
             if (action == "author_artifact" and decision.get("artifact_kind") == "idea" and not target
                     and not parent_families and family not in {None, "topic"}):
                 raise FrameworkError("family_unbound", "A new Idea cannot claim a family without an exact originating fork")

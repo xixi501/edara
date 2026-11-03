@@ -904,7 +904,7 @@ HTTP 用户不能提供内部 job/Policy/execution 身份。控制返回 202 仅
 
 新 Policy 冻结配置使用 `policy_protocol=research/offers-v2`（`P333-X49`）。模型一次选择 Offer 并填写 typed `research_task`，包括研究理由、问题、材料、查询或改法及预期信息。精确 mandate、observation、contract、目标/父版本、family、selection revision、job 和预算权限由程序绑定。原选择、Offer 和编译结果分别持久化；旧决定不得自动套用新协议。动作审计完成后再次检查快照，过期决定重新观察。旧 `research/v1` 和 stage-policy 仅保留已冻结历史/明确 fake 回归用途。
 
-`edara-policy bootstrap` 显式接收 `--mode`、`--budget-microusd`、`--idempotency-key`，并支持原 `--execution-id/--resume`；本轮离线验收使用 fake 边界，不授权 live。TopicPlanner 与启动审计各有真实 child job，使用冻结 prompt/input/profile；失败后通过原回执或 raw 恢复。零种子不表示禁止检索，多种子不表示证据充分。新契约必须给出有效 scope 与分阶段必答 RQ 引用，允许只有一个明确 RQ；已有契约不被 bootstrap 自动覆盖。
+`edara-policy bootstrap` 显式接收 `--mode`、`--budget-microusd`、`--idempotency-key`，并支持原 `--execution-id/--resume`；本轮离线验收使用 fake 边界，不授权 live。TopicPlanner 与启动审计各有真实 child job，使用冻结 prompt/input/profile；失败后通过原回执或 raw 恢复。 首次消费、启动重放和轮次绑定统一读取已验证的有界字段纠正回执，同时核对原始角色的请求与 profile。保留原始无效响应、纠正子调用及费用；纠正不替代独立启动审核，也不改变有效的否决判词。零种子不表示禁止检索，多种子不表示证据充分。新契约必须给出有效 scope 与分阶段必答 RQ 引用，允许只有一个明确 RQ；已有契约不被 bootstrap 自动覆盖。
 
 `P333-X50` 增加可选的 `bootstrap --require-supplementary-search`，默认关闭，开启后冻结进原启动请求与 mandate；恢复时省略参数复用原值，不能用新的 run 或省略种子清除要求。它是运行完成要求，与 R1 科学资格分开，不规定先读种子还是搜索，不规定最少新增论文数。Policy 观察包含 `run_requirements` 及真实查询引用；结论任务的 `search_dispositions` 引用已完成的查询，说明选择哪些来源或为何无有用材料。独立行动审计核对这一处置，终态从原 Policy/scout job、实际来源请求回执和审核绑定重新计算，不能凭模型自称完成。
 

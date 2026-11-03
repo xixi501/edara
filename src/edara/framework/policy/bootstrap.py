@@ -201,6 +201,16 @@ def _client(db, supplied, factory, profile, mode, budget, role):
     return client
 
 
+def _live_role_receipt(conn, operation_id, expected, profile, *, job_id=None):
+    """Consume a verified correction while retaining the original role binding."""
+    from ..execution.correction import consumed_output_receipt
+    original = OperationService(conn).get(operation_id)
+    if (not original or original['profile'] != profile
+            or any(original['request'].get(k) != v for k, v in expected.items())):
+        raise FrameworkError('startup_receipt_mismatch', 'Startup request/profile differs from its frozen role')
+    return consumed_output_receipt(conn, operation_id, job_id=job_id)
+
+
 def _call(db, execution, client, system, user, kind, mode, fault):
     identity = "startup-job-" + digest([execution["execution_id"], kind, system, user])[:32]
     payload = {"protocol": "operation-journal-before-send/v1", "system": system, "user": user}
@@ -222,11 +232,7 @@ def _call(db, execution, client, system, user, kind, mode, fault):
             saved = operations.get(calls[0]["call_id"])
             if not saved or saved["profile"] != client.profile.model_dump(mode="json") or saved["request"].get("system") != system or saved["request"].get("user") != user:
                 raise FrameworkError("startup_call_conflict", "Saved call lacks this frozen role/profile/input")
-            if saved["raw"]:
-                from ..execution.output import process_captured
-                value = process_captured(db.conn, saved["operation_id"], job_id=identity)["result"]
-            else:
-                value = client.resume_operation(saved["operation_id"], job_id=identity)
+            value = client.resume_operation(saved["operation_id"], job_id=identity)
         elif mode == "fake" and calls:
             call = calls[0]
             if call["provider"] != "fake" or json.loads(call["request_json"]) != {"system": system, "user": user}:
@@ -245,9 +251,8 @@ def _call(db, execution, client, system, user, kind, mode, fault):
         if len(calls) != 1:
             raise FrameworkError("startup_receipt_missing", "Startup requires one actual role call")
         if mode == "live":
-            from ..execution.output import processed_receipt
-            receipt = processed_receipt(db.conn, calls[0]["call_id"], job_id=identity,
-                                        request={"system": system, "user": user})
+            receipt = _live_role_receipt(db.conn, calls[0]["call_id"],
+                {"system": system, "user": user}, client.profile.model_dump(mode="json"), job_id=identity)
             client.last_call_id = calls[0]["call_id"]
             if receipt["result"] != value:
                 raise FrameworkError("startup_receipt_mismatch", "Client result differs from saved raw")
@@ -271,10 +276,7 @@ def startup_role_result(conn, execution, job_id, role):
         raise FrameworkError('startup_receipt_missing','Startup role lost its actual round-owned job and call')
     material=json.loads(child['payload']);expected={k:material[k] for k in ('system','user')}
     if execution['config']['mode']=='live':
-        from ..execution.output import processed_receipt
-        proof=processed_receipt(conn,calls[0]['call_id'],request=expected)
-        if proof['profile_hash']!=digest(execution['config']['profiles'][role]):
-            raise FrameworkError('startup_receipt_mismatch','Startup profile differs from the frozen root')
+        proof=_live_role_receipt(conn,calls[0]['call_id'],expected,execution['config']['profiles'][role],job_id=job_id)
         value=proof['result']
     else:
         if calls[0]['provider']!='fake' or json.loads(calls[0]['request_json'])!=expected:
@@ -299,10 +301,8 @@ def _saved_manifest(db, research, key, request, execution):
         material = json.loads(child["payload"])
         expected = {"system": material["system"], "user": material["user"]}
         if request["mode"] == "live":
-            from ..execution.output import processed_receipt
-            proof = processed_receipt(db.conn, calls[0]["call_id"], request=expected)
-            if proof["profile_hash"] != digest(execution["config"]["profiles"][role]):
-                raise FrameworkError("startup_receipt_mismatch", "Startup profile differs from the frozen root")
+            proof = _live_role_receipt(db.conn, calls[0]["call_id"], expected,
+                execution["config"]["profiles"][role], job_id=manifest[field])
             value = proof["result"]
         else:
             if calls[0]["provider"] != "fake" or json.loads(calls[0]["request_json"]) != expected:

@@ -141,3 +141,89 @@ def test_legacy_failure_without_lost_projection_does_not_gain_slots(db, monkeypa
         with pytest.raises(OutputIssue, match='exhausted'):
             client.resume_operation(origin, job_id='origin')
         assert len(sent) == 3
+
+
+def null_fixture():
+    from edara.framework.execution.output_contract import OutputContract
+    schema = {'type': 'object', 'properties': {
+        'verdict': {'enum': ['pass', 'partial']}, 'reason': {'type': 'string'},
+        'rubric': {'type': 'object', 'properties': {
+            'level': {'enum': ['major_gap', 'stage_adequate']},
+            'required_by': {'enum': [None, 'proposal_to_plan_design']},
+            'optional_note': {'type': ['null', 'string']}},
+            'required': ['level', 'required_by', 'optional_note'], 'additionalProperties': False}},
+        'required': ['verdict', 'reason', 'rubric'], 'additionalProperties': False,
+        'allOf': [{'if': {'properties': {'verdict': {'const': 'partial'}}},
+            'then': {'properties': {'rubric': {'properties': {
+                'required_by': {'const': 'proposal_to_plan_design'}, 'level': {}, 'optional_note': {}}}}}}]}
+    contract = OutputContract(role='research_reviewer', schema=schema, semantic_validator='fixture-review/v1')
+    raw = {'verdict': 'partial', 'reason': 'Original negative finding.',
+           'rubric': {'level': 'major_gap', 'required_by': None, 'optional_note': None}}
+    patches = {'repairs': [{'field': '/rubric/required_by', 'operation': 'set',
+                           'value': 'proposal_to_plan_design'}]}
+    return contract, raw, patches
+
+
+def test_conditional_null_completion_preserves_valid_siblings():
+    from edara.framework.execution.output_contract import decode_output
+    contract, raw, patches = null_fixture()
+    result = shape.apply_fields(raw, patches, shape.specification(raw, contract), contract)
+    assert decode_output(result, contract)['payload'] == result
+    assert result == {**raw, 'rubric': {**raw['rubric'], 'required_by': 'proposal_to_plan_design'}}
+    # A whole-parent repair cannot exploit the unlocked null to revise siblings.
+    whole = {'repairs': [{'field': '/rubric', 'operation': 'set',
+        'value': {**result['rubric'], 'level': 'stage_adequate'}}]}
+    with pytest.raises(OutputIssue, match='scientific judgment'):
+        shape.apply_fields(raw, whole, [{'field': '/rubric', 'path': ['rubric'], 'operation': 'set'}], contract)
+
+
+@pytest.mark.parametrize('field,value', [('optional_note', 'Invented note'),
+                                       ('level', 'stage_adequate'), ('required_by', None)])
+def test_valid_null_and_non_null_fields_stay_locked(field, value):
+    contract, raw, patches = null_fixture()
+    raw['rubric']['required_by'] = 'proposal_to_plan_design'
+    spec = {'field': '/rubric/' + field, 'path': ['rubric', field], 'operation': 'set'}
+    with pytest.raises(OutputIssue, match='scientific judgment'):
+        shape.apply_fields(raw, {'repairs': [{'field': spec['field'], 'operation': 'set', 'value': value}]}, [spec], contract)
+
+
+def test_paid_null_completion_recovery_keeps_failed_slot_and_charges(db, monkeypatch):
+    contract, raw, patches = null_fixture()
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content'])
+        sent.append(deepcopy(packet))
+        return _raw(prepared, content=json.dumps(patches if packet.get('mode') == 'schema_repair' else raw))
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-null-retention-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+    apply = shape.apply_fields
+    with execution_scope(db, kind='fixture', budget_microusd=200_000):
+        review_job(db, 'origin')
+        with monkeypatch.context() as old:
+            old.setattr(shape, 'apply_fields', lambda *a, **kw: apply(*a, **kw, complete_nulls=False))
+            old.setattr(shape, '_null_retention_basis', lambda *a: None)
+            with pytest.raises(OutputIssue, match='exhausted'):
+                client.complete_json('Original review', '{}', job_id='origin', kind='research_reviewer', output_contract=contract)
+        origin = client.last_call_id
+        assert len(sent) == 3
+    protected = ('execution_raw_responses', 'execution_settlements', 'execution_operations', 'execution_attempts')
+    before = {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t + ' ORDER BY rowid')] for t in protected}
+    failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid' ORDER BY rowid")]
+    budget = RuntimeService(db.conn).budget()['settled_cost_microusd']
+    count = db.conn.total_changes
+    assert shape.preview(db.conn, origin)['model_calls_required'] == 0
+    assert db.conn.total_changes == count
+    with execution_scope(db, kind='continuation', budget_microusd=200_000):
+        review_job(db, 'consumer')
+        result = client.resume_operation(origin, job_id='consumer')
+        assert result == apply(raw, patches, shape.specification(raw, contract), contract)
+        assert result['verdict'] == 'partial' and result['reason'] == raw['reason']
+        receipt = consumed_output_receipt(db.conn, origin)
+        assert receipt['metadata']['schema_recovery'] == shape.NULL_RETENTION
+        assert receipt['correction_number'] == 1
+        assert client.resume_operation(origin, job_id='consumer') == result
+    assert len(sent) == 3 and len(_history(db.conn, origin)) == 2
+    assert {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t + ' ORDER BY rowid')] for t in protected} == before
+    assert [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid' ORDER BY rowid")] == failures
+    assert RuntimeService(db.conn).budget()['settled_cost_microusd'] == budget

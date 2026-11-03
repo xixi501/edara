@@ -155,6 +155,11 @@ def repaired_failure_ids(conn):
     if not repair:
         return set()
     validate_retention(conn, config)
+    if repair['source_version'] != source_version() and current_context(conn) is None:
+        # Inspection under newer repair code grants no old failure exemption.
+        # A stopped run can still be diagnosed and explicitly continued into a
+        # newly frozen successor. An active worker must match its exact source.
+        return set()
     _require(repair['source_version'] == source_version(), 'Resume using the exact frozen repair source')
     return set(repair['failure_ids'])
 

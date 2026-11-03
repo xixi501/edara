@@ -19,6 +19,7 @@ LEGACY_PROTOCOL = 'output-correction/v8'
 CONTEXT_PROTOCOL = 'output-correction/v9'
 PROTOCOL = 'output-correction/v10'
 PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL}
+NULL_RETENTION = 'schema-null-retention-recovery/v1'
 SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
 Do not repeat the prior report, change valid scientific judgments, invent evidence, or treat formatting as scientific acceptance.
@@ -147,7 +148,7 @@ def repair_schema(specs, contract):
         'additionalProperties': False, '$defs': deepcopy(contract.output_schema.get('$defs', {}))}
 
 
-def _judgments(value, schema, path=(), root=None):
+def _judgments(value, schema, path=(), root=None, *, unfilled=()):
     """Valid existing decisions cannot be discarded by replacing an ancestor."""
     from jsonschema import Draft202012Validator
     root = schema if root is None else root
@@ -159,16 +160,30 @@ def _judgments(value, schema, path=(), root=None):
             if node is None:
                 continue
             rule = {**node, '$defs': root.get('$defs', {})} if isinstance(node, dict) else node
-            if Draft202012Validator(rule).is_valid(child):
+            child_path = (*path, key)
+            if (not any(p[:len(child_path)] == child_path for p in unfilled)
+                    and Draft202012Validator(rule).is_valid(child)):
                 result[(*path, key)] = child
-            result.update(_judgments(child, node, (*path, key), root))
+            result.update(_judgments(child, node, child_path, root, unfilled=unfilled))
     elif isinstance(value, list) and isinstance(schema, dict) and isinstance(schema.get('items'), dict):
         for index, child in enumerate(value):
-            result.update(_judgments(child, schema['items'], (*path, index), root))
+            result.update(_judgments(child, schema['items'], (*path, index), root, unfilled=unfilled))
     return result
 
 
-def apply_fields(original, patches, specs, contract):
+def _unfilled(original, specs, contract):
+    # A nullable base property can still be required by an enclosing conditional.
+    # Unlock only the exact null proven invalid by that full frozen contract.
+    # Never treat a valid non-null verdict/deadline as an empty placeholder.
+    return {tuple(error.absolute_path) for error in _errors(original, contract)
+            if error.instance is None and error.absolute_path
+            and error.validator in {'const', 'enum', 'type', 'anyOf', 'oneOf'}
+            and _get(original, error.absolute_path) is None
+            and any(s['operation'] == 'set' and list(error.absolute_path)[:len(s['path'])] == s['path']
+                    for s in specs)}
+
+
+def apply_fields(original, patches, specs, contract, *, complete_nulls=True):
     expected = {s['field']: s for s in specs}
     repairs = patches.get('repairs', [])
     if len(repairs) != len(expected) or {p.get('field') for p in repairs} != set(expected):
@@ -196,7 +211,8 @@ def apply_fields(original, patches, specs, contract):
                 else:
                     parent[path[-1]] = deepcopy(patch['value'])
     author = contract.role.startswith('policy_author_') or contract.role in {'topic_core_draft', 'topic_core_sources_draft'}
-    retained = {} if author else _judgments(original, selected_schema(original, contract.output_schema))
+    unfilled = _unfilled(original, specs, contract) if complete_nulls else ()
+    retained = {} if author else _judgments(original, selected_schema(original, contract.output_schema), unfilled=unfilled)
     for path, prior in retained.items():
         try:
             current = _get(result, path)
@@ -342,6 +358,95 @@ def validate_profile(conn, request, profile):
     return origin['profile'] if authority else None
 
 
+def _null_retention_basis(conn, operation_id):
+    """Reuse the earliest paid patch misrejected by the old null lock.
+
+    This is a new interpretation, not a replacement of the failed slot. Later
+    attempts remain recorded and charged; they are not selected by their score.
+    """
+    saved = row(conn, "SELECT * FROM execution_processing WHERE operation_id=? "
+                "AND processor_version='output-correction/v1:1'", (operation_id,))
+    if not saved or saved['status'] != 'invalid':
+        return None
+    fact = json.loads(saved['result_json'] or '{}')
+    if (fact.get('protocol') not in PROTOCOLS or
+            fact.get('diagnostics', {}).get('classification') != 'scientific_revision'):
+        return None
+    from .operations import OperationService
+    from .output import processed_receipt
+    from .output_contract import decode_output
+    from ..domain.live import ModelProfile
+    origin, contract, proof, previous = _origin(conn, operation_id)
+    child = OperationService(conn).get(fact['correction_operation_id'])
+    material = json.loads(child['request']['user'])
+    from .correction import _slot_operations
+    if (material.get('origin_operation_id') != operation_id or material.get('correction_number') != 1
+            or _slot_operations(conn, child['job_id']) != [{'operation_id': child['operation_id']}]):
+        raise FrameworkError('output_correction_receipt_conflict', 'Null recovery must reuse the first original slot')
+    if material['protocol'] != LEGACY_PROTOCOL:
+        previous, _ = normalized(previous, contract, origin['request'], protocol=material['protocol'])
+    specs = material['repair_specification']
+    if not _unfilled(previous, specs, contract):
+        return None
+    validate_request(conn, child['job_id'], child['request'])
+    validate_profile(conn, child['request'], ModelProfile.model_validate(child['profile']))
+    expected = {'correction_operation_id': child['operation_id'], 'protocol': material['protocol'],
+                'number': 1, 'before': previous, 'candidate': previous, 'diagnostics': fact['diagnostics']}
+    if (not strict_equal(fact, expected) or saved['raw_id'] != proof['raw_id'] or
+            saved['processing_id'] != 'process-' + digest([operation_id, proof['raw_id'],
+                'output-correction/v1:1'])[:32]):
+        raise FrameworkError('output_correction_receipt_conflict', 'Null recovery lost its original failed slot')
+    captured = OperationService(conn).captured_response(child['operation_id'])
+    if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
+        return None
+    child_receipt = processed_receipt(conn, child['operation_id'])
+    patches = child_receipt['result']
+    try:
+        apply_fields(previous, patches, specs, contract, complete_nulls=False)
+    except OutputIssue as old:
+        if old.diagnostics != fact['diagnostics']:
+            raise FrameworkError('output_correction_receipt_conflict', 'Original retention failure differs')
+    else:
+        return None
+    try:
+        decoded = decode_output(apply_fields(previous, patches, specs, contract), contract)
+    except OutputIssue:
+        return None  # Another defect is not cured by the null-retention change.
+    value = {**decoded, 'recovery_protocol': NULL_RETENTION,
+        'metadata': {**decoded['metadata'], 'correction_operation_id': child['operation_id'],
+            'correction_number': 1, 'child_request_hash': child['request_hash'],
+            'child_raw_id': child_receipt['raw_id'], 'child_raw_hash': child_receipt['raw_hash'],
+            'original_failed_slot_sha256': digest(saved)}}
+    return origin, contract, proof, child_receipt, value
+
+
+def _null_retention_receipt(conn, operation_id, *, job_id=None, apply=False):
+    from .output import processor, _append, _verify_saved
+    basis = _null_retention_basis(conn, operation_id)
+    if basis is None:
+        return None
+    origin, contract, proof, child, value = basis
+    if job_id:
+        from .operations import OperationService
+        OperationService(conn)._binding(origin, job_id, publish=False)
+    if apply:
+        from .context import require_job
+        from .service import RuntimeService
+        require_job(conn, job_id, publish=True)
+        RuntimeService(conn).check_job_dependencies(job_id)
+        _append(conn, proof, contract, value=value)
+    saved = row(conn, 'SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?',
+                (operation_id, proof['raw_id'], processor(contract, value)))
+    if not saved:
+        return None
+    _verify_saved(saved, proof, contract, value)
+    return {**child, 'result': value['payload'], 'raw_result': proof['result'],
+        'origin_operation_id': operation_id, 'correction_operation_id': child['operation_id'],
+        'correction_number': 1, 'correction_receipt_id': saved['processing_id'],
+        'semantic_validation_required': True,
+        'metadata': {**value['metadata'], 'schema_recovery': NULL_RETENTION}}
+
+
 def correct(client, operation_id, *, job_id, error):
     from .correction import _child, _append, _history
     from .context import job_scope, require_job
@@ -350,6 +455,7 @@ def correct(client, operation_id, *, job_id, error):
     conn = client.db.conn
     origin, contract, proof, previous = _origin(conn, operation_id)
     saved = receipt(conn, operation_id, job_id=job_id)
+    saved = saved or _null_retention_receipt(conn, operation_id, job_id=job_id, apply=True)
     if saved:
         client.last_output_receipt = saved
         return saved['result']
@@ -440,6 +546,9 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
     from .service import RuntimeService
     if not has_table(conn, 'execution_processing'):
         return None
+    recovered = _null_retention_receipt(conn, operation_id, job_id=job_id)
+    if recovered:
+        return recovered
     history = rows(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version LIKE ? ORDER BY processor_version",
                    (operation_id, LEDGER + ':%'))
     values = [r for r in history if json.loads(r['result_json'] or '{}').get('protocol') in PROTOCOLS]
@@ -598,6 +707,11 @@ def preview(conn, operation_id):
     contract = OutputContract.model_validate(operation['request']['output_contract'])
     if not eligible(contract):
         return None
+    recovered = _null_retention_basis(conn, operation_id)
+    if recovered:
+        return {'mode': 'schema_repair', 'status': 'available_to_original_consumer',
+            'recovery_kind': NULL_RETENTION, 'remaining_attempts': 0,
+            'attempt_limit': 2, 'model_calls_required': 0, 'semantic_validation_required': True}
     try:
         saved = receipt(conn, operation_id)
         origin, contract, proof, original = _origin(conn, operation_id, preview=True)

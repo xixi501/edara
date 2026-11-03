@@ -251,3 +251,23 @@ def test_stopped_continuation_rejects_nonengineering_or_unreconciled_state(resea
     db.conn.commit();before=list(db.conn.iterdump())
     assert not recovery.preview(db.conn,parent['execution_id'])['applicable']
     assert list(db.conn.iterdump())==before
+
+
+def test_new_source_can_inspect_but_cannot_run_old_engineering_authority(research, monkeypatch):
+    from edara.framework.policy.route_continuation import repaired_failure_ids
+    from edara.framework.domain.contracts import FrameworkError
+    db,_,_,parent,_,failure,_ = stopped_fixture(research)
+    receipt = apply(db, parent, recovery.preview(db.conn, parent['execution_id']))
+    rt = RuntimeService(db.conn)
+    successor = rt.get_execution(receipt['successor_execution_id'])
+    monkeypatch.setattr('edara.framework.execution.retained_liabilities.active_config', lambda _: successor['config'])
+    assert repaired_failure_ids(db.conn) == {failure['failure_id']}
+    monkeypatch.setattr('edara.framework.version.source_version', lambda: 'different-repair-source')
+    count = db.conn.total_changes
+    assert repaired_failure_ids(db.conn) == set()
+    assert db.conn.total_changes == count
+    rt.control(successor['execution_id'], 'resume', expected_control_revision=successor['control_revision'],
+               idempotency_key='resume-wrong-source')
+    with execution_scope(db, kind='policy', execution_id=successor['execution_id']):
+        with pytest.raises(FrameworkError, match='exact frozen repair source'):
+            repaired_failure_ids(db.conn)

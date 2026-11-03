@@ -198,12 +198,17 @@ def isolated_branch(conn, job_id):
 
 def current(conn, view):
     result = []
+    from .route_continuation import repaired_failure_ids
+    repaired = repaired_failure_ids(conn)
     for value in history(conn):
         if not matching(conn, value, view, recorded_task(conn, value)):
             continue
         if resolved(conn, value):
             continue
-        result.append({**value, 'task': recorded_task(conn, value)})
+        projected = {**value, 'task': recorded_task(conn, value)}
+        if value['failure_id'] in repaired:
+            projected.update(next_action='observe_and_choose', engineering_repair_authorized=True)
+        result.append(projected)
     return result
 
 

@@ -38590,7 +38590,7 @@
         "observation": "Only user AGENTS.md modified. Historical judging inspected at 5246dfbebb^; retain its frozen-submission/denominator principles but use current R2 instead of retired PilotCalls/store_v2."
       },
       "implementation": {
-        "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging. New unsent Plan packets bind resource IDs to their actual inventory and route invalid draft references through existing bounded correction; frozen packets, scientific Review and preparation authority remain unchanged. New unsent QuestionTask schemas conditionally expose the existing ResourceNeed contract for needs_resources, while research decisions retain contextual requirements; invalid task structure uses existing offer-locked correction before dispatch and historical wire contracts stay unchanged. New unsent Plan source-classification schemas will restrict classification to original obligations without an existing verification_stage; already typed obligations retain their authority and frozen historical requests retain their original schema and failure. Invalid new declarations use the existing bounded author correction before consumer dispatch. Post-fix continuation maintenance: an old author request must retain its original wire and failure, but a previously uncorrectable resource/source-classification reference defect may enter the existing unused bounded author-correction slots after the exact original inventory or obligation identities are checked. This replaces the earlier assumption that preserving old contracts required leaving such failures permanently blocked. No original request is resent, no slot or Topic budget is reset, and independent Review remains necessary. Explicit frozen-source recovery is reported separately from the initial attempt.",
+        "boundary": "Authorized $100 development pilot; original research runs remain read-only; offline verification before real generation; GPT-4o required only for external judging. New unsent Plan packets bind resource IDs to their actual inventory and route invalid draft references through existing bounded correction; frozen packets, scientific Review and preparation authority remain unchanged. New unsent QuestionTask schemas conditionally expose the existing ResourceNeed contract for needs_resources, while research decisions retain contextual requirements; invalid task structure uses existing offer-locked correction before dispatch and historical wire contracts stay unchanged. New unsent Plan source-classification schemas will restrict classification to original obligations without an existing verification_stage; already typed obligations retain their authority and frozen historical requests retain their original schema and failure. Invalid new declarations use the existing bounded author correction before consumer dispatch. Post-fix continuation maintenance: an old author request must retain its original wire and failure, but a previously uncorrectable resource/source-classification reference defect may enter the existing unused bounded author-correction slots after the exact original inventory or obligation identities are checked. This replaces the earlier assumption that preserving old contracts required leaving such failures permanently blocked. No original request is resent, no slot or Topic budget is reset, and independent Review remains necessary. Explicit frozen-source recovery is reported separately from the initial attempt. Explicit engineering continuation extends the existing route-continuation receipt to stopped Plan-only executions with recorded local engineering failures, unchanged scientific authority, no uncertain operations and remaining original funds. The original terminal records stay unchanged; a new paused successor binds the repaired source fingerprint, exact failure IDs and current science. Only those original failures become replannable; repeated failure, scientific rejection, correction counters and Topic budget are retained. Original author recovery also permits append-only assessment progress only when all other scientific bindings are exact and no original assessment changed.",
         "commits": [
           "a32d8c8b9aa3be1788e2ef24574bdf0111465f0c",
           "516aad8000f5ddd8171ae3f79717ff42868c5cde"
@@ -38616,7 +38616,10 @@
           "src/edara/framework/policy/plan_revision.py",
           "src/edara/framework/policy/author_contract.py",
           "src/edara/framework/policy/action_contract.py",
-          "src/edara/framework/policy/selection_packet.py"
+          "src/edara/framework/policy/selection_packet.py",
+          "src/edara/framework/policy/technical_recovery.py",
+          "src/edara/framework/policy/route_continuation.py",
+          "src/edara/framework/policy/failure_recovery.py"
         ]
       },
       "acceptance": {
@@ -38631,7 +38634,9 @@
           "tests/framework/test_ideabench_eval.py::test_missing_judge_credentials_leave_new_batch_unstarted",
           "tests/framework/test_plan_resource_references.py::test_unknown_access_is_corrected_as_a_new_draft_and_replay_is_free",
           "tests/framework/test_research_question_requirements.py::test_resource_question_schema_rejects_untyped_needs_before_dispatch",
-          "tests/framework/test_plan_classification_contract.py::test_typed_requirement_echo_is_corrected_and_replay_is_free"
+          "tests/framework/test_plan_classification_contract.py::test_typed_requirement_echo_is_corrected_and_replay_is_free",
+          "tests/framework/test_author_assessment_continuation.py::test_only_additive_assessment_progress_preserves_exact_sent_author_material",
+          "tests/framework/test_route_continuation.py::test_stopped_engineering_successor_preserves_terminal_and_bounds_replan_authority"
         ],
         "historical_backtest": {
           "applicable": false,

@@ -46,7 +46,7 @@ def task_binding(view, decision):
 def _checked(conn, execution_id):
     runtime = RuntimeService(conn)
     execution = runtime.get_execution(execution_id)
-    if execution and execution['status'] == 'completed':
+    if execution and execution['status'] in {'completed', 'stopped'}:
         from .route_continuation import preview as route_preview
         return route_preview(conn, execution_id)
     closed = _closed_step_preview(conn, execution) if execution else None
@@ -420,6 +420,8 @@ def _task_failure_preview(conn, execution):
                        search_limits=config.get('search_limits'), execution_id=execution['execution_id'])
     from .atom_evidence import continuation
     same_inputs = scientific_binding(observation) == scientific_binding(current)
+    if not same_inputs:
+        same_inputs = _author_assessment_progress(conn, failed_job, decision, observation, current)
     if not same_inputs and decision.get('action') == 'seek_evidence':
         same_inputs = continuation(conn, failed_job, decision, observation, current)
     if not same_inputs:
@@ -448,6 +450,39 @@ def _task_failure_preview(conn, execution):
         'next_action':'resume_original_consumer_after_engineering_repair', 'worker_started':False,
         'next_control':'resume', 'applied_state':'paused', 'reset_recovery_count':False}
     return {**value, 'preview_id':digest(value), 'applicable':True, 'blocking_reasons':[]}
+
+
+def _author_assessment_progress(conn, job_id, decision, before, after):
+    """Append-only assessments do not change an already frozen author packet.
+
+    They remain visible to subsequent Policy decisions. This only lets the old
+    draft reach its original consumer and independent Review, not acceptance.
+    """
+    if decision.get('action') != 'author_artifact':
+        return False
+    old, current = scientific_binding(before), scientific_binding(after)
+    original_assessments = old.pop('assessments')
+    current_assessments = current.pop('assessments')
+    if old != current or any(item not in current_assessments for item in original_assessments):
+        return False
+    additions = [item for item in current_assessments if item not in original_assessments]
+    if not additions:
+        return False
+    for item in additions:
+        job = row(conn, 'SELECT kind,status FROM jobs WHERE job_id=?', (item.get('job_id'),))
+        if not job or job['status'] != 'done' or job['kind'] != 'policy_assess_evidence':
+            return False
+    # Only an already sent author, whose material cannot be rebuilt from the
+    # newer assessment, may use this exception. All source/version bindings above
+    # still have to match exactly.
+    saved = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION ALL '
+        'SELECT j.job_id FROM jobs j JOIN b ON j.parent_job_id=b.job_id) '
+        'SELECT o.request_json FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id '
+        'JOIN b ON b.job_id=o.job_id WHERE c.kind=?', (job_id, 'policy_author_' + decision.get('artifact_kind', '')))
+    if len(saved) != 1:
+        return False
+    packet = json.loads(json.loads(saved[0]['request_json'])['user'])
+    return not any(key in packet for key in ('assessments', 'evidence_assessments'))
 
 
 @scoped_read

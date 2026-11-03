@@ -12,6 +12,8 @@ Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需
 
 已有 attempt 必须显式 `--resume`，保持原参数、源码及原 R2 运行；终态直接返回原结果。unknown 走原结果核对，不能重发。需要修复时保存原失败与费用，另立注明源码版本的运行批次/原生恢复分支，不覆盖输入或把不同配置拼成一次成功。12 个固定题依次运行，前两题核对共同工程故障后再继续；长任务用具名 tmux，另存工作目录、日志和恢复命令。tmux 不负责容器重启恢复。
 
+对已经 stop 的工程中断，不能直接 resume 或把旧状态改成 failed。使用 technical-recovery-preview 核对原失败、停止确认、当前科学绑定、无 owner／在途／unknown，以及原剩余预算；technical-recover 通过 route-continuation 创建新的 paused 后继，记录确切修复源码指纹，随后对后继 resume。继续使用原 Topic、round、模型和评审权限，保留已付费阶段成果。原作者失败之后若只追加了证据评估，原生恢复可接回原冻结草稿；修改、删除旧评估或改变来源、版本、授权时仍拒绝。恢复阶段与初次失败分别报告；不能重建 attempt 或替换原导出。
+
 全部生成终止后运行 `edara-bench ideabench-export --case FROZEN/public/CASE.json --root RUNS --output EXPORTS`，将未完成题也冻结为缺失。导出只读研究库，不初始化或改写资格。GPT-4o 缺少配置只阻断付费外评，不阻断已授权的生成。独立外评不能修改生成结果，也不能向未结束的 run 反馈分数。
 
 `ideabench-freeze-evaluation --batch FROZEN --official-data SOURCE --exports EXPORTS --output EVALUATION` 绑定全部题目的确切导出，并对固定官方数据重新核验参考答案。导出携带原 attempt 与源码版本，不同源码 cohort 分开汇总；`ideabench-judge --bundle EVALUATION/bundle.json --official-source OFFICIAL_EVALUATORS --profile JUDGE.json --output JUDGE_RESULTS` 核验固定官方源码 blob 后原样发送三项评委提示。每题外评上限 1 美元，12 题至多 12 美元。只接受显式配置的 GPT-4o 或其日期快照；如渠道返回不同日期标识，必须事先在 `text_response_model_aliases` 中声明。请求模型、返回模型、原文、日期、参数和费用全部保留。解析无效、截断或 unknown 不触发重新评分；unknown 保持占款。

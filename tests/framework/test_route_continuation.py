@@ -167,3 +167,87 @@ def test_continuation_transaction_rolls_back_if_successor_cannot_pause(research,
     with pytest.raises(FrameworkError, match='No successor'):
         apply(db, parent, proposed)
     assert list(db.conn.iterdump()) == before
+
+
+def stopped_fixture(research, *, category='engineering'):
+    from edara.framework.execution.context import job_scope
+    from edara.framework.policy.entrypoints import start_job, finish_job
+    from edara.framework.policy.failure_recovery import capture
+    from edara.framework.policy.research_observation import snapshot
+    db, service, contract = research
+    ensure_schema(db)
+    service.apply_review_policy(service.review_policy_preview(LIGHT_POLICY),
+        idempotency_key='bootstrap-light', execution_context={'source':'test','actor':'bootstrap'})
+    science = PolicyScienceService(db.conn); science.initialize(); science.ensure_mandate(contract['version_id'])
+    runtime = RuntimeService(db.conn); runtime.initialize()
+    config = {**PLAN_CONFIG, 'author_review_routing':'author-review/v1'}
+    parent = runtime.submit({'kind':'policy','policy_run_id':'old-policy'}, idempotency_key='old-policy',
+        source='cli', config=config, budget_microusd=1_000_000)
+    eid = parent['execution_id']
+    with execution_scope(db, kind='policy', execution_id=eid):
+        science.configure_research_tree(config,eid)
+        plan, _ = chain(db,service,contract,science)
+        saved_author(db,plan,identity='saved-plan')
+        view = snapshot(db.conn,protocol='research/offers-v2',execution_id=eid)
+        job = start_job(db,kind='fixture_broken_reader',phase='fixture',payload={})
+        with job_scope(db,job):
+            error = RuntimeError('An offline verified local read guard defect') if category=='engineering' else FrameworkError(
+                'fixture_scientific_failure','Keep the scientific refusal',classification='science')
+            failure = capture(db.conn,{'action':'seek_evidence'},view,error,job_id=job)
+            finish_job(db,job,status='blocked',result={'failure':failure},error=str(error))
+        db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,max_steps,budget_microusd,"
+            "config_sha256,config_json,execution_id,status,started_at,ended_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            ('old-policy',str(db.path.parent),'fake','fixture',0,1_000_000,parent['config_sha256'],
+             canonical(parent['config']),eid,'stopped',now(),now()))
+        db.conn.commit()
+        runtime.control(eid,'stop',expected_control_revision=0,idempotency_key='engineering-stop')
+    return db,service,science,runtime.get_execution(eid),plan,failure,view
+
+
+def test_stopped_engineering_successor_preserves_terminal_and_bounds_replan_authority(research):
+    from edara.framework.policy.failure_recovery import current, blocked
+    from edara.framework.research.fake import fake_reviewers
+    from tests.framework.test_policy_research_loop import ControlledPolicyLoop, ObservingPolicy, TracingDispatcher
+    db,service,science,parent,plan,failure,view = stopped_fixture(research)
+    before=old_records(db,parent); money=RuntimeService(db.conn).budget()
+    proposed=recovery.preview(db.conn,parent['execution_id'])
+    assert proposed['applicable'],proposed
+    assert proposed['pending_repair']['failure_ids']==[failure['failure_id']]
+    receipt=apply(db,parent,proposed)
+    rt=RuntimeService(db.conn); successor=rt.get_execution(receipt['successor_execution_id'])
+    assert old_records(db,parent)==before and rt.budget()==money
+    assert successor['budget']['limit_microusd']==min(money['available_microusd'],parent['budget']['available_microusd'])
+    rt.control(successor['execution_id'],'resume',expected_control_revision=successor['control_revision'],idempotency_key='resume-new')
+    with execution_scope(db,kind='policy',execution_id=successor['execution_id']):
+        projected=current(db.conn,view)
+        assert projected[0]['engineering_repair_authorized']
+        assert not blocked({'task_failures':projected},'seek_evidence',None,[])
+        rt.control(successor['execution_id'],'pause',expected_control_revision=successor['control_revision']+1,idempotency_key='pause-after-projection')
+    paused=rt.get_execution(successor['execution_id'])
+    rt.control(successor['execution_id'],'resume',expected_control_revision=paused['control_revision'],idempotency_key='resume-for-review')
+    policy=ObservingPolicy(lambda _: pytest.fail('Review the saved Plan before another Policy decision'))
+    dispatcher=TracingDispatcher(db.path.parent,mode='fake',reviewers=fake_reviewers(db))
+    versions=db.fetchone('SELECT COUNT(*) n FROM research_versions')['n']
+    result=ControlledPolicyLoop(db.path.parent,policy,dispatcher,mode='fake',execute=True,audit_model=policy,
+        max_steps=1,budget_microusd=successor['budget']['limit_microusd'],execution_id=successor['execution_id'],
+        run_id=successor['command']['policy_run_id'],resume=True).run()
+    assert result['status']=='paused',result
+    assert service.eligibility(plan['version_id'])['qualification']=='eligible'
+    assert db.fetchone('SELECT COUNT(*) n FROM research_versions')['n']==versions
+    assert service.get_version(plan['version_id'])['version_id']==plan['version_id']
+    after=old_records(db,parent)
+    for name, records in before.items():
+        assert after[name][:len(records)]==records
+
+
+@pytest.mark.parametrize('defect',['science','unknown','active_owner','no_funds','unacknowledged_stop'])
+def test_stopped_continuation_rejects_nonengineering_or_unreconciled_state(research,defect):
+    db,_,_,parent,_,_,_=stopped_fixture(research,category='science' if defect=='science' else 'engineering')
+    if defect=='unknown':
+        db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,request_json,cost_microusd,held_microusd,created_at,updated_at) VALUES('unknown','old','fixture','fake','fixed','unknown',1,'{}',0,0,'now','now')")
+    elif defect=='active_owner':db.execute("UPDATE execution_owner SET owner_id='active',expires_at=9999999999 WHERE singleton=1")
+    elif defect=='no_funds':db.execute("UPDATE execution_scopes SET limit_microusd=0 WHERE scope_id='topic'")
+    elif defect=='unacknowledged_stop':db.execute("UPDATE execution_state SET acknowledged_revision=0 WHERE execution_id=?",(parent['execution_id'],))
+    db.conn.commit();before=list(db.conn.iterdump())
+    assert not recovery.preview(db.conn,parent['execution_id'])['applicable']
+    assert list(db.conn.iterdump())==before

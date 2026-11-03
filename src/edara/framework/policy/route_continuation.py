@@ -30,6 +30,8 @@ def preview(conn, execution_id):
     from .science import PolicyScienceService
     runtime = RuntimeService(conn)
     parent = runtime.get_execution(execution_id)
+    if parent and parent['status'] == 'stopped':
+        return _stopped_preview(conn, parent, runtime)
     _require(current_context(conn) is None, 'A worker cannot authorize its own terminal continuation')
     _require(parent and parent['command'].get('kind') == 'policy' and parent['status'] == 'completed'
              and (parent.get('result') or {}).get('status') == 'inconclusive',
@@ -85,6 +87,76 @@ def preview(conn, execution_id):
         'scientific_acceptance': False, 'worker_started': False, 'next_control': 'resume',
         'applied_state': 'new_successor_paused'}
     return {**value, 'preview_id': digest(value)}
+
+
+def _stopped_preview(conn, parent, runtime):
+    """An explicit command may continue repaired engineering work after a stop.
+
+    Keep the old execution terminal; bind a paused successor to the current
+    science and exact old failures instead of editing their historical states.
+    """
+    from .failure_recovery import history, resolved
+    from .research_observation import scientific_binding, snapshot
+    from ..execution.retained_liabilities import unresolved
+    from ..version import source_version
+    eid = parent['execution_id']; config = parent['config']
+    _require(current_context(conn) is None, 'A worker cannot authorize its own stopped continuation')
+    _require(parent['command'].get('kind') == 'policy' and parent['desired_control'] == 'stop'
+             and parent['acknowledged_revision'] == parent['control_revision'], 'Retain the acknowledged original stop')
+    _require(digest(config) == parent['config_sha256'] and config.get('authorization_scope') == research_tree.PLAN_SCOPE,
+             'Retain the frozen Plan-only authority')
+    rid = research_rounds.active_id(conn)
+    _require(config.get('round_id') == rid == research_rounds.scope_id(conn), 'Retain the original active round')
+    runtime.assert_quiescent()
+    owner = row(conn, 'SELECT owner_id FROM execution_owner WHERE singleton=1')
+    _require(not owner or not owner['owner_id'], 'Release the previous worker before continuation')
+    _require(not unresolved(conn, include_not_sent=True), 'Reconcile original operations before continuation')
+    active = rows(conn, "SELECT e.execution_id FROM execution_state e JOIN jobs j ON j.job_id=e.execution_id "
+        "WHERE json_extract(j.payload,'$.kind')='policy' AND json_extract(e.config_json,'$.round_id') IS ? "
+        "AND j.status IN ('queued','running','draining','paused','waiting')", (rid,))
+    _require(not active, 'Another Policy execution already owns this round')
+    _require(not row(conn, "SELECT 1 FROM jobs WHERE execution_id=? AND status IN ('running','queued')", (eid,)),
+             'All original jobs must be quiescent')
+    run = row(conn, 'SELECT * FROM policy_runs WHERE execution_id=? ORDER BY rowid DESC LIMIT 1', (eid,))
+    _require(run is not None, 'The original Policy run is required')
+    failures = [f for f in history(conn) if f.get('category') == 'engineering' and f.get('side_effects') == 'recorded'
+                and f.get('next_action') == 'isolate_and_replan' and not resolved(conn, f)
+                and row(conn, 'SELECT 1 FROM jobs WHERE job_id=? AND execution_id=?', (f['job_id'], eid))]
+    _require(failures, 'A recorded unresolved engineering failure is required; scientific stops are not reopened')
+    _require(research_tree.configuration(conn)['execution_id'] == eid, 'Continue only the current original route owner')
+    budget = runtime.budget(); remaining = min(budget['available_microusd'] or 0, parent['budget']['available_microusd'] or 0)
+    _require(not budget['blocked'] and not parent['budget']['blocked'] and remaining > 0, 'Retain remaining original funds')
+    view = snapshot(conn, protocol=config.get('policy_protocol'), research_scope=config.get('research_scope'),
+                    search_limits=config.get('search_limits'), execution_id=eid)
+    repair = {'kind': 'engineering_stop', 'failure_ids': [f['failure_id'] for f in failures],
+              'source_version': source_version(), 'scientific_binding_sha256': digest(scientific_binding(view))}
+    facts = {'protocol': PROTOCOL, 'execution_id': eid, 'round_id': rid,
+        'control_revision': parent['control_revision'], 'predecessor_config_sha256': parent['config_sha256'],
+        'predecessor_command_sha256': digest(parent['command']), 'original_run_sha256': digest(run),
+        'original_failures': failures, 'pending_repair': repair, 'topic_budget': budget, 'parent_budget': parent['budget']}
+    marker = {'protocol': PROTOCOL, 'predecessor_execution_id': eid, 'binding_sha256': digest(facts),
+              'expected_control_revision': parent['control_revision'], 'engineering_repair': repair}
+    successor_config = {**config, FIELD: marker, 'engineering_predecessor_execution_id': eid}
+    command = {**parent['command'], 'policy_run_id': 'policy-' + digest(marker)[:16]}
+    value = {**facts, 'config': successor_config, 'command': command, 'budget_microusd': remaining,
+        'recovery_kind': 'terminal_route_continuation', 'applicable': True, 'model_calls_required': 0,
+        'old_terminal_preserved': True, 'holds_released': False, 'budget_granted': False,
+        'scientific_acceptance': False, 'worker_started': False, 'next_control': 'resume',
+        'applied_state': 'new_successor_paused'}
+    return {**value, 'preview_id': digest(value)}
+
+
+def repaired_failure_ids(conn):
+    """Only a receipted successor can replan the named engineering failures."""
+    from ..execution.retained_liabilities import active_config
+    from ..version import source_version
+    config = active_config(conn)
+    repair = (config.get(FIELD) or {}).get('engineering_repair')
+    if not repair:
+        return set()
+    validate_retention(conn, config)
+    _require(repair['source_version'] == source_version(), 'Resume using the exact frozen repair source')
+    return set(repair['failure_ids'])
 
 
 def validate_submission(conn, command, config, *, source=None, budget_microusd=None):

@@ -67,6 +67,11 @@ def pending(conn, research, *, run_id=None):
         if not head or head["version_id"] != identity or research._version_issues(version):
             continue
         qualification = research.eligibility(identity)
+        if qualification.get("qualification") == "stale":
+            # Changed inherited duties need a new, explicitly bound child.
+            # Reviewing the immutable old draft cannot repair that dependency;
+            # leave its required repair actions to the existing Policy menu.
+            continue
         if qualification.get("review_completed"):
             continue
         if any(research.eligibility(dep['version_id'])['qualification'] != 'eligible'

@@ -404,6 +404,8 @@ Plan 范围只有设计权限。profile、runtime 和实际资源/环境/Impleme
 
 固定路由先消费当前任务相关原结果，再安排未审稿Review、普通核心拒绝Designer修订、合格Plan的已授权准备。最后才把真正的科学选择交Policy。`implement_experiment`程序步骤不购买decision/audit，同execution和确切Plan继续原任务及scope。技术等待仅关联当前对象、精确依赖和原作者父链；无关旧Idea失败退出当前阻塞投影，原失败仍可查看，R2的unknown、未结算责任、控制及财务冻结不受过滤影响。
 
+待审稿的资格若为 `stale`，自动 Review 路由将其交回现有 Policy 修复菜单。例如父版本重新评审后新增继承义务，旧子版本必须先显式绑定这些义务；重新评审不可变旧稿无法完成这种修复。旧稿的 `revise_requirements` 等诊断、原评审和费用保留，修订后的新版本仍须独立 Review。该路由修复不改变依赖失效范围，也不自动接受或改写继承义务。
+
 合格Plan的科学重开使用`qualified-plan-reopen/v1`：reopen_basis固定目标版本、已保存新来源、类型、影响字段和理由。程序检查Review之后的时间、来源内容hash、适用版本及重复消费；原准备发现、准入新证据或明确用户变更才可成为来源。改写旧担忧、换step、重命名同一证据不产生新依据。技术错误和资源不足走原等待机制；科学修改由Designer提出并单人独立Review，原样/keep_plan仍不改变科学资格。
 
 新作者契约`experiment-plan-design/v4`沿用顶层整体替换，新增`requirement_classifications`和受限`definition_moves`，新稿标记`plan-design/v2`。要求分类只能引用原ID、阶段和理由；拆分使用原文精确片段且完整覆盖、不重叠，不能写一段加强后的规范文本。原要求和派生项按original_requirement_id聚合，分别显示设计满足/待修改、准备待验收、执行待授权及未分类。旧requirement_interpretations保留历史身份；新稿不把它们当作用户原义务，新科学提议必须明确修订。

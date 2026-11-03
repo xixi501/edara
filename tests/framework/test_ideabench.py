@@ -151,9 +151,19 @@ def test_native_attempt_bootstrap_replay_and_missing_export(case,tmp_path):
 
 
 def test_frozen_pilot_cannot_expand_scope_or_per_case_budget(case):
-    for config in ({'budget_microusd':CAP+1},{'authorization_scope':'research_preparation'},
+    for config in ({'budget_microusd':CAP+1}, {'budget_microusd':0}, {'budget_microusd':True},
+                   {'authorization_scope':'research_preparation'},
                    {'policy_guidance_version':'unreviewed'}, {'rubric_policy':'stage-rubrics/v1'}):
         with pytest.raises(FrameworkError):case_config(case,config,mode='live')
+
+
+def test_partial_freeze_is_rejected_before_bootstrap_or_calls(case,tmp_path):
+    from edara.framework.policy.runtime import freeze_runtime_config
+    partial = freeze_runtime_config({'mode':'fake'})
+    assert 'atom_evidence_limits' not in partial
+    with pytest.raises(FrameworkError, match='partially frozen'):
+        run_case(case,tmp_path/'runs',partial,mode='fake')
+    assert not (tmp_path/'runs').exists()
 
 
 def test_input_clarification_is_explicit_and_does_not_change_source_boundary(case):
@@ -250,3 +260,14 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
     replay=run_case(case,tmp_path/'runs',pilot_config,mode='fake',resume=True,bootstrap_options=options,runtime_factory=factory)
     assert replay['replayed']
     assert export_case(case,tmp_path/'runs',tmp_path/'export')==exported
+
+
+def test_complete_frozen_case_retains_search_and_reduced_budget(case,tmp_path):
+    config = case_config(case, {'budget_microusd':CAP-250_000,
+        'policy_guidance_version':'goal-context/v2','rubric_policy':'stage-rubrics/v4',
+        'scope_guidance_version':'scope-calibration/v2',
+        'benchmark_output_guidance_version':'concise-hypothesis/v1'}, mode='fake')
+    assert config['atom_evidence_limits'] and config['runtime_config_schema']=='execution-config/v1'
+    test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,config)
+    exported=json.loads((tmp_path/'export'/(case['case_id']+'.json')).read_text())
+    assert exported['budget']['limit_microusd']==CAP-250_000

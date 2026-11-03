@@ -62,7 +62,10 @@ def case_config(case, config, *, mode):
     from ..policy.guidance import SCOPE_VERSIONS
     if config.get('scope_guidance_version') not in (None, *SCOPE_VERSIONS):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen scope guidance')
-    expected = {'mode':mode, 'budget_microusd':CAP, 'policy_protocol':'research/offers-v2',
+    budget = config.get('budget_microusd', CAP)
+    if type(budget) is not int or not 0 < budget <= CAP:
+        raise FrameworkError('benchmark_config_invalid', 'A case budget must be positive and cannot exceed the pilot cap')
+    expected = {'mode':mode, 'budget_microusd':budget, 'policy_protocol':'research/offers-v2',
         'policy_guidance_version':guidance, 'authorization_scope':'research_plan',
         'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':'plan_reviewed'},
         'evidence_search_policy':SEARCH_POLICY, 'author_review_routing':'author-review/v1',
@@ -70,7 +73,12 @@ def case_config(case, config, *, mode):
     for key, value in expected.items():
         if key in config and config[key] != value:
             raise FrameworkError('benchmark_config_invalid', 'Pilot configuration mismatch: '+key)
-    return freeze_runtime_config({**config, **expected})
+    frozen = freeze_runtime_config({**config, **expected})
+    if not frozen.get('atom_evidence_limits'):
+        raise FrameworkError('benchmark_config_invalid',
+            'A partially frozen configuration omits required atom-evidence search. '
+            'Freeze the complete case configuration before starting a new attempt; saved attempts remain unchanged.')
+    return frozen
 
 
 def run_case(case_path, root, config, *, mode='live', resume=False,
@@ -78,6 +86,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
     """Consume only a public case. No evaluation-directory path is accepted."""
     case = load_case(case_path)
     config = case_config(case, config, mode=mode)
+    budget = config['budget_microusd']
     base = Path(root).resolve() / case['case_id']
     request = {'protocol':'ideabench-native-attempt/v1', 'case_sha256':digest(case),
                'config':config, 'policy_run_id':'policy-'+digest(case['case_id'])[:24],
@@ -105,7 +114,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         options.update(planner_profile=load_profile(config.get('topic_model_config') or config['policy_model_config']),
                        audit_profile=load_profile(config['audit_model_config']))
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
-        budget_microusd=CAP, idempotency_key='ideabench-startup:'+case['case_id'], resume=resume,
+        budget_microusd=budget, idempotency_key='ideabench-startup:'+case['case_id'], resume=resume,
         user_constraints=input_constraints(config),
         out_of_scope=['Executing experiments or claiming unperformed results.'],
         planning_context=json.dumps({'source_type':'provided_reference_abstracts', 'references':case['references']}, ensure_ascii=False),
@@ -167,7 +176,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         raise FrameworkError('benchmark_config_invalid', 'Runtime fixture injection is fake-only')
     runtime = (runtime_factory or build)(workspace, config)
     try:
-        loop = PolicyLoop(workspace, runtime.policy, runtime.dispatcher, mode=mode, budget_microusd=CAP,
+        loop = PolicyLoop(workspace, runtime.policy, runtime.dispatcher, mode=mode, budget_microusd=budget,
             allow_new_version=True, execute=True, audit_model=runtime.audit, config=config,
             run_id=request['policy_run_id'], resume=bool(previous))
         result = loop.run()

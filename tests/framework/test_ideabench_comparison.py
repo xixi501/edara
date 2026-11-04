@@ -58,6 +58,47 @@ def test_dual_parser_retains_official_result_without_accepting_ambiguous_scores(
     assert 'official' in parsed and 'strict' in parsed
 
 
+@pytest.mark.parametrize('rating,valid,score', [
+    ('2', True, 2), ('3/10', True, 3), ('7.5/10', True, 7),
+    ('11', False, None), ('0', False, None), ('7 or 8', False, None),
+    ('7; confidence 8', False, None), ('NaN', False, None),
+])
+def test_whole_bold_rating_is_opt_in_and_preserves_official_extraction(rating, valid, score):
+    raw = '**Rating: '+rating+'**\n\n**Explanation:** A **bounded** distinction.'
+    old = ev.parse_dual('idea_overlap', raw)
+    new = ev.parse_dual('idea_overlap', raw, parser_version=ev.MARKDOWN_PARSER)
+    assert old['status'] == 'invalid' and old['parser_version'] == ev.DUAL_PARSER
+    assert new['status'] == ('valid' if valid else 'invalid')
+    assert new.get('score') == score
+    assert new['official'] == old['official']
+    assert ev.parse_dual('idea_overlap', raw) == old
+    if valid:
+        assert new['strict']['score'] == float(rating.split('/')[0])
+        assert new['strict']['explanation'] == 'A **bounded** distinction.'
+
+
+@pytest.mark.parametrize('raw', [
+    '**Rating: 4\n**Explanation:** Unclosed rating.',
+    '**Rating: 4**\n**Rating: 5**\n**Explanation:** Duplicate.',
+    '**Rating: 4**\nNo explanation label.',
+    '**Rating: 4**\n**Explanation:**',
+])
+def test_markdown_parser_does_not_repair_ambiguous_or_truncated_answers(raw):
+    assert ev.parse_dual('idea_overlap', raw, parser_version=ev.MARKDOWN_PARSER)['status'] == 'invalid'
+
+
+def test_markdown_reparse_does_not_change_ranking_validation():
+    for raw in ('1. Hypothesis B: First.\n2. Hypothesis A: Second.',
+                '1. Hypothesis B: First.\n2. Hypothesis B: Repeated.',
+                '1. Hypothesis A: Only.'):
+        old = ev.parse_dual('novelty', raw)
+        new = ev.parse_dual('novelty', raw, parser_version=ev.MARKDOWN_PARSER)
+        assert {k:v for k,v in new.items() if k != 'parser_version'} == {
+            k:v for k,v in old.items() if k != 'parser_version'}
+    with pytest.raises(FrameworkError, match='Unknown parser'):
+        ev.parse_dual('idea_overlap', 'Rating: 4\nExplanation: Valid.', parser_version='unknown')
+
+
 def test_comparison_binding_budget_and_arm_isolation(bundle, protocol, tmp_path, monkeypatch):
     cases, _, _ = ib.build_sample(*fixture_release())
     for case in cases: ib.publish(tmp_path/'frozen/public'/(case['case_id']+'.json'), case)

@@ -19,6 +19,7 @@ OFFICIAL_BLOBS = {'evaluate_hypotheses.py':'12a3db34e61e477a9907535cfa1e9c6a2b73
 BUNDLE = 'ideabench-frozen-evaluation/v1'
 COMPARISON_BUNDLE = 'ideabench-frozen-evaluation/v2'
 DUAL_PARSER = 'official-and-strict/v1'
+MARKDOWN_PARSER = 'official-and-strict/v2'
 
 
 def load_protocol(directory):
@@ -70,12 +71,16 @@ def parse_ranking(raw):
     return {'status':'valid','score':ranking.index('A')/(len(ranking)-1),'ranking':ranking}
 
 
-def parse_dual(metric, raw):
+def parse_dual(metric, raw, *, parser_version=DUAL_PARSER):
     """Pinned official extraction plus independent bounded, unambiguous checks.
 
     Reproduces the pure parser operations in the blob-verified official sources;
     the unmodified reply and both results are retained, including disagreements.
+    Saved requests keep v1. The opt-in v2 also accepts a bold whole rating line;
+    callers must save its interpretation separately from the original result.
     """
+    if parser_version not in {DUAL_PARSER, MARKDOWN_PARSER}:
+        raise FrameworkError('benchmark_evaluation_invalid', 'Unknown parser version')
     if metric == 'idea_overlap':
         try:
             part = raw.split('Rating:')[1].strip()
@@ -87,6 +92,9 @@ def parse_dual(metric, raw):
         official = {'score': int(found[0]) if found else None, 'rating': rating, 'explanation': explanation}
         normalized = re.sub(r'\*\*(Rating|Explanation):\*\*', r'\1:', raw)
         normalized = re.sub(r'\*\*(Rating|Explanation)\*\*:', r'\1:', normalized)
+        if parser_version == MARKDOWN_PARSER:
+            normalized = re.sub(r'(?m)^([ \t]*)\*\*(Rating:[^\r\n*]+)\*\*[ \t]*(?=\r?$)',
+                                r'\1\2', normalized)
         strict = parse_overlap(normalized)
     else:
         ranking = re.findall(r'Hypothesis ([A-Z]):', raw)
@@ -101,7 +109,7 @@ def parse_dual(metric, raw):
     score = official['score']
     bounded = isinstance(score, (float, int)) and math.isfinite(score) and (
         1 <= score <= 10 if metric == 'idea_overlap' else 0 <= score <= 1)
-    result = {'parser_version': DUAL_PARSER, 'official': official, 'strict': strict,
+    result = {'parser_version': parser_version, 'official': official, 'strict': strict,
               'status': 'valid' if bounded and strict['status'] == 'valid' else 'invalid'}
     if result['status'] == 'valid':
         result['score'] = score

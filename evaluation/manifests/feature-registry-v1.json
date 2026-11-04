@@ -39778,7 +39778,7 @@
     {
       "feature_id": "P333-X144",
       "title": "AI Idea Bench native development batch and sealed failure delivery",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -39836,7 +39836,9 @@
       },
       "implementation": {
         "boundary": "Benchmark intake and observation only; scientific action selection and accounting remain native.",
-        "commits": [],
+        "commits": [
+          "627a5b44ddafdcb33db4e435130457c0a489b54a"
+        ],
         "paths": [
           "src/edara/framework/bench/aiib.py",
           "src/edara/framework/bench/aiib_batch.py",
@@ -39868,10 +39870,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "627a5b44ddafdcb33db4e435130457c0a489b54a",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/aiib-native-preparation-20261105.json",
+        "schema_version": "edara.aiib-native-preparation/v1",
+        "sha256": "590b25107f50e03bb3710382ed824c791753eb6d26eb5a7ae0de2d3b889c4eae",
+        "verdict": true,
+        "verdict_field": "offline_boundaries"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "627a5b44ddafdcb33db4e435130457c0a489b54a"
+        ],
         "preserve_evidence": true
       }
     }

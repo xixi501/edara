@@ -18,6 +18,10 @@ from .guidance import VERSIONS as GUIDANCE_VERSIONS
 def _parser():
     p = argparse.ArgumentParser(description="E-DARA mission policy planner/executor")
     c = p.add_subparsers(dest="command", required=True)
+    deliver = c.add_parser('deliver', help='Export saved progress without running models or changing research')
+    deliver.add_argument('--workspace', type=Path, required=True)
+    deliver.add_argument('--output', type=Path, required=True)
+    deliver.add_argument('--run', help='Exact Policy run ID; otherwise the selected active round')
     for name in ('research-round-preview', 'research-round-start'):
         command = c.add_parser(name)
         command.add_argument('--workspace', type=Path, required=True)
@@ -325,6 +329,11 @@ def _research_round_command(args):
 def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == 'deliver':
+            from .delivery import export
+            result = export(args.workspace, args.output, policy_run_id=args.run)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         if args.command in {'research-round-preview', 'research-round-start'}:
             result = _research_round_command(args)
             print(json.dumps(result, ensure_ascii=False, indent=2))

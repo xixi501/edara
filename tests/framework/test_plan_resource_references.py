@@ -118,6 +118,7 @@ def test_saved_plan_packet_keeps_its_original_schema_and_wire(env):
     db, client, responses, sent, _ = env
     new = packet(); old = deepcopy(new)
     old.pop('resource_reference_contract'); old['authoring_guidance'] = 'Frozen previous guidance.'
+    old.pop('plan_field_guidance_version'); old['field_ownership'] = {'seeds': 'Frozen old seed guidance.'}
     old['output_schema'] = plan_output_schema(old)
     assert old['output_schema'] != new['output_schema']
     responses.append(value())

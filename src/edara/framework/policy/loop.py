@@ -1200,6 +1200,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
 
     def run(self):
         owns = current_context(self.db.conn) is None
+        result = None
         try:
             with execution_scope(self.db, kind="policy", config=self.config, budget_microusd=self.budget_microusd,
                                  source="system", actor="policy-commander", execution_id=self.execution_id) as execution:
@@ -1232,7 +1233,19 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     self._run_status("paused_budget" if error.code == "budget_exceeded" else "waiting", error)
                     raise
                 status = execution["status"]
-                return self._run_status("paused_budget" if error.code == "budget_exceeded" else status, error)
+                result = self._run_status("paused_budget" if error.code == "budget_exceeded" else status, error)
+                return result
             raise
         finally:
             self.db.close()
+            if result is not None:
+                try:
+                    from .delivery import export
+                    result['delivery'] = export(self.workspace, self.workspace / 'deliveries', policy_run_id=self.run_id)
+                except Exception as error:
+                    # A disk/projection failure must not replace the original
+                    # research outcome or trigger another scientific attempt.
+                    import logging
+                    result['delivery_error'] = {'code': getattr(error, 'code', type(error).__name__),
+                                                'message': str(error)}
+                    logging.getLogger(__name__).warning('Saved progress export failed: %s', error)

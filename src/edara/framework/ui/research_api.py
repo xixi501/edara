@@ -208,6 +208,16 @@ def register_research_routes(app, get_workspace):
                     "workbench_snapshot_token": value["snapshot_token"],
                     "requires_live_mode": value["requires_live_mode"]}
 
+    @app.get("/api/runs/{run_id}/research-delivery")
+    def research_delivery(run_id: str, format: str = 'json'):
+        from ..policy.delivery import snapshot, render_html
+        from fastapi.responses import HTMLResponse
+        if format not in {'json', 'html'}:
+            raise HTTPException(422, 'format must be json or html')
+        with _read_service(get_workspace(run_id)) as service:
+            value = snapshot(service.conn)
+        return HTMLResponse(render_html(value)) if format == 'html' else value
+
     @app.get("/api/runs/{run_id}/artifacts/{artifact_id}/versions")
     def artifact_versions(run_id: str, artifact_id: str):
         with _read_service(get_workspace(run_id)) as service:

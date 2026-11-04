@@ -11997,5 +11997,177 @@
         "location": "workspace-only; contains model responses or run provenance"
       }
     ]
+  },
+  "offline_closeout_20261104": {
+    "status": "offline_verified_no_paid_run",
+    "baseline_commit": "2283f3d0434e3c05f9f6643e89aa8b93e1fb279c",
+    "offline_boundaries": true,
+    "scope": [
+      "Existing R2 bounded correction, task isolation and replay, without another recovery framework.",
+      "Read-only delivery of saved versions, exact dependencies, evidence, reviews, scientific history, runtime and cumulative budget.",
+      "Minimal new Plan field guidance; old saved prompts and scientific bindings retain authority.",
+      "No added Policy/rubrics Gate, no automatic candidate activation, no new benchmark."
+    ],
+    "changes": [
+      "CLI deliver, read-only workbench endpoint and Policy-return JSON/HTML delivery.",
+      "Atomic content-addressed publication; delivery failures do not replace research outcomes.",
+      "Plan guidance metadata is excluded only from current-versus-saved request comparison; replay still uses exact original request."
+    ],
+    "verification": [
+      {
+        "name": "initial_delivery_and_plan_contracts",
+        "passed": 46,
+        "failed": 0,
+        "seconds": 3.08,
+        "log_sha256": "6774c6ba8782362f5617fcaf446e6b03e6548bb5ca393b9dcbed08872868440f"
+      },
+      {
+        "name": "recovery_with_private_saved_raw_adapter",
+        "passed": 479,
+        "failed": 9,
+        "seconds": 43.48,
+        "resolution": "Eight private replay-adapter failures (non-native preparse and undersized fake context); one new Plan guidance replay mismatch. Original failures retained; adapter and narrow replay comparison corrected.",
+        "log_sha256": "bc212b3ea8399406034cf3dd3a3998ab8d863fc3f8d0198f9fc2e035475d702a"
+      },
+      {
+        "name": "saved_review_replay_and_plan_replay_followup",
+        "passed": 30,
+        "failed": 0,
+        "seconds": 11.52,
+        "log_sha256": "d627e95e14e24612d03d6fc79dd310e37c73deb88990e7d3e793da0c8e1e8e38"
+      },
+      {
+        "name": "topic_to_plan_delivery_http_rounds_and_plan_contracts",
+        "passed": 97,
+        "failed": 0,
+        "seconds": 235.88,
+        "log_sha256": "aeaa3fa18839d71b107e0d3aa1bc998f1b4f5a0e61c445ef0a72dddd724f16d5"
+      },
+      {
+        "name": "final_readonly_delivery_rendering",
+        "passed": 13,
+        "failed": 0,
+        "seconds": 1.38,
+        "log_sha256": "59bbd7a61a05e24e1d7de93562b73fe44895c41c0b1e94e9d209c29fab14354b"
+      }
+    ],
+    "saved_review_replay": {
+      "count": 9,
+      "negative_judgments_reasons_and_required_changes_preserved": true,
+      "replay_additional_transmissions": 0,
+      "mode": "Original raw replies in new offline databases; scripted fake reference repair. No claim of real-model repair quality."
+    },
+    "budget": {
+      "new_paid_calls": 0,
+      "new_cost_microusd": 0,
+      "prior_consumed_including_unknown_microusd": 53737019,
+      "prior_remaining_microusd": 46262981,
+      "unknown_reconciliation": false
+    },
+    "limits": [
+      "No full repository regression or new paid behavioral validation.",
+      "Native scientific qualification is not empirical correctness; occasional model errors remain.",
+      "Hard process termination may require manual readonly export; tmux does not survive host restart.",
+      "Test catalog generation still fails on five pre-existing references to retired files in P333-X1/X8/X14/X42. Confirmed present in baseline; no historical references deleted. Feature Registry validation passes."
+    ],
+    "source_inputs": [
+      {
+        "path": "src/edara/framework/policy/delivery.py",
+        "sha256": "422069202b8fb02956a590cbf28921958c30dd13a9f1717ea132c618e13c1304"
+      },
+      {
+        "path": "src/edara/framework/policy/loop.py",
+        "sha256": "3b085efe07de388b708e5fd73378ee029f81849d5e8ea058cc3ede2504fa6d4e"
+      },
+      {
+        "path": "src/edara/framework/policy/author_contract.py",
+        "sha256": "b09e71d4ffce752bbbbaed32569597907c10552fdf0925c34ed9471f1082dba0"
+      },
+      {
+        "path": "src/edara/framework/policy/cli.py",
+        "sha256": "2adec16b0a0e32a1469b0c6a5d0c13fba1727b45b480fbc3d41b5cf13a9bd938"
+      },
+      {
+        "path": "src/edara/framework/policy/plan_revision.py",
+        "sha256": "bde00fec9c3f686e97a8f89be52541a79e2a674a320b4aa3075f05a764f4b65c"
+      },
+      {
+        "path": "src/edara/framework/ui/research_api.py",
+        "sha256": "038ba2bd32d01e2a71e06eead05ad4b083070edd3d838bcab896a132af3c85db"
+      },
+      {
+        "path": "src/edara/framework/ui/static/views.js",
+        "sha256": "f4ce1c93d40da2f39895ec7a247c8d241ca6dda833fd75d8bbf4cccf70d58e27"
+      },
+      {
+        "path": "tests/framework/test_research_delivery.py",
+        "sha256": "d1eadf2baf816d5c82f696936f794ccebd327043aa6e98afa4f044dcd1a1d2b2"
+      },
+      {
+        "path": "tests/framework/test_plan_resource_references.py",
+        "sha256": "ebdcc6ca76a5de6589f4cefb838f69e66fe2762fa0a7a24940f87feecabcb74d"
+      }
+    ],
+    "existing_development_deliveries": {
+      "cases": [
+        {
+          "ordinal": 1,
+          "runtime_status": "plan_reviewed",
+          "saved_versions": 11,
+          "reviews": 10,
+          "qualified_plans": 1,
+          "read_diagnostics": 0,
+          "snapshot_sha256": "36dd1fa1ac237470da33085a06d85570dfcab3f0134df3e92c70cf7eb9b7047e"
+        },
+        {
+          "ordinal": 2,
+          "runtime_status": "paused",
+          "saved_versions": 9,
+          "reviews": 9,
+          "qualified_plans": 0,
+          "read_diagnostics": 0,
+          "snapshot_sha256": "9b87171469c435436609a83111598c9cc9cf5e187cc5891e94f5deb7bce1e545"
+        },
+        {
+          "ordinal": 4,
+          "runtime_status": "technical_blocked",
+          "saved_versions": 5,
+          "reviews": 6,
+          "qualified_plans": 0,
+          "read_diagnostics": 0,
+          "snapshot_sha256": "59b720359397a081b39161904f986684d9b30a47d7786721a168be00b459a86c"
+        },
+        {
+          "ordinal": 6,
+          "runtime_status": "needs_user_decision",
+          "saved_versions": 5,
+          "reviews": 8,
+          "qualified_plans": 0,
+          "read_diagnostics": 0,
+          "snapshot_sha256": "e2c302a806d765b67b8d4c18e92c3d7efc1eb9388abd666d93dc8a5ea72ac725"
+        },
+        {
+          "ordinal": 8,
+          "runtime_status": "needs_user_decision",
+          "saved_versions": 3,
+          "reviews": 3,
+          "qualified_plans": 0,
+          "read_diagnostics": 0,
+          "snapshot_sha256": "16138a63305a21e9a7c401f1e5012e9ea3d54334dade251296710c5ff40e3dc9"
+        },
+        {
+          "ordinal": 10,
+          "runtime_status": "plan_reviewed",
+          "saved_versions": 9,
+          "reviews": 8,
+          "qualified_plans": 1,
+          "read_diagnostics": 0,
+          "snapshot_sha256": "12c734e5d847d9bd68d77b3df47cf2431146ca6465274e3a555e3ef74fb1c3ec"
+        }
+      ],
+      "original_database_and_wal_hashes_unchanged": true,
+      "summary_sha256": "2dd57398e2e4b9c5e4b9c9e0b3d9dd1c1ee7d03534833eca5483ddf68997f778",
+      "location": "workspace-only; full outputs and original source records excluded from Git"
+    }
   }
 }

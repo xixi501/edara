@@ -166,7 +166,7 @@ def original_author_request(conn, *, job_id, kind, system, packet):
     def science(value):
         value = {key: item for key, item in value.items()
                  if key not in {"output_schema", "author_contract_version", "authoring_guidance", "resource_reference_contract",
-                                "requirement_classification_contract"}}
+                                "requirement_classification_contract", "plan_field_guidance_version", "field_ownership"}}
         # These fields are a current read projection, not changes to the frozen task.
         value["problems"] = [{k: v for k, v in problem.items()
                               if k not in {"feedback", "applicability", "blocking_current", "status"}}

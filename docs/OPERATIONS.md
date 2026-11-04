@@ -1,8 +1,23 @@
 # 操作、恢复与安全边界
 
+## 只读交付已有成果（X143）
+
+当前只做离线收尾，不启动新的付费运行或恢复旧 run。工作台总览的“导出已有成果”对未完成研究同样可用；HTTP `GET /api/runs/{workspace_id}/research-delivery?format=html` 返回可独立阅读的页面，省略 format 返回 JSON。历史轮次沿用 `round_id` 查询参数。
+
+```bash
+edara-policy deliver --workspace WORKSPACE --output DELIVERY_DIR
+edara-policy deliver --workspace WORKSPACE --run POLICY_RUN_ID --output DELIVERY_DIR
+```
+
+不传 `--run` 时读取活动轮次，传入时读取该 Policy run 绑定的轮次。全部读取使用 SQLite `mode=ro` 和 `query_only`，不初始化或迁移 schema。交付目录由调用方指定，应位于源码仓库外；文件名含内容哈希，同一快照可重复导出，已有不同内容不会覆盖。
+
+Policy 正常返回（含失败、等待用户和预算停止）后，会在该 workspace 的 `deliveries/` 下保存同一交付，并在返回值附上 `delivery` 路径。若写出失败，返回值保留原 status/error 并另列 `delivery_error`；数据库中的已有内容不变，可稍后使用上述命令。强制杀进程、主机重启或抛出给上层的控制异常不保证自动生成文件。
+
+报告分别列出运行状态、当前资格、原始评审及累计费用；历史问题不因导出而被标记解决。Topic 费用已包含执行费用，不能把两者相加。unknown 继续占款，不发起重试；新导出不是恢复授权。合格 Plan 与未审核草稿均保留其精确版本标识，正式 benchmark 导出规则保持不变。
+
 ## 当前收尾配置与恢复边界（2026-11-04）
 
-第二轮已封存，后续仅执行已授权的固定单步校准并收尾；旧恢复示例及历史预算不是恢复批次的授权。旧数据、原始请求、评审、失败和费用保持只读，不因新指导或源码通过测试而自动运行。
+第二轮与固定单步校准均已封存；当前只做离线收尾，旧恢复示例及历史预算不是恢复批次的授权。旧数据、原始请求、评审、失败和费用保持只读，不因新指导或源码通过测试而自动运行。
 
 新候选配置为 `policy_guidance_version="goal-context/v5"`、`rubric_policy="stage-rubrics/v6"`；基准输入可显式采用 `benchmark_input_guidance_version="public-supplement/v2"`。这是尚未通过整体采用判定的候选配置清单，不是 benchmark 启动命令。原配置仍按原协议读取；既有请求优先复用冻结 system/user，不能用新提示解释成另一次已付费调用。
 

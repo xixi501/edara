@@ -22,7 +22,11 @@ FIELD_OWNERSHIP = {
     "analysis": "Truth targets, scoring formulae, estimands, aggregation, multiplicity and statistical inference.",
     "protocol": "Condition operations, model roles, prompts and computational-budget allocation.",
     "sampling_plan": "Scenario generation, sample counts and reuse across conditions.",
-    "seeds": "Random seeds; reference this top-level field rather than repeating seed values elsewhere.",
+    "units": "Identifiers of execution/record units, not metric names. For batches, define their mapping to sampled observations in sampling_plan.",
+    "conditions": "The actual experimental comparison conditions; applicability assumptions belong in protocol or limitations.",
+    "independent_unit": "The unit treated as independent in inference; keep this definition identical to analysis.independent_unit.",
+    "hypothesis": "A self-contained mechanism and its main falsifiable prediction, faithful to the bound Proposal; statistical and operating details belong in their fields.",
+    "seeds": "Random seeds; preserve values already fixed upstream here and refer to this field elsewhere. Disclose choices still pending; do not claim randomization was executed.",
     "stop_conditions": "Prospective stopping conditions.",
     "resource_requirements": "Only external model API, compute and access capabilities; never science or completed checks.",
 }
@@ -89,6 +93,7 @@ def configure_plan_packet(packet, *, base_version_id=None, retain_plan_eligible=
             packet.pop("retain_plan_version")
         else:
             packet["retain_plan_eligible"] = True
+    packet["plan_field_guidance_version"] = "plan-field-meaning/v1"
     packet["field_ownership"] = dict(FIELD_OWNERSHIP)
     guidance = (
         " Each scientific rule has the authoritative location in field_ownership. Other descriptions refer to it; "

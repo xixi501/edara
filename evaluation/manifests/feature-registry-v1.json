@@ -39658,6 +39658,110 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X143",
+      "title": "Recoverable research progress delivery and minimal Plan field guidance",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Single-step calibration isolates malformed outputs but does not exercise production recovery. Existing Plan-only export omits incomplete scientific drafts; stopped or waiting research needs a readable handoff without new model work.",
+      "expected_behavior": "Reuse native bounded correction and task isolation; export available versions, bound evidence, reviews, open questions and actual runtime/accounting state without changing qualification. Policy returns a delivery on success, failure or waiting; CLI and workbench expose the same read-only view. Clarify existing Plan fields without new Gate rules.",
+      "non_goals": [
+        "No paid calls, new benchmark, old-run mutation, scope relaxation, new scheduler or repeated scientific sampling.",
+        "No automatic candidate guidance adoption, new rubric items or forced success."
+      ],
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X142"
+        ],
+        "components": [
+          "Native R2 correction, task-failure routing, ResearchService versions and qualification"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "2283f3d0434e3c05f9f6643e89aa8b93e1fb279c",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "570e22005b0c80b19c0f7908b4168918a114408c586b7ebe04f14b1152049275"
+          },
+          {
+            "path": "src/edara/framework/policy/plan_revision.py",
+            "sha256": "62fc882354e5f414365de39f47b72fff1130a36802a68664a55ccb0569a9bd7d"
+          },
+          {
+            "path": "src/edara/framework/research/service.py",
+            "sha256": "2e0195ad5805c715c463ca5ac838c9d71671733b44788e9a833b6e93b9402838"
+          }
+        ],
+        "input_bundle_sha256": "3abf43abe43022f685abbfc7a70406d2316896353ebee83077a80218ff9fa1d3",
+        "observation": "User authorizes offline usability closeout and GitHub synchronization; preserve bounded recovery, usable partial delivery and existing scientific gates. No paid run."
+      },
+      "implementation": {
+        "boundary": "Read-only delivery over existing ledgers, not scientific acceptance or execution authority. New unsent Plan packets receive concise field descriptions; old requests retain original bytes.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/delivery.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/cli.py",
+          "src/edara/framework/policy/author_contract.py",
+          "src/edara/framework/policy/plan_revision.py",
+          "src/edara/framework/ui/research_api.py",
+          "src/edara/framework/ui/static/views.js"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_research_delivery.py::test_incomplete_delivery_preserves_draft_review_and_budget",
+          "tests/framework/test_research_delivery.py::test_delivery_does_not_mask_unknown_or_budget_stop",
+          "tests/framework/test_research_delivery.py::test_delivery_is_readonly_and_handles_unavailable_qualification",
+          "tests/framework/test_research_delivery.py::test_cli_and_http_delivery_use_same_readonly_view",
+          "tests/framework/test_research_delivery.py::test_policy_exit_delivers_without_changing_outcome",
+          "tests/framework/test_research_delivery.py::test_delivery_write_error_preserves_original_failure",
+          "tests/framework/test_research_delivery.py::test_qualified_plan_exports_exact_lineage_without_executing_it",
+          "tests/framework/test_research_delivery.py::test_exports_never_overwrite_a_changed_delivery",
+          "tests/framework/test_plan_resource_references.py::test_saved_plan_packet_keeps_its_original_schema_and_wire"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Original run and calibration databases remain read-only; captured-error production replay is performed only in new offline fixtures."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

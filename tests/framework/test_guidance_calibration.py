@@ -1,5 +1,6 @@
 """Calibration transport limits are independent of production recovery defaults."""
 import asyncio
+import base64
 import json
 
 import pytest
@@ -12,7 +13,7 @@ from edara.framework.p1a.client import LiveModelClient
 from tests.framework.test_execution_operations import db, _job, _raw, _profile, FIXTURE_OUTPUT
 from tests.framework.test_model_transport_recovery import http
 from tools.guidance_calibration import (deadline_sender, one_shot_policy, OneShotTransport,
-    reject_capacity_recovery, closed_unknown_transports)
+    reject_capacity_recovery, closed_unknown_transports, captured_response_fields)
 
 
 @pytest.mark.parametrize('failure', ['http', 'unknown', 'not_sent', 'shape', 'deadline'])
@@ -148,3 +149,22 @@ def test_other_unissued_states_require_closure_without_releasing_unknown(db, mon
         assert closed_unknown_transports(db.conn) is closed
         assert RuntimeService(db.conn).budget() == before
         assert before['unknown_hold_microusd'] > 0
+
+
+@pytest.mark.parametrize('body', [b'<html>Bad gateway</html>', b'', b'[]', b'{"choices":[]}'])
+def test_saved_gateway_errors_are_not_model_replies(body):
+    envelope = json.dumps({'status_code':502, 'body_base64':base64.b64encode(body).decode()})
+    captured = captured_response_fields(envelope)
+    assert captured['response_status_code'] == 502
+    assert captured['response_body_bytes'] == len(body)
+    assert 'raw' not in captured
+
+
+def test_saved_success_keeps_exact_content_and_usage():
+    body = {'model':'fixture', 'usage':{'total_tokens':7},
+            'choices':[{'message':{'content':'  {"answer":"fixture"}\n'}}]}
+    envelope = json.dumps({'status_code':200,
+        'body_base64':base64.b64encode(json.dumps(body).encode()).decode()})
+    captured = captured_response_fields(envelope)
+    assert captured['raw'] == body['choices'][0]['message']['content']
+    assert captured['usage'] == body['usage'] and captured['response_model'] == 'fixture'

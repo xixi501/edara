@@ -119,6 +119,34 @@ def one_shot_contract(kind, user):
     return contract.model_dump(mode="json", by_alias=True)
 
 
+def captured_response_fields(response_json):
+    """Inspect an already saved envelope without confusing HTTP errors with replies.
+
+    R2 keeps the authoritative bytes and billing state. A non-JSON gateway body
+    is diagnostic evidence, not model content and not a reason to retry.
+    """
+    envelope = json.loads(response_json)
+    body_bytes = base64.b64decode(envelope["body_base64"])
+    fields = {"response_status_code": envelope["status_code"],
+              "response_body_sha256": hashlib.sha256(body_bytes).hexdigest(),
+              "response_body_bytes": len(body_bytes)}
+    try:
+        body = json.loads(body_bytes)
+    except (ValueError, UnicodeError) as error:
+        fields["response_capture_error"] = type(error).__name__
+        return fields
+    if not isinstance(body, dict):
+        fields["response_capture_error"] = "Provider body is not a JSON object"
+        return fields
+    fields.update(response_model=body.get("model"), usage=body.get("usage"))
+    choices = body.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices else None
+    message = first.get("message") if isinstance(first, dict) else None
+    if isinstance(message, dict) and isinstance(message.get("content"), str):
+        fields["raw"] = message["content"]
+    return fields
+
+
 def run(root, model, credentials, repo):
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest.get("driver_sha256"):
@@ -208,10 +236,7 @@ def run(root, model, credentials, repo):
                         call = db.fetchone("SELECT call_id,response_json FROM calls WHERE job_id=? ORDER BY rowid DESC LIMIT 1", (job,))
                         result["call_id"] = call["call_id"] if call else None
                         if call and call["response_json"]:
-                            envelope = json.loads(call["response_json"])
-                            body = json.loads(base64.b64decode(envelope["body_base64"]))
-                            result.update(raw=body.get("choices", [{}])[0].get("message", {}).get("content"),
-                                          response_model=body.get("model"), usage=body.get("usage"))
+                            result.update(captured_response_fields(call["response_json"]))
                         attempts = db.fetchone("SELECT COUNT(*) n FROM execution_attempts WHERE operation_id=?", (result["call_id"],))["n"]
                         assert attempts <= 1, "Calibration must never recover by retransmitting"
                         result.update(execution_id=execution["execution_id"], budget=runtime.budget(), attempts=attempts, transmissions=transport.transmissions)

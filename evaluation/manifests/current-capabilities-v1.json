@@ -11831,7 +11831,7 @@
   },
   "corrected_guidance_calibration_20261104": {
     "feature_id": "P333-X142",
-    "status": "running_fixed_unissued_glm_continuation",
+    "status": "finishing_two_unissued_plan_cases_after_gateway_capture_fix",
     "base_commit": "d15c5477509953b90e8f10dca4dbf8b29f67eec7",
     "production_source_changed": false,
     "new_benchmark_runs": 0,
@@ -11854,7 +11854,7 @@
     },
     "offline_validation": {
       "command": "python tools/test_runner.py run -- -q tests/framework/test_guidance_calibration.py",
-      "passed": 11,
+      "passed": 16,
       "covers": [
         "one send on 429, unknown, not_sent, malformed output and deadline",
         "closure evidence and unknown liability",
@@ -11862,13 +11862,15 @@
         "native complete fixtures and single-defect contrasts",
         "capacity rejection cannot create a child request",
         "per-request transport guard",
-        "closed versus unclosed unknown; no fee release"
+        "closed versus unclosed unknown; no fee release",
+        "non-JSON gateway response remains captured error, not model content"
       ]
     },
     "scope": "Only calibration tools, synthetic fixtures and documentation changed. Production source/guidance and old runs retained. A separate driver continues only previously unissued GLM cases with unchanged model requests and the remaining original $4 allocation.",
     "tooling_segments": {
       "initial": "9f073620ed",
-      "continuation": "Identical scientific inputs; capacity-child recovery disabled, per-request transport guard, verified-closure continuation for unissued identities only."
+      "continuation": "Identical scientific inputs; capacity-child recovery disabled, per-request transport guard, verified-closure continuation for unissued identities only.",
+      "gateway_capture": "Non-JSON HTTP 502 diagnostic capture; original error, raw bytes and unknown liability retained. Only the two still-unissued Plan cases continue."
     },
     "observed_transport": {
       "original_deepseek_calls": 24,

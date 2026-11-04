@@ -39457,7 +39457,15 @@
       "implementation": {
         "boundary": "Versioned guidance and bounded native benchmark adapters; existing execution and evidence authorities remain authoritative.",
         "commits": [
-          "be5dcc3ed3007fa0d1d3da784ee377012efe20b0"
+          "be5dcc3ed3007fa0d1d3da784ee377012efe20b0",
+          "802343ddbb543ac073968c2467f8d41914b03735",
+          "e50099e42d454cc75a3921dcb277f69d624b90c1",
+          "0d982d0d674db82ae269c7d9d39ad953c6712cc9",
+          "9890fe74e377e643dc212bed3ea37b96bcae353d",
+          "f5d477837fdc9c0a34e3921b3d62bb9121c78eaa",
+          "f482a2999cf9edc1ab33ddcf8bcd8bc1d61a4806",
+          "458d0603ad11ba5f643da042daf4615df478410c",
+          "fa7044b7663ad9d1c2c45b9a508611e64eac78f7"
         ],
         "paths": [
           "src/edara/framework/bench/ideabench_comparison.py",
@@ -39512,7 +39520,17 @@
       "result": null,
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "fa7044b7663ad9d1c2c45b9a508611e64eac78f7",
+          "458d0603ad11ba5f643da042daf4615df478410c",
+          "f482a2999cf9edc1ab33ddcf8bcd8bc1d61a4806",
+          "f5d477837fdc9c0a34e3921b3d62bb9121c78eaa",
+          "9890fe74e377e643dc212bed3ea37b96bcae353d",
+          "0d982d0d674db82ae269c7d9d39ad953c6712cc9",
+          "e50099e42d454cc75a3921dcb277f69d624b90c1",
+          "802343ddbb543ac073968c2467f8d41914b03735",
+          "be5dcc3ed3007fa0d1d3da784ee377012efe20b0"
+        ],
         "preserve_evidence": true
       }
     }

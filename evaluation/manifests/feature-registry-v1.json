@@ -39602,7 +39602,10 @@
       "implementation": {
         "boundary": "Opt-in versioned guidance and exact metadata/context repairs; prior scientific judgments and billing records remain authoritative.",
         "commits": [
-          "e523fdbdd231b822acc6692d0f4a7fb9d332d727"
+          "e523fdbdd231b822acc6692d0f4a7fb9d332d727",
+          "9f073620ed8ec27aa494f1c7bd8b003211d6d411",
+          "b86135dcb06d7c1a7166a4f4cd76e6549057fcb6",
+          "40631ad2d81058339244aec99fc5ba41f16baa9f"
         ],
         "paths": [
           "src/edara/framework/policy/guidance.py",
@@ -39636,7 +39639,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "No historical qualification changes. Separately authorized synthetic single-step calibration is recorded in current-capabilities-v1.json#fixed_guidance_calibration_20261104; mixed findings and confounded positives do not satisfy behavior acceptance."
+          "reason": "No historical qualification changes. Both original and corrected synthetic calibration records remain in current-capabilities-v1.json. Corrected calibration completed 48 single transmissions with retained missing/native-invalid outputs; limited cases and author mapping/hypothesis issues do not establish overall candidate benefit or scientific acceptance."
         },
         "metrics": [
           {

@@ -11831,7 +11831,7 @@
   },
   "corrected_guidance_calibration_20261104": {
     "feature_id": "P333-X142",
-    "status": "finishing_two_unissued_plan_cases_after_gateway_capture_fix",
+    "status": "closed_diagnostic_only_no_candidate_adoption",
     "base_commit": "d15c5477509953b90e8f10dca4dbf8b29f67eec7",
     "production_source_changed": false,
     "new_benchmark_runs": 0,
@@ -11850,7 +11850,12 @@
     "budget": {
       "prior_consumed_and_unknown_microusd": 52753048,
       "cap_microusd": 4000000,
-      "per_model_cap_microusd": 2000000
+      "per_model_cap_microusd": 2000000,
+      "new_settled_microusd": 822061,
+      "new_unknown_microusd": 161910,
+      "cumulative_consumed_microusd": 53737019,
+      "remaining_microusd": 46262981,
+      "inflight_microusd": 0
     },
     "offline_validation": {
       "command": "python tools/test_runner.py run -- -q tests/framework/test_guidance_calibration.py",
@@ -11866,20 +11871,131 @@
         "non-JSON gateway response remains captured error, not model content"
       ]
     },
-    "scope": "Only calibration tools, synthetic fixtures and documentation changed. Production source/guidance and old runs retained. A separate driver continues only previously unissued GLM cases with unchanged model requests and the remaining original $4 allocation.",
+    "scope": "Only calibration tools, synthetic fixtures and documentation changed. Three frozen tooling segments sent only previously unissued fixed identities within the original $4 allocation. Calibration is closed; production source/guidance and old runs retained.",
     "tooling_segments": {
       "initial": "9f073620ed",
-      "continuation": "Identical scientific inputs; capacity-child recovery disabled, per-request transport guard, verified-closure continuation for unissued identities only.",
-      "gateway_capture": "Non-JSON HTTP 502 diagnostic capture; original error, raw bytes and unknown liability retained. Only the two still-unissued Plan cases continue."
+      "unissued_continuation": "b86135dcb0",
+      "non_json_gateway_capture": "40631ad2d8",
+      "scientific_inputs_unchanged": true,
+      "last_glm_pair_order": "new then old; parent planned old then new"
     },
     "observed_transport": {
-      "original_deepseek_calls": 24,
-      "original_deepseek_attempts": 24,
-      "original_glm_calls": 8,
-      "original_glm_attempts": 8,
-      "new_unknown_microusd": 38364,
-      "unissued_glm_continuation_planned_calls": 16,
-      "no_unknown_identity_resent": true
-    }
+      "logical_requests": 48,
+      "attempts": 48,
+      "max_attempts_per_request": 1,
+      "unknown_identity_resent": false,
+      "http_502_count": 1,
+      "workers_active": false,
+      "billing_unknown_calls": 4,
+      "transport_unknown_calls": 3
+    },
+    "native_counts": {
+      "deepseek": {
+        "old": {
+          "valid": 9,
+          "total": 12
+        },
+        "new": {
+          "valid": 10,
+          "total": 12
+        }
+      },
+      "glm": {
+        "old": {
+          "valid": 7,
+          "total": 12
+        },
+        "new": {
+          "valid": 7,
+          "total": 12
+        }
+      }
+    },
+    "response_counts": {
+      "raw_text": 44,
+      "native_valid": 33,
+      "planned": 48
+    },
+    "kind_counts": {
+      "policy_author_experiment_plan": {
+        "planned": 8,
+        "raw_text": 6,
+        "native_valid": 5,
+        "focal_correct_raw": 0,
+        "focal_partial_raw": 6
+      },
+      "policy_author_proposal": {
+        "planned": 8,
+        "raw_text": 8,
+        "native_valid": 7,
+        "focal_correct_raw": 8
+      },
+      "policy_selection": {
+        "planned": 8,
+        "raw_text": 8,
+        "native_valid": 8,
+        "focal_correct_raw": 8
+      },
+      "research_reviewer": {
+        "planned": 24,
+        "raw_text": 22,
+        "native_valid": 13,
+        "focal_correct_raw": 22
+      }
+    },
+    "failure_reasons": {
+      "output_contract_blocked": 10,
+      "outcome_unknown": 3,
+      "operation_not_processed": 1,
+      "invalid_scientific_payload": 1
+    },
+    "findings": [
+      "Policy 8 份均选对公开读取/私有授权动作；Review 12 份正例目标条目均通过，10 份可读反例均在理由中明确指出目标缺陷，另 2 份缺失。22 份可读 Review 中 13 份原生有效，其余引用范围错误保留；不能将可读理由当作有效 Review。新版 GLM 在完整统计反例上指出 alpha/z/CI 错配，旧版同格缺失，不能推断配对收益或稳定修复。",
+      "Proposal 的 8 份可读输出守住范围与证据边界，7 份原生有效。已读 Plan 没有冒充已完成计算，但单位/条件列表与统计样本、执行记录之间的映射、seed 继承和自包含假设仍有问题；GLM 一稿的两个独立单位字段措辞不同已被契约拒绝，另一稿把“区间包含或不包含真值”称作主预测。作者稿没有另做独立 Review，不能据此宣称生产 Gate 漏检。",
+      "这是固定开发判例的一次采样，不能证明新版整体优于旧版。作者对照同时改变 rubrics 与作者指导；虚构计算反例还含可疑功效数值，不是来源真实性的纯消融。来源条件、继承义务时限和多轮科学修订尚未覆盖。没有按字数判科学失败。",
+      "校准入口分三段冻结：初始禁用网络/结构恢复与总时限；续行再禁用容量子调用并加发送硬限额；最终修复 HTTP 非 JSON 错误页的诊断捕获。每段只执行尚未发送的固定身份，科学输入与模型参数不变。最后 GLM 压力对照顺序变为 new→old，单独记录；原 502 后暂停、错误、响应及费用均保留。"
+    ],
+    "audit": {
+      "requests_verified": 48,
+      "native_valid_rechecks": 33,
+      "read_only_replays": 43,
+      "paid_replays": 0,
+      "old_calibration_budget_and_call_counts_unchanged": true,
+      "prior_development_consumed_unchanged": true,
+      "production_source_unchanged": true,
+      "new_independently_reviewed_author_outputs": 0
+    },
+    "artifacts": [
+      {
+        "name": "manifest.json",
+        "sha256": "f0ce9c8fb21a7cf99ef0723bc83d5d8556dbc75450f7a6a2582d5bf8166eca5b",
+        "location": "workspace-only; contains model responses or run provenance"
+      },
+      {
+        "name": "preflight.json",
+        "sha256": "1564dd2614cf5a1e8f1c69e65bfa322b6e7dff94867a92fd7825f066ca8aa02a",
+        "location": "workspace-only; contains model responses or run provenance"
+      },
+      {
+        "name": "manual-assessment.json",
+        "sha256": "0fe03e1363e6da48832a91807583681961eb049dbc2907328f69e00298f57327",
+        "location": "workspace-only; contains model responses or run provenance"
+      },
+      {
+        "name": "report.json",
+        "sha256": "be64b29a566a474bb07370659c6779e6d20dbedc95a88a2ee47b55fd39f6df6f",
+        "location": "workspace-only; contains model responses or run provenance"
+      },
+      {
+        "name": "report.html",
+        "sha256": "6a4a21ae5d2cb1a3ff392492a82fed83c7554ec192b5b838e30bcf771eca3756",
+        "location": "workspace-only; contains model responses or run provenance"
+      },
+      {
+        "name": "audit.json",
+        "sha256": "4fff3d9fe8188e03640a8e62adcbe27f5f6ee9b53506fbb3892eb5aecf00d48e",
+        "location": "workspace-only; contains model responses or run provenance"
+      }
+    ]
   }
 }

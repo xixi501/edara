@@ -191,7 +191,10 @@ def test_input_clarification_is_explicit_and_does_not_change_source_boundary(cas
      'benchmark_output_guidance_version':'concise-hypothesis/v1'},
     {'policy_guidance_version':'goal-context/v2', 'rubric_policy':'stage-rubrics/v5',
      'benchmark_input_guidance_version':'public-supplement/v1', 'scope_guidance_version':'scope-calibration/v2',
-     'benchmark_output_guidance_version':'concise-hypothesis/v1'}])
+     'benchmark_output_guidance_version':'concise-hypothesis/v1'},
+    pytest.param({'policy_guidance_version':'goal-context/v5', 'rubric_policy':'stage-rubrics/v6',
+     'benchmark_input_guidance_version':'public-supplement/v2', 'scope_guidance_version':'scope-calibration/v2',
+     'benchmark_output_guidance_version':'concise-hypothesis/v1'}, id='integrity-v6')])
 def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,pilot_config):
     from edara.framework.p1a.db import Database
     from edara.framework.policy.offers import OfferSelection
@@ -254,6 +257,23 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
     options={'planner_factory':lambda db,b:BootstrapResponse(db),'audit_factory':lambda db,b:BootstrapResponse(db)}
     result=run_case(case,tmp_path/'runs',pilot_config,mode='fake',bootstrap_options=options,runtime_factory=factory)
     assert result['status']=='plan_reviewed',result
+    if pilot_config.get('rubric_policy') == 'stage-rubrics/v6':
+        from pathlib import Path
+        import sqlite3
+        from edara.framework.design.stage_rubrics_v6 import AUTHOR_GUIDANCE
+        from edara.framework.policy.materials import staged_documents
+        with sqlite3.connect(Path(result['workspace'])/'research.db') as conn:
+            assert [item['title'] for item in staged_documents(conn)] == [ref['title'] for ref in case['references']]
+            author_stages = set()
+            for (raw,) in conn.execute('SELECT request_json FROM calls'):
+                packet = json.loads(raw).get('user', {})
+                packet = json.loads(packet) if isinstance(packet, str) else packet
+                rubric = packet.get('authoring_rubrics') if isinstance(packet, dict) else None
+                if rubric and rubric.get('protocol') == 'stage-rubrics/v6':
+                    stage = rubric['stage']
+                    assert AUTHOR_GUIDANCE[stage] in packet['authoring_guidance']
+                    author_stages.add(stage)
+            assert author_stages == {'idea', 'method', 'proposal', 'experiment_plan'}
     exported=export_case(case,tmp_path/'runs',tmp_path/'export')
     assert exported['status']=='qualified' and len(exported['hypotheses'])==1
     plan=next(v for v in exported['lineage'] if v['kind']=='experiment_plan')

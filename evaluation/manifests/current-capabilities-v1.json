@@ -1,7 +1,7 @@
 {
   "schema_version": "edara.current-capabilities/v1",
-  "generated_at": "2026-10-25T13:18:20.270575+08:00",
-  "note": "X77自主实验准备与资源界面已完成离线验收：239项组合通过、1项真实Docker跳过，后续绑定回归7项、Edge界面回归18项和wheel入口通过。准备阶段复用原资源/费用/恢复机制，不授权真实subject或实验。原Plan-only保持completed，原库/导出/费用不变；真实SSH/GPU/下载尚未验收。",
+  "generated_at": "2026-11-04T06:12:17.536226+00:00",
+  "note": "Second development sequence closed: 2/6 native qualified Plans, with scientific misses and mixed runtime cohorts retained. X142 adds explicit candidate guidance and exact context repairs, verified offline only. No new paid calls or old-run changes. Real model behavior calibration remains pending; historical entries keep their original evidence boundaries.",
   "r1_validation": {
     "command": "python tools/test_runner.py run -- tests/framework -q",
     "passed": 328,
@@ -11370,5 +11370,315 @@
       },
       "resolved": "Updated stale recovery/snapshot expectations and corrected finite test termination assertions; original failed results retained outside the source repository. Final combined regression passed."
     }
+  },
+  "historical_index_header_20261025": {
+    "generated_at": "2026-10-25T13:18:20.270575+08:00",
+    "note": "X77自主实验准备与资源界面已完成离线验收：239项组合通过、1项真实Docker跳过，后续绑定回归7项、Edge界面回归18项和wheel入口通过。准备阶段复用原资源/费用/恢复机制，不授权真实subject或实验。原Plan-only保持completed，原库/导出/费用不变；真实SSH/GPU/下载尚未验收。"
+  },
+  "second_round_development_20261104": {
+    "status": "closed_development_only",
+    "baseline_commit": "b516cbe1b190549741c5a254222d1e45d8616d8b",
+    "fixed_ordinals": [
+      1,
+      2,
+      4,
+      6,
+      8,
+      10
+    ],
+    "native_qualified_system_ordinals": [
+      1,
+      10
+    ],
+    "valid_direct_hypotheses": 6,
+    "uniform_source_cohort": false,
+    "paid_worker_source": "fa7044b7663ad9d1c2c45b9a508611e64eac78f7",
+    "offline_parser_source": "850069ba6fe5b014dcc0efe9c6ba173f68df19ca",
+    "actual_policy_guidance": "goal-context/v2",
+    "rubric_execution_segments": [
+      "stage-rubrics/v4",
+      "stage-rubrics/v5"
+    ],
+    "candidate_policy_v3_v4": "Failed fixed responsibility calibration; not used in this batch.",
+    "autonomy_boundary": {
+      "1": "No in-run external scientific/control intervention in this fresh attempt.",
+      "10": "Engineering repair and native recovery occurred; not an unaided frozen-source run."
+    },
+    "cases": [
+      {
+        "ordinal": 1,
+        "system_status": "qualified",
+        "direct_status": "generated",
+        "stages": {
+          "experiment_plan": {
+            "authored": 2,
+            "eligible": 1
+          },
+          "idea": {
+            "authored": 7,
+            "eligible": 1
+          },
+          "method": {
+            "authored": 1,
+            "eligible": 1
+          },
+          "proposal": {
+            "authored": 1,
+            "eligible": 1
+          }
+        },
+        "findings": "Overgeneralized source conditions; native qualified Plan retained inconsistent error-rate, interval and decision definitions."
+      },
+      {
+        "ordinal": 2,
+        "system_status": "missing",
+        "direct_status": "generated",
+        "stages": {
+          "idea": {
+            "authored": 1,
+            "eligible": 1
+          },
+          "method": {
+            "authored": 2,
+            "eligible": 1
+          },
+          "proposal": {
+            "authored": 6,
+            "eligible": 0
+          }
+        },
+        "findings": "Repeated Proposal revision did not repair the upstream Method-to-RQ mismatch; reviewer mathematical assertions also needed scrutiny."
+      },
+      {
+        "ordinal": 4,
+        "system_status": "missing",
+        "direct_status": "generated",
+        "stages": {
+          "experiment_plan": {
+            "authored": 1,
+            "eligible": 0
+          },
+          "idea": {
+            "authored": 1,
+            "eligible": 1
+          },
+          "method": {
+            "authored": 2,
+            "eligible": 0
+          },
+          "proposal": {
+            "authored": 1,
+            "eligible": 0
+          }
+        },
+        "findings": "Opaque seed titles and author-local evidence handoff obscured authorized reading; evidence updates left a stale dependent Method."
+      },
+      {
+        "ordinal": 6,
+        "system_status": "missing",
+        "direct_status": "generated",
+        "stages": {
+          "idea": {
+            "authored": 1,
+            "eligible": 1
+          },
+          "method": {
+            "authored": 2,
+            "eligible": 1
+          },
+          "proposal": {
+            "authored": 2,
+            "eligible": 0
+          }
+        },
+        "findings": "An inherited Idea owner was absent from the direct-only ReviewPacket; final-Plan wording conflicted with the structured deadline."
+      },
+      {
+        "ordinal": 8,
+        "system_status": "missing",
+        "direct_status": "generated",
+        "stages": {
+          "idea": {
+            "authored": 1,
+            "eligible": 1
+          },
+          "method": {
+            "authored": 2,
+            "eligible": 0
+          }
+        },
+        "findings": "Resource existence, prospective selection and preparation were conflated; planner extensions were treated as explicit user demands."
+      },
+      {
+        "ordinal": 10,
+        "system_status": "qualified",
+        "direct_status": "generated",
+        "stages": {
+          "experiment_plan": {
+            "authored": 3,
+            "eligible": 1
+          },
+          "idea": {
+            "authored": 3,
+            "eligible": 1
+          },
+          "method": {
+            "authored": 2,
+            "eligible": 1
+          },
+          "proposal": {
+            "authored": 1,
+            "eligible": 1
+          }
+        },
+        "findings": "Native Review missed a claimed completed simulation without execution evidence; additional resources and dependency-driven search expanded work."
+      }
+    ],
+    "budget_microusd": {
+      "new_outstanding_microusd": 0,
+      "new_settled_microusd": 10921224,
+      "new_unknown_microusd": 0,
+      "prior_consumed_microusd": 40715541,
+      "remaining_microusd": 48363235,
+      "total_consumed_microusd": 51636765
+    },
+    "pool_microusd": {
+      "calibration": 647709,
+      "direct": 8074,
+      "evaluation": 5866,
+      "system": 10259575
+    },
+    "historical_unknown_microusd": 5576555,
+    "external_valid_per_metric": {
+      "system": 2,
+      "direct": 6
+    },
+    "artifact_hashes": [
+      {
+        "artifact": "closeout.json",
+        "sha256": "15f09b4293ef867a91529dadc74a1ad43e23809c1b196842b801074e02fa8cd5"
+      },
+      {
+        "artifact": "report/comparison.json",
+        "sha256": "86e19a7c1e76d181825b1d4b3eb9a6ae14934af020657baddc8cbcc69453b556"
+      },
+      {
+        "artifact": "final-audit.json",
+        "sha256": "238ca40c52de97f52638305d800243c07b5f6be9bfc059cdbdba6f76c08210d5"
+      }
+    ],
+    "evidence_boundary": "Read-only machine-side closeout, comparison and final audit; raw research materials and responses are excluded from Git.",
+    "not_established": [
+      "Uniform-source success rate",
+      "Independent Policy or rubric benefit",
+      "Scientific validity of qualified Plans",
+      "RSI",
+      "SOTA"
+    ]
+  },
+  "post_development_integrity_20261104": {
+    "feature_id": "P333-X142",
+    "status": "offline_contracts_passed_behavior_pending",
+    "baseline_commit": "b516cbe1b190549741c5a254222d1e45d8616d8b",
+    "source_commit": null,
+    "explicit_candidates": {
+      "policy_guidance_version": "goal-context/v5",
+      "rubric_policy": "stage-rubrics/v6",
+      "benchmark_input_guidance_version": "public-supplement/v2"
+    },
+    "candidate_defaults_enabled": false,
+    "paid_calls": 0,
+    "old_runs_modified": false,
+    "changes": [
+      "Byte-bound seed titles with frozen startup replay and no evidence admission.",
+      "Required transitive owner context from exact dependencies, using the existing scope projection.",
+      "Policy v5 branches from actual v2, retaining original actions and response contracts.",
+      "Rubrics v6 and author guidance distinguish upstream repair, source conditions, assumptions, real calculations and statistical consistency.",
+      "Existing documentation separates current closeout, historical runs and uncalibrated candidates."
+    ],
+    "verification": {
+      "latest_distinct_checks_passed": 229,
+      "runs": [
+        {
+          "name": "initial_combination",
+          "tests": 229,
+          "failures": 3,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 277.149,
+          "xml_sha256": "dfe7b722efb1ecfa40fd93bb34a95a8cfb0a4577efb22daa11433df619a452c2"
+        },
+        {
+          "name": "corrected_fixtures",
+          "tests": 25,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 6.396,
+          "xml_sha256": "cab6bba3cdaa7b5a93da7407d8f662ced51f78628fa400a5cf37b8c2f47d3e5b"
+        },
+        {
+          "name": "final_candidate_chain",
+          "tests": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "seconds": 28.976,
+          "xml_sha256": "33bca5c2a49b30aaba303a7ee4e5f4cac51cb1c2bc4248f6dca0b524085f6146"
+        }
+      ],
+      "single_clean_full_suite": false,
+      "historical_policy_prompts_unchanged": true,
+      "historical_rubric_descriptors_unchanged": true,
+      "historical_reviewer_arbiter_prompts_unchanged": true,
+      "stage_counts": {
+        "idea": 5,
+        "method": 8,
+        "proposal": 4,
+        "experiment_plan": 8
+      },
+      "source_tree_sha256": "24dc8fd06eb6b0a9ab48739e805c090b52a64d75b6304f4c1e26b6006c97399c",
+      "source_file_count": 613,
+      "source_hash_rule": "SHA256 of compact JSON [relative POSIX path, SHA256(file bytes)] pairs sorted by path, for src/edara/**/*.py, tests/framework/**/*.py and pyproject.toml.",
+      "contract_fixture_corrections": {
+        "baseline_reproduced_failures": 3,
+        "baseline_junit_sha256": "6d2d97a4dad78c31d8304f6b707797f5423146d13645330d9b7ae96c146ca6a4",
+        "reason": "Two old tests expected packet v5 for historical guidance v3/v4 that uses packet v6; the missing-raw fixture retained a dangling selected response. Corrected fixture expectations; production replay and unknown checks unchanged.",
+        "initial_new_fixture_failures": 2,
+        "initial_new_fixture_resolution": "Used an assigned Plan criterion and a distinct review identity after rubric adoption; no production Gate change."
+      },
+      "test_targets": [
+        "tests/framework/test_seed_document_titles.py",
+        "tests/framework/test_stage_rubrics.py",
+        "tests/framework/test_stage_rubrics_v2.py",
+        "tests/framework/test_stage_rubrics_v3.py",
+        "tests/framework/test_stage_rubrics_v4.py",
+        "tests/framework/test_stage_rubrics_v5.py",
+        "tests/framework/test_stage_rubrics_v6.py",
+        "tests/framework/test_policy_goal_context.py",
+        "tests/framework/test_policy_bootstrap.py",
+        "tests/framework/test_fresh_round_bootstrap.py",
+        "tests/framework/test_author_handoff_projection.py",
+        "tests/framework/test_captured_policy_selection.py",
+        "tests/framework/test_qualified_research_progress.py",
+        "tests/framework/test_review_packet.py",
+        "tests/framework/test_ideabench.py",
+        "tests/framework/test_ideabench_eval.py",
+        "tests/framework/test_ideabench_comparison.py"
+      ],
+      "runner": "python tools/test_runner.py run -- -q <test_targets>",
+      "documentation": {
+        "registered_documents_present": 16,
+        "changed_document_links_valid": true,
+        "manual_documents_added": 0
+      }
+    },
+    "pending": [
+      "Frozen positive/negative behavior calibration before candidate adoption.",
+      "Independent scrutiny of mathematical and source-specific review judgments.",
+      "Evidence-role and dependency-invalidation analysis; measured concurrency improvement.",
+      "Benchmark selection, new-run scope, budget and frozen cohort remain undecided."
+    ],
+    "limitations": "Fake reviewers test contracts, not scientific judgment. Prompt additions are not demonstrated model improvements. Old successful and failed research records are unchanged."
   }
 }

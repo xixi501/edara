@@ -3,10 +3,10 @@
 E-DARA 是一个可恢复、可回溯的科研 Agent 框架，将检索、证据处理、研究设计、独立审核和累计费用管理组织为可检查的研究流程。
 
 ```text
-Topic → 检索与相关性筛选 → 核心来源选择及独立 Review
-→ 正文处理与原子证据 → CoreSet 独立审核
-→ 逐核心跨论文探索与评估 → Idea → Method → Proposal
-→ ExperimentPlan 独立 Review → plan_reviewed
+Topic + 种子材料 → 阅读与证据准入 → 有来源依据的 Idea
+↔ 针对实际依赖补证、原子证据与反证
+→ 独立 Review → Method → Proposal → ExperimentPlan → plan_reviewed
+  每个研究阶段均保留独立 Review 和精确依赖绑定
 ```
 
 ## 项目入口
@@ -19,25 +19,23 @@ Topic → 检索与相关性筛选 → 核心来源选择及独立 Review
 | `evaluation/` | Feature Registry、历史验收索引及必要源码快照 |
 | [架构](docs/ARCHITECTURE.md) / [操作](docs/OPERATIONS.md) | 系统契约、安装、配置和恢复入口 |
 | [上下文](docs/CONTEXT.md) / [任务](docs/TASKS.md) | 当前决定、待办与历史边界 |
-| [最近交接](docs/handoffs/server-codex-continuation-2026-10-29.md) | 暂停现场、预算和未修复问题 |
+| [当前收尾与后续计划](docs/CONTEXT.md) / [路线](docs/plan.md) | 第二轮开发结论、待校准指导和未解决问题 |
 
-## 当前交付边界（2026-10-29）
+## 当前交付边界（2026-11-04）
 
-本次整理完整工作树并提交至 [xixi501/edara](https://github.com/xixi501/edara)，保留历史提交与登记依赖。Git 仓库包含代码、测试、文档和必要验证快照；真实研究数据库、原始 PDF、模型响应、凭据、日志和 `output/` 导出保留在机器侧。
+第二轮六题开发验证已收尾：完整系统获得 2 份通过原生 Review 的 Plan，直接生成获得 6 份有效假设。开发过程中有源码修复和人工恢复，不能视为统一版本的性能估计；通过 Review 的 Plan 仍发现统计一致性和计算真实性漏检。正式实验、Policy/rubrics 独立收益、RSI 与 SOTA 均未得到验证。
 
-研究仍暂停：当前执行为 `paused / revision 7`，13 个核心已冻结，尚未达到 `plan_reviewed`。来源审核后未收口关系端点清单的问题已定位，尚未修复。当前轮续跑与新建研究轮次的取舍仍在讨论，本次 Git 整理不启动研究或实验。
+当前整理统一源码与文档，保留已合入的恢复修复；新增显式候选 `goal-context/v5`、`stage-rubrics/v6` 和种子标题元数据接入。新指导仍待真实行为校准，未自动替换旧配置。详细发现、修复与优先级见 [CONTEXT](docs/CONTEXT.md)、[TASKS](docs/TASKS.md) 和 [验收记录](evaluation/manifests/current-capabilities-v1.json)。
 
-本次检查：166 项定向离线测试通过；独立克隆的 228 条登记校验通过，706 个源码/测试/验证文件逐字节一致；wheel 的 277 个源码与静态资源完整，11 个命令入口可导入。未重跑完整测试套件，详见[检查点记录](evaluation/manifests/current-capabilities-v1.json)。
-
-源码实现、离线测试通过、真实流程完成和科学有效性是不同事实。历史 Feature 状态、失败、费用与测试记录保留；下文及验收索引中的历史数量不代表当前版本全量通过。
+本次仅做离线验证与 GitHub 同步，不启动付费运行。Git 只包含源码、测试、文档与脱敏验收索引；真实数据库、原始响应、输入材料、凭据与日志留在仓库外。旧版本、失败、费用和独立评审继续保留；历史测试通过数不代表当前版本全量通过。
 
 ## 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 历史真实 run | `4ee7e52b…` 已归档暂停；不作为当前能力证明 |
+| 真实开发结果 | 第二轮 2／6 份原生合格 Plan；第 1 题本次执行无运行中外部干预，第 10 题有工程修复与原生恢复；旧 run 均保留 |
 | 科研状态权威 | `research/` 在现有 `research.db` 中管理不可变版本、head、依赖、审核包和 promotion；沿用 jobs/calls/decisions/events |
-| 阶段审核 | 轻策略 1／1／3；中间核心门槛与建议分开，Proposal 三评后可交付异议；旧策略仍按原规则读取 |
+| 阶段审核 | Plan 路线为 Idea／Method／Proposal／Plan 的 1／1／3／1；分阶段 rubrics 投影为 5／8／4／8，模型判断质量另行核验 |
 | `eligible` | 仅表示指定版本可进入下一阶段；不表示假设已证实、实验可执行或科学有效 |
 | 候选选择 | R3 Policy 提交明确候选与逐项比较依据，R1 重查资格和版本后提交；不自动 merge，不把排序当科学证明 |
 | 科研调度 | 一次具体委派完成即返回 Policy；观察绑定版本、问题、证据、独立审核与技术阻塞，避免用制品数量代替进展 |
@@ -65,16 +63,15 @@ Topic → 检索与相关性筛选 → 核心来源选择及独立 Review
 
 `design_ready` 仅表示指定 Proposal 及精确父链具备进入 ExperimentPlan 设计的资格，仍标记 `empirically_validated=false`。实验设计、资源协商、执行和结果审计属于 R5。
 
-## 当前不要做什么
+## 运行与证据边界
 
-- 当前 `paused/revision7` 与旧 `paused/revision8` 案例均保持暂停；
-- 不要为它写新的 maintenance guard 或换冻结包；
+- 已收尾的开发批次及旧暂停案例保持只读；新源码不自动恢复它们；
 - 不要把旧 test-catalog、Registry 历史条目或 P4b 文本偏好当作当前科学能力；
 - 不要把 P1a 的 fake 结果当科学结果；reviewer 只是 source-fidelity gate；
 - 不要把 P1b 的 idea/Decision Brief 当成实验证据或同行评审；
 - 不要把 NearestWork 查询表当成语义最近邻；
 - 不要未经明确授权、固定 workspace/profile/预算跑新的 live；
-- Git 提交与推送已获本次授权；不改写历史、合并旧工作分支或覆盖用户文件。
+- 当前开发分支使用普通 fast-forward 同步；保留用户文件与共享历史，不合并或发布 release。
 
 ## 开发
 

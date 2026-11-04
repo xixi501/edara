@@ -66,6 +66,10 @@ def test_uncaptured_or_unsettled_selection_never_uses_menu_evolution_replay(harn
             db.execute("UPDATE execution_attempts SET billing_status='billing_unknown' WHERE operation_id=?",(origin,))
         else:
             db.execute('DROP TRIGGER immutable_execution_raw_responses_delete')
+            # An uncaptured response cannot have a selected-raw receipt. Leaving
+            # it behind exercises database corruption before the Policy boundary.
+            db.execute('DROP TRIGGER immutable_execution_response_selections_delete')
+            db.execute('DELETE FROM execution_response_selections WHERE operation_id=?',(origin,))
             db.execute('DELETE FROM execution_raw_responses WHERE operation_id=?',(origin,))
             db.execute('UPDATE execution_attempts SET transport_status=? WHERE operation_id=?',(state,origin))
         with job_scope(db,job):

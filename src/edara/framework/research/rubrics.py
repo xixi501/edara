@@ -7,6 +7,7 @@ from ..design.stage_rubrics import SPEC as STAGE_SPEC, QUESTIONS, MERGED_CRITERI
 from ..design.stage_rubrics_v3 import SPEC as CALIBRATED_SPEC, QUESTIONS as CALIBRATED_QUESTIONS, projection as calibrated_projection
 from ..design.stage_rubrics_v4 import SPEC as EXPLAINED_SPEC, QUESTIONS as EXPLAINED_QUESTIONS, projection as explained_projection
 from ..design.stage_rubrics_v5 import SPEC as TIMED_SPEC, QUESTIONS as TIMED_QUESTIONS, projection as timed_projection
+from ..design.stage_rubrics_v6 import SPEC as INTEGRITY_SPEC, QUESTIONS as INTEGRITY_QUESTIONS, projection as integrity_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -16,7 +17,8 @@ PROTOCOL = 'stage-rubrics/v2'
 CALIBRATED_PROTOCOL = 'stage-rubrics/v3'
 EXPLAINED_PROTOCOL = 'stage-rubrics/v4'
 TIMED_PROTOCOL = 'stage-rubrics/v5'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL)
+INTEGRITY_PROTOCOL = 'stage-rubrics/v6'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -133,6 +135,34 @@ the final hypothesis field or demanding an observed positive result.
 """
 
 
+INTEGRITY_SYSTEM = """
+Assess provenance as well as numerical plausibility. Distinguish design assumptions,
+reproducible analytic derivations, planned simulations and completed computations supported
+by actual supplied inputs, methods and output evidence. Precise numbers and an author's
+claim of execution are not receipts. Do not pass an unsupported completed-result claim
+merely because the revised numbers look consistent; state the missing evidence in the
+existing constraints finding and, for Plan analysis, ana-01. Do not require an unperformed
+simulation when a justified analytic estimate or explicit prospective validation suffices.
+Check effect assumptions, independent units, sidedness, error rates/critical values,
+intervals, multiplicity, stopping/adaptation and decision rules together. Non-significance
+or a nonpositive point estimate alone does not establish refutation. Separate an exact
+mathematical claim from robustness or power concerns; a claim of impossibility needs its
+stated assumptions or derivation, not a more confident adjective.
+Keep source conditions and distinct papers separate when assessing counterevidence. An
+abstract may inspire a self-contained new method without proving faithful replication of
+the original implementation. Missing full text blocks claims that actually depend on it;
+explain that dependence instead of imposing a universal full-text requirement.
+For each NEW carried limit, reconcile its text, responsible_version, verification_stage
+and required_by. Final Plan design is plan_to_execution/design, not proposal_to_plan_design;
+actual access or installation is preparation. Do not duplicate an inherited obligation,
+change its old deadline or use this guidance to waive it. An inconsistent inherited duty
+needs explicit accountable revision. requirement_owner_context identifies exact ancestors
+projected by the system; an unprojected owner is a context limitation, not proof that the
+version never existed. Never infer scientific adequacy from prior review narratives in
+an author's text, or add mandatory resources without a current scientific justification.
+"""
+
+
 def descriptor(protocol=PROTOCOL):
     if protocol == LEGACY_PROTOCOL:
         return {'protocol': protocol, 'spec_version': SPEC['schema_version'],
@@ -142,7 +172,8 @@ def descriptor(protocol=PROTOCOL):
     spec, questions = {PROTOCOL: (STAGE_SPEC, QUESTIONS),
         CALIBRATED_PROTOCOL: (CALIBRATED_SPEC, CALIBRATED_QUESTIONS),
         EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS),
-        TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS)}[protocol]
+        TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS),
+        INTEGRITY_PROTOCOL: (INTEGRITY_SPEC, INTEGRITY_QUESTIONS)}[protocol]
     return {'protocol': protocol, 'spec_version': spec['schema_version'],
             'spec_sha256': digest(spec),
             'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
@@ -169,6 +200,8 @@ def _content(protocol, stage):
         return {'spec': explained_projection(stage), 'criterion_ids': list(EXPLAINED_QUESTIONS[stage])}
     if protocol == TIMED_PROTOCOL and stage in TIMED_QUESTIONS:
         return {'spec': timed_projection(stage), 'criterion_ids': list(TIMED_QUESTIONS[stage])}
+    if protocol == INTEGRITY_PROTOCOL and stage in INTEGRITY_QUESTIONS:
+        return {'spec': integrity_projection(stage), 'criterion_ids': list(INTEGRITY_QUESTIONS[stage])}
     return None
 
 

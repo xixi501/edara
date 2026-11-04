@@ -157,11 +157,13 @@ def _intake(root, topic, files, request):
             raise FrameworkError("unsupported_document", str(source))
         raw = source.read_bytes()
         sources.append((source, raw, hashlib.sha256(raw).hexdigest()))
-    seed_inputs = [{"source": str(path), "title": path.stem, "sha256": sha} for path, _, sha in sources]
+    seed_inputs = [{"source": str(path), "title": request.get("seed_document_titles", {}).get(sha, path.stem), "sha256": sha} for path, _, sha in sources]
     if marker.is_file() and files is None:
         seed_inputs = json.loads(marker.read_text(encoding="utf-8"))["seed_inputs"]
     if round_record and sorted(x['sha256'] for x in seed_inputs)!=round_record['request']['input_document_sha256s']:
         raise FrameworkError('research_round_input_changed','Fresh startup must use exactly the authorized original PDF bytes')
+    if not set(request.get('seed_document_titles', {})) <= {item['sha256'] for item in seed_inputs}:
+        raise FrameworkError('startup_input_invalid', 'Seed titles must bind exactly staged document hashes')
     frozen = {**request, "seed_inputs": seed_inputs}
     _publish_request(marker, frozen)
     documents = []
@@ -321,7 +323,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               execution_id: str | None = None, resume: bool = False, fault=None,
               require_supplementary_search: bool | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
-              scope_guidance_version=None) -> dict:
+              scope_guidance_version=None, seed_document_titles=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     from .guidance import SCOPE_VERSIONS, scope_prompt
     if scope_guidance_version not in (None, *SCOPE_VERSIONS):
@@ -338,6 +340,13 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
     from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    if seed_document_titles is None and previous_request is not None:
+        seed_document_titles = previous_request.get('seed_document_titles')
+    if seed_document_titles is not None and (not isinstance(seed_document_titles, dict) or any(
+            not isinstance(key, str) or len(key) != 64 or any(c not in '0123456789abcdef' for c in key)
+            or not isinstance(title, str) or not title.strip()
+            for key, title in seed_document_titles.items())):
+        raise FrameworkError('startup_input_invalid', 'Seed titles need sha256 keys and nonempty explicit titles')
     if planning_context is None and previous_request is not None:
         planning_context = previous_request.get('planning_context')
     if planning_context is not None and (not isinstance(planning_context, str) or not planning_context.strip()):
@@ -363,6 +372,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         request['planning_context'] = planning_context
     if scope_guidance_version is not None:
         request['scope_guidance_version'] = scope_guidance_version
+    if seed_document_titles is not None:
+        request['seed_document_titles'] = dict(seed_document_titles)
     if evidence_search_policy:
         request['evidence_search_policy'] = evidence_search_policy
     if literature_preferences:

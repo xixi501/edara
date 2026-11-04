@@ -7,7 +7,8 @@ VERSION = "goal-context/v1"
 REVISION_VERSION = "goal-context/v2"
 CALIBRATION_VERSION = "goal-context/v3"
 RESPONSIBILITY_VERSION = "goal-context/v4"
-VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION)
+INTEGRITY_VERSION = "goal-context/v5"
+VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION)
 
 SCOPE_VERSION = "scope-calibration/v1"
 JUSTIFIED_SCOPE_VERSION = "scope-calibration/v2"
@@ -126,6 +127,26 @@ def system_prompt(observation, version=None):
     )
     if version == REVISION_VERSION:
         return revision
+    if version == INTEGRITY_VERSION:
+        # The failed v3/v4 calibration does not justify inheriting their history
+        # packet. Keep the v2 observation and make this candidate opt-in.
+        return revision + (
+            " Check whether the proposed repair changes the bound upstream definition or only a "
+            "downstream misstatement. A Proposal that misstates a correct Method can be corrected "
+            "locally; a Method that does not answer the question requires the existing upstream "
+            "revision/reopening route and fresh independent Review before dependent synthesis. "
+            "Name that distinction in reason without treating any reviewer's diagnosis as infallible. "
+            "An author's evidence_needed handoff describes that author's local capabilities, not "
+            "a revocation of the Policy's existing reading/search permissions. Inspect authorized "
+            "unread seed titles as metadata, then read and admit relevant content before relying on it. "
+            "Ask for a user decision only when the remaining action actually needs new authority, "
+            "resources or a change to the frozen scope; preserve a justified stop if no viable route remains. "
+            "Distinguish explicit user requirements from planner/author commitments, while retaining "
+            "the formal amendment requirement for either once frozen. A new draft, extra citation or "
+            "assertion of repaired limitations is not evidence of scientific improvement. Claims "
+            "of completed computations need actual supplied records; a design-only run must not "
+            "invent simulations to satisfy a review."
+        )
     calibration = revision + (
         " Use revision_context to connect an exact unresolved finding with earlier author tasks, "
         "program-computed field differences and the subsequent independent Review, when available. "

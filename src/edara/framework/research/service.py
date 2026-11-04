@@ -632,7 +632,18 @@ class ResearchService:
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
                 from ..policy.topic_core import author_context
                 result["topic_core_context"] = author_context(self.conn, version=version)
-        from .rubrics import packet as rubric_packet, PREFIX, criteria_for
+        from .rubrics import packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics, INTEGRITY_PROTOCOL
+        if (active_rubrics(self.conn) or {}).get('protocol') == INTEGRITY_PROTOCOL:
+            from .review_ancestry import requirement_ancestors
+            ancestors, unprojected = requirement_ancestors(version, self.get_version)
+            result['upstream'].extend({
+                'version_id': parent['version_id'], 'kind': parent['kind'],
+                'content_hash': parent['content_hash'],
+                'payload': _filter_artifact(parent['payload'], allowed)} for parent in ancestors)
+            result['requirement_owner_context'] = {
+                'protocol': 'exact-requirement-ancestors/v1',
+                'added_owner_ids': [parent['version_id'] for parent in ancestors],
+                'unprojected_owner_ids': unprojected}
         rubric = rubric_packet(self.conn, version['kind'], result['target'], result['upstream'])
         if rubric:
             result['canonical_rubrics'] = rubric

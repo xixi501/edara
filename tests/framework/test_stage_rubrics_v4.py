@@ -12,7 +12,7 @@ from tests.framework.test_stage_rubrics_v2 import seed, gap
 
 
 @pytest.mark.parametrize('criterion', ['rubric:res-01', 'rubric:mea-01', 'rubric:dat-02'])
-@pytest.mark.parametrize('protocol', [rubrics.EXPLAINED_PROTOCOL, rubrics.TIMED_PROTOCOL])
+@pytest.mark.parametrize('protocol', [rubrics.EXPLAINED_PROTOCOL, rubrics.TIMED_PROTOCOL, rubrics.INTEGRITY_PROTOCOL])
 def test_v4_retains_scientific_blockers_and_requires_fresh_review(research, criterion, protocol):
     from tests.framework.test_research_dfs import method
     db, service, idea = seed(research)

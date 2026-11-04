@@ -5,6 +5,7 @@ Recovery uses its existing R2 execution; a failed case is never replaced.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -31,6 +32,7 @@ from ..topic.service import slug
 CAP = 7_000_000
 SEARCH_POLICY = 'idea-first-evidence/v3'
 INPUT_GUIDANCE = 'public-supplement/v1'
+TITLED_INPUT_GUIDANCE = 'public-supplement/v2'
 
 
 def input_constraints(config):
@@ -55,7 +57,7 @@ def case_config(case, config, *, mode):
     rubric = config.get('rubric_policy', rubrics.PROTOCOL)
     if guidance not in VERSIONS or rubric not in rubrics.STAGED_PROTOCOLS:
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen Policy or stage-rubric version')
-    if config.get('benchmark_input_guidance_version') not in (None, INPUT_GUIDANCE):
+    if config.get('benchmark_input_guidance_version') not in (None, INPUT_GUIDANCE, TITLED_INPUT_GUIDANCE):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark input guidance')
     if config.get('benchmark_output_guidance_version') not in (None, CONCISE_OUTPUT_VERSION):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark output guidance')
@@ -110,6 +112,9 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
     options = dict(bootstrap_options or {})
     if options and mode != 'fake':
         raise FrameworkError('benchmark_config_invalid', 'Bootstrap fixture injection is fake-only')
+    if config.get('benchmark_input_guidance_version') == TITLED_INPUT_GUIDANCE:
+        options['seed_document_titles'] = {
+            hashlib.sha256(path.read_bytes()).hexdigest(): ref['title'] for path, ref in zip(files, case['references'])}
     if mode == 'live':
         options.update(planner_profile=load_profile(config.get('topic_model_config') or config['policy_model_config']),
                        audit_profile=load_profile(config['audit_model_config']))

@@ -2,6 +2,8 @@
 
 ## AIIB 五题开发批次（X144，2026-11-05）
 
+本次五题已全部封存，禁止对这些身份 resume 或重新启动，最后在途调用已结算。10541、4717、82 使用原生 stop 控制；7144、33 由观察器自动封存。33 的原始 waiting 标签保留为故障证据，不代表仍可派发。最终只读核对确认无封存后新请求、无遗留占款；旧 run 的 unknown 未清除或重发。以下命令说明入口能力，不构成下一轮启动授权。
+
 先用 `edara-bench aiib-prepare --source TARGET_JSON --selection SELECTION_JSON --papers PDF_ROOT --output PREPARED` 固定官方版本及显式题号。每题保留五篇原文；公开清单不含目标答案，逐题冻结目标身份屏蔽和发表前截止日期，官方种子字节另行绑定。
 
 `edara-bench aiib-run-batch --batch PREPARED/batch.json --root NEW_RUN --config CONFIG.json --mode live --total-budget-microusd 35000000 --prior-consumed-microusd VERIFIED_PRIOR --overall-cap-microusd 100000000 --max-active 2` 顺序 bootstrap 后接入现有调度。凭据由启动者显式注入环境变量；入口不读取密钥文件。价格、模型角色和高思考参数在启动前核对，所有阶段与恢复共用每题 $7 原账本。原总预算余量不足时，启动前失败。

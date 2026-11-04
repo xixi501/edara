@@ -2,6 +2,8 @@
 
 ## X144：原生 AIIB 批次适配与失败封存（2026-11-05）
 
+真实五题的未修复限制见 [收尾摘要](../evaluation/manifests/aiib-development-closeout-20261105.json)：发送前等待会在部分 Reviewer/同源任务路径变成 unknown 阻塞；观察器的快照和线程状态分开读取存在误封存疑点；来源修订可以移除直接引用，却因固定复用 motivation 仍被依赖闭包挡住。这些是实际契约/衔接限制，不能用固定响应准备验收覆盖。
+
 `bench.aiib` 只把显式选定的官方 topic、五篇种子 PDF 与来源边界转成公开输入。目标答案留在准备目录，生成端仅接受公开字段、身份屏蔽哈希及材料哈希。研究轮次和 rubric 采用逻辑从原 KDD 入口提取为共享初始化，保留原回执和契约。
 
 `bench.aiib_batch` 顺序调用现有 bootstrap，再将成功启动的独立 Topic 加入 BatchService；Policy、科学 Gate、共享账户容量及 R2 费用职责不变。观察器仅记录、请求原生停止和导出；unknown 原占款保留，封存后不提供 resume。每题预算覆盖 bootstrap 和后续 Policy；批次 registry 只管理成员与名额。

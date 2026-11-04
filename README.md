@@ -2,9 +2,11 @@
 
 ## AI Idea Bench 开发批次（2026-11-05，X144）
 
+五题已收尾：5/5 明确封存，0/5 独立评审合格 Plan，账本结算 $2.340282、占款为零。真实运行暴露等待/未知状态衔接、观察器误封存疑点及来源修订依赖问题，当前入口不能视为已验证的可靠全链；本批未修复或续跑。结果与限制见 [收尾摘要](evaluation/manifests/aiib-development-closeout-20261105.json)。
+
 新增 `edara-bench aiib-prepare`、`aiib-run-batch` 和 `aiib-export`，将 AI Idea Bench 的公开 topic 与五篇 inspiration 接到现有 Topic→Plan 主链。KDD IdeaBench 的 `ideabench-*` 入口保持原义。新批次冻结输入、源码、模型、预算和指导；最多两题活跃，失败题原生停止并导出完整已有成果，不在运行中修改系统或补跑。
 
-当前用户授权五题开发试跑，每题累计最多 $7、生成合计 $35；不执行实验或付费外评。准备、离线检查和真实完成分别记账与报告，运行结果不自动代表科学有效性或榜单成绩。协议与命令见 [evaluation/README.md](evaluation/README.md) 和 [OPERATIONS](docs/OPERATIONS.md)。
+本批原授权为五题开发试跑，每题累计最多 $7、生成合计 $35；不执行实验或付费外评。准备、离线检查和真实完成分别记账与报告，运行结果不自动代表科学有效性或榜单成绩。协议与命令见 [evaluation/README.md](evaluation/README.md) 和 [OPERATIONS](docs/OPERATIONS.md)。
 
 
 E-DARA 是一个可恢复、可回溯的科研 Agent 框架，将检索、证据处理、研究设计、独立审核和累计费用管理组织为可检查的研究流程。

@@ -39835,7 +39835,7 @@
         "observation": "User authorizes five new AIIB development topics with static $7 each, total $35 generation, at most two active topics, original bounded recovery, no manual repairs after freezing, and end-of-batch retrospective."
       },
       "implementation": {
-        "boundary": "Benchmark intake and observation only; scientific action selection and accounting remain native.",
+        "boundary": "Benchmark intake and observation only; scientific action selection and accounting remain native. Acceptance covers offline preparation boundaries, not live reliability. The frozen five-case pilot exposed unresolved wait/unknown routing, observer sealing and source-revision dependency defects; see evaluation/manifests/aiib-development-closeout-20261105.json. Original preparation result remains preserved.",
         "commits": [
           "627a5b44ddafdcb33db4e435130457c0a489b54a"
         ],

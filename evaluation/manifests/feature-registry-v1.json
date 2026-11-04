@@ -39625,7 +39625,10 @@
           "tests/framework/test_stage_rubrics_v6.py::test_integrity_rejection_does_not_become_acceptance",
           "tests/framework/test_guidance_calibration.py::test_no_second_transport_even_on_reentry",
           "tests/framework/test_guidance_calibration.py::test_success_replay_and_budget_exhaustion",
-          "tests/framework/test_guidance_calibration.py::test_native_fixture_construction_and_single_defect_pairs"
+          "tests/framework/test_guidance_calibration.py::test_native_fixture_construction_and_single_defect_pairs",
+          "tests/framework/test_guidance_calibration.py::test_capacity_rejection_cannot_create_another_calibration_request",
+          "tests/framework/test_guidance_calibration.py::test_transport_guard_resets_only_for_another_explicit_request",
+          "tests/framework/test_guidance_calibration.py::test_other_unissued_states_require_closure_without_releasing_unknown"
         ],
         "historical_backtest": {
           "applicable": false,

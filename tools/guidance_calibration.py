@@ -61,6 +61,55 @@ def deadline_sender(sender, seconds):
     return send
 
 
+class OneShotTransport:
+    """A per-request dispatch guard, including unexpected child-call paths."""
+    def __init__(self, sender, seconds):
+        self.bounded = deadline_sender(sender, seconds)
+        self.transmissions = 0
+        self.active = False
+
+    def begin_request(self):
+        assert not self.active
+        self.transmissions = 0
+
+    async def send(self, prepared, profile):
+        if self.transmissions:
+            raise FrameworkError("calibration_transport_limit", "A second calibration transport is forbidden")
+        self.transmissions += 1
+        self.active = True
+        try:
+            return await self.bounded(prepared, profile)
+        finally:
+            self.active = False
+
+
+def reject_capacity_recovery(*args, **kwargs):
+    # The original captured rejection and its fees remain in R2. Do not create
+    # a correction child merely because it has a different operation identity.
+    raise FrameworkError("model_context_exceeded", "One-shot calibration retains the capacity rejection without a child request")
+
+
+def closed_unknown_transports(conn):
+    """Allow only other, unissued identities after verified local closure.
+
+    This never resolves billing, resends the unknown identity, or grants budget.
+    """
+    from edara.framework.execution.operations import OperationService
+    ids = conn.execute("SELECT DISTINCT operation_id FROM execution_attempts WHERE transport_status='outcome_unknown'").fetchall()
+    for row in ids:
+        op = OperationService(conn).get(row[0])
+        for attempt in op['attempts']:
+            if attempt['transport_status'] != 'outcome_unknown':
+                continue
+            saved = conn.execute("SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status='outcome_unknown'",
+                (op['operation_id'], attempt['number'])).fetchone()
+            transfer = json.loads(saved[0]).get('transfer', {}) if saved else {}
+            if (transfer.get('transport_closed') is not True or transfer.get('response_complete') is not False
+                    or transfer.get('request_fingerprint') != op['prepared']['request_fingerprint']):
+                return False
+    return True
+
+
 def one_shot_contract(kind, user):
     from edara.framework.execution.output_catalog import contract_for_call
     native = contract_for_call(kind, user).model_dump(mode="json", by_alias=True)
@@ -72,6 +121,8 @@ def one_shot_contract(kind, user):
 
 def run(root, model, credentials, repo):
     manifest = json.loads((root / "manifest.json").read_text())
+    if manifest.get("driver_sha256"):
+        assert hashlib.sha256(Path(__file__).read_bytes()).hexdigest() == manifest["driver_sha256"]
     for item in manifest["source_inputs"]:
         assert hashlib.sha256((repo / item["path"]).read_bytes()).hexdigest() == item["sha256"], item["path"]
     assert manifest["prior_consumed_microusd"] + manifest["budget_microusd"] <= manifest["total_cap_microusd"]
@@ -94,9 +145,10 @@ def run(root, model, credentials, repo):
                           "model": model, "event": event, **values}), flush=True)
 
     from edara.framework.providers.live import send_raw
-    wrapped = deadline_sender(send_raw, manifest["total_deadline_seconds"])
+    transport = OneShotTransport(send_raw, manifest["total_deadline_seconds"])
     try:
-        with patch("edara.framework.providers.live.send_raw", wrapped):
+        with patch("edara.framework.providers.live.send_raw", transport.send), patch(
+                "edara.framework.execution.capacity_recovery.correct", reject_capacity_recovery):
             for index, state in enumerate(manifest["states"]):
                 for label in (["old", "new"] if (index + (model == "glm")) % 2 == 0 else ["new", "old"]):
                     identity = state["state_id"] + "-" + label
@@ -117,13 +169,15 @@ def run(root, model, credentials, repo):
                             continue
                         raise RuntimeError("Unfinished original identity: inspect receipts; never resend")
                     money = runtime.budget()
-                    if money["unknown_hold_microusd"]:
+                    if money["unknown_hold_microusd"] and not (manifest.get("continue_unissued_after_closed_unknown") is True
+                            and closed_unknown_transports(db.conn)):
                         log("stopped_unknown", budget=money)
                         return
                     assert money["settled_cost_microusd"] + money["outstanding_hold_microusd"] <= cap
                     assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] < len(manifest["states"]) * 2
                     contract = OutputContract.model_validate(prompt["output_contract"])
                     assert not eligible(contract)
+                    transport.begin_request()
                     result = {"state_id": state["state_id"], "variant": label, "model": model,
                               "request_sha256": digest(request), "status": "invalid", "native_valid": False,
                               "scientific_acceptance": False}
@@ -160,7 +214,7 @@ def run(root, model, credentials, repo):
                                           response_model=body.get("model"), usage=body.get("usage"))
                         attempts = db.fetchone("SELECT COUNT(*) n FROM execution_attempts WHERE operation_id=?", (result["call_id"],))["n"]
                         assert attempts <= 1, "Calibration must never recover by retransmitting"
-                        result.update(execution_id=execution["execution_id"], budget=runtime.budget(), attempts=attempts)
+                        result.update(execution_id=execution["execution_id"], budget=runtime.budget(), attempts=attempts, transmissions=transport.transmissions)
                         # Unknown transport remains durably unknown in the operation/fee ledger.
                         runtime.finish(execution["execution_id"], result=result)
                         publish(out, result)

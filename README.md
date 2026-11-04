@@ -25,9 +25,9 @@ Topic + 种子材料 → 阅读与证据准入 → 有来源依据的 Idea
 
 第二轮六题开发验证已收尾：完整系统获得 2 份通过原生 Review 的 Plan，直接生成获得 6 份有效假设。开发过程中有源码修复和人工恢复，不能视为统一版本的性能估计；通过 Review 的 Plan 仍发现统计一致性和计算真实性漏检。正式实验、Policy/rubrics 独立收益、RSI 与 SOTA 均未得到验证。
 
-当前整理统一源码与文档，保留已合入的恢复修复；新增显式候选 `goal-context/v5`、`stage-rubrics/v6` 和种子标题元数据接入。新指导仍待真实行为校准，未自动替换旧配置。详细发现、修复与优先级见 [CONTEXT](docs/CONTEXT.md)、[TASKS](docs/TASKS.md) 和 [验收记录](evaluation/manifests/current-capabilities-v1.json)。
+当前整理统一源码与文档，保留已合入的恢复修复；新增显式候选 `goal-context/v5`、`stage-rubrics/v6` 和种子标题元数据接入。固定 DeepSeek/GLM 行为校准已收尾；出现局部归责改善，也保留数学误判、结构失败和正例混杂，尚未通过整体采用判定，未自动替换旧配置。详细发现、修复与优先级见 [CONTEXT](docs/CONTEXT.md)、[TASKS](docs/TASKS.md) 和 [验收记录](evaluation/manifests/current-capabilities-v1.json)。
 
-本次仅做离线验证与 GitHub 同步，不启动付费运行。Git 只包含源码、测试、文档与脱敏验收索引；真实数据库、原始响应、输入材料、凭据与日志留在仓库外。旧版本、失败、费用和独立评审继续保留；历史测试通过数不代表当前版本全量通过。
+本次仅增加已授权的固定单步付费校准，不启动新 benchmark。Git 只包含源码、测试、文档与脱敏验收索引；真实数据库、原始响应、输入材料、凭据与日志留在仓库外。旧版本、失败、费用和独立评审继续保留；历史测试通过数不代表当前版本全量通过。
 
 ## 当前状态
 

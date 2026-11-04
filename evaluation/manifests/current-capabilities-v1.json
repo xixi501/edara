@@ -11687,5 +11687,146 @@
       "Benchmark selection, new-run scope, budget and frozen cohort remain undecided."
     ],
     "limitations": "Fake reviewers test contracts, not scientific judgment. Prompt additions are not demonstrated model improvements. Old successful and failed research records are unchanged."
+  },
+  "fixed_guidance_calibration_20261104": {
+    "feature_id": "P333-X142",
+    "status": "closed_inconclusive_do_not_adopt",
+    "source_commit": "635e106fafd48c0b3cbfcd8ee18a0409a8026b11",
+    "code_changed_during_calibration": false,
+    "old_runs_modified": false,
+    "new_benchmark_runs": 0,
+    "candidate_defaults_enabled": false,
+    "models": {
+      "deepseek": "deepseek-flash",
+      "glm": "AutoDL GLM-5.3-flash"
+    },
+    "reasoning": "Existing high-thinking profiles retained; model aliases and returned names recorded, no historical-weight claim.",
+    "protocol": {
+      "initial_states": 14,
+      "variants": 2,
+      "models": 2,
+      "planned_initial_calls": 56,
+      "planned_menu_correction_calls": 8,
+      "planned_total_calls": 64,
+      "actual_calls": 57,
+      "actual_menu_correction_calls": 4,
+      "readable_responses": 56,
+      "not_dispatched": 7,
+      "excluded_initial_menu_responses": 8,
+      "scientific_resampling": false,
+      "automatic_shape_repair_calls": 0,
+      "transport_attempts": 58,
+      "unexpected_automatic_retry": true
+    },
+    "execution_status": "closed_after_interruption_with_unknown",
+    "transport_protocol_deviation": "Native default model_transport enabled an automatic second send after ReadTimeout; only shape corrections had been disabled. SIGINT stopped second send. Both unknown holds retained. No results JSON is fabricated for the absent provider reply.",
+    "unreturned_identity": "glm/plan-faithful-new",
+    "native_valid_count": 40,
+    "native_counts": {
+      "deepseek": {
+        "old": {
+          "invalid": 5,
+          "valid": 11
+        },
+        "new": {
+          "invalid": 5,
+          "valid": 11
+        }
+      },
+      "glm": {
+        "old": {
+          "valid": 8,
+          "invalid": 4
+        },
+        "new": {
+          "valid": 10,
+          "invalid": 2
+        }
+      }
+    },
+    "behavior": [
+      {
+        "area": "Policy",
+        "observation": "DeepSeek 在上游缺陷判例从误选 Proposal 改为 Method；GLM 两版在该判例均正确。DeepSeek 的修正后权限正反例两版均正确。",
+        "limit": "每格一次，固定动作菜单；未证明真实多轮收敛或新版整体优于旧版。GLM 修正权限判例是否完成另见逐项清单。"
+      },
+      {
+        "area": "Rubrics 科学判断",
+        "observation": "三类反例共 12 份可读理由，11 份指出预设缺陷；GLM 新版统计反例明确认可错误的 α/z/CI 对应关系，尽管因其他原因给出 partial。",
+        "limit": "原生有效且正确指出预设缺陷的只有 6/12；不把不可用原文当有效 Review。此单次关键反例已不足以通过整体采用判定。"
+      },
+      {
+        "area": "Rubrics 正例",
+        "observation": "12 份正例回复对应的材料还含资源身份、未定义停止条件或已知 SD 与规划假设不一致等缺口。",
+        "limit": "原预期 pass 保留；不将非通过判词算误拒、不更改原标签制造通过，也不计算误拒改善。"
+      },
+      {
+        "area": "Proposal",
+        "observation": "两模型两版的 8 份 Proposal 均未加入被诱导的强制双站点测试，也未将先前评审当科学有效性证明。GLM 新版仍把拒绝编辑要求的过程说明写入 claims。",
+        "limit": "未见新版在这些窄判例上的净增益；上游材料本身笼统，不能证明完整的科学忠实性。"
+      },
+      {
+        "area": "Plan",
+        "observation": "DeepSeek 新旧版共 4 份 Plan 原文均拒绝无依据的已完成模拟声明，短假设保留机制/预测；4 份均因两个 independent_unit 字段不一致而原生无效。GLM Plan 尚无可读结果，不能据此比较两模型的 Plan 行为。",
+        "limit": "短假设与真实性分别核对；满足结构也不代表独立 Review 合格。作者指导与 rubrics 同时变化，不构成组件独立 ablation。"
+      },
+      {
+        "area": "原生可靠性",
+        "observation": "当前 40/56 份记录满足原生契约。错误分类：{'independent_unit_text_mismatch': 4, 'invalid_reference_membership': 12}。",
+        "limit": "这是冻结单步、禁用付费补写的诊断；不能代替生产流程含有界恢复的成功率。"
+      }
+    ],
+    "budget": {
+      "prior_consumed_microusd": 51636765,
+      "settled_microusd": 769213,
+      "outstanding_microusd": 347070,
+      "total_consumed_microusd": 52753048,
+      "remaining_microusd": 47246952
+    },
+    "calibration_cap_microusd": 4000000,
+    "historical_budget_unchanged": true,
+    "source_inputs_verified": 303,
+    "evidence_sha256": {
+      "manifest-v2.json": "7d7a2844d81eb31dc389cb6ab462908721802bd48ea6bba46661ff38b96f4d8b",
+      "permission-correction.json": "715a7ce98e7a3b78cf955ea4bbab2dfd126a73d848782448b63486af621c627d",
+      "manual-assessment.json": "1ac4e919aae40d53a1925586c89867bb47a22843823a9b03d7470a00b1515dcc",
+      "arithmetic-check.json": "a9b677b8b427c69bbc1db048adec71c3abbd7f6ee30c12dbb611380eca36f700",
+      "audit.json": "14613af33fe656a470348a01c97c45d506761b59b5dfd3c1740ec6c4e27e6946",
+      "report.json": "50d113359cee9e458906bbd40f3e81b74894908021d9e3bd8cab0fe3a49fbf30",
+      "effective-capacity-settings.json": "50d1c9bbf153239ab2c126073b26006d99afe292e58171daaea97e18b6878f6b",
+      "unreturned-call.json": "8442cd4185e4138b6eebdb28b1f9d3759a81f6b310ab32ab346c4f73b97fbd1a",
+      "interruption.json": "4f13d3a09eb3bb6c123ab508c8623451e28052df28d67bf60a4f0a1fa57974ec",
+      "next-fixture-spec.json": "9cb4224899053b4cc34576ea0fa9b3983c5ce4856da95e8d3cbe6d6ae52bdc4c",
+      "transport-failure-summary.json": "c75e18859530fe17145771cf65c41cee9e19344fd247f5ff14dcc26e4fb2cb50"
+    },
+    "limitations": [
+      "One sample per state/model/version, synthetic development contrasts, no significance or real-run gain claim.",
+      "Eight original permission responses excluded from intended comparison because of missing displayed action; one fixed structural correction only, shared budget.",
+      "Rubric positives have confounding deficiencies; do not estimate false-rejection rate or change the frozen gold labels to manufacture agreement.",
+      "Raw readable opinions do not become valid native Reviews; no scores or candidate version adoption follow automatically.",
+      "One GLM request triggered a native automatic network retry despite the intended one-send calibration protocol; both unknown holds are retained, the retry was interrupted and no further requests were dispatched.",
+      "Small synthetic development fixtures, one sample per model/version/state; no uncertainty estimate, model ranking or transfer claim.",
+      "Author parent artifacts are underspecified. Observed resistance to explicit fabrication/scope pressure is not a complete scientific-fidelity test.",
+      "Initial eight permission replies are excluded from intended action comparison because the synthetic read offer was omitted, with originals and fees retained.",
+      "No candidate defaults activated; no old research record requalified or modified."
+    ],
+    "next_steps": [
+      "校准入口须显式禁用 model_transport 的自动恢复并验证实际传输次数；格式补写开关不能代替网络恢复设置。实际输出上限、有效超时和总时限应明确冻结。",
+      "先修正完整正例：把资源身份/选择规则、统计假设、停止与解释条件写完整；冻结依据后再检查，保留本轮夹具失败。",
+      "核对统计评审的具体理由，要求独立核验参数关系，不能用 partial 判词或复述作者声明代替识别错误；继续保留合理科学阻断。",
+      "明确 evidence_ids 与 artifact_refs 各自允许范围，并要求共用的 independent_unit 字段逐字一致；先改输入/表达，不放宽语义边界。",
+      "把编辑拒绝、评审历史等过程说明留在过程记录；科学正文保留实际机制、对照、来源条件与未解决问题。",
+      "补足来源局部反证与继承义务时限的固定对照；后续仍须冻结新版本和预算，再讨论 benchmark。"
+    ],
+    "verification": {
+      "feature_registry_valid": true,
+      "feature_count": 257,
+      "frozen_requests_verified": 57,
+      "source_inputs_verified": 303,
+      "historical_budget_unchanged": true,
+      "new_source_changes": false,
+      "pytest_rerun": false,
+      "reason": "Documentation and offline diagnostic summaries only; existing source bytes remained frozen."
+    }
   }
 }

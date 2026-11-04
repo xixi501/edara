@@ -39545,9 +39545,9 @@
         "cross-stage"
       ],
       "problem": "The second development sequence exposed unlabeled seed inputs, hidden transitive requirement owners, downstream revision loops, unsupported computation claims and inconsistent statistical/deadline judgments.",
-      "expected_behavior": "Freeze explicit candidate Policy v5 and stage rubrics v6 without changing historical prompts, action schemas or acceptance authority. Bind seed display titles to exact authorized bytes, project only required exact ancestor owners within allowed scope, and distinguish planned analysis from observed computation. Record engineering verification separately from untested model behavior.",
+      "expected_behavior": "Freeze explicit candidate Policy v5 and stage rubrics v6 without changing historical prompts, action schemas or acceptance authority. Bind seed display titles to exact authorized bytes, project only required exact ancestor owners within allowed scope, and distinguish planned analysis from observed computation. Record engineering verification separately from limited, explicitly audited model behavior.",
       "non_goals": [
-        "No paid calls, old-run mutation, default candidate activation or scientific-validity claim.",
+        "No new benchmark calls, old-run mutation, default candidate activation or scientific-validity claim; separately authorized fixed calibration is recorded.",
         "No automatic scope narrowing, obligation deletion, learned memory, evidence-role redesign or benchmark migration."
       ],
       "authoritative_docs": [
@@ -39626,7 +39626,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "Development findings motivate generic offline fixtures; no paid behavior calibration or historical qualification changes."
+          "reason": "No historical qualification changes. Separately authorized synthetic single-step calibration is recorded in current-capabilities-v1.json#fixed_guidance_calibration_20261104; mixed findings and confounded positives do not satisfy behavior acceptance."
         },
         "metrics": [
           {

@@ -1,5 +1,15 @@
 # 操作、恢复与安全边界
 
+## 下一批共同配置：仅准备、未启动（2026-11-04）
+
+[冻结清单](../evaluation/manifests/development-common-config-20261104-v1.json) 记录共用配置、模型角色、原生 profile 哈希、提示和 rubrics 绑定，以及尚未完成的逐题输入。完整 `runtime-common.json` 保存在本任务工作区制品中，包含本机 parser 路径，不进入 Git；它不含密钥。`mode="live"` 表示未来拟使用的运行方式，配置文件和阶段 `authorization_scope="research_plan"` 均不等于当前允许启动付费调用。
+
+共用选择为 Policy v5、scope v2、rubrics v6、新 Plan 字段指导；若复用 IdeaBench 开发材料，继续使用现有入口及 `public-supplement/v2`、`concise-hypothesis/v1`，不由此确定正式主 benchmark。保留原 DeepSeek / GLM 高思考角色、阶段 Reviewer 1／1／3／1、来源限制和原有有界恢复。Proposal 的三个 Reviewer 槽分别为 DeepSeek、DeepSeek、GLM，不应描述为三种独立模型。
+
+本次仅调用 `load_profile`、`freeze_runtime_config`、原生案例配置和提示/条目投影等纯校验函数；验证时禁止网络，不创建运行数据库、Runtime 或模型客户端。已发送请求仍用原提示重放。
+
+未来启动前须先绑定固定案例与材料哈希、逐题来源边界和顺序，核对原累计费用及 unknown，并按当时可用渠道复核计价/容量与凭据是否可用。若这一步改变模型参数或其他共同配置，保存新冻结版本；旧价格快照不充当新的可用性证明。所有题从原始材料开始，同批不热改源码/提示/rubrics；普通科学失败保留，必要工程修改另建版本批次。当前没有新增预算 grant 或运行。
+
 ## 只读交付已有成果（X143）
 
 当前只做离线收尾，不启动新的付费运行或恢复旧 run。工作台总览的“导出已有成果”对未完成研究同样可用；HTTP `GET /api/runs/{workspace_id}/research-delivery?format=html` 返回可独立阅读的页面，省略 format 返回 JSON。历史轮次沿用 `round_id` 查询参数。

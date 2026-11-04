@@ -17,6 +17,8 @@ Topic + 种子材料 → 阅读与证据准入 → 有来源依据的 Idea
 | `tests/framework/` | 固定响应、临时数据库和浏览器验证 |
 | `tools/` | 测试运行器、登记校验与运维检查 |
 | `evaluation/` | Feature Registry、历史验收索引及必要源码快照 |
+| [系统讲解与案例](docs/ARCHITECTURE.md) | 面向研究讨论的流程图、五个设计特点、成功与未完成案例，以及证据边界 |
+| [共同配置冻结清单](evaluation/manifests/development-common-config-20261104-v1.json) | 下一批开发的共用配置；尚未选题或启动，不构成主 benchmark 的选择 |
 | [架构](docs/ARCHITECTURE.md) / [操作](docs/OPERATIONS.md) | 系统契约、安装、配置和恢复入口 |
 | [上下文](docs/CONTEXT.md) / [任务](docs/TASKS.md) | 当前决定、待办与历史边界 |
 | [当前收尾与后续计划](docs/CONTEXT.md) / [路线](docs/plan.md) | 第二轮开发结论、待校准指导和未解决问题 |

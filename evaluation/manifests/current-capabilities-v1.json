@@ -11580,7 +11580,7 @@
     "feature_id": "P333-X142",
     "status": "offline_contracts_passed_behavior_pending",
     "baseline_commit": "b516cbe1b190549741c5a254222d1e45d8616d8b",
-    "source_commit": null,
+    "source_commit": "e523fdbdd231b822acc6692d0f4a7fb9d332d727",
     "explicit_candidates": {
       "policy_guidance_version": "goal-context/v5",
       "rubric_policy": "stage-rubrics/v6",
@@ -11671,6 +11671,13 @@
         "registered_documents_present": 16,
         "changed_document_links_valid": true,
         "manual_documents_added": 0
+      },
+      "feature_registry": {
+        "valid": true,
+        "feature_count": 257,
+        "validation_output_sha256": "d52e397c4aa3ce1f0247376b9b69597e054667bf6d7e72efb2c9e0a5785e1eac",
+        "command": "python tools/feature_registry.py validate --repo <repository>",
+        "historical_acceptance_is_current_acceptance": false
       }
     },
     "pending": [

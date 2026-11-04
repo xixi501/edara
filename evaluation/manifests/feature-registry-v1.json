@@ -39601,7 +39601,9 @@
       },
       "implementation": {
         "boundary": "Opt-in versioned guidance and exact metadata/context repairs; prior scientific judgments and billing records remain authoritative.",
-        "commits": [],
+        "commits": [
+          "e523fdbdd231b822acc6692d0f4a7fb9d332d727"
+        ],
         "paths": [
           "src/edara/framework/policy/guidance.py",
           "src/edara/framework/policy/bootstrap.py",
@@ -39638,7 +39640,9 @@
       "result": null,
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "e523fdbdd231b822acc6692d0f4a7fb9d332d727"
+        ],
         "preserve_evidence": true
       }
     }

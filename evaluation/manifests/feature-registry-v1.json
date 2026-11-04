@@ -39774,6 +39774,106 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X144",
+      "title": "AI Idea Bench native development batch and sealed failure delivery",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "AIIB public rows still use the retired pipeline while the native benchmark launcher accepts KDD cases. An authorized frozen cohort needs native isolated executions, bounded accounting, stopped failures and full progress exports.",
+      "expected_behavior": "Prepare explicit public-only AIIB rows, bootstrap each once, use existing BatchService and Policy workers under static Topic budgets, seal unresolved outcomes without manual recovery, and export complete original artifacts and monitoring evidence.",
+      "non_goals": [
+        "No new scientific policy, rubrics, paid judging, experiments, baseline-agent runs or retry of sealed cases.",
+        "No replacement scheduler, expenditure ledger, answer leakage, old-run adoption or automatic budget grants."
+      ],
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md",
+        "CHANGELOG.md",
+        "docs/plan.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X143",
+          "P333-X94"
+        ],
+        "components": [
+          "Existing bootstrap, Policy, R1/R2, BatchService, source boundary and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "b877e3c70ee5eaad28ff8c7c865390918ff79594",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/bench/case.py",
+            "sha256": "c4f398bfd6b10104124a1bc8d491ae95310e3e64444c919cc3d3040dbc2d7537"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_run.py",
+            "sha256": "51bc9ce8978cb953b66a048c64b8f75c0d71265603a51b0b27ffc18d891d8f79"
+          },
+          {
+            "path": "src/edara/framework/execution/batch.py",
+            "sha256": "86b672dc7df11004900704407284da50f1eb60e0d1ee4868b1f3781cc38802ce"
+          }
+        ],
+        "input_bundle_sha256": "09b9236251f56bd8726aa2e4fa3bf64ec6a1d670d3ed91add2c509694bc758a0",
+        "observation": "User authorizes five new AIIB development topics with static $7 each, total $35 generation, at most two active topics, original bounded recovery, no manual repairs after freezing, and end-of-batch retrospective."
+      },
+      "implementation": {
+        "boundary": "Benchmark intake and observation only; scientific action selection and accounting remain native.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/bench/aiib.py",
+          "src/edara/framework/bench/aiib_batch.py",
+          "src/edara/framework/bench/cli.py",
+          "src/edara/framework/bench/ideabench_run.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_aiib_native.py::test_public_intake_retains_five_refs_without_private_answers",
+          "tests/framework/test_aiib_native.py::test_changed_public_inputs_fail_before_start",
+          "tests/framework/test_aiib_native.py::test_native_startup_uses_same_topic_budget_and_cannot_rerun",
+          "tests/framework/test_aiib_native.py::test_batch_seals_failure_continues_other_topics_and_exports_partial",
+          "tests/framework/test_aiib_native.py::test_aggregate_budget_checked_before_any_attempt",
+          "tests/framework/test_aiib_native.py::test_unknown_responsibility_not_retried_when_sealing"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical research remains read-only; fixed fixtures exercise failure isolation and exact budget preservation."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

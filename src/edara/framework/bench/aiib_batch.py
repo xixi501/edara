@@ -1,0 +1,363 @@
+"""Observe and seal an explicit AIIB cohort over the existing native scheduler.
+
+This module creates no scientific actions, spending ledger or retry workflow.
+Its journal is a projection; each Topic's original R2 ledger is authoritative.
+"""
+from __future__ import annotations
+
+from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import signal
+import sqlite3
+import threading
+import time
+
+from .aiib import CAP, bootstrap_case, case_config, load_batch, sha256, within
+from .case import load_public_case
+from .ideabench import publish
+from ..domain.contracts import FrameworkError
+from ..execution.batch import BatchService
+from ..execution.service import RuntimeService, TERMINAL
+from ..execution.shared_capacity import defaults_for_configs
+from ..execution.store import digest, has_table
+from ..policy import delivery
+from ..ui.policy_worker import validate_research_preparation
+from ..topic.service import slug
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def source_fingerprint():
+    root = Path(__file__).resolve().parents[2]
+    return digest([(str(p.relative_to(root)), sha256(p)) for p in sorted(root.rglob('*.py'))])
+
+
+def replace_projection(path, value):
+    """Only mutable observer summaries use replacement; raw records never do."""
+    path = Path(path)
+    temp = path.with_name(path.name + '.next')
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+    os.replace(temp, path)
+
+
+def observe(workspace):
+    path = Path(workspace).resolve() / 'research.db'
+    if not path.is_file():
+        return {'workspace': str(workspace), 'database_exists': False}
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=10)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA query_only=ON')
+        conn.execute('BEGIN')
+        value = {'workspace':str(workspace), 'database_exists':True,
+                 'budget':RuntimeService(conn).budget(), 'counts':{}, 'latest':{}}
+        for table in ('research_versions', 'research_review_bundles', 'policy_steps', 'papers',
+                      'execution_operations', 'execution_attempts', 'policy_task_failures'):
+            if has_table(conn, table):
+                value['counts'][table] = conn.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]
+        columns = {
+            'policy_runs': ('policy_run_id', 'execution_id', 'status', 'error'),
+            'policy_steps': ('step_id', 'step', 'action', 'status', 'error', 'decision_json'),
+            'research_versions': ('version_id', 'kind', 'content_hash', 'created_at'),
+            'execution_attempts': ('attempt_id', 'operation_id', 'transport_status', 'billing_status', 'error_code'),
+        }
+        for table, requested in columns.items():
+            if not has_table(conn, table):
+                continue
+            existing = {r[1] for r in conn.execute('PRAGMA table_info('+table+')')}
+            selected = [k for k in requested if k in existing]
+            records = [dict(r) for r in conn.execute('SELECT '+','.join(selected)+' FROM '+table+' ORDER BY rowid DESC LIMIT 5')]
+            for record in records:
+                raw = record.pop('decision_json', None)
+                if raw:
+                    decision = json.loads(raw)
+                    record['reason'] = decision.get('reason')
+            value['latest'][table] = records
+        if has_table(conn, 'research_versions'):
+            value['stage_counts'] = dict(conn.execute('SELECT kind,COUNT(*) FROM research_versions GROUP BY kind'))
+        return value
+
+
+def stop_workspace(workspace, reason):
+    """Request native control without altering scientific outcomes or liabilities."""
+    path = Path(workspace).resolve() / 'research.db'
+    if not path.exists():
+        return []
+    receipts = []
+    with closing(sqlite3.connect(path, timeout=10)) as conn:
+        conn.row_factory = sqlite3.Row
+        runtime = RuntimeService(conn)
+        if not has_table(conn, 'execution_state'):
+            return receipts
+        for execution in runtime.executions():
+            if execution['status'] not in TERMINAL:
+                receipts.append(runtime.control(execution['execution_id'], 'stop',
+                    expected_control_revision=execution['control_revision'],
+                    idempotency_key='aiib-seal:'+execution['execution_id'], reason=reason))
+                runtime.acknowledge(execution['execution_id'])
+    return receipts
+
+
+def export_cohort(root, output=None):
+    root = Path(root).resolve()
+    out = Path(output).resolve() if output else root / 'exports'
+    out.mkdir(parents=True, exist_ok=True)
+    launch = json.loads((root/'launch.json').read_text())
+    entries = []
+    for item in launch['cases']:
+        identity = item['case_id']
+        sealed = root/'outcomes'/f'{identity}.json'
+        result = json.loads(sealed.read_text()) if sealed.exists() else {'case_id':identity,'status':'not_sealed'}
+        workspace = result.get('workspace')
+        if workspace and (Path(workspace)/'research.db').is_file():
+            result['final_observation'] = observe(workspace)
+            try:
+                result['delivery'] = delivery.export(workspace, out/identity)
+            except Exception as error:
+                result['delivery_error'] = {'code':getattr(error,'code',type(error).__name__), 'message':str(error)}
+        entries.append(result)
+    summary = {'protocol':'aiib-cohort-export/v1', 'batch_id':launch['batch_id'],
+        'planned_denominator':len(launch['cases']), 'cases':entries,
+        'qualified_count':sum(bool(e.get('goal_verified')) for e in entries),
+        'external_evaluation':'not_run', 'experiment_execution':'not_authorized'}
+    publish(out/('cohort-'+digest(summary)+'.json'), summary)
+    return summary
+
+
+def capacity_wait(entry, registry_path):
+    """Only native shared-capacity waits may be automatically requeued."""
+    if (entry.get('budget') or {}).get('unknown_hold_microusd'):
+        return False
+    with closing(sqlite3.connect(Path(registry_path).resolve().as_uri()+'?mode=ro',uri=True)) as conn:
+        conn.execute('PRAGMA query_only=ON')
+        return bool(has_table(conn,'sc_tickets') and conn.execute(
+            "SELECT 1 FROM sc_tickets WHERE execution_id=? AND phase='waiting' LIMIT 1",
+            (entry.get('execution_id'),)).fetchone())
+
+
+def common_provider_failure(value):
+    text=json.dumps(value,ensure_ascii=False).lower()
+    return any(code in text for code in ('invalid_api_key','authentication_error','authentication failed',
+        'insufficient_balance','insufficient balance','invalid bearer','http 401','http 403'))
+
+
+class Observer:
+    def __init__(self, root, batch_id):
+        self.root, self.batch_id = Path(root), batch_id
+        self.sealed, self.fingerprints = set(), {}
+        self.last_snapshot = 0.0
+
+    def event(self, kind, **values):
+        record = {'at_utc':now(), 'kind':kind, **values}
+        with (self.root/'events.jsonl').open('a') as f:
+            f.write(json.dumps(record, ensure_ascii=False)+'\n')
+            f.flush()
+        print(json.dumps(record, ensure_ascii=False), flush=True)
+
+    def seal(self, identity, workspace, *, native, service=None):
+        if identity in self.sealed:
+            return
+        # The unmodified native result is frozen before issuing any stop control.
+        evidence=self.root/'stop-evidence'/f'{identity}.json'
+        if not evidence.exists():
+            publish(evidence, {'case_id':identity,'native':native,'at_utc':now()})
+        if service is not None:
+            service.control(self.batch_id, identity, 'stop', idempotency_key='aiib-seal:'+identity,
+                            reason='Frozen cohort: seal this outcome; no manual recovery or rerun.')
+        stop_workspace(workspace, 'Frozen AIIB cohort outcome sealed; no automatic or manual recovery.')
+        state = observe(workspace)
+        outcome = {'case_id':identity,'workspace':str(workspace), 'status':native.get('status','failed'),
+                   'goal_verified':bool(native.get('goal_verified')), 'native':native,
+                   'sealed_at_utc':now(), 'observation':state, 'rerun_allowed':False}
+        publish(self.root/'outcomes'/f'{identity}.json', outcome)
+        self.sealed.add(identity)
+        self.event('case_sealed', case_id=identity, status=outcome['status'],
+                   goal_verified=outcome['goal_verified'], budget=state.get('budget'))
+
+    def checkpoint(self, entries, *, force=False):
+        observations = []
+        for item in entries:
+            state = observe(item['workspace'])
+            identity = item.get('entry_id', item.get('case_id'))
+            status=item.get('status')
+            execution_id,policy_run_id=item.get('execution_id'),item.get('policy_run_id')
+            if identity in self.sealed:
+                outcome=json.loads((self.root/'outcomes'/f'{identity}.json').read_text())
+                status=outcome['status']
+                execution_id=outcome['native'].get('execution_id',execution_id)
+                policy_run_id=outcome['native'].get('policy_run_id',policy_run_id)
+            signature = digest(state)
+            if self.fingerprints.get(identity) != signature:
+                self.event('case_progress', case_id=identity, observation=state)
+                self.fingerprints[identity] = signature
+            observations.append({'case_id':identity, 'status':status, 'sealed':identity in self.sealed,
+                                 'execution_id':execution_id, 'policy_run_id':policy_run_id,
+                                 **state})
+        summary = {'at_utc':now(), 'batch_id':self.batch_id, 'cases':observations,
+                   'sealed_case_ids':sorted(self.sealed), 'no_resume':True}
+        replace_projection(self.root/'status.json', summary)
+        if force or time.monotonic()-self.last_snapshot >= 300:
+            stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+            publish(self.root/'snapshots'/f'{stamp}.json', summary)
+            self.last_snapshot = time.monotonic()
+        lines = ['# AIIB 当前交接', '', '本批运行中不改源码、指导或预算；封存题禁止续跑。',
+                 '查看 status.json、events.jsonl 与 outcomes/；研究数据库是原始记录。', '',
+                 '冻结源码、配置哈希与预算见 launch.json；各题 attempt.json 保留实际配置。', '',
+                 '| case | status | sealed | execution | Policy run | spent + holds (USD) |', '|---|---|---|---|---|---|']
+        for item in observations:
+            b=item.get('budget') or {}
+            cost=(b.get('settled_cost_microusd',0)+b.get('outstanding_hold_microusd',0))/1e6
+            lines.append(f"| {item['case_id']} | {item.get('status')} | {item['sealed']} | {item.get('execution_id')} | {item.get('policy_run_id')} | {cost:.6f} |")
+        (self.root/'HANDOFF.md').write_text('\n'.join(lines)+'\n')
+
+
+def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35_000_000,
+              max_active=2, prior_consumed_microusd=0, overall_cap_microusd=100_000_000,
+              stop_event=None, poll_seconds=5, worker_manager=None, bootstrap_options=None):
+    batch_path, root = Path(batch_path).resolve(), Path(root).resolve()
+    batch = load_batch(batch_path)
+    if mode not in {'fake','live'} or type(max_active) is not int or max_active < 1:
+        raise FrameworkError('aiib_config_invalid', 'Use an explicit mode and positive Topic concurrency')
+    if (CAP*len(batch['entries']) > total_budget_microusd or prior_consumed_microusd < 0
+            or prior_consumed_microusd+total_budget_microusd > overall_cap_microusd):
+        raise FrameworkError('aiib_budget_invalid', 'Static case ceilings exceed the available authorization')
+    if mode == 'live' and (worker_manager is not None or bootstrap_options):
+        raise FrameworkError('aiib_fixture_forbidden', 'Live runs cannot inject workers or model clients')
+    configs, cases = [], []
+    for entry in batch['entries']:
+        case = load_public_case(within(batch_path.parent, entry['case']))
+        frozen = case_config(case, config, mode=mode)
+        validate_research_preparation(frozen)
+        if mode == 'live':
+            for key,value in frozen.items():
+                if key.endswith(('model_config','model_configs')):
+                    for profile in value if isinstance(value,list) else [value]:
+                        if profile and not os.environ.get(profile.get('credential_env','')):
+                            raise FrameworkError('aiib_credential_missing', 'Missing explicit environment for '+key)
+        configs.append(frozen)
+        cases.append({'case_id':case['case_id'], 'source_index':entry['source_index']})
+    fingerprint = source_fingerprint()
+    launch = {'protocol':'aiib-native-launch/v1', 'batch_id':batch['batch_id'], 'cases':cases,
+        'batch_sha256':digest(batch), 'config_sha256':digest(config), 'source_fingerprint':fingerprint,
+        'source_revision':config.get('source_revision'), 'total_budget_microusd':total_budget_microusd,
+        'per_case_cap_microusd':CAP, 'max_active':max_active, 'prior_consumed_microusd':prior_consumed_microusd,
+        'overall_cap_microusd':overall_cap_microusd, 'external_evaluation':False,
+        'mode':mode, 'created_at_utc':now(), 'pid':os.getpid()}
+    root.mkdir(parents=True,exist_ok=True)
+    # Exclusive marker blocks a second coordinator, including after a crash.
+    with (root/'launch.json').open('x') as stream:
+        stream.write(json.dumps(launch,ensure_ascii=False,indent=2)+'\n')
+    observer = Observer(root,batch['batch_id'])
+    stop = stop_event or threading.Event()
+    previous_handlers = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT,signal.SIGTERM):
+            previous_handlers[sig]=signal.signal(sig,lambda *_:stop.set())
+    known=[]
+    for entry,case in zip(batch['entries'],cases):
+        public=load_public_case(within(batch_path.parent,entry['case']))
+        workspace=root/'cases'/case['case_id']/'topics'/slug(' '.join(public['topic'].split()))
+        known.append({'case_id':case['case_id'],'workspace':str(workspace),'status':'not_started'})
+    admitted, service = [], None
+    failure = None
+    try:
+        for position,(entry, frozen, case) in enumerate(zip(batch['entries'],configs,cases)):
+            if stop.is_set():
+                break
+            if source_fingerprint()!=fingerprint:
+                raise FrameworkError('aiib_source_changed','Frozen source changed before startup')
+            observer.event('bootstrap_started',case_id=case['case_id'])
+            workspace = Path(known[position]['workspace'])
+            known[position]['status']='bootstrapping'
+            observer.checkpoint(known,force=True)
+            try:
+                with ThreadPoolExecutor(max_workers=1,thread_name_prefix='aiib-bootstrap') as pool:
+                    future=pool.submit(bootstrap_case,batch_path,entry,root,frozen,mode=mode,bootstrap_options=bootstrap_options)
+                    while True:
+                        try:
+                            result=future.result(timeout=max(0.1,poll_seconds))
+                            break
+                        except FutureTimeout:
+                            observer.checkpoint(known)
+                            if stop.is_set():stop_workspace(workspace,'User stopped the AIIB cohort during bootstrap.')
+                workspace = Path(result['workspace'])
+                known[position]={'case_id':case['case_id'],'workspace':str(workspace),'status':result['status']}
+                if result['status']=='bootstrapped':
+                    admitted.append({'entry_id':case['case_id'],'workspace':str(workspace),
+                        'allocation_microusd':CAP,'config':result['config']})
+                else:
+                    observer.seal(case['case_id'],workspace,native=result)
+            except Exception as error:
+                marker=root/'cases'/case['case_id']/'attempt.json'
+                if marker.exists():workspace=Path(json.loads(marker.read_text())['workspace'])
+                result={'case_id':case['case_id'],'workspace':str(workspace),'status':'bootstrap_failed',
+                        'error':{'code':getattr(error,'code',type(error).__name__),'message':str(error)}}
+                known[position]=result
+                observer.seal(case['case_id'],workspace,native=result)
+            observer.checkpoint(known,force=True)
+            if common_provider_failure(result):
+                raise FrameworkError('aiib_common_provider_failure','Shared provider authentication or balance failed; remaining dispatch stopped')
+        if admitted and not stop.is_set():
+            capacity=(defaults_for_configs([e['config'] for e in admitted]) if mode=='live'
+                      else {'accounts':[],'resources':[],'unresolved':[]})
+            unresolved=[e for e in capacity['unresolved'] if e['code']!='compute_not_configured']
+            if unresolved:
+                raise FrameworkError('aiib_capacity_invalid',json.dumps(unresolved))
+            manifest={'batch_id':batch['batch_id'],'authorized_total_microusd':total_budget_microusd,
+                'max_active_topics':max_active,'entries':admitted,'accounts':capacity['accounts'],'resources':[]}
+            publish(root/'native-batch.json',manifest)
+            service=BatchService(root/'batch-registry.db',worker_manager=worker_manager)
+            service.create(manifest,idempotency_key='aiib-create:'+batch['batch_id'])
+            observer.event('batch_created',entries=len(admitted),max_active=max_active)
+            while len(observer.sealed)<len(cases) and not stop.is_set():
+                if source_fingerprint()!=fingerprint:
+                    raise FrameworkError('aiib_source_changed','Frozen source changed during batch')
+                state=service.snapshot(batch['batch_id'])
+                for item in state['entries']:
+                    if item['entry_id'] in observer.sealed:
+                        continue
+                    status=item['status']
+                    if status in {'queued','starting','running','draining'}:
+                        if status=='running' and not service.workers.active(item['policy_run_id']):
+                            observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'worker_exited'},service=service)
+                        continue
+                    if status=='waiting' and capacity_wait(item,service.path):
+                        continue
+                    observer.seal(item['entry_id'],item['workspace'],native=item,service=service)
+                if len(observer.sealed)>=len(cases):
+                    break
+                state=service.tick(batch['batch_id'])
+                observer.checkpoint(state['entries'])
+                stop.wait(poll_seconds)
+    except Exception as error:
+        failure={'code':getattr(error,'code',type(error).__name__),'message':str(error)}
+        observer.event('batch_infrastructure_stop',error=failure)
+    finally:
+        if service is not None and service.path.is_file():
+            for item in service.snapshot(batch['batch_id'])['entries']:
+                if item['entry_id'] not in observer.sealed:
+                    observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'batch_stopped',
+                                  'batch_error':failure},service=service)
+            # Controls are already fenced. Let in-flight native calls record their receipts.
+            while any(service.workers.active(e.get('policy_run_id')) for e in service.snapshot(batch['batch_id'])['entries']):
+                observer.checkpoint(service.snapshot(batch['batch_id'])['entries'])
+                time.sleep(min(poll_seconds,5))
+            service.close()
+        for item in known:
+            if item['case_id'] not in observer.sealed:
+                observer.seal(item['case_id'],item['workspace'],native={**item,'status':'batch_stopped','batch_error':failure})
+        for case in cases:
+            if case['case_id'] not in observer.sealed:
+                observer.seal(case['case_id'],root/'cases'/case['case_id'],native={'status':'not_started','batch_error':failure})
+        observer.checkpoint(known,force=True)
+        for sig,handler in previous_handlers.items():signal.signal(sig,handler)
+        summary=export_cohort(root)
+        summary.update(batch_error=failure,finished_at_utc=now())
+        publish(root/'closeout.json',summary)
+        observer.event('batch_closed',planned_denominator=len(cases),qualified_count=summary['qualified_count'])
+    return summary

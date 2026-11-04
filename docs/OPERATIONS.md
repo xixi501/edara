@@ -1,5 +1,16 @@
 # 操作、恢复与安全边界
 
+## AIIB 五题开发批次（X144，2026-11-05）
+
+先用 `edara-bench aiib-prepare --source TARGET_JSON --selection SELECTION_JSON --papers PDF_ROOT --output PREPARED` 固定官方版本及显式题号。每题保留五篇原文；公开清单不含目标答案，逐题冻结目标身份屏蔽和发表前截止日期，官方种子字节另行绑定。
+
+`edara-bench aiib-run-batch --batch PREPARED/batch.json --root NEW_RUN --config CONFIG.json --mode live --total-budget-microusd 35000000 --prior-consumed-microusd VERIFIED_PRIOR --overall-cap-microusd 100000000 --max-active 2` 顺序 bootstrap 后接入现有调度。凭据由启动者显式注入环境变量；入口不读取密钥文件。价格、模型角色和高思考参数在启动前核对，所有阶段与恢复共用每题 $7 原账本。原总预算余量不足时，启动前失败。
+
+使用具名 tmux 会话；每五分钟保存状态快照，进展和错误追加 events.jsonl，status.json 与 HANDOFF.md 是派生视图。独占 launch.json 阻止重复协调器；不自动恢复中断的整批，不启动旧 run。常规科学修订及已有有界恢复保留，未恢复的工程阻塞、需要用户决定、资源或预算停止均封存本题。公共基础设施失效停止后续派发，未知结果不盲重发。
+
+`edara-bench aiib-export --root NEW_RUN --output EXPORTS` 只读导出完整成果。outcomes 保存原生停止前证据，最终导出另读取在途请求结束后的账目，避免把停止控制当成退款或无费用。运行中不改源码、rubrics、Policy、proposer 或模型配置；所有改进仅在批次复盘中提出。
+
+
 ## 下一批共同配置：仅准备、未启动（2026-11-04）
 
 [冻结清单](../evaluation/manifests/development-common-config-20261104-v1.json) 记录共用配置、模型角色、原生 profile 哈希、提示和 rubrics 绑定，以及尚未完成的逐题输入。完整 `runtime-common.json` 保存在本任务工作区制品中，包含本机 parser 路径，不进入 Git；它不含密钥。`mode="live"` 表示未来拟使用的运行方式，配置文件和阶段 `authorization_scope="research_plan"` 均不等于当前允许启动付费调用。

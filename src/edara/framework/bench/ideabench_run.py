@@ -83,6 +83,52 @@ def case_config(case, config, *, mode):
     return frozen
 
 
+def initialize_research(workspace, config, *, case_id, contract_version, seed_hashes, reason, artifact_root):
+    """Shared native round/rubric adoption for new benchmark workspaces only."""
+    db = Database(Path(workspace) / 'research.db')
+    try:
+        research = ResearchService(db.conn)
+        round_key = 'ideabench-round:'+case_id
+        round_record = research_rounds.active(db.conn)
+        if round_record is None:
+            preview = research_rounds.preview(db.conn, {
+                'expected_topic_contract_version':contract_version,
+                'expected_mandate_version':PolicyScienceService(db.conn).mandate()['mandate_version'],
+                'evidence_search_policy':SEARCH_POLICY,
+                'material_carryover':{'paper_ids':[], 'document_sha256s':seed_hashes},
+                'reason':reason})
+            with execution_scope(db, kind='research_round_start', source='cli', actor='ideabench',
+                                 config={'mode':'local'}, budget_microusd=0, idempotency_key=round_key) as execution:
+                round_record = research_rounds.start(db.conn, preview, idempotency_key=round_key,
+                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id']})
+                RuntimeService(db.conn).finish(execution['execution_id'], result=round_record)
+        if round_record['idempotency_key'] != round_key:
+            raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
+        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
+            # Only a new attempt's explicit configuration can adopt a later rubric.
+            # Existing artifacts/runs require the separate native migration workflow.
+            if db.fetchone('SELECT 1 FROM research_versions LIMIT 1') or (
+                    has_table(db.conn, 'policy_runs') and db.fetchone('SELECT 1 FROM policy_runs LIMIT 1')):
+                raise FrameworkError('benchmark_attempt_changed', 'An existing scientific run requires explicit rubric migration')
+            proposed = research.review_policy_preview(PLAN_POLICY, rubric_policy=config['rubric_policy'])
+            adoption_key = 'ideabench-rubric:'+case_id+':'+config['rubric_policy']
+            with execution_scope(db, kind='research_policy_change', source='cli', actor='ideabench',
+                    config={'mode':'local', 'round_id':round_record['round_id']},
+                    budget_microusd=0, idempotency_key=adoption_key) as execution:
+                receipt = research.apply_review_policy(proposed, idempotency_key=adoption_key,
+                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id'],
+                                       'round_id':round_record['round_id']})
+                RuntimeService(db.conn).finish(execution['execution_id'], result=receipt)
+            publish(Path(artifact_root)/'rubric-adoption.json', receipt)
+        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
+            raise FrameworkError('benchmark_attempt_changed', 'Case rubric adoption differs from its frozen configuration')
+        config = {**config, 'round_id':round_record['round_id']}
+        publish(Path(artifact_root)/'policy-config.json', config)
+        return config
+    finally:
+        db.close()
+
+
 def run_case(case_path, root, config, *, mode='live', resume=False,
              bootstrap_options=None, runtime_factory=None):
     """Consume only a public case. No evaluation-directory path is accepted."""
@@ -129,45 +175,11 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         return {'case_id':case['case_id'], 'phase':'bootstrap', **start}
     workspace = Path(start['workspace'])
     publish(workspace / BOUNDARY_FILE, case['source_boundary'])
+    config = initialize_research(workspace, config, case_id=case['case_id'], contract_version=start['contract_version'],
+        seed_hashes=case['source_boundary']['seed_document_sha256s'], artifact_root=base,
+        reason='Start the approved development case from its new bootstrap and exact public seed abstracts.')
     db = Database(workspace / 'research.db')
     try:
-        research = ResearchService(db.conn)
-        round_key = 'ideabench-round:'+case['case_id']
-        round_record = research_rounds.active(db.conn)
-        if round_record is None:
-            preview = research_rounds.preview(db.conn, {
-                'expected_topic_contract_version':start['contract_version'],
-                'expected_mandate_version':PolicyScienceService(db.conn).mandate()['mandate_version'],
-                'evidence_search_policy':SEARCH_POLICY,
-                'material_carryover':{'paper_ids':[], 'document_sha256s':case['source_boundary']['seed_document_sha256s']},
-                'reason':'Start the approved development case from its new bootstrap and exact public seed abstracts.'})
-            with execution_scope(db, kind='research_round_start', source='cli', actor='ideabench',
-                                 config={'mode':'local'}, budget_microusd=0, idempotency_key=round_key) as execution:
-                round_record = research_rounds.start(db.conn, preview, idempotency_key=round_key,
-                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id']})
-                RuntimeService(db.conn).finish(execution['execution_id'], result=round_record)
-        if round_record['idempotency_key'] != round_key:
-            raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
-        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
-            # Only a new attempt's explicit configuration can adopt a later rubric.
-            # Existing artifacts/runs require the separate native migration workflow.
-            if db.fetchone('SELECT 1 FROM research_versions LIMIT 1') or (
-                    has_table(db.conn, 'policy_runs') and db.fetchone('SELECT 1 FROM policy_runs LIMIT 1')):
-                raise FrameworkError('benchmark_attempt_changed', 'An existing scientific run requires explicit rubric migration')
-            proposed = research.review_policy_preview(PLAN_POLICY, rubric_policy=config['rubric_policy'])
-            adoption_key = 'ideabench-rubric:'+case['case_id']+':'+config['rubric_policy']
-            with execution_scope(db, kind='research_policy_change', source='cli', actor='ideabench',
-                    config={'mode':'local', 'round_id':round_record['round_id']},
-                    budget_microusd=0, idempotency_key=adoption_key) as execution:
-                receipt = research.apply_review_policy(proposed, idempotency_key=adoption_key,
-                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id'],
-                                       'round_id':round_record['round_id']})
-                RuntimeService(db.conn).finish(execution['execution_id'], result=receipt)
-            publish(base/'rubric-adoption.json', receipt)
-        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
-            raise FrameworkError('benchmark_attempt_changed', 'Case rubric adoption differs from its frozen configuration')
-        config = {**config, 'round_id':round_record['round_id']}
-        publish(base/'policy-config.json', config)
         previous = (db.fetchone('SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (request['policy_run_id'],))
                     if has_table(db.conn, 'policy_runs') else None)
         if previous:

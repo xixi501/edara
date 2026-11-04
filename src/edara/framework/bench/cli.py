@@ -16,6 +16,20 @@ from ..bench.pipeline import run_row
 def _parser():
     p = argparse.ArgumentParser(description="Research benchmark preparation, native runs and frozen exports")
     c = p.add_subparsers(dest="command", required=True)
+    aiib_prepare = c.add_parser('aiib-prepare')
+    for name in ('source', 'selection', 'papers', 'output'):
+        aiib_prepare.add_argument('--'+name, type=Path, required=True)
+    aiib_run = c.add_parser('aiib-run-batch')
+    for name in ('batch', 'root', 'config'):
+        aiib_run.add_argument('--'+name, type=Path, required=True)
+    aiib_run.add_argument('--mode', choices=('fake','live'), default='fake')
+    aiib_run.add_argument('--total-budget-microusd', type=int, required=True)
+    aiib_run.add_argument('--prior-consumed-microusd', type=int, required=True)
+    aiib_run.add_argument('--overall-cap-microusd', type=int, required=True)
+    aiib_run.add_argument('--max-active', type=int, default=2)
+    aiib_export = c.add_parser('aiib-export')
+    aiib_export.add_argument('--root', type=Path, required=True)
+    aiib_export.add_argument('--output', type=Path, required=True)
     candidates = c.add_parser('ideabench-candidates')
     candidates.add_argument('--source', type=Path, required=True)
     candidates.add_argument('--output', type=Path, required=True)
@@ -100,6 +114,24 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         args = restore_cli(parser, args, argv)
+        if args.command == 'aiib-prepare':
+            from .aiib import prepare
+            value = prepare(args.source,args.selection,args.papers,args.output)
+            _print({'batch_id':value['batch_id'],'cases':len(value['entries'])})
+            return 0
+        if args.command == 'aiib-run-batch':
+            from .aiib_batch import run_batch
+            value = run_batch(args.batch,args.root,json.loads(args.config.read_text()),mode=args.mode,
+                total_budget_microusd=args.total_budget_microusd,max_active=args.max_active,
+                prior_consumed_microusd=args.prior_consumed_microusd,overall_cap_microusd=args.overall_cap_microusd)
+            _print({'planned_denominator':value['planned_denominator'],'qualified_count':value['qualified_count'],
+                    'batch_error':value['batch_error']})
+            return 1 if value['batch_error'] else 0
+        if args.command == 'aiib-export':
+            from .aiib_batch import export_cohort
+            value = export_cohort(args.root,args.output)
+            _print({'planned_denominator':value['planned_denominator'],'qualified_count':value['qualified_count']})
+            return 0
         if args.command == 'ideabench-candidates':
             from .ideabench import candidates, publish
             values = candidates(args.source)

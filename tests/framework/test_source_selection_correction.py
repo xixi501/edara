@@ -44,8 +44,8 @@ def test_normal_screen_consumer_corrects_once_and_replays(env, defect):
     from edara.framework.policy.db import ensure_schema
     ensure_schema(db)
     db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,"
-        "action,decision_json,status,created_at,action_job_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
-        ('source-step', 'source-run', 0, 'source-step', 'fixture', 'seek_evidence',
+        "observation_json,action,decision_json,status,created_at,action_job_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ('source-step', 'source-run', 0, 'source-step', 'fixture', '{}', 'seek_evidence',
          json.dumps({'action': 'seek_evidence'}), 'output_waiting', 'fixture', 'origin'))
     db.conn.commit()
     bad = invalid(defect)

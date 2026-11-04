@@ -39408,7 +39408,7 @@
         "cross-stage"
       ],
       "problem": "Repeated revisions, stage-duty ambiguity and overloaded hypotheses require a unified version and a direct-generation comparison with explicit missing outcomes.",
-      "expected_behavior": "Version grounded action history and stage guidance; preserve independent scientific review and saved requests. Run isolated reviewed and direct arms with exact source bindings, configurable bounded evaluation budgets and dual parser records. Reconcile a proposed repair with exact upstream scientific commitments before choosing its owner; a downstream detection point does not authorize contradictory edits. Startup must justify mandatory extensions against the user goal without circularly manufacturing broader claims. Reject partially frozen benchmark configurations before paid calls; retain mandatory targeted search and allow reduced case budgets after retained failed attempts without exceeding the original cap. A completed exact downstream Review remains a reopening basis when unresolved scientific findings aggregate to insufficient rather than fail; incomplete or technically invalid reviews grant no such basis. Version stage-deadline guidance so a downstream artifact is not required before authoring that stage. Preserve prior attempts and distinguish explicitly authorized repair continuations from a uniformly frozen cohort. Startup consumes verified bounded field-correction receipts on first publication and replay while checking the original role request/profile; successful correction must not be discarded by revalidating only the malformed original. A Policy-authored child with stale inherited duties returns to explicit dependency/requirement revision instead of being forced into an impossible Review; old scientific findings and obligations remain unchanged.",
+      "expected_behavior": "Version grounded action history and stage guidance; preserve independent scientific review and saved requests. Run isolated reviewed and direct arms with exact source bindings, configurable bounded evaluation budgets and dual parser records. Reconcile a proposed repair with exact upstream scientific commitments before choosing its owner; a downstream detection point does not authorize contradictory edits. Startup must justify mandatory extensions against the user goal without circularly manufacturing broader claims. Reject partially frozen benchmark configurations before paid calls; retain mandatory targeted search and allow reduced case budgets after retained failed attempts without exceeding the original cap. A completed exact downstream Review remains a reopening basis when unresolved scientific findings aggregate to insufficient rather than fail; incomplete or technically invalid reviews grant no such basis. Version stage-deadline guidance so a downstream artifact is not required before authoring that stage. Preserve prior attempts and distinguish explicitly authorized repair continuations from a uniformly frozen cohort. Startup consumes verified bounded field-correction receipts on first publication and replay while checking the original role request/profile; successful correction must not be discarded by revalidating only the malformed original. A Policy-authored child with stale inherited duties returns to explicit dependency/requirement revision instead of being forced into an impossible Review; old scientific findings and obligations remain unchanged. A section-selection reference containing only extra ASCII whitespace may be interpreted solely when its exact frozen section directory supplies one unique canonical identity; preserve the selection order, rationale, original responses, failed corrections and costs, and reapply all original bounds.",
       "non_goals": [
         "No forced RQ count, automatic scope reduction, extra reflection loop or empirical-result claim.",
         "No historical run mutation, score-driven resampling, relaxed scientific gates or hidden budget reset."
@@ -39476,7 +39476,8 @@
           "src/edara/framework/policy/selection_packet.py",
           "src/edara/framework/research/reviews.py",
           "src/edara/framework/research/rubrics.py",
-          "src/edara/framework/topic/planner.py"
+          "src/edara/framework/topic/planner.py",
+          "src/edara/framework/execution/output_projection.py"
         ]
       },
       "acceptance": {
@@ -39489,7 +39490,8 @@
           "tests/framework/test_qualified_research_progress.py::test_downstream_scientific_failure_can_reopen_qualified_ancestor_without_erasing_review",
           "tests/framework/test_stage_rubrics_v5.py::test_final_plan_requirement_does_not_block_proposal_but_remains_due_at_plan",
           "tests/framework/test_fresh_live_startup_binding.py::test_startup_consumes_corrected_role_and_replays_without_rebilling",
-          "tests/framework/test_author_review_stale_duties.py::test_changed_parent_duty_returns_stale_child_to_policy_without_rereview"
+          "tests/framework/test_author_review_stale_duties.py::test_changed_parent_duty_returns_stale_child_to_policy_without_rereview",
+          "tests/framework/test_source_selection_identity.py::test_saved_invalid_correction_does_not_prevent_unique_section_identity_replay"
         ],
         "historical_backtest": {
           "applicable": false,

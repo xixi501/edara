@@ -976,6 +976,8 @@ DFS等待投影补充：已经由现有任务投影判定superseded的历史设�
 
 `stage-rubrics/v5` 保持相同条目，明确未来义务应按负责制品的完成阶段设置时限：`proposal_to_plan_design` 审核 Proposal，发生于 Plan 创作之前；最终 Plan 字段在 `plan_to_execution` 的 design 评审中核验，真实获取回执仍属 preparation。不得用尚未创作的下游制品阻止其创作，也不得把当前测量、比较、机制或范围缺陷移到未来。已有错置时限和旧判断保留，不能由新提示静默改写；v1–v4 的冻结提示及规范不变。
 
+`output-source-section-identity/v1` 仅解释章节选择中带有额外 ASCII 空白的目录 ID。原请求、schema 中的完整枚举、读取上限和唯一性要求必须与原章节目录一致，且去除空白后只有一个无空白的精确 ID；不做模糊匹配、改写理由、去重或重排。完整旧 schema 和原消费者仍重新校验。解释回执追加保存，原响应、无效纠正和费用保持；这不授予来源真实性或科学通过。
+
 合格上游的重新打开依据包括当前同轮后继已完成的独立非通过评审。多个意见汇总为 `insufficient` / `undetermined` 时，仍保留已有设计缺陷和信息缺口作为修订依据；不再仅凭汇总状态必须是 `ineligible` 才开放。绑定不符、未完成、技术无效或过时后继均不授予依据。此变化只开放受原授权约束的修订动作，不改旧资格或评审，新制品仍独立审核。
 
 IdeaBench 对照复用原 R2 调用和费用机制；直接生成使用独立 `ideabench-direct-export/v1`，不冒充合格 Plan。新评测 bundle v2 冻结实验组、每题/总预算和 `official-and-strict/v1` 解析，旧 bundle v1 保留原行为。

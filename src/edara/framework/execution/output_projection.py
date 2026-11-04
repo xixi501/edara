@@ -18,6 +18,45 @@ UNCONSUMED_VERSION = "output-undeclared-fields/v1"
 EMPTY_COLLECTION_VERSION = "output-empty-collections/v1"
 REVIEW_REFERENCE_VERSION = "output-review-reference-types/v1"
 REVIEW_CHECK_ID_VERSION = "output-review-check-identity/v1"
+SOURCE_SECTION_ID_VERSION = "output-source-section-identity/v1"
+
+
+def _source_section_identities(candidate, contract, request):
+    """Remove stray ASCII whitespace only inside one uniquely frozen section ID.
+
+    The complete directory and original schema must agree. No case folding,
+    character insertion, fuzzy matching, reordering or rationale edits occur.
+    """
+    if contract.role != 'atom_evidence_sections' or not isinstance(candidate.get('section_ids'), list):
+        return []
+    try:
+        if OutputContract.model_validate(request.get('output_contract')) != contract:
+            return []
+        packet = json.loads(request['user'])
+        identities = [item['section_id'] for item in packet['sections']]
+        schema = contract.output_schema['properties']['section_ids']
+        if (not identities or any(not isinstance(value, str) or not value for value in identities)
+                or len(set(identities)) != len(identities)
+                or schema['items'].get('enum') != identities
+                or schema.get('maxItems') != packet['max_sections'] or schema.get('uniqueItems') is not True):
+            return []
+    except (FrameworkError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+    compact = lambda value: re.sub(r'[ \t\r\n\f\v]', '', value)
+    changes = []
+    for index, value in enumerate(candidate['section_ids']):
+        if not isinstance(value, str) or value in identities:
+            continue
+        normalized = compact(value)
+        if normalized == value:
+            continue
+        matches = [identity for identity in identities if compact(identity) == normalized]
+        if len(matches) != 1 or matches[0] != normalized:
+            continue
+        candidate['section_ids'][index] = matches[0]
+        changes.append({'rule': 'unique_frozen_section_identity', 'path': ['section_ids', index],
+            'before': value, 'after': matches[0], 'directory_sha256': digest(identities)})
+    return changes
 
 
 def _review_check_identities(candidate, contract, request, packet):
@@ -207,6 +246,8 @@ def projection_candidate(raw, contract, request, *, field_aliases=True):
     if not isinstance(candidate, dict) or not isinstance(request, dict):
         return None
     frozen = request.get("output_contract")
+    section_id_changes = _source_section_identities(candidate, contract, request)
+    changes.extend(section_id_changes)
     packet_echo = _review_packet_echo(candidate, contract, request)
     if packet_echo:
         changes.append(packet_echo)
@@ -295,7 +336,8 @@ def projection_candidate(raw, contract, request, *, field_aliases=True):
             metadata['unconsumed_collection_members'] = empty
             changes.extend({'rule': 'frozen_empty_collection', **item} for item in empty)
     return {'payload': candidate, 'metadata': metadata, 'changes': changes,
-            'recovery_protocol': (REVIEW_CHECK_ID_VERSION if check_id_changes else
+            'recovery_protocol': (SOURCE_SECTION_ID_VERSION if section_id_changes else
+                REVIEW_CHECK_ID_VERSION if check_id_changes else
                 EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
                 ATOMIZER_LIMITATION_VERSION if limitation_changes else
                 FIELD_ALIAS_VERSION if any(c['rule'] == 'unique_packet_field_alias' for c in short_alias_changes) else

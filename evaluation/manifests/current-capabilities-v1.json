@@ -11828,5 +11828,40 @@
       "pytest_rerun": false,
       "reason": "Documentation and offline diagnostic summaries only; existing source bytes remained frozen."
     }
+  },
+  "corrected_guidance_calibration_20261104": {
+    "feature_id": "P333-X142",
+    "status": "prepared_not_yet_dispatched",
+    "base_commit": "d15c5477509953b90e8f10dca4dbf8b29f67eec7",
+    "production_source_changed": false,
+    "new_benchmark_runs": 0,
+    "candidate_defaults_enabled": false,
+    "protocol": {
+      "states": 12,
+      "models": 2,
+      "variants": 2,
+      "planned_calls": 48,
+      "max_transports_per_request": 1,
+      "http_timeout_seconds": 600,
+      "total_deadline_seconds": 600,
+      "output_tokens": 65536,
+      "thinking": "high"
+    },
+    "budget": {
+      "prior_consumed_and_unknown_microusd": 52753048,
+      "cap_microusd": 4000000,
+      "per_model_cap_microusd": 2000000
+    },
+    "offline_validation": {
+      "command": "python tools/test_runner.py run -- -q tests/framework/test_guidance_calibration.py",
+      "passed": 7,
+      "covers": [
+        "one send on 429, unknown, not_sent, malformed output and deadline",
+        "closure evidence and unknown liability",
+        "free replay and exhausted budget",
+        "native complete fixtures and single-defect contrasts"
+      ]
+    },
+    "scope": "Only calibration tools and synthetic fixtures changed. Original failures and unknown holds retained. No production guidance changes or candidate adoption."
   }
 }

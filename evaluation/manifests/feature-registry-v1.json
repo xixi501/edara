@@ -39613,14 +39613,19 @@
           "src/edara/framework/research/rubrics.py",
           "src/edara/framework/research/reviews.py",
           "src/edara/framework/research/service.py",
-          "src/edara/framework/research/review_ancestry.py"
+          "src/edara/framework/research/review_ancestry.py",
+          "tools/guidance_calibration.py",
+          "tools/guidance_calibration_fixtures.py"
         ]
       },
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_seed_document_titles.py::test_seed_titles_remain_metadata_and_replay_is_free",
           "tests/framework/test_stage_rubrics_v6.py::test_requirement_owner_is_exact_ancestor_and_scope_filtered",
-          "tests/framework/test_stage_rubrics_v6.py::test_integrity_rejection_does_not_become_acceptance"
+          "tests/framework/test_stage_rubrics_v6.py::test_integrity_rejection_does_not_become_acceptance",
+          "tests/framework/test_guidance_calibration.py::test_no_second_transport_even_on_reentry",
+          "tests/framework/test_guidance_calibration.py::test_success_replay_and_budget_exhaustion",
+          "tests/framework/test_guidance_calibration.py::test_native_fixture_construction_and_single_defect_pairs"
         ],
         "historical_backtest": {
           "applicable": false,

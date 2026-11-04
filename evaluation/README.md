@@ -10,6 +10,8 @@ X142 离线验证覆盖：标题绑定原文件且不自动准入；无标题的
 
 新 `goal-context/v5` / `stage-rubrics/v6` 已执行并收尾一次固定 DeepSeek/GLM 行为校准，结论为证据不足且存在关键反例，未整体采用，当前不启动新 benchmark。计划 64 次调用包含原菜单夹具无效的 8 次权限对照；已完成的结构补验不覆盖原失败，未派发项和 unknown 单列。资源与统计正例有真实缺口，不能据其非通过判词估计误拒率。GLM 新版对统计错误给出 partial 却认可错误的参数关系，说明必须逐项核对理由。所有结构失败和原生有效性另计，作者指导与 rubrics 同时变化也不构成独立 ablation。付费诊断与后续事项见 `current-capabilities-v1.json#fixed_guidance_calibration_20261104`。失败与补验、最终定向检查、源码哈希及数据只读边界记录在 `current-capabilities-v1.json#post_development_integrity_20261104`；不把这一结果写成全库一次通过。
 
+修正后的补校准通过 `tools/guidance_calibration.py` 复用原生 R2，使用 `tools/guidance_calibration_fixtures.py` 的 12 个合成状态；冻结新旧指导、完整原生输入和逐项预期后，DeepSeek/GLM 各调用一次。该入口显式关闭网络与结构恢复，每请求最多一次传输，固定 65,536 输出 token、600 秒 HTTP 超时及独立总时限；高思考保留。旧失败和 unknown 不覆盖。正负 Review 只改变一个缺陷字段，并核验整个目标条目的职责；作者输入由原生入口构建完整依赖。校准代码变化不改变生产提示、Gate 或恢复策略，结果另记于能力索引的 `corrected_guidance_calibration_20261104`。
+
 统一收尾验证覆盖固定 HTTP 限流到任务隔离、空白纠错名额耗尽、未知/无效纠错停止调度、可用原响应重放、容量拒绝恢复，以及科学续跑前的旧任务阻断。测试同时核对历史、费用和原计数保持；不通过放宽 Review 或重写失败来提高通过数。
 
 开发批次提前收尾时保留原计划样本分母，另报实际尝试与未启动数量。未启动题不创建 run 或虚构 outcome，已经停止的失败题不换题；导出绑定确切合格 Plan。多源码开发轨迹与最终统一源码的离线验证分别报告，不能称为统一版本的真实通过率。

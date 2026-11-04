@@ -1318,6 +1318,17 @@ def correction_preview(conn, operation_id, *, completion_execution_id=None):
                 return {**base, "status": "blocked", "reason": str(error)}
             if captured["finish_reason"] == "stop":
                 captured_pending = call["operation_id"]
+    # A new, verified local interpretation can make the original payload usable
+    # even after a retained invalid correction. Do not quote another draft from
+    # that malformed child; publication still belongs to the original consumer.
+    # Reconcile any in-flight/unknown correction above before advertising this.
+    from .output import _preview_recovery
+    local = _preview_recovery(conn, operation_id)
+    if local.get("status") == "ready" and local.get("changes"):
+        return {**base, "status": "local_recovery_available", "quote": None,
+                "model_calls_required": 0, "next_action": "resume_original_consumer",
+                "recovery_protocol": local.get("recovery_protocol"),
+                "required_rechecks": _rechecks(contract)}
     result = {**base, "status": "exhausted" if used >= contract.correction_policy.max_attempts else "available_to_original_consumer", "locked_fields": locked,
             "allowed_changes": ["missing_review_checks"] if contract.correction_policy.mode == "review_completion" else ['parameters', 'reason', 'implementation', 'requirements'] if contract.correction_policy.mode == 'preparation_task' else ["research_task", "reason"] if contract.correction_policy.mode == 'policy_task' else ["delegated_draft"],
             "required_rechecks": _rechecks(contract)}

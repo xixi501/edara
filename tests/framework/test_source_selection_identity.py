@@ -5,7 +5,7 @@ import json
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.execution.correction import complete_validated, consumed_output_receipt
+from edara.framework.execution.correction import complete_validated, consumed_output_receipt, correction_preview
 from edara.framework.execution.operations import OperationService
 from edara.framework.execution.output_catalog import contract_for_call
 from edara.framework.execution.output_projection import recover_projection
@@ -86,6 +86,20 @@ def test_saved_invalid_correction_does_not_prevent_unique_section_identity_repla
     failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")]
     settlements = [dict(r) for r in db.fetchall('SELECT * FROM execution_settlements ORDER BY rowid')]
     money = RuntimeService(db.conn).budget()
+    preview = correction_preview(db.conn, origin)
+    assert preview['status'] == 'local_recovery_available'
+    assert preview['model_calls_required'] == 0 and preview['quote'] is None
+    assert preview['history'] and preview['remaining_attempts'] == 1
+    from edara.framework.policy.db import ensure_schema
+    from edara.framework.execution.output import pending_outputs
+    ensure_schema(db)
+    db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,"
+        "observation_json,action,decision_json,status,created_at,action_job_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ('source-step', 'source-run', 0, 'source-step', 'fixture', '{}', 'seek_evidence',
+         json.dumps({'action': 'seek_evidence'}), 'paused', 'fixture', 'origin'))
+    db.conn.commit()
+    pending = pending_outputs(db.conn)
+    assert len(pending) == 1 and pending[0]['status'] == 'ready'
     assert consume() == GOOD
     assert consume() == GOOD and len(sent) == 2
     assert RuntimeService(db.conn).budget() == money

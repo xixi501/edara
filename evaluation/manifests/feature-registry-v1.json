@@ -39662,7 +39662,7 @@
     {
       "feature_id": "P333-X143",
       "title": "Recoverable research progress delivery and minimal Plan field guidance",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -39718,7 +39718,9 @@
       },
       "implementation": {
         "boundary": "Read-only delivery over existing ledgers, not scientific acceptance or execution authority. New unsent Plan packets receive concise field descriptions; old requests retain original bytes.",
-        "commits": [],
+        "commits": [
+          "baa6902d865121b1ac643300ccb5265eba986264"
+        ],
         "paths": [
           "src/edara/framework/policy/delivery.py",
           "src/edara/framework/policy/loop.py",
@@ -39756,10 +39758,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "baa6902d865121b1ac643300ccb5265eba986264",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/current-capabilities-v1.json",
+        "schema_version": "edara.current-capabilities/v1",
+        "sha256": "876b668a50cb5ee1e878a1a576a8ba70bd2a1876c4b1df2816bbb0d453de40ba",
+        "verdict": true,
+        "verdict_field": "offline_closeout_20261104.offline_boundaries"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "baa6902d865121b1ac643300ccb5265eba986264"
+        ],
         "preserve_evidence": true
       }
     }

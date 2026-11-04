@@ -12168,6 +12168,7 @@
       "original_database_and_wal_hashes_unchanged": true,
       "summary_sha256": "2dd57398e2e4b9c5e4b9c9e0b3d9dd1c1ee7d03534833eca5483ddf68997f778",
       "location": "workspace-only; full outputs and original source records excluded from Git"
-    }
+    },
+    "implementation_commit": "baa6902d865121b1ac643300ccb5265eba986264"
   }
 }

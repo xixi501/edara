@@ -14,7 +14,7 @@
 
 AIIB 状态使用 `batch_restart_allowed=false` 和 `sealed_case_resume_allowed=false` 明确禁止整批重启及封存题恢复；`pending_wait_continuation` 单独表示未封存等待可按原生权限续接原执行，取代含义过宽的旧 `no_resume` 标记。
 
-所有步骤共用原题目累计上限；不设置阶段或收尾配额。每次发送仍核对该请求报价与剩余额度，失败费用、在途和 unknown 占款照常计入。请求报价不够支付时走原 `budget_exceeded`／`paused_budget`，保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。新行为仅离线验证，未启动真实新批次。
+所有步骤共用原题目累计上限；不设置阶段或收尾配额。每次发送仍核对该请求报价与剩余额度，失败费用、在途和 unknown 占款照常计入。请求报价不够支付时走原 `budget_exceeded`／`paused_budget`，保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。四题新批已收尾：开题成功后因轮次目标错配在首个 Policy 步骤前失败。封存身份不恢复；源头需在新轮次创建时传播显式目标，不能放宽旧轮次权限检查。见 [收尾摘要](../evaluation/manifests/aiib-plan-delivery-r2-closeout-20261105.json)。
 
 ## 通用恢复与种子身份核验（X147）
 

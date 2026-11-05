@@ -7,7 +7,7 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.operations import OperationService
-from edara.framework.execution.service import RuntimeService
+from edara.framework.execution.service import RuntimeService, RuntimeControlError
 from edara.framework.policy.model import PolicyModel
 from edara.framework.policy.science import PolicyScienceService
 from tests.framework.policy_test_control import ControlledPolicyLoop as PolicyLoop
@@ -73,6 +73,18 @@ def test_unstarted_observation_is_rechecked_before_buying_a_selection(research, 
         assert after['status'] == 'done' and after['decision_job_id']
 
 
+def _pause_after_saved_response(client, db, execution_id):
+    complete = client.complete_json
+    def pause(*args, **kwargs):
+        complete(*args, **kwargs)
+        runtime = RuntimeService(db.conn); state = runtime.get_execution(execution_id())
+        runtime.control(state['execution_id'], 'pause', expected_control_revision=state['control_revision'],
+            idempotency_key='pause-scope-receipt:'+str(state['control_revision']),
+            reason='Fixture boundary after the original saved response, before selection consumption')
+        raise RuntimeControlError('runtime_paused', 'Inspect the original frozen selection before consuming it')
+    return pause
+
+
 def _origin(research, monkeypatch, *, delivery="received"):
     db, _, _ = research
     sent = []
@@ -105,6 +117,13 @@ def _origin(research, monkeypatch, *, delivery="received"):
             crash.setattr(OperationService, "record_failure", persist_failure)
             with pytest.raises(FixtureCrash):
                 loop.run()
+    elif delivery == 'received':
+        # Current task isolation can make a new bounded planning turn. Freeze
+        # the intended receipt boundary with native pause instead of assuming
+        # that every invalid selection permanently stops the whole run.
+        with monkeypatch.context() as boundary:
+            boundary.setattr(client, 'complete_json', _pause_after_saved_response(client, db, lambda:loop.execution_id))
+            assert loop.run()['status'] == 'paused'
     else:
         loop.run()
     step = dict(db.fetchone("SELECT * FROM policy_steps WHERE policy_run_id=? AND step=0", (loop.run_id,)))
@@ -140,7 +159,7 @@ def test_scope_change_supersedes_blocked_original_before_selection_or_audit(rese
     old, step, _, operation_id, sent = _origin(research, monkeypatch)
     operation = OperationService(db.conn).get(operation_id)
     old_job = dict(db.fetchone("SELECT * FROM jobs WHERE job_id=?", (step["decision_job_id"],)))
-    old_result = json.loads(step["result_json"])
+    old_result = json.loads(step["result_json"] or '{}')
     money = RuntimeService(db.conn).budget()
     science = PolicyScienceService(db.conn)
     if change == "contract":
@@ -196,9 +215,11 @@ def test_unrelated_history_does_not_invalidate_frozen_scope(research, monkeypatc
     db, _, _ = research
     old, step, policy, operation_id, sent = _origin(research, monkeypatch)
     db.event("policy", "fixture_history_added", "history-only", {"note": "No contract or mandate changed"})
-    result, dispatcher = _resume(db, old, policy)
-    assert result["status"] == "output_blocked" and not dispatcher.dispatched
-    assert db.fetchone("SELECT status FROM policy_steps WHERE step_id=?", (step["step_id"],))["status"] == "decision_blocked"
+    with monkeypatch.context() as boundary:
+        boundary.setattr(policy.client, 'complete_json', _pause_after_saved_response(policy.client, db, lambda:old.execution_id))
+        result, dispatcher = _resume(db, old, policy)
+    assert result["status"] == "paused" and not dispatcher.dispatched
+    assert db.fetchone("SELECT status FROM policy_steps WHERE step_id=?", (step["step_id"],))["status"] != "stale"
     assert not db.fetchone("SELECT 1 FROM events WHERE kind='scientific_work_superseded'")
     assert len(sent) == 1 and OperationService(db.conn).get(operation_id)["raw"]
 

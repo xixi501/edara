@@ -41124,7 +41124,7 @@
     {
       "feature_id": "P333-X155",
       "title": "Late source candidates remain explicit without invalidating frozen screening",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -41176,7 +41176,9 @@
       },
       "implementation": {
         "boundary": "Late source candidates remain explicit without invalidating frozen screening",
-        "commits": [],
+        "commits": [
+          "48741c3b24b621fd48c3a5b94aeb29e80e48339b"
+        ],
         "paths": [
           "src/edara/framework/policy/topic_core_materials.py",
           "src/edara/framework/policy/topic_core_contracts.py",
@@ -41211,17 +41213,27 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "48741c3b24b621fd48c3a5b94aeb29e80e48339b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/late-screen-allocation-validation-20261106.json",
+        "schema_version": "edara.late-screen-allocation-validation/v1",
+        "sha256": "367fcfdc60624d9409159863e7d0fdb3c58da4f611622904463a6ee7d9b19d11",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "48741c3b24b621fd48c3a5b94aeb29e80e48339b"
+        ],
         "preserve_evidence": true
       }
     },
     {
       "feature_id": "P333-X156",
       "title": "Bounded native benchmark allocation uses the existing Topic budget",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -41273,7 +41285,9 @@
       },
       "implementation": {
         "boundary": "Bounded native benchmark allocation uses the existing Topic budget",
-        "commits": [],
+        "commits": [
+          "48741c3b24b621fd48c3a5b94aeb29e80e48339b"
+        ],
         "paths": [
           "src/edara/framework/bench/aiib.py",
           "src/edara/framework/bench/aiib_batch.py",
@@ -41307,10 +41321,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "48741c3b24b621fd48c3a5b94aeb29e80e48339b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/late-screen-allocation-validation-20261106.json",
+        "schema_version": "edara.late-screen-allocation-validation/v1",
+        "sha256": "367fcfdc60624d9409159863e7d0fdb3c58da4f611622904463a6ee7d9b19d11",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "48741c3b24b621fd48c3a5b94aeb29e80e48339b"
+        ],
         "preserve_evidence": true
       }
     }

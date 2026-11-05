@@ -7,10 +7,11 @@ from tests.framework.test_shared_execution_capacity import batch, entry_scope
 import pytest
 
 
-def test_waiting_question_frees_worker_slot_and_answer_retains_original_identity(tmp_path, monkeypatch):
+@pytest.mark.parametrize('admission',[False,True])
+def test_waiting_question_frees_worker_slot_and_answer_retains_original_identity(tmp_path, monkeypatch, admission):
     create = BatchService.create
     def two_workers(self, manifest, **kwargs):
-        return create(self, {**manifest, 'max_active_topics':2}, **kwargs)
+        return create(self, {**manifest, 'max_active_topics':2, **({'max_admitted_topics':2} if admission else {})}, **kwargs)
     monkeypatch.setattr(BatchService, 'create', two_workers)
     service, workers, manifest = batch(tmp_path, count=3)
     assert set(workers.entries) == {'0','1'}
@@ -27,6 +28,8 @@ def test_waiting_question_frees_worker_slot_and_answer_retains_original_identity
     state = service.tick(manifest['batch_id'])
     assert set(workers.entries) == {'0','1','2'}
     waiting = next(e for e in state['entries'] if e['entry_id']=='0')
+    if admission:
+        assert not waiting['admitted']
     assert waiting['status'] == 'waiting' and waiting['pending_user_requests'][0]['question'] == question['question']
     db = Database(original['workspace']/'research.db')
     try:

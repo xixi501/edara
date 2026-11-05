@@ -284,6 +284,9 @@ def offers_from_view(view):
                 action_catalog = {alias: item for alias, item in catalog.items()
                                   if item['kind'] != 'evidence' or item['id'] in permitted}
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)
+        repairs = (params or {}).get('source_recovery', {}).get('dependency_repairs', [])
+        if action == 'author_artifact' and kind == 'idea' and any(p['owner_kind'] == 'gap' for p in repairs):
+            schema['required'] = list(dict.fromkeys([*schema.get('required', []), 'motivation']))
         if action == 'author_artifact' and kind == 'experiment_plan':
             permitted_rqs = plan_rq_ids(plan_proposal)
             params = {**(params or {}), 'allowed_target_rq_ids': permitted_rqs}
@@ -715,6 +718,10 @@ def compile_selection(offer, selection):
             search_task(params, params.get('query_contract') or limits(params))
     if offer.action == 'author_artifact':
         motivation = task.get('motivation')
+        repairs = params.get('source_recovery', {}).get('dependency_repairs', [])
+        if offer.artifact_kind == 'idea' and any(p['owner_kind'] == 'gap' for p in repairs) and not motivation:
+            task_binding('motivation', 'An explicit revised motivation and evidence basis', motivation,
+                         'The blocked source is inherited from the motivation; editing the child prose cannot repair it')
         if offer.artifact_kind == 'idea' and not offer.target_version and not motivation:
             raise FrameworkError('invalid_policy_selection', 'An initial candidate needs a scientific motivation')
         if motivation:

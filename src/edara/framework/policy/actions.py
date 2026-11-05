@@ -1,6 +1,8 @@
 """One scientific delegation per Policy action, using the R1/R2 authorities."""
 from __future__ import annotations
 
+from .search_obligations import source_repair_progress
+
 import json
 import hashlib
 import os
@@ -890,6 +892,8 @@ class ResearchActions:
         recovery = (decision.get('parameters') or {}).get('source_recovery')
         if recovery:
             packet['source_recovery'] = recovery
+            from .search_obligations import require_repairable_owners
+            require_repairable_owners(self.db.conn, packet, recovery)
             packet['authoring_guidance'] += (
                 ' The listed source dependencies cannot proceed under their recorded bindings or search allowance. Revise the actual '
                 'candidate to use a feasible evidence basis, or explain why no defensible change exists. '
@@ -1090,6 +1094,7 @@ class ResearchActions:
                              'version_id':version['version_id'],'disposition':'new_plan' if changed else 'keep_plan'})
         return {"status": "done", "version_id": version["version_id"], "artifact_id": version["artifact_id"],
                 "kind": kind, "origin_version_id": previous["version_id"] if previous else None,
+                **source_repair_progress(self.db.conn, packet, version),
                 **author_result(self.db.conn, job, version["version_id"]),
                 "eligibility": self.research.eligibility(version["version_id"])}
 

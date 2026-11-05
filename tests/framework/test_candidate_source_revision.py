@@ -148,3 +148,54 @@ def test_omitting_a_direct_reference_does_not_hide_its_gap_dependency(research):
     atoms, _ = search_obligations.required_atoms(db.conn, revised)
     assert {a['atom_id'] for a in atoms} == {'e1', 'e2'}
     assert not service.eligibility(revised['version_id'])['review_completed']
+
+
+def test_dependency_paths_identify_retained_gap_and_upstream(research):
+    db, service, contract = research
+    parent = service.create_version(idea_request(contract))
+    paths = search_obligations.dependency_paths(db.conn, {'dependencies':[{'version_id':parent['version_id']}]})
+    assert any(p['source_ref']=='atom:e2' and p['owner_kind']=='gap' and 'upstream' in p['path'] for p in paths)
+    assert any(p['owner_kind']=='version' and p['owner_id']==parent['version_id'] for p in paths)
+
+
+def test_gap_repair_requires_explicit_motivation_in_schema_and_compiler(research):
+    from tests.framework.test_offer_input_contract import _author_task, _selection
+    from edara.framework.policy.offers import compile_selection
+    from edara.framework.domain.contracts import FrameworkError
+    observation, identity = exhausted(research)
+    q = observation['pending_author_reviews'][0]['qualification']
+    q['search_obligations']['dependency_paths'] = [{'source_ref':'atom:e2', 'owner_kind':'gap',
+        'owner_id':'g', 'path':['version:'+identity,'gap:g','atom:e2']}]
+    offer = next(o for o in offers_from_view(observation) if o.operation=='revise' and o.target_version==identity)
+    assert 'motivation' in offer.task_schema['required']
+    with pytest.raises(FrameworkError):
+        compile_selection(offer, _selection(offer, _author_task(offer,motivation=False)))
+    compiled = compile_selection(offer, _selection(offer, _author_task(offer)))
+    assert compiled.parameters['motivation']['claim']
+
+
+def test_preflight_rejects_child_rewrite_with_unbound_immutable_source(research):
+    from edara.framework.domain.contracts import FrameworkError
+    db, service, contract = research
+    recovery = {'dependency_repairs':[{'source_ref':'evidence:absent','owner_kind':'gap',
+        'owner_id':'g','path':['gap:g','evidence:absent']}]}
+    packet = {'materials':[{'kind':'gap','id':'g','payload':{'evidence_ids':['absent']}}]}
+    with pytest.raises(FrameworkError,match='responsible motivation'):
+        search_obligations.require_repairable_owners(db.conn,packet,recovery)
+    packet['materials'][0]={'kind':'gap','id':'new-g','payload':{'evidence_ids':['e1']}}
+    search_obligations.require_repairable_owners(db.conn,packet,recovery)
+
+
+def test_same_inherited_blocker_rejects_rewording_but_allows_replacement(research):
+    from edara.framework.domain.contracts import FrameworkError
+    db, service, contract=research
+    parent=service.create_version(idea_request(contract))
+    recovery={'unavailable_dependencies':[{'atom_id':'e2'}], 'dependency_repairs':[
+        p for p in search_obligations.dependency_paths(db.conn,parent) if p['source_ref']=='atom:e2' and p['owner_kind']=='gap']}
+    packet={'upstream':[{'version_id':parent['version_id']}]}
+    for wording in ('Narrow the contrast.','Revise the proposed contrast again.'):
+        with pytest.raises(FrameworkError) as error:
+            search_obligations.require_repairable_owners(db.conn,{**packet,'change':wording},recovery)
+        assert error.value.code=='revision_no_progress'
+    search_obligations.require_repairable_owners(db.conn,{'materials':[
+        {'kind':'gap','id':'replacement','payload':{'evidence_ids':['e1']}}]},recovery)

@@ -564,7 +564,7 @@ def compact_decision_observation(view, *, atom_summary=False, author_handoff_pro
             atoms = obligations.get('atoms', {})
             targets = atoms.get('targets', [])
             artifact['eligibility']['search_obligations'] = {
-                **_fields(obligations, ('protocol', 'completed', 'blocking_reasons')),
+                **_fields(obligations, ('protocol', 'completed', 'blocking_reasons', 'dependency_paths')),
                 'atoms': {**_fields(atoms, ('completed', 'unbound')),
                     'required_count': len(targets),
                     'completed_atom_ids': [t['atom_id'] for t in targets if t.get('completed')],

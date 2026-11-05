@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS batch_entries (
  PRIMARY KEY(batch_id,entry_id));
 CREATE TABLE IF NOT EXISTS batch_commands (
  command_key TEXT PRIMARY KEY, request_json TEXT NOT NULL, result_json TEXT);
+CREATE TABLE IF NOT EXISTS batch_admissions (
+ batch_id TEXT NOT NULL, entry_id TEXT NOT NULL, state TEXT NOT NULL,
+ PRIMARY KEY(batch_id,entry_id));
 CREATE TABLE IF NOT EXISTS batch_events (
  event_id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL, entry_id TEXT,
  kind TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -178,6 +181,11 @@ def guard_execution(conn, execution):
     with _connect(bound['binding']['registry_path']) as registry:
         entry = row(registry, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?',
                     (bound['binding']['batch_id'], bound['binding']['entry_id']))
+        if bound['manifest'].get('max_admitted_topics') is not None:
+            admission = row(registry, 'SELECT state FROM batch_admissions WHERE batch_id=? AND entry_id=?',
+                            (bound['binding']['batch_id'], bound['binding']['entry_id']))
+            if not admission or admission['state'] != 'admitted':
+                raise RuntimeControlError('batch_queue_wait', 'This execution has no admitted Topic slot')
     if (not entry or entry['execution_id'] not in {None, execution['execution_id']} or
             entry['status'] not in {'starting', 'running'} or entry['desired_control'] != 'run'):
         raise RuntimeControlError('batch_queue_wait', 'This execution has no active batch slot')
@@ -205,7 +213,7 @@ class BatchService:
         from ..policy.runtime import freeze_runtime_config
         from ..policy.offers import PROTOCOL
         from .service import DEFAULT_RECOVERY
-        if not isinstance(value, dict) or set(value) - {'batch_id', 'authorized_total_microusd', 'max_active_topics', 'entries', 'accounts', 'resources'}:
+        if not isinstance(value, dict) or set(value) - {'batch_id', 'authorized_total_microusd', 'max_active_topics', 'max_admitted_topics', 'entries', 'accounts', 'resources'}:
             raise FrameworkError('batch_manifest_invalid', 'Unknown batch manifest fields')
         identity, amount, maximum = value.get('batch_id'), value.get('authorized_total_microusd'), value.get('max_active_topics', 2)
         if not isinstance(identity, str) or not 1 <= len(identity) <= 120 or type(maximum) is not int or maximum < 1:
@@ -247,6 +255,11 @@ class BatchService:
             raise FrameworkError('batch_allocation_exceeded', 'Topic ceilings exceed the explicit batch authorization')
         result = {'batch_id': identity, 'authorized_total_microusd': amount, 'max_active_topics': maximum,
                   'entries': entries, 'accounts': value.get('accounts', []), 'resources': value.get('resources', [])}
+        if 'max_admitted_topics' in value:
+            limit = value['max_admitted_topics']
+            if type(limit) is not int or limit < 1:
+                raise FrameworkError('batch_manifest_invalid', 'Topic admission capacity must be a positive integer')
+            result['max_admitted_topics'] = limit
         from .shared_capacity import validate_manifest
         validate_manifest(result)
         return result
@@ -471,8 +484,11 @@ class BatchService:
         with _connect(self.path) as conn:
             manifest = self._manifest(conn, batch_id)
             entries = [self._topic(manifest, item) for item in rows(conn, 'SELECT * FROM batch_entries WHERE batch_id=? ORDER BY ordinal', (batch_id,))]
+            admitted = {r['entry_id'] for r in rows(conn, "SELECT entry_id FROM batch_admissions WHERE batch_id=? AND state='admitted'", (batch_id,))} if has_table(conn, 'batch_admissions') else set()
         self._account_waits(manifest, entries)
         for entry in entries:
+            entry['admitted'] = entry['entry_id'] in admitted
+            entry['worker_active'] = bool(self.workers.active(entry.get('policy_run_id')))
             entry.pop('_execution', None)
         from ..policy.research_tree import TERMINAL_TARGETS
         terminal = {*TERMINAL_TARGETS, 'completed', 'inconclusive', 'failed', 'stopped'}
@@ -480,7 +496,7 @@ class BatchService:
                   'running' if any(e['status'] in {'starting', 'running', 'draining'} for e in entries) else
                   'queued' if any(e['status'] == 'queued' for e in entries) else 'waiting')
         return {key: manifest[key] for key in ('batch_id', 'authorized_total_microusd', 'max_active_topics')} | {
-            'status': status, 'manifest_sha256': digest(manifest),
+            'status': status, 'manifest_sha256': digest(manifest), 'max_admitted_topics': manifest.get('max_admitted_topics'),
             'completion_targets': sorted({entry['completion_target'] for entry in entries}), 'entries': entries}
 
     @staticmethod
@@ -562,6 +578,23 @@ class BatchService:
                         conn.execute('UPDATE batch_entries SET execution_id=?,policy_run_id=?,status=? WHERE batch_id=? AND entry_id=?',
                             (entry['execution_id'], entry['policy_run_id'], entry['status'], entry['batch_id'], entry['entry_id']))
                     held = sum(entry['status'] in {'starting', 'running', 'draining'} for entry in projected)
+                    admission_limit = manifest.get('max_admitted_topics')
+                    admitted = set()
+                    if admission_limit is not None:
+                        admitted = {r['entry_id'] for r in rows(conn,
+                            "SELECT entry_id FROM batch_admissions WHERE batch_id=? AND state='admitted'", (manifest['batch_id'],))}
+                        for entry in projected:
+                            execution = entry['_execution']
+                            quiescent = (not self.workers.active(entry['policy_run_id']) and
+                                not (execution or {}).get('inflight') and
+                                not ((execution or {}).get('worker') or {}).get('lease_valid'))
+                            release = (execution or {}).get('status') in TERMINAL or entry['status'] in TERMINAL or entry.get('pending_user_requests') or entry['desired_control'] in {'pause','stop'}
+                            if entry['entry_id'] in admitted and release and quiescent:
+                                conn.execute("UPDATE batch_admissions SET state='released' WHERE batch_id=? AND entry_id=?",
+                                    (entry['batch_id'], entry['entry_id']))
+                                admitted.remove(entry['entry_id'])
+                                conn.execute('INSERT INTO batch_events(batch_id,entry_id,kind,payload_json,created_at) VALUES(?,?,?,?,?)',
+                                    (entry['batch_id'],entry['entry_id'],'admission_released',canonical({'status':entry['status']}),now()))
                     launches = []
                     for entry in projected:
                         current = row(conn, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?', (entry['batch_id'], entry['entry_id']))
@@ -576,6 +609,14 @@ class BatchService:
                         if entry['status'] == 'queued':
                             if held >= manifest['max_active_topics']:
                                 continue
+                            if admission_limit is not None and entry['entry_id'] not in admitted:
+                                if len(admitted) >= admission_limit:
+                                    continue
+                                conn.execute("INSERT INTO batch_admissions VALUES(?,?,'admitted') ON CONFLICT(batch_id,entry_id) DO UPDATE SET state='admitted'",
+                                    (entry['batch_id'],entry['entry_id']))
+                                admitted.add(entry['entry_id'])
+                                conn.execute('INSERT INTO batch_events(batch_id,entry_id,kind,payload_json,created_at) VALUES(?,?,?,?,?)',
+                                    (entry['batch_id'],entry['entry_id'],'topic_admitted','{}',now()))
                             held += 1
                         conn.execute("UPDATE batch_entries SET status='starting',error=NULL WHERE batch_id=? AND entry_id=?", (entry['batch_id'], entry['entry_id']))
                         conn.execute('INSERT INTO batch_events(batch_id,entry_id,kind,payload_json,created_at) VALUES(?,?,?,?,?)',

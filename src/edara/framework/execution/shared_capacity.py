@@ -478,6 +478,7 @@ def wait_projection(registry_path, execution_id):
             cooldowns = [dict(c) for k in keys for c in conn.execute('SELECT resource_key,until_time FROM sc_cooldowns WHERE resource_key=? AND until_time>?', (k,time.time()))]
             result.append({'wait_type':'account_cooldown' if cooldowns else 'shared_capacity',
                 'operation_id':ticket['operation_id'], 'ticket_id':ticket['ticket_id'], 'accounts_or_resources':sorted(keys),
+                'queued_at_epoch':ticket['created'], 'elapsed_queue_seconds':max(0.0,time.time()-ticket['created']),
                 'cooldowns':cooldowns, 'blocked_by':[{k:b[k] for k in ('entry_id','execution_id','operation_id','ticket_id','phase')} for b in blockers]})
         return result
 

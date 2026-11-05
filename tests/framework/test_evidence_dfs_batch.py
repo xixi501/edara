@@ -148,6 +148,10 @@ def _fixed_atom_http(monkeypatch, trace):
             value = {'assessments':[{'evidence_id':e['evidence_id'], 'actual_relation':'contradicts',
                 'reason':'The measured direction reverses under the bounded condition', 'conditions':['changed threshold'],
                 'limitations':['Independent replication is not established']} for e in packet['candidates']]}
+        elif packet.get('protocol') == 'cross-relation-review-batch/v1':
+            assert all(p['target_kind']=='cross_relation' for p in packet['items'].values())
+            value={'assessments':{key:{'verdict':'accepted_with_limits','scores':{},
+                'findings':[], 'reason':'The source supports a bounded relation'} for key in packet['items']}}
         else:
             assert packet['target_kind']=='cross_relation'
             value = {'verdict':'accepted_with_limits', 'scores':{'support':4,'specificity':4},
@@ -313,14 +317,15 @@ def test_two_topic_batch_atom_dfs_wait_resume_and_first_ready_are_one_offline_ch
                 assert any(e['paper_id']=='other' for e in final_plan['evidence'])
             totals[entry_id] = {'counts':_counts(f['db']), 'budget':RuntimeService(f['db'].conn).budget(), 'atom_costs':needs[0]['costs']}
             assert totals[entry_id]['budget']['limit_microusd']==100_000
-        assert sum(e['event']=='atom_http' for e in trace)==8
+        assert sum(e['event']=='atom_http' for e in trace)==6
+        assert sum(e.get('packet',{}).get('protocol')=='cross-relation-review-batch/v1' for e in trace)==2
         assert len(instances)==3  # Two initial workers and one explicit original-execution resume.
         assert all(r['task_kind']!='experiment' for instance in instances for r in instance['backend'].requests)
         before = {entry_id:_counts(f['db']) for entry_id,f in fixtures.items()}
         batch.tick(manifest['batch_id'])
         assert {entry_id:_counts(f['db']) for entry_id,f in fixtures.items()} == before
         print(json.dumps({'elapsed_seconds':time.monotonic()-started,'topics':totals,'subject_calls':0,
-                          'fixed_http_model_calls':8,'source_downloads':2,'repeated_work':0,'worker_starts':len(instances)}))
+                          'fixed_http_model_calls':6,'source_downloads':2,'repeated_work':0,'worker_starts':len(instances)}))
     finally:
         if registry.is_file():
             for entry_id in fixtures:

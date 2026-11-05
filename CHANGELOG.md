@@ -586,3 +586,7 @@
 | v2 迁移 | src 布局、精简依赖及旧执行器/Store/命令入口清理 |
 
 历史阶段的能力限制不作为当前禁止条款；当前行为以架构、操作文档和已验收实现为准。
+
+- Expose source dependency owners and prevent unchanged inherited blockers from consuming child-author calls; retain repair-progress diagnostics.
+- Batch up to four same-target cross-relation Critic packets through existing R2 calls and bounded field recovery, preserving per-relation judgments and original prepared requests.
+- Separate Topic admission from worker capacity; preserve ordinary pauses and report request activity independently of scientific stage progress.

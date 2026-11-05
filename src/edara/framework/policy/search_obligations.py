@@ -55,6 +55,104 @@ def require_topic(conn):
         raise FrameworkError('topic_search_required', 'Complete an ordinary Topic search before authoring an Idea; seeds and atom searches cannot replace it')
 
 
+def dependency_paths(conn, basis):
+    """Explain original dependency owners without changing their scientific closure."""
+    from ..research.service import ResearchService
+    service = ResearchService(conn)
+    result = []
+
+    def evidence(identity, path, owner):
+        try:
+            item = service._evidence(identity)
+            kind = 'statement' if item['kind'] != 'atom' else 'atom'
+        except FrameworkError:
+            kind = 'evidence'
+        location = path + [kind + ':' + identity]
+        result.append({'source_ref': kind + ':' + identity, 'path': location,
+                       'owner_kind': owner[0], 'owner_id': owner[1]})
+        if kind == 'statement':
+            links = rows(conn, "SELECT atom_id FROM relations WHERE statement_id=? AND status='admitted' AND review_status IN ('accepted','accepted_with_limits')", (identity,)) if has_table(conn, 'relations') else []
+            linked = {link['atom_id'] for link in links} | set(reviewed_cross_atoms(conn, identity))
+            for atom in sorted(linked):
+                result.append({'source_ref': 'atom:' + atom, 'path': location + ['atom:' + atom],
+                               'owner_kind': owner[0], 'owner_id': owner[1]})
+
+    def material(value, path):
+        kind, identity = value['kind'], value['id']
+        location = path + [kind + ':' + identity]
+        data = value.get('payload', {})
+        for source in data.get('evidence_ids', []):
+            evidence(source, location, (kind, identity))
+        mechanisms = list(data.get('mechanism_ids', []))
+        if kind == 'mechanism':
+            mechanisms.append(identity)
+        for mechanism in dict.fromkeys(mechanisms):
+            links = rows(conn, 'SELECT evidence_id FROM p2_mechanism_links WHERE mechanism_id=?',
+                         (mechanism,)) if has_table(conn, 'p2_mechanism_links') else []
+            for link in links:
+                evidence(link['evidence_id'], location + ['mechanism:' + mechanism], ('mechanism', mechanism))
+
+    def visit(item, path, ancestors):
+        identity = item.get('version_id')
+        if identity and identity in ancestors:
+            return
+        location = path + (['version:' + identity] if identity else ['draft'])
+        data = item.get('payload', item.get('target') or {})
+        refs = [e['evidence_id'] for e in item.get('evidence', []) if e.get('evidence_id')]
+        refs += list(data.get('evidence_ids', [])) + list(data.get('required_evidence', []))
+        for claim in data.get('claims', []):
+            refs += list(claim.get('evidence_ids', []))
+        for ref in dict.fromkeys(refs):
+            evidence(ref, location + ['payload'], ('version', identity))
+        materials = list(item.get('materials', []))
+        for kind, key in [('gap', 'gap_id')]:
+            if data.get(key):
+                try:
+                    materials.append(service._material(kind, data[key]))
+                except FrameworkError:
+                    pass  # required_atoms retains the authoritative missing-object error.
+        for mechanism in data.get('mechanism_ids', []):
+            materials.append({'kind':'mechanism', 'id':mechanism, 'payload':{}})
+        for entry in materials:
+            material(entry, location)
+        for parent in [*item.get('dependencies', []), *item.get('upstream', [])]:
+            parent_id = parent.get('version_id')
+            value = service.get_version(parent_id) if parent_id else None
+            if value:
+                visit(value, location + ['upstream'], ancestors | ({identity} if identity else set()))
+
+    visit(basis, [], set())
+    return list({digest(value): value for value in result}.values())
+
+
+def require_repairable_owners(conn, packet, recovery):
+    """A child writer cannot edit immutable upstream inputs on its own."""
+    repairs = recovery.get('dependency_repairs', [])
+    owned = {p['source_ref'] for p in repairs if p['owner_kind'] != 'version' or 'upstream' in p['path']}
+    if not owned:
+        return
+    basis = {'materials': packet.get('materials', []), 'upstream': packet.get('upstream', [])}
+    targets, unbound = required_atoms(conn, basis)
+    blocked = set(unbound) | {'atom:' + t['atom_id'] for t in targets if not _atom_status(conn, t)['completed']}
+    retained = owned & blocked
+    if retained:
+        error = FrameworkError('revision_no_progress', 'Repair the responsible motivation/mechanism/upstream before buying a child rewrite: ' + ', '.join(sorted(retained)))
+        error.diagnostics = {'dependency_repairs': repairs, 'remaining_sources': sorted(retained)}
+        raise error
+
+
+def source_repair_progress(conn, packet, version):
+    recovery = packet.get('source_recovery')
+    if not recovery:
+        return {}
+    before = {u.get('source_ref') or 'atom:' + u['atom_id'] for u in recovery['unavailable_dependencies']}
+    value = basis_projection(conn, version)
+    after = set(value['atoms'].get('unbound', []))
+    after.update('atom:' + a['atom_id'] for a in value['atoms']['targets'] if not a['completed'])
+    return {'source_repair_progress': {'resolved': sorted(before - after), 'retained': sorted(before & after),
+            'introduced': sorted(after - before), 'scientific_acceptance': False}}
+
+
 def required_atoms(conn, basis):
     """Conservative closure of all actual technical source dependencies.
 
@@ -215,6 +313,7 @@ def basis_projection(conn, basis, *, required=True, policy=None):
     return {'protocol': policy, 'status': reasons[0] if reasons else 'ready', 'topic_search': topic,
             'atoms': {'required': len(states), 'completed': completed, 'pending': len(states) - completed,
                       'targets': states, 'unbound': unresolved}, 'blocking_reasons': reasons,
+            'dependency_paths': dependency_paths(conn, basis) if basis is not None else [],
             'scientific_sufficiency': 'not_determined', 'support_gap_closed': False}
 
 
@@ -468,7 +567,11 @@ def source_revision(view, version_id):
     searched = sorted(k for k, v in basis.get('evidence', {}).items() if v.get('search_completed'))
     if not unavailable or (protocol == LEGACY_SOURCE_RECOVERY and not searched):
         return None
+    paths = qualification.get('search_obligations', {}).get('dependency_paths', [])
+    unavailable_refs = {u.get('source_ref') or 'atom:' + u['atom_id'] for u in unavailable}
+    repairs = [p for p in paths if p['source_ref'] in unavailable_refs]
     return {'protocol': protocol, 'target_version': version_id,
+            **({'dependency_repairs': repairs} if repairs else {}),
             'unavailable_dependencies': unavailable, 'searched_evidence_ids': searched,
             'next_action': 'revise_draft_then_independent_review',
             'scientific_acceptance': False, 'reset_search_allowance': False}

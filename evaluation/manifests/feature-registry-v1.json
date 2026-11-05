@@ -40761,6 +40761,329 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X152",
+      "title": "Source dependency repair ownership and progress",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Child rewrites can retain an unavailable source in motivation or upstream dependencies.",
+      "expected_behavior": "Expose exact dependency owners, require motivation replacement where relevant, reject unchanged inherited blockers before author dispatch and record actual closure changes.",
+      "non_goals": [
+        "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144",
+          "P333-X148",
+          "P333-X150"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "119ed83c3bbf35ab1e23c21621f5fcafd4e4d1e3",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/search_obligations.py",
+            "sha256": "4bd03478c4c61a2f8164ce34568a1c349ed6c8db3fbe7f308c8e96c0bfe1a07d"
+          },
+          {
+            "path": "src/edara/framework/policy/actions.py",
+            "sha256": "fef8b7cb0128f39863eeb87aa8d763ad34a631aacd1c13d6fc52d3f91b651b00"
+          },
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "5714f6dcac5f76b6cff26459d0d14b9b8d5be633e2366182ace1b24655c82f6b"
+          }
+        ],
+        "observation": "User approved general speedup repairs and staged fresh validation after offline acceptance.",
+        "input_bundle_sha256": "f97c737ce6e5f7bdda6a6d3be4c2db02f698e336342b50a1712291f91be1cfe6"
+      },
+      "implementation": {
+        "boundary": "Expose exact dependency owners, require motivation replacement where relevant, reject unchanged inherited blockers before author dispatch and record actual closure changes.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/search_obligations.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/observation_projection.py",
+          "tests/framework/test_candidate_source_revision.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_candidate_source_revision.py::test_menu_and_compiler_allow_revision_only_without_resetting_limits",
+          "tests/framework/test_candidate_source_revision.py::test_old_source_recovery_observations_keep_their_original_query_only_contract",
+          "tests/framework/test_candidate_source_revision.py::test_unbound_authored_draft_remains_observable_before_a_review_packet_exists",
+          "tests/framework/test_candidate_source_revision.py::test_settled_source_failure_allows_repair_without_an_already_searched_replacement",
+          "tests/framework/test_candidate_source_revision.py::test_recovery_preserves_review_integrity_and_existing_failure_boundaries",
+          "tests/framework/test_candidate_source_revision.py::test_omitting_a_direct_reference_does_not_hide_its_gap_dependency",
+          "tests/framework/test_candidate_source_revision.py::test_dependency_paths_identify_retained_gap_and_upstream",
+          "tests/framework/test_candidate_source_revision.py::test_gap_repair_requires_explicit_motivation_in_schema_and_compiler",
+          "tests/framework/test_candidate_source_revision.py::test_preflight_rejects_child_rewrite_with_unbound_immutable_source",
+          "tests/framework/test_candidate_source_revision.py::test_same_inherited_blocker_rejects_rewording_but_allows_replacement"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X153",
+      "title": "Bounded batched cross-relation Critic",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Independent per-edge calls add overhead to mandatory source evidence processing.",
+      "expected_behavior": "Group at most four same-target packets through R2; freeze prepared inputs, reuse exact reviews, retain valid keyed judgments through at most two field correction slots, keep original scientific scope and unknown holds.",
+      "non_goals": [
+        "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144",
+          "P333-X148",
+          "P333-X150"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "119ed83c3bbf35ab1e23c21621f5fcafd4e4d1e3",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/p1b/agents.py",
+            "sha256": "953e7d49966f454a801b867ca930accde6ef951064a3b5ee1a7a15cbbe1a6ffd"
+          },
+          {
+            "path": "src/edara/framework/execution/output_catalog.py",
+            "sha256": "a2772759611d76b39e2a80c1cca7c38fa86ec74f13086ab51db3a7accc87fb66"
+          }
+        ],
+        "observation": "User approved general speedup repairs and staged fresh validation after offline acceptance.",
+        "input_bundle_sha256": "e616682ead319d3fbae84c1a81b31014fb32fe7af0373b50dee961a6dad3aa93"
+      },
+      "implementation": {
+        "boundary": "Group at most four same-target packets through R2; freeze prepared inputs, reuse exact reviews, retain valid keyed judgments through at most two field correction slots, keep original scientific scope and unknown holds.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/p1b/agents.py",
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/p1b/cross_review.py",
+          "tests/framework/test_cross_review_batch.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_cross_review_batch.py::test_nine_relations_three_calls_and_exact_receipt_reuse",
+          "tests/framework/test_cross_review_batch.py::test_batch_shape_recovery_retains_valid_judgments",
+          "tests/framework/test_cross_review_batch.py::test_prepared_group_survives_new_hits_and_unknown_is_not_resent",
+          "tests/framework/test_cross_review_batch.py::test_waiting_group_keeps_members_new_material_is_separate_and_capacity_splits",
+          "tests/framework/test_cross_review_batch.py::test_batch_contract_rejects_foreign_identity_and_mixed_target"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X154",
+      "title": "Topic admission separate from worker capacity",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Capacity-waiting workers allow additional Topics into the same shared bottleneck.",
+      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
+      "non_goals": [
+        "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144",
+          "P333-X148",
+          "P333-X150"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "119ed83c3bbf35ab1e23c21621f5fcafd4e4d1e3",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/batch.py",
+            "sha256": "2367e46733b7e406d51acc9f721c799e5114171af2adf9d638505d0742d2b7b9"
+          },
+          {
+            "path": "src/edara/framework/bench/aiib_batch.py",
+            "sha256": "d3bc031f00bf8adb34592cc0af2529126c1fd7a7301c9f8fa5a0ddc9ae992cff"
+          }
+        ],
+        "observation": "User approved general speedup repairs and staged fresh validation after offline acceptance.",
+        "input_bundle_sha256": "e1ab59916e910e6949653e3f30342fa0d1130e9f5de6526cfd8f488b5ed3b829"
+      },
+      "implementation": {
+        "boundary": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/batch.py",
+          "src/edara/framework/bench/aiib_batch.py",
+          "src/edara/framework/execution/shared_capacity.py",
+          "src/edara/framework/bench/cli.py",
+          "tests/framework/test_topic_batch.py",
+          "tests/framework/test_user_wait_batch.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_topic_batch.py::test_admission_retained_across_waiting_until_terminal",
+          "tests/framework/test_topic_batch.py::test_explicit_three_topic_queue_waiting_independence_and_first_ready_terminal",
+          "tests/framework/test_topic_batch.py::test_capacity_is_configurable_above_two_and_create_replay_is_read_only",
+          "tests/framework/test_topic_batch.py::test_allocations_and_preexisting_scope_are_exact_without_new_grants",
+          "tests/framework/test_topic_batch.py::test_other_batch_or_registry_cannot_reenroll_same_topic",
+          "tests/framework/test_topic_batch.py::test_existing_paused_case_is_not_enrolled_or_resumed",
+          "tests/framework/test_topic_batch.py::test_submission_lost_receipt_recovers_original_execution_and_budget",
+          "tests/framework/test_topic_batch.py::test_pause_queued_entry_and_explicit_resume_keep_original_execution",
+          "tests/framework/test_topic_batch.py::test_normal_start_and_resume_cannot_bypass_batch_slot_but_local_response_can_publish",
+          "tests/framework/test_topic_batch.py::test_read_binding_and_snapshot_never_write_or_initialize",
+          "tests/framework/test_topic_batch.py::test_interrupted_run_restarts_same_execution_without_reopening_budget",
+          "tests/framework/test_topic_batch.py::test_control_lost_receipt_replays_original_control_revision",
+          "tests/framework/test_topic_batch.py::test_unknown_original_operation_keeps_hold_while_another_topic_runs",
+          "tests/framework/test_topic_batch.py::test_shared_registration_failure_does_not_reserve_topics",
+          "tests/framework/test_topic_batch.py::test_definite_unstarted_failure_waits_and_releases_topic_capacity",
+          "tests/framework/test_topic_batch.py::test_original_saved_raw_recovery_is_local_and_cannot_dispatch_new_effect",
+          "tests/framework/test_topic_batch.py::test_admission_pause_drains_before_release_and_resume_reuses_identity",
+          "tests/framework/test_user_wait_batch.py::test_waiting_question_frees_worker_slot_and_answer_retains_original_identity",
+          "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

@@ -73,8 +73,10 @@ def test_initial_idea_schema_uses_the_same_reference_kinds_as_its_compiler(resea
     else:
         task['evidence_refs'] = [wrong]
     assert not Draft202012Validator(offer.task_schema).is_valid(task)
-    with pytest.raises(FrameworkError, match='mistyped reference'):
+    with pytest.raises(FrameworkError) as failure:
         compile_selection(offer, _selection(offer, task))
+    assert failure.value.code == 'invalid_policy_selection'
+    assert any(field in item['field_path'] for item in failure.value.diagnostics['failures'])
 
 
 def test_same_named_sections_have_distinct_visible_paper_and_section_bindings(research):

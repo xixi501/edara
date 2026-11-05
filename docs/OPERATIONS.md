@@ -1270,3 +1270,11 @@ output-recover 从原 operation 的 execution 读取并冻结 round_id，提交�
 恢复验证还应覆盖外层 Policy 的待处理输出预览及原生接续，直到下一次新调用的派发边界；局部消费者通过不代表整个恢复入口可达。原回复可免费解释时，旧的无效纠正不应导致预览再次读取其不可解析结果来报价。
 
 监督脚本的新恢复控制身份须包含执行分段和目标控制版本。不同请求不能复用旧的幂等 key；原生 R2 拒绝冲突时保留拒绝记录，用明确的新控制命令表达新请求，不改旧回执、配置、累计预算或科学判断。终态汇总前完成一次冻结材料、精确导出、保存响应重放及费用的离线审计；重放禁用网络，并核对原数据库和费用不变。
+
+### Admission and evidence-review speedup
+
+For strictly serial scientific work, set both `aiib-run-batch --max-active 1 --max-admitted 1`. Worker capacity alone permits another Topic to enter while the first waits for an account. Ordinary pauses and unanswered research questions remain resumable and are not automatically sealed. Only the native control/answer APIs may continue the original identity; sealed runs stay sealed.
+
+Snapshots report admitted Topics separately from active workers, shared-account blockers, scientific version counts and recent R2 dispatch-to-raw-capture durations. These durations exclude account queueing but include local transport overhead; receipt activity is recorded as `case_activity`, not evidence that a Plan advanced. Unknown retains its original hold and cannot be resent.
+
+New-source arrivals do not change a prepared Critic batch. Structural corrections retain each valid judgment; exhausting the two correction slots remains a recorded engineering failure, not a scientific rejection. Source repair progress describes dependency changes only, not scientific acceptance. Changes require a new frozen run; do not hot-patch or migrate a sealed benchmark identity.

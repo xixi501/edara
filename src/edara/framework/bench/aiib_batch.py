@@ -80,6 +80,18 @@ def observe(workspace):
             value['latest'][table] = records
         if has_table(conn, 'research_versions'):
             value['stage_counts'] = dict(conn.execute('SELECT kind,COUNT(*) FROM research_versions GROUP BY kind'))
+        if has_table(conn, 'execution_attempts') and has_table(conn, 'execution_raw_responses'):
+            timings = [dict(r) for r in conn.execute(
+                'SELECT a.operation_id,a.number,a.transport_status,a.created_at dispatch_at,r.created_at receipt_at,'
+                'o.kind FROM execution_attempts a JOIN calls o ON o.call_id=a.operation_id '
+                'LEFT JOIN execution_raw_responses r ON r.operation_id=a.operation_id AND r.attempt_number=a.number '
+                'ORDER BY a.rowid DESC LIMIT 20')]
+            for item in timings:
+                item['dispatch_to_receipt_seconds'] = (max(0.0, (datetime.fromisoformat(item['receipt_at']) -
+                    datetime.fromisoformat(item['dispatch_at'])).total_seconds()) if item['receipt_at'] else None)
+            value['request_activity'] = {'recent_attempts':timings,
+                'critic_calls':dict(conn.execute("SELECT kind,COUNT(*) FROM calls WHERE kind IN ('edge_critic','edge_critic_batch') GROUP BY kind")),
+                'timing_basis':'R2 dispatch claim to raw capture; excludes shared queue, includes local transport overhead'}
         from ..policy.user_wait import requests
         value['pending_user_requests'] = [q for q in requests(conn) if not q['answered']]
         from ..execution.shared_capacity import account_blocks
@@ -197,10 +209,11 @@ class Observer:
                 policy_run_id=outcome['native'].get('policy_run_id',policy_run_id)
             signature = digest(state)
             if self.fingerprints.get(identity) != signature:
-                self.event('case_progress', case_id=identity, observation=state)
+                self.event('case_activity', case_id=identity, observation=state)
                 self.fingerprints[identity] = signature
             observations.append({'case_id':identity, 'status':status, 'sealed':identity in self.sealed,
                                  'execution_id':execution_id, 'policy_run_id':policy_run_id,
+                                 'admitted':item.get('admitted',False), 'worker_active':item.get('worker_active',False),
                                  'shared_waits':item.get('shared_waits', []), 'waiting_details':item.get('waiting_details', {}), **state})
         summary = {'at_utc':now(), 'batch_id':self.batch_id, 'cases':observations,
                    'sealed_case_ids':sorted(self.sealed), 'batch_restart_allowed':False,
@@ -228,9 +241,11 @@ class Observer:
 
 def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35_000_000,
               max_active=2, prior_consumed_microusd=0, overall_cap_microusd=100_000_000,
-              stop_event=None, poll_seconds=5, worker_manager=None, bootstrap_options=None):
+              stop_event=None, poll_seconds=5, worker_manager=None, bootstrap_options=None, max_admitted=None):
     batch_path, root = Path(batch_path).resolve(), Path(root).resolve()
     batch = load_batch(batch_path)
+    if max_admitted is not None and (type(max_admitted) is not int or max_admitted < 1):
+        raise FrameworkError('aiib_capacity_invalid', 'Topic admission capacity must be a positive integer')
     if mode not in {'fake','live'} or type(max_active) is not int or max_active < 1:
         raise FrameworkError('aiib_config_invalid', 'Use an explicit mode and positive Topic concurrency')
     if (CAP*len(batch['entries']) > total_budget_microusd or prior_consumed_microusd < 0
@@ -256,7 +271,7 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
     launch = {'protocol':'aiib-native-launch/v1', 'batch_id':batch['batch_id'], 'cases':cases,
         'batch_sha256':digest(batch), 'config_sha256':digest(config), 'source_fingerprint':fingerprint,
         'source_revision':config.get('source_revision'), 'total_budget_microusd':total_budget_microusd,
-        'per_case_cap_microusd':CAP, 'max_active':max_active, 'prior_consumed_microusd':prior_consumed_microusd,
+        'per_case_cap_microusd':CAP, 'max_active':max_active, 'max_admitted':max_admitted, 'prior_consumed_microusd':prior_consumed_microusd,
         'overall_cap_microusd':overall_cap_microusd, 'external_evaluation':False,
         'mode':mode, 'created_at_utc':now(), 'pid':os.getpid()}
     root.mkdir(parents=True,exist_ok=True)
@@ -321,6 +336,8 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                 raise FrameworkError('aiib_capacity_invalid',json.dumps(unresolved))
             manifest={'batch_id':batch['batch_id'],'authorized_total_microusd':total_budget_microusd,
                 'max_active_topics':max_active,'entries':admitted,'accounts':capacity['accounts'],'resources':[]}
+            if max_admitted is not None:
+                manifest['max_admitted_topics'] = max_admitted
             publish(root/'native-batch.json',manifest)
             service=BatchService(root/'batch-registry.db',worker_manager=worker_manager)
             service.create(manifest,idempotency_key='aiib-create:'+batch['batch_id'])
@@ -346,6 +363,8 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                         continue  # Native scheduler pauses only entries using the affected account.
                     if item.get('pending_user_requests'):
                         continue  # Native answer resumes this identity; no timeout or scientific default.
+                    if status == 'paused' or item.get('desired_control') == 'pause':
+                        continue  # An acknowledged pause is resumable, not a sealed outcome.
                     if item.get('source_retry_waits'):
                         continue  # The native bounded GET receipt controls the due time and next attempt.
                     if status in {'waiting','paused'} and ((item.get('budget') or {}).get('unknown_hold_microusd') or item.get('wait_reason') == 'waiting_reconciliation'):

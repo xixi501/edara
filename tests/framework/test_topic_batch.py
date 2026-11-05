@@ -61,6 +61,27 @@ def fixture_batch(tmp_path, *, count=3, maximum=2, workers=None):
     return BatchService(tmp_path / 'data' / 'batch-registry.db', worker_manager=workers), manifest, workers
 
 
+@pytest.mark.parametrize('maximum',[1,2])
+def test_admission_retained_across_waiting_until_terminal(tmp_path, maximum):
+    batch, manifest, workers = fixture_batch(tmp_path,maximum=3)
+    manifest['max_admitted_topics']=maximum
+    batch.create(manifest,idempotency_key='admit')
+    state=batch.tick(manifest['batch_id'])
+    assert len(workers.launches)==maximum
+    first=state['entries'][0]
+    workers.finish(first,'waiting',{'status':'shared_capacity_wait'})
+    state=batch.tick(manifest['batch_id'])
+    assert len(workers.launches)==maximum
+    assert state['entries'][0]['admitted']
+    batch.control(manifest['batch_id'],first['entry_id'],'resume',idempotency_key='resume-original')
+    state=batch.tick(manifest['batch_id'])
+    first=state['entries'][0]
+    workers.finish(first,'completed',{'status':'inconclusive'})
+    state=batch.tick(manifest['batch_id'])
+    assert len(workers.launches)==maximum+2
+    assert not state['entries'][0]['admitted']
+
+
 def test_explicit_three_topic_queue_waiting_independence_and_first_ready_terminal(tmp_path):
     batch, manifest, workers = fixture_batch(tmp_path)
     before = batch.create(manifest, idempotency_key='create')
@@ -369,3 +390,23 @@ def test_original_saved_raw_recovery_is_local_and_cannot_dispatch_new_effect(tmp
         assert invented.value.code == 'batch_topic_reserved'
     finally:
         db.close()
+
+
+def test_admission_pause_drains_before_release_and_resume_reuses_identity(tmp_path):
+    batch, manifest, workers=fixture_batch(tmp_path,count=2,maximum=2)
+    manifest['max_admitted_topics']=1
+    batch.create(manifest,idempotency_key='admission-pause')
+    first=batch.tick(manifest['batch_id'])['entries'][0]
+    batch.control(manifest['batch_id'],first['entry_id'],'pause',idempotency_key='pause-active')
+    draining=batch.tick(manifest['batch_id'])
+    assert draining['entries'][0]['admitted'] and len(workers.launches)==1
+    workers.alive.discard(first['policy_run_id'])
+    state=batch.tick(manifest['batch_id'])
+    assert not state['entries'][0]['admitted'] and len(workers.launches)==2
+    assert state['entries'][0]['status']=='paused'
+    second=state['entries'][1]
+    workers.finish(second,'completed',{'status':'inconclusive'})
+    batch.control(manifest['batch_id'],first['entry_id'],'resume',idempotency_key='resume-active')
+    resumed=batch.tick(manifest['batch_id'])
+    assert resumed['entries'][0]['execution_id']==first['execution_id']
+    assert resumed['entries'][0]['admitted'] and len(workers.launches)==3

@@ -466,3 +466,5 @@ v2 bundle 显式绑定 arm、预算、开发分母及来源。全部生成冻结
 本次补充校准的四个原生 Review 探针只有一个通过原生输出校验，另外三个保留为无效结果；开发运行继续依赖现有独立 Review 和 Gate，不表示所有行为校准通过。v5 的真实评审也仍出现义务正文与结构化时限不一致。候选提示存在、条目数符合 5/8/4/8 和工程回归通过，均不能代替行为校准。
 
 逐题诊断区分 Policy 模型选择、程序安排的作者/评审接续和人工控制。以原生步骤、调用身份和调度回执为依据，不能把每次 Designer 修订都计作一次模型策略决策；暂停期间的监督等待也与模型耗时分别统计。通过原生 Review 的 Plan 仍可能有统计或来源真实性漏检，例如将待执行模拟写成已有计算结果。官方短假设评分不读取完整 Plan，不能验证这些声明；保留原资格和导出，同时单列有证据的漏检，不事后改写参评文本。
+
+The source-repair, relation-review batching and Topic-admission fixtures cover dependency ownership, immutable prepared groups, exact receipt reuse, missing/invalid keyed judgments, unknown retention and user-wait/pause admission release. Nine new relations require three normal Critic calls in the fixed fixture. This verifies call organization, not equal model judgment quality or live latency. Fresh validation uses one pilot before authorizing later bootstrap under the same frozen cohort configuration. Full Plan delivery and scientific qualification remain separate metrics.

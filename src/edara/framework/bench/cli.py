@@ -29,6 +29,7 @@ def _parser():
     aiib_run.add_argument('--prior-consumed-microusd', type=int, required=True)
     aiib_run.add_argument('--overall-cap-microusd', type=int, required=True)
     aiib_run.add_argument('--max-active', type=int, default=2)
+    aiib_run.add_argument('--max-admitted', type=int)
     aiib_export = c.add_parser('aiib-export')
     aiib_export.add_argument('--root', type=Path, required=True)
     aiib_export.add_argument('--output', type=Path, required=True)
@@ -124,7 +125,7 @@ def main(argv=None) -> int:
         if args.command == 'aiib-run-batch':
             from .aiib_batch import run_batch
             value = run_batch(args.batch,args.root,json.loads(args.config.read_text()),mode=args.mode,
-                total_budget_microusd=args.total_budget_microusd,max_active=args.max_active,
+                total_budget_microusd=args.total_budget_microusd,max_active=args.max_active,max_admitted=args.max_admitted,
                 prior_consumed_microusd=args.prior_consumed_microusd,overall_cap_microusd=args.overall_cap_microusd)
             _print({'planned_denominator':value['planned_denominator'],'qualified_count':value['qualified_count'],
                     'batch_error':value['batch_error']})

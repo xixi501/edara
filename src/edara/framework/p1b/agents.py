@@ -433,7 +433,7 @@ class Critic:
         from .db import ensure_schema
         ensure_schema(self.db)
         target = validate_target(self.db.conn, evidence_target)
-        results = []
+        results, pending = [], []
         for identity in dict.fromkeys(edge_ids):
             edge = self.db.fetchone("SELECT edge_id,src_evidence,dst_evidence,relation,reason,conditions "
                                    "FROM p2_cross_edges WHERE edge_id=?", (identity,))
@@ -473,30 +473,12 @@ class Critic:
             if prior:
                 results.append({"edge_id": identity, **dict(prior), "packet_id": packet.packet_id, "reused": True})
                 continue
-            prompt = _canonical(packet.model_dump(mode="json"))
-            child, raw = self._call(EDGE_CRITIC_SYSTEM, prompt, job_id, "edge_critic", identity)
-            try:
-                output = EdgeCriticOutput.model_validate(raw)
-            except Exception as error:
-                raise semantic_failure(self.db, self.client, ModelOutputError("Cross-edge Critic output violates its contract: " + str(error)), "p1b-consumer/v1") from error
-            require_job(self.db.conn, child, publish=True)
-            findings = [finding.model_dump(mode="json") for finding in output.findings]
-            findings.append({"code": "review_packet", "message": packet.packet_id})
-            review_id = "rev-" + _sha(_canonical({"kind": "cross_relation", "target": identity, "sha": target_sha,
-                "verdict": output.verdict, "findings": findings, "scores": output.scores, "reviewer": self.reviewer}))[:24]
-            self.db.execute("INSERT OR IGNORE INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,"
-                "verdict,findings,reviewer,scores,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (review_id, endpoints[1]["paper_id"], "cross_relation", identity, target_sha, output.verdict,
-                 _canonical(findings), self.reviewer, _canonical(output.scores), now()))
-            self.db.execute("UPDATE p2_cross_edges SET status=? WHERE edge_id=?",
-                ("admitted" if output.verdict in {"accepted", "accepted_with_limits"} else "rejected", identity))
-            self.db.conn.commit()
-            receipt = {"edge_id": identity, "review_id": review_id, "verdict": output.verdict,
-                       "packet_id": packet.packet_id, "job_id": child, "call_id": getattr(self.client, "last_call_id", None)}
-            finish_job(self.db, child, result=receipt)
-            self.db.event("p1b", "cross_relation_reviewed", identity, receipt)
-            results.append(receipt)
+            pending.append({"edge_id": identity, "packet": packet.model_dump(mode="json"),
+                            "target_sha256": target_sha, "paper_id": endpoints[1]["paper_id"]})
+        from .cross_review import review_pending
+        results.extend(review_pending(self, target, pending, job_id))
         return {"edge_reviews": len(results), "reviews": results, "evidence_target": target}
+
 
 
 def _branch_rows(db: Database) -> list[dict]:

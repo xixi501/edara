@@ -1194,3 +1194,11 @@ DFS等待投影补充：已经由现有任务投影判定superseded的历史设�
 IdeaBench 对照复用原 R2 调用和费用机制；直接生成使用独立 `ideabench-direct-export/v1`，不冒充合格 Plan。新评测 bundle v2 冻结实验组、每题/总预算和 `official-and-strict/v1` 解析，旧 bundle v1 保留原行为。
 
 纯函数 `parse_dual` 可显式选择 `official-and-strict/v2` 离线解释整行加粗的 Rating。默认与已冻结付费入口仍使用 v1；独立重解析制品保存原结果哈希、原文和源码版本，不替换账本结果，也不触发重新评分。格式解释之后仍使用原严格分数检查，不能从歧义文本猜测分数。
+
+### Source repair and bounded relation review (P333-X152–X154)
+
+Candidate source eligibility exposes dependency paths through payload, motivation, mechanism and upstream versions. A source-repair task must bind a replacement motivation when that object owns the unavailable dependency. Author preflight rejects an immutable inherited blocker before buying an ineffective child rewrite; the saved version reports resolved, retained and introduced blockers without granting scientific qualification. The original conservative closure and independent Review remain authoritative.
+
+`cross-relation-review-batch/v1` groups at most four same-target ReviewPackets in the same Topic database. Each relation retains its own source hashes, scope and review record. Keyed assessments reuse R2 schema-field recovery (at most two correction calls), retaining completed judgments. Original prepared child-job inputs are recovered before new hits are grouped; exact prior reviews are reused. Singleton and legacy requests keep their single-edge contract. Pure wire preparation reduces group size when the unchanged model context bound would be exceeded; no endpoint evidence is truncated.
+
+The native registry may freeze `max_admitted_topics` independently of `max_active_topics`. Capacity waits, cooldowns and bounded source retries retain admission. A terminal, user-waiting or explicitly paused entry releases admission only after worker, lease and inflight work are quiescent; resumed work reacquires admission with the original execution and budget. Absent admission limits preserve historical manifests. Neither registry is a spending ledger.

@@ -22,6 +22,7 @@ _MODELS = {
     "ideate": ("p1b.models", "IdeatorOutput"),
     "critic": ("p1b.models", "CriticOutput"),
     "edge_critic": ("p1b.models", "EdgeCriticOutput"),
+    "edge_critic_batch": ("p1b.models", "EdgeCriticOutput"),
     "canonicalize": ("p2.models", "CanonicalOutput"),
     "cross_edges": ("p2.models", "CrossOutput"),
     "atom_evidence_relations": ("p2.models", "AtomEvidenceRelationOutput"),
@@ -359,6 +360,10 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             schema['properties']['atom_id']['const'] = packet['review_packet']['artifact']['target']['atom_id']
     elif kind in _MODELS:
         schema = _model(*_MODELS[kind])
+        if kind == "edge_critic_batch":
+            from ..p1b.cross_review import batch_schema
+            schema = batch_schema(packet)
+            metadata["protocol"] = packet["protocol"]
         if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL:
             endpoints = {}
             for name in ("atoms", "statements"):

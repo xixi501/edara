@@ -198,6 +198,25 @@ def schema_issues(value, contract):
                                          for path, _ in unknown_fields(projected, contract.output_schema)]
 
 
+def schema_leaf_diagnostics(value, contract):
+    """Explain the closest schema branch; never choose a replacement value."""
+    def leaves(error):
+        if error.validator in {'oneOf', 'anyOf'} and error.context:
+            branches = {}
+            for child in error.context:
+                branches.setdefault(child.schema_path[0], []).extend(leaves(child))
+            # A mismatched discriminator is another item type, not a useful
+            # correction to this item. Retain exact absolute paths/allowed IDs.
+            return min(branches.values(), key=lambda group: (
+                sum(e.validator == 'const' for e in group), len(group)))
+        return [error]
+    errors, _ = schema_issues(value, contract)
+    return [{'code': e.validator, 'field_path': list(e.absolute_path),
+             'schema_path': list(e.absolute_schema_path), 'actual': e.instance,
+             'expected': e.validator_value, 'correctable': True}
+            for error in errors for e in leaves(error)]
+
+
 def correction_diagnostic(error, value, contract):
     """The same result decides admission and supplies compact correction feedback."""
     from .output_contract import OutputIssue, _project

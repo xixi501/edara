@@ -1,5 +1,11 @@
 # 操作、恢复与安全边界
 
+## 通用恢复与种子身份核验（X147）
+
+分支隔离自动记录作废回执并释放已确认未发送的共享排队请求，无需停止整题来清理账户队首。正常容量/冷却等待保持原操作，unknown 仍需核对；禁止按等待时长强制解锁。
+
+`edara-bench aiib-prepare` 新增必需的 `--parser-python`，指向已有隔离解析环境。固定 PDFium 子程序只读 PDF 首页与元数据，不联网、不调用模型；题目文献标题/标识无法核实时返回 `document_identity_conflict` 与核对材料，等待人工决定。正式 live bootstrap 及批次启动前用冻结 `parser_config.python` 再核对原文件，不能只凭文件哈希视为论文身份正确。历史批次和材料不自动修改。
+
 ## X146：公开来源重试判定（2026-11-05）
 
 来源状态为 retry_ready 时，还需原读取任务已结束且无未决操作，Policy 才重新获得读取动作。仍使用原生最多 3 次公开来源尝试和 receipt 绑定；到期回执只开放一次新的技术尝试，不清零次数、释放 unknown 占款或改变科学准入。观察中可通过 task_failures.public_source_retry 对照原回执、attempt_count 与 max_attempts。

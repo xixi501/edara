@@ -280,8 +280,10 @@ def test_source_retry_projection_requires_due_receipt_and_settled_original_branc
                 assert not projected['scientific_acceptance'] and not resolved(db.conn, failure)
                 assert db.conn.total_changes == changes
 
-            project(guard == 'due')
-            project(guard == 'due')
+            # A failed parent now retires and fences its unsent descendants.
+            # This is durable closure, while an actual unknown remains pending.
+            project(guard in {'due', 'prepared', 'active'})
+            project(guard in {'due', 'prepared', 'active'})
             if guard == 'future':
                 wait = next(w for w in public_source_waits(db.conn) if w['source_ref'] == hit)
                 assert wait['status'] == 'waiting'

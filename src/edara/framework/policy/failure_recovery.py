@@ -273,6 +273,8 @@ def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_i
     for op in operations:
         saved = OperationService(conn).get(op['operation_id'])
         corrections += len(_history(conn, op['operation_id']))
+        unknown |= bool((saved.get('transport_status') in {'dispatching', 'outcome_unknown'} and not saved.get('raw'))
+                        or saved.get('billing_status') == 'billing_unknown')
         # An external side effect without a receipt cannot be isolated safely.
         unknown |= bool(json.loads(op['profile_json']).get('effect_type') and
                         saved.get('transport_status') not in {'received', 'not_sent'})
@@ -307,8 +309,13 @@ def capture(conn, decision, view, error, *, job_id, step_id=None, decision_job_i
         old = runtime._command(key, request)
         if old:
             return old
-        if value['side_effects'] == 'recorded' and value['next_action'] == 'isolate_and_replan':
-            runtime._suspend_jobs(context['execution_id'], 'task_isolated', root_job_id=job_id)
+        if value['side_effects'] == 'recorded' and value['next_action'] in {
+                'isolate_and_replan', 'bounded_replan', 'alternate_source'}:
+            # Retire the whole failed branch before unrelated work is offered.
+            # The native receipt fences late claims and lets the shared queue
+            # release only unclaimed operations; sent/unknown work is retained.
+            runtime.supersede_scientific_work(job_id, context['owner_token'], context['control_revision'],
+                reason='Task-local failure: ' + value['code'])
         return runtime._receipt(key, request, 'task_failure', context['execution_id'], value)
 
 

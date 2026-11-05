@@ -668,6 +668,17 @@ class RuntimeService:
             raise RuntimeControlError("runtime_control_changed", "Local command control changed")
         return value
 
+    def supersession(self, job_id):
+        """Durable branch retirement, independent of mutable job status/leases."""
+        saved = row(self.conn, "SELECT e.payload FROM events e, json_each(e.payload,'$.jobs') j "
+                    "WHERE e.paper_id='execution' AND e.kind='scientific_work_superseded' "
+                    "AND j.value=? ORDER BY e.rowid DESC LIMIT 1", (job_id,))
+        return json.loads(saved['payload']) if saved else None
+
+    def assert_job_dispatchable(self, job_id):
+        if self.supersession(job_id):
+            raise RuntimeControlError('execution_job_superseded', 'Retired work cannot dispatch again; retain its original receipts')
+
     def supersede_scientific_work(self, job_id, owner_token, control_revision, *, reason=None):
         """Close obsolete work at a safe boundary; never publish science or release holds."""
         from .operations import OperationService
@@ -676,6 +687,9 @@ class RuntimeService:
             if not job:
                 raise RuntimeControlError("execution_job_missing", job_id)
             self.assert_dispatch(job["execution_id"], owner_token, control_revision)
+            prior = self.supersession(job_id)
+            if prior:
+                return prior
             descendants = rows(self.conn, "WITH RECURSIVE branch(job_id) AS (SELECT job_id FROM jobs WHERE job_id=? "
                                "UNION ALL SELECT j.job_id FROM jobs j JOIN branch b ON j.parent_job_id=b.job_id) "
                                "SELECT j.job_id,j.execution_id,j.status,j.error,j.finished_at FROM jobs j JOIN branch b ON b.job_id=j.job_id", (job_id,))

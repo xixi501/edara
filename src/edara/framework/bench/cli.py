@@ -19,6 +19,8 @@ def _parser():
     aiib_prepare = c.add_parser('aiib-prepare')
     for name in ('source', 'selection', 'papers', 'output'):
         aiib_prepare.add_argument('--'+name, type=Path, required=True)
+    aiib_prepare.add_argument('--parser-python', type=Path, required=True,
+        help='Existing isolated parser Python; identity screening uses local PDFium without model calls')
     aiib_run = c.add_parser('aiib-run-batch')
     for name in ('batch', 'root', 'config'):
         aiib_run.add_argument('--'+name, type=Path, required=True)
@@ -116,7 +118,7 @@ def main(argv=None) -> int:
         args = restore_cli(parser, args, argv)
         if args.command == 'aiib-prepare':
             from .aiib import prepare
-            value = prepare(args.source,args.selection,args.papers,args.output)
+            value = prepare(args.source,args.selection,args.papers,args.output,parser_python=args.parser_python)
             _print({'batch_id':value['batch_id'],'cases':len(value['entries'])})
             return 0
         if args.command == 'aiib-run-batch':

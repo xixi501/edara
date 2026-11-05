@@ -19,6 +19,7 @@ from ..policy.bootstrap import bootstrap
 from ..policy.runtime import freeze_runtime_config, load_profile
 from ..scout.boundary import FILE as BOUNDARY_FILE, identity_hashes, validate as validate_boundary
 from ..topic.service import slug
+from ..p1a.document_identity import inspect_document, require_verified
 
 BATCH_SCHEMA = 'edara.aiib-native-batch/v1'
 ENTRY_FIELDS = {'source_index', 'case', 'case_sha256', 'documents'}
@@ -37,7 +38,7 @@ def within(root, name):
     return path
 
 
-def prepare(source, spec_path, papers, output):
+def prepare(source, spec_path, papers, output, *, parser_python=None):
     """Publish a selected, hash-bound public batch; this never calls a model."""
     spec = json.loads(Path(spec_path).read_text())
     if set(spec) != {'batch_id', 'dataset_revision', 'source_json_sha256', 'source_url', 'cases'}:
@@ -65,7 +66,7 @@ def prepare(source, spec_path, papers, output):
         first = date(int(stamp), 1, 1) if len(stamp) == 4 else date.fromisoformat(stamp)
         cutoff = (first - timedelta(days=1)).isoformat()
         case_id = 'aiib-' + str(index)
-        references, documents = [], []
+        references, documents, identity_checks = [], [], []
         inspirations = row['find_cite']['top_references']
         if len(inspirations) != 5:
             raise FrameworkError('aiib_source_invalid', 'AIIB input must retain all five official inspirations')
@@ -77,6 +78,9 @@ def prepare(source, spec_path, papers, output):
                 raise FrameworkError('aiib_input_invalid', 'Expected the official inspiration PDF')
             if set(identity_hashes({'title': ref['title']})) & set(forbidden):
                 raise FrameworkError('aiib_target_leak', 'A seed identifies the held-out target')
+            identity = inspect_document(source_pdf, {'title':ref['title']}, python=parser_python)
+            require_verified(identity)
+            identity_checks.append(identity)
             relative = f'inputs/{case_id}/{reference_id}.pdf'
             destination = within(out, relative)
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -101,6 +105,7 @@ def prepare(source, spec_path, papers, output):
         entries.append({'source_index': index, 'case': relative_case, 'case_sha256': digest(case),
                         'documents': documents})
         boundaries.append({'source_index': index, 'cutoff_date': cutoff, 'date_source': item['date_source'],
+            'seed_identity_checks': identity_checks,
             'seed_policy': 'Exact official distributed PDFs are separately bound; later revisions within those PDFs are not claimed historically clean.'})
     if not entries:
         raise FrameworkError('aiib_selection_invalid', 'Choose at least one case')
@@ -141,6 +146,12 @@ def load_batch(path):
     return batch
 
 
+def verify_seed_identities(batch_path, entry, case, config):
+    return [require_verified(inspect_document(within(Path(batch_path).parent, document['path']), reference,
+                python=(config.get('parser_config') or {}).get('python')))
+            for document, reference in zip(entry['documents'], case['references'], strict=True)]
+
+
 def case_config(case, config, *, mode):
     expected = {'mode': mode, 'budget_microusd': CAP, 'policy_protocol': 'research/offers-v2',
         'policy_guidance_version':config.get('policy_guidance_version','goal-context/v5'),
@@ -162,6 +173,8 @@ def bootstrap_case(batch_path, entry, root, config, *, mode='live', bootstrap_op
     if digest(case) != entry['case_sha256']:
         raise FrameworkError('aiib_input_changed', 'Public case changed before startup')
     config = case_config(case, config, mode=mode)
+    if mode == 'live':
+        verify_seed_identities(batch_path, entry, case, config)
     base = Path(root).resolve() / 'cases' / case['case_id']
     workspace = base / 'topics' / slug(' '.join(case['topic'].split()))
     marker = base / 'attempt.json'

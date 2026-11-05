@@ -344,11 +344,14 @@ class OperationService:
             from .retained_liabilities import active_config, reject_original_request
             reject_original_request(self.conn, active_config(self.conn), work_key=work_key,
                                     request_fingerprint=prepared.request_fingerprint, operation_id=operation_id)
-            unresolved = row(self.conn, "SELECT o.operation_id FROM execution_operations o "
+            unresolved = rows(self.conn, "SELECT o.operation_id,o.job_id FROM execution_operations o "
                              "WHERE o.work_key=? AND NOT EXISTS (SELECT 1 FROM execution_raw_responses r WHERE r.operation_id=o.operation_id) "
                              "AND (NOT EXISTS (SELECT 1 FROM execution_attempts a WHERE a.operation_id=o.operation_id) "
                              "OR EXISTS (SELECT 1 FROM execution_attempts a WHERE a.operation_id=o.operation_id "
-                             "AND a.transport_status IN ('dispatching','outcome_unknown','not_sent'))) LIMIT 1", (work_key,))
+                             "AND a.transport_status IN ('dispatching','outcome_unknown','not_sent')))", (work_key,))
+            unresolved = next((op for op in unresolved if not (
+                self.runtime.supersession(op['job_id']) and not row(self.conn,
+                    'SELECT 1 FROM execution_attempts WHERE operation_id=?', (op['operation_id'],)))), None)
             if unresolved:
                 raise FrameworkError("operation_continuation_required", "Continue the original unresolved operation " + unresolved["operation_id"])
             blocked = row(self.conn, "SELECT o.operation_id,p.error FROM execution_operations o "
@@ -400,6 +403,8 @@ class OperationService:
         with transaction(self.conn):
             operation = self._operation(operation_id)
             context = self._binding(operation, job_id, publish=True)
+            self.runtime.assert_job_dispatchable(operation['job_id'])
+            self.runtime.assert_job_dispatchable(context['job_id'])
             from .model_recovery import state
             recovery = state(self.conn, operation, clock=self.clock())
             previous = operation["attempts"][-1] if operation["attempts"] else None

@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## 通用任务退出与筛选恢复（X147）
+
+失败分支复用 R2 `scientific_work_superseded` 回执关闭。模型 claim 和共享队列检查同一回执；只有尚无传输 attempt 的已作废操作可释放排队位置。未知结果、在途请求和占款不随分支退出清除。旧未发送操作也不能换消费者重新派发。共享等待诊断保留阻塞资源、课题、操作及票据身份。
+
+原子补证首次建立筛选 job 时即冻结输入，prepared/waiting/completed 均续接同一包。重试查询新增的命中保留在原搜索记录及 `deferred_search_hits`，供后续轮次使用；当前筛选不改变原集合。来源身份变化继续拒绝。来源原始 JSON 失败复用有界 draft correction，字段诊断附带精确路径与允许值，原错误回执保持不变。
+
 ## 公开来源重试与任务隔离（X146，2026-11-05）
 
 public_source_waits/source_retry_basis 继续独占公开 GET 的到期时间、来源身份、已用次数和技术修复依据。failure_recovery.current 对 dispatch 阶段的单一 admit_evidence 来源失败，仅在 isolated_branch 确认原分支已结束且没有未决 R2 操作、原生来源回执允许重试时投影为 observe_and_choose，并附 public_source_retry。旧失败仍在原账本上，未被标为已解决或科学接受。

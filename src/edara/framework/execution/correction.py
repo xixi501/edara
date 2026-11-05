@@ -72,8 +72,11 @@ def _system(contract, protocol=None):
 
 
 def _raw_author(contract):
-    return (contract.correction_policy is not None and contract.correction_policy.mode == 'author_draft'
-            and contract.role in {'policy_author_' + kind for kind in AUTHOR_DRAFT_KINDS})
+    from .output_contract import SOURCE_DRAFT_ROLES
+    return (contract.correction_policy is not None and (
+        (contract.correction_policy.mode == 'author_draft'
+         and contract.role in {'policy_author_' + kind for kind in AUTHOR_DRAFT_KINDS})
+        or (contract.correction_policy.mode == 'source_draft' and contract.role in SOURCE_DRAFT_ROLES)))
 
 
 def _captured_text(conn, operation_id):
@@ -555,6 +558,7 @@ def _material(origin, contract, proof, locked, number, previous, issue, *, proto
     if contract.wire_version == "selection-catalog/v1" and not isinstance(issue, dict):
         from .output_diagnostics import correction_diagnostic
         detail = correction_diagnostic(issue, previous, contract)
+    from .output_diagnostics import schema_leaf_diagnostics
     if protocol == DELTA_COMPLETION_PROTOCOL:
         authority = proof['completion_authority']
         return {"protocol":protocol,"origin_operation_id":origin['operation_id'],"correction_number":number,
@@ -579,6 +583,7 @@ def _material(origin, contract, proof, locked, number, previous, issue, *, proto
             "original_request": {k: origin["request"][k] for k in ("system", "user")},
             "original_output": proof["result"], "previous_output": previous,
             "diagnostics": detail, "locked_fields": locked,
+            **({'schema_failures': schema_leaf_diagnostics(previous, contract)} if isinstance(previous, dict) else {}),
             "output_schema": contract.model_dump(mode="json", by_alias=True)["schema"],
             **({'original_output_kind':proof.get('source_format','parsed_json'),
                 'previous_output_kind':'captured_text' if isinstance(previous,str) else 'parsed_json',

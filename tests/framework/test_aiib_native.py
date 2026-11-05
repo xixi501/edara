@@ -18,7 +18,11 @@ from tests.framework.test_topic_batch import ManualWorkers
 
 
 @pytest.fixture
-def prepared(tmp_path):
+def prepared(tmp_path, monkeypatch):
+    from edara.framework.p1a.document_identity import assess
+    def identity(path, reference, **kwargs):
+        return assess(reference, {'first_page': reference['title']+'\nAbstract\nFixture text'}, aiib.sha256(path))
+    monkeypatch.setattr(aiib, 'inspect_document', identity)
     rows, selections = [], []
     for index in range(101,104):
         refs=[]

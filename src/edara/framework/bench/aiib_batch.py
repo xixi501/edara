@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import time
 
-from .aiib import CAP, bootstrap_case, case_config, load_batch, sha256, within
+from .aiib import CAP, bootstrap_case, case_config, load_batch, sha256, within, verify_seed_identities
 from .case import load_public_case
 from .ideabench import publish
 from ..domain.contracts import FrameworkError
@@ -234,6 +234,7 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
         frozen = case_config(case, config, mode=mode)
         validate_research_preparation(frozen)
         if mode == 'live':
+            verify_seed_identities(batch_path, entry, case, frozen)
             for key,value in frozen.items():
                 if key.endswith(('model_config','model_configs')):
                     for profile in value if isinstance(value,list) else [value]:

@@ -238,6 +238,12 @@ def unresolved(conn, *, covered=(), include_not_sent=False, job_ids=None):
         for item in rows(conn, 'SELECT call_id,phase FROM calls WHERE phase IN (' + phases + ')'):
             if scoped is not None and item['call_id'] not in scoped:
                 continue
+            if item['phase'] == 'prepared' and has_table(conn, 'execution_operations'):
+                from .service import RuntimeService
+                operation = row(conn, 'SELECT job_id FROM execution_operations WHERE operation_id=?', (item['call_id'],))
+                if (operation and RuntimeService(conn).supersession(operation['job_id'])
+                        and not row(conn, 'SELECT 1 FROM execution_attempts WHERE operation_id=?', (item['call_id'],))):
+                    continue  # Durable cancellation is not an unresolved transport or a released charge.
             if item['call_id'] not in covered and not any(r.get('operation_id') == item['call_id'] for r in result):
                 result.append({'code':'unresolved_call','operation_id':item['call_id'],'phase':item['phase']})
     return result

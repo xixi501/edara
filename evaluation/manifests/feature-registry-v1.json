@@ -40123,6 +40123,282 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X147",
+      "title": "Isolated recovery and immutable screening continuation",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A closed task can leave an unsent account FIFO head; recovered searches change frozen screen inputs; raw source drafts lack bounded correction.",
+      "expected_behavior": "Retire obsolete unsent work with durable R2 proof and claim fencing; preserve live/unknown calls; continue frozen screening packets and retain new hits; recover typed raw source drafts and report exact schema leaves; check seed document identity.",
+      "non_goals": [
+        "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X145",
+          "P333-X146"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "78cb8e588a1749c726ca5265c8ad9000f224a10f",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/service.py",
+            "sha256": "50d4f5da21e161bbb4eeadcad29a73998a065b617949035dd9afe654b73fdec7"
+          },
+          {
+            "path": "src/edara/framework/policy/atom_evidence.py",
+            "sha256": "acd378144f5e982497714290511cd554c9f7c56587d364433f8a23b8b15fd94c"
+          }
+        ],
+        "input_bundle_sha256": "682e65047aa9c36821a4a14ad7319010266443b3ab1fafcc7b7e72de9582531a",
+        "observation": "User-approved generic implementation plan; existing AGENTS.md edit is preserved. Both sealed cohorts stay read-only."
+      },
+      "implementation": {
+        "boundary": "Retire obsolete unsent work with durable R2 proof and claim fencing; preserve live/unknown calls; continue frozen screening packets and retain new hits; recover typed raw source drafts and report exact schema leaves; check seed document identity.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/bench/aiib.py",
+          "src/edara/framework/bench/aiib_batch.py",
+          "src/edara/framework/bench/cli.py",
+          "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/operations.py",
+          "src/edara/framework/execution/output_diagnostics.py",
+          "src/edara/framework/execution/retained_liabilities.py",
+          "src/edara/framework/execution/service.py",
+          "src/edara/framework/execution/shared_capacity.py",
+          "src/edara/framework/policy/atom_evidence.py",
+          "src/edara/framework/policy/failure_recovery.py",
+          "src/edara/framework/p1a/document_identity.py",
+          "src/edara/framework/p1a/pdf_identity_child.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_recovery_lifecycle.py::test_retired_unsent_head_releases_other_topic_and_fences_late_claim",
+          "tests/framework/test_recovery_lifecycle.py::test_screen_checkpoint_retains_original_packet_and_defers_new_hits",
+          "tests/framework/test_recovery_lifecycle.py::test_raw_source_draft_uses_existing_bounded_correction",
+          "tests/framework/test_recovery_lifecycle.py::test_schema_feedback_selects_matching_item_and_reports_exact_allowed_ids",
+          "tests/framework/test_document_identity.py::test_identity_uses_header_and_not_a_matching_reference_in_body",
+          "tests/framework/test_document_identity.py::test_identity_missing_text_and_identifier_disagreement_are_not_verified",
+          "tests/framework/test_document_identity.py::test_parser_preserves_explicit_virtual_environment_interpreter",
+          "tests/framework/test_document_identity.py::test_conflicting_seed_cannot_create_paid_bootstrap"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X148",
+      "title": "Repair-first complete Plan delivery and resumable user decisions",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Strict quality prerequisites can prevent any complete Plan, and the cohort seals unanswered user requests.",
+      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
+      "non_goals": [
+        "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X145",
+          "P333-X146"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "78cb8e588a1749c726ca5265c8ad9000f224a10f",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/delivery.py",
+            "sha256": "422069202b8fb02956a590cbf28921958c30dd13a9f1717ea132c618e13c1304"
+          },
+          {
+            "path": "src/edara/framework/policy/research_tree.py",
+            "sha256": "bffd3e261e86dc0461f006645a26156066c6746f86ac7fd75ac5ff42170d62cb"
+          }
+        ],
+        "input_bundle_sha256": "bd54d31b1d93a2c03b7fe920de5d87d0c2d8177181f10d4626546383768ad3c0",
+        "observation": "User-approved generic implementation plan; existing AGENTS.md edit is preserved. Both sealed cohorts stay read-only."
+      },
+      "implementation": {
+        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/delivery.py",
+          "src/edara/framework/policy/research_tree.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_aiib_native.py::test_public_intake_retains_five_refs_without_private_answers"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X149",
+      "title": "Stage responsibility and author fidelity calibration",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Reviewers can miss degenerate objectives, over-transfer counterevidence and accept unsupported upstream synthesis claims.",
+      "expected_behavior": "Add immutable Policy v6 and rubrics v7 guidance for current defects versus prospective uncertainty, simplest counterexamples, source-condition transfer and exact upstream comparison without changing independent scientific acceptance or scope v2.",
+      "non_goals": [
+        "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X145",
+          "P333-X146"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "78cb8e588a1749c726ca5265c8ad9000f224a10f",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/guidance.py",
+            "sha256": "0c045df3f9133b6491850c1320b6f8f5d4cf03c6a654960b9a2c7adbb2c489f1"
+          },
+          {
+            "path": "src/edara/framework/research/rubrics.py",
+            "sha256": "996681c217c39a6a9d0499ade7cf577ea59747f6c4a413d44a48d226eb66d686"
+          }
+        ],
+        "input_bundle_sha256": "998f39bed248cc298f9a68b3977729df383fc655ef925d5689e9b9b112dae4f2",
+        "observation": "User-approved generic implementation plan; existing AGENTS.md edit is preserved. Both sealed cohorts stay read-only."
+      },
+      "implementation": {
+        "boundary": "Add immutable Policy v6 and rubrics v7 guidance for current defects versus prospective uncertainty, simplest counterexamples, source-condition transfer and exact upstream comparison without changing independent scientific acceptance or scope v2.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/guidance.py",
+          "src/edara/framework/research/rubrics.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_stage_rubrics.py::test_full_original_rubric_reaches_each_live_shaped_stage_and_old_votes_are_preserved"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

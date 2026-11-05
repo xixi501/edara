@@ -304,10 +304,15 @@ class SharedCapacity:
                                     detail and detail.get('retryable') and detail.get('transport_closed'))
             captured = json.loads(raw['raw_json']) if raw else {}
             headers = {str(k).lower(): v for k, v in captured.get('headers', {}).items()}
+            operation_job = conn.execute('SELECT job_id FROM execution_operations WHERE operation_id=?',
+                                         (ticket['operation_id'],)).fetchone()
+            from .service import RuntimeService
+            retired = RuntimeService(conn).supersession(operation_job[0]) if operation_job else None
             return {'raw': raw['raw_id'] if raw else None, 'closed_model': closed_model, 'status_code': captured.get('status_code'),
                     'retry_after': headers.get('retry-after'), 'captured_at': raw['created_at'] if raw else None,
                     'not_sent': bool(attempt and attempt['transport_status'] == 'not_sent' and proof and json.loads(proof[0]).get('proof')),
-                    'attempt': bool(attempt), 'owned': owned, 'cancelled': bool(execution and (execution['desired_control'] in {'pause', 'stop'} or execution['status'] in {'completed', 'stopped', 'failed'}))}
+                    'attempt': bool(attempt), 'owned': owned, 'supersession': retired,
+                    'cancelled': bool(execution and (execution['desired_control'] in {'pause', 'stop'} or execution['status'] in {'completed', 'stopped', 'failed'}))}
         except sqlite3.Error:
             return None
         finally:
@@ -327,7 +332,9 @@ class SharedCapacity:
                         until = _retry_at(facts['retry_after'], captured, descriptor['cooldown_seconds'])
                         conn.execute('INSERT INTO sc_cooldowns VALUES(?,?) ON CONFLICT(resource_key) DO UPDATE SET until_time=max(until_time,excluded.until_time)', (key, until))
             reason = ('raw_captured' if facts['raw'] else 'confirmed_not_sent' if facts['not_sent'] else
-                      'authorized_closed_model_transfer' if facts.get('closed_model') else 'unclaimed_owner_left' if not facts['attempt'] and not facts['owned'] and (ticket['phase'] == 'active' or facts['cancelled']) else None)
+                      'authorized_closed_model_transfer' if facts.get('closed_model') else
+                      'superseded_unsent' if not facts['attempt'] and facts.get('supersession') else
+                      'unclaimed_owner_left' if not facts['attempt'] and not facts['owned'] and (ticket['phase'] == 'active' or facts['cancelled']) else None)
             if reason:
                 conn.execute("UPDATE sc_tickets SET phase='released',released=?,release_reason=? WHERE ticket_id=?", (self.clock(), reason, ticket['ticket_id']))
                 conn.execute('INSERT INTO sc_ticket_events(ticket_id,phase,reason,proof_json,created) VALUES(?,?,?,?,?)',
@@ -335,6 +342,8 @@ class SharedCapacity:
 
     def acquire(self, local, operation_id, attempt_number, aliases, binding, *, job_id, parent_operation_id=None):
         context = require_job(local, job_id)
+        from .service import RuntimeService
+        RuntimeService(local).assert_job_dispatchable(job_id)
         database = database_path(local)
         identity = 'shared-' + digest([database, operation_id, attempt_number])
         with self._db() as conn:
@@ -370,7 +379,7 @@ class SharedCapacity:
             active = conn.execute("SELECT * FROM sc_tickets WHERE phase='active'").fetchall()
             def keys(item):
                 return {self._key(conn, key) for key in json.loads(item['resources_json'])}
-            reason, retry_at = None, None
+            reason, retry_at, blocked_by = None, None, []
             for key in resources:
                 limit = conn.execute('SELECT capacity FROM sc_resources WHERE resource_key=?', (key,)).fetchone()[0]
                 cooldown = conn.execute('SELECT until_time FROM sc_cooldowns WHERE resource_key=?', (key,)).fetchone()
@@ -381,13 +390,18 @@ class SharedCapacity:
                 owned = any(a['group_id'] == group and key in keys(a) for a in active)
                 if not owned and any(key in keys(w) and w['group_id'] != group for w in waiting):
                     reason = reason or 'fifo_wait'
+                blocked_by.extend({'account_or_resource': key, 'entry_id': item['entry_id'],
+                    'execution_id': item['execution_id'], 'operation_id': item['operation_id'],
+                    'ticket_id': item['ticket_id'], 'phase': item['phase']}
+                    for item in [*active, *waiting] if key in keys(item) and item['group_id'] != group)
             if not reason:
                 conn.execute("UPDATE sc_tickets SET phase='active',owner_json=?,group_id=? WHERE ticket_id=?", (canonical(context['owner_token']), group, identity))
                 conn.execute('INSERT INTO sc_ticket_events(ticket_id,phase,reason,proof_json,created) VALUES(?,?,?,?,?)',
                     (identity, 'active', 'capacity_granted_before_local_claim', canonical({'owner': context['owner_token'], 'group_id': group}), self.clock()))
         if reason:
             error = RuntimeControlError('retry_waiting', 'Shared capacity waits for the original FIFO ticket: ' + reason)
-            error.diagnostics = {'shared_capacity': {'ticket_id': identity, 'reason': reason, 'retry_at': retry_at, 'registry_path': str(self.path)}}
+            error.diagnostics = {'shared_capacity': {'ticket_id': identity, 'reason': reason, 'retry_at': retry_at,
+                                  'blocked_by': blocked_by, 'registry_path': str(self.path)}}
             raise error
         return identity
 

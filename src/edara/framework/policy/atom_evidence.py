@@ -453,11 +453,11 @@ def _call(db, client, parent_job, kind, system, packet, transform):
 def _screen_checkpoint(conn, parent_job, target, topic, candidates):
     """Use the original screening packet despite this round's own admissions."""
     from ..execution.correction import consumed_output_receipt
-    saved = rows(conn, "SELECT * FROM jobs WHERE parent_job_id=? AND kind='atom_evidence_screen' AND phase='policy_actions' AND status='done' ORDER BY rowid", (parent_job,))
+    saved = rows(conn, "SELECT * FROM jobs WHERE parent_job_id=? AND kind='atom_evidence_screen' AND phase='policy_actions' ORDER BY rowid", (parent_job,))
     if not saved:
         return None
     if len(saved) != 1:
-        raise FrameworkError('atom_evidence_screen_conflict', 'The round has multiple completed screening packets')
+        raise FrameworkError('atom_evidence_screen_conflict', 'The round has multiple frozen screening packets')
     job = saved[0]
     packet = json.loads(job['payload'])
     original = packet.get('user') or {}
@@ -466,13 +466,16 @@ def _screen_checkpoint(conn, parent_job, target, topic, candidates):
     frozen = original.get('candidates', [])
     old = {h['hit_id']: h for h in frozen}
     current = {h['hit_id']: h for h in candidates}
-    if len(old) != len(frozen) or len(current) != len(candidates) or set(old) != set(current):
-        raise FrameworkError('atom_evidence_screen_conflict', 'Current query hits differ from the original screening inputs')
+    if len(old) != len(frozen) or len(current) != len(candidates):
+        raise FrameworkError('atom_evidence_screen_conflict', 'Screening inputs contain duplicate identities')
     mutable = {'status', 'admitted_paper_id', 'admission_status', 'pdf_path', 'admission_error'}
-    for identity in old:
+    for identity in old.keys() & current.keys():
         if ({k: v for k, v in old[identity].items() if k not in mutable}
                 != {k: v for k, v in current[identity].items() if k not in mutable}):
             raise FrameworkError('atom_evidence_screen_conflict', 'Scientific source metadata changed after screening')
+    deferred = [hit for hit in candidates if hit['hit_id'] not in old]
+    if job['status'] != 'done':
+        return {'candidates': frozen, 'result': None, 'job_id': job['job_id'], 'deferred_hits': deferred}
     try:
         result = CandidateScreen.model_validate(json.loads(job['result'])).model_dump(mode='json')
         identities = [a['hit_id'] for a in result['assessments']]
@@ -493,7 +496,7 @@ def _screen_checkpoint(conn, parent_job, target, topic, candidates):
                 raise ValueError('screen call is absent or ambiguous')
     except (ValueError, TypeError, KeyError, FrameworkError) as error:
         raise FrameworkError('atom_evidence_screen_unverified', 'The original screen receipt cannot be verified') from error
-    return {'candidates': frozen, 'result': result, 'job_id': job['job_id']}
+    return {'candidates': frozen, 'result': result, 'job_id': job['job_id'], 'deferred_hits': deferred}
 
 
 def run(actions, decision, job_id):
@@ -541,7 +544,7 @@ def run(actions, decision, job_id):
         hits = checkpoint['candidates']
     def screening(raw):
         return CandidateScreen.model_validate(raw).model_dump(mode="json")
-    screen = (checkpoint['result'] if checkpoint else _call(db, assessor, job_id, "atom_evidence_screen", SCREEN_SYSTEM,
+    screen = (checkpoint['result'] if checkpoint and checkpoint['result'] is not None else _call(db, assessor, job_id, "atom_evidence_screen", SCREEN_SYSTEM,
         {"evidence_target": target, "topic_background": actions.research.current_contract()["payload"]["topic"], "candidates": hits}, screening)) if hits else {"assessments": []}
     selected = {a["hit_id"] for a in screen["assessments"] if a["relevant"]}
     chosen = [h for h in hits if h["hit_id"] in selected][:bounds["max_candidates"]]
@@ -629,6 +632,7 @@ def run(actions, decision, job_id):
     result = {"status": "done", "protocol": PROTOCOL, "evidence_target": target, "search": search,
               "screen": screen, "reads": reads, "cards": cards, "acquisition_failures": failures,
               "source_projections": source_projections,
+              "deferred_search_hits": checkpoint['deferred_hits'] if checkpoint else [],
               "unread_source_refs": unread, "duplicate_source_refs": duplicates, "reused_source_refs": reused,
               "search_failures": search.get('errors', []),
               "search_outcome": "no_hits" if not hits else "results_returned", "scientific_acceptance": False}

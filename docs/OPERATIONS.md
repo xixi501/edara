@@ -1,5 +1,13 @@
 # 操作、恢复与安全边界
 
+## 新轮次目标与开题后首步检查（X151）
+
+直接创建研究轮次时，在 preview 请求中显式填写 `completion_target: plan_delivered` 才采用完整交付目标；省略为 `plan_reviewed`。使用原生 benchmark 入口时由冻结配置自动传入。start 必须提交原预览和幂等键；目标变化必须重新预览并创建新身份，不能修改封存轮次。旧预览若因代码更新不再匹配，重新预览，不覆盖原回执。
+
+启动前固定响应验收须串起原生开题、轮次采用、真实 Policy 首步，核对保存目标与执行目标一致，覆盖两个目标、单题和多题。仅验证 bootstrap 返回配置或模型请求许可不够。首步前失败时查看 Batch 的 `error`／`error_code` 及原执行 result；成果导出保留开题材料和原失败，并标注 Policy 行尚未建立，不会触发续跑。
+
+本次仅源码、文档和临时数据库离线验收。真实批次继续封存；下一轮需要另定新冻结身份和付费启动安排。
+
 ## 新指导的显式绑定（X149）
 
 待另行冻结的新 run 可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v7"`，保留 `scope_guidance_version="scope-calibration/v2"` 及原模型/角色。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。

@@ -368,6 +368,9 @@ class BatchService:
                         'sources':result['source_retry_waits']}
                 if result['pending_user_requests']:
                     result['waiting_details'] = {**result['waiting_details'], 'wait_type':'user_decision'}
+                execution_result = execution.get('result') or {}
+                result['error'] = execution.get('error') or execution_result.get('error') or entry.get('error')
+                result['error_code'] = execution_result.get('error_code')
                 result.update(execution_id=identity, policy_run_id=execution['command'].get('policy_run_id'),
                     runtime_status=execution['status'], wait_reason=execution.get('error') or (execution.get('result') or {}).get('status'))
                 result['timing'] = {key: execution.get(key) for key in ('created_at', 'started_at', 'finished_at')}

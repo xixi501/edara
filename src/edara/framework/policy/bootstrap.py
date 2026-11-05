@@ -429,8 +429,9 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
             config['literature_preferences'] = literature_preferences
         if round_record:
             from ..research.policy import active_policy
+            from .research_tree import configuration
             config.update(round_id=round_id,processing_policy=round_record['processing_policy'],
-                          authorization_scope='research_plan',research_tree={'protocol':'priority-dfs/v1','completion_target':'plan_reviewed'},
+                          authorization_scope='research_plan',research_tree={k:configuration(db.conn)[k] for k in ('protocol','completion_target')},
                           retained_billing_liabilities=round_record.get('retained_billing_liabilities'))
             config['review_policy_version']=active_policy(db.conn)
         elif previous is None:

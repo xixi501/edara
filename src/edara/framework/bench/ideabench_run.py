@@ -95,6 +95,7 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
                 'expected_topic_contract_version':contract_version,
                 'expected_mandate_version':PolicyScienceService(db.conn).mandate()['mandate_version'],
                 'evidence_search_policy':SEARCH_POLICY,
+                'completion_target':config['research_tree']['completion_target'],
                 'material_carryover':{'paper_ids':[], 'document_sha256s':seed_hashes},
                 'reason':reason})
             with execution_scope(db, kind='research_round_start', source='cli', actor='ideabench',
@@ -104,6 +105,9 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
                 RuntimeService(db.conn).finish(execution['execution_id'], result=round_record)
         if round_record['idempotency_key'] != round_key:
             raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
+        from ..policy.research_tree import configuration
+        if configuration(db.conn)['completion_target'] != config['research_tree']['completion_target']:
+            raise FrameworkError('benchmark_attempt_changed', 'The existing round retains its frozen completion target')
         if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
             # Only a new attempt's explicit configuration can adopt a later rubric.
             # Existing artifacts/runs require the separate native migration workflow.

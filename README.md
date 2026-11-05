@@ -8,6 +8,8 @@
 
 新候选指导为 `goal-context/v6` 和 `stage-rubrics/v7`，仅在新冻结配置显式选择后使用；scope v2、模型角色及旧指导不变。校准当前错误与待验证假设、最简单反例、反证适用范围和 proposer 的上游一致性。固定响应测试验证机制与原评审边界，尚未证明真实模型判断改善。
 
+原生轮次目标与首步前错误的通用修复见 X151：新轮次保留显式目标，初始化失败也能导出原执行的开题成果；既有轮次权限保持。
+
 代码与离线验收已完成，详见 [修复和补验记录](evaluation/manifests/plan-recovery-delivery-calibration-20261105.json)。四题新批已真实运行，因轮次目标传播缺陷停在首个科研步骤前，完整 Plan 0/4；见 [收尾记录](evaluation/manifests/aiib-plan-delivery-r2-closeout-20261105.json)。
 
 ## 公开来源恢复修复（2026-11-05，X146）

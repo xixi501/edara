@@ -22,7 +22,7 @@ _ACTIVE_SCOPE = object()
 REQUEST_FIELDS = {'expected_round_id', 'expected_topic_contract_version', 'expected_mandate_version',
     'predecessor_execution_id', 'expected_control_revision', 'evidence_search_policy',
     'material_carryover', 'retained_billing_liabilities', 'reason',
-    'processing_policy', 'input_document_sha256s', 'fresh_search_allowance', 'research_scope'}
+    'processing_policy', 'input_document_sha256s', 'fresh_search_allowance', 'research_scope', 'completion_target'}
 
 
 _read_scope = ContextVar('research_round_read_scope', default=None)
@@ -600,6 +600,9 @@ def _request(value):
     for key in ('expected_topic_contract_version', 'expected_mandate_version', 'reason'):
         if not isinstance(value.get(key), str) or len(value[key].strip()) < 3:
             raise FrameworkError('research_round_request_invalid', 'Explicit current contract, mandate and reason are required')
+    value.setdefault('completion_target', 'plan_reviewed')
+    if not isinstance(value['completion_target'], str) or value['completion_target'] not in {'plan_reviewed', 'plan_delivered'}:
+        raise FrameworkError('research_round_goal_invalid', 'A new Plan round requires plan_reviewed or plan_delivered')
     value.setdefault('expected_round_id', None)
     value.setdefault('predecessor_execution_id', None)
     value.setdefault('expected_control_revision', None)
@@ -808,7 +811,7 @@ def start(conn, proposed, *, idempotency_key, execution_context):
         previous = science.mandate()
         policy = {k: previous[k] for k in MandatePolicy.model_fields if k in previous}
         policy.update(round_id=actual[FIELD], evidence_search_policy=actual['request']['evidence_search_policy'], require_supplementary_search=True,
-            authorization_scope='research_plan', research_tree={'protocol':'priority-dfs/v1','completion_target':'plan_reviewed'},
+            authorization_scope='research_plan', research_tree={'protocol':'priority-dfs/v1','completion_target':actual['request']['completion_target']},
             allowed_actions=list(DESIGN_ACTIONS), allowed_artifact_kinds=['idea','method','proposal','experiment_plan'],
             target_stage='experiment_plan', active=True)
         policy.pop('plan_proposal_version_id', None)

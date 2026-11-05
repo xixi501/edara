@@ -37,16 +37,36 @@ def snapshot(conn, *, policy_run_id=None):
             run = row(conn, 'SELECT * FROM policy_runs WHERE '
                       "json_extract(config_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1",
                       (research_rounds.scope_id(conn),))
-    if policy_run_id and run is None:
-        raise FrameworkError('policy_run_missing', 'The requested Policy run does not exist')
-    scope = (json.loads(run.get('config_json') or '{}').get('round_id') if run
+    pending = None
+    if (run is None or not policy_run_id) and has_table(conn, 'execution_state'):
+        # A Policy owner may fail before _record_run. Resolve only its exact
+        # command or the current round's newest owner; never fabricate a row.
+        selector = ("json_extract(j.payload,'$.policy_run_id')=?" if policy_run_id else
+                    "json_extract(s.config_json,'$.round_id') IS ? ORDER BY j.rowid DESC LIMIT 1")
+        matches = rows(conn, "SELECT s.execution_id,s.config_json,"
+                       "json_extract(j.payload,'$.policy_run_id') AS policy_run_id FROM execution_state s "
+                       "JOIN jobs j ON j.job_id=s.execution_id "
+                       "WHERE json_extract(j.payload,'$.kind')='policy' "
+                       "AND " + selector, (policy_run_id if policy_run_id else research_rounds.scope_id(conn),))
+        owner = matches[0] if len(matches) == 1 else None
+        if owner and not policy_run_id and (not run or run['execution_id'] != owner['execution_id']):
+            run = row(conn, 'SELECT * FROM policy_runs WHERE execution_id=? ORDER BY rowid DESC LIMIT 1',
+                      (owner['execution_id'],)) if has_table(conn, 'policy_runs') else None
+        pending = owner if owner and run is None else None
+    if policy_run_id and run is None and pending is None:
+        raise FrameworkError('policy_run_missing', 'The requested Policy run does not exist or has no unique execution owner')
+    scoped_record = run or pending
+    scope = (json.loads(scoped_record['config_json']).get('round_id') if scoped_record
              else research_rounds.scope_id(conn))
     with research_rounds.historical_scope(conn, scope):
-        return _snapshot(conn, run, scope)
+        return _snapshot(conn, run, scope, pending=pending, requested_policy_run_id=policy_run_id)
 
 
-def _snapshot(conn, run, scope):
+def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
     diagnostics = []
+    if pending:
+        diagnostics.append({'section':'policy_run', 'code':'policy_run_not_started',
+                            'message':'The exact execution exists but failed or is waiting before its Policy row was recorded.'})
 
     def read(label, function, fallback=None):
         # Preserve the stored science when a derived eligibility/definition view
@@ -90,7 +110,7 @@ def _snapshot(conn, run, scope):
                 if value and value.get('data', {}).get('round_id') == scope:
                     history[name].append(value)
 
-    execution_id = run.get('execution_id') if run else None
+    execution_id = (run or pending or {}).get('execution_id')
     execution = read('execution', lambda: runtime.get_execution(execution_id)) if execution_id else None
     if execution:
         # Source configuration is identified by the frozen Policy hash; do not
@@ -115,6 +135,8 @@ def _snapshot(conn, run, scope):
               'boundary': 'Saved progress only. Runtime completion, scientific qualification and experimental '
                           'validation are separate. Historical problems are not automatically marked resolved; '
                           'consult exact-version reviews and current eligibility. This export authorizes no action.'}
+    if pending:
+        result['requested_policy_run_id'] = requested_policy_run_id or pending['policy_run_id']
     result['snapshot_sha256'] = digest(result)
     return result
 

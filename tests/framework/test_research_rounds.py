@@ -79,18 +79,53 @@ def policy_config(receipt):
         'retained_billing_liabilities':receipt.get('retained_billing_liabilities')}
 
 
-def test_new_round_accepts_explicit_complete_plan_goal_without_experiment_authority(research):
+@pytest.mark.parametrize('goal', ['plan_reviewed','plan_delivered'])
+def test_new_round_accepts_explicit_complete_plan_goal_without_experiment_authority(research, goal):
     db, service, contract = research
-    proposed = rounds.preview(db.conn, make_round_request(db, service, contract))
+    request = {**make_round_request(db, service, contract), 'completion_target':goal}
+    proposed = rounds.preview(db.conn, request)
     receipt = start_round(db, proposed)
+    assert receipt['request']['completion_target'] == goal
+    assert research_tree.configuration(db.conn)['completion_target'] == goal
     config = policy_config(receipt)
-    config['research_tree']['completion_target'] = 'plan_delivered'
+    config['research_tree']['completion_target'] = receipt['request']['completion_target']
     runtime = RuntimeService(db.conn)
     execution = runtime.submit({'kind':'policy','policy_run_id':'complete-plan-goal'},
         idempotency_key='complete-plan-goal', budget_microusd=CAP, config=config)
-    assert execution['config']['research_tree']['completion_target'] == 'plan_delivered'
+    assert execution['config']['research_tree']['completion_target'] == goal
     assert execution['config']['authorization_scope'] == 'research_plan'
     assert not execution['config'].get('experiment')
+
+
+@pytest.mark.parametrize('goal', [None, {}, [], 'preparation_ready', 'inconclusive'])
+def test_new_round_rejects_invalid_goal_without_mutating_preview_inputs(research, goal):
+    db, service, contract = research
+    before = list(db.conn.iterdump())
+    with pytest.raises(FrameworkError) as invalid:
+        rounds.preview(db.conn, {**make_round_request(db, service, contract), 'completion_target':goal})
+    assert invalid.value.code == 'research_round_goal_invalid'
+    assert list(db.conn.iterdump()) == before
+
+
+def test_goal_preview_tampering_and_existing_round_retarget_are_rejected(research):
+    db, service, contract = research
+    preview = rounds.preview(db.conn, make_round_request(db, service, contract))
+    assert preview['request']['completion_target'] == 'plan_reviewed'
+    changed = deepcopy(preview)
+    changed['request']['completion_target'] = 'plan_delivered'
+    with pytest.raises(FrameworkError, match='preview hash'):
+        start_round(db, changed, key='tampered')
+    receipt = start_round(db, preview)
+    budget = RuntimeService(db.conn).budget()
+    config = policy_config(receipt)
+    config['research_tree']['completion_target'] = 'plan_delivered'
+    with execution_scope(db, kind='policy', config=config, budget_microusd=CAP) as execution:
+        with pytest.raises(FrameworkError) as denied:
+            PolicyScienceService(db.conn).configure_research_tree(config, execution['execution_id'])
+        assert denied.value.code == 'research_tree_authorization_conflict'
+    assert research_tree.configuration(db.conn)['completion_target'] == 'plan_reviewed'
+    assert rounds.active(db.conn) == receipt
+    assert RuntimeService(db.conn).budget() == budget
 
 
 def test_fresh_round_preview_is_readonly_and_start_has_no_scientific_or_budget_effect(research):

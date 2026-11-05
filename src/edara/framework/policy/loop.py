@@ -94,7 +94,7 @@ class PolicyLoop:
                         (status, str(error) if error else None, now(), self.run_id))
         self.db.conn.commit()
         result = {"status": status, "run_id": self.run_id, "execution_id": self.execution_id,
-                  **({"error": str(error)} if error else {})}
+                  **({"error": str(error), "error_code": getattr(error, "code", type(error).__name__)} if error else {})}
         if self.research_protocol:
             from .science import PolicyScienceService
             from .run_requirements import completion
@@ -1215,6 +1215,12 @@ reservation. These checks cannot authorize unknown retries or new spending.
         owns = current_context(self.db.conn) is None
         result = None
         try:
+            if owns and self.execution_id is None:
+                # Freeze the Policy identity before initialization can fail.
+                execution = self.runtime.submit({"kind":"policy", "policy_run_id":self.run_id},
+                    idempotency_key="policy-start:" + self.run_id, config=self.config,
+                    budget_microusd=self.budget_microusd, source="system", actor="policy-commander")
+                self.execution_id = execution["execution_id"]
             with execution_scope(self.db, kind="policy", config=self.config, budget_microusd=self.budget_microusd,
                                  source="system", actor="policy-commander", execution_id=self.execution_id) as execution:
                 self.execution_id = execution["execution_id"]
@@ -1246,7 +1252,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                         from ..experiments.responsibility import enabled
                         if result['status']=='dispatch_failed' and enabled(self.db.conn,self.execution_id):
                             state='waiting'
-                    self.runtime.finish(self.execution_id, state, result=result)
+                    self.runtime.finish(self.execution_id, state, result=result, error=result.get("error") if state == "failed" else None)
                 return result
         except FrameworkError as error:
             if self.execution_id:

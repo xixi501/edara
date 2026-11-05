@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## 轮次目标与首步前错误交付（X151）
+
+原生轮次预览请求接受 `completion_target`，仅允许 `plan_reviewed` 或 `plan_delivered`；省略时保持严格目标。该值进入预览摘要、轮次身份和不可变创建回执，随后绑定 mandate、轮次树和执行配置。共享 benchmark 初始化显式传入冻结目标；原生 fresh-derived 开题沿用已保存的轮次目标。再次采用既有轮次时，目标不一致立即拒绝，不重写旧树或放宽科学资格。
+
+Policy 在初始化前将运行身份绑定到原 R2 command；首步前失败仍保存原消息和错误码。Batch 状态从原 execution/result 投影错误。交付在尚无 Policy 行时，只按确切 command 身份（或当前轮次的最新 Policy owner）读取原执行和开题材料，并显式标记 `policy_run_not_started`；不存在或歧义身份拒绝读取，不借用其他轮次、不伪造 Policy 行或完整 Plan。已记录的 Policy 仍沿原精确记录导出。配置、凭据和 command 不进入用户交付。
+
 ## 指导校准与精确上游比较（X149）
 
 `goal-context/v6` 在 v5 上增加问题分层、最简单反例、反证迁移和上游一致性指导；`stage-rubrics/v7` 从 v6 深拷贝派生，保持 Idea／Method／Proposal／Plan 的 5／8／4／8 项职责与独立接受标准。旧提示、旧评审和旧版本绑定不变，scope v2 与模型配置未变。新版只通过显式采用生效。

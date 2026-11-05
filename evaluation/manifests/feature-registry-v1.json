@@ -40622,6 +40622,133 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X151",
+      "title": "Explicit round goal propagation and pre-step failure delivery",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Native round start hardcodes the strict goal; early Policy errors are absent from batch status and export assumes a Policy row exists.",
+      "expected_behavior": "Bind explicit Plan completion target in native round preview/start/receipt and benchmark initialization, retaining default strict goal and immutable existing-round authority. Surface root error message/code and export exact-execution partial work before the first Policy row. Test fresh bootstrap through first actual Policy action for both goals and single/parallel Topics.",
+      "non_goals": [
+        "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144",
+          "P333-X148",
+          "P333-X150"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "c0597cb79a1af4060ceae7519ba6c414b260dbcc",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/research_rounds.py",
+            "sha256": "794e414f1174d3b48059700f8a23cc8d13aae286ea3bf74a8a9ec658ea5d07c5"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_run.py",
+            "sha256": "99e34e72d67e96cc7474aeaf6c5bf7b120999e82ed918edbdc55659a8bfc336d"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "b1b6cd8ed04634a5a54ea4fc166184a8decc01396f40413b9f7e06077380595e"
+          },
+          {
+            "path": "src/edara/framework/policy/delivery.py",
+            "sha256": "a7ea68e79b145188e60c02e01ef3ff8c8786e278d322ffc2239a4bc31a957049"
+          },
+          {
+            "path": "src/edara/framework/execution/batch.py",
+            "sha256": "4a5953cff103ef8b36c2fcca7ea908ab2830f24d0d648185cb8d6521cd01d181"
+          },
+          {
+            "path": "src/edara/framework/policy/bootstrap.py",
+            "sha256": "9f6b78b42b4c9f06fc19a462df320d489776d7b2513ab25c31e7f082a35f18cb"
+          }
+        ],
+        "input_bundle_sha256": "fd6e02dc8e6104f7a890c816e322fef4a397f48bdd7b10511a0e8b5090bfec1b",
+        "observation": "User authorizes general engineering fixes and offline first-step integration tests only; no guidance changes, paid calls or sealed-run recovery."
+      },
+      "implementation": {
+        "boundary": "Bind explicit Plan completion target in native round preview/start/receipt and benchmark initialization, retaining default strict goal and immutable existing-round authority. Surface root error message/code and export exact-execution partial work before the first Policy row. Test fresh bootstrap through first actual Policy action for both goals and single/parallel Topics.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/research_rounds.py",
+          "src/edara/framework/bench/ideabench_run.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/delivery.py",
+          "src/edara/framework/execution/batch.py",
+          "src/edara/framework/policy/bootstrap.py",
+          "tests/framework/test_native_plan_entry.py",
+          "tests/framework/test_research_rounds.py",
+          "tests/framework/test_fresh_round_bootstrap.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_aiib_native.py::test_native_startup_uses_same_topic_budget_and_cannot_rerun",
+          "tests/framework/test_research_rounds.py::test_new_round_accepts_explicit_complete_plan_goal_without_experiment_authority",
+          "tests/framework/test_native_plan_entry.py::test_native_bootstrap_round_and_first_policy_action_single",
+          "tests/framework/test_native_plan_entry.py::test_native_bootstrap_round_and_first_policy_action_parallel",
+          "tests/framework/test_native_plan_entry.py::test_pre_step_error_is_visible_and_exports_exact_execution_while_other_topic_continues",
+          "tests/framework/test_native_plan_entry.py::test_existing_native_round_cannot_be_retargeted_by_initializer",
+          "tests/framework/test_native_plan_entry.py::test_direct_policy_entry_keeps_identity_and_original_error_before_first_row",
+          "tests/framework/test_research_rounds.py::test_goal_preview_tampering_and_existing_round_retarget_are_rejected",
+          "tests/framework/test_research_rounds.py::test_new_round_rejects_invalid_goal_without_mutating_preview_inputs",
+          "tests/framework/test_fresh_round_bootstrap.py::test_fresh_topic_planner_and_audit_are_new_and_same_round_replay_is_zero_send",
+          "tests/framework/test_native_plan_entry.py::test_default_delivery_does_not_hide_new_pre_step_failure_behind_older_policy_row",
+          "tests/framework/test_native_plan_entry.py::test_saved_result_error_is_readable_when_execution_error_column_is_empty"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

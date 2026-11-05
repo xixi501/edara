@@ -80,6 +80,10 @@ def observe(workspace):
             value['latest'][table] = records
         if has_table(conn, 'research_versions'):
             value['stage_counts'] = dict(conn.execute('SELECT kind,COUNT(*) FROM research_versions GROUP BY kind'))
+        from ..policy.user_wait import requests
+        value['pending_user_requests'] = [q for q in requests(conn) if not q['answered']]
+        from ..execution.shared_capacity import account_blocks
+        value['account_blocks'] = account_blocks(conn)
         return value
 
 
@@ -123,7 +127,8 @@ def export_cohort(root, output=None):
         entries.append(result)
     summary = {'protocol':'aiib-cohort-export/v1', 'batch_id':launch['batch_id'],
         'planned_denominator':len(launch['cases']), 'cases':entries,
-        'qualified_count':sum(bool(e.get('goal_verified')) for e in entries),
+        'qualified_count':sum(bool(e.get('plan_reviewed_verified',e.get('goal_verified'))) for e in entries),
+        'complete_plan_count':sum(bool(e.get('delivery_verified')) for e in entries),
         'external_evaluation':'not_run', 'experiment_execution':'not_authorized'}
     publish(out/('cohort-'+digest(summary)+'.json'), summary)
     return summary
@@ -141,9 +146,7 @@ def capacity_wait(entry, registry_path):
 
 
 def common_provider_failure(value):
-    text=json.dumps(value,ensure_ascii=False).lower()
-    return any(code in text for code in ('invalid_api_key','authentication_error','authentication failed',
-        'insufficient_balance','insufficient balance','invalid bearer','http 401','http 403'))
+    return bool(value.get('account_blocks'))
 
 
 class Observer:
@@ -172,7 +175,8 @@ class Observer:
         stop_workspace(workspace, 'Frozen AIIB cohort outcome sealed; no automatic or manual recovery.')
         state = observe(workspace)
         outcome = {'case_id':identity,'workspace':str(workspace), 'status':native.get('status','failed'),
-                   'goal_verified':bool(native.get('goal_verified')), 'native':native,
+                   'goal_verified':bool(native.get('goal_verified')), 'delivery_verified':bool(native.get('delivery_verified')),
+                   'plan_reviewed_verified':bool(native.get('plan_reviewed_verified',native.get('goal_verified') if native.get('completion_target') != 'plan_delivered' else False)), 'native':native,
                    'sealed_at_utc':now(), 'observation':state, 'rerun_allowed':False}
         publish(self.root/'outcomes'/f'{identity}.json', outcome)
         self.sealed.add(identity)
@@ -197,7 +201,7 @@ class Observer:
                 self.fingerprints[identity] = signature
             observations.append({'case_id':identity, 'status':status, 'sealed':identity in self.sealed,
                                  'execution_id':execution_id, 'policy_run_id':policy_run_id,
-                                 **state})
+                                 'shared_waits':item.get('shared_waits', []), 'waiting_details':item.get('waiting_details', {}), **state})
         summary = {'at_utc':now(), 'batch_id':self.batch_id, 'cases':observations,
                    'sealed_case_ids':sorted(self.sealed), 'no_resume':True}
         replace_projection(self.root/'status.json', summary)
@@ -213,6 +217,9 @@ class Observer:
             b=item.get('budget') or {}
             cost=(b.get('settled_cost_microusd',0)+b.get('outstanding_hold_microusd',0))/1e6
             lines.append(f"| {item['case_id']} | {item.get('status')} | {item['sealed']} | {item.get('execution_id')} | {item.get('policy_run_id')} | {cost:.6f} |")
+            for question in item.get('pending_user_requests', []):
+                lines.extend(['', '待用户回答 '+question['request_id']+': '+question['question'],
+                              '原因: '+question['reason'], '选项: '+json.dumps(question.get('options',[]), ensure_ascii=False)])
         (self.root/'HANDOFF.md').write_text('\n'.join(lines)+'\n')
 
 
@@ -301,7 +308,7 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                 known[position]=result
                 observer.seal(case['case_id'],workspace,native=result)
             observer.checkpoint(known,force=True)
-            if common_provider_failure(result):
+            if common_provider_failure(observe(workspace)):
                 raise FrameworkError('aiib_common_provider_failure','Shared provider authentication or balance failed; remaining dispatch stopped')
         if admitted and not stop.is_set():
             capacity=(defaults_for_configs([e['config'] for e in admitted]) if mode=='live'
@@ -332,6 +339,12 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                     status=item['status']
                     if status in {'queued','starting','running','draining'}:
                         continue
+                    if item.get('shared_account_blocks'):
+                        continue  # Native scheduler pauses only entries using the affected account.
+                    if item.get('pending_user_requests'):
+                        continue  # Native answer resumes this identity; no timeout or scientific default.
+                    if status in {'waiting','paused'} and ((item.get('budget') or {}).get('unknown_hold_microusd') or item.get('wait_reason') == 'waiting_reconciliation'):
+                        continue
                     if status=='waiting' and capacity_wait(item,service.path):
                         continue
                     observer.seal(item['entry_id'],item['workspace'],native=item,service=service)
@@ -346,6 +359,9 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
     finally:
         if service is not None and service.path.is_file():
             for item in service.snapshot(batch['batch_id'])['entries']:
+                if item.get('pending_user_requests') or item.get('shared_account_blocks'):
+                    observer.event('user_wait_preserved', case_id=item['entry_id'], questions=item['pending_user_requests'])
+                    continue
                 if item['entry_id'] not in observer.sealed:
                     observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'batch_stopped',
                                   'batch_error':failure},service=service)
@@ -355,9 +371,15 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                 time.sleep(min(poll_seconds,5))
             service.close()
         for item in known:
+            if observe(item['workspace']).get('pending_user_requests') or (service and any(
+                    e['entry_id']==item['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch['batch_id'])['entries'])):
+                continue
             if item['case_id'] not in observer.sealed:
                 observer.seal(item['case_id'],item['workspace'],native={**item,'status':'batch_stopped','batch_error':failure})
         for case in cases:
+            if any(k['case_id'] == case['case_id'] and (observe(k['workspace']).get('pending_user_requests') or (service and any(
+                    e['entry_id']==case['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch['batch_id'])['entries']))) for k in known):
+                continue
             if case['case_id'] not in observer.sealed:
                 observer.seal(case['case_id'],root/'cases'/case['case_id'],native={'status':'not_started','batch_error':failure})
         observer.checkpoint(known,force=True)

@@ -527,7 +527,7 @@ def main(argv=None) -> int:
             finally:
                 runtime.close()
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-            return 0 if result["status"] in {"done", "dry_run", "checkpoint", "design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "inconclusive"} else 1
+            return 0 if result["status"] in {"done", "dry_run", "checkpoint", "design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "inconclusive"} else 1
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
         print(json.dumps({"error": {"code": error.code, "message": str(error)}}, ensure_ascii=False),

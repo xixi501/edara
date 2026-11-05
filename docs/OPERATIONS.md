@@ -1,5 +1,13 @@
 # 操作、恢复与安全边界
 
+## 完整交付、收尾预算与待答问题（X148）
+
+新配置显式选择 `plan_delivered`；旧配置、旧 run 的严格目标和指导绑定不会自动更新。批次/UI/导出分别查看 `delivery_verified`、`plan_reviewed_verified`、`scientific_qualification`、`review_completed` 和 unresolved；完整交付不代表可执行或科学通过。作者原始稿与原评审一起保留，导出不经模型润色。
+
+查看 `pending_user_requests` 的 question/reason/options，执行代理在线时及时向用户展示，离线时写入状态快照和交接。回答走现有 research-requests responses API，须带原 request、mandate 和幂等键；原问题可用结构化 `answer: {resolution: deliver_current}` 明确选择当前方案交付。没有回答不默认选择、不超时封存。共享容量、账户冷却、账户故障和用户等待在 `waiting_details`/`shared_waits` 中区分；账户故障需操作者处理，暂停不会成为科研否决。协调器中断仍不承诺自动重启。
+
+收尾报价是保守上界而非账户余额或新预算授权。最低费用不足会显示 `closing_budget.status: insufficient` 并保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。新行为仅离线验证，未启动下一轮五题。
+
 ## 通用恢复与种子身份核验（X147）
 
 分支隔离自动记录作废回执并释放已确认未发送的共享排队请求，无需停止整题来清理账户队首。正常容量/冷却等待保持原操作，unknown 仍需核对；禁止按等待时长强制解锁。

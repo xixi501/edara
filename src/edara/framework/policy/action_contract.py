@@ -383,7 +383,7 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
         return AtomEvidenceBatchTask
     if action == 'focus_candidate' and operation in {'activate_path', 'backtrack'}:
         return ResearchBacktrackTask if operation == 'backtrack' else ResearchRouteTask
-    if action == "conclude" and operation in {"plan_reviewed", "preparation_ready"} and disposition_contract is None:
+    if action == "conclude" and operation in {"plan_reviewed", "plan_delivered", "preparation_ready"} and disposition_contract is None:
         return PlanConclusionTask
     if action == "conclude" and disposition_contract is not None:
         from .search_dispositions import PROTOCOL
@@ -409,7 +409,7 @@ def reference_fields(action, operation="", *, input_contract=None, disposition_c
                                ('$defs','AtomEvidenceBatchMember','properties','target_ref')),)
     if action == 'focus_candidate' and operation == 'activate_path':
         return (PROBLEMS, ReferenceField('candidate_refs.*', ('version',), ('properties', 'candidate_refs', 'items')))
-    if action == "conclude" and operation in {"plan_reviewed", "preparation_ready"} and disposition_contract is None:
+    if action == "conclude" and operation in {"plan_reviewed", "plan_delivered", "preparation_ready"} and disposition_contract is None:
         return CONCLUSION_REFS[:1]
     if action == "conclude" and disposition_contract is not None:
         return GROUPED_CONCLUSION_REFS
@@ -615,7 +615,7 @@ def binding_errors(action, kind, operation, target, parents, view):
     proposal = versions.get(proposal_id)
     from .reopening import upstream_reopen
     if plan_scope and not upstream_reopen(view, action, kind, operation, target) and (action == 'author_artifact' or action == 'review_version' or
-                       action == 'conclude' and operation == 'plan_reviewed'):
+                       action == 'conclude' and operation in {'plan_reviewed','plan_delivered'}):
         if not proposal or proposal.get('kind') != 'proposal' or proposal.get('eligibility', {}).get('qualification') != 'eligible':
             errors.append('authorized_proposal_ineligible')
         if action == 'author_artifact' and kind != 'experiment_plan':
@@ -677,7 +677,7 @@ def binding_errors(action, kind, operation, target, parents, view):
             errors.append('qualified_route_progress_available')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):
             errors.append('artifact_kind_outside_design_protocol')
-        if (kind == 'experiment_plan' and (view.get('research_tree') or {}).get('completion_target') == 'plan_reviewed'
+        if (kind == 'experiment_plan' and (view.get('research_tree') or {}).get('completion_target') in {'plan_reviewed','plan_delivered'}
                 and view.get('run_requirements', {}).get('required') and not view['run_requirements'].get('search_completed')):
             errors.append('supplementary_search_required')
         if kind == 'experiment_plan' and not plan_rq_ids(proposal):
@@ -726,6 +726,16 @@ def binding_errors(action, kind, operation, target, parents, view):
         requirement = view.get('run_requirements', {})
         if requirement.get('required') and not requirement.get('search_completed'):
             errors.append('supplementary_search_required')
+    from .plan_completion import closing_binding
+    if closing_binding(view, action, kind, operation, target, parents):
+        deferred = {'authorized_proposal_ineligible','parent_ineligible','topic_search_required','topic_core_not_ready',
+                    'supplementary_search_required','author_review_required','recover_original_review'}
+        errors = [e for e in errors if e not in deferred]
+    if action == 'conclude' and operation == 'plan_delivered':
+        if (view.get('research_tree') or {}).get('completion_target') != 'plan_delivered' or not version or version.get('kind') != 'experiment_plan':
+            errors.append('plan_delivery_incomplete')
+        elif not (view.get('research_tree') or {}).get('delivery') and version.get('eligibility',{}).get('qualification') != 'eligible':
+            errors.append('plan_delivery_basis_required')
     return errors
 
 

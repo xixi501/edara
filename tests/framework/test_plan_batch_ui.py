@@ -173,7 +173,8 @@ def test_prior_qualified_plan_does_not_count_as_current_paused_or_stopped_goal(t
     monkeypatch.setattr(PolicyScienceService, "_conclusion_applicable",
         lambda self, saved: saved == conclusion)
     before = batch.snapshot(manifest["batch_id"])["entries"][0]
-    assert before["goal_verified"] is True and before["execution_id"] is None
+    assert before["goal_verified"] is False and before["execution_id"] is None
+    assert not before['delivery_verified'] and not before['plan_reviewed_verified']
     assert before["completion_origin"] == "prior_topic_record"
 
     state = batch.control(manifest["batch_id"], entry["entry_id"], control,

@@ -204,6 +204,10 @@ def offers_from_view(view):
     def add(action, *, kind=None, op='', target=None, parents=(), params=None, summary='', blocked=(), catalog_override=None):
         if action not in allowed or kind and kind not in mandate.get('allowed_artifact_kinds', []):
             return
+        from .plan_completion import closing_binding
+        closing_task = closing_binding(view, action, kind, op, target, parents)
+        if tree.get('delivery') and action != 'inspect' and not closing_task:
+            return
         reasons = [*blocked, *binding_errors(action, kind, op, target, parents, view)]
         if action=='admit_evidence' and (params or {}).get('hit_id'):
             from .source_reading import source_wait_for
@@ -255,12 +259,14 @@ def offers_from_view(view):
         from .action_contract import task_schema
         disposition_contract = view.get('run_requirements', {}).get('disposition_contract') if action == 'conclude' else None
         plan_tree = (view.get('research_tree') or {}).get('completion_target') == 'plan_reviewed'
+        if op == 'plan_delivered':
+            disposition_contract = None
         if plan_scope and op == 'plan_reviewed' and not plan_tree:
             disposition_contract = None
         if disposition_contract and (op in {'design_ready', 'proposal_reviewed', 'inconclusive'} or plan_tree and op == 'plan_reviewed'):
             params = {**(params or {}), 'search_disposition_inputs': view['run_requirements'].get('disposition_inputs', [])}
         action_catalog = catalog_override or catalog
-        if action == 'author_artifact':
+        if action == 'author_artifact' and not closing_task:
             from .author_review import MATERIAL_WAIT_PROTOCOL
             waits = view.get('author_material_waits') or {}
             if (op in {'revise', 'fork'} and waits.get('protocol') == MATERIAL_WAIT_PROTOCOL
@@ -529,7 +535,7 @@ def offers_from_view(view):
             add('conclude', op='preparation_ready', target=target,
                 summary='Deliver verified preparation bindings and quote, awaiting separate experiment authorization')
         elif kind == 'experiment_plan' and plan_scope:
-            add('conclude', op='plan_reviewed', target=target,
+            add('conclude', op='plan_delivered' if tree.get('completion_target') == 'plan_delivered' else 'plan_reviewed', target=target,
                 summary='Deliver the eligible Plan and its single independent review without authorizing execution')
         if kind == 'proposal' and not plan_scope:
             if light:

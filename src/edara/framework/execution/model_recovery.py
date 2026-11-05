@@ -127,6 +127,7 @@ def failure(conn, operation, policy):
         transient = (policy.get('protocol') == PROTOCOL and status in policy['http_statuses']
                      and not codes & PERMANENT_CODES)
         return {'code': 'provider_http_error', 'http_status': status, 'message': f'Model service returned HTTP {status}',
+                'provider_error_codes': sorted(c for c in codes if c),
                 'retryable': transient, 'raw_id': captured['raw_id'],
                 'retry_after': {k.lower(): v for k, v in raw.get('headers', {}).items()}.get('retry-after')}
     receipt = row(conn, "SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status IN ('not_sent','outcome_unknown')",

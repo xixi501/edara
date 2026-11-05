@@ -2,8 +2,8 @@ import {h,replace,button,field,notice,empty,card,details,pill,money,toast,openDr
 import {request,post,uid} from './api.js';
 import {navigate} from './nav.js';
 
-const targetName=target=>target==='plan_reviewed'?'实验计划独立评审通过':'准备完成';
-const statuses={queued:'排队',starting:'启动中',running:'推进中',draining:'停止派发中',waiting:'等待',paused:'暂停',stopped:'已停止',completed:'已完成',plan_reviewed:'计划评审已完成',preparation_ready:'准备完成',inconclusive:'未得结论',failed:'需处理'};
+const targetName=target=>target==='plan_reviewed'?'实验计划独立评审通过':target==='plan_delivered'?'完整计划交付（单独报告评审资格）':'准备完成';
+const statuses={queued:'排队',starting:'启动中',running:'推进中',draining:'停止派发中',waiting:'等待',paused:'暂停',stopped:'已停止',completed:'已完成',plan_reviewed:'计划评审已完成',plan_delivered:'完整计划已交付',preparation_ready:'准备完成',inconclusive:'未得结论',failed:'需处理'};
 
 export async function batchesView(ctx){
   const response=await request('/api/batches',{signal:ctx.signal});
@@ -20,6 +20,9 @@ export async function batchesView(ctx){
       rows.append(card(h('div',{class:'row spread'},h('h3',{},entry.title||entry.entry_id),pill(statuses[status]||status)),
         h('p',{'data-testid':'batch-entry-target'},'停止目标：'+targetName(target)),
         h('p',{class:'small'},'阶段：'+(entry.stage||'待推进')+' · 当前分支：'+(entry.current_branch_id||'尚未选择')),
+        (entry.pending_user_requests||[]).length?details('等待你的决定',entry.pending_user_requests):null,
+        entry.waiting_details?details('等待信息',entry.waiting_details):null,
+        h('p',{class:'small'},'完整交付：'+(entry.delivery_verified?'已核对':'尚未完成')+' · 科学评审：'+(entry.plan_reviewed_verified?'通过':'未通过或未完成')),
         entry.wait_reason?notice('等待：'+(typeof entry.wait_reason==='string'?entry.wait_reason:JSON.stringify(entry.wait_reason))):null,
         h('p',{class:'muted small'},'上限 '+money(budget.limit_microusd??entry.allocation_microusd??0)+' · 已结算 '+money(budget.settled_cost_microusd||0)+
           ' · 占用 '+money(budget.outstanding_hold_microusd||0)+' · 未知占用 '+money(budget.unknown_hold_microusd||0)),
@@ -28,7 +31,7 @@ export async function batchesView(ctx){
           ['paused','waiting'].includes(status)?button('继续此课题',control('resume')):null,
           ['queued','starting','running','waiting','paused','failed'].includes(status)?button('停止此课题',control('stop')):null),
         entry.scientific_qualification?h('p',{'data-testid':'batch-entry-qualification',class:'small'},'交付资格：'+(entry.scientific_qualification.qualification||'未确定')+' · 独立评审 '+(entry.scientific_qualification.completed_reviewers??0)+'/'+(entry.scientific_qualification.required_reviewers??'?')+' · '+(entry.goal_verified?'当前目标证据有效':'请查看目标证据')):null,
-        (entry.deliverables||[]).length?details(target==='plan_reviewed'?'计划与评审交付物':'准备交付物',entry.deliverables):null,
+        (entry.deliverables||[]).length?details(target.startsWith('plan_')?'计划与评审交付物':'准备交付物',entry.deliverables):null,
         details('固定配置与执行记录',{completion_target:target,configuration_sha256:entry.configuration_sha256,execution_id:entry.execution_id,final_version_id:entry.final_version_id,final_conclusion_id:entry.final_conclusion_id,completion_execution_id:entry.completion_execution_id,completion_origin:entry.completion_origin,timing:entry.timing})));
     }
     panel.append(h('section',{class:'section','data-testid':'batch-card'},h('h2',{},batch.batch_id),

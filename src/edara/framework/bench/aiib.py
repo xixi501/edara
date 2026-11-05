@@ -158,7 +158,7 @@ def case_config(case, config, *, mode):
         'rubric_policy':config.get('rubric_policy','stage-rubrics/v6'),
         'scope_guidance_version':config.get('scope_guidance_version','scope-calibration/v2'),
         'authorization_scope': 'research_plan',
-        'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': 'plan_reviewed'},
+        'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': (config.get('research_tree') or {}).get('completion_target', 'plan_reviewed')},
         'evidence_search_policy': 'idea-first-evidence/v3', 'author_review_routing': 'author-review/v1'}
     for key, value in expected.items():
         if key in config and config[key] != value:

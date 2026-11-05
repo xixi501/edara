@@ -259,7 +259,7 @@ class PolicyScienceService:
         if current.get('authorization_scope') != state['authorization_scope']:
             raise FrameworkError('research_tree_authorization_invalid', 'The active mandate does not match the frozen research route scope')
         versions = [self.research.get_version(v) for v in state['active_version_ids']]
-        proposal = next((v for v in versions if v['kind'] == 'proposal' and self.research.eligibility(v['version_id'])['qualification'] == 'eligible'), None)
+        proposal = next((v for v in versions if v['kind'] == 'proposal' and (state.get('delivery') or self.research.eligibility(v['version_id'])['qualification'] == 'eligible')), None)
         plan = next((v for v in versions if v['kind'] == 'experiment_plan' and self.research.eligibility(v['version_id'])['qualification'] == 'eligible'), None)
         desired = {'plan_proposal_version_id': proposal['version_id'] if proposal else None,
                    'preparation_plan_version_id': plan['version_id'] if plan and state['authorization_scope'] == tree.SCOPE else None}
@@ -1375,6 +1375,8 @@ class PolicyScienceService:
             request = row(self.conn, "SELECT data_json FROM policy_science_requests WHERE request_id=?", (request_id,))
             if not request or row(self.conn, "SELECT 1 FROM policy_science_responses WHERE request_id=?", (request_id,)):
                 raise FrameworkError("request_not_pending", request_id)
+            from .user_wait import require_answerable
+            require_answerable(self.conn, json.loads(request["data_json"]))
             if json.loads(request["data_json"])["expected_mandate_version"] != expected_mandate_version:
                 raise FrameworkError("stale_snapshot", "The pending request belongs to an earlier mandate")
             changes = answer.get("mandate_changes", {}) if isinstance(answer, dict) else {}
@@ -1462,6 +1464,15 @@ class PolicyScienceService:
             if report['status'] in {'design_ready', 'proposal_reviewed', 'plan_reviewed', 'preparation_ready'}:
                 from .search_obligations import require_version
                 require_version(self.conn, report['version_id'])
+            if report["status"] == "plan_delivered":
+                from .plan_completion import enabled, closing, completeness
+                delivery = completeness(self.conn, report["version_id"])
+                qualification = self.research.eligibility(report["version_id"])
+                if not enabled(self.conn) or not delivery["complete"] or (not closing(self.conn) and qualification["qualification"] != "eligible"):
+                    raise FrameworkError("plan_delivery_incomplete", "Delivery requires a complete current chain and a valid closing or qualification basis")
+                version = self.research.get_version(report["version_id"])
+                if version["payload"]["mandate_version"] != self.mandate()["mandate_version"]:
+                    raise FrameworkError("plan_delivery_stale", "Plan delivery must retain the current mandate")
             if report["status"] == "plan_reviewed":
                 from ..research.policy import PLAN_POLICY
                 mandate = self.mandate() or {}
@@ -1526,6 +1537,11 @@ class PolicyScienceService:
             if report["status"] == "preparation_ready":
                 value.update(workflow_status="completed", preparation_id=prepared["id"],
                     handoff="experiment_requires_separate_authorization", execution_authorized=False)
+            if report["status"] == "plan_delivered":
+                value.update(workflow_status="completed", delivery=delivery, delivery_verified=True,
+                    unresolved=[*report["unresolved"], *delivery["unresolved"]],
+                    design_qualification=qualification["qualification"], review_bundle_id=qualification.get("review_bundle_id"),
+                    execution_authorized=False, handoff="review_and_implementation_require_separate_authorization")
             if audit_conditions is not None:
                 value["audit_conditions"] = audit_conditions
             if abandonment:
@@ -1576,6 +1592,10 @@ historical step counts as authority to continue or a reason to block.
             return {**body, "window_id": identity}
 
     def _conclusion_applicable(self, report):
+        if report["status"] == "plan_delivered":
+            from .plan_completion import completeness
+            value = completeness(self.conn, report.get("version_id"))
+            return value["complete"] and value.get("chain") == report.get("delivery", {}).get("chain")
         if report["status"] == "preparation_ready":
             from ..experiments.service import ExperimentService
             from ..experiments.preparation import readiness

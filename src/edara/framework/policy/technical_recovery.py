@@ -321,7 +321,7 @@ def _closed_step_preview(conn, execution):
     from .failure_recovery import stale_work
     obsolete = stale_work(conn, step['policy_run_id'])
     if not obsolete and (execution['config'].get('authorization_scope') != 'research_plan'
-            or execution['config'].get('research_tree', {}).get('completion_target') != 'plan_reviewed'):
+            or execution['config'].get('research_tree', {}).get('completion_target') not in {'plan_reviewed','plan_delivered'}):
         return None
     runtime = RuntimeService(conn)
     _require(current_context(conn) is None, 'technical_recovery_human_required', 'Apply recovery outside the worker')

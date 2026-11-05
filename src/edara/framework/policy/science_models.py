@@ -14,9 +14,9 @@ EXPERIMENT_ACTIONS = ("prepare_resources", "implement_experiment", "verify_imple
                       "execute_experiment", "analyze_result", "review_result", "synthesize_study", "handoff_writing")
 EXPERIMENT_KINDS = ("experiment_plan", "result_assessment", "study_synthesis")
 ACTIONS = DESIGN_ACTIONS + EXPERIMENT_ACTIONS
-CONCLUSIONS = ("design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
+CONCLUSIONS = ("design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
                "needs_resources", "technical_blocked", "user_stopped")
-NORMAL_DELIVERY = {"design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready"}
+NORMAL_DELIVERY = {"design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready"}
 SCIENTIFIC_STOP = {"direction_abandoned", "inconclusive"}
 
 
@@ -85,7 +85,7 @@ class UserResearchRequest(Contract):
 
 
 class ResearchConclusion(Contract):
-    status: Literal["design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
+    status: Literal["design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
                     "needs_resources", "technical_blocked", "user_stopped"]
     reason: str = Field(min_length=3)
     mandate_version: str | None = None

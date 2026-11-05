@@ -79,6 +79,20 @@ def policy_config(receipt):
         'retained_billing_liabilities':receipt.get('retained_billing_liabilities')}
 
 
+def test_new_round_accepts_explicit_complete_plan_goal_without_experiment_authority(research):
+    db, service, contract = research
+    proposed = rounds.preview(db.conn, make_round_request(db, service, contract))
+    receipt = start_round(db, proposed)
+    config = policy_config(receipt)
+    config['research_tree']['completion_target'] = 'plan_delivered'
+    runtime = RuntimeService(db.conn)
+    execution = runtime.submit({'kind':'policy','policy_run_id':'complete-plan-goal'},
+        idempotency_key='complete-plan-goal', budget_microusd=CAP, config=config)
+    assert execution['config']['research_tree']['completion_target'] == 'plan_delivered'
+    assert execution['config']['authorization_scope'] == 'research_plan'
+    assert not execution['config'].get('experiment')
+
+
 def test_fresh_round_preview_is_readonly_and_start_has_no_scientific_or_budget_effect(research):
     db, service, contract = research
     request = make_round_request(db, service, contract)

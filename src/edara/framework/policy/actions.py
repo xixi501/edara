@@ -126,6 +126,9 @@ class ResearchActions:
         mandate = self.science.mandate() or {}
         contract = self.research.current_contract()
         identities = set(decision.get('parent_versions', [])) | {decision.get('target_version'), mandate.get('plan_proposal_version_id')}
+        from .plan_completion import closing, current_chain
+        if closing(self.db.conn):
+            identities.update(v['version_id'] for v in current_chain(self.db.conn).values())
         versions, pending, technical = [], [], []
         for identity in sorted(i for i in identities if i):
             version = self.research.get_version(identity)
@@ -858,7 +861,18 @@ class ResearchActions:
                 "(legacy zero means unbound, not permission). Exact per-node profiles and positive call limits are separately "
                 "bound to the saved Plan before execution; a design Review grants no execution authority.")
         from .search_obligations import require_basis, enabled as search_required
-        if search_required(self.db.conn):
+        from .plan_completion import draft_authority, current_chain
+        closing_authority = draft_authority(self.db.conn, kind, decision.get('parent_versions', []))
+        if closing_authority:
+            from .search_obligations import basis_projection
+            packet['search_obligations'] = basis_projection(self.db.conn, packet)
+            packet['plan_completion'] = {**closing_authority, 'upstream_qualifications':{k:self.research.eligibility(v['version_id']) for k,v in current_chain(self.db.conn).items()}}
+            packet['authoring_guidance'] += (' Complete the missing prospective design from the exact bound draft dependencies. '
+                'Keep all unresolved findings, unverified assumptions and source limitations explicit. Do not invent evidence or results. '
+                'Include research questions, method, experimental conditions and controls, metrics and analysis, possible outcomes and '
+                'their interpretation, resource needs and unresolved issues. This draft is not independently qualified. '
+                'No new source search or stage Review is required to save this closing draft.')
+        elif search_required(self.db.conn):
             packet['search_obligations'] = require_basis(self.db.conn, packet, draft=True)
         recovery = (decision.get('parameters') or {}).get('source_recovery')
         if recovery:
@@ -1210,6 +1224,15 @@ class ResearchActions:
         self._require_audit_conditions(version)
         from .conclusions import proposed_report
         report = {**proposed_report(decision), "idempotency_key": job + ":conclusion"}
+        from .plan_completion import enabled, begin
+        if enabled(self.db.conn) and report['status'] == 'inconclusive':
+            windows = [w for w in self.science.progress()['strategy_windows'] if w['closed']]
+            if not windows:
+                raise FrameworkError('plan_completion_basis_invalid', 'Use revision, evidence, backtracking or user input before scientific closing')
+            receipt = begin(self.db.conn, trigger='scientific_stagnation', reason=decision['reason'],
+                basis={'window_id':windows[-1]['window_id'], 'no_feasible_route':report.get('alternatives')},
+                execution_id=current_context(self.db.conn)['execution_id'])
+            return {'status':'closing', 'delivery':receipt}
         result = self.science.conclude(report, job_id=job)
         from . import research_tree as tree
         if tree.in_execution(self.db.conn) and result.get('status') in tree.TERMINAL_TARGETS:

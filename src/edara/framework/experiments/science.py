@@ -58,8 +58,10 @@ def validate_version(service, kind, payload, dependencies):
             raise FrameworkError("invalid_scope", "A plan must identify its experimental question subset")
         if mandate.get("plan_proposal_version_id"):
             proposal = service.get_version(payload["proposal_version_id"])
+            from ..policy.plan_completion import draft_authority
+            closing_authority = draft_authority(service.conn, kind, [d['version_id'] for d in dependencies])
             if (payload["proposal_version_id"] != mandate["plan_proposal_version_id"] or not proposal
-                    or service._version_issues(proposal) or service.eligibility(proposal["version_id"])["qualification"] != "eligible"):
+                    or service._version_issues(proposal) or not closing_authority and service.eligibility(proposal["version_id"])["qualification"] != "eligible"):
                 raise FrameworkError("plan_proposal_mismatch", "Plan-only authority binds the exact current eligible Proposal")
             if not set(payload["rq_ids"]) <= set(proposal["payload"].get("rq_coverage", {})):
                 raise FrameworkError("invalid_scope", "Plan questions must be covered by the authorized Proposal")

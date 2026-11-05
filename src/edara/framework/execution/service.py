@@ -400,6 +400,13 @@ class RuntimeService:
                 reviews = bindings.setdefault("parent_review_bindings", {})
                 for identity in sorted(qualified_parents):
                     qualification = research.eligibility(identity)
+                    from ..policy.plan_completion import draft_authority
+                    decision = payload.get('decision') or {}
+                    kind = decision.get('artifact_kind') or payload.get('kind')
+                    authority = draft_authority(self.conn, kind, sorted(qualified_parents))
+                    if authority:
+                        bindings.setdefault('draft_parent_bindings', {})[identity] = research.get_version(identity)['content_hash']
+                        continue
                     if qualification["qualification"] != "eligible":
                         raise RuntimeControlError("runtime_inputs_changed", "An exact parent is no longer qualified: " + identity)
                     reviews.setdefault(identity, {key: qualification[key] for key in
@@ -521,6 +528,12 @@ class RuntimeService:
             issues = research._version_issues(version) if version else []
             if not version or issues and not self._admitted_revision_input(job_id, version, issues, bindings):
                 raise RuntimeControlError("runtime_inputs_changed", "Scientific input is no longer current: " + identity)
+        for identity, expected in bindings.get('draft_parent_bindings', {}).items():
+            from ..policy.plan_completion import closing
+            receipt = closing(self.conn)
+            parent = research.get_version(identity)
+            if not receipt or receipt['execution_id'] != job['execution_id'] or not parent or parent['content_hash'] != expected:
+                raise RuntimeControlError('runtime_inputs_changed', 'The closing draft dependency changed')
         for identity, expected in bindings.get("parent_review_bindings", {}).items():
             qualification = research.eligibility(identity)
             if (qualification["qualification"] != "eligible" or

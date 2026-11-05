@@ -100,11 +100,16 @@ def _snapshot(conn, run, scope):
                'started_at', 'ended_at', 'config_sha256', 'mode', 'policy_model', 'audit_model')} if run else None)
     qualified = [v['version_id'] for v in artifacts if v['kind'] == 'experiment_plan'
                  and (v.get('eligibility') or {}).get('qualification') == 'eligible']
+    from .plan_completion import completeness
+    complete = [read('plan-completeness:'+v['version_id'], lambda v=v: completeness(conn, v['version_id']), {'complete':False})
+                for v in artifacts if v['kind']=='experiment_plan' and v.get('is_head')]
+    complete = [v for v in complete if v['complete']]
     result = {'schema_version': 'edara.research-progress/v1', 'round_id': scope,
               'topic_contract': read('topic_contract', service.current_contract),
               'policy_run': policy, 'execution': execution,
               'topic_budget': read('topic_budget', runtime.budget),
-              'delivery_status': 'qualified_plan_available' if qualified else 'partial',
+              'delivery_status': 'qualified_plan_available' if qualified else 'complete_plan_with_limits' if complete else 'partial',
+              'complete_plan_version_ids':[v['version_id'] for v in complete], 'plan_delivery_details':complete,
               'qualified_plan_version_ids': qualified, 'artifacts': artifacts, 'reviews': reviews,
               'scientific_history': history, 'diagnostics': diagnostics,
               'boundary': 'Saved progress only. Runtime completion, scientific qualification and experimental '
@@ -136,6 +141,7 @@ def render_html(value):
     body = ('<h1>研究成果与运行交付</h1><p>合格 Plan：' + str(count) + '；保存版本：' +
             str(len(value['artifacts'])) + '。未通过审核的内容仍是草稿。</p>'
             '<p>运行结束不等于科学通过；设计通过不等于实验已验证。以下内容来自已保存记录。</p>')
+    body += '<p>完整 Plan：'+str(len(value.get('complete_plan_version_ids', [])))+'；完整交付与科学评审资格分别统计。</p>'
     for title, data in (('当前研究目标与范围', value['topic_contract']),
                         ('运行状态', value['policy_run']), ('执行与恢复状态', value['execution']),
                         ('Topic 累计费用（microUSD）', value['topic_budget']),

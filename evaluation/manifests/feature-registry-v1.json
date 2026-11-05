@@ -40284,13 +40284,25 @@
         "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
         "commits": [],
         "paths": [
-          "src/edara/framework/policy/delivery.py",
-          "src/edara/framework/policy/research_tree.py"
+          "src/edara/framework/policy/plan_completion.py",
+          "src/edara/framework/policy/user_wait.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/science.py",
+          "src/edara/framework/execution/batch.py",
+          "src/edara/framework/execution/shared_capacity.py",
+          "src/edara/framework/bench/aiib_batch.py",
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/ui/policy_api.py"
         ]
       },
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_aiib_native.py::test_public_intake_retains_five_refs_without_private_answers"
+          "tests/framework/test_plan_completion.py::test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls",
+          "tests/framework/test_plan_completion.py::test_budget_block_closes_through_original_authors_without_sending_optional_request",
+          "tests/framework/test_plan_completion.py::test_checked_scientific_stagnation_can_deliver_with_all_negative_reviews_retained",
+          "tests/framework/test_plan_completion.py::test_exhausted_engineering_uses_original_isolation_before_closing",
+          "tests/framework/test_user_wait_batch.py::test_waiting_question_frees_worker_slot_and_answer_retains_original_identity",
+          "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account"
         ],
         "historical_backtest": {
           "applicable": false,

@@ -7,8 +7,9 @@ export function experimentProfileFields(payload,change,models=[]){
     h('option',{value:''},'按当前任务配置，不扩展研究范围'),
     h('option',{value:'preparation'},'准备当前已授权的 Plan'),
     h('option',{value:'research_plan'},'Topic → 实验计划独立评审通过即停'),
+    h('option',{value:'plan_delivered'},'Topic → 完整计划交付，单独报告评审资格'),
     h('option',{value:'research_preparation'},'Topic → 首条准备完成即停'));
-  route.value=payload.authorization_scope==='research_plan'?'research_plan':payload.research_tree?'research_preparation':payload.authorization_scope==='preparation'||payload.preparation?'preparation':'';
+  route.value=payload.authorization_scope==='research_plan'?(payload.research_tree?.completion_target==='plan_delivered'?'plan_delivered':'research_plan'):payload.research_tree?'research_preparation':payload.authorization_scope==='preparation'||payload.preparation?'preparation':'';
   const workflow=h('section',{class:'structured-field','data-testid':'research-completion-scope'},h('h3',{},'研究停止目标'),field('研究推进范围',route),
     notice('到实验计划评审只需要前置研究、计划作者和独立 Reviewer，不要求 Docker 或实现角色。完整链路需配置3个Reviewer槽位，Plan阶段使用其中1个。切换到此范围会清空当前编辑稿的准备与执行授权，已保存版本保留。'));
   const preparation=h('section',{class:'structured-field'},h('h3',{},'自主准备范围'));
@@ -37,11 +38,11 @@ export function experimentProfileFields(payload,change,models=[]){
   const renderSources=()=>replace(sourceRows,...payload.preparation_sources.map((source,index)=>{const kind=h('select',{'aria-label':'材料来源类型 '+(index+1)},h('option',{value:'public_http'},'公开文件 / 数据集'),h('option',{value:'git'},'Git 源码仓库'));kind.value=source.kind;kind.onchange=()=>{source.kind=kind.value;source.reference=null;change();renderSources();};const reference=h('input',{value:source.reference||'','aria-label':'仓库 ref '+(index+1)});reference.oninput=()=>{source.reference=reference.value||null;change();};const checksum=h('input',{value:source.sha256||'','aria-label':'可选已知 SHA-256 '+(index+1)});checksum.oninput=()=>{source.sha256=checksum.value||null;change();};return h('div',{class:'card compact'},field('来源类型',kind),...inputs(source,[['source_id','材料名称 '+(index+1)],['locator','公开 HTTPS 地址 '+(index+1)],['purpose','材料用途 '+(index+1)]],change),source.kind==='git'?field('仓库 ref（首次获取后固定 commit）',reference):null,field('可选已知 SHA-256',checksum),h('fieldset',{class:'choice-list'},h('legend',{},'材料用途可见角色'),...['worker','executor','subject','evaluator'].map(role=>{const checked=h('input',{type:'checkbox',checked:(source.visibility||[]).includes(role)});checked.onchange=()=>{const values=new Set(source.visibility||[]);checked.checked?values.add(role):values.delete(role);source.visibility=[...values];change();};return h('label',{class:'check'},checked,role);})),button('移除来源',()=>{payload.preparation_sources.splice(index,1);change();renderSources();}));}));sources.append(sourceRows,button('登记公开来源',()=>{payload.preparation_sources.push({source_id:'',kind:'public_http',locator:'',reference:null,sha256:null,purpose:'',visibility:['worker']});change();renderSources();},{'data-testid':'add-preparation-source'}));renderSources();
   const modelNodes=h('fieldset',{class:'choice-list','data-testid':'experiment-model-allowlist'},h('legend',{},'实验协议引用的精确模型版本'),notice('规划阶段只引用模型元信息；实际调用仍需执行授权。服务器从已保存版本解析配置，浏览器不能伪造对应关系。'));
   for(const model of models){const input=h('input',{type:'checkbox',checked:(payload.experiment_model_profiles||[]).includes(model.version_id),'aria-label':'协议模型 '+model.profile_id+' '+model.version_id});input.onchange=()=>{const ids=new Set(payload.experiment_model_profiles||[]);input.checked?ids.add(model.version_id):ids.delete(model.version_id);payload.experiment_model_profiles=[...ids];change();};modelNodes.append(h('label',{class:'check'},input,model.profile_id+' · '+model.version_id));}
-  const renderScope=()=>{const planOnly=route.value==='research_plan';prepareEnabled.disabled=planOnly;
+  const renderScope=()=>{const planOnly=['research_plan','plan_delivered'].includes(route.value);prepareEnabled.disabled=planOnly;
     for(const section of [preparation,backend,sources,grants])section.hidden=planOnly;};
   route.onchange=()=>{
-    if(route.value==='research_plan'){
-      payload.authorization_scope='research_plan';payload.research_tree={protocol:'priority-dfs/v1',completion_target:'plan_reviewed'};
+    if(['research_plan','plan_delivered'].includes(route.value)){
+      payload.authorization_scope='research_plan';payload.research_tree={protocol:'priority-dfs/v1',completion_target:route.value==='plan_delivered'?'plan_delivered':'plan_reviewed'};
       for(const key of ['preparation','experiment','preparation_sources','preparation_resources'])delete payload[key];
       payload.resource_grants=[];prepareEnabled.checked=false;enable.checked=false;
     }else{

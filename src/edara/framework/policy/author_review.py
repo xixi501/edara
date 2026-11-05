@@ -100,6 +100,9 @@ def has_author_operation(conn, job_id):
 
 def supersede_unstarted(loop, step):
     """A paid decision is retained; only an unsent obsolete author task is closed."""
+    from .plan_completion import closing
+    if closing(loop.db.conn):
+        return False
     if not active(loop.db.conn, loop.config):
         return False
     decision = json.loads(step["decision_json"] or "{}")
@@ -133,6 +136,9 @@ def supersede_unstarted(loop, step):
 
 def choose(loop, step, observation):
     """Freeze a program decision without inventing a model Selection or audit."""
+    from .plan_completion import closing
+    if closing(loop.db.conn):
+        return None
     if not active(loop.db.conn, loop.config):
         return None
     from ..research.service import ResearchService

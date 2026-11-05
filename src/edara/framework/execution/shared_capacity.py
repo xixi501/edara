@@ -5,7 +5,7 @@ binding, global concurrency constant or release-on-owner-death behavior.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import json
@@ -454,6 +454,64 @@ class SharedCapacity:
 
 def register_manifest(registry_path, manifest):
     SharedCapacity(registry_path).register(manifest)
+
+
+def wait_projection(registry_path, execution_id):
+    """Read-only diagnostics; elapsed time never authorizes ticket retirement."""
+    path = Path(registry_path)
+    if not path.is_file():
+        return []
+    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA query_only=ON')
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sc_tickets'").fetchone():
+            return []
+        tickets = [dict(t) for t in conn.execute("SELECT * FROM sc_tickets WHERE phase IN ('waiting','active') ORDER BY sequence")]
+        result = []
+        for ticket in tickets:
+            if ticket['execution_id'] != execution_id or ticket['phase'] != 'waiting':
+                continue
+            keys = {SharedCapacity._key(conn, k) for k in json.loads(ticket['resources_json'])}
+            blockers = [t for t in tickets if t['group_id'] != ticket['group_id'] and
+                (t['phase']=='active' or t['sequence'] < ticket['sequence']) and
+                keys & {SharedCapacity._key(conn, k) for k in json.loads(t['resources_json'])}]
+            cooldowns = [dict(c) for k in keys for c in conn.execute('SELECT resource_key,until_time FROM sc_cooldowns WHERE resource_key=? AND until_time>?', (k,time.time()))]
+            result.append({'wait_type':'account_cooldown' if cooldowns else 'shared_capacity',
+                'operation_id':ticket['operation_id'], 'ticket_id':ticket['ticket_id'], 'accounts_or_resources':sorted(keys),
+                'cooldowns':cooldowns, 'blocked_by':[{k:b[k] for k in ('entry_id','execution_id','operation_id','ticket_id','phase')} for b in blockers]})
+        return result
+
+
+def account_blocks(conn, execution_id=None):
+    """Provider receipts identify account failures; source prose/HTTP never does."""
+    from .store import has_table, rows
+    from .operations import OperationService
+    from .model_recovery import failure, operation_policy
+    if not has_table(conn, 'execution_operations'):
+        return []
+    saved = rows(conn, 'SELECT operation_id FROM execution_operations' +
+                 (' WHERE execution_id=?' if execution_id else ''), (execution_id,) if execution_id else ())
+    blocked = []
+    account_codes = {'invalid_api_key','authentication_error','insufficient_quota','quota_exceeded',
+                     'billing_hard_limit_reached','credit_balance_too_low','insufficient_balance'}
+    for item in saved:
+        operation = OperationService(conn).get(item['operation_id'])
+        if operation['profile'].get('effect_type'):
+            continue
+        detail = failure(conn, operation, operation_policy(conn, operation))
+        if detail and (detail.get('http_status') in {401,402,403} or account_codes.intersection(detail.get('provider_error_codes', []))):
+            blocked.append({'operation_id':operation['operation_id'], 'execution_id':operation['execution_id'],
+                            'account_id':operation['profile'].get('account_id'),
+                            'base_url':endpoint_identity(operation['profile']['base_url']),
+                            'credential_env':operation['profile'].get('credential_env'), 'evidence':detail})
+    return blocked
+
+
+def affected_account_blocks(config, blocked):
+    accounts = defaults_for_configs([config])['accounts']
+    return [b for b in blocked if any(b['account_id'] in {a['account_id'], *a.get('aliases', [])} or
+            (b.get('base_url'), b.get('credential_env')) == (endpoint_identity(a['base_url']), a['credential_env'])
+            for a in accounts)]
 
 
 def _retry_at(retry_after, captured, fallback):

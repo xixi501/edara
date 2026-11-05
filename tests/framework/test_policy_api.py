@@ -91,8 +91,12 @@ def test_real_ui_worker_waits_for_an_answer_instead_of_completing_the_execution(
         "answer": "Resources will be configured before resuming.",
         "expected_mandate_version": requests["mandate"]["version_id"], "idempotency_key": "ui-answer"})
     assert response.status_code == 200, response.text
+    assert response.json()['resumed_execution_id'] == execution_id
+    # The exact answer resumes the original worker. It may already have reached
+    # another resource wait, but it neither creates a run nor grants funding.
     state = client.get(f"/api/runs/{run}/executions/{execution_id}").json()
-    assert state["status"] == "waiting" and "resume" in state["available_actions"]
+    assert state['execution_id'] == execution_id
+    assert state['budget']['limit_microusd'] == 1000
 
 
 def test_new_policy_api_rejects_step_controls_and_does_not_copy_old_startup_limits(tmp_path, monkeypatch):

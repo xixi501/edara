@@ -337,7 +337,7 @@ class BatchService:
                   'completion_target': target, 'authorization_scope': specification['config']['authorization_scope'],
                   'configuration_sha256': digest(specification['config']), 'final_version_id': None,
                   'scientific_qualification': None, 'final_conclusion_id': None, 'completion_execution_id': None,
-                  'completion_origin': None, 'goal_verified': False, 'timing': None}
+                  'completion_origin': None, 'goal_verified': False, 'delivery_verified':False, 'plan_reviewed_verified':False, 'timing': None}
         with _connect(Path(entry['workspace']) / 'research.db') as conn:
             runtime = RuntimeService(conn)
             from ..research.service import ResearchService
@@ -351,7 +351,15 @@ class BatchService:
                 identity = saved['execution_id'] if saved else None
             execution = runtime.get_execution(identity) if identity else None
             result['_execution'] = execution
+            from ..policy.user_wait import requests
+            result['pending_user_requests'] = [q for q in requests(conn, identity) if not q['answered']]
             if execution:
+                from .shared_capacity import wait_projection, account_blocks
+                result['shared_waits'] = wait_projection(self.path, identity)
+                result['account_blocks'] = account_blocks(conn, identity)
+                result['waiting_details'] = (execution.get('result') or {}).get('diagnostics', {})
+                if result['pending_user_requests']:
+                    result['waiting_details'] = {**result['waiting_details'], 'wait_type':'user_decision'}
                 result.update(execution_id=identity, policy_run_id=execution['command'].get('policy_run_id'),
                     runtime_status=execution['status'], wait_reason=execution.get('error') or (execution.get('result') or {}).get('status'))
                 result['timing'] = {key: execution.get(key) for key in ('created_at', 'started_at', 'finished_at')}
@@ -392,7 +400,7 @@ class BatchService:
                         if tree['status'] == target:
                             if execution is None or execution['status'] == 'completed':
                                 result['status'] = target
-                            result['deliverables'].append({'kind': 'reviewed_plan' if target == 'plan_reviewed' else 'prepared_plan',
+                            result['deliverables'].append({'kind': 'reviewed_plan' if target == 'plan_reviewed' else 'complete_plan' if target == 'plan_delivered' else 'prepared_plan',
                                                            'version_id': tree.get('final_version_id')})
                         else:
                             result.update(status='failed', wait_reason='batch_completion_target_mismatch')
@@ -422,10 +430,22 @@ class BatchService:
                                 result['completion_execution_id'] = origin.get('execution_id') if origin else None
                                 result['completion_origin'] = ('this_execution' if identity and result['completion_execution_id'] == identity
                                                                else 'prior_topic_record')
-                                result['goal_verified'] = (result['status'] == target and version['kind'] == 'experiment_plan'
-                                    and qualification.get('qualification') == 'eligible' and qualification.get('review_completed') is True
-                                    and (target != 'plan_reviewed' or qualification.get('required_reviewers') == qualification.get('completed_reviewers') == 1)
-                                    and PolicyScienceService(conn)._conclusion_applicable(conclusion) is True)
+                                from ..policy.plan_completion import completeness
+                                owned_delivery = bool(identity and result['completion_execution_id'] == identity
+                                    and execution['status'] == 'completed' and execution['desired_control'] == 'run')
+                                result['delivery_details'] = (completeness(conn, version['version_id']) if owned_delivery else
+                                    {'complete':False, 'reason':'not_delivered_by_this_execution'})
+                                result['delivery_verified'] = result['delivery_details']['complete']
+                                applicable = PolicyScienceService(conn)._conclusion_applicable(conclusion) is True
+                                result['delivery_verified'] = result['delivery_verified'] and applicable
+                                result['plan_reviewed_verified'] = (owned_delivery and applicable and qualification.get('qualification') == 'eligible'
+                                    and qualification.get('review_completed') is True
+                                    and qualification.get('required_reviewers') == qualification.get('completed_reviewers') == 1)
+                                result['goal_verified'] = (owned_delivery and result['status'] == target and version['kind'] == 'experiment_plan'
+                                    and (result['delivery_verified'] if target == 'plan_delivered' else
+                                         qualification.get('qualification') == 'eligible' and qualification.get('review_completed') is True
+                                         and (target != 'plan_reviewed' or result['plan_reviewed_verified']))
+                                    and applicable)
             if result['status'] == target:
                 result['wait_reason'] = execution.get('error') if execution else None
         if not execution and entry['desired_control'] in {'pause', 'stop'}:
@@ -440,6 +460,7 @@ class BatchService:
         with _connect(self.path) as conn:
             manifest = self._manifest(conn, batch_id)
             entries = [self._topic(manifest, item) for item in rows(conn, 'SELECT * FROM batch_entries WHERE batch_id=? ORDER BY ordinal', (batch_id,))]
+        self._account_waits(manifest, entries)
         for entry in entries:
             entry.pop('_execution', None)
         from ..policy.research_tree import TERMINAL_TARGETS
@@ -450,6 +471,17 @@ class BatchService:
         return {key: manifest[key] for key in ('batch_id', 'authorized_total_microusd', 'max_active_topics')} | {
             'status': status, 'manifest_sha256': digest(manifest),
             'completion_targets': sorted({entry['completion_target'] for entry in entries}), 'entries': entries}
+
+    @staticmethod
+    def _account_waits(manifest, entries):
+        from .shared_capacity import affected_account_blocks
+        blocked = [b for e in entries for b in e.get('account_blocks', [])]
+        for entry in entries:
+            config = next(s['config'] for s in manifest['entries'] if s['entry_id'] == entry['entry_id'])
+            entry['shared_account_blocks'] = affected_account_blocks(config, blocked) if blocked else []
+            if entry['shared_account_blocks']:
+                entry['waiting_details'] = {**entry.get('waiting_details', {}), 'wait_type':'account_blocked',
+                                            'accounts':entry['shared_account_blocks']}
 
     def list(self):
         if not self.path.is_file():
@@ -471,9 +503,24 @@ class BatchService:
                 with _connect(self.path) as conn:
                     saved = rows(conn, 'SELECT * FROM batch_entries WHERE batch_id=? ORDER BY ordinal', (manifest['batch_id'],))
                 projected = [self._topic(manifest, entry) for entry in saved]
+                self._account_waits(manifest, projected)
                 from .shared_capacity import resume_ready
+                from ..policy.user_wait import resume_answered
                 for entry in projected:
                     execution = entry['_execution']
+                    if entry.get('shared_account_blocks'):
+                        if entry['desired_control'] == 'run' and entry['status'] not in TERMINAL:
+                            self.control(manifest['batch_id'], entry['entry_id'], 'pause',
+                                idempotency_key='account-block:'+entry['entry_id']+':'+digest(entry['shared_account_blocks']),
+                                reason='Provider receipt requires account attention; preserve this execution and all liabilities')
+                            entry.update(self._topic(manifest, {**entry, 'desired_control':'pause'}))
+                        continue
+                    if entry['desired_control'] == 'run' and execution:
+                        with _connect(Path(entry['workspace']) / 'research.db', write=True) as topic:
+                            answered = resume_answered(topic, execution)
+                        if answered:
+                            entry.update(self._topic(manifest, {**entry, 'status':'queued'}))
+                            execution = entry['_execution']
                     if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'
                             and not execution['budget']['unknown_hold_microusd'] and not execution['budget']['blocked']
                             and resume_ready(execution['config']['batch_binding'], execution['execution_id'], workspace=entry['workspace'])):

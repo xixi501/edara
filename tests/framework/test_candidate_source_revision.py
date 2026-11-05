@@ -95,7 +95,27 @@ def test_unbound_authored_draft_remains_observable_before_a_review_packet_exists
     assert db.conn.total_changes == before
 
 
-@pytest.mark.parametrize('guard', ['historical', 'capacity', 'budget', 'budget_unknown', 'basis', 'review_started',
+def test_settled_source_failure_allows_repair_without_an_already_searched_replacement(research):
+    observation, identity = exhausted(research)
+    observation['core_evidence_budget']['stage']['queries'] = 0
+    observation['search_obligations']['author_basis']['evidence']['e1']['search_completed'] = False
+    qualification = observation['pending_author_reviews'][0]['qualification']
+    qualification['blocking_reasons'] = [{'code':'atom_search_technical_pending'}]
+    failure = {'failure_id':'failed-source', 'side_effects':'recorded', 'next_action':'isolate_and_replan',
+               'task':{'action':'seek_evidence'}, 'targets':['e2']}
+    observation['task_failures'] = [failure]
+    recovered = search_obligations.source_revision(observation, identity)
+    assert recovered['searched_evidence_ids'] == []
+    assert recovered['unavailable_dependencies'][0]['failure_id'] == 'failed-source'
+    assert not recovered['scientific_acceptance']
+    # An unresolved transport or billing outcome is never an exhausted source.
+    failure['side_effects'] = 'unknown'
+    assert search_obligations.source_revision(observation, identity) is None
+    observation['search_recovery_protocol'] = search_obligations.LEGACY_SOURCE_RECOVERY
+    assert search_obligations.source_revision(observation, identity) is None
+
+
+@pytest.mark.parametrize('guard', ['historical', 'capacity', 'budget', 'budget_unknown', 'review_started',
     'review_done', 'technical', 'unknown', 'other_blocker', 'isolated', 'unbound_without_diagnosis'])
 def test_recovery_preserves_review_integrity_and_existing_failure_boundaries(research, guard):
     observation, identity = exhausted(research)
@@ -104,7 +124,6 @@ def test_recovery_preserves_review_integrity_and_existing_failure_boundaries(res
     elif guard == 'capacity': observation['core_evidence_budget']['stage']['queries'] = 0
     elif guard == 'budget': observation['budget']['available_microusd'] = 0
     elif guard == 'budget_unknown': observation['budget']['available_microusd'] = None
-    elif guard == 'basis': observation['search_obligations']['author_basis']['evidence']['e1']['search_completed'] = False
     elif guard == 'review_started': qualification['review_bundle_id'] = 'frozen-review'
     elif guard == 'review_done': qualification['review_completed'] = True
     elif guard == 'technical': observation['technical_pending'] = [{'version_id': identity}]

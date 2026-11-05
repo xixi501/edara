@@ -390,13 +390,17 @@ class ResearchService:
         if not contract or contract["version_id"] != request.topic_contract_version:
             raise FrameworkError("stale_snapshot", "Research contract changed")
         from ..policy.search_obligations import require_topic, require_version
-        require_topic(self.conn)
+        from ..policy.plan_completion import draft_authority
+        closing_authority = draft_authority(self.conn, request.kind, request.dependency_version_ids, execution_id=request.execution_context.execution_id)
+        if not closing_authority:
+            require_topic(self.conn)
         core_binding = {}
         if round_id:
             from ..policy.topic_core import version_binding
             core_binding = version_binding(self.conn)
         for identity in request.dependency_version_ids:
-            require_version(self.conn, identity)
+            if not closing_authority:
+                require_version(self.conn, identity)
         scope = set(contract["payload"]["scope_rq_ids"])
         if not set(payload.get("rq_ids", [])) <= scope or not set(payload.get("rq_coverage", {})) <= scope:
             raise FrameworkError("invalid_scope", "Scientific payload refers to questions outside its contract")
@@ -440,7 +444,7 @@ class ResearchService:
             raise FrameworkError("invalid_dependency", "Idea ancestry belongs in revision lineage, not stage parents")
         if expected_parent:
             parent_eligibility = self.eligibility(parents[0]["version_id"])
-            if parent_eligibility["qualification"] != "eligible":
+            if parent_eligibility["qualification"] != "eligible" and not closing_authority:
                 raise FrameworkError("parent_ineligible", "Parent has not qualified for this stage")
             for item in parent_eligibility["carried_limits"]:
                 if item["requirement_id"] in requirements and requirements[item["requirement_id"]] != item:
@@ -511,6 +515,11 @@ class ResearchService:
             for field in ("round_id", "core_set_id", "core_assessment_ids", "evidence_search_policy"):
                 if content.get(field):
                     provenance[field] = content[field]
+            from ..policy.plan_completion import draft_authority
+            closing_authority = draft_authority(self.conn, request.kind, request.dependency_version_ids, execution_id=context.execution_id)
+            if closing_authority:
+                provenance['plan_completion'] = {'protocol':closing_authority['protocol'], 'trigger':closing_authority['trigger'],
+                    'draft_dependencies':list(request.dependency_version_ids), 'scientific_acceptance':False}
             provenance["revision"] = RevisionRecord(
                 original_ids=(request.expected_head,) if request.expected_head else (),
                 finding_keys=request.finding_ids, changed_locations=request.changed_locations,

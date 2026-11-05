@@ -431,7 +431,7 @@ def source_revision(view, version_id):
     reasons = {b['code'] for b in qualification.get('blocking_reasons', [])}
     allowed = {'atom_search_required'}
     if protocol == SOURCE_RECOVERY:
-        allowed.add('technical_basis_unbound')
+        allowed.update({'technical_basis_unbound', 'atom_search_technical_pending'})
     if (qualification.get('review_bundle_id') or qualification.get('review_completed')
             or not reasons or not reasons <= allowed):
         return None
@@ -457,9 +457,16 @@ def source_revision(view, version_id):
         if bounds['blocking_reason'] in {'atom_evidence_query_limit', 'atom_evidence_core_round_limit'}:
             unavailable.append({'atom_id': target['atom_id'], 'atom_sha256': target['atom_sha256'],
                                 'reason': bounds['blocking_reason'], 'query_contract': bounds})
+    if protocol == SOURCE_RECOVERY:
+        for failure in view.get('task_failures', []):
+            if (failure.get('side_effects') == 'recorded' and failure.get('next_action') in {'isolate_and_replan','alternate_source'}
+                    and (failure.get('task') or {}).get('action') == 'seek_evidence'):
+                for target in atoms.get('targets', []):
+                    if target['atom_id'] in failure.get('targets', []):
+                        unavailable.append({'atom_id':target['atom_id'], 'reason':'source_task_exhausted', 'failure_id':failure['failure_id']})
     basis = (view.get('search_obligations') or {}).get('author_basis') or {}
     searched = sorted(k for k, v in basis.get('evidence', {}).items() if v.get('search_completed'))
-    if not unavailable or not searched:
+    if not unavailable or (protocol == LEGACY_SOURCE_RECOVERY and not searched):
         return None
     return {'protocol': protocol, 'target_version': version_id,
             'unavailable_dependencies': unavailable, 'searched_evidence_ids': searched,

@@ -19,7 +19,7 @@ REPAIR_PROTOCOL = 'research-route-repair/v1'
 SCOPE = 'research_preparation'
 PLAN_SCOPE = 'research_plan'
 TARGETS = {SCOPE: 'preparation_ready', PLAN_SCOPE: 'plan_reviewed'}
-TERMINAL_TARGETS = frozenset(TARGETS.values())
+TERMINAL_TARGETS = frozenset({*TARGETS.values(), 'plan_delivered'})
 ROUTE_KINDS = {'idea', 'method', 'experiment_plan'}
 
 
@@ -29,6 +29,8 @@ def validate_config(config):
     if settings is None and scope != PLAN_SCOPE:
         return False
     target = TARGETS.get(scope)
+    if scope == PLAN_SCOPE and (settings or {}).get('completion_target') == 'plan_delivered':
+        target = 'plan_delivered'
     if target is None or settings != {'protocol': PROTOCOL, 'completion_target': target}:
         raise FrameworkError('research_tree_authorization_invalid',
             'DFS requires explicit research_preparation/preparation_ready or research_plan/plan_reviewed authority')
@@ -239,6 +241,12 @@ def view(conn):
             'authorization_scope': settings['authorization_scope'], 'active_path_revision': cursor['revision'], 'active_path': path,
             'active_version_ids': active, 'branches': branches,
             'events': [json.loads(e['result_json']) for e in _events(conn)]}
+    if settings['completion_target'] == 'plan_delivered' and cursor.get('delivery'):
+        from .plan_completion import completeness
+        for identity in active:
+            version = service.get_version(identity)
+            if version['kind'] == 'experiment_plan' and completeness(conn, identity)['complete']:
+                result['goal_ready_version_id'] = identity
     repair = dependency_repair(result)
     if repair:
         result['pending_repair'] = repair
@@ -303,9 +311,11 @@ def forward_candidates(conn, state):
         if branch['parent_id'] != state.get('active_branch_id') or branch['state'] not in {'unexplored', 'invalidated'}:
             continue
         versions = [service.get_version(v) for v in branch['route_version_ids']]
-        if (not versions or any(branch['qualifications'][v['version_id']]['qualification'] == 'stale' for v in versions)
+        delivery = state.get('delivery')
+        if (not versions or any(service._version_issues(v) for v in versions)
+                or not delivery and (any(branch['qualifications'][v['version_id']]['qualification'] == 'stale' for v in versions)
                 or any(service.eligibility(d['version_id'])['qualification'] != 'eligible'
-                       for v in versions for d in v['dependencies'])):
+                       for v in versions for d in v['dependencies']))):
             continue
         candidates.append(branch)
     return candidates
@@ -568,7 +578,7 @@ def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), p
         route = service.head(branch['artifact_id'])
         if not route or service._version_issues(route):
             raise FrameworkError('research_tree_stale_branch', 'Revise the exact dependencies before selecting an invalidated route')
-        if any(service.eligibility(d['version_id'])['qualification'] != 'eligible' for d in route['dependencies']):
+        if not cursor.get('delivery') and any(service.eligibility(d['version_id'])['qualification'] != 'eligible' for d in route['dependencies']):
             raise FrameworkError('parent_ineligible', 'Requalify the exact ancestor before selecting its descendant')
         ordered = [branch_for(conn, v) or v for v in priority]
         siblings = [b for b in _branches(conn) if b['parent_id'] == branch['parent_id']]
@@ -712,7 +722,7 @@ def action_errors(state, decision):
                 and decision.get('target_version') == state['goal_ready_version_id']):
             return []
         return ['research_tree_goal_ready']
-    if target == 'plan_reviewed':
+    if target in {'plan_reviewed', 'plan_delivered'}:
         from .science_models import EXPERIMENT_ACTIONS
         if action in EXPERIMENT_ACTIONS or action == 'author_artifact' and decision.get('artifact_kind') in {'result_assessment', 'study_synthesis'}:
             return ['research_tree_plan_only']
@@ -735,7 +745,7 @@ def action_errors(state, decision):
         return ['research_tree_inactive_path']
     if action == 'conclude':
         status = params.get('status')
-        if status in {'proposal_reviewed', 'design_ready', 'plan_reviewed', 'preparation_ready', 'direction_abandoned'} and status != target:
+        if status in {'proposal_reviewed', 'design_ready', 'plan_reviewed', 'plan_delivered', 'preparation_ready', 'direction_abandoned'} and status != target:
             return ['research_tree_continue_to_preparation' if target == 'preparation_ready' else 'research_tree_continue_to_plan']
     return [] if state['active_branch_id'] or action == 'conclude' else ['research_tree_select_path']
 

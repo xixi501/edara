@@ -99,7 +99,7 @@ class PolicyLoop:
             from .science import PolicyScienceService
             from .run_requirements import completion
             result["run_requirements"] = completion(self.db.conn, PolicyScienceService(self.db.conn).mandate(), mode=self.mode)
-            result["validation_complete"] = status in {"design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "inconclusive"} and result["run_requirements"]["completed"]
+            result["validation_complete"] = status in {"design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "inconclusive"} and result["run_requirements"]["completed"]
         return result
 
     def _record_run(self):
@@ -226,6 +226,10 @@ class PolicyLoop:
             if observation.get('projection') != 'current-task/v1':
                 from .current_state import enrich
                 observation = enrich(self.db.conn, observation, execution_id=self.execution_id)
+            from .plan_completion import choose as choose_closing
+            routed = choose_closing(self, step, observation)
+            if routed is not None:
+                return routed
             from .author_review import choose, choose_revision, choose_preparation
             routed = choose(self, step, observation)
             if routed is not None:
@@ -900,6 +904,15 @@ reservation. These checks cannot authorize unknown retries or new spending.
         if contract:
             science.ensure_mandate(contract["version_id"])
         science.configure_research_tree(self.config, self.execution_id)
+        from .plan_completion import enabled as delivery_enabled, closing, begin
+        if delivery_enabled(self.db.conn) and not closing(self.db.conn):
+            from .user_wait import requests
+            answered = requests(self.db.conn, self.execution_id)
+            if answered and all(q['answered'] for q in answered):
+                response = answered[-1]['response']
+                if isinstance(response.get('answer'), dict) and response['answer'].get('resolution') == 'deliver_current':
+                    begin(self.db.conn, trigger='user_request', reason='The user requested the current best complete design',
+                        basis={'response_id':response['response_id']}, execution_id=self.execution_id)
         self.runtime.reconcile(self.execution_id)
         self._record_run()
         from .mainline_transition import consume_captured_sources
@@ -908,7 +921,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                                     "AND status IN ('done','done_recovered') ORDER BY step DESC LIMIT 1", (self.run_id,))
         if terminal and terminal["result_json"]:
             prior_result = json.loads(terminal["result_json"])
-            if prior_result.get("status") in {"design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "inconclusive", "writing_ready"}:
+            if prior_result.get("status") in {"design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "inconclusive", "writing_ready"}:
                 return self._run_status(prior_result["status"])
         for number in self._step_numbers():
             context = current_context(self.db.conn)
@@ -962,7 +975,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
             if committed:
                 decision, result = committed
                 self._complete_research_step(science, step, decision, result, observation, recovered=True)
-                if decision.action in {"conclude", "handoff_writing"} and result.get("status") != "direction_abandoned":
+                if decision.action in {"conclude", "handoff_writing"} and result.get("status") not in {"direction_abandoned", "closing"}:
                     return self._run_status(result["status"])
                 if decision.action == "request_user_input" and not decision.parameters.get("independent_work_remaining", False):
                     return self._run_status(result.get("status", "needs_user_decision"))
@@ -1189,7 +1202,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 continue
             if decision.action in {"conclude", "handoff_writing"}:
                 status = result.get("status", decision.parameters.get("status"))
-                if status != "direction_abandoned":
+                if status not in {"direction_abandoned", "closing"}:
                     return self._run_status(status)
             if decision.action == "request_user_input":
                 # Independent authorized work remains possible; a request alone never means science failed.
@@ -1216,8 +1229,18 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     result = self._run_status(status, error)
                     if getattr(error, "diagnostics", None):
                         result["diagnostics"] = error.diagnostics
+                from .plan_completion import maybe_close
+                if maybe_close(self, result):
+                    # This is the same owner/run, using its recorded closing
+                    # transition. A failed closing author is not replayed here.
+                    try:
+                        result = self._run()
+                    except Exception as error:
+                        raise_if_control(error)
+                        result = self._run_status('output_blocked', error)
+                        result['diagnostics'] = getattr(error, 'diagnostics', {})
                 if owns or self.runtime.get_execution(self.execution_id)["command"].get("kind") == "policy":
-                    state = "completed" if result["status"] in {"done", "design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "inconclusive", "writing_ready"} else "waiting"
+                    state = "completed" if result["status"] in {"done", "design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "inconclusive", "writing_ready"} else "waiting"
                     if result["status"] in {"dispatch_failed", "audit_failed", "invalid_decision"}:
                         state = "failed"
                         from ..experiments.responsibility import enabled

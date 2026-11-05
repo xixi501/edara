@@ -568,8 +568,8 @@ def validate_submission(conn, command, config):
         from . import preparation_handoff
         if config.get(preparation_handoff.FIELD) is not None:
             preparation_handoff.parent_binding(conn, config)  # Runtime submit validates the live Gate atomically.
-        elif config.get('authorization_scope') != 'research_plan' or config.get('research_tree', {}).get('completion_target') != 'plan_reviewed':
-            raise FrameworkError('research_round_scope_conflict', 'This round authorizes research only through plan_reviewed')
+        elif config.get('authorization_scope') != 'research_plan' or config.get('research_tree', {}).get('completion_target') not in {'plan_reviewed','plan_delivered'}:
+            raise FrameworkError('research_round_scope_conflict', 'This round authorizes Plan delivery or strict Plan review, without experiment authority')
         frozen_source_policy=_latest_source_policy(conn,identity)
         requested_source_policy=config.get('source_selection_policy')
         if frozen_source_policy is not None and requested_source_policy!=frozen_source_policy:

@@ -15,7 +15,7 @@ def requires_audit(decision: PolicyDecision) -> bool:
     from ..research.policy import PLAN_POLICY
     if decision.review_policy_version == PLAN_POLICY and decision.artifact_kind == "experiment_plan" and decision.action in {"author_artifact", "review_version"}:
         return False
-    if decision.review_policy_version == PLAN_POLICY and decision.action == "conclude" and decision.parameters.get("status") in {"plan_reviewed", "preparation_ready"}:
+    if decision.review_policy_version == PLAN_POLICY and decision.action == "conclude" and decision.parameters.get("status") in {"plan_reviewed", "plan_delivered", "preparation_ready"}:
         return False
     if decision.action in {"prepare_resources", "implement_experiment", "verify_implementation"} and decision.parameters.get("preparation_protocol") == "experiment-preparation/v1":
         return False
@@ -186,7 +186,8 @@ def validate_research(decision, observation, *, remaining_microusd):
         if decision.artifact_kind in {"method", "proposal", "experiment_plan", "result_assessment"}:
             kind = {"method": "idea", "proposal": "method", "experiment_plan": "proposal", "result_assessment": "experiment_plan"}[decision.artifact_kind]
             parents = [versions[p] for p in decision.parent_versions if p in versions and versions[p]["kind"] == kind]
-            if len(parents) != 1 or parents[0]["eligibility"]["qualification"] != "eligible":
+            from .plan_completion import closing_binding
+            if len(parents) != 1 or (parents[0]["eligibility"]["qualification"] != "eligible" and not closing_binding(observation, decision.action, decision.artifact_kind, "create", decision.target_version, decision.parent_versions)):
                 errors.append("the exact stage parent must be R1 eligible before authoring is purchased")
             if decision.artifact_kind == "method" and parents and not tree:
                 selected = research.get("current_selection")
@@ -231,7 +232,7 @@ def validate_research(decision, observation, *, remaining_microusd):
             errors.append("only an R1-eligible Idea can be selected")
     if decision.action == "conclude":
         status = decision.parameters.get("status")
-        if status not in {"design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
+        if status not in {"design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
                           "needs_resources", "technical_blocked"}:
             errors.append("conclusion must state a supported design or bounded stopping status")
         from .science_models import conclusion_field_errors

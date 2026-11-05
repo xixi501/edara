@@ -102,9 +102,20 @@ def register_policy_routes(app, get_workspace):
             def apply():
                 return service.respond(request_id, **request.model_dump(mode="json"))
             if execution["status"] == "completed":
-                return apply()
-            with execution_scope(db, kind="research_response", execution_id=execution["execution_id"]):
-                return apply()
+                result = apply()
+            else:
+                with execution_scope(db, kind="research_response", execution_id=execution["execution_id"]):
+                    result = apply()
+            from ..policy.user_wait import requests, resume_answered
+            original = next((q for q in requests(db.conn) if q['request_id'] == request_id), None)
+            origin = runtime.get_execution(original['execution_id']) if original and original['execution_id'] else None
+            if origin and not origin['config'].get('batch_binding'):
+                resumed = resume_answered(db.conn, origin)
+                if resumed:
+                    from .execution_api import resume_worker
+                    resume_worker(app, workspace, runtime.get_execution(origin['execution_id']))
+                    result = {**result, 'resumed_execution_id':origin['execution_id']}
+            return result
         except FrameworkError as error:
             raise _http_error(error) from error
         finally:

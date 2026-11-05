@@ -40010,6 +40010,107 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X146",
+      "title": "Receipt-bound public source retry after task isolation",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Three native source retry regressions share a contract conflict: verified retry_ready HTTP receipts are blocked by a prior source_unavailable task failure, so the second GET never occurs.",
+      "expected_behavior": "Project a closed, settled source failure as selectable again only when the existing public-source receipt authority permits its bounded retry. Preserve all original failures, requests, fees and independent Review; future retry time, attempt exhaustion, challenges and unresolved operations continue to block.",
+      "non_goals": [
+        "No paid calls, changes to scientific guidance/rubrics, or recovery of sealed research runs.",
+        "No alternate downloader, retry counter, ledger or general bypass of isolated engineering tasks."
+      ],
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md",
+        "CHANGELOG.md",
+        "docs/plan.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X127",
+          "P333-X145"
+        ],
+        "components": [
+          "Existing source_retry_basis, public_source_waits, isolated_branch and native Policy task failure projection"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "f7fe0370cf25a6af34556d7167f36771db2fed65",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/failure_recovery.py",
+            "sha256": "9f5b7a9c27ffe8127c87608282a1e51305b1d3dc3d45fdb403209665518092cd"
+          },
+          {
+            "path": "src/edara/framework/policy/source_reading.py",
+            "sha256": "b454c832418bdf9dcef74560317e1a7cf8279ec943b65c47cef8e3cb8a7bc846"
+          },
+          {
+            "path": "src/edara/framework/policy/science.py",
+            "sha256": "2aad10d1eb7a54c9e027c0db215451e5c3209fec8a3d0b8520761acd3d78427b"
+          },
+          {
+            "path": "tests/framework/test_public_source_wait.py",
+            "sha256": "d8e55e876a3f629d634662a30f4209d44a993c9d63011925e891fdef6f5bbcd7"
+          }
+        ],
+        "input_bundle_sha256": "690b6d3dd625476c59a7ae4af5bf4d07321b2318889535a10f2ea524a2e6920f",
+        "observation": "User authorizes diagnosis and generic offline repair of three public-source recovery failures; reproduced unchanged tests and inspected their fixture databases read-only. Each stopped after one source attempt despite a valid retry_ready receipt."
+      },
+      "implementation": {
+        "boundary": "Existing source receipt authority and task-isolation projection only; no scientific rule, new retry authority or historical data mutation. Adjacent test maintenance aligns four obsolete terminal-failure assertions with the existing task-isolation contract and supplies the required identity in one historical-review fixture; no runtime behavior changes for those tasks.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/failure_recovery.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_public_source_wait.py::test_completed_source_failure_gets_one_new_technical_basis_after_rewrite_fix",
+          "tests/framework/test_public_source_wait.py::test_one_source_wait_keeps_other_selected_reads_and_retry_bound",
+          "tests/framework/test_public_source_wait.py::test_source_retry_projection_requires_due_receipt_and_settled_original_branch",
+          "tests/framework/test_policy_failure_projection.py::test_presend_capacity_failure_finishes_current_decision_job_and_step",
+          "tests/framework/test_policy_failure_projection.py::test_new_failure_does_not_backfill_an_older_failed_runs_active_step",
+          "tests/framework/test_review_failure_scope.py::test_historical_failure_basis_ignores_progress_only_after_frozen_hash_verification"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Diagnose fresh fixed-HTTP fixtures; sealed real research data remains untouched."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

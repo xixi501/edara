@@ -41,13 +41,22 @@ def test_presend_capacity_failure_finishes_current_decision_job_and_step(researc
     loop, client, dispatcher, result = run_failure(db, code)
     step = dict(db.fetchone("SELECT * FROM policy_steps WHERE policy_run_id=?", (loop.run_id,)))
     job = dict(db.fetchone("SELECT * FROM jobs WHERE job_id=?", (step["decision_job_id"],)))
-    assert result["status"] == "dispatch_failed"
-    assert RuntimeService(db.conn).get_execution(loop.execution_id)["status"] == "failed"
-    assert step["status"] == job["status"] == "failed" and job["finished_at"]
+    # A known failed decision is isolated by the existing task-failure
+    # contract. With no independent work, the execution waits for engineering.
+    assert result["status"] == "waiting_engineering"
+    assert RuntimeService(db.conn).get_execution(loop.execution_id)["status"] == "waiting"
+    assert step["status"] == "isolated" and job["status"] == "failed" and job["finished_at"]
     assert step["error"] == job["error"] == result["error"]
-    assert json.loads(step["result_json"]) == {"status": "failed", "code": code,
-        "phase": "policy_decision", "error": result["error"],
-        "execution_result": "technical_failure", "scientific_admission": None}
+    failure = json.loads(step["result_json"])
+    assert failure["protocol"] == "task-failure/v1" and failure["code"] == code
+    assert failure["phase"] == "decision" and failure["message"] == result["error"]
+    assert failure["job_id"] == job["job_id"] and failure["step_id"] == step["step_id"]
+    assert failure["category"] == "engineering" and failure["next_action"] == "isolate_and_replan"
+    assert failure["side_effects"] == "recorded" and failure["model_rounds_used"] == 0
+    assert failure["scientific_acceptance"] is False
+    receipt = db.fetchone("SELECT result_json FROM execution_commands WHERE idempotency_key=?",
+                          (failure["failure_id"],))
+    assert json.loads(receipt["result_json"]) == failure
     assert client.jobs == [job["job_id"]] and not dispatcher.dispatched
     assert step["decision_json"] == "{}" and step["audit_job_id"] is None and step["action_job_id"] is None
     assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
@@ -65,7 +74,7 @@ def test_new_failure_does_not_backfill_an_older_failed_runs_active_step(research
     new_loop, _, _, _ = run_failure(db)
     assert dict(db.fetchone("SELECT * FROM policy_steps WHERE step_id=?", (old_step["step_id"],))) == old_step
     assert dict(db.fetchone("SELECT * FROM jobs WHERE job_id=?", (old_job["job_id"],))) == old_job
-    assert db.fetchone("SELECT status FROM policy_steps WHERE policy_run_id=?", (new_loop.run_id,))["status"] == "failed"
+    assert db.fetchone("SELECT status FROM policy_steps WHERE policy_run_id=?", (new_loop.run_id,))["status"] == "isolated"
 
 
 def test_unknown_policy_call_keeps_original_operation_hold_and_recovery_identity(research, monkeypatch):

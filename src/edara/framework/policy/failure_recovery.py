@@ -208,6 +208,17 @@ def current(conn, view):
         projected = {**value, 'task': recorded_task(conn, value)}
         if value['failure_id'] in repaired:
             projected.update(next_action='observe_and_choose', engineering_repair_authorized=True)
+        elif (value.get('phase') == 'dispatch' and value.get('category') == 'source_unavailable'
+                and value.get('next_action') == 'alternate_source'
+                and projected['task']['action'] == 'admit_evidence'
+                and len(projected['task']['targets']) == 1 and isolated_branch(conn, value['job_id'])):
+            from .source_reading import source_retry_basis
+            retry = source_retry_basis(conn, projected['task']['targets'][0])
+            if retry is not None:
+                # A due receipt is new technical input under the existing GET
+                # bound. Do not let task isolation veto its own retry authority.
+                # This is a read projection; the original failure stays intact.
+                projected.update(next_action='observe_and_choose', public_source_retry=retry)
         result.append(projected)
     return result
 

@@ -218,3 +218,78 @@ def test_native_admission_wait_guards_direct_and_atom_source_entry_without_anoth
                 assert blocked.value.code=='public_source_blocked' and len(gets)==before
                 assert public_source_waits(db.conn)[0]['status']=='access_blocked'
     finally:runner.close()
+
+
+@pytest.mark.parametrize('guard', ['due', 'future', 'challenge', 'unknown', 'prepared', 'active',
+                                  'other_source', 'authorization'])
+def test_source_retry_projection_requires_due_receipt_and_settled_original_branch(sources, monkeypatch, guard):
+    from types import SimpleNamespace
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.policy import source_reading
+    from edara.framework.policy.failure_recovery import capture, current, history, resolved
+    from edara.framework.scout.admission import AdmissionRunner
+    from tests.framework.test_execution_operations import _prepared
+
+    c = sources; db = c['db']; gets = []
+    headers = {'Retry-After': '3600' if guard == 'future' else '0'}
+    if guard == 'challenge':
+        headers['x-amzn-waf-action'] = 'challenge'
+    fixed_http(monkeypatch, lambda request: (gets.append(str(request.url)) or
+        httpx.Response(202, headers=headers, content=b'')))
+    hit = c['selected']['first']
+    view = snapshot(db.conn, budget_microusd=CAP)
+    decision = {'action':'admit_evidence', 'target':hit, 'parameters':{'hit_id':hit}}
+    runner = AdmissionRunner(db.path.parent)
+    try:
+        with execution_scope(db, kind='source-retry-fixture', config=policy_config(c['record']), budget_microusd=CAP):
+            parent = start_job(db, kind='policy_admit_evidence', phase='policy_actions', payload={'decision':decision})
+            with job_scope(db, parent):
+                with pytest.raises(FrameworkError) as failed:
+                    runner.run(hit, mode='fake', parser_config=c['config'])
+                assert len(gets) == 1
+                if guard in {'unknown', 'prepared'}:
+                    profile, prepared = _prepared()
+                    ops = OperationService(db.conn); ops.initialize()
+                    ops.prepare('original-unresolved', job_id=parent, kind='fixture', profile=profile,
+                        prepared=prepared, request={'system':'system', 'user':'user',
+                                                    'prepared':prepared.model_dump(mode='json')})
+                    if guard == 'unknown':
+                        ops.claim('original-unresolved')
+                        ops.record_failure('original-unresolved', 1, FrameworkError('outcome_unknown', 'Fixed lost receipt'))
+                elif guard == 'active':
+                    start_job(db, kind='original-inflight-child', phase='fixture', payload={})
+                task = ({'action':'admit_evidence', 'target':c['selected']['second'],
+                         'parameters':{'hit_id':c['selected']['second']}} if guard == 'other_source' else decision)
+                error = (FrameworkError('resource_not_authorized', 'Missing authorization')
+                         if guard == 'authorization' else failed.value)
+                failure = capture(db.conn, task, view, error, job_id=parent)
+                finish_job(db, parent, status='blocked', error=str(error), result={'failure':failure})
+
+            original = {table:[dict(r) for r in db.fetchall('SELECT * FROM '+table+' ORDER BY rowid')]
+                        for table in ('jobs', 'calls', 'execution_attempts', 'events')}
+            failures = history(db.conn); budget = RuntimeService(db.conn).budget()
+            changes = db.conn.total_changes
+
+            def project(allowed):
+                projected = next(f for f in current(db.conn, view) if f['failure_id'] == failure['failure_id'])
+                assert projected['next_action'] == ('observe_and_choose' if allowed else failure['next_action'])
+                assert ('public_source_retry' in projected) is allowed
+                if allowed:
+                    assert projected['public_source_retry'] == source_reading.source_retry_basis(db.conn, hit)
+                    assert projected['public_source_retry']['attempt_count'] == 1
+                assert not projected['scientific_acceptance'] and not resolved(db.conn, failure)
+                assert db.conn.total_changes == changes
+
+            project(guard == 'due')
+            project(guard == 'due')
+            if guard == 'future':
+                wait = next(w for w in public_source_waits(db.conn) if w['source_ref'] == hit)
+                assert wait['status'] == 'waiting'
+                monkeypatch.setattr(source_reading, 'time', SimpleNamespace(time=lambda:wait['retry_at']+1))
+                project(True)
+            assert history(db.conn) == failures and RuntimeService(db.conn).budget() == budget
+            assert {t:[dict(r) for r in db.fetchall('SELECT * FROM '+t+' ORDER BY rowid')]
+                    for t in original} == original
+            assert len(gets) == 1
+    finally:
+        runner.close()

@@ -117,7 +117,7 @@ def test_historical_failure_basis_ignores_progress_only_after_frozen_hash_verifi
         job = start_job(db, kind='fixture', phase='research', payload={})
         decision = _step(db, job, view); task = recovery.subject(decision)
         assert recovery.basis(view, task) == recovery.basis(changed, task)
-        legacy = {'task': task, 'basis': recovery.basis(view, task, include_progress=True),
+        legacy = {'failure_id': 'legacy-failure', 'task': task, 'basis': recovery.basis(view, task, include_progress=True),
                   'job_id': job, 'step_id': 'review-step', 'phase': 'dispatch',
                   'next_action': 'isolate_and_replan', 'model_rounds_used': 2, 'remaining_model_rounds': 0}
         with db.conn:

@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## 公开来源重试与任务隔离（X146，2026-11-05）
+
+public_source_waits/source_retry_basis 继续独占公开 GET 的到期时间、来源身份、已用次数和技术修复依据。failure_recovery.current 对 dispatch 阶段的单一 admit_evidence 来源失败，仅在 isolated_branch 确认原分支已结束且没有未决 R2 操作、原生来源回执允许重试时投影为 observe_and_choose，并附 public_source_retry。旧失败仍在原账本上，未被标为已解决或科学接受。
+
+这替换了“同一来源的 alternate_source 失败永久否决后续读取”的冲突行为。未来 Retry-After、访问挑战、次数耗尽、其他来源、授权失败、活动子任务以及 prepared/unknown 操作继续阻塞；seek_evidence、Reviewer 等其他任务的隔离和恢复机制不变。
+
 ## 通用工程恢复契约（X145，2026-11-05）
 
 Reviewer 的容量/执行控制等待向 R2 传播，保留 reserved 槽位、原 job、call 和 FIFO ticket，由 run_bundle 的现有 recover_bundle 路径续接。明确失败的传输仍记录原失败，真正 unknown 保持占款与防重发。来源任务按存储 paper 复用 keyed_lock；同一 execution、不同 evidence_target 且账本证明零 attempt 的 prepared 请求互不冒充，使用各自操作和结果。相同目标等待原操作；未知或历史来源工作仍受恢复边界保护。

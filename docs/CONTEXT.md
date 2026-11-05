@@ -2,6 +2,8 @@
 
 ## 2026-11-05：三项通用工程修复（X145，离线完成）
 
+源码 `4f9fb32337` 已完成离线验证，证据见 [X145 验收记录](../evaluation/manifests/engineering-recovery-20261105.json)。
+
 用户授权修复等待/恢复衔接、观察器误封存、来源修订依赖三项工程问题。复用 R2 原操作与恢复、共享容量、来源锁和现有 author 契约；不修改 rubrics、Policy/proposer/Plan 指导，不启动付费调用，不恢复任何已封存 run。
 
 旧实现把 `prepared` 容量等待当作 Review `unknown`；按来源的防重复规则也阻止同一执行内不同证据目标的独立请求。新实现保留 Reviewer reserved 槽位以续接原操作，来源检查按实际发送记录区分等待和未知，按存储论文身份复用锁。观察器发现 worker 退出后重读原生状态再决定封存。

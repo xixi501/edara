@@ -39890,7 +39890,7 @@
     {
       "feature_id": "P333-X145",
       "title": "Native wait recovery, coherent batch sealing and explicit motivation revision",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -39954,8 +39954,10 @@
         "observation": "User authorizes three generic engineering repair packages with offline fixed-response tests only. Sealed research records and user AGENTS.md remain unchanged."
       },
       "implementation": {
-        "boundary": "Three engineering contracts only; scientific judgment, independent Review, historical records and accounting remain native.",
-        "commits": [],
+        "boundary": "Three generic engineering contracts, accepted on offline native fixtures only. No live provider or scientific completion claim; three unrelated public-source recovery tests fail on the unchanged baseline as well.",
+        "commits": [
+          "4f9fb3233773158ad361a4b558c21327ffae3163"
+        ],
         "paths": [
           "src/edara/framework/research/reviews.py",
           "src/edara/framework/scout/admission.py",
@@ -39992,10 +39994,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "4f9fb3233773158ad361a4b558c21327ffae3163",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/engineering-recovery-20261105.json",
+        "schema_version": "edara.engineering-recovery-validation/v1",
+        "sha256": "e2faf452035e340f5cbb1eaed10f28a5243bed4b4432e36e224f71f4fdb7fd21",
+        "verdict": true,
+        "verdict_field": "offline_boundaries"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "4f9fb3233773158ad361a4b558c21327ffae3163"
+        ],
         "preserve_evidence": true
       }
     }

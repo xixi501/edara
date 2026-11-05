@@ -2,6 +2,8 @@
 
 ## 通用工程恢复离线验收（X145，2026-11-05）
 
+验收绑定源码 `4f9fb32337`，详见 [完整结果与已知失败](manifests/engineering-recovery-20261105.json)。
+
 以临时数据库和固定响应复现并验证容量等待原操作恢复、同来源不同目标隔离、unknown 禁止旁路、观察器终态竞争、显式 motivation 依赖修订及紧凑诊断。使用项目 test_runner，记录失败复现及相邻回归；不操作真实研究库、不启动付费模型。新文件 `tests/framework/test_engineering_recovery.py` 的 8 项、观察器竞争的 3 项均通过；并发与 Registry 组合 56 项通过，主链消费者组合 99 项通过。相邻组合最初 165 通过/4 失败，其中新测试夹具缺少 mandate 已补齐并复验，另外 3 项 `test_public_source_wait.py` 失败在未修改的 6b51f7b 基线也复现。保留每次真实结果，不把补验拼成一次全绿运行。此验收证明工程边界，不替代新批次可靠性或 Plan 科学质量验证。
 
 ## AI Idea Bench 2025 开发试跑（X144，2026-11-05）

@@ -40014,7 +40014,7 @@
     {
       "feature_id": "P333-X146",
       "title": "Receipt-bound public source retry after task isolation",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40076,7 +40076,9 @@
       },
       "implementation": {
         "boundary": "Existing source receipt authority and task-isolation projection only; no scientific rule, new retry authority or historical data mutation. Adjacent test maintenance aligns four obsolete terminal-failure assertions with the existing task-isolation contract and supplies the required identity in one historical-review fixture; no runtime behavior changes for those tasks.",
-        "commits": [],
+        "commits": [
+          "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6"
+        ],
         "paths": [
           "src/edara/framework/policy/failure_recovery.py"
         ]
@@ -40105,10 +40107,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/public-source-recovery-20261105.json",
+        "schema_version": "edara.public-source-recovery-validation/v1",
+        "sha256": "77d93a9da183b1968930bfd7db11e4c90c0a1b1bfd05074bb6369ded0016f2fb",
+        "verdict": true,
+        "verdict_field": "offline_boundaries"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6"
+        ],
         "preserve_evidence": true
       }
     }

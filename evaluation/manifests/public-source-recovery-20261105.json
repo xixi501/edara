@@ -1,0 +1,194 @@
+{
+  "schema_version": "edara.public-source-recovery-validation/v1",
+  "feature_id": "P333-X146",
+  "offline_boundaries": true,
+  "boundary": "Fixed provider/HTTP fixtures and disposable databases only; no paid calls, sealed run recovery, rubric edits or scientific guidance changes.",
+  "baseline_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65",
+  "bound_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6",
+  "diagnosis": {
+    "original_three": "One system defect: failure isolation vetoed a retry_ready source receipt, preventing the second GET.",
+    "evidence": {
+      "attempt_count": 1,
+      "source_status": "retry_ready",
+      "menu_blocker": "task_isolated_after_recovery",
+      "failure_category": "source_unavailable",
+      "failure_next_action": "alternate_source"
+    },
+    "unchanged_original_test_assertions": {
+      "test_completed_source_failure_gets_one_new_technical_basis_after_rewrite_fix": true,
+      "test_one_source_wait_keeps_other_selected_reads_and_retry_bound": true
+    },
+    "adjacent_five": "Pre-existing test defects: four obsolete execution-wide failure expectations and one handcrafted fixture missing failure_id.",
+    "failure_identity_required_since_commit": "4ccfdcb37acfa27837953d7d8198017c6446ffde"
+  },
+  "validation_runs": [
+    {
+      "log_name": "baseline.log",
+      "log_sha256": "e9824d648821f4e703599f68f46b440c59761ad3873adfcab9a4fc0b2e9ffb02",
+      "passed": 0,
+      "failed": 3,
+      "interpretation": "Original three failures reproduced on unchanged baseline.",
+      "runner": "python tools/test_runner.py run -- -q --tb=short",
+      "tests": [
+        "tests/framework/test_public_source_wait.py::test_completed_source_failure_gets_one_new_technical_basis_after_rewrite_fix",
+        "tests/framework/test_public_source_wait.py::test_one_source_wait_keeps_other_selected_reads_and_retry_bound[retry_after]"
+      ],
+      "source_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65",
+      "test_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65"
+    },
+    {
+      "log_name": "repair-three.log",
+      "log_sha256": "d28e172ca764032d75e815509e23f7fd849eb629057a0d7176425a8d23931e17",
+      "passed": 3,
+      "failed": 0,
+      "interpretation": "Original three tests pass with the production fix; their assertions remain unchanged.",
+      "runner": "python tools/test_runner.py run -- -q --tb=short",
+      "tests": [
+        "tests/framework/test_public_source_wait.py::test_completed_source_failure_gets_one_new_technical_basis_after_rewrite_fix",
+        "tests/framework/test_public_source_wait.py::test_one_source_wait_keeps_other_selected_reads_and_retry_bound[retry_after]"
+      ],
+      "source_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6",
+      "test_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65"
+    },
+    {
+      "log_name": "source-tests.log",
+      "log_sha256": "965ee8e2131ab589ce0fce906e80ee3dd53c28a7abc564f31b04a399ab82ba77",
+      "passed": 15,
+      "failed": 0,
+      "interpretation": "Original seven source tests plus eight new permission and read-only projection cases.",
+      "runner": "python tools/test_runner.py run -- -q --tb=short",
+      "tests": [
+        "tests/framework/test_public_source_wait.py"
+      ],
+      "source_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6",
+      "test_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6"
+    },
+    {
+      "log_name": "adjacent-baseline.log",
+      "log_sha256": "e3ee6b37276a6ec701a5df1f400688ed468849be289eac5bb1bea82084621a30",
+      "passed": 14,
+      "failed": 5,
+      "interpretation": "Five neighboring failures reproduced on an isolated archive of the original baseline.",
+      "runner": "python tools/test_runner.py run -- -q --tb=short",
+      "tests": [
+        "tests/framework/test_policy_failure_projection.py",
+        "tests/framework/test_review_failure_scope.py"
+      ],
+      "source_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65",
+      "test_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65"
+    },
+    {
+      "log_name": "fixture-maintenance.log",
+      "log_sha256": "8d1f4c2cf5790f70be04d42b970b7b6b264a3835218c34311933d0fe7ad3ac0a",
+      "passed": 19,
+      "failed": 0,
+      "interpretation": "Four assertions aligned to existing task isolation; one historical fixture supplied its required failure identity. No related production changes.",
+      "runner": "python tools/test_runner.py run -- -q --tb=short",
+      "tests": [
+        "tests/framework/test_policy_failure_projection.py",
+        "tests/framework/test_review_failure_scope.py"
+      ],
+      "source_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6",
+      "test_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6"
+    },
+    {
+      "log_name": "adjacent.log",
+      "log_sha256": "a79f3e991972b7064a1a06904316c01a907ac6468811e3ca05c83e6005dbf754",
+      "junit_name": "adjacent.xml",
+      "junit_sha256": "72f407bf25572a9439033c979740d4691ad7a15e258647c7cea1d5bdab7428a8",
+      "passed": 152,
+      "failed": 5,
+      "skipped": 0,
+      "runner": "python tools/test_runner.py run -- -q --tb=short",
+      "tests": [
+        "tests/framework/test_public_pdf_admission.py",
+        "tests/framework/test_public_pdf_landing.py",
+        "tests/framework/test_policy_failure_projection.py",
+        "tests/framework/test_search_failure_isolation.py",
+        "tests/framework/test_review_failure_scope.py",
+        "tests/framework/test_selected_source_wait_recovery.py",
+        "tests/framework/test_route_continuation.py",
+        "tests/framework/test_core_source_recovery.py",
+        "tests/framework/test_source_boundary_acquisition.py",
+        "tests/framework/test_engineering_recovery.py",
+        "tests/framework/test_fresh_topic_workflow.py"
+      ],
+      "source_commit": "5ce48e80aac668eb3ff6c0c3662f87b5001c07b6",
+      "test_commit": "f7fe0370cf25a6af34556d7167f36771db2fed65",
+      "failed_nodeids": [
+        "tests/framework/test_policy_failure_projection.py::test_presend_capacity_failure_finishes_current_decision_job_and_step[context_capacity]",
+        "tests/framework/test_policy_failure_projection.py::test_presend_capacity_failure_finishes_current_decision_job_and_step[capacity_override]",
+        "tests/framework/test_policy_failure_projection.py::test_presend_capacity_failure_finishes_current_decision_job_and_step[model_not_ready]",
+        "tests/framework/test_policy_failure_projection.py::test_new_failure_does_not_backfill_an_older_failed_runs_active_step",
+        "tests/framework/test_review_failure_scope.py::test_historical_failure_basis_ignores_progress_only_after_frozen_hash_verification"
+      ],
+      "interpretation": "Collected before neighboring test maintenance. All five failures are reproduced on the unmodified baseline and resolved by the separate 19-test maintenance run; this 157-test run itself is not claimed green."
+    }
+  ],
+  "implementation_contracts": [
+    "Only a dispatch-stage, single-source admit_evidence failure can use this projection.",
+    "Existing isolated_branch must prove the original branch ended, remains in the current round and has no unresolved operations.",
+    "Existing source_retry_basis supplies due time, source identity, original receipt hash and the unchanged maximum of three download attempts.",
+    "The original failure remains unresolved and immutable; a retry is new technical input, never scientific acceptance.",
+    "No new downloader, retry counter, state store, resumption command or model invocation is introduced.",
+    "Future Retry-After, exhausted attempts, access challenges, wrong source, authorization failure, active descendants and prepared/unknown operations remain fenced."
+  ],
+  "source_sha256": {
+    "src/edara/framework/policy/failure_recovery.py": "1bb5eb055a17ce6e413d5cac83797bb45f4ac428b50013900238ff65e34d8f7e"
+  },
+  "test_sha256": {
+    "tests/framework/test_public_source_wait.py": "153c81feefde53d419b71054a8238df40ba289c23de967a49d37d9ab1dea5239",
+    "tests/framework/test_policy_failure_projection.py": "940c8b4483a6c6e41a359918bdd2006920fdb0f995746342a55b165bbc0880e2",
+    "tests/framework/test_review_failure_scope.py": "23d8c2f7454adb926386bd0f51d699130a2cfa54dc8d1c1e26137437f52c9c28"
+  },
+  "reused_source_sha256": {
+    "src/edara/framework/policy/source_reading.py": "b454c832418bdf9dcef74560317e1a7cf8279ec943b65c47cef8e3cb8a7bc846",
+    "src/edara/framework/policy/science.py": "2aad10d1eb7a54c9e027c0db215451e5c3209fec8a3d0b8520761acd3d78427b"
+  },
+  "protected_files_unchanged": true,
+  "sealed_research_records_touched": false,
+  "paid_calls": 0,
+  "live_downloads": 0,
+  "unverified": [
+    "Real provider/network behavior and scientific quality or universal Plan completion are not established by fixed-response workflows."
+  ],
+  "protected_file_sha256": {
+    "AGENTS.md": "8eebb4bff94574d39a63de378b53e7401dbbc488d4c56ed8bce8c540ea07da80",
+    "src/edara/framework/policy/guidance.py": "0c045df3f9133b6491850c1320b6f8f5d4cf03c6a654960b9a2c7adbb2c489f1",
+    "src/edara/framework/research/rubrics.py": "996681c217c39a6a9d0499ade7cf577ea59747f6c4a413d44a48d226eb66d686",
+    "src/edara/framework/policy/plan_revision.py": "bde00fec9c3f686e97a8f89be52541a79e2a674a320b4aa3075f05a764f4b65c"
+  },
+  "full_workflow_regression": {
+    "passed": 15,
+    "failed": 0,
+    "test_file": "tests/framework/test_fresh_topic_workflow.py",
+    "test_sha256": "d270e6866735774a543a759b775be52f676cb580a3c155d44694b22fe024fdfc",
+    "nodeids": [
+      "test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan",
+      "test_parallel_fresh_topics_keep_reprocessing_and_plan_terminals_isolated",
+      "test_bounded_core_sources_keep_all_core_gate_and_reach_first_plan",
+      "test_focused_parallel_fresh_round_reaches_first_plan[ordinary]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[source-recovery]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[atom-source-recovery]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[failed-batch-recovery]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[arxiv-redirect]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[empty-collection]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[multiple-gaps]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[delivery-boundaries]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[core-progress]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[source-rejection]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[review-syntax]",
+      "test_focused_parallel_fresh_round_reaches_first_plan[batch-claim]"
+    ],
+    "boundary": "Existing fixed-response workflow fixtures reaching independently reviewed Plan; not real scientific evaluation."
+  },
+  "remaining_failures_in_validated_scope": [],
+  "aggregation": "Phased validation with explicit baseline failures and corrected reruns; counts overlap and must not be summed as independent cases.",
+  "only_production_path_changed": [
+    "src/edara/framework/policy/failure_recovery.py"
+  ],
+  "prior_acceptance_unchanged": {
+    "path": "evaluation/manifests/engineering-recovery-20261105.json",
+    "sha256": "e2faf452035e340f5cbb1eaed10f28a5243bed4b4432e36e224f71f4fdb7fd21"
+  }
+}

@@ -8,6 +8,8 @@
 
 新候选指导为 `goal-context/v6` 和 `stage-rubrics/v7`，仅在新冻结配置显式选择后使用；scope v2、模型角色及旧指导不变。校准当前错误与待验证假设、最简单反例、反证适用范围和 proposer 的上游一致性。固定响应测试验证机制与原评审边界，尚未证明真实模型判断改善。
 
+代码与离线验收已完成，详见 [修复和补验记录](evaluation/manifests/plan-recovery-delivery-calibration-20261105.json)。尚未启动新一轮真实运行。
+
 ## 公开来源恢复修复（2026-11-05，X146）
 
 进一步修复任务隔离错误拦截合法下载重试的问题：仅在原任务已结束、账本无未决操作且原生回执允许重试时重新开放读取。原 3 项失败断言不变后通过，次数、到期时间和 unknown 边界保留。没有真实联网运行、付费调用或科研指导修改。详见 [X146 离线验收](evaluation/manifests/public-source-recovery-20261105.json)。

@@ -40127,7 +40127,7 @@
     {
       "feature_id": "P333-X147",
       "title": "Isolated recovery and immutable screening continuation",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40178,7 +40178,13 @@
       },
       "implementation": {
         "boundary": "Retire obsolete unsent work with durable R2 proof and claim fencing; preserve live/unknown calls; continue frozen screening packets and retain new hits; recover typed raw source drafts and report exact schema leaves; check seed document identity.",
-        "commits": [],
+        "commits": [
+          "d653e4341b485fecaf33089d354786b1d23db29c",
+          "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
+          "81b3789687613abc4c6bdb717f5de993ea0ba037",
+          "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
+          "6386e7eba7be9c80d199514c8a6147335148d292"
+        ],
         "paths": [
           "src/edara/framework/bench/aiib.py",
           "src/edara/framework/bench/aiib_batch.py",
@@ -40222,20 +40228,40 @@
             "evidence_field": "offline_boundaries",
             "operator": "eq",
             "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "6386e7eba7be9c80d199514c8a6147335148d292",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/plan-recovery-delivery-calibration-20261105.json",
+        "schema_version": "edara.plan-recovery-delivery-validation/v1",
+        "sha256": "19b78b76576f40ec4c024b6112bb06127df2794129d9196d684503c5a25dbf8e",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "d653e4341b485fecaf33089d354786b1d23db29c",
+          "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
+          "81b3789687613abc4c6bdb717f5de993ea0ba037",
+          "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
+          "6386e7eba7be9c80d199514c8a6147335148d292"
+        ],
         "preserve_evidence": true
       }
     },
     {
       "feature_id": "P333-X148",
       "title": "Repair-first complete Plan delivery and resumable user decisions",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40286,7 +40312,13 @@
       },
       "implementation": {
         "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
-        "commits": [],
+        "commits": [
+          "d653e4341b485fecaf33089d354786b1d23db29c",
+          "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
+          "81b3789687613abc4c6bdb717f5de993ea0ba037",
+          "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
+          "6386e7eba7be9c80d199514c8a6147335148d292"
+        ],
         "paths": [
           "src/edara/framework/policy/plan_completion.py",
           "src/edara/framework/policy/user_wait.py",
@@ -40327,20 +40359,40 @@
             "evidence_field": "offline_boundaries",
             "operator": "eq",
             "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "6386e7eba7be9c80d199514c8a6147335148d292",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/plan-recovery-delivery-calibration-20261105.json",
+        "schema_version": "edara.plan-recovery-delivery-validation/v1",
+        "sha256": "19b78b76576f40ec4c024b6112bb06127df2794129d9196d684503c5a25dbf8e",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "d653e4341b485fecaf33089d354786b1d23db29c",
+          "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
+          "81b3789687613abc4c6bdb717f5de993ea0ba037",
+          "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
+          "6386e7eba7be9c80d199514c8a6147335148d292"
+        ],
         "preserve_evidence": true
       }
     },
     {
       "feature_id": "P333-X149",
       "title": "Stage responsibility and author fidelity calibration",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40391,7 +40443,13 @@
       },
       "implementation": {
         "boundary": "Add immutable Policy v6 and rubrics v7 guidance for current defects versus prospective uncertainty, simplest counterexamples, source-condition transfer and exact upstream comparison without changing independent scientific acceptance or scope v2.",
-        "commits": [],
+        "commits": [
+          "d653e4341b485fecaf33089d354786b1d23db29c",
+          "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
+          "81b3789687613abc4c6bdb717f5de993ea0ba037",
+          "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
+          "6386e7eba7be9c80d199514c8a6147335148d292"
+        ],
         "paths": [
           "src/edara/framework/design/stage_rubrics_v7.py",
           "src/edara/framework/policy/guidance.py",
@@ -40423,13 +40481,33 @@
             "evidence_field": "offline_boundaries",
             "operator": "eq",
             "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "6386e7eba7be9c80d199514c8a6147335148d292",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/plan-recovery-delivery-calibration-20261105.json",
+        "schema_version": "edara.plan-recovery-delivery-validation/v1",
+        "sha256": "19b78b76576f40ec4c024b6112bb06127df2794129d9196d684503c5a25dbf8e",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "d653e4341b485fecaf33089d354786b1d23db29c",
+          "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
+          "81b3789687613abc4c6bdb717f5de993ea0ba037",
+          "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
+          "6386e7eba7be9c80d199514c8a6147335148d292"
+        ],
         "preserve_evidence": true
       }
     }

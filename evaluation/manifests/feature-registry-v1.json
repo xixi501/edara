@@ -40765,7 +40765,7 @@
     {
       "feature_id": "P333-X152",
       "title": "Source dependency repair ownership and progress",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40821,7 +40821,9 @@
       },
       "implementation": {
         "boundary": "Expose exact dependency owners, require motivation replacement where relevant, reject unchanged inherited blockers before author dispatch and record actual closure changes.",
-        "commits": [],
+        "commits": [
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+        ],
         "paths": [
           "src/edara/framework/policy/search_obligations.py",
           "src/edara/framework/policy/actions.py",
@@ -40864,17 +40866,27 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/evidence-speedup-validation-20261106.json",
+        "schema_version": "edara.evidence-speedup-validation/v1",
+        "sha256": "ff142f3904eec98869d540e52d0fe17ff35f77bba79caf991600865e448b45bb",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+        ],
         "preserve_evidence": true
       }
     },
     {
       "feature_id": "P333-X153",
       "title": "Bounded batched cross-relation Critic",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40926,7 +40938,9 @@
       },
       "implementation": {
         "boundary": "Group at most four same-target packets through R2; freeze prepared inputs, reuse exact reviews, retain valid keyed judgments through at most two field correction slots, keep original scientific scope and unknown holds.",
-        "commits": [],
+        "commits": [
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+        ],
         "paths": [
           "src/edara/framework/p1b/agents.py",
           "src/edara/framework/execution/output_catalog.py",
@@ -40963,17 +40977,27 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/evidence-speedup-validation-20261106.json",
+        "schema_version": "edara.evidence-speedup-validation/v1",
+        "sha256": "ff142f3904eec98869d540e52d0fe17ff35f77bba79caf991600865e448b45bb",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+        ],
         "preserve_evidence": true
       }
     },
     {
       "feature_id": "P333-X154",
       "title": "Topic admission separate from worker capacity",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -41025,7 +41049,9 @@
       },
       "implementation": {
         "boundary": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
-        "commits": [],
+        "commits": [
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+        ],
         "paths": [
           "src/edara/framework/execution/batch.py",
           "src/edara/framework/bench/aiib_batch.py",
@@ -41078,10 +41104,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/evidence-speedup-validation-20261106.json",
+        "schema_version": "edara.evidence-speedup-validation/v1",
+        "sha256": "ff142f3904eec98869d540e52d0fe17ff35f77bba79caf991600865e448b45bb",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+        ],
         "preserve_evidence": true
       }
     }

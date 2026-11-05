@@ -1,0 +1,115 @@
+{
+  "schema_version": "edara.evidence-speedup-validation/v1",
+  "bound_commit": "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
+  "baseline_commit": "119ed83c3bbf35ab1e23c21621f5fcafd4e4d1e3",
+  "offline_boundaries": true,
+  "mechanisms_verified": true,
+  "source_files": {
+    "src/edara/framework/bench/aiib_batch.py": "18beb556b93e7f821027a17f1715b8824436bbb7a87edde989f1a8db37018cdb",
+    "src/edara/framework/bench/cli.py": "173036bb5e7eec76175fbf375b74dd9f3105c6bc5869b5de9c31468edc2bb574",
+    "src/edara/framework/execution/batch.py": "3782ebf3a9c4afba57726fe489e2d2618e0229a086b19206f5da807d9838667f",
+    "src/edara/framework/execution/output_catalog.py": "d3c988dd333f7c356578a5eaa0358b666e5cb21296aed1a6f34d78ef4376e32a",
+    "src/edara/framework/execution/shared_capacity.py": "f57d205db0ac62afa94ba3c462d7ec8ee7f91a90b1a2b80f14df6e4a5d4f80cd",
+    "src/edara/framework/p1b/agents.py": "950a114e6aba532374020ddcfbc1c6d8f8357bcf484b8be138fcc343fd5e17be",
+    "src/edara/framework/p1b/cross_review.py": "1ed1cf099b65b84c4105f2f48d9286f36a587008dfb8c8ce99a6406565bcce17",
+    "src/edara/framework/policy/actions.py": "39153a474314147040d4d5b40c14c0dbba4c464cb9a74d746a17e412c04f86df",
+    "src/edara/framework/policy/observation_projection.py": "5dd9096bd8593c29b644cd815ead0bd8acb61c99d8eccc746af9f51bd49e6460",
+    "src/edara/framework/policy/offers.py": "c547345f07c794e9193ab1dee78577137b70774b0224503ab8dcbfd8f894f122",
+    "src/edara/framework/policy/search_obligations.py": "1395dca38d0992b98f81429517a5b846c2ccdf086b54720e82f59b021024d21b"
+  },
+  "guidance_files_unchanged": {
+    "src/edara/framework/policy/authoring.py": "70ab0e8d147526b5d9a7ae0f2628df43190d60b744126c3d50361c2076ffcc07",
+    "src/edara/framework/experiments/science.py": "b6c3b9ace4ce11c8be85a39c8cc7e70d02cdcd727673403a44cb9e8099430b72",
+    "src/edara/framework/policy/guidance.py": "b058490beebb45e8f2b1e9fe674d4d5581ded8a07655130b40e126524d5d9626",
+    "src/edara/framework/design/stage_rubrics_v7.py": "6df6b322e6ab699d750179a97a57cbf75c7ddce51ac4a224c919653fc1141886",
+    "src/edara/framework/research/rubrics.py": "339eed9d450eb1fb9df02c7b7423bfea200ae755b7e22eb760b5e1d9d8ad47d2"
+  },
+  "author_guidance_assignments_equal": true,
+  "fixed_response_only": true,
+  "new_paid_calls_during_repair": 0,
+  "sealed_runs_resumed": false,
+  "scientific_quality_improvement_verified": false,
+  "live_latency_improvement_verified": false,
+  "normal_nine_relation_critic_calls": 3,
+  "two_topic_fixed_http_calls_before": 8,
+  "two_topic_fixed_http_calls_after": 6,
+  "passing_test_groups": [
+    {
+      "files": [
+        "test_candidate_source_revision.py",
+        "test_search_obligations.py",
+        "test_offer_input_contract.py",
+        "test_candidate_mainline.py"
+      ],
+      "passed": 97,
+      "boundary": "Earlier A implementation; later tests below recheck final changes"
+    },
+    {
+      "files": [
+        "test_cross_review_batch.py",
+        "test_user_wait_batch.py",
+        "test_candidate_source_revision.py",
+        "test_topic_batch.py",
+        "test_aiib_native.py"
+      ],
+      "passed": 66
+    },
+    {
+      "files": [
+        "test_aiib_native.py",
+        "test_candidate_mainline.py",
+        "test_topic_core_workflow.py",
+        "test_native_plan_entry.py"
+      ],
+      "passed": 57,
+      "seconds": 553.05
+    },
+    {
+      "files": [
+        "test_candidate_source_revision.py",
+        "test_shared_execution_capacity.py"
+      ],
+      "passed": 38,
+      "boundary": "Passed in a39-test run whose remaining old call-count assertion was updated and rerun below"
+    },
+    {
+      "files": [
+        "test_evidence_dfs_batch.py",
+        "test_cross_review_batch.py"
+      ],
+      "passed": 9,
+      "seconds": 43.36
+    },
+    {
+      "files": [
+        "test_research_delivery.py",
+        "test_search_obligations.py",
+        "test_offer_input_contract.py",
+        "test_shared_execution_capacity.py",
+        "test_atom_evidence_sources.py"
+      ],
+      "boundary": "Passed within149-pass5-fail integration; all failures separately fixed and rerun"
+    }
+  ],
+  "failed_checks_and_resolution": [
+    "New fixture used boundary rather than bounds; corrected to existing relation enum.",
+    "Request timing joined kind from execution_operations instead of calls; corrected and native observer regression passed.",
+    "Existing fixed HTTP fixture knew only singleton Critic packets; added batch protocol with same bounded judgments.",
+    "Two-topic expected8requests became6 after grouping two relations per Topic; verified per-kind SQLite receipts, updated expected count and reran.",
+    "Earlier error-text and native waiting fixture expectations were updated to actual structured diagnostics/control semantics."
+  ],
+  "runtime_closeout": {
+    "cohort": "aiib-plan-delivery-20261105-r3",
+    "reason": "operator_ended_for_process_repair",
+    "scientific_rejection": false,
+    "settled_microusd": 1630968,
+    "outstanding_microusd": 0,
+    "plan_count": 0,
+    "denominator": 4
+  },
+  "limitations": [
+    "Fixed responses prove mechanism behavior, not equal model quality or real latency.",
+    "Plan delivery may retain scientific limits; strict plan_reviewed gate is unchanged.",
+    "New live validation must use a fresh frozen cohort and pilot-first gate."
+  ]
+}

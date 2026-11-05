@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## 通用工程恢复契约（X145，2026-11-05）
+
+Reviewer 的容量/执行控制等待向 R2 传播，保留 reserved 槽位、原 job、call 和 FIFO ticket，由 run_bundle 的现有 recover_bundle 路径续接。明确失败的传输仍记录原失败，真正 unknown 保持占款与防重发。来源任务按存储 paper 复用 keyed_lock；同一 execution、不同 evidence_target 且账本证明零 attempt 的 prepared 请求互不冒充，使用各自操作和结果。相同目标等待原操作；未知或历史来源工作仍受恢复边界保护。
+
+AIIB observer 仅在 worker 不活跃后重读 BatchService 状态仍为 running 时判 worker_exited；正常 waiting/完成走原生状态分支。该观察器不拥有另一个调度器或费用账本。
+
+显式 motivation 优先于目标旧 gap，绑定所选 evidence_refs 并创建内容寻址的新 gap。旧版本、旧 gap、parent 依赖和搜索额度不改；没有显式新 motivation 的修订保持旧闭包。Policy 的紧凑数据投影保留材料依赖及精确检索状态，科学准则与 prompt 指导不变。
+
 ## X144：原生 AIIB 批次适配与失败封存（2026-11-05）
 
 真实五题的未修复限制见 [收尾摘要](../evaluation/manifests/aiib-development-closeout-20261105.json)：发送前等待会在部分 Reviewer/同源任务路径变成 unknown 阻塞；观察器的快照和线程状态分开读取存在误封存疑点；来源修订可以移除直接引用，却因固定复用 motivation 仍被依赖闭包挡住。这些是实际契约/衔接限制，不能用固定响应准备验收覆盖。

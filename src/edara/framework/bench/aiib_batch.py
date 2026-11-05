@@ -321,10 +321,15 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                 for item in state['entries']:
                     if item['entry_id'] in observer.sealed:
                         continue
+                    if item['status']=='running' and not service.workers.active(item['policy_run_id']):
+                        # A worker commits waiting/completed before leaving. Its
+                        # liveness cannot be combined with an older snapshot.
+                        item=next(e for e in service.snapshot(batch['batch_id'])['entries']
+                                  if e['entry_id']==item['entry_id'])
+                        if item['status']=='running' and not service.workers.active(item['policy_run_id']):
+                            item={**item,'status':'worker_exited'}
                     status=item['status']
                     if status in {'queued','starting','running','draining'}:
-                        if status=='running' and not service.workers.active(item['policy_run_id']):
-                            observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'worker_exited'},service=service)
                         continue
                     if status=='waiting' and capacity_wait(item,service.path):
                         continue

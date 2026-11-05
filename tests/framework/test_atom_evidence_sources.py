@@ -344,7 +344,8 @@ def test_scout_target_deduplicates_versions_and_caps_merged_providers(research, 
         runner.close()
 
 
-def test_target_unknown_selection_cannot_be_bypassed_by_new_parent(research, tmp_path, monkeypatch):
+@pytest.mark.parametrize('different_target', [False, True])
+def test_target_unknown_selection_cannot_be_bypassed_by_new_parent(research, tmp_path, monkeypatch, different_target):
     import httpx
     db, _, _ = research
     _source(db, mode="live")
@@ -360,10 +361,12 @@ def test_target_unknown_selection_cannot_be_bypassed_by_new_parent(research, tmp
     try:
         with execution_scope(db, kind="atom-fixture", config={"mode": "live"}, budget_microusd=1_000_000):
             for number in range(3):
+                current_target = (make_target(atom_binding(db.conn, 'e2'), 'support', 'Test another proposition', limits())
+                                  if number and different_target else target)
                 parent = start_job(db, kind="atom-fixture", phase="fixture", payload={"n": number})
                 with job_scope(db, parent), pytest.raises(FrameworkError) as error:
                     runner.run_sections("other", ["other-2"] if number == 2 else None, mode="live", model_config=profile.model_dump(mode="json"),
-                        budget_microusd=1_000_000, evidence_target=target)
+                        budget_microusd=1_000_000, evidence_target=current_target)
                 assert error.value.code == "outcome_unknown"
         assert len(sends) == 1
     finally:

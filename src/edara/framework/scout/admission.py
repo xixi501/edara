@@ -519,6 +519,34 @@ def _require_settled_source_calls(conn, job_id):
         raise FrameworkError(code, "Recover the original source calls before completing admission: " + ", ".join(item["call_id"] for item in pending))
 
 
+def _guard_sibling_source_call(conn, pending, context, evidence_target):
+    """Different target requests are independent; an unsent call is not unknown."""
+    from ..execution.operations import OperationService
+    from ..execution.retained_liabilities import unresolved
+    same_execution = pending['execution_id'] == context['execution_id']
+    if same_execution and pending['parent_job_id'] == context.get('parent_job_id'):
+        return  # Existing job/operation identity owns its normal recovery.
+    liabilities = unresolved(conn, job_ids=[pending['job_id']], include_not_sent=True)
+    if not liabilities:
+        return
+    identities = sorted({item['operation_id'] for item in liabilities})
+    operations = [OperationService(conn).get(identity) for identity in identities]
+    never_sent = (all(item.get('phase') == 'prepared' for item in liabilities)
+                  and all(op and not op['attempts'] and not op['raw'] for op in operations))
+    original_target = json.loads(pending['payload']).get('evidence_target')
+    if (same_execution and never_sent and original_target is not None and evidence_target is not None
+            and original_target != evidence_target):
+        return  # Own target, request, ticket and accounting; no reuse of its sibling's output.
+    uncertain = any(item.get('phase') in {'unknown', 'dispatching'}
+                    or item.get('transport_status') in {'outcome_unknown', 'dispatching'}
+                    or item.get('billing_status') == 'billing_unknown' for item in liabilities)
+    code = 'outcome_unknown' if uncertain else 'retry_waiting' if same_execution and never_sent else 'operation_work_pending'
+    error = FrameworkError(code, 'Recover the original source operation before repeating its work')
+    error.diagnostics = {'source_dependency': {'job_id':pending['job_id'],
+        'execution_id':pending['execution_id'], 'operation_ids':identities, 'never_sent':never_sent}}
+    raise error
+
+
 def source_continuation(conn, job_id, decision, original_view, current_view):
     """Only this action's new source evidence may change its recovery snapshot."""
     job, children = _source_jobs(conn, job_id, decision)
@@ -927,8 +955,17 @@ class AdmissionRunner:
 
     def _run_sections(self, paper_id, section_ids, *, mode, model_config, budget_microusd,
                       evidence_target=None, client=None):
+        from ..execution.parallel import keyed_lock
+        # Source aliases may have different search keys but the same stored
+        # paper. Reuse the existing lock at that shared extraction identity.
+        with keyed_lock(self.db.conn, 'source-sections:' + paper_id):
+            return self._run_sections_locked(paper_id, section_ids, mode=mode,
+                model_config=model_config, budget_microusd=budget_microusd,
+                evidence_target=evidence_target, client=client)
+
+    def _run_sections_locked(self, paper_id, section_ids, *, mode, model_config, budget_microusd,
+                             evidence_target=None, client=None):
         from ..execution.context import current_context, job_scope, require_job
-        from ..execution.retained_liabilities import unresolved
         from .boundary import for_workspace, require_paper
         require_paper(self.db.conn, paper_id, for_workspace(self.workspace, self.db.conn))
         from ..p1a.agents import Atomizer, RuleReviewer
@@ -941,10 +978,7 @@ class AdmissionRunner:
             for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
                     "WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections') "
                     "AND c.phase IN ('prepared','dispatching','unknown','received_raw')", (paper_id,)):
-                if not unresolved(self.db.conn, job_ids=[pending["job_id"]], include_not_sent=True):
-                    continue
-                if pending["execution_id"] != context["execution_id"] or pending["parent_job_id"] != context.get("parent_job_id"):
-                    raise FrameworkError("outcome_unknown", "Recover the original target source operation before making another request")
+                _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
         if section_ids is None:
             if evidence_target is None:
                 raise FrameworkError("section_selection_invalid", "Targetless extraction requires explicit sections")
@@ -963,11 +997,8 @@ class AdmissionRunner:
             context = current_context(self.db.conn)
             for pending in self.db.fetchall("SELECT j.* FROM jobs j WHERE j.paper_id=? AND j.kind='atomize' "
                     "AND EXISTS (SELECT 1 FROM calls c WHERE c.job_id=j.job_id AND c.phase IN ('prepared','dispatching','unknown','received_raw'))", (paper_id,)):
-                if not unresolved(self.db.conn, job_ids=[pending["job_id"]], include_not_sent=True):
-                    continue
-                if (json.loads(pending["payload"]).get("section_id") == identity and
-                        (pending["execution_id"] != context["execution_id"] or pending["parent_job_id"] != context.get("parent_job_id"))):
-                    raise FrameworkError("outcome_unknown", "Recover the original source extraction operation before making another request")
+                if json.loads(pending["payload"]).get("section_id") == identity:
+                    _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
             job = start_job(self.db, kind="atomize", phase="p1a", paper_id=paper_id,
                             payload={"section_id": identity, "text_sha256": section["text_sha256"], "purpose": "explicit_section_read",
                                      **({"evidence_target": evidence_target} if evidence_target is not None else {})},
@@ -1016,7 +1047,6 @@ class AdmissionRunner:
     def _select_target_sections(self, paper_id, evidence_target, client):
         """Freeze the whole source selection input; relevance is not acceptance."""
         from ..p1a.agents import TargetSectionSelection
-        from ..execution.retained_liabilities import unresolved
         from ..execution.context import current_context, job_scope, require_job
         from ..execution.correction import complete_validated
         from ..execution.output_catalog import contract_for_call
@@ -1030,10 +1060,7 @@ class AdmissionRunner:
         for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
                 "WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections') "
                 "AND c.phase IN ('prepared','dispatching','unknown','received_raw')", (paper_id,)):
-            if not unresolved(self.db.conn, job_ids=[pending["job_id"]], include_not_sent=True):
-                continue
-            if pending["execution_id"] != context["execution_id"] or pending["parent_job_id"] != context.get("parent_job_id"):
-                raise FrameworkError("outcome_unknown", "Recover the original target source operation before making another request")
+            _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
         limit = int(evidence_target["limits"].get("max_sections", 3))
         packet = {"evidence_target": evidence_target, "paper_id": paper_id, "sections": sections, "max_sections": limit}
         system = ("Select source sections relevant to evidence_target's proposition, mechanism, conditions and measurement. "

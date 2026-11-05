@@ -551,10 +551,25 @@ def compact_decision_observation(view, *, atom_summary=False, author_handoff_pro
             if identity and identity not in unique_evidence:
                 unique_evidence[identity] = deepcopy(evidence)
         artifact["evidence_refs"] = [e["evidence_id"] for e in original.get("evidence", []) if e.get("evidence_id")]
+        artifact['material_dependencies'] = [
+            {**_fields(m, ('kind', 'id', 'content_hash')),
+             **_fields(m.get('payload', {}), ('evidence_ids', 'mechanism_ids'))}
+            for m in original.get('materials', [])]
         artifact["eligibility"] = _fields(original.get("eligibility", {}), ("qualification", "transition", "review_bundle_id",
             "review_policy_version", "required_reviewer_count", "completed_reviewer_count", "review_completed",
             "blocking_reasons", "advisory_findings", "open_requirements", "carried_limits", "required_actions",
             "requirement_applicability"))
+        obligations = original.get('eligibility', {}).get('search_obligations')
+        if obligations is not None:
+            atoms = obligations.get('atoms', {})
+            targets = atoms.get('targets', [])
+            artifact['eligibility']['search_obligations'] = {
+                **_fields(obligations, ('protocol', 'completed', 'blocking_reasons')),
+                'atoms': {**_fields(atoms, ('completed', 'unbound')),
+                    'required_count': len(targets),
+                    'completed_atom_ids': [t['atom_id'] for t in targets if t.get('completed')],
+                    'pending_atom_ids': [t['atom_id'] for t in targets if not t.get('completed')]},
+                'detail_ref': _detail('version', original['version_id'])}
         artifact["detail_ref"] = _detail("version", original["version_id"])
         artifacts.append(artifact)
     result["research"]["artifacts"] = artifacts

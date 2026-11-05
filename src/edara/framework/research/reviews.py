@@ -894,6 +894,11 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
             raise semantic_failure(db, reviewer.client, exc, "research-review/v1") from exc
     except Exception as exc:
         code = getattr(exc, "code", "review_client_failed")
+        # Scheduling/control is not a Reviewer verdict. Keep the reserved slot
+        # and its original operation available to run_bundle/recover_bundle.
+        if code in {"retry_waiting", "resource_capacity_wait", "budget_exceeded"} or code.startswith("runtime_"):
+            from ..policy.entrypoints import raise_if_control
+            raise_if_control(exc)
         error = str(exc)
         calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
         if code in {"model_context_exceeded", "capacity_recovery_exhausted"}:

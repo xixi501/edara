@@ -128,6 +128,68 @@ def test_aggregate_budget_checked_before_any_attempt(prepared,tmp_path):
     assert not (tmp_path/'run').exists()
 
 
+@pytest.mark.parametrize('boundary', ['capacity_wait', 'completed', 'crashed'])
+def test_observer_refreshes_native_state_after_worker_exit(prepared, tmp_path, monkeypatch, boundary):
+    from edara.framework.bench import aiib_batch
+    from edara.framework.execution.batch import BatchService
+
+    class RaceWorkers(ManualWorkers):
+        def _start_thread(self, workspace, run_id, execution_id):
+            super()._start_thread(workspace, run_id, execution_id)
+            item = {'workspace':str(workspace), 'policy_run_id':run_id, 'execution_id':execution_id}
+            if len(self.launches) == 1:
+                self.first = item
+            else:
+                self.finish(item, 'completed', {'status':'inconclusive'})
+
+    workers = RaceWorkers()
+    snapshot = BatchService.snapshot
+    tick = BatchService.tick
+    ticking = []
+    raced, waited = [], []
+
+    def native_tick(service, *args, **kwargs):
+        ticking.append(True)
+        try:
+            return tick(service, *args, **kwargs)
+        finally:
+            ticking.pop()
+
+    def stale_snapshot(service, batch_id):
+        value = snapshot(service, batch_id)
+        if not ticking and not raced and hasattr(workers, 'first') and any(e['status'] == 'running' for e in value['entries']):
+            raced.append(True)
+            # The native worker publishes its final state after this snapshot
+            # and before the observer checks liveness, without timing sleeps.
+            if boundary == 'crashed':
+                workers.alive.discard(workers.first['policy_run_id'])
+            else:
+                workers.finish(workers.first, 'waiting' if boundary == 'capacity_wait' else 'completed',
+                               {'status':'retry_waiting' if boundary == 'capacity_wait' else 'inconclusive'})
+        return value
+
+    def capacity_wait(item, registry):
+        assert item['execution_id'] == workers.first['execution_id']
+        waited.append(True)
+        workers.finish(workers.first, 'completed', {'status':'inconclusive'})
+        return True
+
+    monkeypatch.setattr(BatchService, 'snapshot', stale_snapshot)
+    monkeypatch.setattr(BatchService, 'tick', native_tick)
+    monkeypatch.setattr(aiib_batch, 'capacity_wait', capacity_wait)
+    result = run_batch(prepared, tmp_path/'race', {}, mode='fake', worker_manager=workers,
+        bootstrap_options=options(), poll_seconds=0.001, total_budget_microusd=21_000_000)
+    assert result['batch_error'] is None and raced
+    first = result['cases'][0]
+    if boundary == 'crashed':
+        assert first['native']['status'] == 'worker_exited'
+    else:
+        assert first['native']['status'] != 'worker_exited'
+        assert first['native']['runtime_status'] == 'completed'
+    assert bool(waited) == (boundary == 'capacity_wait')
+    assert len(workers.launches) == 3
+
+
 def test_unknown_responsibility_not_retried_when_sealing(tmp_path):
     from tests.framework.test_topic_batch import fixture_batch
     from tests.framework.test_execution_operations import _prepare

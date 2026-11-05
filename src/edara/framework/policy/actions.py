@@ -732,17 +732,23 @@ class ResearchActions:
     def _motivation(self, decision, packet, *, persist=True):
         params = decision.get("parameters") or {}
         identity = params.get("gap_id") or (packet.get("target") or {}).get("gap_id")
-        if identity:
-            return self.research._material("gap", identity)
         motivation = params.get("motivation") or {}
+        if identity and not motivation:
+            return self.research._material("gap", identity)
         if not motivation.get("claim") or not motivation.get("reason"):
             raise FrameworkError("motivation_required", "An existing gap or explicit proposed research motivation is required")
         rq_ids = motivation.get("rq_ids", [])
         if not set(rq_ids) <= set(packet["topic"]["scope_rq_ids"]):
             raise FrameworkError("invalid_scope", "Research motivation refers outside the contract scope")
+        # Target/parent evidence remains context in the packet. An explicit
+        # motivation binds the Policy-selected basis, not every historical
+        # reference that the author can read while revising the draft.
+        selected = sorted(set(decision.get("evidence_refs", [])))
+        if not selected or not set(selected) <= {e["evidence_id"] for e in packet["evidence"]}:
+            raise FrameworkError("evidence_reference_invalid", "An explicit motivation requires delegated evidence references")
         payload = {"claim": motivation["claim"], "reason": motivation["reason"], "rq_ids": rq_ids,
                    "motif": motivation.get("motif", "proposed_research_motivation"),
-                   "evidence_ids": [e["evidence_id"] for e in packet["evidence"]]}
+                   "evidence_ids": selected}
         from .research_rounds import active_id
         if active_id(self.db.conn):
             payload['round_id'] = active_id(self.db.conn)
@@ -760,6 +766,7 @@ class ResearchActions:
         context = current_context(self.db.conn) or {}
         self.db.event("policy", "research_motivation_proposed", identity,
                       {**payload, "decision": decision, 'execution_id':context.get('execution_id'),
+                       'previous_gap_id':params.get('gap_id') or (packet.get('target') or {}).get('gap_id'),
                        'job_id':context.get('parent_job_id'),
                        'material_sha256':self.research._material('gap', identity)['content_hash']})
         return self.research._material("gap", identity)

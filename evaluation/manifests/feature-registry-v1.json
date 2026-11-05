@@ -39886,6 +39886,118 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X145",
+      "title": "Native wait recovery, coherent batch sealing and explicit motivation revision",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "The sealed development cohort exposed pre-send capacity waits misclassified as unknown, same-source sibling collisions, observer stale-state sealing, and source revisions pinned to obsolete motivation dependencies.",
+      "expected_behavior": "Resume the original known operation through native R2 recovery; fence genuinely unknown effects; refresh native state after worker exit; honor explicitly revised motivation dependencies and expose exact search blockers without changing scientific guidance.",
+      "non_goals": [
+        "No paid calls, old-run resume, scientific guidance or rubric edits, domain-specific rules, new scheduler or ledger.",
+        "Offline validation does not establish universal Plan completion or scientific quality."
+      ],
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "docs/CONTEXT.md",
+        "docs/TASKS.md",
+        "CHANGELOG.md",
+        "docs/plan.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144"
+        ],
+        "components": [
+          "Existing R2 operation recovery, shared FIFO capacity, source keyed locks, BatchService and author contracts"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "6b51f7b743b70b652f5fe1453fddf6e5f37daed8",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/research/reviews.py",
+            "sha256": "8e1b2ce86f41977ed2c351b30053962dcd570788f50e648da838fa361261ba99"
+          },
+          {
+            "path": "src/edara/framework/scout/admission.py",
+            "sha256": "4b24eb3abdb892ca0f7276ed1cef8a1f2c1eaf1e8bdc8000a8cba1ed29618c10"
+          },
+          {
+            "path": "src/edara/framework/bench/aiib_batch.py",
+            "sha256": "a7b1577649427c8d0c68d710ce9f470c075783fe2be9249050ca69e41ff2eb68"
+          },
+          {
+            "path": "src/edara/framework/policy/actions.py",
+            "sha256": "7c938de1aa216c8756721d14cf4c6fb8357821eaaca4e4b6894f2f046c26c40d"
+          },
+          {
+            "path": "src/edara/framework/policy/observation_projection.py",
+            "sha256": "95424bf7ea68bfe0631e5000dd478f39a5b249019cbf077e51af734cc1ca2b6f"
+          }
+        ],
+        "input_bundle_sha256": "9e278ac7b960a45c5f45ba052e37ae1234f91e7cd8e1a2d2b6faaeae903d2b47",
+        "observation": "User authorizes three generic engineering repair packages with offline fixed-response tests only. Sealed research records and user AGENTS.md remain unchanged."
+      },
+      "implementation": {
+        "boundary": "Three engineering contracts only; scientific judgment, independent Review, historical records and accounting remain native.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/scout/admission.py",
+          "src/edara/framework/bench/aiib_batch.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/observation_projection.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_engineering_recovery.py::test_review_capacity_wait_resumes_original_operation",
+          "tests/framework/test_engineering_recovery.py::test_unsent_sibling_source_is_not_unknown",
+          "tests/framework/test_engineering_recovery.py::test_reserved_waiting_review_remains_schedulable_by_author_router",
+          "tests/framework/test_engineering_recovery.py::test_parallel_source_targets_serialize_transport_and_reuse_own_receipts",
+          "tests/framework/test_engineering_recovery.py::test_explicit_motivation_revision_rebinds_only_selected_evidence",
+          "tests/framework/test_engineering_recovery.py::test_author_packet_keeps_history_as_context_and_delegates_new_material",
+          "tests/framework/test_engineering_recovery.py::test_compact_artifact_retains_exact_search_completion_and_unbound_dependencies",
+          "tests/framework/test_aiib_native.py::test_observer_refreshes_native_state_after_worker_exit",
+          "tests/framework/test_atom_evidence_sources.py::test_target_unknown_selection_cannot_be_bypassed_by_new_parent",
+          "tests/framework/test_candidate_source_revision.py::test_omitting_a_direct_reference_does_not_hide_its_gap_dependency"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Sealed runs remain read-only; reproducible fixtures cover the observed failure mechanisms."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

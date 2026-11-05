@@ -1,0 +1,285 @@
+{
+  "schema_version": "edara.plan-budget-cap-validation/v1",
+  "recorded_at_utc": "2026-11-05T12:50:01.434793+00:00",
+  "feature_id": "P333-X150",
+  "bound_commit": "a98337d368e5c8eb5698279aa57bcd9e7b96753c",
+  "baseline_commit": "02bc0c009152e5d722b1e1cc277e1d4a97a20286",
+  "mechanisms_verified": true,
+  "offline_boundaries": true,
+  "source_files": {
+    "src/edara/framework/policy/plan_completion.py": "d8203c94dc5c92a93081b0b63af49ca360eec367f3cbdf60a3d34e5991987484",
+    "src/edara/framework/execution/operations.py": "dee0b1abd380f64a2d1f8da59a54ae581d1ed3cbfd715aa331891feda8df28d5",
+    "tests/framework/test_plan_completion.py": "112feba517cfc5fca2955c3fde01958dc53476ffdab1a714acf5671e94a8b980",
+    "tests/framework/test_plan_budget_cap.py": "86ac37279d7c7b66290ad4a7f5d49284e8a5f8c218c9adf1eefd07f1b6733b3a",
+    "tests/framework/test_execution_operations.py": "373be76873ae38d7e230a46d9ee1fc5a7ff601933608ced70e9384f0f47342c8",
+    "tests/framework/test_output_correction.py": "4b4ed000cf193978e60b31df1810090449bcaf64928291629be2df25155810fc",
+    "tests/framework/test_model_transport_recovery.py": "94b4cbd97ab0e00e744ba711d354b3983efc8fd28e0721109f1a1aca1616054b",
+    "tests/framework/test_shared_execution_capacity.py": "d189b3ed7b7d590bd1837a1b06ea028df474a346cdd7585a1812e7f4cd1358da",
+    "tests/framework/test_policy_budget.py": "aa83b89bab393380fcb522dbc31c0c1a7103df18a90a95420d266d94a50ef6f5",
+    "tests/framework/test_user_wait_batch.py": "f15c32de1fe56419ad427ed3a58684b6affaac9cf3094da6ec3f22d5a8a2ed07",
+    "tests/framework/test_aiib_native.py": "852e917d191dc49a8e464b7ddb3acd613e237bffd1355c1a213fce204900e41e"
+  },
+  "replaced_contract": "X148 reserves every missing author at maximum context/output plus two corrections; X150 removes that aggregate guard and budget-triggered closeout. Original R2 cap and accounting remain.",
+  "retained_boundaries": [
+    "No stage allocation; all actual requests share the original topic/run limits.",
+    "Atomic R2 quotes include settled costs, outstanding holds and unknown liabilities.",
+    "Original correction authorization, concurrency and replay identities remain.",
+    "Scientific qualification still requires independent Review; partial work does not count as a complete Plan.",
+    "User, checked stagnation and exhausted engineering closeout remain within the same budget."
+  ],
+  "test_runs": [
+    {
+      "label": "targeted",
+      "tests": 17,
+      "passed": 11,
+      "failed": 6,
+      "failures": [
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_first_policy_call_uses_seven_dollar_cap_with_large_profiles[plan_reviewed]",
+          "message": "edara.framework.domain.contracts.FrameworkError: Maximum endpoint capability requires its dated verification source"
+        },
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_first_policy_call_uses_seven_dollar_cap_with_large_profiles[plan_delivered]",
+          "message": "edara.framework.domain.contracts.FrameworkError: Maximum endpoint capability requires its dated verification source"
+        },
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_optional_improvement_has_no_missing_author_allocation",
+          "message": "edara.framework.domain.contracts.FrameworkError: Maximum endpoint capability requires its dated verification source"
+        },
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_original_cap_blocks_next_request_and_never_releases_unknown[False]",
+          "message": "edara.framework.domain.contracts.FrameworkError: A budget snapshot requires the explicit maximum-capacity policy"
+        },
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_original_cap_blocks_next_request_and_never_releases_unknown[True]",
+          "message": "edara.framework.domain.contracts.FrameworkError: A budget snapshot requires the explicit maximum-capacity policy"
+        },
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_failed_output_is_charged_to_same_topic_cap",
+          "message": "edara.framework.domain.contracts.FrameworkError: Maximum endpoint capability requires its dated verification source"
+        }
+      ],
+      "evidence": [
+        {
+          "name": "targeted.log",
+          "sha256": "d7e1ad2f49c06a1a4d308f11a1501de3cfc76f585fff661d83213aec68962187"
+        },
+        {
+          "name": "targeted.xml",
+          "sha256": "bab5fd7ebb3809033e6742065a89eb3ad9127f4ab6737c4d57c4d6f7b58ae952"
+        }
+      ]
+    },
+    {
+      "label": "targeted-r2",
+      "tests": 18,
+      "passed": 16,
+      "failed": 2,
+      "failures": [
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_original_cap_blocks_next_request_and_never_releases_unknown[False]",
+          "message": "edara.framework.domain.contracts.FrameworkError: This job/kind already owns a different logical operation"
+        },
+        {
+          "test": "tests.framework.test_plan_budget_cap::test_original_cap_blocks_next_request_and_never_releases_unknown[True]",
+          "message": "edara.framework.domain.contracts.FrameworkError: This job/kind already owns a different logical operation"
+        }
+      ],
+      "evidence": [
+        {
+          "name": "targeted-r2.log",
+          "sha256": "af738559572f967872a66fe7c9d1939fbfdfcbcc4f6faf7fc49aff4f62262059"
+        },
+        {
+          "name": "targeted-r2.xml",
+          "sha256": "bcbe563f2ba701db1660be49a9c07f8133e068d5afcb89dc5f1f2cdf9fc676b0"
+        }
+      ]
+    },
+    {
+      "label": "budget-fixture-r3",
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "failures": [],
+      "evidence": [
+        {
+          "name": "budget-fixture-r3.log",
+          "sha256": "0a5face6751ac85db2c07a8e2fe379eb7cb2e17ff9697d5f5c36031b307ab33f"
+        },
+        {
+          "name": "budget-fixture-r3.xml",
+          "sha256": "4b4ebf557999b0c9dd92e6a5f4b17df5989b3c3abb3ddb2ee14267f2ae2c7d04"
+        }
+      ]
+    },
+    {
+      "label": "regression",
+      "tests": 112,
+      "passed": 112,
+      "failed": 0,
+      "failures": [],
+      "evidence": [
+        {
+          "name": "regression.log",
+          "sha256": "2d01c1bb192c112b1469c0f44a8362ec1f7046e7388b8f83e193262a4dbad168"
+        },
+        {
+          "name": "regression.xml",
+          "sha256": "9eddb30e39bd999c3e692e2e11a617af102682ffbe2a5c2a0e10e75e857f3194"
+        }
+      ]
+    },
+    {
+      "label": "actual-profile",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "failures": [],
+      "evidence": [
+        {
+          "name": "actual-profile.log",
+          "sha256": "14c485c80129db06980f323ac5787d351e95adbbd0982070c1ed73e196eb6f3a"
+        },
+        {
+          "name": "actual-profile.xml",
+          "sha256": "f86ef7cf58302ef26c9a4010336cc5b304b207c92a8f84c99940827a622d536c"
+        }
+      ]
+    }
+  ],
+  "current_acceptance": {
+    "plan_completion": 12,
+    "budget_fixtures": 6,
+    "adjacent_regression": 112,
+    "actual_frozen_profiles": 2,
+    "unique_current_tests": 132,
+    "boundary": "Different test runs; first fixture failures are retained and are not counted as passing."
+  },
+  "fixture_corrections": [
+    "Initial synthetic profiles lacked dated endpoint metadata and attached a maximum-capacity budget snapshot to a legacy fixed-output fixture.",
+    "Second synthetic request reused the same native job identity; fixed fixture payload and logical request identities, without bypassing runtime deduplication."
+  ],
+  "preparation": {
+    "included_case_count": 4,
+    "deferred_case_count": 1,
+    "seed_documents_verified": 20,
+    "model_roles_unchanged": 12,
+    "guidance": {
+      "policy": {
+        "version": "goal-context/v6",
+        "system_prompt_sha256": "0ac0b9de9c8efb0b80f66e89b467aa705e1575555f8c8f2398b959d2dd7ff04a"
+      },
+      "scope": {
+        "version": "scope-calibration/v2",
+        "prompt_sha256": "dd18848081e24d6cb59029176e924f41dca71cbe12d86da15ac1637daf38a578"
+      },
+      "rubrics": {
+        "protocol": "stage-rubrics/v7",
+        "spec_version": "edara.stage-rubrics/v7",
+        "spec_sha256": "5d2efbc13041bb67cdb0ae267ee2f82980b5b26dad0c8c48ed0d6d1c9e65a1df",
+        "library_criterion_ids": [
+          "prb-01",
+          "prb-02",
+          "bas-01",
+          "bas-02",
+          "att-01",
+          "att-02",
+          "dat-01",
+          "dat-02",
+          "ana-01",
+          "ana-02",
+          "res-01",
+          "res-02",
+          "val-01",
+          "val-02",
+          "mea-01"
+        ],
+        "stage_criterion_ids": {
+          "idea": [
+            "prb-01",
+            "prb-02",
+            "att-01",
+            "dat-01",
+            "val-02"
+          ],
+          "method": [
+            "bas-01",
+            "bas-02",
+            "att-01",
+            "att-02",
+            "dat-02",
+            "mea-01",
+            "res-01",
+            "val-01"
+          ],
+          "proposal": [
+            "prb-01",
+            "prb-02",
+            "dat-01",
+            "ana-02"
+          ],
+          "experiment_plan": [
+            "bas-02",
+            "dat-02",
+            "mea-01",
+            "ana-01",
+            "res-01",
+            "res-02",
+            "val-01",
+            "val-02"
+          ],
+          "result_assessment": [
+            "bas-02",
+            "dat-02",
+            "mea-01",
+            "ana-01",
+            "ana-02",
+            "val-01",
+            "val-02"
+          ],
+          "study_synthesis": [
+            "prb-01",
+            "prb-02",
+            "dat-01",
+            "ana-02",
+            "val-01",
+            "val-02"
+          ]
+        }
+      },
+      "stage_projection_sha256": {
+        "idea": "8d37e73b8e5411bc9e7e129537aed5445bd0d844b4cedf4c2f641d195ed1f5a2",
+        "method": "49fa2747e788409ac74515c35b5ed3690ee00bcbedcf405c6637256224d9592d",
+        "proposal": "efea7079221095cf1bb8b2e5e310f436bf9a55400b02f06791d31d80e920bff7",
+        "experiment_plan": "07a49075082b283d477c0b0796c6662b68474731870eebdb6a5a837a4a26e37f"
+      },
+      "author_guidance_source_sha256": {
+        "src/edara/framework/policy/authoring.py": "70ab0e8d147526b5d9a7ae0f2628df43190d60b744126c3d50361c2076ffcc07",
+        "src/edara/framework/policy/actions.py": "fef8b7cb0128f39863eeb87aa8d763ad34a631aacd1c13d6fc52d3f91b651b00",
+        "src/edara/framework/experiments/science.py": "b6c3b9ace4ce11c8be85a39c8cc7e70d02cdcd727673403a44cb9e8099430b72",
+        "src/edara/framework/research/rubrics.py": "339eed9d450eb1fb9df02c7b7423bfea200ae755b7e22eb760b5e1d9d8ad47d2",
+        "src/edara/framework/design/stage_rubrics_v7.py": "6df6b322e6ab699d750179a97a57cbf75c7ddce51ac4a224c919653fc1141886"
+      }
+    },
+    "tested_config_sha256": "2db36b255a64ffd8ed1d01a02de8f55c9784bcea2cc537869ab41520c54e5d22",
+    "profile_check_sha256": "b7c902e256b9d7f18735aced295617e9ce927f871922832513343fd30e3af89d",
+    "per_case_cap_microusd": 7000000,
+    "proposed_total_cap_microusd": 28000000,
+    "initial_policy_claim": "granted for both goals without HTTP transport",
+    "minimal_fixture_omission": "Only source-selection policy is absent from the synthetic contract fixture; original model profiles, prices, token parameters and budget remain unchanged.",
+    "prior_blocked_freeze_retained": true
+  },
+  "activity": {
+    "paid_model_calls": 0,
+    "new_real_runs": 0,
+    "old_runs_resumed": 0,
+    "old_run_records_modified": false,
+    "model_configuration_changed": false,
+    "guidance_changed": false
+  },
+  "limitations": [
+    "Offline mechanics and binding validation only; no guarantee of completing Plan within any topic cap.",
+    "No new real-model run, scientific quality comparison or provider invoice reconciliation."
+  ]
+}

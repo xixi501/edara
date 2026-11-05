@@ -40514,7 +40514,7 @@
     {
       "feature_id": "P333-X150",
       "title": "Shared per-topic budget without stage closeout reservations",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40565,7 +40565,9 @@
       },
       "implementation": {
         "boundary": "Remove stage closeout reservation and its trigger. Every request, including closing authors and correction, uses the existing atomic R2 topic/run cap with settled costs and outstanding/unknown liabilities. Preserve scientific gates and partial delivery at exhaustion.",
-        "commits": [],
+        "commits": [
+          "a98337d368e5c8eb5698279aa57bcd9e7b96753c"
+        ],
         "paths": [
           "src/edara/framework/policy/plan_completion.py",
           "src/edara/framework/execution/operations.py",
@@ -40604,10 +40606,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "a98337d368e5c8eb5698279aa57bcd9e7b96753c",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/plan-budget-cap-20261105.json",
+        "schema_version": "edara.plan-budget-cap-validation/v1",
+        "sha256": "9705a859e0e7f3a5e34c8a472567ca9b2d535e526badbbf2574cea686e490bda",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "a98337d368e5c8eb5698279aa57bcd9e7b96753c"
+        ],
         "preserve_evidence": true
       }
     }

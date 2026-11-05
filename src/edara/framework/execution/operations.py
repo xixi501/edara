@@ -421,8 +421,6 @@ class OperationService:
                 if previous['retry_at'] is None or self.clock() < previous['retry_at']:
                     raise FrameworkError('retry_waiting', canonical(recovery))
             quote = int(operation["prepared"]["quote"]["cost_bound_microusd"])
-            from ..policy.plan_completion import guard_optional_call
-            guard_optional_call(self.conn, context["execution_id"], context["job_id"], quote, operation_id)
             self.runtime.check_job_dependencies(context["job_id"])
             if row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"] == "output_correction":
                 from .correction import check_original_action_budget

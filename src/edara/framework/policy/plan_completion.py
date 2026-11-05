@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from ..domain.contracts import FrameworkError
-from ..execution.store import canonical, digest, has_table, row
+from ..execution.store import canonical, digest, row
 
 TARGET = 'plan_delivered'
 PROTOCOL = 'plan-completion/v1'
@@ -62,72 +62,6 @@ def draft_authority(conn, kind, parents, *, execution_id=None):
     return receipt if list(parents) == [expected] else None
 
 
-def reserve(conn, config):
-    """Conservative quote of remaining author steps and their original corrections.
-
-    The input ceiling covers unknown future material; no predicted cache discount
-    or future refund is used. This is a guard on the existing ledger, not a hold.
-    """
-    from ..domain.live import ModelProfile
-    from ..providers.capacity import quote_for
-    from ..execution.output_contract import CorrectionPolicy
-    chain = current_chain(conn)
-    costs = []
-    for kind in KINDS:
-        if kind in chain:
-            continue
-        key = 'p2_model_config' if kind in {'idea', 'method'} else 'p3_editor_model_config' if kind == 'proposal' else 'experiment_plan_model_config'
-        value = config.get(key)
-        if config.get('mode') == 'fake' and value is None:
-            costs.append({'kind':kind, 'cost_bound_microusd':0, 'mode':'fake'})
-            continue
-        if not isinstance(value, dict):
-            raise FrameworkError('plan_completion_quote_unavailable', 'Closing requires the original frozen author profiles')
-        profile = ModelProfile.model_validate(value)
-        output = profile.parameters.get('max_tokens') or profile.max_output_tokens
-        if not profile.context_window or not output:
-            raise FrameworkError('plan_completion_quote_unavailable', 'Closing needs evidenced input and output bounds')
-        correction = CorrectionPolicy(mode='author_draft').max_attempts
-        quote = quote_for(profile, profile.context_window, output)
-        costs.append({'kind':kind, 'profile_sha256':digest(value), 'input_bound':profile.context_window,
-                      'output_bound':output, 'correction_attempts':correction,
-                      'cost_bound_microusd':quote.cost_bound_microusd * (1 + correction)})
-    return {'protocol':PROTOCOL, 'steps':costs, 'cost_bound_microusd':sum(c['cost_bound_microusd'] for c in costs),
-            'authority':'existing_r2_ledger', 'new_budget_granted':False}
-
-
-def guard_optional_call(conn, execution_id, job_id, quote, operation_id=None):
-    from ..execution.service import RuntimeService
-    runtime = RuntimeService(conn)
-    execution = runtime.get_execution(execution_id)
-    if (execution['config'].get('research_tree') or {}).get('completion_target') != TARGET or not enabled(conn):
-        return
-    allowance = reserve(conn, execution['config'])
-    available = min(runtime.budget()['available_microusd'], runtime.budget('run:'+execution_id)['available_microusd'])
-    # A closing author (including its bounded corrections) consumes its own
-    # quoted step; protect the remaining authors, not a second copy of this one.
-    parent, kind = job_id, None
-    while parent:
-        job = row(conn, 'SELECT parent_job_id,kind FROM jobs WHERE job_id=?', (parent,))
-        if not job:
-            break
-        if job['kind'].startswith('policy_author_'):
-            kind = job['kind'].removeprefix('policy_author_')
-            break
-        parent = job['parent_job_id']
-    if closing(conn) and kind:
-        protected = sum(c['cost_bound_microusd'] for c in allowance['steps'] if c['kind'] != kind)
-    elif kind and kind not in current_chain(conn):
-        protected = sum(c['cost_bound_microusd'] for c in allowance['steps'] if c['kind'] != kind)
-    else:
-        protected = allowance['cost_bound_microusd']
-    if available < protected + quote:
-        error = FrameworkError('plan_completion_budget_protected', 'Optional work would consume the remaining author budget')
-        error.diagnostics = {'closing_quote':allowance, 'available_microusd':available,
-                             'next_quote_microusd':quote, 'protected_microusd':protected, 'operation_id':operation_id}
-        raise error
-
-
 def begin(conn, *, trigger, reason, basis, execution_id):
     """Append an auditable route transition after checking its stored authority."""
     from . import research_tree as tree
@@ -153,7 +87,6 @@ def begin(conn, *, trigger, reason, basis, execution_id):
         if not any(w['window_id'] == basis.get('window_id') and w['closed'] and w['family_id'] == family for w in windows) or not basis.get('no_feasible_route'):
             raise FrameworkError('plan_completion_basis_invalid', 'A checked closed strategy and Policy rationale are required')
     elif trigger == 'engineering_exhausted':
-        from .failure_recovery import history
         # The caller supplies exact stored failures, not an arbitrary exception.
         from .failure_recovery import current
         from .research_observation import snapshot
@@ -170,17 +103,6 @@ def begin(conn, *, trigger, reason, basis, execution_id):
             raise FrameworkError('plan_completion_basis_invalid', 'Repair availability must be checked before closing')
         if independent_output_work(view):
             raise FrameworkError('plan_completion_repair_available', 'Continue executable repair before closing')
-    elif trigger == 'budget_protection':
-        allowance = reserve(conn, runtime.get_execution(execution_id)['config'])
-        available = runtime.budget('run:'+execution_id)['available_microusd']
-        from ..execution.operations import OperationService
-        operation = OperationService(conn).get(basis.get('operation_id')) if basis.get('operation_id') else None
-        if not operation or operation['attempts'] or operation['execution_id'] != execution_id:
-            raise FrameworkError('plan_completion_basis_invalid', 'Budget protection needs its original unsent prepared quote')
-        next_quote = operation['prepared']['quote']['cost_bound_microusd']
-        if available >= allowance['cost_bound_microusd'] + next_quote:
-            raise FrameworkError('plan_completion_basis_invalid', 'The current quote does not threaten closing capacity')
-        basis = {**basis, 'closing_quote':allowance, 'available_microusd':available}
     elif trigger == 'user_request':
         response = row(conn, 'SELECT data_json FROM policy_science_responses WHERE response_id=?', (basis.get('response_id'),))
         answer = json.loads(response['data_json']) if response else {}
@@ -293,20 +215,14 @@ def maybe_close(loop, result):
         return False
     failures = [f for f in history(loop.db.conn) if not f.get('round_id') or f['round_id'] == loop.config.get('round_id')]
     failures = [f for f in failures if (row(loop.db.conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (f['job_id'],)) or {}).get('execution_id') == loop.execution_id]
-    budget = next((f for f in reversed(failures) if f.get('code') == 'plan_completion_budget_protected'), None)
-    if not budget and independent_output_work(fresh):
+    if independent_output_work(fresh):
         return False
-    trigger = 'budget_protection' if budget else 'engineering_exhausted'
     basis = {'failure_ids':[f['failure_id'] for f in failures], 'no_executable_repair':True}
-    if budget:
-        diagnostics = budget.get('diagnostics') or {}
-        basis.update(operation_id=diagnostics.get('operation_id'))
     try:
-        allowance = reserve(loop.db.conn, loop.config)
-        if allowance['cost_bound_microusd'] > loop._budget()['available_microusd']:
-            result['closing_budget'] = {**allowance, 'status':'insufficient', 'available_microusd':loop._budget()['available_microusd']}
-            return False
-        begin(loop.db.conn, trigger=trigger, reason=result.get('error') or 'No executable repair remains', basis=basis, execution_id=loop.execution_id)
+        # Closing authors pay from the same R2 balance, one request at a time.
+        # Do not reserve hypothetical future contexts or correction attempts.
+        begin(loop.db.conn, trigger='engineering_exhausted', reason=result.get('error') or 'No executable repair remains',
+              basis=basis, execution_id=loop.execution_id)
     except FrameworkError as error:
         result['closing_blocker'] = {'code':error.code, 'message':str(error)}
         return False

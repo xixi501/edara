@@ -24,12 +24,11 @@ def delivered(research, monkeypatch, request):
     config['author_review_routing'] = 'author-review/v1'
     if getattr(request, 'param', None) == 'calibrated':
         config['policy_guidance_version'] = 'goal-context/v6'
-    if getattr(request, 'param', None) in {'costly','boundary'}:
+    if getattr(request, 'param', None) == 'large_profiles':
         from tests.framework.test_p1a_live_ledger import _profile
-        profile = _profile().model_dump(mode='json')
-        profile['pricing']['input_microusd_per_million'] = 10_000_000 if request.param == 'costly' else 790_000
-        for key in ('p2_model_config','p3_editor_model_config','experiment_plan_model_config'):
-            config[key] = profile
+        profile = _profile().model_copy(update={'context_window':1_000_000, 'max_output_tokens':393216})
+        for key in ('p2_model_config', 'p3_editor_model_config', 'experiment_plan_model_config'):
+            config[key] = profile.model_dump(mode='json')
     monkeypatch.setattr(fixtures, 'PLAN_CONFIG', config)
     with fixtures.authorized(research) as values:
         if getattr(request, 'param', None) == 'calibrated':
@@ -181,37 +180,6 @@ def test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls
     assert tree.view(db.conn)['final_version_id']
 
 
-@pytest.mark.parametrize('delivered', ['costly'], indirect=True)
-def test_closing_quote_protects_original_budget_before_optional_send(delivered):
-    from edara.framework.execution.operations import OperationService
-    from edara.framework.execution.context import job_scope
-    from edara.framework.policy.entrypoints import start_job
-    from tests.framework.test_execution_operations import _prepared
-    db, service, contract, science, _, execution = delivered
-    choose_route(db, service, contract)
-    config = RuntimeService(db.conn).get_execution(execution['execution_id'])['config']
-    quote = delivery.reserve(db.conn, config)
-    assert [s['kind'] for s in quote['steps']] == ['method','proposal','experiment_plan']
-    assert all(s['correction_attempts'] == 2 for s in quote['steps'])
-    before = RuntimeService(db.conn).budget()
-    job = start_job(db, kind='optional-scientific-improvement', phase='policy', payload={})
-    with job_scope(db, job):
-        from edara.framework.domain.live import ModelProfile
-        from edara.framework.providers.live import prepare_call
-        from langchain_core.messages import HumanMessage, SystemMessage
-        profile = ModelProfile.model_validate(config['p2_model_config'])
-        prepared = prepare_call(profile, [SystemMessage(content='system'), HumanMessage(content='user')], [], output_limit=4096)
-        operations = OperationService(db.conn); operations.initialize()
-        operations.prepare('optional-call', job_id=job, kind='fixture', profile=profile, prepared=prepared,
-            request={'system':'system','user':'user','prepared':prepared.model_dump(mode='json')})
-        with pytest.raises(FrameworkError) as blocked:
-            operations.claim('optional-call', job_id=job)
-    assert blocked.value.code == 'plan_completion_budget_protected'
-    assert not operations.get('optional-call')['attempts']
-    assert RuntimeService(db.conn).budget() == before
-    assert quote['cost_bound_microusd'] > before['available_microusd']
-
-
 def test_exact_answer_resumes_once_without_changing_budget(delivered):
     db, _, _, science, _, execution = delivered
     runtime = RuntimeService(db.conn)
@@ -231,46 +199,17 @@ def test_exact_answer_resumes_once_without_changing_budget(delivered):
         science.respond(question['request_id'], **{**answer,'idempotency_key':'duplicate','answer':'second'})
 
 
-@pytest.mark.parametrize('delivered', ['boundary'], indirect=True)
-def test_budget_block_closes_through_original_authors_without_sending_optional_request(delivered):
-    from edara.framework.execution.operations import OperationService
-    from edara.framework.execution.context import job_scope
-    from edara.framework.policy.entrypoints import start_job, finish_job
-    from edara.framework.policy.failure_recovery import capture, history
-    from edara.framework.domain.live import ModelProfile
-    from edara.framework.providers.live import prepare_call
-    from langchain_core.messages import HumanMessage, SystemMessage
-    from edara.framework.policy.loop import PolicyLoop
-    from edara.framework.policy.dispatch import Dispatcher
-    from tests.framework.test_policy_offer_integration import ContrastAuthor
-    db, service, contract, science, _, execution = delivered
-    parent = choose_route(db, service, contract)
-    approve(db, service, parent, overrides={'rq:rq-1':'partial'})
-    profile = ModelProfile.model_validate(execution['config']['p2_model_config'])
-    prepared = prepare_call(profile, [SystemMessage(content='system'), HumanMessage(content='user')], [], output_limit=4096)
-    observation = snapshot(db.conn, execution_id=execution['execution_id'], budget_microusd=1_000_000)
-    job = start_job(db, kind='optional-improvement', phase='policy', payload={})
-    operations = OperationService(db.conn); operations.initialize()
-    with job_scope(db, job):
-        operations.prepare('unsent-optional', job_id=job, kind='fixture', profile=profile, prepared=prepared,
-            request={'system':'system','user':'user','prepared':prepared.model_dump(mode='json')})
-        with pytest.raises(FrameworkError) as guarded:
-            operations.claim('unsent-optional', job_id=job)
-        assert guarded.value.code == 'plan_completion_budget_protected'
-        capture(db.conn, {'action':'policy_selection'}, observation, guarded.value, job_id=job)
-        finish_job(db, job, status='failed', error=guarded.value)
-    author = ContrastAuthor(db)
-    dispatcher = Dispatcher(db.path.parent, mode='fake', p2_clients={'method':author}, p3_editor=author,
-        experiment_clients={'experiment_plan':PlanAuthor(db)})
-    loop = PolicyLoop(db.path.parent, object(), dispatcher, mode='fake', budget_microusd=1_000_000,
-        execution_id=execution['execution_id'], config=fixtures.PLAN_CONFIG)
-    result = {'status':'waiting_engineering'}
-    assert delivery.maybe_close(loop, result), result
-    assert delivery.closing(db.conn)['trigger'] == 'budget_protection'
-    assert loop.run()['status'] == delivery.TARGET
-    assert len(history(db.conn)) == 1
-    assert not operations.get('unsent-optional')['attempts']
-    assert RuntimeService(db.conn).budget()['limit_microusd'] == 1_000_000
+def test_budget_exhaustion_does_not_authorize_draft_delivery(delivered):
+    from types import SimpleNamespace
+    db, service, contract, _, _, execution = delivered
+    choose_route(db, service, contract)
+    before = RuntimeService(db.conn).budget()
+    with pytest.raises(FrameworkError, match='Unknown closing trigger'):
+        delivery.begin(db.conn, trigger='budget_protection', reason='No stage budget is allocated',
+            basis={}, execution_id=execution['execution_id'])
+    assert not delivery.maybe_close(SimpleNamespace(db=db), {'status':'paused_budget'})
+    assert delivery.closing(db.conn) is None
+    assert RuntimeService(db.conn).budget() == before
 
 
 def test_checked_scientific_stagnation_can_deliver_with_all_negative_reviews_retained(delivered):
@@ -304,7 +243,9 @@ def test_checked_scientific_stagnation_can_deliver_with_all_negative_reviews_ret
     assert service.eligibility(plan['version_id'])['qualification'] != 'eligible'
 
 
+@pytest.mark.parametrize('delivered', [None, 'large_profiles'], indirect=True)
 def test_exhausted_engineering_uses_original_isolation_before_closing(delivered):
+    from types import SimpleNamespace
     from edara.framework.execution.context import job_scope
     from edara.framework.policy.entrypoints import start_job, finish_job
     from edara.framework.policy.failure_recovery import capture
@@ -333,8 +274,11 @@ def test_exhausted_engineering_uses_original_isolation_before_closing(delivered)
                 capture(db.conn, {'action':offer.action,'parameters':offer.parameters}, fresh,
                     RuntimeError('Recorded independent adapter failure'), job_id=other)
                 finish_job(db, other, status='failed', error='Recorded independent adapter failure')
-    receipt = delivery.begin(db.conn, trigger='engineering_exhausted', reason='No executable repair remains',
-        basis={'failure_ids':[failure['failure_id']], 'no_executable_repair':True}, execution_id=execution['execution_id'])
+    loop = SimpleNamespace(db=db, config=fixtures.PLAN_CONFIG, execution_id=execution['execution_id'],
+        _research_snapshot=lambda: snapshot(db.conn, execution_id=execution['execution_id'], budget_microusd=1_000_000))
+    result = {'status':'waiting_engineering', 'error':'No executable repair remains'}
+    assert delivery.maybe_close(loop, result), result
+    receipt = delivery.closing(db.conn)
     assert receipt['trigger'] == 'engineering_exhausted'
     plan = finish_chain(db, service, contract, science, parent)
     assert delivery.completeness(db.conn, plan['version_id'])['complete']

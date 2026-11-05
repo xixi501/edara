@@ -4,7 +4,7 @@
 
 待另行冻结的新 run 可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v7"`，保留 `scope_guidance_version="scope-calibration/v2"` 及原模型/角色。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。
 
-## 完整交付、收尾预算与待答问题（X148）
+## 完整交付、题目预算与待答问题（X148、X150）
 
 新配置显式选择 `plan_delivered`；旧配置、旧 run 的严格目标和指导绑定不会自动更新。批次/UI/导出分别查看 `delivery_verified`、`plan_reviewed_verified`、`scientific_qualification`、`review_completed` 和 unresolved；完整交付不代表可执行或科学通过。作者原始稿与原评审一起保留，导出不经模型润色。
 
@@ -14,7 +14,7 @@
 
 AIIB 状态使用 `batch_restart_allowed=false` 和 `sealed_case_resume_allowed=false` 明确禁止整批重启及封存题恢复；`pending_wait_continuation` 单独表示未封存等待可按原生权限续接原执行，取代含义过宽的旧 `no_resume` 标记。
 
-收尾报价是保守上界而非账户余额或新预算授权。最低费用不足会显示 `closing_budget.status: insufficient` 并保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。新行为仅离线验证，未启动下一轮五题。
+所有步骤共用原题目累计上限；不设置阶段或收尾配额。每次发送仍核对该请求报价与剩余额度，失败费用、在途和 unknown 占款照常计入。请求报价不够支付时走原 `budget_exceeded`／`paused_budget`，保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。新行为仅离线验证，未启动真实新批次。
 
 ## 通用恢复与种子身份核验（X147）
 

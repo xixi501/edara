@@ -40266,7 +40266,7 @@
         "cross-stage"
       ],
       "problem": "Strict quality prerequisites can prevent any complete Plan, and the cohort seals unanswered user requests.",
-      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
+      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
       "non_goals": [
         "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
       ],
@@ -40336,7 +40336,7 @@
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_plan_completion.py::test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls",
-          "tests/framework/test_plan_completion.py::test_budget_block_closes_through_original_authors_without_sending_optional_request",
+          "tests/framework/test_plan_completion.py::test_budget_exhaustion_does_not_authorize_draft_delivery",
           "tests/framework/test_plan_completion.py::test_checked_scientific_stagnation_can_deliver_with_all_negative_reviews_retained",
           "tests/framework/test_plan_completion.py::test_exhausted_engineering_uses_original_isolation_before_closing",
           "tests/framework/test_user_wait_batch.py::test_waiting_question_frees_worker_slot_and_answer_retains_original_identity",
@@ -40508,6 +40508,106 @@
           "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
           "6386e7eba7be9c80d199514c8a6147335148d292"
         ],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X150",
+      "title": "Shared per-topic budget without stage closeout reservations",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "The X148 aggregate worst-case author reserve exceeds a funded topic cap before its first Policy request.",
+      "expected_behavior": "Remove stage closeout reservation and its trigger. Every request, including closing authors and correction, uses the existing atomic R2 topic/run cap with settled costs and outstanding/unknown liabilities. Preserve scientific gates and partial delivery at exhaustion.",
+      "non_goals": [
+        "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X148",
+          "P333-X149"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "02bc0c009152e5d722b1e1cc277e1d4a97a20286",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/plan_completion.py",
+            "sha256": "93fc73bce05a6cc23c6fac44a68f0803feda97e2e8f37c96ca66bd1215023ad2"
+          },
+          {
+            "path": "src/edara/framework/execution/operations.py",
+            "sha256": "c2a75a8aba66f07a0a2e0d8d533215dd196b475ead6b8d65b9f7e69d36b267bb"
+          }
+        ],
+        "input_bundle_sha256": "c2fb6cedc99885b72594f97ff8581697f6a134cfdeb017b1fa5d8bac9b6c1575",
+        "observation": "User chooses one cumulative cap per topic and no stage allocation. Blocked preparation and all prior runs remain immutable; preserve AGENTS.md edit."
+      },
+      "implementation": {
+        "boundary": "Remove stage closeout reservation and its trigger. Every request, including closing authors and correction, uses the existing atomic R2 topic/run cap with settled costs and outstanding/unknown liabilities. Preserve scientific gates and partial delivery at exhaustion.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/plan_completion.py",
+          "src/edara/framework/execution/operations.py",
+          "tests/framework/test_plan_completion.py",
+          "tests/framework/test_plan_budget_cap.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_plan_completion.py::test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls",
+          "tests/framework/test_execution_operations.py::test_parallel_claims_cannot_overspend_one_shared_remainder",
+          "tests/framework/test_plan_budget_cap.py::test_first_policy_call_uses_seven_dollar_cap_with_large_profiles",
+          "tests/framework/test_plan_budget_cap.py::test_optional_improvement_has_no_missing_author_allocation",
+          "tests/framework/test_plan_budget_cap.py::test_original_cap_blocks_next_request_and_never_releases_unknown",
+          "tests/framework/test_plan_budget_cap.py::test_failed_output_is_charged_to_same_topic_cap",
+          "tests/framework/test_plan_completion.py::test_budget_exhaustion_does_not_authorize_draft_delivery"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
         "preserve_evidence": true
       }
     }

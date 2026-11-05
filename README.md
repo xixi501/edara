@@ -2,9 +2,9 @@
 
 ## 完整 Plan 与独立评审资格
 
-新冻结配置可选择 `research_tree.completion_target: plan_delivered`（`authorization_scope: research_plan`）。系统先按原 Policy 修订、补证、回退；只有记录了恢复耗尽、已核验的科研停滞、预算保护或用户明确交付选择后，才沿当前路线补齐 Method、Proposal、Plan。完整交付与独立评审通过分开报告，原 `plan_reviewed` 仍要求严格通过。不执行实验。
+新冻结配置可选择 `research_tree.completion_target: plan_delivered`（`authorization_scope: research_plan`）。系统先按原 Policy 修订、补证、回退；只有记录了恢复耗尽、已核验的科研停滞或用户明确交付选择后，才沿当前路线补齐 Method、Proposal、Plan。完整交付与独立评审通过分开报告，原 `plan_reviewed` 仍要求严格通过。不执行实验。
 
-必要的用户问题保留为等待状态，释放批次 worker 名额；通过原回答接口收到有效答复后续接同一执行。预算不会增加，已封存执行不会复活。若连最低作者步骤也无法支付，或调用持续失败、没有可用科研路线，保留部分成果及具体阻塞，不用空模板冒充 Plan。
+必要的用户问题保留为等待状态，释放批次 worker 名额；通过原回答接口收到有效答复后续接同一执行。所有阶段共用题目累计预算上限，不按阶段预留收尾费用；每次请求仍通过原 R2 报价和占款检查。预算不会增加，已封存执行不会复活。若下一次作者请求无法支付，或调用持续失败、没有可用科研路线，保留部分成果及具体阻塞，不用空模板冒充 Plan。
 
 新候选指导为 `goal-context/v6` 和 `stage-rubrics/v7`，仅在新冻结配置显式选择后使用；scope v2、模型角色及旧指导不变。校准当前错误与待验证假设、最简单反例、反证适用范围和 proposer 的上游一致性。固定响应测试验证机制与原评审边界，尚未证明真实模型判断改善。
 

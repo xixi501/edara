@@ -40192,7 +40192,9 @@
           "src/edara/framework/policy/atom_evidence.py",
           "src/edara/framework/policy/failure_recovery.py",
           "src/edara/framework/p1a/document_identity.py",
-          "src/edara/framework/p1a/pdf_identity_child.py"
+          "src/edara/framework/p1a/pdf_identity_child.py",
+          "src/edara/framework/policy/entrypoints.py",
+          "src/edara/framework/execution/batch.py"
         ]
       },
       "acceptance": {
@@ -40204,7 +40206,9 @@
           "tests/framework/test_document_identity.py::test_identity_uses_header_and_not_a_matching_reference_in_body",
           "tests/framework/test_document_identity.py::test_identity_missing_text_and_identifier_disagreement_are_not_verified",
           "tests/framework/test_document_identity.py::test_parser_preserves_explicit_virtual_environment_interpreter",
-          "tests/framework/test_document_identity.py::test_conflicting_seed_cannot_create_paid_bootstrap"
+          "tests/framework/test_document_identity.py::test_conflicting_seed_cannot_create_paid_bootstrap",
+          "tests/framework/test_recovery_lifecycle.py::test_claim_retirement_race_preserves_exact_send_and_liability",
+          "tests/framework/test_public_source_wait.py::test_batch_preserves_future_source_wait_and_resumes_only_original_due_run"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -40292,7 +40296,9 @@
           "src/edara/framework/execution/shared_capacity.py",
           "src/edara/framework/bench/aiib_batch.py",
           "src/edara/framework/research/service.py",
-          "src/edara/framework/ui/policy_api.py"
+          "src/edara/framework/ui/policy_api.py",
+          "src/edara/framework/policy/light.py",
+          "src/edara/framework/bench/aiib.py"
         ]
       },
       "acceptance": {
@@ -40302,7 +40308,12 @@
           "tests/framework/test_plan_completion.py::test_checked_scientific_stagnation_can_deliver_with_all_negative_reviews_retained",
           "tests/framework/test_plan_completion.py::test_exhausted_engineering_uses_original_isolation_before_closing",
           "tests/framework/test_user_wait_batch.py::test_waiting_question_frees_worker_slot_and_answer_retains_original_identity",
-          "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account"
+          "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account",
+          "tests/framework/test_plan_completion.py::test_qualified_plan_can_finish_delivery_goal_without_entering_closeout",
+          "tests/framework/test_plan_completion.py::test_structurally_saved_but_incomplete_plan_cannot_count_as_delivery",
+          "tests/framework/test_research_plan_workflow.py::test_single_topic_stops_at_first_qualified_plan_before_implementation",
+          "tests/framework/test_research_plan_workflow.py::test_parallel_topics_keep_independent_plan_terminals",
+          "tests/framework/test_policy_science.py::test_missing_contract_can_persist_resource_question_without_science_authority"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -40382,13 +40393,23 @@
         "boundary": "Add immutable Policy v6 and rubrics v7 guidance for current defects versus prospective uncertainty, simplest counterexamples, source-condition transfer and exact upstream comparison without changing independent scientific acceptance or scope v2.",
         "commits": [],
         "paths": [
+          "src/edara/framework/design/stage_rubrics_v7.py",
           "src/edara/framework/policy/guidance.py",
-          "src/edara/framework/research/rubrics.py"
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/research/rubrics.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/research/review_ancestry.py",
+          "src/edara/framework/research/design_comparison.py"
         ]
       },
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_stage_rubrics.py::test_full_original_rubric_reaches_each_live_shaped_stage_and_old_votes_are_preserved"
+          "tests/framework/test_stage_rubrics_v7.py::test_old_guidance_bytes_and_stage_duties_are_unchanged",
+          "tests/framework/test_stage_rubrics_v7.py::test_definition_projection_filters_scope_and_makes_no_semantic_verdict",
+          "tests/framework/test_stage_rubrics_v7.py::test_proposal_review_receives_exact_method_and_idea_without_sibling_or_votes",
+          "tests/framework/test_stage_rubrics_v7.py::test_generic_findings_retain_original_independent_gate",
+          "tests/framework/test_stage_rubrics_v7.py::test_author_uses_bound_ancestor_projection_and_new_guidance"
         ],
         "historical_backtest": {
           "applicable": false,

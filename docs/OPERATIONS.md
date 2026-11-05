@@ -1,10 +1,16 @@
 # 操作、恢复与安全边界
 
+## 新指导的显式绑定（X149）
+
+待另行冻结的新 run 可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v7"`，保留 `scope_guidance_version="scope-calibration/v2"` 及原模型/角色。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。
+
 ## 完整交付、收尾预算与待答问题（X148）
 
 新配置显式选择 `plan_delivered`；旧配置、旧 run 的严格目标和指导绑定不会自动更新。批次/UI/导出分别查看 `delivery_verified`、`plan_reviewed_verified`、`scientific_qualification`、`review_completed` 和 unresolved；完整交付不代表可执行或科学通过。作者原始稿与原评审一起保留，导出不经模型润色。
 
 查看 `pending_user_requests` 的 question/reason/options，执行代理在线时及时向用户展示，离线时写入状态快照和交接。回答走现有 research-requests responses API，须带原 request、mandate 和幂等键；原问题可用结构化 `answer: {resolution: deliver_current}` 明确选择当前方案交付。没有回答不默认选择、不超时封存。共享容量、账户冷却、账户故障和用户等待在 `waiting_details`/`shared_waits` 中区分；账户故障需操作者处理，暂停不会成为科研否决。协调器中断仍不承诺自动重启。
+
+`source_retry_waits` 保留原下载 job、操作回执、尝试次数和到期时间。正常等待不占活跃 worker；到期后调度器仅在原分支已结束、没有未决操作且仍有次数时续接同一执行。明确访问阻塞或耗尽不能凭时间重发；封存身份不会自动恢复。
 
 收尾报价是保守上界而非账户余额或新预算授权。最低费用不足会显示 `closing_budget.status: insufficient` 并保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。新行为仅离线验证，未启动下一轮五题。
 

@@ -1,5 +1,11 @@
 # 架构与制品契约
 
+## 指导校准与精确上游比较（X149）
+
+`goal-context/v6` 在 v5 上增加问题分层、最简单反例、反证迁移和上游一致性指导；`stage-rubrics/v7` 从 v6 深拷贝派生，保持 Idea／Method／Proposal／Plan 的 5／8／4／8 项职责与独立接受标准。旧提示、旧评审和旧版本绑定不变，scope v2 与模型配置未变。新版只通过显式采用生效。
+
+Proposal／Plan 的作者和 Reviewer 复用精确依赖祖先投影，追加绑定 Idea／Method 等定义；每条祖先检查版本、kind、hash 和 Topic 身份，再按现有 ScopeProjector 过滤。`design_comparison` 仅为这些已投影字段建立引用与字面差异索引，不读取邻支、旧票决或范围外材料，不自动判定科学冲突。作者自述修复不能替代独立 Review。
+
 ## 完整交付与用户等待（X148）
 
 `policy.plan_completion` 是原生 research_tree 的交付转换与报价守卫，不是第二套科研 runner 或费用账本。`plan_delivered` 与严格 `plan_reviewed` 共用 R1 作者、版本、精确依赖和原 R2 执行；记录收尾原因后，允许当前相容路线的下一个缺失作者阶段绑定未合格草稿。R2 绑定原稿 hash，科学 eligibility 保持不合格/未评审；收尾不自动重评、不调用新的 Policy 选路或额外补证。Plan 需具备完整原生结构、资源需求及 Idea→Method→Proposal→Plan 闭包，导出携带所有评审和未解决事项。
@@ -15,6 +21,8 @@
 失败分支复用 R2 `scientific_work_superseded` 回执关闭。模型 claim 和共享队列检查同一回执；只有尚无传输 attempt 的已作废操作可释放排队位置。未知结果、在途请求和占款不随分支退出清除。旧未发送操作也不能换消费者重新派发。共享等待诊断保留阻塞资源、课题、操作及票据身份。
 
 原子补证首次建立筛选 job 时即冻结输入，prepared/waiting/completed 均续接同一包。重试查询新增的命中保留在原搜索记录及 `deferred_search_hits`，供后续轮次使用；当前筛选不改变原集合。来源身份变化继续拒绝。来源原始 JSON 失败复用有界 draft correction，字段诊断附带精确路径与允许值，原错误回执保持不变。
+
+分支退出保留已结算的 partial 查询结果；只有后续显式原生 technical recovery 回执精确绑定该 job 和更高 control revision，才可撤销其派发围栏。共享槽位仍核对零 attempt；改状态、等待时间或另一执行不能取得恢复权限。合法公开来源等待由原 `source_retry_basis` 决定到期与次数，BatchService 到期后续接同一执行；未来等待不触发封存或 Plan 收尾，访问挑战、耗尽、未知及封存仍阻塞。
 
 ## 公开来源重试与任务隔离（X146，2026-11-05）
 

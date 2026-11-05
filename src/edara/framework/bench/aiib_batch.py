@@ -343,6 +343,8 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                         continue  # Native scheduler pauses only entries using the affected account.
                     if item.get('pending_user_requests'):
                         continue  # Native answer resumes this identity; no timeout or scientific default.
+                    if item.get('source_retry_waits'):
+                        continue  # The native bounded GET receipt controls the due time and next attempt.
                     if status in {'waiting','paused'} and ((item.get('budget') or {}).get('unknown_hold_microusd') or item.get('wait_reason') == 'waiting_reconciliation'):
                         continue
                     if status=='waiting' and capacity_wait(item,service.path):

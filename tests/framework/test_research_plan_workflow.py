@@ -12,6 +12,8 @@ from pathlib import Path
 import threading
 import time
 
+import pytest
+
 from edara.framework.execution.batch import BatchService
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.db import Database
@@ -80,7 +82,7 @@ class PlanWorkflowPolicy(ObservingPolicy):
             if self.barrier:self.barrier.wait(timeout=30)
         enabled=[o for o in offers if o['enabled']]
         assert not any(o['action'] in FORBIDDEN for o in enabled)
-        finish=next((o for o in enabled if o['operation']=='plan_reviewed'),None)
+        finish=next((o for o in enabled if o['operation']==observation['research_tree']['completion_target']),None)
         if finish:
             assert not any(o['action']=='author_artifact' for o in enabled)
             selected=OfferSelection(offer_id=finish['offer_id'],reason='Stop at the first exact independently qualified Plan.',
@@ -145,12 +147,12 @@ def runtime_factory(trace, instances, *, parallel=False):
     return factory
 
 
-def verify_topic(workspace, instances):
+def verify_topic(workspace, instances, target='plan_reviewed'):
     db=Database(Path(workspace)/'research.db')
     try:
         science=ResearchService(db.conn);state=tree.view(db.conn)
-        assert state['status']=='plan_reviewed'
-        assert state['completion_target']=='plan_reviewed'
+        assert state['status']==target
+        assert state['completion_target']==target
         assert state['authorization_scope']=='research_plan'
         assert active_policy(db.conn)==PLAN_POLICY
         plan=science.get_version(state['final_version_id']);qualification=science.eligibility(plan['version_id'])
@@ -176,53 +178,56 @@ def verify_topic(workspace, instances):
     finally:db.close()
 
 
-def test_single_topic_stops_at_first_qualified_plan_before_implementation(tmp_path):
+@pytest.mark.parametrize('target', ['plan_reviewed','plan_delivered'])
+def test_single_topic_stops_at_first_qualified_plan_before_implementation(tmp_path, target):
     workspace=prepare_case(tmp_path/'single','single-plan')
     trace=[];instances=[];factory=runtime_factory(trace,instances)
-    config={**CONFIG,'budget_microusd':100_000}
+    config={**CONFIG,'budget_microusd':100_000, 'research_tree':{'protocol':'priority-dfs/v1','completion_target':target}}
     runtime=factory(workspace,config)
     try:
         loop=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',budget_microusd=100_000,
             execute=True,audit_model=runtime.audit,config=config)
         result=loop.run()
-        assert result['status']=='plan_reviewed',result
-        proof=verify_topic(workspace,instances)
+        assert result['status']==target,result
+        proof=verify_topic(workspace,instances,target)
         before=runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']
         resumed=PolicyLoop(workspace,runtime.policy,runtime.dispatcher,mode='fake',budget_microusd=100_000,
             execute=True,audit_model=runtime.audit,config=config,run_id=loop.run_id,resume=True).run()
         assert resumed['status']=='completed'
         stored=RuntimeService(runtime.memory.conn).get_execution(loop.execution_id)
-        assert stored['status']=='completed' and stored['result']['status']=='plan_reviewed'
+        assert stored['status']=='completed' and stored['result']['status']==target
         assert runtime.memory.fetchone('SELECT COUNT(*) n FROM calls')['n']==before
         proof.update(replay_r2_status=stored['status'],replay_scientific_status=stored['result']['status'],replay_new_calls=0)
         from edara.framework.ui.current import snapshot
         projected=snapshot(runtime.memory.conn)
-        assert projected['policy']['research_tree']['completion_target']=='plan_reviewed'
+        assert projected['policy']['research_tree']['completion_target']==target
         assert projected['policy']['research_tree']['authorization_scope']=='research_plan'
         write_proof(tmp_path,'single-plan-proof.json',proof)
     finally:runtime.close()
 
 
-def test_parallel_topics_keep_independent_plan_terminals(tmp_path):
+@pytest.mark.parametrize('target', ['plan_reviewed','plan_delivered'])
+def test_parallel_topics_keep_independent_plan_terminals(tmp_path, target):
     workspaces=[prepare_case(tmp_path/name,name) for name in ('parallel-a','parallel-b')]
     trace=[];instances=[];manager=PolicyWorkerManager(runtime_factory=runtime_factory(trace,instances,parallel=True))
     batch=BatchService(tmp_path/'batch-registry.db',worker_manager=manager)
     try:
         batch.create({'batch_id':'fixed-plan-benchmark','authorized_total_microusd':200_000,'max_active_topics':2,
-            'entries':[{'entry_id':f'case-{i}','workspace':str(w),'allocation_microusd':100_000,'config':deepcopy(CONFIG)} for i,w in enumerate(workspaces)]},idempotency_key='fixed-plan-benchmark-create')
+            'entries':[{'entry_id':f'case-{i}','workspace':str(w),'allocation_microusd':100_000,'config':{**deepcopy(CONFIG),'research_tree':{'protocol':'priority-dfs/v1','completion_target':target}}} for i,w in enumerate(workspaces)]},idempotency_key='fixed-plan-benchmark-create')
         batch.start()
         deadline=time.monotonic()+120
         while time.monotonic()<deadline:
             result=batch.snapshot('fixed-plan-benchmark')
-            if all(e['status']=='plan_reviewed' for e in result['entries']):break
+            if all(e['status']==target for e in result['entries']):break
             if any(e['status']=='failed' for e in result['entries']):raise AssertionError(result)
             threading.Event().wait(.05)
         else:raise AssertionError(result)
-        proofs=[verify_topic(w,instances) for w in workspaces]
+        proofs=[verify_topic(w,instances,target) for w in workspaces]
         assert len({item['thread'] for item in instances})==2
         assert len([x for x in trace if x['event']=='policy_started'])==2
-        assert all(e['completion_target']=='plan_reviewed' for e in result['entries'])
+        assert all(e['completion_target']==target for e in result['entries'])
         assert all(e['goal_verified'] and e['completion_origin']=='this_execution' for e in result['entries'])
+        assert all(e['delivery_verified'] and e['plan_reviewed_verified'] for e in result['entries'])
         assert sum(e['budget']['settled_cost_microusd'] for e in result['entries'])<=200_000
         write_proof(tmp_path,'parallel-plan-proof.json',{'batch':result,'topics':proofs,'trace':trace,'real_model_calls':0})
     finally:batch.close()

@@ -686,7 +686,19 @@ class RuntimeService:
         saved = row(self.conn, "SELECT e.payload FROM events e, json_each(e.payload,'$.jobs') j "
                     "WHERE e.paper_id='execution' AND e.kind='scientific_work_superseded' "
                     "AND j.value=? ORDER BY e.rowid DESC LIMIT 1", (job_id,))
-        return json.loads(saved['payload']) if saved else None
+        if not saved:
+            return None
+        retired = json.loads(saved['payload'])
+        # Native explicit technical recovery may reactivate this exact branch.
+        # A mutable status, elapsed time or another run cannot revoke retirement.
+        for item in rows(self.conn, "SELECT result_json FROM execution_commands WHERE execution_id=? "
+                "AND kind='policy_technical_recovery' ORDER BY rowid DESC", (retired['execution_id'],)):
+            recovery = json.loads(item['result_json'] or '{}')
+            if (recovery.get('status') == 'recovered_paused'
+                    and recovery.get('control_revision', -1) > retired['control_revision']
+                    and any(j['job_id'] == job_id for j in recovery.get('prior_failure', {}).get('jobs', []))):
+                return None
+        return retired
 
     def assert_job_dispatchable(self, job_id):
         if self.supersession(job_id):
@@ -716,7 +728,7 @@ class RuntimeService:
                     if operation["transport_status"] in {"dispatching", "outcome_unknown"} and not operation.get("raw"):
                         raise RuntimeControlError("outcome_unknown", "Resolve the original operation before superseding its dependent work")
             for child in descendants:
-                if child["status"] not in {"done", "failed", "completed", "stopped"}:
+                if child["status"] not in {"done", "partial", "failed", "completed", "stopped"}:
                     self.conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=?",
                                       (reason or "runtime_inputs_changed: obsolete scientific inputs; reobserve", now(), child["job_id"]))
             receipt = {"job_id": job_id, "execution_id": job["execution_id"], "jobs": [item["job_id"] for item in descendants],

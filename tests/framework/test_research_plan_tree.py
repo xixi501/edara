@@ -313,8 +313,10 @@ def test_plan_conclusion_verifies_original_search_across_program_handoff(researc
     assert tree.view(db.conn)['status'] == 'plan_reviewed'
 
 
-def test_plan_candidate_focus_is_work_even_at_candidate_capacity(research):
+@pytest.mark.parametrize('target', ['plan_reviewed','plan_delivered'])
+def test_plan_candidate_focus_is_work_even_at_candidate_capacity(research, monkeypatch, target):
     from edara.framework.policy.light import work_available
+    monkeypatch.setitem(PLAN_CONFIG, 'research_tree', {'protocol':'priority-dfs/v1','completion_target':target})
     with authorized(research) as (db, service, contract, _, _, execution):
         idea(service, contract, 'capacity-first')
         idea(service, contract, 'capacity-second')

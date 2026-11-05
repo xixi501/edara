@@ -5,14 +5,22 @@ from ..domain.contracts import FrameworkError
 from ..execution.store import has_table, row, rows
 
 
+def _execution_id(conn, request):
+    # Questions also exist before bootstrap/R2. An answer may supply their
+    # missing scope, but cannot create an execution or initialize runtime schema.
+    if not request.get('job_id') or not has_table(conn, 'execution_state'):
+        return None
+    job = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (request['job_id'],))
+    return (job or {}).get('execution_id')
+
+
 def requests(conn, execution_id=None):
     if not has_table(conn, 'policy_science_requests'):
         return []
     result = []
     for saved in rows(conn, 'SELECT * FROM policy_science_requests ORDER BY rowid'):
         value = json.loads(saved['data_json'])
-        job = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (value.get('job_id'),))
-        identity = (job or {}).get('execution_id')
+        identity = _execution_id(conn, value)
         if execution_id and identity != execution_id:
             continue
         answer = row(conn, 'SELECT data_json FROM policy_science_responses WHERE request_id=?', (saved['request_id'],))
@@ -24,9 +32,9 @@ def requests(conn, execution_id=None):
 def require_answerable(conn, request):
     from ..execution.service import RuntimeService
     from . import research_rounds
-    job = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (request.get('job_id'),))
-    if job and job['execution_id']:
-        execution = RuntimeService(conn).get_execution(job['execution_id'])
+    identity = _execution_id(conn, request)
+    if identity:
+        execution = RuntimeService(conn).get_execution(identity)
         if execution and (execution['desired_control'] == 'stop' or execution['status'] in {'stopped','completed','failed'}):
             raise FrameworkError('request_sealed', 'A stopped or sealed execution cannot be revived by an answer')
     if request.get('round_id') != research_rounds.active_id(conn):

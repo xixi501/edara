@@ -77,18 +77,24 @@ def test_changed_public_inputs_fail_before_start(prepared,mutation,tmp_path):
     assert not (tmp_path/'run'/'launch.json').exists()
 
 
-def test_native_startup_uses_same_topic_budget_and_cannot_rerun(prepared,tmp_path):
+@pytest.mark.parametrize('target', ['plan_reviewed','plan_delivered'])
+def test_native_startup_uses_same_topic_budget_and_cannot_rerun(prepared,tmp_path,target):
     entry=aiib.load_batch(prepared)['entries'][0]
-    result=aiib.bootstrap_case(prepared,entry,tmp_path/'run',{},mode='fake',bootstrap_options=options())
+    config = {} if target == 'plan_reviewed' else {'research_tree':{'protocol':'priority-dfs/v1','completion_target':target},
+        'policy_guidance_version':'goal-context/v6','rubric_policy':'stage-rubrics/v7'}
+    result=aiib.bootstrap_case(prepared,entry,tmp_path/'run',config,mode='fake',bootstrap_options=options())
     assert result['status']=='bootstrapped'
-    assert result['config']['rubric_policy']=='stage-rubrics/v6'
+    assert result['config']['rubric_policy']==config.get('rubric_policy','stage-rubrics/v6')
+    assert result['config']['research_tree']['completion_target']==target
     initial=observe(result['workspace'])
     assert initial['budget']['limit_microusd']==aiib.CAP
     with pytest.raises(FrameworkError,match='cannot be rerun'):
-        aiib.bootstrap_case(prepared,entry,tmp_path/'run',{},mode='fake',bootstrap_options=options())
+        aiib.bootstrap_case(prepared,entry,tmp_path/'run',config,mode='fake',bootstrap_options=options())
     assert observe(result['workspace'])==initial
     request=json.loads((Path(result['workspace'])/'bootstrap-request.json').read_text())
     assert len(request['seed_inputs'])==5 and 'SECRET' not in json.dumps(request)
+    if target == 'plan_delivered':
+        assert any('unqualified design' in c for c in request['user_constraints'])
 
 
 class EndingWorkers(ManualWorkers):

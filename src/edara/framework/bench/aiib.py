@@ -207,7 +207,9 @@ def bootstrap_case(batch_path, entry, root, config, *, mode='live', bootstrap_op
         user_constraints=[
             'Develop a research idea grounded in the five supplied inspiration papers, including motivation, proposed method and a prospective experimental plan.',
             'Authorized public supplementary search and reading must satisfy the frozen identity and publication-date boundary. Exact supplied seed files are bound separately.',
-            'Work ends at an independently reviewed prospective Plan. Do not execute experiments or claim unperformed results.'],
+            ('Work ends at a complete prospective Plan, preferring independent qualification. Repair first; only the native recorded closeout may deliver an unqualified design with explicit unresolved defects. Do not execute experiments or claim unperformed results.'
+             if config['research_tree']['completion_target'] == 'plan_delivered' else
+             'Work ends at an independently reviewed prospective Plan. Do not execute experiments or claim unperformed results.')],
         out_of_scope=['Experiment execution and access to private resources.'], **options)
     publish(base / 'startup-result.json', start)
     publish(workspace / BOUNDARY_FILE, case['source_boundary'])

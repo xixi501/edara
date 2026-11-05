@@ -222,7 +222,7 @@ def start_job(db, *, kind, phase, payload, paper_id="execution", action_budget_m
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         parent = context.get("parent_job_id") or context["execution_id"]
-        statuses = "('running','blocked','done')" if reuse_terminal else "('running','blocked')"
+        statuses = "('running','blocked','waiting','done')" if reuse_terminal else "('running','blocked','waiting')"
         previous = db.fetchone("SELECT job_id,status,result FROM jobs WHERE execution_id=? AND parent_job_id=? AND phase=? "
                                "AND kind=? AND input_sha256=? AND status IN " + statuses + " ORDER BY rowid DESC LIMIT 1",
                                (context["execution_id"], parent, phase, kind, fingerprint))

@@ -76,7 +76,7 @@ def rejected_conclusions(conn, view):
 def work_available(view):
     """No new model decision is useful when only inspection/waiting remains."""
     from .offers import offers_from_view
-    plan_tree = (view.get('research_tree') or {}).get('completion_target') == 'plan_reviewed'
+    plan_tree = (view.get('research_tree') or {}).get('completion_target') in {'plan_reviewed','plan_delivered'}
     return any(o.enabled and (o.action not in {"inspect", "request_user_input", "focus_candidate"}
         or plan_tree and o.action == 'focus_candidate' and o.operation == 'activate_path')
         for o in offers_from_view(view))

@@ -360,7 +360,7 @@ class SharedCapacity:
                     raise RuntimeControlError('outcome_unknown', 'Original shared slot still belongs to its unresolved R2 operation')
                 return identity
             if prior and prior['phase'] == 'released':
-                if prior['release_reason'] not in {'local_claim_refused', 'unclaimed_owner_left'}:
+                if prior['release_reason'] not in {'local_claim_refused', 'unclaimed_owner_left', 'superseded_unsent'}:
                     raise FrameworkError('shared_capacity_released', 'A released sent attempt cannot acquire another dispatch slot')
                 facts = self._facts(prior)
                 if facts is None or facts['attempt']:

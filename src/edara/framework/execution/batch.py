@@ -357,7 +357,15 @@ class BatchService:
                 from .shared_capacity import wait_projection, account_blocks
                 result['shared_waits'] = wait_projection(self.path, identity)
                 result['account_blocks'] = account_blocks(conn, identity)
+                result['source_retry_waits'] = []
+                if execution['status'] == 'waiting' and (execution.get('result') or {}).get('status') == 'source_alternatives_exhausted':
+                    from ..policy.source_reading import public_source_waits
+                    result['source_retry_waits'] = [w for w in public_source_waits(conn)
+                        if w['execution_id'] == identity and w['retry_eligible'] and w['status'] in {'waiting','retry_ready'}]
                 result['waiting_details'] = (execution.get('result') or {}).get('diagnostics', {})
+                if result['source_retry_waits']:
+                    result['waiting_details'] = {**result['waiting_details'], 'wait_type':'source_retry',
+                        'sources':result['source_retry_waits']}
                 if result['pending_user_requests']:
                     result['waiting_details'] = {**result['waiting_details'], 'wait_type':'user_decision'}
                 result.update(execution_id=identity, policy_run_id=execution['command'].get('policy_run_id'),
@@ -519,6 +527,22 @@ class BatchService:
                         with _connect(Path(entry['workspace']) / 'research.db', write=True) as topic:
                             answered = resume_answered(topic, execution)
                         if answered:
+                            entry.update(self._topic(manifest, {**entry, 'status':'queued'}))
+                            execution = entry['_execution']
+                    if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'
+                            and not entry.get('pending_user_requests') and not execution['budget']['unknown_hold_microusd']
+                            and not execution['budget']['blocked'] and any(w['status']=='retry_ready' for w in entry.get('source_retry_waits', []))):
+                        with _connect(Path(entry['workspace']) / 'research.db', write=True) as topic:
+                            from ..policy.source_reading import source_retry_basis
+                            from ..policy.failure_recovery import isolated_branch
+                            due = [w for w in entry['source_retry_waits'] if source_retry_basis(topic,w['source_ref'])
+                                   and isolated_branch(topic,w['action_job_id'])]
+                            if due:
+                                RuntimeService(topic).control(execution['execution_id'], 'resume',
+                                    expected_control_revision=execution['control_revision'],
+                                    idempotency_key='batch-source-resume:'+execution['execution_id']+':'+str(execution['control_revision']),
+                                    reason='Original bounded public-source receipt is due; retain attempts and budget')
+                        if due:
                             entry.update(self._topic(manifest, {**entry, 'status':'queued'}))
                             execution = entry['_execution']
                     if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'

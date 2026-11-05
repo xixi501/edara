@@ -142,6 +142,60 @@ def run(case,policy,*,execution_id=None,run_id=None):
     return loop.run(),loop
 
 
+@pytest.mark.parametrize('seal', [False, True])
+def test_batch_preserves_future_source_wait_and_resumes_only_original_due_run(sources, monkeypatch, tmp_path, seal):
+    from types import SimpleNamespace
+    from edara.framework.execution.batch import BatchService
+    from edara.framework.policy import source_reading
+    from tests.framework.test_shared_execution_capacity import ManualWorkers
+
+    c=sources; db=c['db']; runtime=RuntimeService(db.conn)
+    # The fixture's one-step preparation is separate from the batch execution.
+    for execution in runtime.executions():
+        if execution['status'] not in {'completed','failed','stopped'}:
+            runtime.control(execution['execution_id'], 'stop', expected_control_revision=execution['control_revision'],
+                idempotency_key='finish-fixture:'+execution['execution_id'])
+    workers=ManualWorkers(); service=BatchService(tmp_path/'batch.db', workers)
+    manifest={'batch_id':'source-wait', 'authorized_total_microusd':CAP, 'max_active_topics':1,
+        'entries':[{'entry_id':'0', 'workspace':str(db.path.parent), 'allocation_microusd':CAP,
+                    'config':policy_config(c['record'])}]}
+    service.create(manifest, idempotency_key='create-source-wait')
+    service.tick('source-wait'); identity=workers.entries['0']['execution_id']
+    requested=[]; due=False
+    def http(request):
+        requested.append(str(request.url))
+        if '/first.pdf' in str(request.url):
+            return httpx.Response(403 if due else 202, headers={'Retry-After':'3600'}, content=b'')
+        return httpx.Response(200, content=PDF)
+    fixed_http(monkeypatch,http)
+    result,loop=run(c,Policy(),execution_id=identity,run_id='fixed-0')
+    assert result['status']=='source_alternatives_exhausted'
+    waiting=service.tick('source-wait')['entries'][0]
+    assert waiting['status']=='waiting' and waiting['waiting_details']['wait_type']=='source_retry'
+    wait=waiting['source_retry_waits'][0]
+    assert wait['status']=='waiting' and wait['attempt_count']==1
+    originals=[dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")]
+    executions=len(runtime.executions()); budget=runtime.budget()
+    if seal:
+        service.control('source-wait','0','stop',idempotency_key='explicit-seal')
+    due=True
+    monkeypatch.setattr(source_reading,'time',SimpleNamespace(time=lambda:wait['retry_at']+1))
+    state=service.tick('source-wait')['entries'][0]
+    assert state['execution_id']==identity and len(runtime.executions())==executions
+    assert runtime.budget()==budget and len(requested)==2
+    if seal:
+        assert state['status']=='stopped' and state['desired_control']=='stop'
+    else:
+        assert runtime.get_execution(identity)['status']=='queued'
+        result,_=run(c,Policy(),execution_id=identity,run_id=loop.run_id)
+        assert result['status']=='source_alternatives_exhausted'
+        final=next(w for w in public_source_waits(db.conn) if w['source_ref']==wait['source_ref'])
+        assert final['attempt_count']==2 and final['status']=='access_blocked'
+        assert len(requested)==3
+    assert [dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")][:len(originals)]==originals
+    service.close()
+
+
 @pytest.mark.parametrize('mode',['challenge','all_blocked','retry_after'])
 def test_one_source_wait_keeps_other_selected_reads_and_retry_bound(sources,monkeypatch,mode):
     c=sources;db=c['db'];requested=[]

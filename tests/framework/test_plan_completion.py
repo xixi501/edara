@@ -22,6 +22,8 @@ def delivered(research, monkeypatch, request):
     config = deepcopy(fixtures.PLAN_CONFIG)
     config['research_tree']['completion_target'] = delivery.TARGET
     config['author_review_routing'] = 'author-review/v1'
+    if getattr(request, 'param', None) == 'calibrated':
+        config['policy_guidance_version'] = 'goal-context/v6'
     if getattr(request, 'param', None) in {'costly','boundary'}:
         from tests.framework.test_p1a_live_ledger import _profile
         profile = _profile().model_dump(mode='json')
@@ -30,6 +32,9 @@ def delivered(research, monkeypatch, request):
             config[key] = profile
     monkeypatch.setattr(fixtures, 'PLAN_CONFIG', config)
     with fixtures.authorized(research) as values:
+        if getattr(request, 'param', None) == 'calibrated':
+            from tests.framework.test_stage_rubrics import adopt
+            adopt(values[1], protocol='stage-rubrics/v7')
         yield values
 
 
@@ -51,7 +56,7 @@ def user_close(db, science, execution):
         basis={'response_id':answer['response_id']}, execution_id=execution['execution_id'])
 
 
-def finish_chain(db, service, contract, science, parent):
+def finish_chain(db, service, contract, science, parent, *, resources=None):
     child = method(service, contract, parent, 'draft-method')
     tree.sync(db.conn); science.advance_research_tree()
     proposal = make_version(service, contract, 'proposal', {'title':'A prospective comparison',
@@ -62,6 +67,8 @@ def finish_chain(db, service, contract, science, parent):
     payload = PlanAuthor(db).response({'upstream':[proposal], 'mandate_version':science.mandate()['mandate_version'],
         'author_contract_version':'experiment-plan-design/v4', 'experimental_materials':{'target_rq_ids':['rq-1']}})
     payload['limitations'] = ['Upstream assumptions remain unqualified; measurement has not been performed.']
+    if resources is not None:
+        payload['resource_requirements'] = resources
     plan = make_version(service, contract, 'experiment_plan', payload, [proposal['version_id']])
     tree.sync(db.conn); science.advance_research_tree()
     return plan
@@ -77,6 +84,20 @@ def test_single_negative_review_does_not_authorize_draft_parents(delivered):
         delivery.begin(db.conn, trigger='scientific_stagnation', reason='One score was low',
             basis={'window_id':'missing','no_feasible_route':'assertion'}, execution_id=execution['execution_id'])
     assert delivery.closing(db.conn) is None
+
+
+def test_qualified_plan_can_finish_delivery_goal_without_entering_closeout(delivered):
+    db, service, contract, science, _, execution = delivered
+    plan, _ = fixtures.chain(db, service, contract, science)
+    approve(db, service, plan)
+    science.advance_research_tree()
+    assert delivery.closing(db.conn) is None
+    view = snapshot(db.conn, execution_id=execution['execution_id'], budget_microusd=1_000_000)
+    assert any(o.enabled and o.operation == delivery.TARGET for o in offers_from_view(view))
+    result = science.conclude({**fixtures.report(science, plan), 'status':delivery.TARGET})
+    assert result['delivery_verified'] and result['design_qualification'] == 'eligible'
+    tree.complete(db.conn, result)
+    assert tree.view(db.conn)['status'] == delivery.TARGET
 
 
 def test_complete_unreviewed_plan_is_delivered_without_scientific_acceptance(delivered):
@@ -123,6 +144,19 @@ def test_unanswered_request_stays_pending_and_stopped_identity_rejects_answer(de
             idempotency_key='late', answer='first')
 
 
+def test_structurally_saved_but_incomplete_plan_cannot_count_as_delivery(delivered):
+    db, service, contract, science, _, execution = delivered
+    parent = choose_route(db, service, contract)
+    user_close(db, science, execution)
+    plan = finish_chain(db, service, contract, science, parent, resources={})
+    assert delivery.completeness(db.conn, plan['version_id']) == {'complete':False,'reason':'missing_plan_section'}
+    with pytest.raises(FrameworkError):
+        science.conclude({'status':delivery.TARGET, 'version_id':plan['version_id'],
+            'mandate_version':science.mandate()['version_id'], 'reason':'Attempt incomplete delivery',
+            'scope':'Design only', 'idempotency_key':'incomplete-delivery'})
+
+
+@pytest.mark.parametrize('delivered', [None, 'calibrated'], indirect=True)
 def test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls(delivered):
     from edara.framework.policy.loop import PolicyLoop
     from edara.framework.policy.dispatch import Dispatcher

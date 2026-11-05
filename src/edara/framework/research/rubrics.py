@@ -8,6 +8,7 @@ from ..design.stage_rubrics_v3 import SPEC as CALIBRATED_SPEC, QUESTIONS as CALI
 from ..design.stage_rubrics_v4 import SPEC as EXPLAINED_SPEC, QUESTIONS as EXPLAINED_QUESTIONS, projection as explained_projection
 from ..design.stage_rubrics_v5 import SPEC as TIMED_SPEC, QUESTIONS as TIMED_QUESTIONS, projection as timed_projection
 from ..design.stage_rubrics_v6 import SPEC as INTEGRITY_SPEC, QUESTIONS as INTEGRITY_QUESTIONS, projection as integrity_projection
+from ..design.stage_rubrics_v7 import SPEC as RECOVERY_SPEC, QUESTIONS as RECOVERY_QUESTIONS, projection as recovery_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -18,7 +19,8 @@ CALIBRATED_PROTOCOL = 'stage-rubrics/v3'
 EXPLAINED_PROTOCOL = 'stage-rubrics/v4'
 TIMED_PROTOCOL = 'stage-rubrics/v5'
 INTEGRITY_PROTOCOL = 'stage-rubrics/v6'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL)
+RECOVERY_PROTOCOL = 'stage-rubrics/v7'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -163,6 +165,26 @@ an author's text, or add mandatory resources without a current scientific justif
 """
 
 
+RECOVERY_SYSTEM = """
+In existing reason/required_changes/carried_limits fields, distinguish a current logical,
+evidence or definition defect from a prospective hypothesis needing an informative test
+and from an optional enhancement. State its impact, earliest responsible stage and next
+action. Do not demand an observed positive result for a prospective claim, impose optional
+work as mandatory, or forgive a false citation merely because limitations are disclosed.
+For Method, reason through constant decisions, extreme parameters and removing the core
+mechanism: can the objective still be optimized without testing the claim? Explain a real
+degeneracy or ineffective control; this check does not require executing experiments or
+adding a fixed number of ablations. Compare counterevidence across source and proposed
+task, object, conditions and conclusion scope. An unsupported transfer remains disputed,
+not automatic universal refutation or an automatic new mandatory validation requirement.
+design_comparison indexes exact scope-projected upstream definitions and target fields.
+Its literal differences are navigation aids, not inferred scientific contradictions. Check
+faithful elaboration, new commitments and conflicting definitions independently; an author's
+claim that a repair worked is not proof. Apply the same acceptance criteria during delivery:
+complete output and disclosed limitations never automatically make an artifact eligible.
+"""
+
+
 def descriptor(protocol=PROTOCOL):
     if protocol == LEGACY_PROTOCOL:
         return {'protocol': protocol, 'spec_version': SPEC['schema_version'],
@@ -173,7 +195,8 @@ def descriptor(protocol=PROTOCOL):
         CALIBRATED_PROTOCOL: (CALIBRATED_SPEC, CALIBRATED_QUESTIONS),
         EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS),
         TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS),
-        INTEGRITY_PROTOCOL: (INTEGRITY_SPEC, INTEGRITY_QUESTIONS)}[protocol]
+        INTEGRITY_PROTOCOL: (INTEGRITY_SPEC, INTEGRITY_QUESTIONS),
+        RECOVERY_PROTOCOL: (RECOVERY_SPEC, RECOVERY_QUESTIONS)}[protocol]
     return {'protocol': protocol, 'spec_version': spec['schema_version'],
             'spec_sha256': digest(spec),
             'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
@@ -202,6 +225,8 @@ def _content(protocol, stage):
         return {'spec': timed_projection(stage), 'criterion_ids': list(TIMED_QUESTIONS[stage])}
     if protocol == INTEGRITY_PROTOCOL and stage in INTEGRITY_QUESTIONS:
         return {'spec': integrity_projection(stage), 'criterion_ids': list(INTEGRITY_QUESTIONS[stage])}
+    if protocol == RECOVERY_PROTOCOL and stage in RECOVERY_QUESTIONS:
+        return {'spec': recovery_projection(stage), 'criterion_ids': list(RECOVERY_QUESTIONS[stage])}
     return None
 
 

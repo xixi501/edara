@@ -8,7 +8,7 @@ from collections import deque
 from ..domain.contracts import FrameworkError
 
 
-def requirement_ancestors(version, get_version):
+def requirement_ancestors(version, get_version, *, include_definitions=False):
     needed = {item['responsible_version'] for item in version.get('requirements', [])
               if item.get('responsible_version')}
     supplied = {version['version_id'], *(d['version_id'] for d in version['dependencies'])}
@@ -16,7 +16,7 @@ def requirement_ancestors(version, get_version):
     pending = deque(version['dependencies'])
     seen = {version['version_id']}
     result = []
-    while needed and pending:
+    while (needed or include_definitions) and pending:
         dependency = pending.popleft()
         identity = dependency['version_id']
         if identity in seen:
@@ -30,5 +30,7 @@ def requirement_ancestors(version, get_version):
         if identity in needed:
             result.append(parent)
             needed.remove(identity)
+        elif include_definitions and identity not in supplied:
+            result.append(parent)
         pending.extend(parent['dependencies'])
     return result, sorted(needed)

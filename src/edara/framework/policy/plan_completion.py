@@ -286,6 +286,9 @@ def maybe_close(loop, result):
     from .failure_recovery import history
     from .offers import independent_output_work
     fresh = loop._research_snapshot()
+    if result.get('status') == 'source_alternatives_exhausted' and any(
+            w.get('retry_eligible') and w.get('status') in {'waiting','retry_ready'} for w in fresh.get('source_access_waits', [])):
+        return False
     if fresh.get('requests') and any(not r.get('answered') for r in fresh['requests']):
         return False
     failures = [f for f in history(loop.db.conn) if not f.get('round_id') or f['round_id'] == loop.config.get('round_id')]

@@ -804,7 +804,7 @@ class ResearchActions:
             from .experiment_actions import author_materials
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
-        from ..research.rubrics import author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL
+        from ..research.rubrics import author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL
         rubric = author_packet(self.db.conn, kind)
         if rubric:
             packet['authoring_rubrics'] = rubric
@@ -814,7 +814,7 @@ class ResearchActions:
                  ' Use the complete canonical authoring_rubrics as stage-relative design duties. ') +
                 'Keep current scientific definitions separate from future validation or resource acquisition. '
                 'Address upstream responsibility explicitly; independent Review decides adequacy.')
-            if rubric['protocol'] in {EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL} and kind in {'proposal', 'experiment_plan'}:
+            if rubric['protocol'] in {EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL} and kind in {'proposal', 'experiment_plan'}:
                 packet['authoring_guidance'] += (
                     ' Integrate the exact bound Idea, Method and authorized research questions without adding '
                     'unsupported contributions, extra populations or mandatory success promises. Preserve necessary '
@@ -822,8 +822,21 @@ class ResearchActions:
                     'self-contained mechanism and main testable prediction; keep detailed statistical rules and '
                     'operational obligations in their authoritative Plan fields. A negative result can be valid '
                     'research. Short wording does not authorize changing scope or deleting necessary validation.')
-            if rubric['protocol'] == INTEGRITY_PROTOCOL:
+            if rubric['protocol'] in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL}:
                 packet['authoring_guidance'] += rubric['spec']['stage_policy']['authoring_guidance'][kind]
+            if rubric['protocol'] == RECOVERY_PROTOCOL:
+                from ..research.review_ancestry import requirement_ancestors
+                from ..research.design_comparison import projection as comparison
+                parents = [self.research.get_version(v) for v in decision.get('parent_versions', [])]
+                bound = {'version_id':decision.get('target_version'), 'topic_contract_version':decision['contract_version'],
+                    'dependencies':[{k:v[k] for k in ('version_id','kind','content_hash')} for v in parents], 'requirements':[]}
+                ancestors, _ = requirement_ancestors(bound, self.research.get_version,
+                    include_definitions=kind in {'proposal','experiment_plan'})
+                allowed = set(packet['topic']['scope_rq_ids'])
+                packet['upstream'] = [{k:v[k] for k in ('version_id','kind','content_hash')} |
+                    {'payload':_filter_artifact(v['payload'], allowed)} for v in [*parents, *ancestors]]
+                packet['design_comparison'] = comparison({'version_id':decision.get('target_version'),
+                    'payload':packet.get('target')}, packet['upstream'], allowed, target_ref='packet:/target')
         if (decision.get('parameters') or {}).get('reopen_basis'):
             from .reopening import source_for_basis
             packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],

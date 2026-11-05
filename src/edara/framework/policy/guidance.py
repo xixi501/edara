@@ -8,7 +8,8 @@ REVISION_VERSION = "goal-context/v2"
 CALIBRATION_VERSION = "goal-context/v3"
 RESPONSIBILITY_VERSION = "goal-context/v4"
 INTEGRITY_VERSION = "goal-context/v5"
-VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION)
+RECOVERY_VERSION = "goal-context/v6"
+VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION, RECOVERY_VERSION)
 
 SCOPE_VERSION = "scope-calibration/v1"
 JUSTIFIED_SCOPE_VERSION = "scope-calibration/v2"
@@ -52,6 +53,25 @@ def validate_version(value):
 
 def system_prompt(observation, version=None):
     validate_version(version)
+    if version == RECOVERY_VERSION:
+        return system_prompt(observation, INTEGRITY_VERSION) + (
+            ' Separate a present evidence, logical or definition error from an untested scientific '
+            'hypothesis and an optional enhancement. Identify the responsible stage and the action '
+            'that can resolve the present gap. Reason through simple constant, extreme-parameter '
+            'or no-core-mechanism counterexamples before buying more evidence for a defective objective. '
+            'Compare source and proposed task, object, conditions and conclusion scope before transferring '
+            'counterevidence; preserve uncertainty rather than inventing universal refutation. Inspect '
+            'exact bound definitions before accepting a synthesis repair; textual change and author '
+            'assurance do not establish scientific progress. Prefer substantive revision, targeted '
+            'evidence, upstream repair or a justified alternate candidate while those routes remain viable. '
+            'A single rejection, capacity wait or rate limit is not a closing condition. Respect the frozen '
+            'completion target: plan_delivered reports a complete prospective design separately from '
+            'independent qualification, and only the recorded closing authority permits draft dependencies. '
+            'Do not claim plan_reviewed for such a draft. Ask necessary scope/resource questions with '
+            'reasons, options and consequences; leave the choice pending until an authorized answer arrives. '
+            'Do not request ordinary public facts that existing authorized tools can establish, add '
+            'unrequested scope, or waive a false citation by calling it a limitation.'
+        )
     legacy = ("Choose one enabled Offer and write its scientific task in this same response. Return only "
             '{"offer_id":"offer-...","reason":"scientific reason","research_task":{...}}. '
             "research_task must match task_schemas[the Offer's task_schema_ref]. The schemas are shared "

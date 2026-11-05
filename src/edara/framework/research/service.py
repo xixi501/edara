@@ -641,10 +641,12 @@ class ResearchService:
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
                 from ..policy.topic_core import author_context
                 result["topic_core_context"] = author_context(self.conn, version=version)
-        from .rubrics import packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics, INTEGRITY_PROTOCOL
-        if (active_rubrics(self.conn) or {}).get('protocol') == INTEGRITY_PROTOCOL:
+        from .rubrics import packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL
+        calibration = (active_rubrics(self.conn) or {}).get('protocol') == RECOVERY_PROTOCOL
+        if (active_rubrics(self.conn) or {}).get('protocol') in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL}:
             from .review_ancestry import requirement_ancestors
-            ancestors, unprojected = requirement_ancestors(version, self.get_version)
+            ancestors, unprojected = requirement_ancestors(version, self.get_version,
+                include_definitions=calibration and version['kind'] in {'proposal','experiment_plan'})
             result['upstream'].extend({
                 'version_id': parent['version_id'], 'kind': parent['kind'],
                 'content_hash': parent['content_hash'],
@@ -653,6 +655,11 @@ class ResearchService:
                 'protocol': 'exact-requirement-ancestors/v1',
                 'added_owner_ids': [parent['version_id'] for parent in ancestors],
                 'unprojected_owner_ids': unprojected}
+            if calibration:
+                owners = {r.get('responsible_version') for r in version['requirements']}
+                result['requirement_owner_context']['added_owner_ids'] = [v['version_id'] for v in ancestors if v['version_id'] in owners]
+                from .design_comparison import projection as comparison
+                result['design_comparison'] = comparison(result['target'], result['upstream'], allowed)
         rubric = rubric_packet(self.conn, version['kind'], result['target'], result['upstream'])
         if rubric:
             result['canonical_rubrics'] = rubric

@@ -60,8 +60,58 @@ def test_retired_unsent_head_releases_other_topic_and_fences_late_claim(tmp_path
     assert ticket['release_reason'] == 'superseded_unsent'
 
 
-@pytest.mark.parametrize('complete', [False, True])
-def test_screen_checkpoint_retains_original_packet_and_defers_new_hits(env, complete):
+def test_claim_retirement_race_preserves_exact_send_and_liability(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from edara.framework.execution.context import inherited_execution_context
+    from edara.framework.p1a.db import Database
+    service, workers, _ = batch(tmp_path, count=2)
+    a, b = workers.entries['0'], workers.entries['1']
+    with entry_scope(a) as (db_a, job_a):
+        authority = current_context(db_a.conn)
+        ops_a, (queue_a, binding_a, resources_a) = prepare_shared(db_a, job_a, a, 'racing')
+        queue_a.acquire(db_a.conn, 'racing', 1, resources_a, binding_a, job_id=job_a)
+        ready = threading.Barrier(2)
+        def race(action):
+            connection = Database(db_a.path)
+            try:
+                with inherited_execution_context(authority):
+                    ready.wait(timeout=10)
+                    if action == 'claim':
+                        OperationService(connection.conn).claim('racing', job_id=job_a)
+                    else:
+                        RuntimeService(connection.conn).supersede_scientific_work(job_a,
+                            authority['owner_token'], authority['control_revision'], reason='Retire this branch')
+                return 'ok'
+            except FrameworkError as error:
+                return error.code
+            finally:
+                connection.close()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claim, retire = pool.submit(race, 'claim'), pool.submit(race, 'retire')
+            result = claim.result(timeout=15), retire.result(timeout=15)
+        assert result in {('ok','outcome_unknown'), ('execution_job_superseded','ok')}
+        claimed = result[0] == 'ok'
+        if claimed:
+            ops_a.record_failure('racing', 1, FrameworkError('outcome_unknown', 'The original receipt is unresolved'))
+        with entry_scope(b) as (db_b, job_b):
+            _, (queue_b, binding_b, resources_b) = prepare_shared(db_b, job_b, b, 'after-race')
+            if claimed:
+                with pytest.raises(FrameworkError) as waiting:
+                    queue_b.acquire(db_b.conn, 'after-race', 1, resources_b, binding_b, job_id=job_b)
+                assert waiting.value.code == 'retry_waiting'
+            else:
+                queue_b.acquire(db_b.conn, 'after-race', 1, resources_b, binding_b, job_id=job_b)
+        assert len(ops_a.get('racing')['attempts']) == int(claimed)
+        assert bool(RuntimeService(db_a.conn).budget()['unknown_hold_microusd']) == claimed
+        with pytest.raises(FrameworkError) as repeated:
+            ops_a.claim('racing', job_id=job_a)
+        assert repeated.value.code == ('outcome_unknown' if claimed else 'execution_job_superseded')
+    service.close()
+
+
+@pytest.mark.parametrize('phase', ['prepared','waiting','completed'])
+def test_screen_checkpoint_retains_original_packet_and_defers_new_hits(env, phase):
     db, client, responses, sent, _ = env
     packet = {'evidence_target': {'atom_id':'original'}, 'topic_background':'A general research task',
               'candidates':[{'hit_id':'one', 'title':'First source'}]}
@@ -69,14 +119,17 @@ def test_screen_checkpoint_retains_original_packet_and_defers_new_hits(env, comp
     with job_scope(db, 'origin'):
         child = start_job(db, kind='atom_evidence_screen', phase='policy_actions',
                           payload={'system':SCREEN_SYSTEM,'user':packet}, reuse_terminal=True)
-    if complete:
+    if phase == 'waiting':
+        from edara.framework.policy.entrypoints import finish_job
+        finish_job(db, child, status='waiting', result={'status':'shared_capacity_wait'})
+    if phase == 'completed':
         responses.append(result)
         assert _call(db, client, 'origin', 'atom_evidence_screen', SCREEN_SYSTEM, packet, lambda x:x) == result
     hits = [*packet['candidates'], {'hit_id':'two','title':'Newly returned source'}]
     checkpoint = _screen_checkpoint(db.conn, 'origin', packet['evidence_target'], packet['topic_background'], hits)
     assert checkpoint['job_id'] == child and checkpoint['candidates'] == packet['candidates']
     assert checkpoint['deferred_hits'] == [hits[1]]
-    if not complete:
+    if phase != 'completed':
         responses.append(result)
         assert _call(db, client, 'origin', 'atom_evidence_screen', SCREEN_SYSTEM,
                      {**packet,'candidates':checkpoint['candidates']}, lambda x:x) == result

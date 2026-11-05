@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import signal
 import sqlite3
+import sys
 import threading
 import time
 
@@ -112,11 +113,37 @@ def stop_workspace(workspace, reason):
             return receipts
         for execution in runtime.executions():
             if execution['status'] not in TERMINAL:
-                receipts.append(runtime.control(execution['execution_id'], 'stop',
-                    expected_control_revision=execution['control_revision'],
-                    idempotency_key='aiib-seal:'+execution['execution_id'], reason=reason))
+                # A stop already fences dispatch even while an HTTP receipt is
+                # draining. Do not issue a new command with the old key and a
+                # different revision/reason (operator stop and observer seal).
+                if execution['desired_control'] != 'stop':
+                    receipts.append(runtime.control(execution['execution_id'], 'stop',
+                        expected_control_revision=execution['control_revision'],
+                        idempotency_key='aiib-seal:'+execution['execution_id'], reason=reason))
                 runtime.acknowledge(execution['execution_id'])
     return receipts
+
+
+def drain_workers(service, observer, entries, poll_seconds):
+    """An observer failure must never abandon an already dispatched request."""
+    reported = set()
+    try:
+        while any(service.workers.active(e.get('policy_run_id')) for e in entries):
+            try:
+                observer.checkpoint(entries)
+            except Exception as error:
+                fingerprint = (getattr(error, 'code', type(error).__name__), str(error))
+                if fingerprint not in reported:
+                    reported.add(fingerprint)
+                    # Even a broken observer sink cannot terminate the drain.
+                    try:
+                        observer.event('drain_observation_failed', code=fingerprint[0], message=fingerprint[1])
+                    except Exception as sink_error:
+                        print('AIIB drain observer failure:', fingerprint, 'event sink:', sink_error,
+                              file=sys.stderr, flush=True)
+            time.sleep(min(poll_seconds, 5))
+    finally:
+        service.close()
 
 
 def export_cohort(root, output=None):
@@ -383,18 +410,33 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
         observer.event('batch_infrastructure_stop',error=failure)
     finally:
         if service is not None and service.path.is_file():
-            for item in service.snapshot(batch['batch_id'])['entries']:
-                if item.get('pending_user_requests') or item.get('shared_account_blocks'):
-                    observer.event('user_wait_preserved', case_id=item['entry_id'], questions=item['pending_user_requests'])
-                    continue
-                if item['entry_id'] not in observer.sealed:
-                    observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'batch_stopped',
-                                  'batch_error':failure},service=service)
-            # Controls are already fenced. Let in-flight native calls record their receipts.
-            while any(service.workers.active(e.get('policy_run_id')) for e in service.snapshot(batch['batch_id'])['entries']):
-                observer.checkpoint(service.snapshot(batch['batch_id'])['entries'])
-                time.sleep(min(poll_seconds,5))
-            service.close()
+            entries = service.snapshot(batch['batch_id'])['entries']
+            close_error = None
+            try:
+                # Fence every affected Topic before publishing any outcome.
+                # A failure on the first observer must not leave peers running.
+                for item in entries:
+                    if not (item.get('pending_user_requests') or item.get('shared_account_blocks')):
+                        try:
+                            stop_workspace(item['workspace'], 'AIIB batch closing; stop new dispatch and retain pending receipts.')
+                        except Exception as error:
+                            close_error = close_error or error
+                for item in entries:
+                    try:
+                        if item.get('pending_user_requests') or item.get('shared_account_blocks'):
+                            observer.event('user_wait_preserved', case_id=item['entry_id'], questions=item['pending_user_requests'])
+                            continue
+                        if item['entry_id'] not in observer.sealed:
+                            observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'batch_stopped',
+                                          'batch_error':failure},service=service)
+                    except Exception as error:
+                        close_error = close_error or error
+            finally:
+                # Keep the original worker identities even if sealing or later
+                # snapshot/export fails. Each worker records its own receipts.
+                drain_workers(service, observer, entries, poll_seconds)
+            if close_error is not None:
+                raise close_error
         for item in known:
             if observe(item['workspace']).get('pending_user_requests') or (service and any(
                     e['entry_id']==item['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch['batch_id'])['entries'])):

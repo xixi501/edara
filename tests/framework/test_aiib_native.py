@@ -238,6 +238,93 @@ def test_unknown_responsibility_not_retried_when_sealing(tmp_path):
     db.close()
 
 
+def test_operator_stop_then_observer_seal_keeps_inflight_identity_and_hold(tmp_path):
+    from tests.framework.test_topic_batch import fixture_batch
+    from tests.framework.test_execution_operations import _prepare, _raw
+    from tests.framework.test_p1a_live_ledger import _profile
+    from edara.framework.p1a.db import Database
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.bench.aiib_batch import stop_workspace
+    service, manifest, workers = fixture_batch(tmp_path, count=1)
+    manifest['authorized_total_microusd'] = 1_000_000
+    spec = manifest['entries'][0]
+    spec['allocation_microusd'] = spec['config']['budget_microusd'] = 1_000_000
+    spec['config']['p2_model_config'] = _profile().model_dump(mode='json')
+    service.create(manifest, idempotency_key='create')
+    item = service.tick(manifest['batch_id'])['entries'][0]
+    db = Database(Path(item['workspace'])/'research.db')
+    with execution_scope(db, kind='policy', execution_id=item['execution_id']):
+        operations, prepared_call = _prepare(db, identity='already-sent')
+        operations.claim('already-sent')
+        before = operations.get('already-sent')
+        held = RuntimeService(db.conn).budget()['outstanding_hold_microusd']
+        assert held > 0
+        stop_workspace(item['workspace'], 'Operator requested generic repair')
+        revision = RuntimeService(db.conn).get_execution(item['execution_id'])['control_revision']
+        assert stop_workspace(item['workspace'], 'Different observer reason') == []
+        assert RuntimeService(db.conn).get_execution(item['execution_id'])['control_revision'] == revision
+        root = tmp_path/'observer'; root.mkdir()
+        observer = Observer(root, manifest['batch_id'])
+        observer.seal(item['entry_id'], item['workspace'], native=item, service=service)
+        assert item['entry_id'] in observer.sealed
+        assert operations.get('already-sent')['attempts'] == before['attempts']
+        assert RuntimeService(db.conn).budget()['outstanding_hold_microusd'] == held
+        assert RuntimeService(db.conn).get_execution(item['execution_id'])['desired_control'] == 'stop'
+        operations.capture_raw('already-sent', 1, _raw(prepared_call))
+        operations.process_saved('already-sent')
+        assert len(operations.get('already-sent')['attempts']) == 1
+        budget = RuntimeService(db.conn).budget()
+        assert budget['outstanding_hold_microusd'] == 0
+        assert budget['settled_cost_microusd'] > 0
+        RuntimeService(db.conn).acknowledge(item['execution_id'])
+        assert RuntimeService(db.conn).get_execution(item['execution_id'])['status'] == 'stopped'
+    db.close()
+
+
+@pytest.mark.parametrize('broken_sink', [False, True])
+@pytest.mark.parametrize('active_count', [1, 2])
+def test_finalizer_drains_active_worker_even_when_sealing_fails(prepared, tmp_path, monkeypatch, broken_sink, active_count):
+    import threading
+    from edara.framework.bench import aiib_batch
+    stop = threading.Event()
+    class ActiveWorkers(ManualWorkers):
+        def _start_thread(self, workspace, run_id, execution_id):
+            super()._start_thread(workspace, run_id, execution_id)
+            self.item = {'workspace':str(workspace), 'policy_run_id':run_id, 'execution_id':execution_id}
+            if len(self.launches) == active_count:
+                stop.set()
+    workers = ActiveWorkers()
+    drained = []
+    checkpoint = Observer.checkpoint
+    def broken_seal(*args, **kwargs):
+        assert workers.alive
+        for workspace, _, execution_id in workers.launches:
+            with sqlite3.connect(str(Path(workspace)/'research.db')) as conn:
+                conn.row_factory = sqlite3.Row
+                assert RuntimeService(conn).get_execution(execution_id)['desired_control'] == 'stop'
+        raise FrameworkError('fixture_observer_failed', 'Cannot publish outcome')
+    def receipt_arrives(_):
+        assert workers.alive
+        # This fixture represents the original thread returning after its
+        # receipt work, not a new execution_scope on the stopped root.
+        workers.alive.clear()
+        drained.append(True)
+    def broken_checkpoint(observer, *args, **kwargs):
+        if workers.alive:
+            raise FrameworkError('fixture_snapshot_failed', 'Observer projection unavailable')
+        return checkpoint(observer, *args, **kwargs)
+    monkeypatch.setattr(Observer, 'seal', broken_seal)
+    monkeypatch.setattr(aiib_batch.time, 'sleep', receipt_arrives)
+    if broken_sink:
+        monkeypatch.setattr(Observer, 'checkpoint', broken_checkpoint)
+    with pytest.raises(FrameworkError, match='Cannot publish outcome'):
+        run_batch(prepared, tmp_path/'run', {}, mode='fake', worker_manager=workers,
+                  stop_event=stop, bootstrap_options=options(), poll_seconds=0.001,
+                  max_active=active_count, max_admitted=active_count)
+    assert drained == [True] and not workers.alive
+    assert len(workers.launches) == active_count
+
+
 @pytest.mark.parametrize('allocation',[0,-1,True,7_000_001,1.5])
 def test_native_case_allocation_rejects_invalid_before_start(prepared,tmp_path,allocation):
     with pytest.raises(FrameworkError) as error:

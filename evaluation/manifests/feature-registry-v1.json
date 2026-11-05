@@ -40997,12 +40997,12 @@
     {
       "feature_id": "P333-X154",
       "title": "Topic admission separate from worker capacity",
-      "status": "accepted",
+      "status": "in_progress",
       "stages": [
         "cross-stage"
       ],
       "problem": "Capacity-waiting workers allow additional Topics into the same shared bottleneck.",
-      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
+      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress. Repeated stop preserves its existing fence; outcome or observation failures cannot skip draining original workers.",
       "non_goals": [
         "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
       ],
@@ -41081,7 +41081,9 @@
           "tests/framework/test_topic_batch.py::test_original_saved_raw_recovery_is_local_and_cannot_dispatch_new_effect",
           "tests/framework/test_topic_batch.py::test_admission_pause_drains_before_release_and_resume_reuses_identity",
           "tests/framework/test_user_wait_batch.py::test_waiting_question_frees_worker_slot_and_answer_retains_original_identity",
-          "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account"
+          "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account",
+          "tests/framework/test_aiib_native.py::test_operator_stop_then_observer_seal_keeps_inflight_identity_and_hold",
+          "tests/framework/test_aiib_native.py::test_finalizer_drains_active_worker_even_when_sealing_fails"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -41104,15 +41106,7 @@
           }
         ]
       },
-      "result": {
-        "bound_commit": "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
-        "evidence_boundary": "repository",
-        "location": "evaluation/manifests/evidence-speedup-validation-20261106.json",
-        "schema_version": "edara.evidence-speedup-validation/v1",
-        "sha256": "ff142f3904eec98869d540e52d0fe17ff35f77bba79caf991600865e448b45bb",
-        "verdict": true,
-        "verdict_field": "mechanisms_verified"
-      },
+      "result": null,
       "rollback": {
         "strategy": "git_revert",
         "commits": [

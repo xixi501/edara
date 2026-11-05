@@ -579,3 +579,22 @@ def test_core_partial_coverage_keeps_scope_and_explicit_gap_requirements(fault):
         bound=build_packet(kind="core_draft",topic=expanded,round_id="round-1",atoms=[atom()],sources=[source()])
     with pytest.raises(FrameworkError):
         validate_core_set(value,bound)
+
+
+def test_late_unscreened_candidate_is_visible_but_cannot_be_an_empty_gap():
+    target,trace,raw=exploration_fixture()
+    trace['queries'][0]['hit_ids']=['late-hit']
+    trace['deferred_candidates']=[{'hit_id':'late-hit','source_key':'late-source',
+        'query_refs':['q1'],'status':'not_screened','target_sha256':digest(target),
+        'screen_job_id':'original-screen','reason':'Returned after frozen screening'}]
+    raw.update(verdict='gap',gap={'explored_scope':'The original frozen scope',
+        'exploration_basis':'Original query and unchanged independent receipts',
+        'unresolved_question':'A newly returned source has not been assessed',
+        'not_established':['No conclusion for the late source']})
+    p=exploration_packet(target,trace)
+    assert 'late-hit' in str(p) and 'not_screened' in str(p)
+    with pytest.raises(FrameworkError,match='complete disposition'):
+        validate_exploration(raw,p)
+    trace['deferred_candidates'][0]['relevant']=False
+    with pytest.raises(FrameworkError):
+        exploration_packet(target,trace)

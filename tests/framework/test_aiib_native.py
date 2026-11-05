@@ -78,16 +78,18 @@ def test_changed_public_inputs_fail_before_start(prepared,mutation,tmp_path):
 
 
 @pytest.mark.parametrize('target', ['plan_reviewed','plan_delivered'])
-def test_native_startup_uses_same_topic_budget_and_cannot_rerun(prepared,tmp_path,target):
+@pytest.mark.parametrize('allocation',[aiib.CAP,1_234_567])
+def test_native_startup_uses_same_topic_budget_and_cannot_rerun(prepared,tmp_path,target,allocation):
     entry=aiib.load_batch(prepared)['entries'][0]
     config = {} if target == 'plan_reviewed' else {'research_tree':{'protocol':'priority-dfs/v1','completion_target':target},
         'policy_guidance_version':'goal-context/v6','rubric_policy':'stage-rubrics/v7'}
+    config['budget_microusd']=allocation
     result=aiib.bootstrap_case(prepared,entry,tmp_path/'run',config,mode='fake',bootstrap_options=options())
     assert result['status']=='bootstrapped'
     assert result['config']['rubric_policy']==config.get('rubric_policy','stage-rubrics/v6')
     assert result['config']['research_tree']['completion_target']==target
     initial=observe(result['workspace'])
-    assert initial['budget']['limit_microusd']==aiib.CAP
+    assert initial['budget']['limit_microusd']==allocation
     with pytest.raises(FrameworkError,match='cannot be rerun'):
         aiib.bootstrap_case(prepared,entry,tmp_path/'run',config,mode='fake',bootstrap_options=options())
     assert observe(result['workspace'])==initial
@@ -234,3 +236,22 @@ def test_unknown_responsibility_not_retried_when_sealing(tmp_path):
     assert len(operations.get('original-unknown')['attempts'])==1
     assert len(workers.launches)==1
     db.close()
+
+
+@pytest.mark.parametrize('allocation',[0,-1,True,7_000_001,1.5])
+def test_native_case_allocation_rejects_invalid_before_start(prepared,tmp_path,allocation):
+    with pytest.raises(FrameworkError) as error:
+        run_batch(prepared,tmp_path/'run',{'budget_microusd':allocation},mode='fake',bootstrap_options=options())
+    assert error.value.code=='aiib_budget_invalid'
+    assert not (tmp_path/'run').exists()
+
+
+def test_lower_case_cap_reaches_native_batch_and_exports(prepared,tmp_path):
+    cap=1_234_567
+    result=run_batch(prepared,tmp_path/'run',{'budget_microusd':cap},mode='fake',worker_manager=EndingWorkers(),
+        bootstrap_options=options(),poll_seconds=0.001,total_budget_microusd=cap*3)
+    assert all(c['final_observation']['budget']['limit_microusd']==cap for c in result['cases'])
+    launch=json.loads((tmp_path/'run/launch.json').read_text())
+    native=json.loads((tmp_path/'run/native-batch.json').read_text())
+    assert launch['per_case_cap_microusd']==cap
+    assert all(e['allocation_microusd']==e['config']['budget_microusd']==cap for e in native['entries'])

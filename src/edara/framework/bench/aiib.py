@@ -152,8 +152,16 @@ def verify_seed_identities(batch_path, entry, case, config):
             for document, reference in zip(entry['documents'], case['references'], strict=True)]
 
 
+def case_budget(config):
+    """A smaller existing R2 allocation may preserve funds after a fresh attempt."""
+    amount = config.get('budget_microusd', CAP)
+    if type(amount) is not int or not 0 < amount <= CAP:
+        raise FrameworkError('aiib_budget_invalid', 'The explicit Topic allocation must be positive and within the case ceiling')
+    return amount
+
+
 def case_config(case, config, *, mode):
-    expected = {'mode': mode, 'budget_microusd': CAP, 'policy_protocol': 'research/offers-v2',
+    expected = {'mode': mode, 'budget_microusd': case_budget(config), 'policy_protocol': 'research/offers-v2',
         'policy_guidance_version':config.get('policy_guidance_version','goal-context/v5'),
         'rubric_policy':config.get('rubric_policy','stage-rubrics/v6'),
         'scope_guidance_version':config.get('scope_guidance_version','scope-calibration/v2'),
@@ -199,7 +207,7 @@ def bootstrap_case(batch_path, entry, root, config, *, mode='live', bootstrap_op
         options.update(planner_profile=load_profile(config['topic_model_config']),
                        audit_profile=load_profile(config['audit_model_config']))
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
-        budget_microusd=CAP, idempotency_key='aiib-startup:'+case['case_id'],
+        budget_microusd=config['budget_microusd'], idempotency_key='aiib-startup:'+case['case_id'],
         scope_guidance_version=config.get('scope_guidance_version'),
         require_supplementary_search=True, evidence_search_policy='idea-first-evidence/v3',
         seed_document_titles={d['sha256']:r['title'] for d,r in zip(entry['documents'],case['references'])},

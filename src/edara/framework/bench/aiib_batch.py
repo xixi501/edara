@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import time
 
-from .aiib import CAP, bootstrap_case, case_config, load_batch, sha256, within, verify_seed_identities
+from .aiib import CAP, bootstrap_case, case_config, case_budget, load_batch, sha256, within, verify_seed_identities
 from .case import load_public_case
 from .ideabench import publish
 from ..domain.contracts import FrameworkError
@@ -248,7 +248,8 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
         raise FrameworkError('aiib_capacity_invalid', 'Topic admission capacity must be a positive integer')
     if mode not in {'fake','live'} or type(max_active) is not int or max_active < 1:
         raise FrameworkError('aiib_config_invalid', 'Use an explicit mode and positive Topic concurrency')
-    if (CAP*len(batch['entries']) > total_budget_microusd or prior_consumed_microusd < 0
+    allocation = case_budget(config)
+    if (allocation*len(batch['entries']) > total_budget_microusd or prior_consumed_microusd < 0
             or prior_consumed_microusd+total_budget_microusd > overall_cap_microusd):
         raise FrameworkError('aiib_budget_invalid', 'Static case ceilings exceed the available authorization')
     if mode == 'live' and (worker_manager is not None or bootstrap_options):
@@ -271,7 +272,7 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
     launch = {'protocol':'aiib-native-launch/v1', 'batch_id':batch['batch_id'], 'cases':cases,
         'batch_sha256':digest(batch), 'config_sha256':digest(config), 'source_fingerprint':fingerprint,
         'source_revision':config.get('source_revision'), 'total_budget_microusd':total_budget_microusd,
-        'per_case_cap_microusd':CAP, 'max_active':max_active, 'max_admitted':max_admitted, 'prior_consumed_microusd':prior_consumed_microusd,
+        'per_case_cap_microusd':allocation, 'max_active':max_active, 'max_admitted':max_admitted, 'prior_consumed_microusd':prior_consumed_microusd,
         'overall_cap_microusd':overall_cap_microusd, 'external_evaluation':False,
         'mode':mode, 'created_at_utc':now(), 'pid':os.getpid()}
     root.mkdir(parents=True,exist_ok=True)
@@ -315,7 +316,7 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
                 known[position]={'case_id':case['case_id'],'workspace':str(workspace),'status':result['status']}
                 if result['status']=='bootstrapped':
                     admitted.append({'entry_id':case['case_id'],'workspace':str(workspace),
-                        'allocation_microusd':CAP,'config':result['config']})
+                        'allocation_microusd':allocation,'config':result['config']})
                 else:
                     observer.seal(case['case_id'],workspace,native=result)
             except Exception as error:

@@ -41120,6 +41120,199 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X155",
+      "title": "Late source candidates remain explicit without invalidating frozen screening",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Late source candidates remain explicit without invalidating frozen screening",
+      "expected_behavior": "Late source candidates remain explicit without invalidating frozen screening",
+      "non_goals": [
+        "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144",
+          "P333-X148",
+          "P333-X150"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "5fbb1af366de519b2bd93ddb0c4347d878e93788",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/topic_core_materials.py",
+            "sha256": "13636ec90ad2e1e21946ba107561429623ea2b3743f5c310f0aa7085646c08e9"
+          },
+          {
+            "path": "src/edara/framework/policy/topic_core_contracts.py",
+            "sha256": "43432b818d30e0cd51cb31e029ca7fe0d5ce6e9ecefd7e7b5270e4f12ace6a0b"
+          }
+        ],
+        "observation": "User explicitly authorizes general engineering repairs and autonomous continuation/restart toward completing four topics, retaining original budgets and scientific gates.",
+        "input_bundle_sha256": "99e18314c8ae861df76f0b95c63d6425130a5604d1d1e188d3cd8a9ba074539d"
+      },
+      "implementation": {
+        "boundary": "Late source candidates remain explicit without invalidating frozen screening",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/topic_core_materials.py",
+          "src/edara/framework/policy/topic_core_contracts.py",
+          "tests/framework/test_atom_round_resume.py",
+          "tests/framework/test_topic_core_contracts.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_recovery_lifecycle.py::test_screen_checkpoint_retains_original_packet_and_defers_new_hits",
+          "tests/framework/test_atom_round_resume.py::test_late_query_after_frozen_screen_survives_policy_resume_and_projection",
+          "tests/framework/test_topic_core_contracts.py::test_late_unscreened_candidate_is_visible_but_cannot_be_an_empty_gap"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X156",
+      "title": "Bounded native benchmark allocation uses the existing Topic budget",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Bounded native benchmark allocation uses the existing Topic budget",
+      "expected_behavior": "Bounded native benchmark allocation uses the existing Topic budget",
+      "non_goals": [
+        "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy",
+        "R1 research",
+        "R2 execution",
+        "Batch",
+        "Workbench"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X144",
+          "P333-X148",
+          "P333-X150"
+        ],
+        "components": [
+          "Existing R1 versions/reviews, R2 commands/receipts/budgets, native Policy and delivery"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "5fbb1af366de519b2bd93ddb0c4347d878e93788",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/bench/aiib.py",
+            "sha256": "c10ab768e7dc45071621ab9d67f9bbb9b8f769a5fb3636cce59c59499ded4b24"
+          },
+          {
+            "path": "src/edara/framework/bench/aiib_batch.py",
+            "sha256": "18beb556b93e7f821027a17f1715b8824436bbb7a87edde989f1a8db37018cdb"
+          }
+        ],
+        "observation": "User explicitly authorizes general engineering repairs and autonomous continuation/restart toward completing four topics, retaining original budgets and scientific gates.",
+        "input_bundle_sha256": "72e4a8f6d8638a51b6ea527caf23edd8def418ee467fb8392fd35930ec989fed"
+      },
+      "implementation": {
+        "boundary": "Bounded native benchmark allocation uses the existing Topic budget",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/bench/aiib.py",
+          "src/edara/framework/bench/aiib_batch.py",
+          "tests/framework/test_aiib_native.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_aiib_native.py::test_native_startup_uses_same_topic_budget_and_cannot_rerun",
+          "tests/framework/test_aiib_native.py::test_native_case_allocation_rejects_invalid_before_start",
+          "tests/framework/test_aiib_native.py::test_lower_case_cap_reaches_native_batch_and_exports"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use isolated offline fixtures, never resume sealed runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

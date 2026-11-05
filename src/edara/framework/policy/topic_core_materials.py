@@ -581,9 +581,9 @@ def _reviewed_fact(conn, card, original_target, *, round_id, require_accepted=Tr
     return {**review, "findings": _json(review["findings"], []), "artifact_sha256": review["target_sha256"]}
 
 
-def _candidate_dispositions(conn, parent, original, queries, fingerprint):
+def _candidate_dispositions(conn, parent, original, queries, fingerprint, *, deferred=None):
     from .atom_evidence import _screen_checkpoint, source_keys
-    saved = rows(conn, "SELECT payload FROM jobs WHERE parent_job_id=? AND kind='atom_evidence_screen' "
+    saved = rows(conn, "SELECT job_id,payload,created_at FROM jobs WHERE parent_job_id=? AND kind='atom_evidence_screen' "
                  "AND phase='policy_actions' AND status='done'", (parent,))
     if not saved:
         return []
@@ -608,12 +608,29 @@ def _candidate_dispositions(conn, parent, original, queries, fingerprint):
                 _fail("A screened query hit disappeared")
             hits[identity] = found
     representatives = {source_keys(hit)[0]: hit["hit_id"] for hit in candidates}
-    if set(representatives) != {source_keys(hit)[0] for hit in hits.values()}:
-        _fail("Screening does not cover all source families returned by its queries")
+    families = {source_keys(hit)[0] for hit in hits.values()}
+    if set(representatives) - families:
+        _fail("A frozen screening candidate has no verified query receipt")
     assessments = {item["hit_id"]: item for item in screen["result"]["assessments"]}
     result = []
     for identity, hit in hits.items():
         key = source_keys(hit)[0]
+        if key not in representatives:
+            # A retry may finish a previously unavailable query after the screen
+            # was frozen. It cannot add obligations to that immutable request or
+            # receive an invented relevance judgment. Earlier omissions still
+            # fail closed; query provenance was independently verified above.
+            origins = [query for query in queries if identity in query['hit_ids']]
+            completed = [row(conn, 'SELECT finished_at FROM jobs WHERE job_id=?',
+                           (q['query_ref'],)) for q in origins]
+            if not completed or any(not j or not j['finished_at'] or j['finished_at'] <= saved[0]['created_at'] for j in completed):
+                _fail("Screening does not cover all source families returned before its frozen input")
+            if deferred is not None:
+                deferred.append({'hit_id':identity, 'source_key':key,
+                    'query_refs':[q['query_ref'] for q in origins], 'status':'not_screened',
+                    'screen_job_id':screen['job_id'], 'target_sha256':fingerprint,
+                    'reason':'Verified query returned after the original screen was frozen; relevance remains unassessed'})
+            continue
         representative = representatives[key]
         item = assessments[representative]
         result.append({"disposition_ref": "disposition-" + digest([screen["job_id"], identity])[:24],
@@ -636,7 +653,7 @@ def exploration_materials(conn, round_id, target, *, include_partial=False):
     fingerprint = digest(target)
     result = {"queries": [], "reads": [], "facts": [], "reviews": [], "pending": False, "unknown": False,
               "technical_failures": [], "limitations": [], "needs": [], "rounds": [], "assessments": [],
-              "accepted_fact_refs": [], "candidate_dispositions": [],
+              "accepted_fact_refs": [], "candidate_dispositions": [], "deferred_candidates": [],
               "reuse_manifest": {"target_sha256": fingerprint, "needs": []},
               "target_sha256": fingerprint, "round_id": round_id}
     if not has_table(conn, "policy_evidence_needs"):
@@ -712,7 +729,8 @@ def exploration_materials(conn, round_id, target, *, include_partial=False):
                 result["technical_failures"].append({"job_id": turn["job_id"], "reason": "no_verified_query"})
             (result["limitations"] if valid_queries else result["technical_failures"]).extend(failed_queries)
             result["candidate_dispositions"].extend(
-                _candidate_dispositions(conn, turn["job_id"], original, round_queries, fingerprint))
+                _candidate_dispositions(conn, turn["job_id"], original, round_queries, fingerprint,
+                                        deferred=result['deferred_candidates']))
             for card in output.get("cards", []):
                 if card.get("actual_relation") == "insufficient":
                     evidence = ResearchService(conn)._evidence(card["evidence_id"])

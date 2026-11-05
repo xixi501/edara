@@ -287,6 +287,12 @@ def _exploration(value, target_hash):
             "disposition_ref", "hit_id", "canonical_hit_id", "source_key", "query_refs", "relevant",
             "reason", "limitations", "screen_job_id", "screen_result_sha256", "target_sha256")))
     _unique([item["disposition_ref"] for item in result["candidate_dispositions"]], "Candidate dispositions")
+    result['deferred_candidates'] = []
+    for item in value.get('deferred_candidates', []):
+        if item.get('target_sha256') != target_hash or item.get('status') != 'not_screened' or 'relevant' in item:
+            _fail('Deferred candidates cannot carry an invented scientific disposition')
+        result['deferred_candidates'].append(_pick(item, (
+            'hit_id', 'source_key', 'query_refs', 'status', 'screen_job_id', 'target_sha256', 'reason')))
     return result
 
 

@@ -52,12 +52,28 @@ def partial_search(requests):
 
 
 @pytest.fixture
-def waiting_round(research, tmp_path, monkeypatch):
+def waiting_round(research, tmp_path, monkeypatch, request):
     import edara.framework.scout.admission as admission
     db, _, contract = research
     science=PolicyScienceService(db.conn);science.initialize();science.ensure_mandate(contract['version_id'])
     profile=_profile();monkeypatch.setenv(profile.credential_env,'offline-fixture')
+    late = getattr(request, 'param', False)
     metadata=[];search,works=partial_search(metadata)
+    if late:
+        from edara.framework.scout.sources import MultiSearchClient
+        class RetryMetadata(MetadataHTTP):
+            def __init__(self): super().__init__('openalex', works, metadata); self.late_calls=0
+            def search(self, query, **kwargs):
+                if query != 'late query': return super().search(query, **kwargs)
+                self.late_calls += 1
+                def send(request):
+                    metadata.append(('openalex',query))
+                    return httpx.Response(429 if self.late_calls==1 else 200,json={})
+                with httpx.Client(transport=httpx.MockTransport(send)) as client:
+                    client.get('https://metadata.example.org/search').raise_for_status()
+                return [WorkItem(source='openalex',external_id='late-work',title='Later returned independent source',
+                    authors='Fixture',year='2026',url='https://papers.example.org/late.pdf',abstract='A later bounded comparison')]
+        search=MultiSearchClient([RetryMetadata(),MetadataHTTP('unavailable',[],metadata)])
     pdfs={w.url:PDF.replace(b'fixed complete offline document',w.external_id.encode()) for w in works}
     quote='The bounded effect reverses when the observation threshold changes.'
     resources=tmp_path/'parser-fixture';resources.mkdir();manifest=b'{"fixture":true}'
@@ -96,7 +112,7 @@ def waiting_round(research, tmp_path, monkeypatch):
             if not atom_observation(db.conn):
                 offer=next(o for o in offers if o['enabled'] and o['operation']=='atom_evidence' and o['parameters'].get('identity')=='e1')
                 return OfferSelection(offer_id=offer['offer_id'],reason='Check the exact source mechanism.',research_task={
-                    'problem_refs':[],'queries':['mechanism query'],'max_results':2,'requested_need':'support',
+                    'problem_refs':[],'queries':['mechanism query', *(['late query'] if late else [])],'max_results':2,'requested_need':'support',
                     'search_scope':'Check the exact source mechanism.','approach':'Read and independently review the sources.',
                     'expected_information':'A bounded measured relation.'})
             assert atom_observation(db.conn)[0]['pending_job_id'] is None
@@ -115,11 +131,11 @@ def waiting_round(research, tmp_path, monkeypatch):
         result=loop.run()
     runtime=RuntimeService(db.conn);execution=runtime.get_execution(loop.execution_id)
     assert result['status']=='dispatch_failed' and execution['status']=='failed'
-    assert metadata==[('openalex','mechanism query'),('unavailable','mechanism query')]
+    assert metadata==[('openalex','mechanism query'),('unavailable','mechanism query'), *([('openalex','late query'),('unavailable','late query')] if late else [])]
     assert downloads==[works[0].url]
     assert sends==['screen','sections','extract','relate','critic']
     queries=[dict(x) for x in db.fetchall("SELECT * FROM jobs WHERE kind='scout_query'")]
-    assert len(queries)==1 and queries[0]['status']=='partial'
+    assert len(queries)==(2 if late else 1) and queries[0]['status']=='partial'
     reads=[dict(x) for x in db.fetchall('SELECT * FROM policy_evidence_reads ORDER BY source_key')]
     assert len(reads)==2 and sum(x['result_json'] is not None for x in reads)==1
     yield {'db':db,'workspace':tmp_path,'policy':policy,'dispatcher':dispatcher,'config':config,'loop':loop,'runtime':runtime,
@@ -204,3 +220,47 @@ def test_partial_query_is_only_reused_by_its_exact_parent(research,tmp_path,tamp
                 finally:scout.close()
             assert len(requests)==4
             assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='scout_query'")['n']==2
+
+
+@pytest.mark.parametrize('waiting_round',[True],indirect=True)
+def test_late_query_after_frozen_screen_survives_policy_resume_and_projection(waiting_round):
+    f=waiting_round;db=f['db'];loop=f['loop']
+    from edara.framework.policy.technical_recovery import preview,apply
+    from edara.framework.policy.topic_core_materials import _candidate_dispositions, _query_receipt
+    from edara.framework.execution.store import digest
+    from edara.framework.policy.topic_core_contracts import _exploration
+    ready=preview(db.conn,loop.execution_id)
+    assert ready['applicable']
+    receipt=apply(db.conn,loop.execution_id,expected_preview_id=ready['preview_id'],
+        expected_control_revision=f['execution']['control_revision'],idempotency_key='late-query-repair',
+        reason='Fixed offline source recovery with later query receipt')
+    f['runtime'].control(loop.execution_id,'resume',expected_control_revision=receipt['control_revision'],idempotency_key='late-query-resume')
+    original_screen=dict(db.fetchone("SELECT * FROM jobs WHERE kind='atom_evidence_screen'"))
+    result=PolicyLoop(f['workspace'],f['policy'],f['dispatcher'],mode='fake',execute=True,budget_microusd=1_000_000,
+        audit_model=f['policy'],config=f['execution']['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
+    assert result['status']=='needs_resources',result
+    target=json.loads(db.fetchone('SELECT target_json FROM policy_evidence_needs')['target_json'])
+    jobs={r['job_id']:dict(r) for r in db.fetchall('SELECT * FROM jobs')}
+    queries=[{**_query_receipt(db.conn,j,jobs),'query_ref':j['job_id'],
+              'target_sha256':digest(target),'status':j['status']} for j in jobs.values()
+             if j['kind']=='scout_query' and j['status'] in {'done','partial'}]
+    deferred=[]
+    dispositions=_candidate_dispositions(db.conn,original_screen['parent_job_id'],target,
+                                        queries,digest(target),deferred=deferred)
+    projected=_exploration({'queries':queries,'candidate_dispositions':dispositions,
+                            'deferred_candidates':deferred},digest(target))
+    assert len(projected['deferred_candidates'])==1
+    deferred=projected['deferred_candidates'][0]
+    assert deferred['status']=='not_screened' and 'relevant' not in deferred
+    assert len(projected['candidate_dispositions'])==2
+    assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(original_screen['job_id'],)))==original_screen
+    assert f['sends'].count('screen')==1
+    for identity,old in f['calls'].items():assert dict(db.fetchone('SELECT * FROM calls WHERE call_id=?',(identity,)))==old
+
+    # Corrupt only this temporary fixture to represent an originally omitted
+    # family. It must not acquire the late-arrival exception.
+    late_query=deferred['query_refs'][0]
+    db.execute('UPDATE jobs SET finished_at=? WHERE job_id=?',
+               (original_screen['created_at'],late_query))
+    with pytest.raises(FrameworkError,match='before its frozen input'):
+        _candidate_dispositions(db.conn,original_screen['parent_job_id'],target,queries,digest(target))

@@ -40997,7 +40997,7 @@
     {
       "feature_id": "P333-X154",
       "title": "Topic admission separate from worker capacity",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -41050,7 +41050,8 @@
       "implementation": {
         "boundary": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
         "commits": [
-          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
+          "e2d3f98ff013e9eece694687881727c6d3735019"
         ],
         "paths": [
           "src/edara/framework/execution/batch.py",
@@ -41106,11 +41107,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "e2d3f98ff013e9eece694687881727c6d3735019",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/batch-stop-drain-validation-20261106.json",
+        "schema_version": "edara.batch-stop-drain-validation/v1",
+        "sha256": "5375d7fd7e5a1101c40bbe922fc26c3767e899bf52bfb7a4a732e47ca72a4843",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
         "commits": [
-          "53145015b4ac87c4cedbbe7feeda9b47740ee57b"
+          "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
+          "e2d3f98ff013e9eece694687881727c6d3735019"
         ],
         "preserve_evidence": true
       }

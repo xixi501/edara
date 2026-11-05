@@ -1,0 +1,39 @@
+{
+  "schema_version": "edara.batch-stop-drain-validation/v1",
+  "bound_commit": "e2d3f98ff013e9eece694687881727c6d3735019",
+  "baseline_commit": "e19cd2a8014c5ac3c0344c09e4a64b3084a47e02",
+  "offline_boundaries": true,
+  "mechanisms_verified": true,
+  "source_files": {
+    "src/edara/framework/bench/aiib_batch.py": "65289f1837aaee2f67c92c6a8387a7aff65472e517eee8e9c6f44066e858f676",
+    "tests/framework/test_aiib_native.py": "7c5bcfcc30c3c6de5c55724104a1066dedd0f21828151f07c0b4517b00cd9c6e"
+  },
+  "guidance_files_unchanged": {
+    "src/edara/framework/policy/authoring.py": "70ab0e8d147526b5d9a7ae0f2628df43190d60b744126c3d50361c2076ffcc07",
+    "src/edara/framework/experiments/science.py": "b6c3b9ace4ce11c8be85a39c8cc7e70d02cdcd727673403a44cb9e8099430b72",
+    "src/edara/framework/policy/guidance.py": "b058490beebb45e8f2b1e9fe674d4d5581ded8a07655130b40e126524d5d9626",
+    "src/edara/framework/design/stage_rubrics_v7.py": "6df6b322e6ab699d750179a97a57cbf75c7ddce51ac4a224c919653fc1141886",
+    "src/edara/framework/research/rubrics.py": "339eed9d450eb1fb9df02c7b7423bfea200ae755b7e22eb760b5e1d9d8ad47d2"
+  },
+  "tests": {
+    "passed": 59,
+    "seconds": 11.6,
+    "command": "python tools/test_runner.py run -- tests/framework/test_aiib_native.py tests/framework/test_topic_batch.py tests/framework/test_capacity_recovery.py -q"
+  },
+  "coverage": [
+    "Existing native stop is reused without a different reason/revision on its command key.",
+    "Original sent operation settles after operator stop and observer sealing; no extra attempt or fee reset.",
+    "Single and two active workers drain after publication error, including unavailable checkpoint projection.",
+    "All affected Topics receive stop before outcome publication.",
+    "Existing unknown retention, native Topic admission and bounded capacity recovery remain passing."
+  ],
+  "earlier_test_failures": [
+    "Initial two drain fixtures incorrectly reopened a terminal execution or broke bootstrap observation before a worker existed; corrected only fixture lifecycle and reran.",
+    "One test command referenced a nonexistent test_topic_admission.py; no tests ran; corrected to test_topic_batch.py."
+  ],
+  "prior_admission_evidence": "evaluation/manifests/evidence-speedup-validation-20261106.json",
+  "new_paid_calls_during_repair": 0,
+  "sealed_runs_resumed": false,
+  "scientific_quality_improvement_verified": false,
+  "live_boundary": "Live pilot has a complete Plan but its independent Review is unfinished. Operator stopped while bounded capacity recovery was in flight; original shutdown defect caused process exit before receipt capture. All outstanding holds remain. Offline acceptance cannot settle that request."
+}

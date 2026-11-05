@@ -1,0 +1,356 @@
+{
+  "schema_version": "edara.aiib-recovery-rerun-closeout/v1",
+  "recorded_at_utc": "2026-11-05T09:01:29.906304+00:00",
+  "cohort_id": "aiib-recovery-rerun-20261105-r1",
+  "frozen_source_revision": "17f9c304547080e5f5138c5bfde4c978978513b1",
+  "source_fingerprint": "42432cf1871228a219ea52d6fa2095b952cfc5ae8ebe4724a2c96b95bcaf91f1",
+  "source_changed_during_cohort": false,
+  "guidance_changed_during_cohort": false,
+  "prior_cohort_manifest": "evaluation/manifests/aiib-development-closeout-20261105.json",
+  "case_order": [
+    82,
+    7144,
+    4717,
+    33,
+    10541
+  ],
+  "finished_at_utc": "2026-11-05T08:49:43.507809+00:00",
+  "planned_denominator": 5,
+  "explicit_terminal_outcomes": 5,
+  "qualified_plan_count": 0,
+  "strict_five_plan_target_passed": false,
+  "quality_missing_is_zero_score": false,
+  "models": [
+    "deepseek-flash",
+    "GLM-5.3-flash"
+  ],
+  "guidance": [
+    "goal-context/v5",
+    "stage-rubrics/v6",
+    "scope-calibration/v2",
+    "existing proposer/Plan guidance"
+  ],
+  "budget": {
+    "per_case_cap_microusd": 7000000,
+    "generation_cap_microusd": 35000000,
+    "unused_extra_allowance_microusd": 5000000,
+    "settled_cost_microusd": 5438504,
+    "outstanding_hold_microusd": 0,
+    "prior_consumed_including_unknown_microusd": 56077301,
+    "overall_consumed_including_prior_unknown_microusd": 61515805,
+    "overall_remaining_microusd": 38484195,
+    "provider_invoice_reconciled": false,
+    "remaining_is_account_balance_or_new_authorization": false
+  },
+  "runtime_limits": {
+    "active_topics": 2,
+    "deepseek_account": 1,
+    "glm_account": 1,
+    "new_time_or_scientific_revision_limit": false
+  },
+  "cases": [
+    {
+      "topic_id": 82,
+      "native_label_at_seal": "waiting",
+      "sealed": true,
+      "classification": "资源/技术证据前置条件未完成，最终 needs_user_decision；原生标签 waiting，但身份已封存。",
+      "versions": {
+        "idea": 1
+      },
+      "qualified_plan": false,
+      "complete_research_reviews": 0,
+      "research_review_slots": 0,
+      "settled_cost_microusd": 472070,
+      "outstanding_hold_microusd": 0,
+      "http_attempts": 54,
+      "logical_operations": 54,
+      "output_correction_calls": 0,
+      "supplementary_fact_cards": 0,
+      "delivery_status": "partial",
+      "delivery_snapshot_sha256": "70d27ee28a53b013ac6de99e77e7b24fdec07f17dd1670e1edcc5781323100b5"
+    },
+    {
+      "topic_id": 7144,
+      "native_label_at_seal": "stopped",
+      "sealed": true,
+      "classification": "工程停止：筛选恢复输入漂移后遗留排队身份。",
+      "versions": {
+        "idea": 1
+      },
+      "qualified_plan": false,
+      "complete_research_reviews": 0,
+      "research_review_slots": 0,
+      "settled_cost_microusd": 155099,
+      "outstanding_hold_microusd": 0,
+      "http_attempts": 30,
+      "logical_operations": 32,
+      "output_correction_calls": 1,
+      "supplementary_fact_cards": 0,
+      "delivery_status": "partial",
+      "delivery_snapshot_sha256": "ced363bd9a90048b8fc9efcf48c4c3ceb4b389fc6646cf30bb0551b5f3d54146"
+    },
+    {
+      "topic_id": 4717,
+      "native_label_at_seal": "stopped",
+      "sealed": true,
+      "classification": "工程停止：尚未发送的筛选输入变化导致原操作无法续接和排队阻塞。",
+      "versions": {
+        "idea": 1
+      },
+      "qualified_plan": false,
+      "complete_research_reviews": 0,
+      "research_review_slots": 0,
+      "settled_cost_microusd": 339462,
+      "outstanding_hold_microusd": 0,
+      "http_attempts": 42,
+      "logical_operations": 45,
+      "output_correction_calls": 1,
+      "supplementary_fact_cards": 0,
+      "delivery_status": "partial",
+      "delivery_snapshot_sha256": "92c36d023d4c6fd6e595c42109d004d6f0aae16990aa0191e8b3c7463c598d61"
+    },
+    {
+      "topic_id": 33,
+      "native_label_at_seal": "stopped",
+      "sealed": true,
+      "classification": "工程停止：来源失败后未清理不可续接的子操作排队身份。",
+      "versions": {
+        "idea": 1
+      },
+      "qualified_plan": false,
+      "complete_research_reviews": 0,
+      "research_review_slots": 0,
+      "settled_cost_microusd": 197231,
+      "outstanding_hold_microusd": 0,
+      "http_attempts": 42,
+      "logical_operations": 44,
+      "output_correction_calls": 0,
+      "supplementary_fact_cards": 0,
+      "delivery_status": "partial",
+      "delivery_snapshot_sha256": "e88fb25d1b8cf4ae946c273ca324108601e0c5090a761c32a852014fe5bffaf5"
+    },
+    {
+      "topic_id": 10541,
+      "native_label_at_seal": "waiting",
+      "sealed": true,
+      "classification": "工程停止：正式 Reviewer 的有界结构恢复耗尽；原生标签 waiting/technical_blocked，已封存，预算剩余不用于重开。",
+      "versions": {
+        "idea": 3,
+        "method": 2,
+        "proposal": 4
+      },
+      "qualified_plan": false,
+      "complete_research_reviews": 13,
+      "research_review_slots": 14,
+      "settled_cost_microusd": 4274642,
+      "outstanding_hold_microusd": 0,
+      "http_attempts": 232,
+      "logical_operations": 232,
+      "output_correction_calls": 11,
+      "supplementary_fact_cards": 52,
+      "delivery_status": "partial",
+      "delivery_snapshot_sha256": "22e413e0466e6c60360149ea761062c06128fd0b3bf272be6587223c46613179"
+    }
+  ],
+  "incident_summaries": [
+    {
+      "id": "E2",
+      "topic_ids": [
+        7144,
+        4717
+      ],
+      "confirmed": "恢复查询增加命中，改变已完成或 prepared 筛选的输入；原筛选无法按原身份续接。",
+      "fixed": false
+    },
+    {
+      "id": "E3",
+      "topic_ids": [
+        7144,
+        33,
+        4717
+      ],
+      "confirmed": "隔离、失败或替代分支遗留可证明未发送的 FIFO 队首；整题原生 stop 后释放，其他独立题继续。",
+      "fixed": false
+    },
+    {
+      "id": "E1",
+      "topic_ids": [
+        33
+      ],
+      "confirmed": "source_draft 无效 JSON 没有可消费的已解析结果，未进入已配置的模型纠错；该局部失败被隔离，不是最终停题原因。",
+      "fixed": false
+    },
+    {
+      "id": "E4",
+      "topic_ids": [
+        10541
+      ],
+      "confirmed": "原分发包、旧批和新批相同字节的 r03 PDF 实为 MMCU，清单写作 MMLU；准备核验漏掉语义身份，作者与 Reviewer 又使用 C-Eval 名称。",
+      "fixed": false
+    },
+    {
+      "id": "E5",
+      "topic_ids": [
+        10541
+      ],
+      "confirmed": "Policy 未闭合 JSON 由原生有界重规划跨过；旧失败和费用保留，非最终停题原因。",
+      "native_recovery_succeeded": true,
+      "fixed": false
+    },
+    {
+      "id": "E6",
+      "topic_ids": [
+        10541
+      ],
+      "confirmed": "末份 GLM Review 漏两项；两次结构修复重复引用同一个字段范围外证据 ID。对原 schema 的只读验证确认 enum 越界；守卫正确拒绝，次数耗尽后原生封存。",
+      "inference_limits": "更精确的叶节点错误反馈能否改善恢复仍待离线验证，不通过放宽证据范围制造完成。",
+      "fixed": false
+    }
+  ],
+  "readonly_closeout_checks": {
+    "count": 78,
+    "passed": 77,
+    "failed": 1,
+    "failed_checks": [
+      "no_observed_seed_document_identity_mismatch"
+    ],
+    "scientific_quality_acceptance": false
+  },
+  "preparation_checks": {
+    "passed": 21,
+    "semantic_document_identity_omission_discovered_later": true
+  },
+  "transmission": {
+    "logical_operations": 407,
+    "http_attempts": 400,
+    "same_operation_repeat_attempts": 0,
+    "output_correction_calls": 13
+  },
+  "repair_path_coverage": [
+    {
+      "path": "reviewer_capacity_wait_resume",
+      "status": "not_triggered"
+    },
+    {
+      "path": "same_source_concurrent_critical_section_and_observer_race",
+      "status": "not_triggered_or_not_proven",
+      "limitation": "Outer batch items overlap, actual same-source children are sequential. No observed worker_exited mis-seal is not proof of race coverage."
+    },
+    {
+      "path": "explicit_motivation_dependency_revision_and_review",
+      "status": "triggered_and_recovered",
+      "topic_id": 10541
+    },
+    {
+      "path": "eligible_public_download_retry",
+      "status": "not_triggered",
+      "public_source_receipts": 22,
+      "retry_eligible_receipts": 0
+    }
+  ],
+  "scientific_observations": [
+    "主动检索取得了官方种子之外的材料，但 52 条关系卡不等于 52 条独立新发现。抽查 Critic 保留了 NLI 成对判断与多候选选择、训练计算与推理预算、图像校准与 NLP 迁移的差异。BTS contradicts 卡仍有隐含基线和无量化结果限制，不将 8 条 contradicts 统称为八次证实反驳。",
+    "10541 的补证与评审确实改变了方案：校准反例进入机制和敏感性分析，模型访问方式得到澄清；显式 motivation 修订去掉旧外围依赖并推进 Review。没有仅靠修改状态通过 Gate。",
+    "Proposal 审查发现了可直接验证的退化目标，Policy 能回到责任 Method 修订、重评并让新 Proposal 绑定新版本。这是实质科学恢复。较早 Method Review 漏检，GLM Proposal Review 也未指出，独立评审仍不是科学真值。",
+    "Method2 的主目标已经变化；次要 matched-risk 规则取满足风险约束的最大阈值，仍可能偏向低覆盖，值得独立复核。本轮未执行实验，也未将此分析送入 Policy。",
+    "后续捷径反证来自给定篇章的阅读理解，普通知识题可能合理依靠世界知识回答。选项线索、重复和污染检查有意义，但不能未经迁移论证把无篇章可答性一概当成捷径；这是 Reviewer 范围与构念问题，尚未证明应完全撤销其审查要求。",
+    "Proposal 为回应审查新增了答案池审查，声称绑定 Method 已包含该设计，实际没有。最新两位已完成 Reviewer 接受了“若冲突则回退”的条件表述，却未明确核对现存差异。提示 proposer 忠实整合及 Reviewer 跨阶段责任仍有缺口；本批没有更新指导或 Gate。",
+    "82 的技术检索失败阻止当前稿 Review，而修订又要求先 Review；菜单仍有新候选与条件回退，不能说所有路线都不可达。Policy 选择请求用户后按冻结规则封存，没有由操作员代答。",
+    "对“已检索”和“已获得有效证据”必须分别统计：后续补证成功执行但零新增关系卡时，原生已记录 research_progress=none。增加步骤、版本或规则本身不是科研进步。"
+  ],
+  "comparison": [
+    {
+      "topic_id": 82,
+      "old_versions": "idea×4",
+      "new_versions": "idea×1",
+      "old_qualified": false,
+      "new_qualified": false,
+      "old_cost": "$1.167592",
+      "new_cost": "$0.472070"
+    },
+    {
+      "topic_id": 7144,
+      "old_versions": "idea×1",
+      "new_versions": "idea×1",
+      "old_qualified": false,
+      "new_qualified": false,
+      "old_cost": "$0.179696",
+      "new_cost": "$0.155099"
+    },
+    {
+      "topic_id": 4717,
+      "old_versions": "idea×2、method×2",
+      "new_versions": "idea×1",
+      "old_qualified": false,
+      "new_qualified": false,
+      "old_cost": "$0.491723",
+      "new_cost": "$0.339462"
+    },
+    {
+      "topic_id": 33,
+      "old_versions": "idea×1",
+      "new_versions": "idea×1",
+      "old_qualified": false,
+      "new_qualified": false,
+      "old_cost": "$0.406900",
+      "new_cost": "$0.197231"
+    },
+    {
+      "topic_id": 10541,
+      "old_versions": "idea×1",
+      "new_versions": "idea×3、method×2、proposal×4",
+      "old_qualified": false,
+      "new_qualified": false,
+      "old_cost": "$0.094371",
+      "new_cost": "$4.274642"
+    }
+  ],
+  "comparison_limit": "两批合格 Plan 均为 0/5。10541 从 Idea 推进到 Method/Proposal 并出现实质回退修订；其他题本批仍更早停止，不能称整体端到端完成率改善。旧批 $2.340282，本批 $5.438504；模型响应与公共来源可用性不同，这是描述性对照，不是修复因果效应、组件收益或质量估计。",
+  "next_round_candidates": [
+    {
+      "priority": 1,
+      "change": "修复补证恢复检查点与未发送票据的生命周期",
+      "implemented": false,
+      "expected_benefit": "继续原 prepared/completed 筛选，新增命中进入明确后续轮次；局部失败或改道能释放已证明不会再发送的排队身份，使其他工作继续。",
+      "cost_or_risk": "必须保留合法等待，并严格区分未发送、在途和 unknown；不能靠改身份重置费用或复制请求。",
+      "validation": "固定响应覆盖 partial 搜索后新增命中、prepared/completed 筛选、父任务失败/隔离/替代、合法等待、在途及 unknown；断言原输入/operation、失败和费用保持，只有可证明未发送且不可续接的票据退役。之后相同模型/预算新 run 对照本批。"
+    },
+    {
+      "priority": 2,
+      "change": "把结构纠错定位到具体字段和允许引用，并核对各角色恢复入口",
+      "implemented": false,
+      "expected_benefit": "提供准确的叶节点错误、非法值与允许范围，减少整块 oneOf 错误下的重复失败；合法结构问题进入已有有界恢复，科学结论和原失败不改写。",
+      "cost_or_risk": "不能自动删除或替换具有科学含义的引用；改善反馈是否有效尚未验证，不能仅提高重试次数。各角色原授权和 unknown 边界必须保留。",
+      "validation": "用保存响应的脱敏固定样例覆盖缺项、局部 enum 越界、别名、无效 JSON 和不可恢复负例；验证准确字段反馈、原操作/费用保留及次数上限。再以固定模型/预算的新 run 观察结构完成率与纠错费用。"
+    },
+    {
+      "priority": 3,
+      "change": "在沿用公共种子与准入来源时核对真实论文身份，并让评审沿用同一身份",
+      "implemented": false,
+      "expected_benefit": "避免错误论文在正确文件名和哈希下获得错误归属，减少围绕错误身份反复补证和修订，明确官方坏数据的处理协议。",
+      "cost_or_risk": "标题抽取可能存在排版、别名和版本差异，不能只靠精确字符串自动拒绝；若修订 benchmark 材料需另立输入版本并说明与官方结果的可比边界，不能改写本批。",
+      "validation": "离线用正确同题、别名/排版变化、相似标题但不同论文的固定 PDF 验证身份核对与歧义报告；保存原文件与来源回执。后续新批固定模型和预算，比较归属正确率、无效补证和阶段推进，不把修正输入当成组件因果收益。"
+    }
+  ],
+  "paid_external_evaluation": false,
+  "other_agents_or_ablations": false,
+  "experiments": false,
+  "sealed_case_restart_authorized": false,
+  "claims_not_supported": [
+    "SOTA",
+    "组件因果收益",
+    "RSI",
+    "跨任务泛化",
+    "未评审稿的科学质量分数"
+  ],
+  "workspace_artifact_hashes": {
+    "native_closeout": "7f30fd2382bf7af51ffd0d32126a4551078077f100343951fd8cf19dd21214a5",
+    "readonly_audit": "ccd34a08f5697bfbed7be25f3e2c67bac0ec4776314a50547229db9c7550bbf7",
+    "retrospective_json": "cba9b5934bc4c686dcbc17a2dbd226f8da585c1e35215f79190cbc6dca51e975",
+    "retrospective_html": "f5562b76ed8d8c639640b9967262708253b770aea500e069963d10ead6a89b87",
+    "report_validation": "bb3942c43c26f6ed7f6963af697fe3c09f8fac3e56f8b2ab068d81e1b2f2acaf",
+    "execution_freeze": "c7cd943074d9d4b8701f2b43b19a15c0c2224c8e5450d9f8d86763ee5ac4ab14",
+    "preflight": "f88debdb7d4d9d088297a866d1cefca8625f625bace40e2b4c9c60b088cf5e02"
+  },
+  "artifact_boundary": "Sanitized summary and hashes only. Original databases, inputs, responses, logs, identifiers and detailed reports remain outside Git."
+}

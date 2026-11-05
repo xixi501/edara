@@ -1,0 +1,151 @@
+{
+  "schema_version": "edara.round-goal-entry-validation/v1",
+  "recorded_at_utc": "2026-11-05T13:34:38.866613+00:00",
+  "feature_id": "P333-X151",
+  "bound_commit": "f774815982064cfccd5ad4125bdac43734667ee1",
+  "baseline_commit": "c0597cb79a1af4060ceae7519ba6c414b260dbcc",
+  "mechanisms_verified": true,
+  "offline_boundaries": true,
+  "baseline_real_failure": {
+    "path": "evaluation/manifests/aiib-plan-delivery-r2-closeout-20261105.json",
+    "sha256": "bd15695860e09c009379acec34d166154caef6b50e2f8cd3690e675982fd7adb",
+    "historical_records_modified": false
+  },
+  "behavior": {
+    "new_round_target": "Explicit plan_reviewed/plan_delivered is normalized, preview-hashed and bound to the native immutable receipt/tree/mandate; omission remains plan_reviewed.",
+    "native_entry": "Shared benchmark initialization passes its frozen target; fresh-derived startup uses stored round authority. Existing rounds reject retargeting.",
+    "early_error": "Original message/code retained in R2 execution result and terminal error; Batch reads original result errors even if the error column is empty.",
+    "partial_delivery": "Missing Policy row resolves only exact Policy command ownership, or newest Policy owner in the current round for default delivery; no synthetic Policy rows or scientific qualification. Exact older IDs remain readable, unknown/ambiguous identities are rejected.",
+    "direct_entry": "Original R2 submission binds Policy identity before initialization can fail, with one idempotent execution command and existing budgets/controls."
+  },
+  "coverage": {
+    "completion_targets": [
+      "plan_reviewed",
+      "plan_delivered"
+    ],
+    "fresh_native_single_topic": true,
+    "two_topics_same_goal_concurrent": true,
+    "two_topics_different_goals_concurrent": true,
+    "early_failure_local_and_other_topic_continues": true,
+    "default_delivery_prefers_new_pre_step_failure": true,
+    "exact_prior_policy_id_retained": true,
+    "saved_result_only_error_read_without_history_mutation": true,
+    "fresh_derived_startup_and_zero_send_replay": true,
+    "invalid_goal_preview_tamper_and_retarget_rejected": true,
+    "existing_complete_plan_budget_and_control_regression": true
+  },
+  "source_files": {
+    "src/edara/framework/policy/research_rounds.py": "a00120f6d58a45c93e54c60bb37668c8ebf718767515fb5b521469dbd50f7f11",
+    "src/edara/framework/bench/ideabench_run.py": "0c3ccb2720e6be20a62393949f9e8b496b74c52efb6f30bc2e4c753e9c03efc0",
+    "src/edara/framework/policy/bootstrap.py": "e6b8dfecd89345141ccd0adbdb9268cb7590a38486980c06e3cb820f62271d9e",
+    "src/edara/framework/policy/loop.py": "87e7ffe7ad73fe63352067601653c654dd12143da13244e03b613fc5698a9c71",
+    "src/edara/framework/policy/delivery.py": "6c543b4dd9613e79ff1b463dca60530c8e47996f2ccb10cf3ff579942facf8b2",
+    "src/edara/framework/execution/batch.py": "2367e46733b7e406d51acc9f721c799e5114171af2adf9d638505d0742d2b7b9",
+    "tests/framework/test_native_plan_entry.py": "83526fa951c2c77e52078efe01e13c29c624db4fb885104efa3a2fcb69c54374",
+    "tests/framework/test_research_rounds.py": "e2c06c285a81038242a95c9131a6ee97de34569afe67c780d6da7422f2ac5a98",
+    "tests/framework/test_fresh_round_bootstrap.py": "c51a18d83921d13b4752d0649f2eaf92561f550fc2483c7af6c121888c0e794e",
+    "tests/framework/test_research_delivery.py": "d1eadf2baf816d5c82f696936f794ccebd327043aa6e98afa4f044dcd1a1d2b2",
+    "tests/framework/test_aiib_native.py": "852e917d191dc49a8e464b7ddb3acd613e237bffd1355c1a213fce204900e41e",
+    "tests/framework/test_topic_batch.py": "77b6ac546547948d485b5fbd8a8e9f56304d923559a83280f6659ebc45067f42",
+    "tests/framework/test_policy_runtime.py": "af703c69995793edffec1c234341d8d6dabf154e79ac573b3f8a2c8d97124f73",
+    "tests/framework/test_plan_completion.py": "112feba517cfc5fca2955c3fde01958dc53476ffdab1a714acf5671e94a8b980",
+    "tests/framework/test_research_plan_workflow.py": "b23b58941b6f6448df39aae08d973d50c2b7214a8ea2e61e21ccd9334ab93b77",
+    "tests/framework/test_user_wait_batch.py": "f15c32de1fe56419ad427ed3a58684b6affaac9cf3094da6ec3f22d5a8a2ed07",
+    "tests/framework/test_policy_budget.py": "aa83b89bab393380fcb522dbc31c0c1a7103df18a90a95420d266d94a50ef6f5"
+  },
+  "guidance_files_unchanged": {
+    "src/edara/framework/policy/guidance.py": "b058490beebb45e8f2b1e9fe674d4d5581ded8a07655130b40e126524d5d9626",
+    "src/edara/framework/policy/actions.py": "fef8b7cb0128f39863eeb87aa8d763ad34a631aacd1c13d6fc52d3f91b651b00",
+    "src/edara/framework/policy/authoring.py": "70ab0e8d147526b5d9a7ae0f2628df43190d60b744126c3d50361c2076ffcc07",
+    "src/edara/framework/research/rubrics.py": "339eed9d450eb1fb9df02c7b7423bfea200ae755b7e22eb760b5e1d9d8ad47d2",
+    "src/edara/framework/design/stage_rubrics_v7.py": "6df6b322e6ab699d750179a97a57cbf75c7ddce51ac4a224c919653fc1141886",
+    "src/edara/framework/experiments/science.py": "b6c3b9ace4ce11c8be85a39c8cc7e70d02cdcd727673403a44cb9e8099430b72"
+  },
+  "offline_runs": [
+    {
+      "label": "targeted",
+      "purpose": "Native single/parallel/mixed-goal first Policy action, failure isolation and round authority.",
+      "passed": 32,
+      "failed": 0,
+      "skipped": 0,
+      "evidence": [
+        {
+          "name": "targeted.log",
+          "sha256": "900079ef3d72f50306a4ff9b3d4b09f85607ac29095cf5ad5a2f33c09f6193f1"
+        },
+        {
+          "name": "targeted.xml",
+          "sha256": "624c40ff5a4cc1a2722792c54c1231f5e6a40871b68a0c51257d37a07e052f81"
+        }
+      ]
+    },
+    {
+      "label": "regression",
+      "purpose": "Fresh-derived startup, direct entry, existing budgets/controls/delivery and complete Plan workflows.",
+      "passed": 70,
+      "failed": 0,
+      "skipped": 0,
+      "evidence": [
+        {
+          "name": "regression.log",
+          "sha256": "36ff41947625b932be9125ed5a7de221183961dab4f81e5cde4b8cdab664eb51"
+        },
+        {
+          "name": "regression.xml",
+          "sha256": "0e74bb5dc3f57805753b4f25acf2e3e37d8b89c4d0353b155ccd7d2613ec2d24"
+        }
+      ]
+    },
+    {
+      "label": "delivery-boundary",
+      "purpose": "After default-delivery correction: current-round newest owner versus older Policy rows and exact historical IDs.",
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0,
+      "evidence": [
+        {
+          "name": "delivery-boundary.log",
+          "sha256": "09e8b338731e6f92d46362e697484a23c3fe227f5150ca2572e81b5ff124dff1"
+        },
+        {
+          "name": "delivery-boundary.xml",
+          "sha256": "678c4ee786789d6eca360141234b6f5017e23b98396fc4c4c792ebb158835c47"
+        }
+      ]
+    },
+    {
+      "label": "saved-error",
+      "purpose": "Read-only projection when the original error exists only in the saved result.",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "evidence": [
+        {
+          "name": "saved-error.log",
+          "sha256": "4573d994481338bf6bb6720f0e2c3ac3cfa57e6e47fba4d60d22b8062c37cc58"
+        },
+        {
+          "name": "saved-error.xml",
+          "sha256": "1bb1022f623d74adf26c3a2517f653fcb03bc00abdd0ca203a1c76c0b27d09ef"
+        }
+      ]
+    }
+  ],
+  "unique_passed_test_count": 104,
+  "unique_test_nodes_sha256": "ed61b7da6e9e257b068a2b0697587212f6ad9a54a496e7d6b9ca83e38e1c406c",
+  "test_run_interpretation": "Four passing runs overlap. The default-delivery edge was refined after the broader regression and received focused native-entry/delivery tests; no claim of one all-at-once full-suite run.",
+  "activity": {
+    "paid_model_calls": 0,
+    "new_real_runs": 0,
+    "old_runs_resumed": 0,
+    "old_run_records_modified": false,
+    "guidance_or_rubrics_changed": false,
+    "model_or_pricing_changed": false,
+    "new_benchmark_batch_prepared": false
+  },
+  "limitations": [
+    "Fixed responses validate mechanism and isolation, not model quality or guaranteed Plan completion.",
+    "New entry-chain tests end after one actual user-question action; existing complete Plan tests are a distinct regression.",
+    "No paid runtime validation or sealed-run recovery was performed; next real cohort requires separate agreement."
+  ]
+}

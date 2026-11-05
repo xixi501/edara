@@ -40626,7 +40626,7 @@
     {
       "feature_id": "P333-X151",
       "title": "Explicit round goal propagation and pre-step failure delivery",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -40694,7 +40694,9 @@
       },
       "implementation": {
         "boundary": "Bind explicit Plan completion target in native round preview/start/receipt and benchmark initialization, retaining default strict goal and immutable existing-round authority. Surface root error message/code and export exact-execution partial work before the first Policy row. Test fresh bootstrap through first actual Policy action for both goals and single/parallel Topics.",
-        "commits": [],
+        "commits": [
+          "f774815982064cfccd5ad4125bdac43734667ee1"
+        ],
         "paths": [
           "src/edara/framework/policy/research_rounds.py",
           "src/edara/framework/bench/ideabench_run.py",
@@ -40743,10 +40745,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "f774815982064cfccd5ad4125bdac43734667ee1",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/round-goal-entry-fix-20261105.json",
+        "schema_version": "edara.round-goal-entry-validation/v1",
+        "sha256": "617324ea886f1eb258fb916f258454031424be8b888349805ff8bcea7ed73164",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "f774815982064cfccd5ad4125bdac43734667ee1"
+        ],
         "preserve_evidence": true
       }
     }

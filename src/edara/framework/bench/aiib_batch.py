@@ -203,13 +203,16 @@ class Observer:
                                  'execution_id':execution_id, 'policy_run_id':policy_run_id,
                                  'shared_waits':item.get('shared_waits', []), 'waiting_details':item.get('waiting_details', {}), **state})
         summary = {'at_utc':now(), 'batch_id':self.batch_id, 'cases':observations,
-                   'sealed_case_ids':sorted(self.sealed), 'no_resume':True}
+                   'sealed_case_ids':sorted(self.sealed), 'batch_restart_allowed':False,
+                   'sealed_case_resume_allowed':False,
+                   'pending_wait_continuation':'original_execution_only_after_native_authority'}
         replace_projection(self.root/'status.json', summary)
         if force or time.monotonic()-self.last_snapshot >= 300:
             stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
             publish(self.root/'snapshots'/f'{stamp}.json', summary)
             self.last_snapshot = time.monotonic()
         lines = ['# AIIB 当前交接', '', '本批运行中不改源码、指导或预算；封存题禁止续跑。',
+                 '未封存的用户问题保留等待；有效回答后由原生调度续接同一执行，不新建尝试或预算。',
                  '查看 status.json、events.jsonl 与 outcomes/；研究数据库是原始记录。', '',
                  '冻结源码、配置哈希与预算见 launch.json；各题 attempt.json 保留实际配置。', '',
                  '| case | status | sealed | execution | Policy run | spent + holds (USD) |', '|---|---|---|---|---|---|']

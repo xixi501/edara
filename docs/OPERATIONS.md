@@ -12,6 +12,8 @@
 
 `source_retry_waits` 保留原下载 job、操作回执、尝试次数和到期时间。正常等待不占活跃 worker；到期后调度器仅在原分支已结束、没有未决操作且仍有次数时续接同一执行。明确访问阻塞或耗尽不能凭时间重发；封存身份不会自动恢复。
 
+AIIB 状态使用 `batch_restart_allowed=false` 和 `sealed_case_resume_allowed=false` 明确禁止整批重启及封存题恢复；`pending_wait_continuation` 单独表示未封存等待可按原生权限续接原执行，取代含义过宽的旧 `no_resume` 标记。
+
 收尾报价是保守上界而非账户余额或新预算授权。最低费用不足会显示 `closing_budget.status: insufficient` 并保留部分成果；没有已选科研路线、原稿失效、unknown 未核对或作者有界恢复仍失败，也可能无法形成完整 Plan。不得将短 hypothesis、空模板、失败日志或未审核稿标为合格 Plan。新行为仅离线验证，未启动下一轮五题。
 
 ## 通用恢复与种子身份核验（X147）

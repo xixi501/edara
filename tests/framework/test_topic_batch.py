@@ -315,6 +315,67 @@ def test_unknown_original_operation_keeps_hold_while_another_topic_runs(tmp_path
         db.close()
 
 
+@pytest.mark.parametrize('count', [1, 2])
+def test_authorized_closed_unknown_resumes_original_batch_and_retains_fee(tmp_path, count):
+    from tests.framework.test_execution_operations import _prepare, _raw
+    from tests.framework.test_p1a_live_ledger import _profile
+    from tests.framework.test_model_transport_recovery import config as recovery_config, unknown
+    from edara.framework.execution import model_recovery
+    batch, manifest, workers = fixture_batch(tmp_path, count=count, maximum=1)
+    manifest['max_admitted_topics'] = 1
+    manifest['authorized_total_microusd'] = count * 1_000_000
+    for item in manifest['entries']:
+        item['allocation_microusd'] = item['config']['budget_microusd'] = 1_000_000
+        item['config'].update(recovery_config(retry_closed_unknown=False))
+        item['config']['p2_model_config'] = _profile().model_dump(mode='json')
+    batch.create(manifest, idempotency_key='create')
+    first = batch.tick(manifest['batch_id'])['entries'][0]
+    db = Database(Path(first['workspace']) / 'research.db')
+    try:
+        with execution_scope(db, kind='policy', execution_id=first['execution_id']):
+            operations, prepared = _prepare(db, identity='closed-timeout')
+            operations.claim('closed-timeout')
+            operations.record_failure('closed-timeout', 1, unknown(prepared))
+            RuntimeService(db.conn).finish(first['execution_id'], 'waiting')
+        workers.alive.discard(first['policy_run_id'])
+        held = RuntimeService(db.conn).budget()['unknown_hold_microusd']
+        grants = [tuple(r) for r in db.conn.execute('SELECT * FROM execution_grants')]
+        batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='unapproved-resume')
+        assert batch.tick(manifest['batch_id'])['entries'][0]['transport_dispatch_blockers']
+        assert len(workers.launches) == 1
+        batch.control(manifest['batch_id'], first['entry_id'], 'pause', idempotency_key='pause-for-adoption')
+        value = model_recovery.preview(db.conn, first['execution_id'])
+        assert value['applicable']
+        model_recovery.apply(db.conn, first['execution_id'], expected_preview_id=value['preview_id'],
+            expected_control_revision=value['control_revision'], idempotency_key='authorize', reason='Explicit bounded recovery')
+        batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='approved-resume')
+        state = batch.tick(manifest['batch_id'])
+        assert len(workers.launches) == 2
+        assert state['entries'][0]['execution_id'] == first['execution_id']
+        assert not state['entries'][0]['transport_dispatch_blockers']
+        if count == 2:
+            assert state['entries'][1]['execution_id'] is None
+        assert len(operations.get('closed-timeout')['attempts']) == 1
+        with execution_scope(db, kind='policy', execution_id=first['execution_id']):
+            operations.clock = lambda: 1000
+            operations.retry_state('closed-timeout', schedule=True)
+            operations.clock = lambda: 2000
+            assert operations.claim('closed-timeout')['attempt_number'] == 2
+            operations.capture_raw('closed-timeout', 2, _raw(prepared))
+            operations.process_saved('closed-timeout')
+            RuntimeService(db.conn).finish(first['execution_id'], 'waiting')
+        workers.alive.discard(first['policy_run_id'])
+        batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='resume-after-receipt')
+        batch.tick(manifest['batch_id'])
+        batch.tick(manifest['batch_id'])
+        assert len(workers.launches) == 3  # Retained fees do not strand later work.
+        assert len(operations.get('closed-timeout')['attempts']) == 2
+        assert RuntimeService(db.conn).budget()['unknown_hold_microusd'] == held
+        assert [tuple(r) for r in db.conn.execute('SELECT * FROM execution_grants')] == grants
+    finally:
+        db.close()
+
+
 def test_shared_registration_failure_does_not_reserve_topics(tmp_path, monkeypatch):
     from edara.framework.execution import shared_capacity
     batch, manifest, _ = fixture_batch(tmp_path, count=1)

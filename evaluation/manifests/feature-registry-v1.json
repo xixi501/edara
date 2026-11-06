@@ -41002,7 +41002,7 @@
         "cross-stage"
       ],
       "problem": "Capacity-waiting workers allow additional Topics into the same shared bottleneck.",
-      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress. Repeated stop preserves its existing fence; outcome or observation failures cannot skip draining original workers.",
+      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress. Repeated stop preserves its existing fence; outcome or observation failures cannot skip draining original workers. Native authorized closed-model recovery may resume with retained holds; proof, original attempt limits and all budget scopes remain enforced. Shared monitor/finalizer support explicitly authorized quiescent coordinator replacement without bootstrap or enrollment.",
       "non_goals": [
         "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
       ],
@@ -41059,7 +41059,10 @@
           "src/edara/framework/execution/shared_capacity.py",
           "src/edara/framework/bench/cli.py",
           "tests/framework/test_topic_batch.py",
-          "tests/framework/test_user_wait_batch.py"
+          "tests/framework/test_user_wait_batch.py",
+          "src/edara/framework/execution/model_recovery.py",
+          "tests/framework/test_model_transport_recovery.py",
+          "tests/framework/test_aiib_native.py"
         ]
       },
       "acceptance": {
@@ -41084,7 +41087,10 @@
           "tests/framework/test_user_wait_batch.py::test_waiting_question_frees_worker_slot_and_answer_retains_original_identity",
           "tests/framework/test_user_wait_batch.py::test_account_receipt_pauses_shared_users_but_not_an_independent_account",
           "tests/framework/test_aiib_native.py::test_operator_stop_then_observer_seal_keeps_inflight_identity_and_hold",
-          "tests/framework/test_aiib_native.py::test_finalizer_drains_active_worker_even_when_sealing_fails"
+          "tests/framework/test_aiib_native.py::test_finalizer_drains_active_worker_even_when_sealing_fails",
+          "tests/framework/test_topic_batch.py::test_authorized_closed_unknown_resumes_original_batch_and_retains_fee",
+          "tests/framework/test_model_transport_recovery.py::test_dispatch_recovery_preserves_proof_attempt_and_budget_boundaries",
+          "tests/framework/test_aiib_native.py::test_monitor_replacement_uses_existing_registry_without_new_attempt"
         ],
         "historical_backtest": {
           "applicable": false,

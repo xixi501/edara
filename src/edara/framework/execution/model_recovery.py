@@ -203,6 +203,36 @@ def retained_transport(conn, operation):
     return True
 
 
+def dispatch_blockers(conn, execution_id):
+    """Allow a worker to reach authorized recovery without forgiving liabilities.
+
+    This is a dispatch projection, not scientific completion or settlement.
+    R2 still claims the original next attempt and enforces its timing/budgets.
+    """
+    from .operations import OperationService
+    from .retained_liabilities import unresolved
+    jobs = [r['job_id'] for r in rows(conn, 'SELECT job_id FROM jobs WHERE execution_id=?', (execution_id,))]
+    problems = unresolved(conn, job_ids=jobs)
+    recoverable = set()
+    for identity in {p['operation_id'] for p in problems}:
+        if not row(conn, 'SELECT 1 FROM execution_operations WHERE operation_id=?', (identity,)):
+            continue
+        operation = OperationService(conn).get(identity)
+        policy = operation_policy(conn, operation)
+        if (operation['execution_id'] != execution_id or policy.get('protocol') != PROTOCOL
+                or not policy.get('enabled') or state(conn, operation)['status'] not in {'retry_ready', 'retry_waiting'}):
+            continue
+        # Every retained uncertain attempt needs its own proof, not just the last.
+        uncertain = [a for a in operation['attempts'] if a['transport_status'] in {'dispatching', 'outcome_unknown'}
+                     or a['billing_status'] == 'billing_unknown']
+        if any(not (failure(conn, {**operation, 'attempts': [x for x in operation['attempts']
+                    if x['number'] <= a['number']]}, policy) or {}).get('retryable') for a in uncertain):
+            continue
+        if not attempt_budget(conn, operation)['budget_blockers']:
+            recoverable.add(identity)
+    return [p for p in problems if p['operation_id'] not in recoverable]
+
+
 def attempt_budget(conn, operation):
     """Read the same three balances enforced again by the atomic send claim."""
     from .service import RuntimeService

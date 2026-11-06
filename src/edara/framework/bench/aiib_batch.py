@@ -266,6 +266,97 @@ class Observer:
         (self.root/'HANDOFF.md').write_text('\n'.join(lines)+'\n')
 
 
+
+def monitor_batch(service, observer, cases, *, fingerprint, stop, poll_seconds=5):
+    """Drive an already registered batch using the same observer and scheduler."""
+    batch_id = observer.batch_id
+    while len(observer.sealed)<len(cases) and not stop.is_set():
+        if source_fingerprint()!=fingerprint:
+            raise FrameworkError('aiib_source_changed','Frozen source changed during batch')
+        state=service.snapshot(batch_id)
+        for item in state['entries']:
+            if item['entry_id'] in observer.sealed:
+                continue
+            if item['status']=='running' and not service.workers.active(item['policy_run_id']):
+                # A worker commits waiting/completed before leaving. Its
+                # liveness cannot be combined with an older snapshot.
+                item=next(e for e in service.snapshot(batch_id)['entries']
+                          if e['entry_id']==item['entry_id'])
+                if item['status']=='running' and not service.workers.active(item['policy_run_id']):
+                    item={**item,'status':'worker_exited'}
+            status=item['status']
+            if status in {'queued','starting','running','draining'}:
+                continue
+            if item.get('shared_account_blocks'):
+                continue  # Native scheduler pauses only entries using the affected account.
+            if item.get('pending_user_requests'):
+                continue  # Native answer resumes this identity; no timeout or scientific default.
+            if status == 'paused' or item.get('desired_control') == 'pause':
+                continue  # An acknowledged pause is resumable, not a sealed outcome.
+            if item.get('source_retry_waits'):
+                continue  # The native bounded GET receipt controls the due time and next attempt.
+            if status in {'waiting','paused'} and ((item.get('budget') or {}).get('unknown_hold_microusd') or item.get('wait_reason') == 'waiting_reconciliation'):
+                continue
+            if status=='waiting' and capacity_wait(item,service.path):
+                continue
+            observer.seal(item['entry_id'],item['workspace'],native=item,service=service)
+        if len(observer.sealed)>=len(cases):
+            break
+        state=service.tick(batch_id)
+        observer.checkpoint(state['entries'])
+        stop.wait(poll_seconds)
+
+
+def close_batch(service, observer, known, cases, *, failure=None, poll_seconds=5):
+    """Fence, drain and export the original batch without rebuilding its inputs."""
+    root, batch_id = observer.root, observer.batch_id
+    if service is not None and service.path.is_file():
+        entries = service.snapshot(batch_id)['entries']
+        close_error = None
+        try:
+            # Fence every affected Topic before publishing any outcome.
+            # A failure on the first observer must not leave peers running.
+            for item in entries:
+                if not (item.get('pending_user_requests') or item.get('shared_account_blocks')):
+                    try:
+                        stop_workspace(item['workspace'], 'AIIB batch closing; stop new dispatch and retain pending receipts.')
+                    except Exception as error:
+                        close_error = close_error or error
+            for item in entries:
+                try:
+                    if item.get('pending_user_requests') or item.get('shared_account_blocks'):
+                        observer.event('user_wait_preserved', case_id=item['entry_id'], questions=item['pending_user_requests'])
+                        continue
+                    if item['entry_id'] not in observer.sealed:
+                        observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'batch_stopped',
+                                      'batch_error':failure},service=service)
+                except Exception as error:
+                    close_error = close_error or error
+        finally:
+            # Keep the original worker identities even if sealing or later
+            # snapshot/export fails. Each worker records its own receipts.
+            drain_workers(service, observer, entries, poll_seconds)
+        if close_error is not None:
+            raise close_error
+    for item in known:
+        if observe(item['workspace']).get('pending_user_requests') or (service and any(
+                e['entry_id']==item['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch_id)['entries'])):
+            continue
+        if item['case_id'] not in observer.sealed:
+            observer.seal(item['case_id'],item['workspace'],native={**item,'status':'batch_stopped','batch_error':failure})
+    for case in cases:
+        if any(k['case_id'] == case['case_id'] and (observe(k['workspace']).get('pending_user_requests') or (service and any(
+                e['entry_id']==case['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch_id)['entries']))) for k in known):
+            continue
+        if case['case_id'] not in observer.sealed:
+            observer.seal(case['case_id'],root/'cases'/case['case_id'],native={'status':'not_started','batch_error':failure})
+    observer.checkpoint(known,force=True)
+    summary=export_cohort(root)
+    summary.update(batch_error=failure,finished_at_utc=now())
+    publish(root/'closeout.json',summary)
+    observer.event('batch_closed',planned_denominator=len(cases),qualified_count=summary['qualified_count'])
+    return summary
+
 def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35_000_000,
               max_active=2, prior_consumed_microusd=0, overall_cap_microusd=100_000_000,
               stop_event=None, poll_seconds=5, worker_manager=None, bootstrap_options=None, max_admitted=None):
@@ -370,89 +461,13 @@ def run_batch(batch_path, root, config, *, mode='live', total_budget_microusd=35
             service=BatchService(root/'batch-registry.db',worker_manager=worker_manager)
             service.create(manifest,idempotency_key='aiib-create:'+batch['batch_id'])
             observer.event('batch_created',entries=len(admitted),max_active=max_active)
-            while len(observer.sealed)<len(cases) and not stop.is_set():
-                if source_fingerprint()!=fingerprint:
-                    raise FrameworkError('aiib_source_changed','Frozen source changed during batch')
-                state=service.snapshot(batch['batch_id'])
-                for item in state['entries']:
-                    if item['entry_id'] in observer.sealed:
-                        continue
-                    if item['status']=='running' and not service.workers.active(item['policy_run_id']):
-                        # A worker commits waiting/completed before leaving. Its
-                        # liveness cannot be combined with an older snapshot.
-                        item=next(e for e in service.snapshot(batch['batch_id'])['entries']
-                                  if e['entry_id']==item['entry_id'])
-                        if item['status']=='running' and not service.workers.active(item['policy_run_id']):
-                            item={**item,'status':'worker_exited'}
-                    status=item['status']
-                    if status in {'queued','starting','running','draining'}:
-                        continue
-                    if item.get('shared_account_blocks'):
-                        continue  # Native scheduler pauses only entries using the affected account.
-                    if item.get('pending_user_requests'):
-                        continue  # Native answer resumes this identity; no timeout or scientific default.
-                    if status == 'paused' or item.get('desired_control') == 'pause':
-                        continue  # An acknowledged pause is resumable, not a sealed outcome.
-                    if item.get('source_retry_waits'):
-                        continue  # The native bounded GET receipt controls the due time and next attempt.
-                    if status in {'waiting','paused'} and ((item.get('budget') or {}).get('unknown_hold_microusd') or item.get('wait_reason') == 'waiting_reconciliation'):
-                        continue
-                    if status=='waiting' and capacity_wait(item,service.path):
-                        continue
-                    observer.seal(item['entry_id'],item['workspace'],native=item,service=service)
-                if len(observer.sealed)>=len(cases):
-                    break
-                state=service.tick(batch['batch_id'])
-                observer.checkpoint(state['entries'])
-                stop.wait(poll_seconds)
+            monitor_batch(service, observer, cases, fingerprint=fingerprint, stop=stop, poll_seconds=poll_seconds)
     except Exception as error:
         failure={'code':getattr(error,'code',type(error).__name__),'message':str(error)}
         observer.event('batch_infrastructure_stop',error=failure)
     finally:
-        if service is not None and service.path.is_file():
-            entries = service.snapshot(batch['batch_id'])['entries']
-            close_error = None
-            try:
-                # Fence every affected Topic before publishing any outcome.
-                # A failure on the first observer must not leave peers running.
-                for item in entries:
-                    if not (item.get('pending_user_requests') or item.get('shared_account_blocks')):
-                        try:
-                            stop_workspace(item['workspace'], 'AIIB batch closing; stop new dispatch and retain pending receipts.')
-                        except Exception as error:
-                            close_error = close_error or error
-                for item in entries:
-                    try:
-                        if item.get('pending_user_requests') or item.get('shared_account_blocks'):
-                            observer.event('user_wait_preserved', case_id=item['entry_id'], questions=item['pending_user_requests'])
-                            continue
-                        if item['entry_id'] not in observer.sealed:
-                            observer.seal(item['entry_id'],item['workspace'],native={**item,'status':'batch_stopped',
-                                          'batch_error':failure},service=service)
-                    except Exception as error:
-                        close_error = close_error or error
-            finally:
-                # Keep the original worker identities even if sealing or later
-                # snapshot/export fails. Each worker records its own receipts.
-                drain_workers(service, observer, entries, poll_seconds)
-            if close_error is not None:
-                raise close_error
-        for item in known:
-            if observe(item['workspace']).get('pending_user_requests') or (service and any(
-                    e['entry_id']==item['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch['batch_id'])['entries'])):
-                continue
-            if item['case_id'] not in observer.sealed:
-                observer.seal(item['case_id'],item['workspace'],native={**item,'status':'batch_stopped','batch_error':failure})
-        for case in cases:
-            if any(k['case_id'] == case['case_id'] and (observe(k['workspace']).get('pending_user_requests') or (service and any(
-                    e['entry_id']==case['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch['batch_id'])['entries']))) for k in known):
-                continue
-            if case['case_id'] not in observer.sealed:
-                observer.seal(case['case_id'],root/'cases'/case['case_id'],native={'status':'not_started','batch_error':failure})
-        observer.checkpoint(known,force=True)
-        for sig,handler in previous_handlers.items():signal.signal(sig,handler)
-        summary=export_cohort(root)
-        summary.update(batch_error=failure,finished_at_utc=now())
-        publish(root/'closeout.json',summary)
-        observer.event('batch_closed',planned_denominator=len(cases),qualified_count=summary['qualified_count'])
+        try:
+            summary=close_batch(service, observer, known, cases, failure=failure, poll_seconds=poll_seconds)
+        finally:
+            for sig,handler in previous_handlers.items():signal.signal(sig,handler)
     return summary

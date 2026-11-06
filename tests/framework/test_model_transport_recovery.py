@@ -116,6 +116,30 @@ def test_closed_read_timeout_retries_without_releasing_unknown_fee(db,monkeypatc
         assert op['attempts'][0]['held_microusd']>0
 
 
+@pytest.mark.parametrize('boundary', ['allowed', 'no_proof', 'disabled', 'exhausted', 'budget'])
+def test_dispatch_recovery_preserves_proof_attempt_and_budget_boundaries(db, boundary):
+    settings = config(retry_closed_unknown=boundary != 'disabled')
+    if boundary == 'exhausted':
+        settings = config(max_attempts=1, backoff_seconds=[])
+    with execution_scope(db, kind='test', config=settings, budget_microusd=100_000) as execution:
+        service, prepared = _prepare(db)
+        service.claim('op-1')
+        service.record_failure('op-1', 1, unknown(prepared) if boundary != 'no_proof'
+                               else FrameworkError('outcome_unknown', 'No closure evidence'))
+        if boundary == 'budget':
+            scope = service.get('op-1')['action_scope_id']
+            db.conn.execute('UPDATE execution_scopes SET limit_microusd=? WHERE scope_id=?',
+                            (prepared.quote.cost_bound_microusd, scope))
+            db.conn.commit()
+        with sqlite3.connect(db.path.as_uri()+'?mode=ro', uri=True) as conn:
+            conn.row_factory=sqlite3.Row; conn.execute('PRAGMA query_only=ON')
+            blockers=recovery.dispatch_blockers(conn, execution['execution_id'])
+            assert bool(blockers) == (boundary != 'allowed')
+            assert conn.total_changes == 0
+        assert len(service.get('op-1')['attempts']) == 1
+        assert RuntimeService(db.conn).budget()['unknown_hold_microusd'] == prepared.quote.cost_bound_microusd
+
+
 def test_connection_http_and_unknown_failures_share_one_attempt_limit(db,monkeypatch):
     from tests.framework.test_execution_operations import _proof
     client,sent=client_run(db,monkeypatch,[lambda p:_proof(),http,unknown,_raw])

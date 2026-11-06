@@ -367,6 +367,10 @@ class BatchService:
             from ..policy.user_wait import requests
             result['pending_user_requests'] = [q for q in requests(conn, identity) if not q['answered']]
             if execution:
+                from .model_recovery import dispatch_blockers
+                uncertain = execution['budget']['unknown_hold_microusd'] or any(
+                    r.get('code') == 'outcome_unknown' for r in execution['blocking_reasons'])
+                result['transport_dispatch_blockers'] = dispatch_blockers(conn, identity) if uncertain else []
                 from .shared_capacity import wait_projection, account_blocks
                 result['shared_waits'] = wait_projection(self.path, identity)
                 result['account_blocks'] = account_blocks(conn, identity)
@@ -549,7 +553,7 @@ class BatchService:
                             entry.update(self._topic(manifest, {**entry, 'status':'queued'}))
                             execution = entry['_execution']
                     if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'
-                            and not entry.get('pending_user_requests') and not execution['budget']['unknown_hold_microusd']
+                            and not entry.get('pending_user_requests') and not entry.get('transport_dispatch_blockers')
                             and not execution['budget']['blocked'] and any(w['status']=='retry_ready' for w in entry.get('source_retry_waits', []))):
                         with _connect(Path(entry['workspace']) / 'research.db', write=True) as topic:
                             from ..policy.source_reading import source_retry_basis
@@ -565,7 +569,7 @@ class BatchService:
                             entry.update(self._topic(manifest, {**entry, 'status':'queued'}))
                             execution = entry['_execution']
                     if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'
-                            and not execution['budget']['unknown_hold_microusd'] and not execution['budget']['blocked']
+                            and not entry.get('transport_dispatch_blockers') and not execution['budget']['blocked']
                             and resume_ready(execution['config']['batch_binding'], execution['execution_id'], workspace=entry['workspace'])):
                         with _connect(Path(entry['workspace']) / 'research.db', write=True) as topic:
                             RuntimeService(topic).control(execution['execution_id'], 'resume',
@@ -601,8 +605,8 @@ class BatchService:
                         execution = entry['_execution']
                         if current['desired_control'] != 'run' or entry['status'] not in {'queued', 'starting', 'running'}:
                             continue
-                        if execution and (execution['desired_control'] != 'run' or execution['budget']['unknown_hold_microusd'] or
-                                          execution['budget']['blocked'] or any(reason.get('code') == 'outcome_unknown' for reason in execution['blocking_reasons'])):
+                        if execution and (execution['desired_control'] != 'run' or entry.get('transport_dispatch_blockers') or
+                                          execution['budget']['blocked']):
                             continue
                         if self.workers.active(entry['policy_run_id']) or execution and (execution.get('worker') or {}).get('lease_valid'):
                             continue

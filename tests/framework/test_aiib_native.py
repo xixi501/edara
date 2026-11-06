@@ -342,3 +342,37 @@ def test_lower_case_cap_reaches_native_batch_and_exports(prepared,tmp_path):
     native=json.loads((tmp_path/'run/native-batch.json').read_text())
     assert launch['per_case_cap_microusd']==cap
     assert all(e['allocation_microusd']==e['config']['budget_microusd']==cap for e in native['entries'])
+
+
+def test_monitor_replacement_uses_existing_registry_without_new_attempt(tmp_path):
+    import threading
+    from edara.framework.bench.aiib_batch import monitor_batch, source_fingerprint
+    from edara.framework.execution.batch import BatchService
+    from tests.framework.test_topic_batch import fixture_batch
+    service, manifest, workers = fixture_batch(tmp_path, count=2, maximum=1)
+    service.create(manifest, idempotency_key='create')
+    first=service.tick(manifest['batch_id'])['entries'][0]
+    workers.finish(first, 'waiting')
+    for entry in manifest['entries']:
+        service.control(manifest['batch_id'], entry['entry_id'], 'pause', idempotency_key='pause:'+entry['entry_id'])
+    with sqlite3.connect(service.path) as conn:
+        original_manifest=conn.execute('SELECT manifest_json FROM batch_manifests').fetchone()[0]
+    class FinishingWorkers(ManualWorkers):
+        def _start_thread(self, workspace, run_id, execution_id):
+            super()._start_thread(workspace, run_id, execution_id)
+            self.finish({'workspace':str(workspace),'policy_run_id':run_id,'execution_id':execution_id},
+                        'completed', {'status':'inconclusive'})
+    replacements=FinishingWorkers()
+    restored=BatchService(service.path, worker_manager=replacements)
+    for entry in manifest['entries']:
+        restored.control(manifest['batch_id'], entry['entry_id'], 'resume', idempotency_key='resume:'+entry['entry_id'])
+    root=tmp_path/'monitor';root.mkdir()
+    observer=Observer(root, manifest['batch_id'])
+    monitor_batch(restored, observer, manifest['entries'], fingerprint=source_fingerprint(),
+                  stop=threading.Event(), poll_seconds=0.001)
+    assert observer.sealed == {e['entry_id'] for e in manifest['entries']}
+    assert len(replacements.launches)==2
+    assert replacements.launches[0][2]==first['execution_id']
+    with sqlite3.connect(service.path) as conn:
+        assert conn.execute('SELECT manifest_json FROM batch_manifests').fetchone()[0]==original_manifest
+        assert conn.execute('SELECT COUNT(*) FROM batch_manifests').fetchone()[0]==1

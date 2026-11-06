@@ -215,8 +215,8 @@ def offers_from_view(view):
             if hit.get('admission_status')!='admitted' and source_wait_for(view.get('source_access_waits',[]),params['hit_id'],url=hit.get('url')):
                 reasons.append('public_source_waiting')
         for pending in view.get('output_pending', []):
-            deferred = {j['job_id'] for d in (tree.get('delivery') or {}).get('deferred_reviews', []) for j in d['jobs']}
-            if closing_task and pending.get('action_job_id') in deferred:
+            from .plan_completion import deferred_review_pending
+            if closing_task and deferred_review_pending(view, pending):
                 continue  # Receipt retains this unfinished Review as a delivery defect.
             previous = pending['decision']
             if pending['status'] != 'blocked' or previous.get('contract_version') != contract.get('version_id'):

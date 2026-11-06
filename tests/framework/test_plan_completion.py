@@ -324,18 +324,46 @@ def test_human_delivery_retires_only_quiescent_exact_route_review(delivered):
     parent = choose_route(db, service, contract)
     job = start_job(db, kind='policy_review_version', phase='policy_dispatch',
         payload={'decision':{'action':'review_version','target_version':parent['version_id']}})
+    from edara.framework.execution.context import job_scope
+    from edara.framework.research.models import ReviewRequest, ExecutionContext
+    from edara.framework.research.fake import fake_reviewers
+    with job_scope(db, job, reference_existing=True):
+        policy = service.review_policy(parent['version_id'], reviewers=[r.descriptor() for r in fake_reviewers(db)])
+        bundle = service.prepare_review(ReviewRequest(version_id=parent['version_id'], expected_head=parent['version_id'],
+            expected_topic_contract_version=contract['version_id'], idempotency_key='unfinished-review', mode='fake',
+            execution_context=ExecutionContext(source='test', actor='operator')), policy)
+        finish_job(db, bundle['job_id'], status='blocked', error='execution_paused')
     finish_job(db, job, status='blocked', error='execution_paused')
     before = RuntimeService(db.conn).budget()
     receipt = user_close(db, science, execution)
     assert receipt['deferred_reviews'][0]['root_job_id'] == job
+    assert receipt['deferred_reviews'][0]['bundle_ids'] == [bundle['bundle_id']]
     assert RuntimeService(db.conn).supersession(job)
     assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(job,))['status'] == 'failed'
     assert RuntimeService(db.conn).budget() == before
+    science.sync_families()
     view = snapshot(db.conn, budget_microusd=1_000_000)
     view['output_pending'] = [{'status':'blocked','action_job_id':job,
         'decision':{'action':'review_version','target_version':parent['version_id'],
                     'contract_version':contract['version_id']}}]
-    assert any(o.enabled and o.action=='author_artifact' for o in offers_from_view(view))
+    from edara.framework.policy.offers import OfferSelection, offer_to_decision
+    from edara.framework.policy.validator import validate_research
+    offer = next(o for o in offers_from_view(view) if o.enabled and o.action == 'author_artifact')
+    selected = OfferSelection(offer_id=offer.offer_id, reason='Complete the authorized draft.', research_task={
+        'problem_refs':[k for k,v in offer.catalog.items() if v['kind']=='problem'],
+        'evidence_refs':[k for k,v in offer.catalog.items() if v['kind']=='evidence'],
+        'change':'Complete the missing method with unresolved Review disclosed.',
+        'approach':'Integrate bound evidence and prior criticisms without inventing results.',
+        'expected_information':'A complete prospective method.'})
+    decision = offer_to_decision(offer, selected)
+    pending = {'bundle_id':bundle['bundle_id'], 'version_id':parent['version_id'], 'status':'unavailable'}
+    view['technical_pending'] = [pending, dict(pending)]
+    assert not validate_research(decision, view, remaining_microusd=1_000_000)
+    for changed in ({'bundle_id':'different-review'}, {'bundle_id':None}, {'version_id':'other-version'}):
+        assert not delivery.deferred_review_pending(view, {**pending, **changed})
+    view['technical_pending'] = [{**pending, 'bundle_id':'different-review'}]
+    assert 'resolve the original technical operation before revising its dependent science' in validate_research(
+        decision, view, remaining_microusd=1_000_000)
     plan = finish_chain(db, service, contract, science, parent)
     assert delivery.completeness(db.conn, plan['version_id'])['complete']
     assert service.eligibility(plan['version_id'])['qualification'] != 'eligible'

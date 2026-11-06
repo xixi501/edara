@@ -63,6 +63,33 @@ def delivery_requests(conn, execution_id):
     return [q for q in prior if q['response']['response_id'] in identities]
 
 
+def delivery_mandate_matches(conn, answer):
+    """Native stage binding changes retain scope; arbitrary mandate edits do not."""
+    from .science import PolicyScienceService
+    current = PolicyScienceService(conn).mandate() or {}
+    identity = current.get('mandate_version')
+    expected = answer.get('mandate_version')
+    seen = set()
+    while identity and identity not in seen:
+        if identity == expected:
+            return True
+        seen.add(identity)
+        saved = row(conn, 'SELECT previous_version,data_json FROM policy_science_mandates WHERE mandate_version=?', (identity,))
+        body = json.loads(saved['data_json']) if saved else {}
+        handoff = body.get('program_handoff') or {}
+        if (not saved or body.get('topic_contract_version') != current.get('topic_contract_version')
+                or handoff.get('previous_mandate_version') != saved['previous_version']):
+            return False
+        command = row(conn, 'SELECT result_json FROM policy_science_commands WHERE idempotency_key=?',
+                      (handoff.get('command_idempotency_key'),))
+        receipt = json.loads(command['result_json']) if command else {}
+        if (receipt.get('mandate_version') != identity or receipt.get('previous_mandate_version') != saved['previous_version']
+                or receipt.get('topic_contract_version') != current.get('topic_contract_version')):
+            return False
+        identity = saved['previous_version']
+    return False
+
+
 def resume_answered(conn, execution):
     from ..execution.service import RuntimeService
     from .science import PolicyScienceService

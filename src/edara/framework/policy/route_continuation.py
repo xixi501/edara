@@ -222,9 +222,9 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     mandate = PolicyScienceService(conn).mandate()
     _require(contract and mandate and mandate['topic_contract_version'] == contract['version_id'],
              'Explicitly authorize the current contract before continuation')
-    from .user_wait import delivery_requests
+    from .user_wait import delivery_requests, delivery_mandate_matches
     current_answers = {q['response']['response_id'] for q in delivery_requests(conn, execution_id)
-                       if q['answered'] and q['response'].get('mandate_version') == mandate['mandate_version']
+                       if q['answered'] and delivery_mandate_matches(conn, q['response'])
                        and isinstance(q['response'].get('answer'), dict)
                        and q['response']['answer'].get('resolution') == 'deliver_current'}
     delivery_authorized = (parent['config'].get('research_tree', {}).get('completion_target') == 'plan_delivered'

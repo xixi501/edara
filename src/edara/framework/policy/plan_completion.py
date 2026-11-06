@@ -89,8 +89,22 @@ def deferred_reviews(conn, execution_id):
             raise FrameworkError('research_tree_waiting', 'The previous Review owner is still active')
         result.append({'root_job_id':job['job_id'], 'execution_id':job['execution_id'],
                        'version_id':decision['target_version'], 'jobs':branch,
+                       'bundle_ids':[b['bundle_id'] for b in rows(conn,
+                           'SELECT bundle_id,job_id FROM research_review_bundles')
+                           if b['job_id'] in {j['job_id'] for j in branch}],
                        'reason':'Explicit human complete-delivery choice; independent Review remains unfinished.'})
     return result
+
+
+def deferred_review_pending(view, pending):
+    """Match the exact receipted Review, never just a shared version or age."""
+    for item in ((view.get('research_tree') or {}).get('delivery') or {}).get('deferred_reviews', []):
+        jobs = {j['job_id'] for j in item['jobs']}
+        if (pending.get('action_job_id') in jobs or pending.get('job_id') in jobs
+                or pending.get('bundle_id') in item.get('bundle_ids', [])
+                and pending.get('version_id') == item['version_id']):
+            return True
+    return False
 
 
 def draft_authority(conn, kind, parents, *, execution_id=None):
@@ -158,9 +172,9 @@ def begin(conn, *, trigger, reason, basis, execution_id):
     elif trigger == 'user_request':
         response = row(conn, 'SELECT data_json FROM policy_science_responses WHERE response_id=?', (basis.get('response_id'),))
         answer = json.loads(response['data_json']) if response else {}
-        from .user_wait import delivery_requests
+        from .user_wait import delivery_requests, delivery_mandate_matches
         question = next((q for q in delivery_requests(conn, execution_id) if q['request_id'] == answer.get('request_id')), None)
-        if not question or not isinstance(answer.get('answer'), dict) or answer['answer'].get('resolution') != 'deliver_current' or answer.get('mandate_version') != science.mandate()['mandate_version']:
+        if not question or not isinstance(answer.get('answer'), dict) or answer['answer'].get('resolution') != 'deliver_current' or not delivery_mandate_matches(conn, answer):
             raise FrameworkError('plan_completion_basis_invalid', 'Use an exact current user answer requesting delivery')
     else:
         raise FrameworkError('plan_completion_basis_invalid', 'Unknown closing trigger')

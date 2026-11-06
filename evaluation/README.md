@@ -30,6 +30,8 @@ X147—X149 的 [最终离线验收](manifests/plan-recovery-delivery-calibratio
 
 ## X148：完整交付与评审通过分别验收
 
+精确 Review 等待和阶段 handoff 授权续接的 88 项定向测试通过，见 [收尾校验验收](manifests/closing-validation-20261106.json)。保存的真实失败输入只读复验通过；不等于真实 Plan 已完成。
+
 `plan_delivered` 的分子是有完整内容、相容版本闭包且原执行证明成立的 Plan；严格通过分子另由独立 Review 与科学资格确认。未评审/带缺陷的完整计划不得计入 `plan_reviewed`。缺失仍按全批分母报告，不填作质量零分。固定响应用例验证原预算硬边界、闭合策略后的交付、工程隔离、未决保留及回答续接，不能证明真实 Reviewer 判断改善或任意题目必然完成。
 
 ## 通用恢复第二批离线验证（X147）

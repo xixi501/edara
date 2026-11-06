@@ -40266,7 +40266,7 @@
         "cross-stage"
       ],
       "problem": "Strict quality prerequisites can prevent any complete Plan, and the cohort seals unanswered user requests.",
-      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable. Explicit user delivery may retain quiescent unfinished Review jobs with exact source/response provenance, without replay, acceptance or releasing holds. A source-repaired terminal successor carries the same delivery answer and rebases only delivery ownership. Offer validation uses complete admitted evidence bindings, independent of presentation pagination. Closing selects a structurally current compatible chain, permitting disclosed parent ineligibility but never obsolete dependencies. An exact unclaimed stale closing request can be retired through native technical recovery and R2 supersession, with zero attempts and original request preserved; rebuild the earliest missing author stage.",
+      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable. Explicit user delivery may retain quiescent unfinished Review jobs with exact source/response provenance, without replay, acceptance or releasing holds. A source-repaired terminal successor carries the same delivery answer and rebases only delivery ownership. Offer validation uses complete admitted evidence bindings, independent of presentation pagination. Closing selects a structurally current compatible chain, permitting disclosed parent ineligibility but never obsolete dependencies. An exact unclaimed stale closing request can be retired through native technical recovery and R2 supersession, with zero attempts and original request preserved; rebuild the earliest missing author stage. Closing offers and final validation share exact receipted Review job or bundle+version matching. Named delivery answers survive only verified native stage-handoff command chains with unchanged topic contract; arbitrary mandate changes require new authority.",
       "non_goals": [
         "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
       ],
@@ -40311,7 +40311,7 @@
         "observation": "User-approved generic implementation plan; existing AGENTS.md edit is preserved. Both sealed cohorts stay read-only."
       },
       "implementation": {
-        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable. Explicit user delivery may retain quiescent unfinished Review jobs with exact source/response provenance, without replay, acceptance or releasing holds. A source-repaired terminal successor carries the same delivery answer and rebases only delivery ownership. Offer validation uses complete admitted evidence bindings, independent of presentation pagination. Closing selects a structurally current compatible chain, permitting disclosed parent ineligibility but never obsolete dependencies. An exact unclaimed stale closing request can be retired through native technical recovery and R2 supersession, with zero attempts and original request preserved; rebuild the earliest missing author stage.",
+        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable. Explicit user delivery may retain quiescent unfinished Review jobs with exact source/response provenance, without replay, acceptance or releasing holds. A source-repaired terminal successor carries the same delivery answer and rebases only delivery ownership. Offer validation uses complete admitted evidence bindings, independent of presentation pagination. Closing selects a structurally current compatible chain, permitting disclosed parent ineligibility but never obsolete dependencies. An exact unclaimed stale closing request can be retired through native technical recovery and R2 supersession, with zero attempts and original request preserved; rebuild the earliest missing author stage. Closing offers and final validation share exact receipted Review job or bundle+version matching. Named delivery answers survive only verified native stage-handoff command chains with unchanged topic contract; arbitrary mandate changes require new authority.",
         "commits": [
           "d653e4341b485fecaf33089d354786b1d23db29c",
           "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
@@ -40319,7 +40319,8 @@
           "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
           "6386e7eba7be9c80d199514c8a6147335148d292",
           "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e",
-          "b469ed6cc3c6021ae917a2bc96ef36e6bd1f29a3"
+          "b469ed6cc3c6021ae917a2bc96ef36e6bd1f29a3",
+          "cb1760dfdb554bb6711d2a9e27f59a8e4c7b5bf9"
         ],
         "paths": [
           "src/edara/framework/policy/plan_completion.py",
@@ -40365,7 +40366,8 @@
           "tests/framework/test_plan_completion.py::test_human_delivery_retires_only_quiescent_exact_route_review",
           "tests/framework/test_plan_completion.py::test_delivery_cannot_ignore_active_review_or_unresolved_transport",
           "tests/framework/test_answered_wait_recovery.py::test_repaired_delivery_successor_rebinds_existing_closeout_and_retains_failed_parent",
-          "tests/framework/test_plan_completion.py::test_closing_rebuilds_proposal_after_method_changes_and_recovers_unsent_plan"
+          "tests/framework/test_plan_completion.py::test_closing_rebuilds_proposal_after_method_changes_and_recovers_unsent_plan",
+          "tests/framework/test_answered_wait_recovery.py::test_delivery_answer_does_not_cross_arbitrary_mandate_revision"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -40406,7 +40408,8 @@
           "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
           "6386e7eba7be9c80d199514c8a6147335148d292",
           "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e",
-          "b469ed6cc3c6021ae917a2bc96ef36e6bd1f29a3"
+          "b469ed6cc3c6021ae917a2bc96ef36e6bd1f29a3",
+          "cb1760dfdb554bb6711d2a9e27f59a8e4c7b5bf9"
         ],
         "preserve_evidence": true
       }

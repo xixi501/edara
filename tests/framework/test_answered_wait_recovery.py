@@ -166,6 +166,20 @@ def test_repaired_delivery_successor_rebinds_existing_closeout_and_retains_faile
     with execution_scope(db, kind='policy', execution_id=interrupted['execution_id']):
         prior_delivery = delivery.begin(db.conn, trigger='user_request', reason='Explicit closeout',
             basis={'response_id':answer['response_id']}, execution_id=interrupted['execution_id'])
+        from tests.framework.test_research_dfs import method
+        from tests.framework.experiment_fixture import make_version
+        from edara.framework.policy import research_tree as tree
+        from edara.framework.policy.user_wait import delivery_mandate_matches
+        child = method(service, contract, idea, 'closing-method')
+        tree.sync(db.conn); science.advance_research_tree()
+        make_version(service, contract, 'proposal', {'title':'A prospective comparison',
+            'problem':'An effect remains uncertain.', 'gap':'A controlled measurement is missing.',
+            'idea':'Compare the declared conditions.', 'method':['Measure independent units.'],
+            'validation':['Report differences and uncertainty.'], 'rq_coverage':{'rq-1':'direct'}}, [child['version_id']])
+        tree.sync(db.conn); science.advance_research_tree()
+        assert science.mandate()['mandate_version'] != answer['mandate_version']
+        assert delivery_mandate_matches(db.conn, answer)
+
         job = start_job(db,kind='policy_review_version',phase='policy_dispatch',
             payload={'decision':{'action':'review_version','target_version':idea['version_id']}})
         finish_job(db,job,status='blocked',error='execution_paused')
@@ -195,3 +209,15 @@ def test_repaired_delivery_successor_rebinds_existing_closeout_and_retains_faile
         k:v for k,v in old_parent.items() if k != 'worker'}  # The shared owner read-model follows the new worker.
     assert runtime.budget() == budget
     assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(job,))['status']=='blocked'
+
+
+def test_delivery_answer_does_not_cross_arbitrary_mandate_revision(research):
+    from edara.framework.policy.user_wait import delivery_mandate_matches
+    db, service, contract, science, parent, answer, idea = fixture(research,
+        activate_idea=True, completion_target='plan_delivered', delivery_answer=True)
+    assert delivery_mandate_matches(db.conn, answer)
+    current = science.mandate()
+    body = {k:v for k,v in current.items() if k not in {'mandate_version','version_id','previous_version','created_at'}}
+    body['reason'] = 'A separate authorization revision is not a deterministic stage handoff.'
+    science._save_mandate(body, current['mandate_version'])
+    assert not delivery_mandate_matches(db.conn, answer)

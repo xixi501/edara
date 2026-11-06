@@ -1,0 +1,31 @@
+{
+  "source_fingerprint": "2a0139b316846e351eaef93660bc9e8636ac3403535776825ca7e877017516ed",
+  "offline_only": true,
+  "tests": {
+    "passed": 88,
+    "seconds": 64.39,
+    "scope": [
+      "plan_completion",
+      "answered_wait_recovery",
+      "round_contract_amendment",
+      "route_continuation",
+      "revision_input_binding",
+      "offer_input_contract"
+    ]
+  },
+  "prior_test_failures": [
+    "New fixture needed native family synchronization before compiling its author task; 24 passed and one fixture failed before correction."
+  ],
+  "readonly_saved_input_replay": {
+    "errors": [],
+    "next_author_stage": "proposal",
+    "data_modified": false
+  },
+  "models_and_guidance_unchanged": true,
+  "mechanisms": [
+    "Exact deferred Review bundle+version across offers and validator",
+    "Native stage-handoff receipts preserve prior human delivery answer",
+    "Arbitrary mandate change rejects old answer",
+    "Source successor completes Plan with original parent and ledger retained"
+  ]
+}

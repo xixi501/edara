@@ -245,7 +245,12 @@ def validate_research(decision, observation, *, remaining_microusd):
     # A missing technical outcome cannot be turned into another scientific attempt.
     if decision.action in {"author_artifact", "synthesize_study", "execute_experiment"}:
         affected = set(decision.parent_versions) | {decision.target_version}
+        from .plan_completion import closing_binding, deferred_review_pending
+        closing_task = closing_binding(observation, decision.action, decision.artifact_kind,
+            decision_operation(decision.model_dump(mode="json")), decision.target_version, decision.parent_versions)
         for pending in observation.get("technical_pending", []):
+            if closing_task and deferred_review_pending(observation, pending):
+                continue
             if pending.get("version_id") in affected:
                 errors.append("resolve the original technical operation before revising its dependent science")
     return errors

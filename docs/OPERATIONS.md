@@ -22,9 +22,11 @@
 
 新配置显式选择 `plan_delivered`；旧配置、旧 run 的严格目标和指导绑定不会自动更新。批次/UI/导出分别查看 `delivery_verified`、`plan_reviewed_verified`、`scientific_qualification`、`review_completed` 和 unresolved；完整交付不代表可执行或科学通过。作者原始稿与原评审一起保留，导出不经模型润色。
 
-查看 `pending_user_requests` 的 question/reason/options，执行代理在线时及时向用户展示，离线时写入状态快照和交接。回答走现有 research-requests responses API，须带原 request、mandate 和幂等键；原问题可用结构化 `answer: {resolution: deliver_current}` 明确选择当前方案交付。没有回答不默认选择、不超时封存。共享容量、账户冷却、账户故障和用户等待在 `waiting_details`/`shared_waits` 中区分；账户故障需操作者处理，暂停不会成为科研否决。协调器中断仍不承诺自动重启。
+查看 `pending_user_requests` 的 question/reason/options，执行代理在线时及时向用户展示，离线时写入状态快照和交接。回答走现有 research-requests responses API，须带原 request、mandate 和幂等键；原问题可用结构化 `answer: {resolution: deliver_current}` 明确选择当前方案交付。没有回答不默认选择、不超时封存。答复写入后到调度器消费答复之前，原执行仍是用户等待；观察器和协调器关闭逻辑均保留该状态，不能仅因 `pending_user_requests` 变空就封存。已核验恢复成功但仍保留费用占款的操作，答复续接复用原操作派发证明；真正未决且无恢复权限的操作仍阻塞。共享容量、账户冷却、账户故障和用户等待在 `waiting_details`/`shared_waits` 中区分；账户故障需操作者处理，暂停不会成为科研否决。协调器中断仍不承诺自动重启。
 
 `source_retry_waits` 保留原下载 job、操作回执、尝试次数和到期时间。正常等待不占活跃 worker；到期后调度器仅在原分支已结束、没有未决操作且仍有次数时续接同一执行。明确访问阻塞或耗尽不能凭时间重发；封存身份不会自动恢复。
+
+如果历史观察器已错误封存，禁止直接恢复旧执行。只有在明确授权工程续接后，才可使用既有 `route_continuation.preview_scientific` 绑定修复源码版本与原用户答复，提交暂停的 R2 后继，再由 `BatchService.adopt_continuation` 接回原课题名额。采用操作幂等，检查精确前驱、回执、静止状态及原预算，不修改 batch manifest；后继还须显式 resume 并重新获得准入。当前契约有效且在后继回执中列出的原 `deliver_current` 答复可授权收尾，未列出、未回答或过期答复不能携带交付权限。旧 stop、费用、评审和 outcome 保留；新的观察/导出目录绑定同一 registry 与新执行身份，报告为工程续接，不能宣称无故障单次完成。
 
 AIIB 状态使用 `batch_restart_allowed=false` 和 `sealed_case_resume_allowed=false` 明确禁止整批重启及封存题恢复；`pending_wait_continuation` 单独表示未封存等待可按原生权限续接原执行，取代含义过宽的旧 `no_resume` 标记。
 

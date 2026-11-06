@@ -906,8 +906,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
         science.configure_research_tree(self.config, self.execution_id)
         from .plan_completion import enabled as delivery_enabled, closing, begin
         if delivery_enabled(self.db.conn) and not closing(self.db.conn):
-            from .user_wait import requests
-            answered = requests(self.db.conn, self.execution_id)
+            from .user_wait import delivery_requests
+            answered = delivery_requests(self.db.conn, self.execution_id)
             if answered and all(q['answered'] for q in answered):
                 response = answered[-1]['response']
                 if isinstance(response.get('answer'), dict) and response['answer'].get('resolution') == 'deliver_current':

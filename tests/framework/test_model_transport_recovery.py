@@ -323,3 +323,28 @@ def test_jitter_is_frozen_once_and_http_date_is_a_minimum(db,jitter,expected):
         assert value['retry_at']==expected
         assert recovery.schedule(db.conn,service.get('op-1'),clock=1001,rng=lambda a,b:99)['retry_at']==expected
         assert recovery.retry_after('Thu, 01 Jan 1970 00:18:40 GMT',1000)==120
+
+
+@pytest.mark.parametrize('recovered', [False, True])
+def test_answer_resume_uses_operation_proof_not_retained_hold_amount(db,monkeypatch,recovered):
+    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.policy.user_wait import resume_answered
+    client,sent=client_run(db,monkeypatch,[unknown,_raw])
+    settings=config(retry_closed_unknown=recovered)
+    with execution_scope(db,kind='policy',config=settings,budget_microusd=100_000) as execution:
+        if recovered:
+            assert invoke(db,client)=={'answer':'fixture'}
+        else:
+            with pytest.raises(FrameworkError):invoke(db,client)
+        science=PolicyScienceService(db.conn);science.initialize()
+        q=science.request_user_input({'status':'needs_user_decision','question':'Choose a route?',
+            'reason':'Different scope', 'expected_mandate_version':None,'idempotency_key':'ask',
+            'job_id':'model-job'})
+        runtime=RuntimeService(db.conn)
+        runtime.finish(execution['execution_id'],'waiting',result={'status':'needs_user_decision'})
+        science.respond(q['request_id'],expected_mandate_version=None,idempotency_key='answer',answer='first')
+        before=runtime.budget()
+        assert before['unknown_hold_microusd']>0
+        result=resume_answered(db.conn,runtime.get_execution(execution['execution_id']))
+        assert bool(result)==recovered
+        assert runtime.budget()==before and len(sent)==(2 if recovered else 1)

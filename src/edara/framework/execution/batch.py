@@ -159,6 +159,15 @@ def guard_submission(conn, command, config, key, amount):
     budget = RuntimeService(conn).budget()
     if budget['initialized'] and budget['limit_microusd'] != bound['entry']['allocation_microusd']:
         raise RuntimeControlError('batch_allocation_conflict', 'The original static Topic ceiling changed')
+    if config.get('research_route_continuation'):
+        from ..policy.route_continuation import validate_submission
+        proposed = validate_submission(conn, command, config, budget_microusd=amount)
+        with _connect(bound['binding']['registry_path']) as registry:
+            entry = row(registry, 'SELECT execution_id FROM batch_entries WHERE batch_id=? AND entry_id=?',
+                        (bound['binding']['batch_id'], bound['binding']['entry_id']))
+        if not entry or entry['execution_id'] != proposed['execution_id']:
+            raise RuntimeControlError('batch_execution_conflict', 'Continue only the currently registered predecessor')
+        return  # R2 creates a paused successor; adoption never grants dispatch.
     if (command.get('kind') != 'policy' or key != _start_key(bound['binding']) or
             amount != bound['entry']['allocation_microusd'] or config != _expected_config(bound)):
         raise RuntimeControlError('batch_execution_conflict', 'Batch startup must reuse its exact Policy command and static allocation')
@@ -176,7 +185,12 @@ def guard_execution(conn, execution):
     bound = _local_binding(conn, execution['config'])
     if not bound:
         return
-    if execution['config'] != _expected_config(bound):
+    if execution['config'].get('research_route_continuation'):
+        from ..policy.route_continuation import validate_retention
+        receipt = validate_retention(conn, execution['config'])
+        if receipt.get('successor_execution_id') != execution['execution_id']:
+            raise RuntimeControlError('batch_execution_conflict', 'A receipted successor identity is required')
+    elif execution['config'] != _expected_config(bound):
         raise RuntimeControlError('batch_execution_conflict', 'The execution differs from its original batch configuration')
     with _connect(bound['binding']['registry_path']) as registry:
         entry = row(registry, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?',
@@ -687,6 +701,56 @@ class BatchService:
         with _connect(self.path, write=True) as conn, transaction(conn):
             conn.execute('UPDATE batch_commands SET result_json=? WHERE command_key=?', (canonical(result), idempotency_key))
         return result
+
+    def adopt_continuation(self, batch_id, entry_id, successor_id, *, idempotency_key):
+        """Attach an explicitly authorized, paused R2 successor to its old slot.
+
+        The manifest and original terminal execution are immutable. This short
+        registry transaction can be retried after submission or receipt loss.
+        """
+        from ..policy.route_continuation import validate_retention
+        request = canonical({'batch_id':batch_id, 'entry_id':entry_id, 'successor_id':successor_id,
+                             'action':'adopt_continuation'})
+        if not idempotency_key:
+            raise FrameworkError('invalid_control', 'An idempotency key is required')
+        with _scheduler_lock(self.path) as acquired:
+            if not acquired:
+                raise FrameworkError('batch_queue_wait', 'The scheduler is busy; retry the same adoption')
+            with _connect(self.path, write=True) as registry, transaction(registry):
+                previous = row(registry, 'SELECT * FROM batch_commands WHERE command_key=?', (idempotency_key,))
+                if previous:
+                    if previous['request_json'] != request:
+                        raise FrameworkError('idempotency_conflict', 'The original adoption differs')
+                    return json.loads(previous['result_json'])
+                entry = row(registry, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?', (batch_id, entry_id))
+                if not entry:
+                    raise FrameworkError('batch_entry_missing', entry_id)
+                with _connect(Path(entry['workspace'])/'research.db') as conn:
+                    runtime = RuntimeService(conn)
+                    successor = runtime.get_execution(successor_id)
+                    if not successor or successor['status'] != 'paused' or successor['desired_control'] != 'pause':
+                        raise FrameworkError('batch_execution_conflict', 'Adopt only a paused successor')
+                    bound = _local_binding(conn, successor['config'])
+                    receipt = validate_retention(conn, successor['config'])
+                    parent = runtime.get_execution(entry['execution_id'])
+                    if (not bound or bound['binding']['batch_id'] != batch_id or bound['binding']['entry_id'] != entry_id
+                            or receipt.get('successor_execution_id') != successor_id
+                            or receipt.get('predecessor_execution_id') != entry['execution_id']
+                            or not parent or parent['status'] not in TERMINAL
+                            or (parent.get('worker') or {}).get('lease_valid') or self.workers.active(entry['policy_run_id'])):
+                        raise FrameworkError('batch_execution_conflict', 'Bind the exact quiescent terminal predecessor and original Topic')
+                    runtime.assert_quiescent()
+                    if runtime.budget()['limit_microusd'] != bound['entry']['allocation_microusd']:
+                        raise FrameworkError('batch_allocation_conflict', 'Retain the original Topic ceiling')
+                result = {'batch_id':batch_id, 'entry_id':entry_id, 'predecessor_execution_id':entry['execution_id'],
+                          'successor_execution_id':successor_id, 'status':'paused', 'budget_granted':False}
+                registry.execute("UPDATE batch_entries SET execution_id=?,policy_run_id=?,status='paused',desired_control='pause',control_revision=control_revision+1,error=NULL WHERE batch_id=? AND entry_id=?",
+                    (successor_id, successor['command']['policy_run_id'], batch_id, entry_id))
+                registry.execute("UPDATE batch_admissions SET state='released' WHERE batch_id=? AND entry_id=?", (batch_id, entry_id))
+                registry.execute('INSERT INTO batch_commands VALUES(?,?,?)', (idempotency_key, request, canonical(result)))
+                registry.execute('INSERT INTO batch_events(batch_id,entry_id,kind,payload_json,created_at) VALUES(?,?,?,?,?)',
+                    (batch_id, entry_id, 'continuation_adopted', canonical(result), now()))
+                return result
 
     def enqueue_runtime_resume(self, execution):
         binding = execution['config']['batch_binding']

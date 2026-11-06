@@ -41,6 +41,28 @@ def require_answerable(conn, request):
         raise FrameworkError('request_stale', 'The request belongs to a historical round')
 
 
+def delivery_requests(conn, execution_id):
+    """Only explicitly receipted successor answers can carry delivery authority."""
+    direct = requests(conn, execution_id)
+    if direct:
+        return direct
+    from ..execution.service import RuntimeService
+    from .route_continuation import validate_retention
+    execution = RuntimeService(conn).get_execution(execution_id)
+    config = (execution or {}).get('config', {})
+    marker = config.get('research_route_continuation') or {}
+    identities = (marker.get('scientific_revision') or {}).get('response_ids', [])
+    if not identities:
+        return []
+    receipt = validate_retention(conn, config)
+    if receipt.get('successor_execution_id') != execution_id:
+        return []
+    prior = requests(conn, receipt['predecessor_execution_id'])
+    if any(not q['answered'] for q in prior):
+        return []
+    return [q for q in prior if q['response']['response_id'] in identities]
+
+
 def resume_answered(conn, execution):
     from ..execution.service import RuntimeService
     from .science import PolicyScienceService
@@ -56,7 +78,8 @@ def resume_answered(conn, execution):
     mandate = PolicyScienceService(conn).mandate() or {}
     if latest['response'].get('mandate_version') != mandate.get('mandate_version'):
         return None
-    if execution['budget']['unknown_hold_microusd'] or execution['budget']['blocked']:
+    from ..execution.model_recovery import dispatch_blockers
+    if execution['budget']['blocked'] or dispatch_blockers(conn, execution['execution_id']):
         return None
     return RuntimeService(conn).control(execution['execution_id'], 'resume',
         expected_control_revision=execution['control_revision'],

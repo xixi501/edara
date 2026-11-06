@@ -40266,7 +40266,7 @@
         "cross-stage"
       ],
       "problem": "Strict quality prerequisites can prevent any complete Plan, and the cohort seals unanswered user requests.",
-      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
+      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable.",
       "non_goals": [
         "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
       ],
@@ -40311,7 +40311,7 @@
         "observation": "User-approved generic implementation plan; existing AGENTS.md edit is preserved. Both sealed cohorts stay read-only."
       },
       "implementation": {
-        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer.",
+        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable.",
         "commits": [
           "d653e4341b485fecaf33089d354786b1d23db29c",
           "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
@@ -40330,7 +40330,8 @@
           "src/edara/framework/research/service.py",
           "src/edara/framework/ui/policy_api.py",
           "src/edara/framework/policy/light.py",
-          "src/edara/framework/bench/aiib.py"
+          "src/edara/framework/bench/aiib.py",
+          "tests/framework/test_answered_wait_recovery.py"
         ]
       },
       "acceptance": {
@@ -40345,7 +40346,12 @@
           "tests/framework/test_plan_completion.py::test_structurally_saved_but_incomplete_plan_cannot_count_as_delivery",
           "tests/framework/test_research_plan_workflow.py::test_single_topic_stops_at_first_qualified_plan_before_implementation",
           "tests/framework/test_research_plan_workflow.py::test_parallel_topics_keep_independent_plan_terminals",
-          "tests/framework/test_policy_science.py::test_missing_contract_can_persist_resource_question_without_science_authority"
+          "tests/framework/test_policy_science.py::test_missing_contract_can_persist_resource_question_without_science_authority",
+          "tests/framework/test_answered_wait_recovery.py::test_observer_preserves_question_until_scheduler_consumes_answer",
+          "tests/framework/test_answered_wait_recovery.py::test_close_coordinator_does_not_seal_answered_wait",
+          "tests/framework/test_answered_wait_recovery.py::test_explicit_source_successor_retains_delivery_answer_without_reopening_parent",
+          "tests/framework/test_answered_wait_recovery.py::test_batch_adopts_only_receipted_paused_successor_and_retains_slot_budget",
+          "tests/framework/test_model_transport_recovery.py::test_answer_resume_uses_operation_proof_not_retained_hold_amount"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -41002,7 +41008,7 @@
         "cross-stage"
       ],
       "problem": "Capacity-waiting workers allow additional Topics into the same shared bottleneck.",
-      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress. Repeated stop preserves its existing fence; outcome or observation failures cannot skip draining original workers. Native authorized closed-model recovery may resume with retained holds; proof, original attempt limits and all budget scopes remain enforced. Shared monitor/finalizer support explicitly authorized quiescent coordinator replacement without bootstrap or enrollment.",
+      "expected_behavior": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress. Repeated stop preserves its existing fence; outcome or observation failures cannot skip draining original workers. Native authorized closed-model recovery may resume with retained holds; proof, original attempt limits and all budget scopes remain enforced. Shared monitor/finalizer support explicitly authorized quiescent coordinator replacement without bootstrap or enrollment. Explicit R2 route successors may be adopted paused into the same batch entry after exact terminal-predecessor and receipt validation. Freeze the original manifest, account and Topic budget; retain old outcomes separately and reacquire admission before dispatch. Answered user waits are not terminal outcomes. Retained unknown liabilities use the same exact-operation dispatch proof on answer resumption.",
       "non_goals": [
         "No weakened scientific gates, topic-specific rules, legacy run resurrection or new financial ledger."
       ],
@@ -41048,7 +41054,7 @@
         "input_bundle_sha256": "e1ab59916e910e6949653e3f30342fa0d1130e9f5de6526cfd8f488b5ed3b829"
       },
       "implementation": {
-        "boundary": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
+        "boundary": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress. Explicit R2 route successors may be adopted paused into the same batch entry after exact terminal-predecessor and receipt validation. Freeze the original manifest, account and Topic budget; retain old outcomes separately and reacquire admission before dispatch. Answered user waits are not terminal outcomes. Retained unknown liabilities use the same exact-operation dispatch proof on answer resumption.",
         "commits": [
           "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
           "e2d3f98ff013e9eece694687881727c6d3735019",
@@ -41063,7 +41069,8 @@
           "tests/framework/test_user_wait_batch.py",
           "src/edara/framework/execution/model_recovery.py",
           "tests/framework/test_model_transport_recovery.py",
-          "tests/framework/test_aiib_native.py"
+          "tests/framework/test_aiib_native.py",
+          "tests/framework/test_answered_wait_recovery.py"
         ]
       },
       "acceptance": {
@@ -41091,7 +41098,12 @@
           "tests/framework/test_aiib_native.py::test_finalizer_drains_active_worker_even_when_sealing_fails",
           "tests/framework/test_topic_batch.py::test_authorized_closed_unknown_resumes_original_batch_and_retains_fee",
           "tests/framework/test_model_transport_recovery.py::test_dispatch_recovery_preserves_proof_attempt_and_budget_boundaries",
-          "tests/framework/test_aiib_native.py::test_monitor_replacement_uses_existing_registry_without_new_attempt"
+          "tests/framework/test_aiib_native.py::test_monitor_replacement_uses_existing_registry_without_new_attempt",
+          "tests/framework/test_answered_wait_recovery.py::test_observer_preserves_question_until_scheduler_consumes_answer",
+          "tests/framework/test_answered_wait_recovery.py::test_close_coordinator_does_not_seal_answered_wait",
+          "tests/framework/test_answered_wait_recovery.py::test_explicit_source_successor_retains_delivery_answer_without_reopening_parent",
+          "tests/framework/test_answered_wait_recovery.py::test_batch_adopts_only_receipted_paused_successor_and_retains_slot_budget",
+          "tests/framework/test_model_transport_recovery.py::test_answer_resume_uses_operation_proof_not_retained_hold_amount"
         ],
         "historical_backtest": {
           "applicable": false,

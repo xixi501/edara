@@ -22,10 +22,12 @@ from tests.framework.test_policy_run_requirements import NoHits, choose
 
 
 def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=False, changed_questions=False,
-            report_dispositions=False):
+            report_dispositions=False, completion_target=None, delivery_answer=False):
     db, service, contract = research
     request = make_round_request(db, service, contract)
     request['evidence_search_policy'] = CANDIDATE_PROTOCOL
+    if completion_target:
+        request['completion_target'] = completion_target
     receipt = start_round(db, rounds.preview(db.conn, request))
     runtime = RuntimeService(db.conn)
     OperationService(db.conn).initialize()
@@ -33,6 +35,8 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
         'policy_guidance_version':'goal-context/v1','rubric_policy':'stage-rubrics/v2'}
     if policy_protocol is not None:
         config['policy_protocol'] = policy_protocol
+    if completion_target:
+        config['research_tree'] = {**config['research_tree'], 'completion_target':completion_target}
     def search_choice(observation):
         choice = choose(observation)
         if choice['action'] == 'seek_evidence' and query_count != 1:
@@ -48,6 +52,8 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
     if search_owner['status'] not in {'completed','stopped'}:
         runtime.control(search_owner['execution_id'], 'stop', expected_control_revision=search_owner['control_revision'],
             idempotency_key='close-search-fixture', reason='Fixed search fixture completed')
+    if delivery_answer:
+        config['policy_protocol'] = 'research/offers-v2'
     parent = runtime.submit({'kind':'policy','policy_run_id':'original'}, source='cli',
         idempotency_key='original', budget_microusd=CAP, config=config)
     science = PolicyScienceService(db.conn)
@@ -67,11 +73,13 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
                 idempotency_key='activate-original-idea')
         question = science.request_user_input({'status':'needs_user_decision','question':'Narrow the prospective design?',
             'reason':'Original questions cannot all be addressed by the available design.',
-            'expected_mandate_version':science.mandate()['mandate_version'],'idempotency_key':'question'})
+            'expected_mandate_version':science.mandate()['mandate_version'],'idempotency_key':'question',
+            **({'job_id':parent['execution_id']} if delivery_answer else {})})
         runtime.finish(parent['execution_id'], 'waiting', result={'status':'needs_user_decision'})
     answer = science.respond(question['request_id'], expected_mandate_version=science.mandate()['mandate_version'],
         idempotency_key='answer', answer={'decision':'Narrow scope and independently review the revised design.',
-            **({'scope_change_authorization':{'changed_questions':True}} if changed_questions else {})})
+            **({'scope_change_authorization':{'changed_questions':True}} if changed_questions else {}),
+            **({'resolution':'deliver_current'} if delivery_answer else {})})
     current = runtime.get_execution(parent['execution_id'])
     runtime.control(parent['execution_id'], 'stop', expected_control_revision=current['control_revision'],
         idempotency_key='stop-for-amendment', reason='User-authorized scope and guidance amendment')

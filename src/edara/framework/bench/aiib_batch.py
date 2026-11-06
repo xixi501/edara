@@ -188,6 +188,13 @@ def common_provider_failure(value):
     return bool(value.get('account_blocks'))
 
 
+def user_wait_pending(entry):
+    """An answered question still waits until the native scheduler consumes it."""
+    return bool(entry.get('pending_user_requests') or (
+        entry.get('status') == 'waiting' and
+        entry.get('wait_reason') in {'needs_user_decision', 'needs_resources'}))
+
+
 class Observer:
     def __init__(self, root, batch_id):
         self.root, self.batch_id = Path(root), batch_id
@@ -209,7 +216,7 @@ class Observer:
         if not evidence.exists():
             publish(evidence, {'case_id':identity,'native':native,'at_utc':now()})
         if service is not None:
-            service.control(self.batch_id, identity, 'stop', idempotency_key='aiib-seal:'+identity,
+            service.control(self.batch_id, identity, 'stop', idempotency_key='aiib-seal:'+identity+':'+str(native.get('execution_id')),
                             reason='Frozen cohort: seal this outcome; no manual recovery or rerun.')
         stop_workspace(workspace, 'Frozen AIIB cohort outcome sealed; no automatic or manual recovery.')
         state = observe(workspace)
@@ -289,7 +296,7 @@ def monitor_batch(service, observer, cases, *, fingerprint, stop, poll_seconds=5
                 continue
             if item.get('shared_account_blocks'):
                 continue  # Native scheduler pauses only entries using the affected account.
-            if item.get('pending_user_requests'):
+            if user_wait_pending(item):
                 continue  # Native answer resumes this identity; no timeout or scientific default.
             if status == 'paused' or item.get('desired_control') == 'pause':
                 continue  # An acknowledged pause is resumable, not a sealed outcome.
@@ -317,14 +324,14 @@ def close_batch(service, observer, known, cases, *, failure=None, poll_seconds=5
             # Fence every affected Topic before publishing any outcome.
             # A failure on the first observer must not leave peers running.
             for item in entries:
-                if not (item.get('pending_user_requests') or item.get('shared_account_blocks')):
+                if not (user_wait_pending(item) or item.get('shared_account_blocks')):
                     try:
                         stop_workspace(item['workspace'], 'AIIB batch closing; stop new dispatch and retain pending receipts.')
                     except Exception as error:
                         close_error = close_error or error
             for item in entries:
                 try:
-                    if item.get('pending_user_requests') or item.get('shared_account_blocks'):
+                    if user_wait_pending(item) or item.get('shared_account_blocks'):
                         observer.event('user_wait_preserved', case_id=item['entry_id'], questions=item['pending_user_requests'])
                         continue
                     if item['entry_id'] not in observer.sealed:
@@ -340,13 +347,13 @@ def close_batch(service, observer, known, cases, *, failure=None, poll_seconds=5
             raise close_error
     for item in known:
         if observe(item['workspace']).get('pending_user_requests') or (service and any(
-                e['entry_id']==item['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch_id)['entries'])):
+                e['entry_id']==item['case_id'] and (user_wait_pending(e) or e.get('shared_account_blocks')) for e in service.snapshot(batch_id)['entries'])):
             continue
         if item['case_id'] not in observer.sealed:
             observer.seal(item['case_id'],item['workspace'],native={**item,'status':'batch_stopped','batch_error':failure})
     for case in cases:
         if any(k['case_id'] == case['case_id'] and (observe(k['workspace']).get('pending_user_requests') or (service and any(
-                e['entry_id']==case['case_id'] and e.get('shared_account_blocks') for e in service.snapshot(batch_id)['entries']))) for k in known):
+                e['entry_id']==case['case_id'] and (user_wait_pending(e) or e.get('shared_account_blocks')) for e in service.snapshot(batch_id)['entries']))) for k in known):
             continue
         if case['case_id'] not in observer.sealed:
             observer.seal(case['case_id'],root/'cases'/case['case_id'],native={'status':'not_started','batch_error':failure})

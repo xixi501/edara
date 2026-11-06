@@ -106,8 +106,8 @@ def begin(conn, *, trigger, reason, basis, execution_id):
     elif trigger == 'user_request':
         response = row(conn, 'SELECT data_json FROM policy_science_responses WHERE response_id=?', (basis.get('response_id'),))
         answer = json.loads(response['data_json']) if response else {}
-        from .user_wait import requests
-        question = next((q for q in requests(conn, execution_id) if q['request_id'] == answer.get('request_id')), None)
+        from .user_wait import delivery_requests
+        question = next((q for q in delivery_requests(conn, execution_id) if q['request_id'] == answer.get('request_id')), None)
         if not question or not isinstance(answer.get('answer'), dict) or answer['answer'].get('resolution') != 'deliver_current' or answer.get('mandate_version') != science.mandate()['mandate_version']:
             raise FrameworkError('plan_completion_basis_invalid', 'Use an exact current user answer requesting delivery')
     else:

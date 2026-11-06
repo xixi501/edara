@@ -1,0 +1,35 @@
+{
+  "implementation_commit": "b469ed6cc3c6021ae917a2bc96ef36e6bd1f29a3",
+  "offline_only": true,
+  "validation": {
+    "tests": 161,
+    "passed": 161,
+    "seconds": 60.6,
+    "files": [
+      "test_plan_completion",
+      "test_answered_wait_recovery",
+      "test_round_contract_amendment",
+      "test_policy_offers",
+      "test_offer_input_contract",
+      "test_research_plan_tree",
+      "test_route_continuation",
+      "test_topic_batch"
+    ]
+  },
+  "prior_failures": [
+    "New pagination fixture omitted required problem binding and stored evidence history; corrected fixture.",
+    "New successor invariant compared a shared worker read-model as immutable state; compare historical execution and budget instead.",
+    "New deferred review owner inspection failed when worker was null; fixed.",
+    "New delivery projection read nonexistent foreign-round tree table; guarded active scope."
+  ],
+  "boundaries": [
+    "No actual model calls during repair",
+    "No model, rubric or guidance changes",
+    "Explicit delivery answer, quiescent exact-route Review only",
+    "Unknown and in-flight transport remain blocked; old holds retained",
+    "Failed/stopped parents preserved through native receipted successor",
+    "Complete delivery does not grant scientific qualification"
+  ],
+  "registry_feature": "P333-X148",
+  "old_paid_runs_not_replayed": true
+}

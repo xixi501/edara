@@ -29182,7 +29182,7 @@
           "baseline_commit": "ac86a304af77deac718bf2b0d6f5b507b0d535b9",
           "problem": "Each batch snapshot/tick repeats pure terminal qualification, complete Plan closure and conclusion checks without an outer read scope, delaying independent queued topics and native capacity recovery. Read-only comparison gives26.38s vs4.40s with identical output hash.",
           "expected_behavior": "Reuse existing bounded read_scope only within one Topic projection; no cross-snapshot cache or new authority. Preserve financial/control reads and atomic dispatch fences, completed evidence and original execution identities.",
-          "evidence": "evaluation/manifests/batch-terminal-read-scope-20261106.json"
+          "evidence": "evaluation/manifests/batch-terminal-read-scope-20261106.json#offline_validation"
         }
       }
     },

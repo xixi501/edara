@@ -14,7 +14,9 @@
         "scope": "Native bootstrap-to-Plan, single and two-topic runs, both Plan completion goals"
       }
     ],
-    "prior_failure": "New fixture omitted conclusion job ownership;70passed1failed. Added native conclusion job_id, reran71 successfully."
+    "prior_failure": "New fixture omitted conclusion job ownership;70passed1failed. Added native conclusion job_id, reran71 successfully.",
+    "status": "accepted",
+    "baseline_commit": "ac86a304af77deac718bf2b0d6f5b507b0d535b9"
   },
   "read_only_real_state_comparison": {
     "read_only": true,

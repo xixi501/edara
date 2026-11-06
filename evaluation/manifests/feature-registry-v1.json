@@ -40266,7 +40266,7 @@
         "cross-stage"
       ],
       "problem": "Strict quality prerequisites can prevent any complete Plan, and the cohort seals unanswered user requests.",
-      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable.",
+      "expected_behavior": "Add explicit plan_delivered authority beside unchanged plan_reviewed; use the existing cumulative budget (X150 replaces its original stage reservation); continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable. Explicit user delivery may retain quiescent unfinished Review jobs with exact source/response provenance, without replay, acceptance or releasing holds. A source-repaired terminal successor carries the same delivery answer and rebases only delivery ownership. Offer validation uses complete admitted evidence bindings, independent of presentation pagination.",
       "non_goals": [
         "No paid calls, experiments, sealed-run recovery, historical data changes, model changes or topic-specific rules."
       ],
@@ -40311,7 +40311,7 @@
         "observation": "User-approved generic implementation plan; existing AGENTS.md edit is preserved. Both sealed cohorts stay read-only."
       },
       "implementation": {
-        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable.",
+        "boundary": "Add explicit plan_delivered authority beside unchanged plan_reviewed; protect closing costs in the existing budget; continue provisional exact-version authors only after recorded closeout; retain independent quality and defects; surface questions and resume their original unsealed execution after an authenticated answer. Answer consumption is a native waiting transition, including the interval after a response is stored and before scheduler resume. Observer shutdown must preserve that wait. An explicitly receipted source/guidance successor may inherit only its named, current-mandate predecessor delivery answers; the stopped parent and scientific rejection remain immutable. Explicit user delivery may retain quiescent unfinished Review jobs with exact source/response provenance, without replay, acceptance or releasing holds. A source-repaired terminal successor carries the same delivery answer and rebases only delivery ownership. Offer validation uses complete admitted evidence bindings, independent of presentation pagination.",
         "commits": [
           "d653e4341b485fecaf33089d354786b1d23db29c",
           "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
@@ -40332,7 +40332,12 @@
           "src/edara/framework/ui/policy_api.py",
           "src/edara/framework/policy/light.py",
           "src/edara/framework/bench/aiib.py",
-          "tests/framework/test_answered_wait_recovery.py"
+          "tests/framework/test_answered_wait_recovery.py",
+          "src/edara/framework/policy/validator.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/route_continuation.py",
+          "src/edara/framework/policy/loop.py",
+          "tests/framework/test_plan_completion.py"
         ]
       },
       "acceptance": {
@@ -40352,7 +40357,11 @@
           "tests/framework/test_answered_wait_recovery.py::test_close_coordinator_does_not_seal_answered_wait",
           "tests/framework/test_answered_wait_recovery.py::test_explicit_source_successor_retains_delivery_answer_without_reopening_parent",
           "tests/framework/test_answered_wait_recovery.py::test_batch_adopts_only_receipted_paused_successor_and_retains_slot_budget",
-          "tests/framework/test_model_transport_recovery.py::test_answer_resume_uses_operation_proof_not_retained_hold_amount"
+          "tests/framework/test_model_transport_recovery.py::test_answer_resume_uses_operation_proof_not_retained_hold_amount",
+          "tests/framework/test_plan_completion.py::test_admitted_reference_validation_survives_display_pagination",
+          "tests/framework/test_plan_completion.py::test_human_delivery_retires_only_quiescent_exact_route_review",
+          "tests/framework/test_plan_completion.py::test_delivery_cannot_ignore_active_review_or_unresolved_transport",
+          "tests/framework/test_answered_wait_recovery.py::test_repaired_delivery_successor_rebinds_existing_closeout_and_retains_failed_parent"
         ],
         "historical_backtest": {
           "applicable": false,

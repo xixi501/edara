@@ -490,11 +490,15 @@ def _stopped_obsolete_design(conn, job_id):
     return not row(conn, f'SELECT 1 FROM calls WHERE job_id IN ({marks}) AND held_microusd>0 LIMIT 1', tuple(ids))
 
 
-def _no_pending(conn):
+def _no_pending(conn, *, retained_review_jobs=()):
     from ..execution.retained_liabilities import active_config, validated_operation_ids, unresolved
     covered = validated_operation_ids(conn, active_config(conn))
     if unresolved(conn, covered=covered):
         raise FrameworkError('research_tree_waiting', 'Recover the original unknown operation before changing research routes')
+    delivery = (current_cursor(conn).get('delivery')
+                if research_rounds.scope_id(conn) == research_rounds.active_id(conn) and enabled(conn) else None)
+    retained_review_jobs = set(retained_review_jobs) | {
+        j['job_id'] for d in (delivery or {}).get('deferred_reviews', []) for j in d['jobs']}
     def superseded_design_task(job):
         if job['kind'] != 'experiment_preparation' or not has_table(conn, 'experiment_design_resolutions'):
             return False
@@ -537,6 +541,8 @@ def _no_pending(conn):
         # Read that exact job without migrating the historical database.
         parent = 'parent_job_id' if any(r['name'] == 'parent_job_id' for r in rows(conn, 'PRAGMA table_info(jobs)')) else 'NULL'
         for job in rows(conn, "SELECT job_id,kind FROM jobs WHERE status IN ('blocked','waiting')"):
+            if job['job_id'] in retained_review_jobs:
+                continue  # Only an exact human delivery transition supplies this checked set.
             if not research_rounds.job_in_round(conn, job['job_id']):
                 continue
             if parent != 'NULL' and _stopped_obsolete_design(conn, job['job_id']):

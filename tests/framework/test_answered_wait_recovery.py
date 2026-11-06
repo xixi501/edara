@@ -145,3 +145,53 @@ def test_batch_adopts_only_receipted_paused_successor_and_retains_slot_budget(pr
     assert len(workers.launches)==2
     assert rt.budget()==before
     db.close();service.close()
+
+
+def test_repaired_delivery_successor_rebinds_existing_closeout_and_retains_failed_parent(research):
+    from edara.framework.policy import plan_completion as delivery
+    from edara.framework.policy.entrypoints import start_job, finish_job
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.policy.dispatch import Dispatcher
+    from edara.framework.research.fake import fake_reviewers
+    from tests.framework.test_policy_offer_integration import ContrastAuthor
+    from tests.framework.test_policy_experiments import PlanAuthor
+    db, service, contract, science, parent, answer, idea = fixture(research,
+        activate_idea=True, completion_target='plan_delivered', delivery_answer=True)
+    runtime = RuntimeService(db.conn)
+    first = preview_scientific(db.conn, parent['execution_id'], changes={'source_revision':'source-one'},
+                              response_ids=[answer['response_id']])
+    interrupted = runtime.submit(first['command'], source='cli', idempotency_key='first-successor',
+        config=first['config'], budget_microusd=first['budget_microusd'])
+    runtime.control(interrupted['execution_id'], 'resume', expected_control_revision=interrupted['control_revision'], idempotency_key='first-resume')
+    with execution_scope(db, kind='policy', execution_id=interrupted['execution_id']):
+        prior_delivery = delivery.begin(db.conn, trigger='user_request', reason='Explicit closeout',
+            basis={'response_id':answer['response_id']}, execution_id=interrupted['execution_id'])
+        job = start_job(db,kind='policy_review_version',phase='policy_dispatch',
+            payload={'decision':{'action':'review_version','target_version':idea['version_id']}})
+        finish_job(db,job,status='blocked',error='execution_paused')
+        runtime.finish(interrupted['execution_id'], 'failed', result={'error_code':'invalid_policy_decision'})
+    old_parent = runtime.get_execution(interrupted['execution_id']); budget = runtime.budget()
+    second = preview_scientific(db.conn, interrupted['execution_id'], changes={'source_revision':'source-two'},
+                               response_ids=[answer['response_id']])
+    assert second['deferred_reviews'][0]['root_job_id'] == job
+    successor = runtime.submit(second['command'],source='cli',idempotency_key='second-successor',
+        config=second['config'],budget_microusd=second['budget_microusd'])
+    runtime.control(successor['execution_id'],'resume',expected_control_revision=successor['control_revision'],idempotency_key='second-resume')
+    assert delivery_requests(db.conn,successor['execution_id'])[0]['response']['response_id'] == answer['response_id']
+    author=ContrastAuthor(db)
+    dispatcher=Dispatcher(db.path.parent,mode='fake',p2_clients={'idea':author,'method':author},p3_editor=author,
+        reviewers=fake_reviewers(db),experiment_clients={'experiment_plan':PlanAuthor(db)})
+    class NoNewPolicy:
+        def select(self,*args,**kwargs):
+            raise AssertionError('Explicit delivery must not purchase new scientific selection')
+    result=PolicyLoop(db.path.parent,NoNewPolicy(),dispatcher,mode='fake',
+        budget_microusd=successor['budget']['limit_microusd'],execution_id=successor['execution_id'],
+        run_id=successor['command']['policy_run_id'],resume=True,config=successor['config']).run()
+    assert result['status']=='plan_delivered', result
+    receipt=delivery.closing(db.conn)
+    assert receipt['execution_id']==successor['execution_id'] and receipt['previous_delivery_sha256']
+    assert prior_delivery['execution_id']==interrupted['execution_id']
+    assert {k:v for k,v in runtime.get_execution(interrupted['execution_id']).items() if k != 'worker'} == {
+        k:v for k,v in old_parent.items() if k != 'worker'}  # The shared owner read-model follows the new worker.
+    assert runtime.budget() == budget
+    assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(job,))['status']=='blocked'

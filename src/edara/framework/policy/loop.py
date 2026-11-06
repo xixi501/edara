@@ -905,7 +905,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
             science.ensure_mandate(contract["version_id"])
         science.configure_research_tree(self.config, self.execution_id)
         from .plan_completion import enabled as delivery_enabled, closing, begin
-        if delivery_enabled(self.db.conn) and not closing(self.db.conn):
+        if delivery_enabled(self.db.conn) and (not closing(self.db.conn)
+                or closing(self.db.conn)['execution_id'] != self.execution_id):
             from .user_wait import delivery_requests
             answered = delivery_requests(self.db.conn, self.execution_id)
             if answered and all(q['answered'] for q in answered):
@@ -969,6 +970,13 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     return self._run_status('waiting_engineering', 'Isolated tasks have no remaining concrete independent work')
             step = self._step(number)
             if step["status"] in {"done", "done_recovered", "audit_revise", "audit_reject", "stale", "dry_run", "isolated"}:
+                continue
+            deferred = (closing(self.db.conn) or {}).get('deferred_reviews', [])
+            if any(d['root_job_id'] == step.get('action_job_id') for d in deferred):
+                self._update_step(step['step_id'], status='isolated', result_json=_json({
+                    'status':'review_deferred_for_delivery', 'prior_step_status':step['status'],
+                    'prior_result':json.loads(step.get('result_json') or '{}'),
+                    'delivery':closing(self.db.conn), 'scientific_acceptance':False}))
                 continue
             observation = json.loads(step["observation_json"])
             committed = self._committed_action(step)

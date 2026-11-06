@@ -57,7 +57,7 @@ def delivery_requests(conn, execution_id):
     receipt = validate_retention(conn, config)
     if receipt.get('successor_execution_id') != execution_id:
         return []
-    prior = requests(conn, receipt['predecessor_execution_id'])
+    prior = delivery_requests(conn, receipt['predecessor_execution_id'])
     if any(not q['answered'] for q in prior):
         return []
     return [q for q in prior if q['response']['response_id'] in identities]

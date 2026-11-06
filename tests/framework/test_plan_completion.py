@@ -284,3 +284,78 @@ def test_exhausted_engineering_uses_original_isolation_before_closing(delivered)
     assert delivery.completeness(db.conn, plan['version_id'])['complete']
     assert RuntimeService(db.conn).budget() == before
     assert db.fetchone('SELECT error FROM jobs WHERE job_id=?', (job,))['error'] == 'Original adapter failure'
+
+
+def test_admitted_reference_validation_survives_display_pagination(delivered):
+    from edara.framework.policy.offers import OfferSelection, offer_to_decision
+    from edara.framework.policy.validator import validate_research
+    db, service, contract, science, _, execution = delivered
+    parent = choose_route(db, service, contract)
+    approve(db, service, parent, overrides={'rq:rq-1':'partial'})
+    user_close(db, science, execution)
+    science.sync_families()
+    view = snapshot(db.conn, budget_microusd=1_000_000)
+    offer = next(o for o in offers_from_view(view) if o.enabled and o.action == 'author_artifact')
+    aliases = [k for k, v in offer.catalog.items() if v['kind'] == 'evidence']
+    assert aliases
+    selected = OfferSelection(offer_id=offer.offer_id, reason='Complete the draft.',
+        research_task={'problem_refs':[k for k,v in offer.catalog.items() if v['kind']=='problem'], 'evidence_refs':aliases, 'change':'Complete the missing method on the exact authorized route.',
+                       'approach':'Integrate the bound drafts and saved criticisms, disclose unresolved defects and uncertainty, and invent no evidence or results.', 'expected_information':'A complete prospective design section with explicit remaining defects.'})
+    from jsonschema import Draft202012Validator
+    assert not list(Draft202012Validator(offer.task_schema).iter_errors(selected.research_task)), offer.task_schema
+    decision = offer_to_decision(offer, selected)
+    view['evidence'] = []  # Presentation pagination cannot revoke stored evidence hashes.
+    view['atom_evidence_needs'] = [{'history_format':'atom-evidence-history/v2', 'history':[
+        {'result':{'cards':[{'evidence_id':identity} for identity in decision.evidence_refs]}}]}]
+    assert not validate_research(decision, view, remaining_microusd=1_000_000)
+    for binding in (None, 'unavailable:evidence_missing'):
+        bad = deepcopy(view)
+        if binding is None:
+            bad['evidence_bindings'].pop(decision.evidence_refs[0])
+        else:
+            bad['evidence_bindings'][decision.evidence_refs[0]] = binding
+        assert 'scientific authoring and assessment require exact admitted body evidence' in validate_research(
+            decision, bad, remaining_microusd=1_000_000)
+
+
+def test_human_delivery_retires_only_quiescent_exact_route_review(delivered):
+    from edara.framework.policy.entrypoints import start_job, finish_job
+    db, service, contract, science, _, execution = delivered
+    parent = choose_route(db, service, contract)
+    job = start_job(db, kind='policy_review_version', phase='policy_dispatch',
+        payload={'decision':{'action':'review_version','target_version':parent['version_id']}})
+    finish_job(db, job, status='blocked', error='execution_paused')
+    before = RuntimeService(db.conn).budget()
+    receipt = user_close(db, science, execution)
+    assert receipt['deferred_reviews'][0]['root_job_id'] == job
+    assert RuntimeService(db.conn).supersession(job)
+    assert db.fetchone('SELECT status FROM jobs WHERE job_id=?',(job,))['status'] == 'failed'
+    assert RuntimeService(db.conn).budget() == before
+    view = snapshot(db.conn, budget_microusd=1_000_000)
+    view['output_pending'] = [{'status':'blocked','action_job_id':job,
+        'decision':{'action':'review_version','target_version':parent['version_id'],
+                    'contract_version':contract['version_id']}}]
+    assert any(o.enabled and o.action=='author_artifact' for o in offers_from_view(view))
+    plan = finish_chain(db, service, contract, science, parent)
+    assert delivery.completeness(db.conn, plan['version_id'])['complete']
+    assert service.eligibility(plan['version_id'])['qualification'] != 'eligible'
+
+
+def test_delivery_cannot_ignore_active_review_or_unresolved_transport(delivered, monkeypatch):
+    from edara.framework.policy.entrypoints import start_job, finish_job
+    from edara.framework.execution import retained_liabilities
+    db, service, contract, science, _, execution = delivered
+    parent = choose_route(db, service, contract)
+    job = start_job(db, kind='policy_review_version', phase='policy_dispatch',
+        payload={'decision':{'action':'review_version','target_version':parent['version_id']}})
+    finish_job(db, job, status='blocked', error='execution_paused')
+    from edara.framework.execution.context import job_scope
+    with job_scope(db, job, reference_existing=True):
+        child = start_job(db, kind='research_review', phase='research_review', payload={})
+    with pytest.raises(FrameworkError, match='Drain Review'):
+        user_close(db, science, execution)
+    finish_job(db, child, status='blocked', error='execution_paused')
+    monkeypatch.setattr(retained_liabilities, 'unresolved', lambda *a, **k: [{'operation_id':'unknown-original'}])
+    with pytest.raises(FrameworkError, match='Reconcile original requests'):
+        user_close(db, science, execution)
+    assert delivery.closing(db.conn) is None

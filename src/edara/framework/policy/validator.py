@@ -107,8 +107,8 @@ def validate_research(decision, observation, *, remaining_microusd):
         errors.extend(binding_errors(decision.action, decision.artifact_kind, operation,
                                      decision.target_version, decision.parent_versions, observation))
         if decision.action in {"author_artifact", "assess_evidence"}:
-            valid_evidence = {e["evidence_id"] for e in observation.get("evidence", [])
-                              if not str(observation.get("evidence_bindings", {}).get(e["evidence_id"], "unavailable:")).startswith("unavailable:")}
+            valid_evidence = {identity for identity, binding in observation.get("evidence_bindings", {}).items()
+                              if binding and not str(binding).startswith("unavailable:")}
             if not decision.evidence_refs or not set(decision.evidence_refs) <= valid_evidence:
                 errors.append("scientific authoring and assessment require exact admitted body evidence")
     if decision.action not in {item["action"] for item in observation.get("legal_actions", [])}:

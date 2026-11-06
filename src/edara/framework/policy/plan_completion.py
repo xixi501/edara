@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from ..domain.contracts import FrameworkError
-from ..execution.store import canonical, digest, row
+from ..execution.store import canonical, digest, row, rows
 
 TARGET = 'plan_delivered'
 PROTOCOL = 'plan-completion/v1'
@@ -39,6 +39,36 @@ def current_chain(conn):
             version = service.get_version(binding[0])
             if version and service.head(version['artifact_id'])['version_id'] == version['version_id']:
                 result[version['kind']] = version
+    return result
+
+
+def deferred_reviews(conn, execution_id):
+    """Describe quiescent unfinished Reviews; never excuse uncertain transport.
+
+    Callers must separately verify an exact current human delivery answer.
+    These jobs remain historical and cannot become scientific acceptance.
+    """
+    from ..execution.retained_liabilities import unresolved, ancestor_ids
+    from ..execution.service import RuntimeService
+    if unresolved(conn, include_not_sent=True):
+        raise FrameworkError('research_tree_waiting', 'Reconcile original requests before deferring Review')
+    owners = set(ancestor_ids(conn, execution_id))
+    versions = {v['version_id'] for v in current_chain(conn).values()}
+    result = []
+    for job in rows(conn, "SELECT job_id,execution_id,payload FROM jobs WHERE kind='policy_review_version' AND status IN ('blocked','waiting','paused')"):
+        decision = json.loads(job['payload']).get('decision', {})
+        if job['execution_id'] not in owners or decision.get('target_version') not in versions:
+            continue
+        branch = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j JOIN b ON j.parent_job_id=b.job_id) '
+            'SELECT j.job_id,j.execution_id,j.kind,j.status,j.error FROM jobs j JOIN b ON j.job_id=b.job_id', (job['job_id'],))
+        if any(j['execution_id'] != job['execution_id'] or j['status'] in {'running','queued','reserved'} for j in branch):
+            raise FrameworkError('research_tree_waiting', 'Drain Review workers before delivery')
+        owner = RuntimeService(conn).get_execution(job['execution_id'])
+        if owner and (owner.get('worker') or {}).get('lease_valid') and job['execution_id'] != execution_id:
+            raise FrameworkError('research_tree_waiting', 'The previous Review owner is still active')
+        result.append({'root_job_id':job['job_id'], 'execution_id':job['execution_id'],
+                       'version_id':decision['target_version'], 'jobs':branch,
+                       'reason':'Explicit human complete-delivery choice; independent Review remains unfinished.'})
     return result
 
 
@@ -75,8 +105,9 @@ def begin(conn, *, trigger, reason, basis, execution_id):
     if not context or context['execution_id'] != execution_id:
         raise FrameworkError('plan_completion_not_authorized', 'Closing requires the original execution owner')
     runtime.assert_dispatch(execution_id, context['owner_token'], context['control_revision'])
-    if closing(conn):
-        return closing(conn)
+    previous = closing(conn)
+    if previous and previous['execution_id'] == execution_id:
+        return previous
     chain = current_chain(conn)
     if not chain.get('idea'):
         raise FrameworkError('plan_completion_route_missing', 'Policy must first select a source-bound scientific route')
@@ -112,11 +143,22 @@ def begin(conn, *, trigger, reason, basis, execution_id):
             raise FrameworkError('plan_completion_basis_invalid', 'Use an exact current user answer requesting delivery')
     else:
         raise FrameworkError('plan_completion_basis_invalid', 'Unknown closing trigger')
+    deferred = deferred_reviews(conn, execution_id) if trigger == 'user_request' else []
+    if previous:
+        from .route_continuation import validate_retention
+        receipt = validate_retention(conn, runtime.get_execution(execution_id)['config'])
+        if receipt['successor_execution_id'] != execution_id or trigger != 'user_request':
+            raise FrameworkError('plan_completion_basis_invalid', 'Delivery ownership needs its receipted successor')
     request = {'operation':'begin_delivery', 'trigger':trigger, 'reason':reason, 'basis':basis,
                'execution_id':execution_id, 'contract_version':science.research.current_contract()['version_id'],
-               'versions':{k:v['version_id'] for k,v in chain.items()}, 'scientific_acceptance':False}
+               'versions':{k:v['version_id'] for k,v in chain.items()}, 'scientific_acceptance':False,
+               'deferred_reviews':deferred, 'previous_delivery_sha256':digest(previous) if previous else None}
     def change(cursor):
-        tree._no_pending(conn)
+        tree._no_pending(conn, retained_review_jobs={j['job_id'] for d in deferred for j in d['jobs']})
+        for item in deferred:
+            if item['execution_id'] == execution_id:
+                runtime.supersede_scientific_work(item['root_job_id'], context['owner_token'], context['control_revision'],
+                    reason=item['reason'])
         cursor['delivery'] = {**request, 'protocol':PROTOCOL}
         return {'status':'closing', 'delivery':cursor['delivery']}
     return tree._event(conn, 'begin-delivery:'+digest(request), request, change)['delivery']

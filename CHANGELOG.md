@@ -609,3 +609,9 @@
 - Expose source dependency owners and prevent unchanged inherited blockers from consuming child-author calls; retain repair-progress diagnostics.
 - Batch up to four same-target cross-relation Critic packets through existing R2 calls and bounded field recovery, preserving per-relation judgments and original prepared requests.
 - Separate Topic admission from worker capacity; preserve ordinary pauses and report request activity independently of scientific stage progress.
+
+### Native delivery integration repair
+
+- Validate admitted evidence against complete bindings rather than a paginated display.
+- Retain explicitly deferred, quiescent Reviews during human-authorized full delivery; preserve uncertainty, charges and negative findings.
+- Carry exact delivery answers and ownership through receipted source-repair successors without reviving terminal parents or granting budget.

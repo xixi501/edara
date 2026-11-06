@@ -189,8 +189,9 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     _require(current_context(conn) is None, 'A worker cannot authorize its own scientific continuation')
     runtime = RuntimeService(conn)
     parent = runtime.get_execution(execution_id)
-    _require(parent and parent['command'].get('kind') == 'policy' and parent['status'] == 'stopped'
-             and parent['desired_control'] == 'stop' and parent['control_revision'] == parent['acknowledged_revision'],
+    _require(parent and parent['command'].get('kind') == 'policy' and
+             (parent['status'] == 'failed' or parent['status'] == 'stopped'
+              and parent['desired_control'] == 'stop' and parent['control_revision'] == parent['acknowledged_revision']),
              'Stop and drain the predecessor before changing scientific configuration')
     rid = research_rounds.active_id(conn)
     _require(rid and rid == parent['config'].get('round_id') == research_rounds.scope_id(conn),
@@ -202,7 +203,6 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     _require(not owner or not owner['owner_id'] or (owner['expires_at'] or 0) <= time.time(),
              'Release the previous coordinator before continuation')
     _require(not unresolved(conn, include_not_sent=True), 'Reconcile unresolved operations before scientific continuation')
-    research_tree._no_pending(conn)  # Reject unfinished predecessor work before any new paid selection.
     previous = row(conn, "SELECT e.execution_id FROM execution_state e JOIN jobs j ON j.job_id=e.execution_id "
         "WHERE json_extract(j.payload,'$.kind')='policy' AND json_extract(e.config_json,'$.round_id')=? ORDER BY j.rowid DESC LIMIT 1", (rid,))
     _require(previous and previous['execution_id'] == execution_id, 'Continue only the latest Policy owner of this round')
@@ -222,6 +222,18 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     mandate = PolicyScienceService(conn).mandate()
     _require(contract and mandate and mandate['topic_contract_version'] == contract['version_id'],
              'Explicitly authorize the current contract before continuation')
+    from .user_wait import delivery_requests
+    current_answers = {q['response']['response_id'] for q in delivery_requests(conn, execution_id)
+                       if q['answered'] and q['response'].get('mandate_version') == mandate['mandate_version']
+                       and isinstance(q['response'].get('answer'), dict)
+                       and q['response']['answer'].get('resolution') == 'deliver_current'}
+    delivery_authorized = (parent['config'].get('research_tree', {}).get('completion_target') == 'plan_delivered'
+                           and bool(current_answers & set(response_ids)))
+    _require(parent['status'] != 'failed' or delivery_authorized and set(changes) == {'source_revision'},
+             'A failed owner may only acquire an explicitly requested delivery successor after source repair')
+    from .plan_completion import deferred_reviews
+    deferred = deferred_reviews(conn, execution_id) if delivery_authorized else []
+    research_tree._no_pending(conn, retained_review_jobs={j['job_id'] for d in deferred for j in d['jobs']})
     rubric = active_rubrics(conn)
     config = {k:v for k,v in parent['config'].items() if k not in {
         FIELD,'engineering_predecessor_execution_id','scientific_predecessor_execution_id',
@@ -238,7 +250,7 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     facts = {'protocol':PROTOCOL,'execution_id':execution_id,'round_id':rid,
         'control_revision':parent['control_revision'],'predecessor_config_sha256':parent['config_sha256'],
         'contract_version':contract['version_id'],'mandate_version':mandate['mandate_version'],
-        'rubric_policy':rubric,'answers':answers,'source_version':source_version(),
+        'rubric_policy':rubric,'answers':answers,'source_version':source_version(),'deferred_reviews':deferred,
         'topic_budget':budget,'parent_budget':parent['budget'],'revision':revision}
     marker = {'protocol':PROTOCOL,'predecessor_execution_id':execution_id,
         'binding_sha256':digest(facts),'expected_control_revision':parent['control_revision'],

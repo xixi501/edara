@@ -40317,7 +40317,8 @@
           "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
           "81b3789687613abc4c6bdb717f5de993ea0ba037",
           "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
-          "6386e7eba7be9c80d199514c8a6147335148d292"
+          "6386e7eba7be9c80d199514c8a6147335148d292",
+          "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e"
         ],
         "paths": [
           "src/edara/framework/policy/plan_completion.py",
@@ -40375,11 +40376,11 @@
         ]
       },
       "result": {
-        "bound_commit": "6386e7eba7be9c80d199514c8a6147335148d292",
+        "bound_commit": "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/plan-recovery-delivery-calibration-20261105.json",
-        "schema_version": "edara.plan-recovery-delivery-validation/v1",
-        "sha256": "19b78b76576f40ec4c024b6112bb06127df2794129d9196d684503c5a25dbf8e",
+        "location": "evaluation/manifests/answered-wait-recovery-validation-20261106.json",
+        "schema_version": "edara.answered-wait-recovery-validation/v1",
+        "sha256": "d00ba96dccf1cbd9d632237e2db5890d4412653c3146239baad963a09a5a5d76",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
@@ -40390,7 +40391,8 @@
           "cb04458b49fd64ba65c3d7e670adcd9d80daf2ff",
           "81b3789687613abc4c6bdb717f5de993ea0ba037",
           "02c6cb46deda7d7fcf414ccb0e5d1a65e1f63978",
-          "6386e7eba7be9c80d199514c8a6147335148d292"
+          "6386e7eba7be9c80d199514c8a6147335148d292",
+          "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e"
         ],
         "preserve_evidence": true
       }
@@ -41058,7 +41060,8 @@
         "commits": [
           "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
           "e2d3f98ff013e9eece694687881727c6d3735019",
-          "912428989be3d374fe2bc17fe0f913157403ec75"
+          "912428989be3d374fe2bc17fe0f913157403ec75",
+          "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e"
         ],
         "paths": [
           "src/edara/framework/execution/batch.py",
@@ -41127,11 +41130,11 @@
         ]
       },
       "result": {
-        "bound_commit": "912428989be3d374fe2bc17fe0f913157403ec75",
+        "bound_commit": "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/batch-model-recovery-validation-20261106.json",
-        "schema_version": "edara.batch-model-recovery-validation/v1",
-        "sha256": "dcf095aa685389c8f897e153e4e683af27dcf17105f23e36b609a656fe1da9df",
+        "location": "evaluation/manifests/answered-wait-recovery-validation-20261106.json",
+        "schema_version": "edara.answered-wait-recovery-validation/v1",
+        "sha256": "d00ba96dccf1cbd9d632237e2db5890d4412653c3146239baad963a09a5a5d76",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
@@ -41140,7 +41143,8 @@
         "commits": [
           "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
           "e2d3f98ff013e9eece694687881727c6d3735019",
-          "912428989be3d374fe2bc17fe0f913157403ec75"
+          "912428989be3d374fe2bc17fe0f913157403ec75",
+          "09a23d9b9cf3c66668afd324f6e3897fab1b9d0e"
         ],
         "preserve_evidence": true
       }

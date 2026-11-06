@@ -260,6 +260,9 @@ class PolicyScienceService:
             raise FrameworkError('research_tree_authorization_invalid', 'The active mandate does not match the frozen research route scope')
         versions = [self.research.get_version(v) for v in state['active_version_ids']]
         proposal = next((v for v in versions if v['kind'] == 'proposal' and (state.get('delivery') or self.research.eligibility(v['version_id'])['qualification'] == 'eligible')), None)
+        if state.get('delivery'):
+            from .plan_completion import current_chain
+            proposal = current_chain(self.conn).get('proposal')
         plan = next((v for v in versions if v['kind'] == 'experiment_plan' and self.research.eligibility(v['version_id'])['qualification'] == 'eligible'), None)
         desired = {'plan_proposal_version_id': proposal['version_id'] if proposal else None,
                    'preparation_plan_version_id': plan['version_id'] if plan and state['authorization_scope'] == tree.SCOPE else None}

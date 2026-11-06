@@ -37,8 +37,29 @@ def current_chain(conn):
     for identity in path:
         for binding in conn.execute('SELECT version_id FROM policy_research_tree_versions WHERE branch_id=? ORDER BY rowid', (identity,)):
             version = service.get_version(binding[0])
-            if version and service.head(version['artifact_id'])['version_id'] == version['version_id']:
+            if version and not service._version_issues(version):
                 result[version['kind']] = version
+    return compatible_chain(result.values())
+
+
+def compatible_chain(versions):
+    """A draft may be unqualified; its exact upstream identities must agree."""
+    by_kind = {v['kind']:v for v in versions
+               if v.get('eligibility', {}).get('qualification') != 'stale'
+               or v.get('eligibility', {}).get('blocking_reasons')
+               and all(isinstance(reason, dict) and reason.get('code') == 'parent_ineligible'
+                      for reason in v.get('eligibility', {}).get('blocking_reasons', []))}
+    result = {}
+    for index, kind in enumerate(KINDS):
+        version = by_kind.get(kind)
+        if not version:
+            break
+        if index:
+            parents = {d['version_id'] for d in version.get('dependencies', [])}
+            if (result[KINDS[index-1]]['version_id'] not in parents
+                    or not parents <= {v['version_id'] for v in result.values()}):
+                break
+        result[kind] = version
     return result
 
 
@@ -199,8 +220,8 @@ def closing_binding(view, action, kind, operation, target, parents):
     state = view.get('research_tree') or {}
     if not state.get('delivery') or state.get('completion_target') != TARGET:
         return False
-    versions = {v['kind']:v for v in view.get('research', {}).get('artifacts', [])
-                if v['version_id'] in state.get('active_version_ids', [])}
+    versions = compatible_chain(v for v in view.get('research', {}).get('artifacts', [])
+                                if v['version_id'] in state.get('active_version_ids', []))
     if action == 'conclude':
         return operation == TARGET and target == (versions.get('experiment_plan') or {}).get('version_id')
     missing = next((k for k in KINDS if k not in versions), None)

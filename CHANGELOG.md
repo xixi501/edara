@@ -615,3 +615,5 @@
 - Validate admitted evidence against complete bindings rather than a paginated display.
 - Retain explicitly deferred, quiescent Reviews during human-authorized full delivery; preserve uncertainty, charges and negative findings.
 - Carry exact delivery answers and ownership through receipted source-repair successors without reviving terminal parents or granting budget.
+
+- Complete delivery now rebuilds structurally obsolete downstream drafts after upstream revision; native zero-send recovery preserves and retires the old prepared request before reselecting the missing stage.

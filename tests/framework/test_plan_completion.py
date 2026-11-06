@@ -359,3 +359,86 @@ def test_delivery_cannot_ignore_active_review_or_unresolved_transport(delivered,
     with pytest.raises(FrameworkError, match='Reconcile original requests'):
         user_close(db, science, execution)
     assert delivery.closing(db.conn) is None
+
+
+def test_closing_rebuilds_proposal_after_method_changes_and_recovers_unsent_plan(research, monkeypatch):
+    import json
+    from unittest.mock import patch
+    from edara.framework.research.models import VersionRequest
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.policy.dispatch import Dispatcher
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.policy.technical_recovery import preview, apply
+    from edara.framework.research.fake import fake_reviewers
+    from tests.framework.test_policy_offer_integration import ContrastAuthor
+    from tests.framework.test_p1a_live_ledger import _profile
+    from edara.framework.providers.live import prepare_call
+    from langchain_core.messages import HumanMessage, SystemMessage
+    config=deepcopy(fixtures.PLAN_CONFIG)
+    config['research_tree']['completion_target']='plan_delivered'
+    config['author_review_routing']='author-review/v1'
+    monkeypatch.setattr(fixtures,'PLAN_CONFIG',config)
+    with fixtures.authorized(research) as (db,service,contract,science,_,execution):
+        parent = choose_route(db, service, contract)
+        approve(db, service, parent)
+        user_close(db, science, execution)
+        original_method = method(service, contract, parent, 'closing-method')
+        tree.sync(db.conn); science.advance_research_tree()
+        proposal = make_version(service, contract, 'proposal', {'title':'An unresolved prospective comparison',
+            'problem':'An effect remains uncertain.', 'gap':'A controlled measurement is missing.',
+            'idea':'Compare the declared conditions.', 'method':['Measure each independent unit.'],
+            'validation':['Report differences and uncertainty.'], 'rq_coverage':{'rq-1':'direct'}}, [original_method['version_id']])
+        tree.sync(db.conn); science.advance_research_tree()
+        revised = service.create_version(VersionRequest(artifact_id=original_method['artifact_id'],kind='method',
+            expected_head=original_method['version_id'],topic_contract_version=contract['version_id'],
+            dependency_version_ids=[parent['version_id']],
+            idempotency_key='revised-upstream',reason='Revise the actual upstream method.',
+            execution_context={'source':'test','actor':'author'},
+            payload={**original_method['payload'],'steps':['Change the prospective sampling definition.']}))
+        tree.sync(db.conn)
+        assert set(delivery.current_chain(db.conn)) == {'idea','method'}
+        assert delivery.current_chain(db.conn)['method']['version_id']==revised['version_id']
+        rt=RuntimeService(db.conn);now=rt.get_execution(execution['execution_id'])
+        rt.control(execution['execution_id'],'pause',expected_control_revision=now['control_revision'],idempotency_key='fixture-pause')
+    now=rt.get_execution(execution['execution_id'])
+    rt.control(execution['execution_id'],'resume',expected_control_revision=now['control_revision'],idempotency_key='fixture-resume')
+    author=ContrastAuthor(db)
+    class PreparedPlan(PlanAuthor):
+        def complete_json(self,system,user,*,job_id,kind,**kwargs):
+            profile=_profile();prepared=prepare_call(profile,[SystemMessage(content=system),HumanMessage(content=user)],[],output_limit=4096)
+            ops=OperationService(db.conn);ops.initialize()
+            ops.prepare('old-unsent-plan',job_id=job_id,kind=kind,profile=profile,prepared=prepared,
+                request={'system':system,'user':user,'prepared':prepared.model_dump(mode='json')})
+            ops.claim('old-unsent-plan')
+            pytest.fail('A stale Proposal must never be sent')
+    class NoPolicy:
+        def select(self,*args,**kwargs):
+            pytest.fail('Recorded closing requires no new scientific route choice')
+    def dispatcher(plan):
+        return Dispatcher(db.path.parent,mode='fake',p2_clients={'idea':author,'method':author},p3_editor=author,
+            reviewers=fake_reviewers(db),experiment_clients={'experiment_plan':plan})
+    loop=PolicyLoop(db.path.parent,NoPolicy(),dispatcher(PreparedPlan(db)),mode='fake',
+        budget_microusd=1_000_000,execution_id=execution['execution_id'],config=fixtures.PLAN_CONFIG)
+    # Reproduce the former kind-only chain projection on isolated fixture state.
+    with patch.object(delivery,'compatible_chain',side_effect=lambda versions:{v['kind']:v for v in versions}), \
+         patch.object(delivery,'current_chain',return_value={'idea':parent,'method':revised,'proposal':proposal}):
+        result=loop.run()
+    assert result['status']=='paused',result
+    original=OperationService(db.conn).get('old-unsent-plan')
+    assert original['attempts']==[]
+    proposed=preview(db.conn,execution['execution_id'])
+    assert proposed['applicable'] and proposed['recovery_kind']=='unclaimed_closing_chain',proposed
+    money=RuntimeService(db.conn).budget()
+    receipt=apply(db.conn,execution['execution_id'],expected_preview_id=proposed['preview_id'],
+        expected_control_revision=proposed['control_revision'],idempotency_key='replan-unsent-closing',
+        reason='Rebuild the earliest incompatible closing stage after source repair')
+    assert RuntimeService(db.conn).budget()==money
+    RuntimeService(db.conn).control(execution['execution_id'],'resume',expected_control_revision=receipt['control_revision'],idempotency_key='resume-closing')
+    result=PolicyLoop(db.path.parent,NoPolicy(),dispatcher(PlanAuthor(db)),mode='fake',budget_microusd=1_000_000,
+        execution_id=execution['execution_id'],run_id=loop.run_id,resume=True,config=fixtures.PLAN_CONFIG).run()
+    assert result['status']=='plan_delivered',result
+    chain=delivery.current_chain(db.conn)
+    assert chain['method']['version_id']==revised['version_id']
+    assert chain['proposal']['version_id']!=proposal['version_id']
+    assert OperationService(db.conn).get('old-unsent-plan')['attempts']==[]
+    assert OperationService(db.conn).get('old-unsent-plan')['request']==original['request']

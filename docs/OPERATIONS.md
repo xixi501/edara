@@ -24,6 +24,8 @@
 
 若收尾本身因工程缺陷终止，先排空并离线修复，再用原 `preview_scientific` 与 R2 后继提交绑定修复源码及原 `deliver_current` 答复。失败前驱仅允许这一明确交付目标的源码修复后继；停下的前驱继续遵守原人工授权契约。多级后继只能沿已验收回执追溯被明确命名的当前答复；已进入收尾时，通过新的树事件重绑定交付所有者，旧事件不改写。题目、原执行的累计费用与剩余额度限制继续适用。
 
+收尾链仍须满足每一层的实际版本依赖。Method 更新后，旧 Proposal 即使仍是自身 artifact 的 head，也不能供 Plan 作者使用；先生成绑定新 Method 的 Proposal。上游未通过评审可以如实带入草稿，`version_superseded` 等结构失效不行。若旧收尾动作已经准备但被 R2 在 claim 前拒绝，原技术恢复入口核实零 attempt、零费用、无 raw 及精确关闭义务后，记录 `unclaimed_closing_chain` 回执，将原步作废并由原 R2 supersession 释放确认未发送的票据；续接同一未封存执行重新选择缺失作者步骤，不重放旧请求。
+
 作者/评审任务的证据身份使用快照中的完整 `evidence_bindings` 验证；界面或材料目录的分页不撤销已绑定的正文证据。缺失、空绑定和 `unavailable:` 仍被拒绝，作者入口继续核对原文与具体依赖。
 
 新配置显式选择 `plan_delivered`；旧配置、旧 run 的严格目标和指导绑定不会自动更新。批次/UI/导出分别查看 `delivery_verified`、`plan_reviewed_verified`、`scientific_qualification`、`review_completed` 和 unresolved；完整交付不代表可执行或科学通过。作者原始稿与原评审一起保留，导出不经模型润色。

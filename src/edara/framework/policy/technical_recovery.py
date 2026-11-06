@@ -396,10 +396,18 @@ def _unclaimed_input_step(conn, execution):
         return None
     step = row(conn, 'SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id '
         'WHERE r.execution_id=? ORDER BY s.step DESC,s.attempt DESC LIMIT 1', (execution['execution_id'],))
-    if not step or step['status'] != 'paused' or step['action'] != 'author_artifact':
+    if not step or step['status'] not in {'paused','running'} or step['action'] != 'author_artifact':
         return None
     decision = json.loads(step['decision_json'])
-    _require(decision.get('target_version') and decision.get('expected_head') == decision['target_version'],
+    from .plan_completion import closing, current_chain, KINDS
+    delivery = closing(conn)
+    chain = current_chain(conn) if delivery else {}
+    missing = next((kind for kind in KINDS if kind not in chain), None)
+    closing_replan = (delivery and delivery['execution_id'] == execution['execution_id']
+        and not decision.get('target_version') and decision.get('parent_versions')
+        and decision.get('artifact_kind') in KINDS and missing in KINDS
+        and KINDS.index(missing) < KINDS.index(decision['artifact_kind']))
+    _require(closing_replan or decision.get('target_version') and decision.get('expected_head') == decision['target_version'],
              'technical_recovery_binding', 'Recover only the exact admitted revision target')
     branch = rows(conn, 'WITH RECURSIVE b(job_id) AS (SELECT ? UNION ALL SELECT j.job_id FROM jobs j '
         'JOIN b ON j.parent_job_id=b.job_id) SELECT j.job_id FROM jobs j JOIN b ON j.job_id=b.job_id', (step['action_job_id'],))
@@ -417,7 +425,7 @@ def _unclaimed_input_step(conn, execution):
              'technical_recovery_integrity', 'Resolve other pending operations before input recovery')
     return step, {'side_effects':'not_started', 'next_action':'resume_original_consumer',
         'remaining_model_rounds':None, 'code':'runtime_inputs_changed', 'message':execution['error'],
-        'prepared_operation_ids':[o['operation_id'] for o in operations]}
+        'prepared_operation_ids':[o['operation_id'] for o in operations], 'replan_closing_chain':bool(closing_replan)}
 
 
 def repaired_source_authorized(conn, execution_id):
@@ -427,7 +435,7 @@ def repaired_source_authorized(conn, execution_id):
         'ORDER BY rowid DESC LIMIT 1', (KIND, execution_id))
     receipt = json.loads(saved['result_json']) if saved else {}
     execution = RuntimeService(conn).get_execution(execution_id)
-    return bool(execution and receipt.get('recovery_kind') == 'unclaimed_scientific_input'
+    return bool(execution and receipt.get('recovery_kind') in {'unclaimed_scientific_input','unclaimed_closing_chain'}
         and receipt.get('repair_source_version') == source_version()
         and receipt.get('config_sha256') == execution['config_sha256'])
 
@@ -481,8 +489,9 @@ def _task_failure_preview(conn, execution):
                   'j.parent_job_id=b.job_id) SELECT j.* FROM jobs j JOIN b ON j.job_id=b.job_id', (failed_job,))
     _require(branch and all(j['execution_id'] == execution['execution_id'] and j['status'] not in {'running','queued'} for j in branch),
              'technical_recovery_action_started', 'All original task descendants must be quiescent')
-    for job in branch:
-        runtime.check_job_dependencies(job['job_id'])
+    if not failure.get('replan_closing_chain'):
+        for job in branch:
+            runtime.check_job_dependencies(job['job_id'])
     budgets = {'topic': runtime.budget(), 'execution': execution['budget']}
     _require(all(not b['blocked'] and b['available_microusd'] > 0 for b in budgets.values()),
              'technical_recovery_liability', 'Budget or unresolved delivery prevents task recovery')
@@ -498,7 +507,8 @@ def _task_failure_preview(conn, execution):
         'next_control':'resume', 'applied_state':'paused', 'reset_recovery_count':False}
     if unclaimed:
         from ..version import source_version
-        value.update(recovery_kind='unclaimed_scientific_input', repair_source_version=source_version())
+        value.update(recovery_kind='unclaimed_closing_chain' if failure.get('replan_closing_chain') else 'unclaimed_scientific_input',
+                     repair_source_version=source_version())
     return {**value, 'preview_id':digest(value), 'applicable':True, 'blocking_reasons':[]}
 
 
@@ -588,7 +598,9 @@ def apply(conn, execution_id, *, expected_preview_id, expected_control_revision,
         conn.execute("UPDATE execution_state SET desired_control='pause',control_revision=?,acknowledged_revision=? WHERE execution_id=?",
                      (revision, revision, execution_id))
         conn.execute("UPDATE jobs SET status='paused' WHERE job_id=?", (execution_id,))
-        if value.get('recovery_kind') not in {'batch_member', 'stale_work', 'completed_step_handoff'}:
+        if value.get('recovery_kind') == 'unclaimed_closing_chain':
+            conn.execute("UPDATE policy_steps SET status='stale' WHERE step_id=?", (value['step_id'],))
+        elif value.get('recovery_kind') not in {'batch_member', 'stale_work', 'completed_step_handoff'}:
             conn.execute("UPDATE policy_steps SET status='technical_recovery_ready' WHERE step_id=?", (value['step_id'],))
         for job in value['prior_failure']['jobs']:
             if value.get('recovery_kind') not in {'task_preflight', 'batch_member', 'stale_work', 'completed_step_handoff'} and job['status'] not in {'done','partial'} and (value.get('recovery_kind')!='atom_source_acquisition' or job['status']=='failed'):

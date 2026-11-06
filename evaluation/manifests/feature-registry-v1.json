@@ -41051,7 +41051,8 @@
         "boundary": "Freeze distinct Topic admission and worker limits; retain admission on normal waits, release only quiescent user waits/pauses/terminal work, reacquire original identity, and distinguish request activity from scientific stage progress.",
         "commits": [
           "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
-          "e2d3f98ff013e9eece694687881727c6d3735019"
+          "e2d3f98ff013e9eece694687881727c6d3735019",
+          "912428989be3d374fe2bc17fe0f913157403ec75"
         ],
         "paths": [
           "src/edara/framework/execution/batch.py",
@@ -41114,11 +41115,11 @@
         ]
       },
       "result": {
-        "bound_commit": "e2d3f98ff013e9eece694687881727c6d3735019",
+        "bound_commit": "912428989be3d374fe2bc17fe0f913157403ec75",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/batch-stop-drain-validation-20261106.json",
-        "schema_version": "edara.batch-stop-drain-validation/v1",
-        "sha256": "5375d7fd7e5a1101c40bbe922fc26c3767e899bf52bfb7a4a732e47ca72a4843",
+        "location": "evaluation/manifests/batch-model-recovery-validation-20261106.json",
+        "schema_version": "edara.batch-model-recovery-validation/v1",
+        "sha256": "dcf095aa685389c8f897e153e4e683af27dcf17105f23e36b609a656fe1da9df",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
@@ -41126,7 +41127,8 @@
         "strategy": "git_revert",
         "commits": [
           "53145015b4ac87c4cedbbe7feeda9b47740ee57b",
-          "e2d3f98ff013e9eece694687881727c6d3735019"
+          "e2d3f98ff013e9eece694687881727c6d3735019",
+          "912428989be3d374fe2bc17fe0f913157403ec75"
         ],
         "preserve_evidence": true
       }

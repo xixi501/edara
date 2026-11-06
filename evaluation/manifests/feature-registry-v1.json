@@ -29089,7 +29089,9 @@
           "src/edara/framework/execution/operations.py",
           "src/edara/framework/policy/review_output_recovery.py",
           "src/edara/framework/policy/science.py",
-          "src/edara/framework/experiments/service.py"
+          "src/edara/framework/experiments/service.py",
+          "src/edara/framework/execution/batch.py",
+          "tests/framework/test_plan_completion.py"
         ]
       },
       "acceptance": {
@@ -29101,7 +29103,8 @@
           "tests/framework/test_read_scope_performance.py::test_schema_changes_and_exceptions_do_not_leave_cached_authority",
           "tests/framework/test_read_scope_performance.py::test_dispatch_pause_and_budget_checks_are_fresh_after_read_phase",
           "tests/framework/test_read_scope_performance.py::test_new_version_invalidates_prior_eligibility_without_changing_history",
-          "tests/framework/test_read_scope_performance.py::test_completion_does_not_load_unrelated_job_bodies"
+          "tests/framework/test_read_scope_performance.py::test_completion_does_not_load_unrelated_job_bodies",
+          "tests/framework/test_plan_completion.py::test_batch_terminal_projection_reuses_reads_without_changing_proof"
         ],
         "metrics": [
           {
@@ -29172,6 +29175,14 @@
           "problem": "Unscoped parent Review binding held the SQLite writer lock across redundant scientific reads; heartbeat busy retries could exhaust the existing owner lease. Adjacent author packet assembly repeated the same proofs.",
           "expected_behavior": "Reuse only existing bounded scientific read phases, preserve exact bindings and author materials, and recheck current dispatch authority after slow verification. No TTL increase, cross-phase cache, scientific relaxation or historical fee mutation.",
           "evidence": "evaluation/manifests/dispatch-scientific-read-phase-v1.json#verification"
+        },
+        "batch_terminal_reads_20261106": {
+          "status": "accepted",
+          "registered_before_code": true,
+          "baseline_commit": "ac86a304af77deac718bf2b0d6f5b507b0d535b9",
+          "problem": "Each batch snapshot/tick repeats pure terminal qualification, complete Plan closure and conclusion checks without an outer read scope, delaying independent queued topics and native capacity recovery. Read-only comparison gives26.38s vs4.40s with identical output hash.",
+          "expected_behavior": "Reuse existing bounded read_scope only within one Topic projection; no cross-snapshot cache or new authority. Preserve financial/control reads and atomic dispatch fences, completed evidence and original execution identities.",
+          "evidence": "evaluation/manifests/batch-terminal-read-scope-20261106.json"
         }
       }
     },

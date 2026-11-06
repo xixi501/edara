@@ -470,3 +470,42 @@ def test_closing_rebuilds_proposal_after_method_changes_and_recovers_unsent_plan
     assert chain['proposal']['version_id']!=proposal['version_id']
     assert OperationService(db.conn).get('old-unsent-plan')['attempts']==[]
     assert OperationService(db.conn).get('old-unsent-plan')['request']==original['request']
+
+
+def test_batch_terminal_projection_reuses_reads_without_changing_proof(delivered, tmp_path, monkeypatch):
+    from contextlib import contextmanager, nullcontext
+    from edara.framework.execution import batch as batch_module
+    db, service, contract, science, _, execution = delivered
+    parent = choose_route(db, service, contract)
+    user_close(db, science, execution)
+    plan = finish_chain(db, service, contract, science, parent)
+    result = science.conclude({'status':delivery.TARGET, 'version_id':plan['version_id'],
+        'mandate_version':science.mandate()['mandate_version'], 'reason':'Complete prospective draft.',
+        'scope':'Design only with unresolved defects.', 'idempotency_key':'deliver'}, job_id=execution['execution_id'])
+    tree.complete(db.conn, result)
+    RuntimeService(db.conn).finish(execution['execution_id'], 'completed', result={'status':delivery.TARGET})
+    entry = {'entry_id':'one','workspace':str(db.path.parent),'execution_id':execution['execution_id'],
+             'policy_run_id':'fixture','status':'completed','desired_control':'run'}
+    manifest = {'entries':[{**entry,'allocation_microusd':1_000_000,'config':{
+        'authorization_scope':'research_plan','research_tree':{'completion_target':delivery.TARGET}}}]}
+    batch = batch_module.BatchService(tmp_path/'registry.db')
+    connect = batch_module._connect
+    queries = []
+    @contextmanager
+    def traced(path, *, write=False):
+        assert not write
+        with connect(path, write=False) as conn:
+            conn.set_trace_callback(lambda sql: queries.append(sql) if sql.lstrip().upper().startswith('SELECT') else None)
+            yield conn
+    monkeypatch.setattr(batch_module, '_connect', traced)
+    before = RuntimeService(db.conn).budget()
+    cached = batch._topic(manifest, entry)
+    cached_reads = len(queries); queries.clear()
+    with monkeypatch.context() as comparison:
+        comparison.setattr(batch_module, 'read_scope', lambda conn: nullcontext())
+        original = batch._topic(manifest, entry)
+    assert cached == original
+    assert cached['delivery_verified'] and cached['goal_verified']
+    assert not cached['plan_reviewed_verified']
+    assert cached_reads < len(queries)
+    assert RuntimeService(db.conn).budget() == before

@@ -12,6 +12,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
+from .read_scope import read_scope
 from ..domain.contracts import FrameworkError
 from .service import LOCAL_KINDS, RuntimeControlError, RuntimeService, TERMINAL
 from .store import canonical, digest, has_table, now, row, rows, transaction
@@ -365,7 +366,8 @@ class BatchService:
                   'configuration_sha256': digest(specification['config']), 'final_version_id': None,
                   'scientific_qualification': None, 'final_conclusion_id': None, 'completion_execution_id': None,
                   'completion_origin': None, 'goal_verified': False, 'delivery_verified':False, 'plan_reviewed_verified':False, 'timing': None}
-        with _connect(Path(entry['workspace']) / 'research.db') as conn:
+        # One coherent projection, no cache survives this connection or tick.
+        with _connect(Path(entry['workspace']) / 'research.db') as conn, read_scope(conn):
             runtime = RuntimeService(conn)
             from ..research.service import ResearchService
             research = ResearchService(conn)

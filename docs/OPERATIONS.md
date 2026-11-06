@@ -1302,3 +1302,5 @@ New-source arrivals do not change a prepared Critic batch. Structural correction
 When a query retry returns after a frozen source screen, inspect `deferred_candidates` separately from screened dispositions. Do not replay the paid screen or mark the new sources irrelevant. The preserved sources are available for subsequent scoped research; pending material cannot be presented as an empty search result.
 
 If a frozen batch cannot safely continue under repaired source bindings, preserve its failure, responses and expenses and prepare a fresh batch. Set the existing `budget_microusd` to the original Topic allowance minus all earlier expenses and holds attributable to the same authorized work. Validate the native allocation before bootstrap; other Topics retain their own allowances. A new run identity is not new spending permission.
+
+批次终态读取复用只作用于单次 SQLite 快照，不跨轮缓存。若只读状态明显慢于原执行，应分别记录模型在途、worker、等待票据和状态核验耗时；不能凭等待时长释放票据或重发请求。更换协调源码仍先原生暂停、排空并保存证明，封存成员不续跑。

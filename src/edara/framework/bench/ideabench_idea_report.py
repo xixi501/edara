@@ -58,6 +58,8 @@ def _case_rows(bundle, judge_root, semantic_root):
             'word_count': case.get('word_count'),
             'judge_status': judged.get('status'),
             'semantic_status': sem.get('status'),
+            'model_profile': case.get('model_profile') or {},
+            'retrieval_receipts': case.get('retrieval_receipts') or {},
             'scores': values,
         })
     return bundle, rows
@@ -134,6 +136,10 @@ def build_idea_report(*, edara_bundle, edara_judge, edara_semantic,
         'cases': paired,
         'limitations': [
             'P0 reuses the mixed-source v6 E-DARA outputs; this is an engineering pilot.',
+            'EvoScientist was run idea-only with no tools over the same three supplied abstracts; '
+            'it is not a retrieval-matched arm against the E-DARA v6 native-retrieval outputs.',
+            'The EvoScientist arm used the main agent with an idea-only output contract, not the '
+            'full native research-ideation skill or paper-navigator workflow.',
             'The external judge is GLM-5.3-flash, not the official GPT-4o judge.',
             'One frozen candidate per topic; no best-of or multiple-candidate selection.',
             'No component ablation is performed.',

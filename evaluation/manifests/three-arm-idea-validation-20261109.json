@@ -1,0 +1,27 @@
+{
+  "schema_version": "edara.three-arm-idea-validation/v1",
+  "feature_id": "P333-X157",
+  "source_commit": "10ac96ebd557615ecf13daead372ac5c13d7cc5a",
+  "offline_boundaries": true,
+  "mechanisms_verified": true,
+  "test_command": "PYTHONPATH=src runtime/core/bin/python tools/test_runner.py run -- tests/framework/test_ideabench.py tests/framework/test_ideabench_comparison.py tests/framework/test_ideabench_eval.py tests/framework/test_ideabench_idea.py -q",
+  "tests": {
+    "passed": 88,
+    "failed": 0,
+    "skipped": 0
+  },
+  "verified": [
+    "ai-scientist-v2 external arm import, freeze and reporting",
+    "three pairwise report sections without a mixed-source E-DARA overall mean",
+    "E-DARA exact source-revision cohort grouping",
+    "Proposal projection from final Proposal idea plus parent Idea prediction",
+    "Plan projection from final Plan hypothesis",
+    "legacy two-arm import and report behavior"
+  ],
+  "real_data_projection_coverage": {
+    "edara_terminal_ideas": 11,
+    "edara_proposals": 8,
+    "edara_plans": 5,
+    "planned_denominator": 12
+  }
+}

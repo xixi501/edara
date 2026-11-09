@@ -41393,6 +41393,122 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X157",
+      "title": "Three-arm native Idea report and E-DARA maturity sensitivity",
+      "status": "accepted",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Existing Idea evaluation supports only E-DARA versus EvoScientist and cannot represent AI-Scientist-v2 or test whether later E-DARA Proposal and Plan text would change the terminal-Idea conclusion.",
+      "expected_behavior": "Add an explicit AI-Scientist-v2 arm, a source-cohort-safe three-arm report, and deterministic read-only Proposal/Plan projections from existing E-DARA databases. Preserve single-final candidates, old two-arm behavior, unqualified/missing cases, exact public-case binding, source/model/retrieval separation, and provisional judge labeling.",
+      "non_goals": [
+        "No E-DARA rerun, mixed-source pooled formal mean, best-of candidate selection, official-GPT-4o substitution, SOTA claim, or external-system path/dependency hidden in the framework."
+      ],
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "IdeaBench evaluation",
+        "Research reports"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X132"
+        ],
+        "components": [
+          "Existing frozen IdeaBench batch, candidate, bundle, semantic, judge and report paths"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "f9e7aba3ecf88e4b1a11fc185a032d538fc05f20",
+        "dirty": true,
+        "dirty_patch_sha256": "530c7a1f499a49031d55c7bd805225e42926f438c44acab32d0a3144890bfd17",
+        "inputs": [
+          {
+            "path": "src/edara/framework/bench/cli.py",
+            "sha256": "cc14dc978cb8f277ae198385035b0d99d96800707d0e85dd31ba30c1f1f74225"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_eval.py",
+            "sha256": "9d33c9a2a6a3476d44bfbc16ca5b60906da8dac6e56c0f98d08642e9ccf52966"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_idea.py",
+            "sha256": "4ec0280a8b62e11aaf81c462de0ffb2e6ac4ac75f0492ba618de752afef232e0"
+          },
+          {
+            "path": "tests/framework/test_ideabench_idea.py",
+            "sha256": "fdf82e525cdd6584e313820a97745bd0c2d38996b400077389dfd18a3c20e055"
+          }
+        ],
+        "observation": "User requested a three-system Idea comparison while retaining existing E-DARA results and adding Proposal and Plan maturity sensitivity without rerunning E-DARA.",
+        "input_bundle_sha256": "b57b856ea45c18975c27b41b04b71230dcc79f2eb90ef20b543dad1e51df14de"
+      },
+      "implementation": {
+        "boundary": "Offline candidate-bound three-arm reporting and deterministic maturity projection; external native execution remains outside the framework repository.",
+        "commits": [
+          "10ac96ebd557615ecf13daead372ac5c13d7cc5a"
+        ],
+        "paths": [
+          "src/edara/framework/bench/cli.py",
+          "src/edara/framework/bench/ideabench_eval.py",
+          "src/edara/framework/bench/ideabench_idea.py",
+          "src/edara/framework/bench/ideabench_idea_report_v2.py",
+          "src/edara/framework/bench/ideabench_maturity.py",
+          "tests/framework/test_ideabench_idea.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_ideabench_idea.py::test_external_candidate_import_records_ai_scientist_v2_arm",
+          "tests/framework/test_ideabench_idea.py::test_three_arm_report_keeps_edara_source_cohorts_separate",
+          "tests/framework/test_ideabench_idea.py::test_maturity_proposal_projection_uses_parent_idea_prediction",
+          "tests/framework/test_ideabench_idea.py::test_plan_projection_is_the_exact_terminal_hypothesis"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use frozen public-case candidates and isolated temporary databases; never resume paid external native runs."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": {
+        "bound_commit": "10ac96ebd557615ecf13daead372ac5c13d7cc5a",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/three-arm-idea-validation-20261109.json",
+        "schema_version": "edara.three-arm-idea-validation/v1",
+        "sha256": "4ffebf396fbe26b61b9a1c2ab576055382b98a0bc4834828fdf9f02babd20545",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [
+          "10ac96ebd557615ecf13daead372ac5c13d7cc5a"
+        ],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

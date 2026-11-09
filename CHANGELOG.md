@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-11-09：三臂 Idea 对照与成熟度敏感性（X157）
+
+- 新增 `ai-scientist-v2` Idea arm 和显式 external import；旧 EvoScientist 默认及两臂 v1 报告保持兼容。
+- 新增 `ideabench-idea-report-v2`，分开生成三组外部配对；E-DARA mixed-source 结果只在 exact source cohort 内汇总。
+- 新增 `ideabench-export-maturity`，从现有数据库只读导出 Proposal 和 Plan 敏感性；不重跑 E-DARA，不替代终态 Idea 主比较。
+- 三臂、source-cohort 隔离、Proposal/Plan 投影及旧两臂行为纳入定向测试。
+
 ## 2026-11-06：批次终态读取复用（X75）
 
 - 批次单题投影复用现有 `read_scope`，减少重复资格与完整性计算；每次读取结束即丢弃，保留 R2 当次控制和预算检查。

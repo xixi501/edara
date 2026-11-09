@@ -1199,6 +1199,10 @@ IdeaBench 对照复用原 R2 调用和费用机制；直接生成使用独立 `i
 
 Idea-level 对照另用 `ideabench-idea-candidate/v1` 和 `ideabench-external-candidate/v1`。每题只冻结一个 terminal Idea：优先当前选中或活跃路径，否则取最后 authored head；`unqualified` 只作为状态元数据，不作为外部评分过滤条件。E-DARA 原生文本为 `mechanism + prediction`，外部系统使用其单一 hypothesis；两边都保留原文、hash、source revision 和检索回执。`ideabench-freeze-idea-evaluation`、`ideabench-judge` 与 `ideabench-idea-report` 分开报告 available、missing、paired 和逐项指标，不生成综合分。
 
+三臂扩展保留上述单候选规则，并新增 `ai-scientist-v2` arm。`ideabench-import-external --arm` 显式绑定外部系统；`ideabench-idea-report-v2` 分别生成 E-DARA/EvoScientist、E-DARA/AI-Scientist-v2 和 EvoScientist/AI-Scientist-v2 配对。E-DARA 历史 Idea 来自多个 source revision，因此 v2 不在混合源码上生成正式总体均值，只按 exact source revision cohort 报告；外部臂也保留自身 source commit、adapter hash、模型配置、检索模式和 single-final 约束。
+
+成熟度敏感性不是新的系统主比较。`ideabench-export-maturity --stage proposal|plan` 只读现有 E-DARA 研究库：Proposal 投影使用最终 Proposal 的 `idea` 加其父 Idea 的 `prediction`，Plan 投影使用最终 Plan 的 `hypothesis`。两者分别冻结和评测，覆盖缺失题显式保留，不替代终态 Idea，也不把 Plan 阶段成本或后续设计优势计为 Idea 生成优势。
+
 纯函数 `parse_dual` 可显式选择 `official-and-strict/v2` 离线解释整行加粗的 Rating。默认与已冻结付费入口仍使用 v1；独立重解析制品保存原结果哈希、原文和源码版本，不替换账本结果，也不触发重新评分。格式解释之后仍使用原严格分数检查，不能从歧义文本猜测分数。
 
 ### Source repair and bounded relation review (P333-X152–X154)

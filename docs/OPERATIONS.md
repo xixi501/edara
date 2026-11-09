@@ -158,6 +158,12 @@ Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需
 
 `ideabench-semantic --bundle EVALUATION/bundle.json --output METRICS --python EVAL_PYTHON` 通过独立 Python 环境运行官方 BERTScore/ROUGE/BLEU，不要求生成环境安装旧版 PyTorch。按官方依赖固定 `bert-score==0.3.13`、`transformers==4.43.1`、`evaluate==0.4.2`、`datasets==2.20.0`、`pyarrow==17.0.0`、`rouge_score==0.1.2`，CPU 可采用 `torch==2.3.1+cpu` 和 `numpy==1.26.4`；保存完整环境版本、模型 revision、BERTScore hash 和辅助指标模块 hash。缺少依赖或权重是待配置状态，不能记作零分。空白答案不初始化模型。
 
+Idea-level 外部导入使用 `edara-bench ideabench-import-external --case CASE --input ADAPTER --output EXPORTS --arm evoscientist|ai-scientist-v2`。旧调用省略 `--arm` 时保持 EvoScientist 默认。外部 adapter 只能写一个 terminal candidate；查询、工具、过滤、模型、token、耗时和费用留在仓库外并以其 hash 绑定，缺失候选不得补生成。
+
+三臂分析分别冻结三份 bundle，并对需要外部评审的两臂运行原 `ideabench-judge` 和 `ideabench-semantic`。`edara-bench ideabench-idea-report-v2` 生成逐对结果；涉及 E-DARA 的正式均值只存在于 exact source revision cohort，不得把不同源码版本合成单一系统均值。两套外部臂的 source commit、adapter、模型和 retrieval mode 同样不得混合。默认 judge 仍是 GPT-4o；显式 `GLM-5.3-flash` 只标记 provisional substitute。
+
+`edara-bench ideabench-export-maturity --batch FROZEN --root RUNS --output EXPORTS --stage proposal|plan` 从现有 E-DARA 数据库只读导出成熟度敏感性。Proposal 使用最终 Proposal `idea` 与父 Idea `prediction` 的确定性拼接；Plan 使用最终 Plan `hypothesis`。导出后可分别 freeze、judge、semantic 并与同一外部 Idea candidates 生成独立 v2 报告。敏感性表只用于判断终态 Idea 是否被早期表述低估，不能替换主表、best-of 或进入 SOTA 声明。
+
 定向补证在来源最终准入发布前即可进行分段提取。来源边界复用已完成下载的原 job、HTTP event、来源 ID 和原始文件 SHA256 核验可读性，不要求尚未发布的 `admitted_paper_id`；路径或标题相似不能代替该证明。日期与禁止身份仍复核，读取资格不授予科学通过。修复部署须更换冻结源码，保留原版失败，不热改在跑 worker。
 
 独立 Review 的责任版本已经给出、但引用只指向其他上游版本时，`review-reference-completion/v1` 由原 Reviewer 只补缺少的字段引用。完整原包和捕获的逐项判断绑定到现有 R2 `output_correction` 槽位；普通纠错仍共用原两次。若两次结构纠错均有完整、无科学答案的上下文拒绝证明，且原付费评审能在本地按冻结契约解释，则允许唯一第三槽只补责任引用，并依照最近拒绝将子请求输出上限减半。此项替换无条件“两次耗尽即不能补引用”的旧限制，既有次数、拒绝 raw 和未知费用占用全部保留；第三槽失败或 unknown 不产生第四槽。原 Reviewer 身份和完整材料不变，返回值只能包含引用追加项，程序保留全部评分、理由、修改要求、责任版本、期限和既有引用。原 R1 消费者再次验证后才入库，技术回执不授予阶段通过，负面科学判断继续进入正常修订。

@@ -19,7 +19,7 @@ OFFICIAL_BLOBS = {'evaluate_hypotheses.py':'12a3db34e61e477a9907535cfa1e9c6a2b73
 BUNDLE = 'ideabench-frozen-evaluation/v1'
 COMPARISON_BUNDLE = 'ideabench-frozen-evaluation/v2'
 IDEA_BUNDLE = 'ideabench-idea-evaluation/v1'
-IDEA_ARMS = ('edara', 'evoscientist')
+IDEA_ARMS = ('edara', 'evoscientist', 'ai-scientist-v2')
 DUAL_PARSER = 'official-and-strict/v1'
 MARKDOWN_PARSER = 'official-and-strict/v2'
 

@@ -21,7 +21,7 @@ from ..topic.service import slug
 
 CANDIDATE_SCHEMA = 'ideabench-idea-candidate/v1'
 EXTERNAL_SCHEMA = 'ideabench-external-candidate/v1'
-ARMS = ('edara', 'evoscientist')
+ARMS = ('edara', 'evoscientist', 'ai-scientist-v2')
 POLICY = 'terminal-last/v1'
 NATIVE_PROJECTION = 'native/mechanism-prediction/v1'
 
@@ -247,9 +247,11 @@ def export_idea_batch(batch, roots, output):
     return summary
 
 
-def import_external_candidate(case_path, input_path, output):
-    """Validate and freeze a single EvoScientist candidate supplied by its adapter."""
+def import_external_candidate(case_path, input_path, output, *, arm='evoscientist'):
+    """Validate and freeze one external native-system Idea candidate."""
     case = load_case(case_path)
+    if arm not in {'evoscientist', 'ai-scientist-v2'}:
+        raise FrameworkError('benchmark_external_candidate_invalid', 'Unknown external Idea arm')
     raw = json.loads(Path(input_path).read_text())
     if not isinstance(raw, dict):
         raise FrameworkError('benchmark_external_candidate_invalid', 'External candidate must be an object')
@@ -268,7 +270,7 @@ def import_external_candidate(case_path, input_path, output):
         'public_case_sha256': digest(case),
         'setting': case['setting'],
         'split': case['split'],
-        'arm': 'evoscientist',
+        'arm': arm,
         'candidate_policy': 'single-final/v1',
         'projection': raw.get('projection') or 'external-native/v1',
         'status': status,
@@ -291,7 +293,11 @@ def import_external_candidate(case_path, input_path, output):
 
 
 def validate_candidate(candidate, *, case_id, public_sha256, arm):
-    schema = EXTERNAL_SCHEMA if arm == 'evoscientist' else CANDIDATE_SCHEMA
+    schema = (
+        EXTERNAL_SCHEMA
+        if arm in {'evoscientist', 'ai-scientist-v2'}
+        else CANDIDATE_SCHEMA
+    )
     if (candidate.get('schema_version') != schema or candidate.get('arm') != arm
             or candidate.get('case_id') != case_id
             or candidate.get('public_case_sha256') != public_sha256

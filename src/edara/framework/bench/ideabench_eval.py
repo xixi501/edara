@@ -18,6 +18,8 @@ OFFICIAL_BLOBS = {'evaluate_hypotheses.py':'12a3db34e61e477a9907535cfa1e9c6a2b73
                   'analyze_results.py':'73c1dde1e0401ab5495b16631cc1c0f84d31732a'}
 BUNDLE = 'ideabench-frozen-evaluation/v1'
 COMPARISON_BUNDLE = 'ideabench-frozen-evaluation/v2'
+IDEA_BUNDLE = 'ideabench-idea-evaluation/v1'
+IDEA_ARMS = ('edara', 'evoscientist')
 DUAL_PARSER = 'official-and-strict/v1'
 MARKDOWN_PARSER = 'official-and-strict/v2'
 
@@ -187,28 +189,106 @@ def freeze_evaluation(batch, exports, output, *, source, arm=None):
     return result
 
 
+def freeze_idea_evaluation(batch, exports, output, *, source, arm,
+                           per_case_cap_microusd=500_000):
+    """Freeze one Idea candidate per case, including unqualified E-DARA ideas."""
+    from .ideabench_idea import validate_candidate
+
+    batch, exports, output = Path(batch), Path(exports), Path(output)
+    if arm not in IDEA_ARMS:
+        raise FrameworkError('benchmark_evaluation_invalid', 'Unknown Idea comparison arm')
+    if type(per_case_cap_microusd) is not int or not 0 < per_case_cap_microusd <= 1_000_000:
+        raise FrameworkError('benchmark_budget_invalid', 'Idea judge cap must be positive and bounded')
+    targets = {row['paperId']: row for row in read_release(source)[0]}
+    manifest = json.loads((batch / 'manifest.json').read_text())
+    if (manifest.get('schema_version') != BATCH_SCHEMA or manifest.get('revision') != REVISION
+            or manifest.get('planned_denominator') != len(manifest.get('cases', []))
+            or not 1 <= len(manifest['cases']) <= 12):
+        raise FrameworkError('benchmark_evaluation_invalid', 'A complete bounded development manifest is required')
+    cases = []
+    for entry in manifest['cases']:
+        identity = entry['case_id']
+        candidate = json.loads((exports / (identity + '.json')).read_text())
+        validate_candidate(candidate, case_id=identity, public_sha256=entry['sha256'], arm=arm)
+        gold = json.loads((batch / 'private' / (identity + '.json')).read_text())
+        target = targets.get(gold.get('target_paper_id'))
+        if (not target or case_identity(target['paperId']) != identity
+                or any(gold.get(key) != target[key] for key in ('title', 'abstract', 'abstract_summary'))):
+            raise FrameworkError('benchmark_evaluation_invalid', 'Reference answer differs from the pinned published release')
+        if candidate.get('setting') != manifest['setting'] or gold.get('public_case_sha256') != entry['sha256']:
+            raise FrameworkError('benchmark_evaluation_invalid', 'Idea candidate, private answer and manifest differ')
+        available = candidate['status'] == 'available'
+        text = candidate['candidate_text'] if available else None
+        cases.append({
+            'case_id': identity,
+            'status': 'available' if available else 'missing',
+            'hypotheses': [text] if available else [],
+            'target_abstract': gold['abstract'],
+            'reference_hypothesis': gold['abstract_summary'],
+            'export_sha256': digest(candidate),
+            'gold_sha256': digest(gold),
+            'source_revision': candidate.get('source_revision') or 'unbound',
+            'candidate_source': candidate.get('candidate_source') or candidate.get('candidate_policy'),
+            'candidate_text_sha256': candidate.get('candidate_sha256'),
+            'word_count': len(text.split()) if available else 0,
+            'model_profile': candidate.get('model_profile') or {},
+            'retrieval_receipts': candidate.get('retrieval_receipts') or {},
+            'missing_reason': candidate.get('missing_reason'),
+            'arm': arm,
+        })
+    cohorts = {}
+    for case in cases:
+        cohorts.setdefault(case['source_revision'], []).append(case['case_id'])
+    result = {
+        'schema_version': IDEA_BUNDLE,
+        'revision': REVISION,
+        'split': 'development',
+        'candidate_level': 'idea',
+        'num_hyp': 1,
+        'arm': arm,
+        'parser_version': MARKDOWN_PARSER,
+        'planned_denominator': len(cases),
+        'generation_manifest_sha256': digest(manifest),
+        'budget_microusd': len(cases) * per_case_cap_microusd,
+        'per_case_cap_microusd': per_case_cap_microusd,
+        'cases': cases,
+        'source_cohorts': cohorts,
+        'aggregate_across_source_versions': False,
+    }
+    publish(output / 'bundle.json', result)
+    return result
+
+
 def load_bundle(path):
     value = json.loads(Path(path).read_text()) if isinstance(path,(Path,str)) else path
     modern = value.get('schema_version') == COMPARISON_BUNDLE
-    if (value.get('schema_version') not in {BUNDLE, COMPARISON_BUNDLE} or value.get('revision') != REVISION
+    idea = value.get('schema_version') == IDEA_BUNDLE
+    if (value.get('schema_version') not in {BUNDLE, COMPARISON_BUNDLE, IDEA_BUNDLE} or value.get('revision') != REVISION
             or value.get('split') != 'development' or value.get('num_hyp') != 1
             or value.get('planned_denominator') != len(value.get('cases',[]))
             or not 1 <= value['planned_denominator'] <= 12
             or len({c['case_id'] for c in value['cases']}) != value['planned_denominator']
-            or not modern and value.get('budget_microusd') != 12_000_000):
+            or not modern and not idea and value.get('budget_microusd') != 12_000_000):
         raise FrameworkError('benchmark_evaluation_invalid','Frozen evaluation bundle is invalid')
     if modern and (value.get('arm') not in {'system','direct'} or value.get('parser_version') != DUAL_PARSER
             or not re.fullmatch(r'[a-f0-9]{64}', value.get('comparison_sha256') or '')
             or type(value.get('per_case_cap_microusd')) is not int or not 0 < value['per_case_cap_microusd'] <= 1_000_000
             or value.get('budget_microusd') != value['planned_denominator'] * value['per_case_cap_microusd']):
         raise FrameworkError('benchmark_evaluation_invalid', 'Comparison arm, parser and budget must be frozen')
+    if idea and (value.get('candidate_level') != 'idea' or value.get('arm') not in IDEA_ARMS
+            or value.get('parser_version') not in {DUAL_PARSER, MARKDOWN_PARSER}
+            or type(value.get('per_case_cap_microusd')) is not int or not 0 < value['per_case_cap_microusd'] <= 1_000_000
+            or value.get('budget_microusd') != value['planned_denominator'] * value['per_case_cap_microusd']):
+        raise FrameworkError('benchmark_evaluation_invalid', 'Idea arm, parser and budget must be frozen')
     for case in value['cases']:
         if (not re.fullmatch(r'ib-[a-f0-9]{24}',case['case_id'])
                 or not isinstance(case.get('hypotheses'),list)
                 or modern and case.get('arm') != value['arm']
+                or idea and case.get('arm') != value['arm']
                 or modern and value['arm'] == 'direct' and case.get('status') == 'qualified'
+                or idea and case.get('status') not in {'available','missing'}
                 or case.get('status') == 'generated' and (not modern or value['arm'] != 'direct')
-                or len(case['hypotheses']) != int(case.get('status') in {'qualified', 'generated'})
+                or len(case['hypotheses']) != int(case.get('status') in {'qualified', 'generated', 'available'})
                 or not all(isinstance(h,str) and h.strip() for h in case['hypotheses'])
                 or not isinstance(case.get('target_abstract'),str)
                 or not isinstance(case.get('reference_hypothesis'),str)):
@@ -251,8 +331,8 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000, alte
     from ..policy.entrypoints import start_job, finish_job
     validate_judge(profile,alternate_judge_model=alternate_judge_model)
     root = Path(root)/case['case_id']
-    available = case['status'] == 'qualified' or case.get('arm') == 'direct' and case['status'] == 'generated'
-    if parser_version not in {None, DUAL_PARSER}:
+    available = case['status'] in {'qualified', 'available'} or case.get('arm') == 'direct' and case['status'] == 'generated'
+    if parser_version not in {None, DUAL_PARSER, MARKDOWN_PARSER}:
         raise FrameworkError('benchmark_evaluation_invalid', 'Unknown parser version')
     if available and not (root/'request.json').exists():
         preflight_judge(profile,alternate_judge_model=alternate_judge_model)
@@ -308,7 +388,7 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000, alte
                 try:
                     with job_scope(db,job):
                         raw = client.complete_text('',prompt,job_id=job,kind='ideabench_'+metric)
-                        parsed = (parse_dual(metric, raw) if parser_version == DUAL_PARSER else
+                        parsed = (parse_dual(metric, raw, parser_version=parser_version) if parser_version else
                                   parse_overlap(raw) if metric == 'idea_overlap' else parse_ranking(raw))
                         result['scores'][metric] = {**parsed,'raw':raw,'call_id':client.last_call_id,
                             'response_model':client.last_output_receipt['response_model'], 'prompt_sha256':digest(prompt)}
@@ -330,7 +410,7 @@ def judge_case(case, protocol, profile, root, *, budget_microusd=1_000_000, alte
 def judge_bundle(bundle, protocol, profile, root, *, alternate_judge_model=None):
     bundle = load_bundle(bundle)
     validate_judge(profile,alternate_judge_model=alternate_judge_model)
-    if any(c['status'] in {'qualified','generated'} and not (Path(root)/c['case_id']/'request.json').exists() for c in bundle['cases']):
+    if any(c['status'] in {'qualified','generated','available'} and not (Path(root)/c['case_id']/'request.json').exists() for c in bundle['cases']):
         preflight_judge(profile,alternate_judge_model=alternate_judge_model)
     cap = bundle.get('per_case_cap_microusd', 1_000_000)
     batch = {'bundle_sha256':digest(bundle),'protocol_sha256':digest(protocol),

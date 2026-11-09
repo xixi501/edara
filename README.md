@@ -26,6 +26,8 @@
 
 新增 `edara-bench aiib-prepare`、`aiib-run-batch` 和 `aiib-export`，将 AI Idea Bench 的公开 topic 与五篇 inspiration 接到现有 Topic→Plan 主链。KDD IdeaBench 的 `ideabench-*` 入口保持原义。新批次冻结输入、源码、模型、预算和指导；最多两题活跃，失败题原生停止并导出完整已有成果，不在运行中修改系统或补跑。
 
+Idea-level 对照使用 `ideabench-export-ideas` 冻结每题一个 terminal Idea（可为未合格草稿），并由 `ideabench-import-external` 接收同结构的 EvoScientist 候选。Idea 导出不改变 Plan-only `ideabench-export`；KDD 指标仍是官方 hypothesis 接口，GLM 外部评审只作 provisional 结果。
+
 本批原授权为五题开发试跑，每题累计最多 $7、生成合计 $35；不执行实验或付费外评。准备、离线检查和真实完成分别记账与报告，运行结果不自动代表科学有效性或榜单成绩。协议与命令见 [evaluation/README.md](evaluation/README.md) 和 [OPERATIONS](docs/OPERATIONS.md)。
 
 

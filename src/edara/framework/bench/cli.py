@@ -62,12 +62,32 @@ def _parser():
             sub.add_argument('--resume', action='store_true')
         else:
             sub.add_argument('--output', type=Path, required=True)
+    idea_export = c.add_parser('ideabench-export-ideas')
+    idea_export.add_argument('--batch', type=Path, required=True)
+    idea_export.add_argument('--root', type=Path, action='append', required=True)
+    idea_export.add_argument('--output', type=Path, required=True)
+    external = c.add_parser('ideabench-import-external')
+    external.add_argument('--case', type=Path, required=True)
+    external.add_argument('--input', type=Path, required=True)
+    external.add_argument('--output', type=Path, required=True)
     freeze_eval = c.add_parser('ideabench-freeze-evaluation')
     freeze_eval.add_argument('--batch', type=Path, required=True)
     freeze_eval.add_argument('--official-data', type=Path, required=True)
     freeze_eval.add_argument('--exports', type=Path, required=True)
     freeze_eval.add_argument('--output', type=Path, required=True)
     freeze_eval.add_argument('--arm', choices=('system','direct'))
+    freeze_idea = c.add_parser('ideabench-freeze-idea-evaluation')
+    freeze_idea.add_argument('--batch', type=Path, required=True)
+    freeze_idea.add_argument('--official-data', type=Path, required=True)
+    freeze_idea.add_argument('--exports', type=Path, required=True)
+    freeze_idea.add_argument('--output', type=Path, required=True)
+    freeze_idea.add_argument('--arm', choices=('edara','evoscientist'), required=True)
+    freeze_idea.add_argument('--per-case-cap-microusd', type=int, default=500_000)
+    idea_report = c.add_parser('ideabench-idea-report')
+    for name in ('edara-bundle','edara-judge','edara-semantic',
+                 'evoscientist-bundle','evoscientist-judge','evoscientist-semantic'):
+        idea_report.add_argument('--'+name, dest=name.replace('-','_'), type=Path, required=True)
+    idea_report.add_argument('--output', type=Path, required=True)
     judge = c.add_parser('ideabench-judge')
     judge.add_argument('--bundle', type=Path, required=True)
     judge.add_argument('--official-source', type=Path, required=True)
@@ -167,10 +187,39 @@ def main(argv=None) -> int:
             value = export_case(args.case, args.root, args.output)
             _print({k:v for k,v in value.items() if k not in {'lineage','qualification'}})
             return 0
+        if args.command == 'ideabench-export-ideas':
+            from .ideabench_idea import export_idea_batch
+            value = export_idea_batch(args.batch, args.root, args.output)
+            _print({k:value[k] for k in ('planned_denominator','available','missing')})
+            return 0 if value['available'] else 1
+        if args.command == 'ideabench-import-external':
+            from .ideabench_idea import import_external_candidate
+            value = import_external_candidate(args.case, args.input, args.output)
+            _print({k:value.get(k) for k in ('case_id','arm','status','candidate_sha256','missing_reason')})
+            return 0 if value['status'] == 'available' else 1
         if args.command == 'ideabench-freeze-evaluation':
             from .ideabench_eval import freeze_evaluation
             value = freeze_evaluation(args.batch, args.exports, args.output, source=args.official_data, arm=args.arm)
             _print({'output':str(args.output), 'planned_denominator':value['planned_denominator']})
+            return 0
+        if args.command == 'ideabench-freeze-idea-evaluation':
+            from .ideabench_eval import freeze_idea_evaluation
+            value = freeze_idea_evaluation(args.batch, args.exports, args.output, source=args.official_data,
+                arm=args.arm, per_case_cap_microusd=args.per_case_cap_microusd)
+            _print({'output':str(args.output), 'planned_denominator':value['planned_denominator'],
+                    'available':sum(case['status']=='available' for case in value['cases'])})
+            return 0
+        if args.command == 'ideabench-idea-report':
+            from .ideabench_idea_report import build_idea_report
+            value = build_idea_report(
+                edara_bundle=args.edara_bundle, edara_judge=args.edara_judge,
+                edara_semantic=args.edara_semantic,
+                evoscientist_bundle=args.evoscientist_bundle,
+                evoscientist_judge=args.evoscientist_judge,
+                evoscientist_semantic=args.evoscientist_semantic,
+                output=args.output,
+            )
+            _print({'report':str(args.output/'report.json'), 'paired_denominator':value['paired_denominator']})
             return 0
         if args.command == 'ideabench-judge':
             from .ideabench_eval import judge_bundle, load_protocol

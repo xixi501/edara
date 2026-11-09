@@ -1197,6 +1197,8 @@ DFS等待投影补充：已经由现有任务投影判定superseded的历史设�
 
 IdeaBench 对照复用原 R2 调用和费用机制；直接生成使用独立 `ideabench-direct-export/v1`，不冒充合格 Plan。新评测 bundle v2 冻结实验组、每题/总预算和 `official-and-strict/v1` 解析，旧 bundle v1 保留原行为。
 
+Idea-level 对照另用 `ideabench-idea-candidate/v1` 和 `ideabench-external-candidate/v1`。每题只冻结一个 terminal Idea：优先当前选中或活跃路径，否则取最后 authored head；`unqualified` 只作为状态元数据，不作为外部评分过滤条件。E-DARA 原生文本为 `mechanism + prediction`，外部系统使用其单一 hypothesis；两边都保留原文、hash、source revision 和检索回执。`ideabench-freeze-idea-evaluation`、`ideabench-judge` 与 `ideabench-idea-report` 分开报告 available、missing、paired 和逐项指标，不生成综合分。
+
 纯函数 `parse_dual` 可显式选择 `official-and-strict/v2` 离线解释整行加粗的 Rating。默认与已冻结付费入口仍使用 v1；独立重解析制品保存原结果哈希、原文和源码版本，不替换账本结果，也不触发重新评分。格式解释之后仍使用原严格分数检查，不能从歧义文本猜测分数。
 
 ### Source repair and bounded relation review (P333-X152–X154)

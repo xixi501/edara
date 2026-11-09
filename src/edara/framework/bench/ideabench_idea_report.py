@@ -65,6 +65,11 @@ def _case_rows(bundle, judge_root, semantic_root):
     return bundle, rows
 
 
+def _retrieval_modes(rows):
+    return sorted({str((row.get('retrieval_receipts') or {}).get('mode') or 'unknown')
+                   for row in rows})
+
+
 def _paired_summary(left, right):
     summary = {}
     for metric in METRICS:
@@ -133,8 +138,21 @@ def build_idea_report(*, edara_bundle, edara_judge, edara_semantic,
             a['status'] == 'available' and b['status'] == 'available'
             for a, b in zip(edara_rows, evo_rows)),
         'metrics': _paired_summary(edara_rows, evo_rows),
+        'retrieval_modes': {
+            'edara': _retrieval_modes(edara_rows),
+            'evoscientist': _retrieval_modes(evo_rows),
+        },
         'cases': paired,
-        'limitations': [
+        'limitations': ([
+            'P0 reuses the mixed-source v6 E-DARA outputs; this is an engineering pilot.',
+            'The EvoScientist arm used the main agent with an idea-only output contract, not the '
+            'full native research-ideation skill or paper-navigator workflow.',
+            'The E-DARA arm reused native v6 retrieval while EvoScientist consumed a shared Scout '
+            'packet; both used the same boundary, but the retrieval paths are not identical.',
+            'The external judge is GLM-5.3-flash, not the official GPT-4o judge.',
+            'One frozen candidate per topic; no best-of or multiple-candidate selection.',
+            'No component ablation is performed.'
+        ] if 'shared_scout_retrieval' in _retrieval_modes(evo_rows) else [
             'P0 reuses the mixed-source v6 E-DARA outputs; this is an engineering pilot.',
             'EvoScientist was run idea-only with no tools over the same three supplied abstracts; '
             'it is not a retrieval-matched arm against the E-DARA v6 native-retrieval outputs.',
@@ -142,8 +160,8 @@ def build_idea_report(*, edara_bundle, edara_judge, edara_semantic,
             'full native research-ideation skill or paper-navigator workflow.',
             'The external judge is GLM-5.3-flash, not the official GPT-4o judge.',
             'One frozen candidate per topic; no best-of or multiple-candidate selection.',
-            'No component ablation is performed.',
-        ],
+            'No component ablation is performed.'
+        ]),
     }
     publish(Path(output) / 'report.json', report)
     return report

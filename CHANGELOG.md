@@ -6,6 +6,7 @@
 - `action_contract`：已 `eligible` 的候选方向在 Portfolio 选出 Winner 前禁止 `revise`/`reopen`；存在未审或待修复方向时禁止创建新方向（`idea_portfolio_active_direction_pending`）；`request_user_input` 在存在 `source_revision` 或其他可执行科学工作时关闭，避免检索限额耗尽后停机问用户。
 - 检索边界：`source_revision` 不再占用科学修复配额，未送审的 source-boundary 修订单独计数；配额/外部源耗尽且无可执行检索时，atom 标记为 `searched_bounded` 并交独立 Review 以已声明 limitation 裁决；source-bounded 修订只能引用已检索证据。
 - `research_scope`：candidate-first round 可冻结 `research_scope` 而无需 fresh 重算；portfolio 未显式指定时默认 `max_initial_queries=18`，并由 `ideabench_run` 透传到 round 与执行配置。
+- 新建根 Idea 可将既有候选方向的研究问题作为动机引用，而不再被误判为 `problem_unbound`；证据动作和修订仍要求精确 family ancestry。
 
 ## 2026-11-10：Gate 0 多方向路由与本地恢复修复（X158/X70）
 

@@ -661,3 +661,23 @@ def test_r1_binding_change_allows_required_review_without_claiming_research_prog
     assert first["fingerprint"] != second["fingerprint"]
     assert first["strategy_window_id"] == second["strategy_window_id"]
     assert outcome["research_progress"] == "none"
+
+
+def test_new_root_idea_may_cite_a_candidate_problem_as_motivation(research):
+    db, service, contract, science, mandate = _science(research)
+    idea = service.create_version(idea_request(contract))
+    science.sync_families()
+    family = science.family_for(idea["version_id"])
+    problem = science.register_problem(family, {"criterion": "measurement", "stage": "idea"})
+    decision = {
+        "action": "author_artifact", "mandate_version": mandate["version_id"],
+        "target_version": None, "family_id": None, "problem_ids": [problem],
+        "artifact_kind": "idea", "evidence_refs": ["e1", "e2"], "parent_versions": [],
+        "strategy": {"kind": "new_direction", "name": "new-root",
+                     "mechanism": "A distinct direction motivated by the open measurement problem"},
+        "proposed_change": "Create an independent root direction",
+        "reason": "The open problem motivates a separate Idea lineage",
+    }
+    receipt = science.admit(decision, _job(db, "new-root-motivation"))
+    assert receipt["family_id"] == "topic"
+    assert problem in receipt["problem_ids"]

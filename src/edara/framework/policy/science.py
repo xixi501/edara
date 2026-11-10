@@ -800,7 +800,12 @@ class PolicyScienceService:
                 problem = row(self.conn, "SELECT family_id FROM policy_science_problems WHERE problem_id=?", (identity,))
                 if not problem and self._bind_observed_problem(identity, family, target):
                     problem = row(self.conn, "SELECT family_id FROM policy_science_problems WHERE problem_id=?", (identity,))
-                if not problem or problem["family_id"] not in {family, "topic"}:
+                if (not problem or (problem["family_id"] not in {family, "topic"}
+                        and not (creates_candidate and family == "topic"))):
+                    # A new root Idea has no ancestry yet: citing an existing
+                    # candidate's scientific problem as its motivation does not
+                    # claim that candidate's family. Evidence actions and
+                    # revisions still require exact family ancestry.
                     raise FrameworkError("problem_unbound", identity)
             if not problems and action in SCIENTIFIC_ACTIONS:
                 problems = [self._problem(family, {"criterion": "research_design", "stage": decision.get("artifact_kind") or "evidence", "required_action": action})]

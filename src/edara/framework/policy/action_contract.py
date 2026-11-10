@@ -168,7 +168,6 @@ class SelectionNotes(Contract):
     uncertainty: ExplanatoryText = ()
     limitations: ExplanatoryText = ()
     notes: ExplanatoryText = ()
-    portfolio_id: str | None = Field(default=None, min_length=3, exclude_if=lambda value: value is None)
 
 
 class ConciseCriterion(SelectionNotes):
@@ -185,6 +184,7 @@ class ConciseComparison(SelectionNotes):
 
 class ConciseSelectionTask(SelectionNotes):
     comparison: tuple[ConciseComparison, ...] = ()
+    portfolio_id: str | None = Field(default=None, min_length=3, exclude_if=lambda value: value is None)
 
 
 EXPLANATORY_SELECTION_FIELDS = frozenset({

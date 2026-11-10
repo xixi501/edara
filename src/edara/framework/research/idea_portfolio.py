@@ -226,6 +226,11 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         }
     else:
         current = False
+    if latest and current:
+        try:
+            require_current(conn, research, latest["portfolio_id"])
+        except FrameworkError:
+            current = False
     review_failure = None
     if has_table(conn, "jobs"):
         for job in conn.execute(
@@ -238,7 +243,8 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
             except (TypeError, ValueError):
                 continue
             requested = (decision.get("parameters") or {}).get("candidate_version_ids")
-            if requested == candidate_ids:
+            if (isinstance(requested, list) and len(requested) == len(set(requested))
+                    and set(requested) == set(candidate_ids)):
                 review_failure = {
                     "job_id": job["job_id"],
                     "status": job["status"],
@@ -479,6 +485,9 @@ def _candidate_score(conn, research, version: dict, assessment: CandidateAssessm
         "grounded_information_gain": assessment.grounded_information_gain,
         "trust_pass": trust_pass,
         "review_qualification": qualification.get("qualification"),
+        "review_completed": bool(qualification.get("review_completed")),
+        "review_bundle_id": qualification.get("review_bundle_id"),
+        "review_binding_fingerprint": qualification.get("binding_fingerprint"),
         "hard_fail": assessment.hard_fail,
         "hard_fail_reasons": [item.model_dump(mode="json") for item in assessment.hard_fail_reasons],
         "cost_microusd": candidate_cost(conn, version),
@@ -730,7 +739,8 @@ def latest_for_candidates(conn, candidate_ids: list[str]) -> dict | None:
         "SELECT portfolio_id FROM research_idea_portfolios ORDER BY rowid DESC"
     ):
         value = get(conn, row["portfolio_id"])
-        if value and value["receipt"].get("candidate_version_ids") == candidate_ids:
+        stored = value["receipt"].get("candidate_version_ids", []) if value else []
+        if value and len(stored) == len(set(stored)) and set(stored) == set(candidate_ids):
             return value
     return None
 
@@ -740,6 +750,9 @@ def require_current(conn, research, portfolio_id: str) -> dict:
     if value is None:
         raise FrameworkError("idea_portfolio_missing", "The selected Idea portfolio receipt does not exist")
     receipt = value["receipt"]
+    contract = research.current_contract() or {}
+    if receipt.get("topic_contract_version") != contract.get("version_id"):
+        raise FrameworkError("idea_portfolio_stale", "The topic contract changed after portfolio review")
     for identity in receipt["candidate_version_ids"]:
         version = research.get_version(identity)
         head = research.head(version["artifact_id"]) if version else None
@@ -747,6 +760,18 @@ def require_current(conn, research, portfolio_id: str) -> dict:
             raise FrameworkError("idea_portfolio_stale", "A portfolio candidate is no longer the current Idea")
         if receipt["candidate_hashes"].get(identity) != version["content_hash"]:
             raise FrameworkError("idea_portfolio_stale", "A portfolio candidate changed after review")
+        score = receipt.get("scores", {}).get(identity) or {}
+        qualification = research.eligibility(identity)
+        if (
+            score.get("review_completed") != bool(qualification.get("review_completed"))
+            or score.get("review_qualification") != qualification.get("qualification")
+            or score.get("review_bundle_id") != qualification.get("review_bundle_id")
+            or score.get("review_binding_fingerprint") != qualification.get("binding_fingerprint")
+        ):
+            raise FrameworkError(
+                "idea_portfolio_stale",
+                "A portfolio candidate's Review qualification changed after portfolio review",
+            )
     return value
 
 

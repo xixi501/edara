@@ -992,8 +992,8 @@ class ResearchActions:
 
         candidates = list((decision.get("parameters") or {}).get("candidate_version_ids", []))
         status = (self.science.observation(include_history=False).get("idea_portfolio") or {})
-        expected = [item["version_id"] for item in status.get("candidates", [])]
-        if not candidates or candidates != expected:
+        expected = {item["version_id"] for item in status.get("candidates", [])}
+        if not candidates or len(candidates) != len(set(candidates)) or set(candidates) != expected:
             raise FrameworkError(
                 "idea_portfolio_candidate_set_mismatch",
                 "Portfolio review must bind the exact current candidate set",

@@ -9,6 +9,7 @@ from edara.framework.execution.context import execution_scope, job_scope
 from edara.framework.policy.dispatch import Dispatcher
 from edara.framework.policy.entrypoints import start_job
 from edara.framework.policy.author_contract import idea_output_schema
+from edara.framework.policy.action_contract import ConciseCriterion, ConciseSelectionTask
 from edara.framework.policy.models import PolicyDecision
 from edara.framework.policy.offers import OfferSelection, offer_to_decision, offers_from_view
 from edara.framework.policy.research_observation import snapshot
@@ -239,6 +240,22 @@ def test_one_portfolio_review_freezes_receipt_and_controls_selection(research):
     )
     assert selected["idea_portfolio"]["portfolio_id"] == receipt["portfolio_id"]
     assert service.current_selection()["version_id"] == receipt["winner_version_id"]
+
+
+def test_portfolio_candidate_set_is_order_independent(research):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    reversed_ids = list(reversed(candidate_ids))
+    result = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, reversed_ids),
+        key="portfolio-reversed",
+    )
+    assert result["receipt"]["candidate_version_ids"] == candidate_ids
 
 
 def test_portfolio_review_is_reused_without_a_second_model_call(research):
@@ -515,6 +532,8 @@ def test_portfolio_author_schema_restricts_the_direction_operator():
     }
     schema = idea_output_schema(packet)
     assert schema["properties"]["operator"]["enum"] == ["measurement"]
+    assert "portfolio_id" not in ConciseCriterion.model_fields
+    assert "portfolio_id" in ConciseSelectionTask.model_fields
 
 
 def test_one_repaired_but_ineligible_lineage_does_not_consume_a_direction_slot(research):

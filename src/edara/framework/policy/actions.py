@@ -1087,7 +1087,8 @@ class ResearchActions:
 
         candidates = list((decision.get("parameters") or {}).get("candidate_version_ids", []))
         status = (self.science.observation(include_history=False).get("idea_portfolio") or {})
-        expected = {item["version_id"] for item in status.get("candidates", [])}
+        expected = set(status.get("review_candidate_ids") or {
+            item["version_id"] for item in status.get("candidates", [])})
         if not candidates or len(candidates) != len(set(candidates)) or set(candidates) != expected:
             raise FrameworkError(
                 "idea_portfolio_candidate_set_mismatch",
@@ -1535,6 +1536,12 @@ class ResearchActions:
             "review_bundle_id": qualification["review_bundle_id"], "binding_fingerprint": qualification["binding_fingerprint"],
             "idempotency_key": job + ":selection", "reason": decision["reason"], "comparison_refs": ids,
             "execution_context": self._context(job, "policy-selector")})
+        from . import research_tree as tree
+        if tree.in_execution(self.db.conn):
+            # The portfolio winner may not be the route that explored last.
+            # Point the exact active path at it before any Method is authored.
+            tree.focus_selected_winner(self.db.conn, version["version_id"],
+                step_id=self.dispatcher.execution_context.get("policy_step_id"))
         result = {"status": "done", "version_id": version["version_id"], "promotion": receipt, "comparison": comparison,
                   **({"idea_portfolio": portfolio["receipt"]} if portfolio else {})}
         if concise:

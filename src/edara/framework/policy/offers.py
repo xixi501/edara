@@ -210,6 +210,9 @@ def offers_from_view(view):
         if tree.get('delivery') and action != 'inspect' and not closing_task:
             return
         reasons = [*blocked, *binding_errors(action, kind, op, target, parents, view)]
+        if portfolio.get('portfolio_exhausted') and action in {
+                'seek_evidence', 'admit_evidence', 'assess_evidence', 'review_portfolio'}:
+            reasons.append('idea_portfolio_exhausted')
         if action=='admit_evidence' and (params or {}).get('hit_id'):
             from .source_reading import source_wait_for
             hit=next((x for x in view.get('literature_hits',[]) if x['hit_id']==params['hit_id']),{})
@@ -497,7 +500,8 @@ def offers_from_view(view):
     add('assess_evidence', op='assess', summary='Assess content against selected problems', blocked=() if any(r['kind']=='evidence' for r in catalog.values()) else ('body_evidence_required',))
     add('author_artifact', kind='idea', op='create', summary='Create a distinct evidence-grounded candidate')
     if portfolio.get('review_ready') and not portfolio.get('portfolio_id'):
-        candidate_ids = tuple(item['version_id'] for item in portfolio.get('candidates', []))
+        candidate_ids = tuple(portfolio.get('review_candidate_ids')
+                              or [item['version_id'] for item in portfolio.get('candidates', [])])
         add('review_portfolio', parents=candidate_ids,
             params={'candidate_version_ids': list(candidate_ids)},
             summary='Compare the frozen Idea directions once and compute the trusted frontier')

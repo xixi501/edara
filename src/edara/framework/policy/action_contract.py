@@ -763,7 +763,8 @@ def binding_errors(action, kind, operation, target, parents, view):
                 errors.append('idea_portfolio_operator_conflict')
             else:
                 errors.append('idea_portfolio_review_not_ready')
-        candidate_ids = {item.get('version_id') for item in portfolio.get('candidates', [])}
+        candidate_ids = set(portfolio.get('review_candidate_ids') or {
+            item.get('version_id') for item in portfolio.get('candidates', [])})
         if not parents or set(parents) != candidate_ids:
             errors.append('idea_portfolio_candidate_set_mismatch')
     if action == 'review_version' and version and version.get('eligibility', {}).get('qualification') == 'stale':

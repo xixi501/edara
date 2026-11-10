@@ -62,8 +62,9 @@ Return exactly one JSON object:
  "reason":"..."}],
  "pairings":[{"left_ref":"A","right_ref":"B",
  "relation":"duplicate|variant|related|distinct","core_difference":"...","reason":"..."}]}
-Assess every candidate exactly once and every unordered candidate pair exactly once. Do not return a weighted total,
-a winner, a selection, a promotion or a revised candidate. The program computes those from this frozen response.
+Assess every candidate exactly once and every unordered candidate pair exactly once. When exactly one candidate is
+supplied, return an empty pairings array. Do not return a weighted total, a winner, a selection, a promotion or a
+revised candidate. The program computes those from this frozen response.
 """
 
 
@@ -126,7 +127,9 @@ class CandidateRelation(Contract):
 
 class PortfolioReviewOutput(Contract):
     protocol: Literal["idea-portfolio-review/v1"]
-    candidates: tuple[CandidateAssessment, ...] = Field(min_length=2)
+    # A single-eligible fallback reviews its only admissible direction; the
+    # pairings list is then empty because there is no unordered pair to judge.
+    candidates: tuple[CandidateAssessment, ...] = Field(min_length=1)
     pairings: tuple[CandidateRelation, ...] = ()
 
 
@@ -160,6 +163,13 @@ def config_from_mandate(mandate: dict | None) -> IdeaPortfolioConfig | None:
     return IdeaPortfolioConfig.model_validate(value) if value else None
 
 
+def active(conn) -> bool:
+    """Whether the active research round freezes an Idea portfolio protocol."""
+    from ..policy.science import PolicyScienceService
+    mandate = PolicyScienceService(conn).mandate()
+    return bool(mandate and mandate.get("idea_portfolio"))
+
+
 def candidate_versions(research, artifacts: list[dict]) -> list[dict]:
     result = []
     for artifact in artifacts:
@@ -176,6 +186,56 @@ def candidate_versions(research, artifacts: list[dict]) -> list[dict]:
 
 def review_complete(research, version: dict) -> bool:
     return bool(research.eligibility(version["version_id"]).get("review_completed"))
+
+
+def _candidate_rows(research, candidates: list[dict], config: IdeaPortfolioConfig):
+    rows, repairs_remaining = [], []
+    for version in candidates:
+        qualification = research.eligibility(version["version_id"])
+        repairs = max(0, int(version["revision_number"]) - 1)
+        row = {
+            "version_id": version["version_id"],
+            "artifact_id": version["artifact_id"],
+            "content_hash": version["content_hash"],
+            "operator": version["payload"].get("operator"),
+            "revision_number": version["revision_number"],
+            "repairs_used": repairs,
+            "review_completed": bool(qualification.get("review_completed")),
+            "qualification": qualification.get("qualification"),
+            "review_bundle_id": qualification.get("review_bundle_id"),
+        }
+        rows.append(row)
+        if (
+            row["review_completed"]
+            and row["qualification"] != "eligible"
+            and repairs < config.repair_limit_per_lineage
+        ):
+            repairs_remaining.append(version["version_id"])
+    return rows, repairs_remaining
+
+
+def _exploration(rows: list[dict], repairs_remaining: list[str], config: IdeaPortfolioConfig) -> dict:
+    """Deterministic direction exhaustion used by readiness and packet binding.
+
+    Three reviewed directions with no remaining repair define the exploration
+    phase as exhausted. One eligible direction then degrades gracefully to a
+    single-candidate portfolio instead of blocking every legal action.
+    """
+    reviewed = bool(rows) and all(row["review_completed"] for row in rows)
+    eligible = [row for row in rows if row["qualification"] == "eligible"]
+    exhausted = (
+        len(rows) >= config.direction_target and reviewed and not repairs_remaining
+    )
+    single = exhausted and len(eligible) == 1
+    return {
+        "all_reviewed": reviewed,
+        "eligible_count": len(eligible),
+        "exploration_exhausted": exhausted,
+        "single_eligible_fallback": single,
+        "review_candidate_ids": (
+            [eligible[0]["version_id"]] if single else [row["version_id"] for row in rows]
+        ),
+    }
 
 
 def _saved_selection_jobs(conn):
@@ -280,33 +340,20 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         )
         if operator not in used_operators
     ]
-    rows = []
-    repairs_remaining = []
-    for version in candidates:
-        qualification = research.eligibility(version["version_id"])
-        repairs = max(0, int(version["revision_number"]) - 1)
-        row = {
-            "version_id": version["version_id"],
-            "artifact_id": version["artifact_id"],
-            "content_hash": version["content_hash"],
-            "operator": version["payload"].get("operator"),
-            "revision_number": version["revision_number"],
-            "repairs_used": repairs,
-            "review_completed": bool(qualification.get("review_completed")),
-            "qualification": qualification.get("qualification"),
-            "review_bundle_id": qualification.get("review_bundle_id"),
-        }
-        rows.append(row)
-        if row["review_completed"] and row["qualification"] != "eligible" and repairs < config.repair_limit_per_lineage:
-            repairs_remaining.append(version["version_id"])
+    rows, repairs_remaining = _candidate_rows(research, candidates, config)
     candidate_ids = [row["version_id"] for row in rows]
-    all_reviewed = bool(rows) and all(row["review_completed"] for row in rows)
-    eligible_count = sum(row["qualification"] == "eligible" for row in rows)
-    latest = latest_for_candidates(conn, candidate_ids)
+    exploration = _exploration(rows, repairs_remaining, config)
+    all_reviewed = exploration["all_reviewed"]
+    eligible_count = exploration["eligible_count"]
+    exploration_exhausted = exploration["exploration_exhausted"]
+    single_eligible_fallback = exploration["single_eligible_fallback"]
+    review_candidate_ids = exploration["review_candidate_ids"]
+    latest = latest_for_candidates(conn, review_candidate_ids)
     if latest:
-        current = latest["receipt"].get("candidate_version_ids") == candidate_ids
+        current = latest["receipt"].get("candidate_version_ids") == review_candidate_ids
         current = current and latest["receipt"].get("candidate_hashes") == {
             row["version_id"]: row["content_hash"] for row in rows
+            if row["version_id"] in review_candidate_ids
         }
     else:
         current = False
@@ -369,7 +416,7 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
                 continue
             requested = (decision.get("parameters") or {}).get("candidate_version_ids")
             if (isinstance(requested, list) and len(requested) == len(set(requested))
-                    and set(requested) == set(candidate_ids)):
+                    and set(requested) == set(review_candidate_ids)):
                 review_failure = {
                     "job_id": job["job_id"],
                     "status": job["status"],
@@ -382,12 +429,24 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         len(rows) == config.direction_target
         and all_reviewed
         and not repairs_remaining
-        and eligible_count >= 2
+        and (eligible_count >= 2 or (exploration_exhausted and eligible_count == 1))
         and operators_unique
         and active is None
         and not reselect_exhausted
         and review_failure is None
     )
+    # Zero admissible directions after every repair need a clean, auditable
+    # exit instead of unbounded evidence acquisition. A failed exact portfolio
+    # review has no remaining legal alternative once exploration is exhausted.
+    portfolio_exhausted = False
+    exhaustion_reason = None
+    if exploration_exhausted and active is None and selected is None:
+        if eligible_count == 0:
+            portfolio_exhausted = True
+            exhaustion_reason = "no_eligible_direction_after_repairs"
+        elif review_failure is not None:
+            portfolio_exhausted = True
+            exhaustion_reason = "portfolio_review_failed_after_repairs"
     selection_ready = bool(active and active["receipt"].get("winner_version_id"))
     return {
         "protocol": PROTOCOL,
@@ -399,8 +458,13 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         "candidates": rows,
         "repairs_remaining": repairs_remaining,
         "eligible_count": eligible_count,
+        "exploration_exhausted": exploration_exhausted,
+        "single_eligible_fallback": single_eligible_fallback,
+        "review_candidate_ids": review_candidate_ids,
         "review_ready": review_ready,
         "review_failure": review_failure,
+        "portfolio_exhausted": portfolio_exhausted,
+        "exhaustion_reason": exhaustion_reason,
         "portfolio_id": active["portfolio_id"] if active else None,
         "selection_ready": selection_ready,
         "winner_version_id": active["receipt"].get("winner_version_id") if active else None,
@@ -485,8 +549,15 @@ def build_packet(conn, research, mandate: dict, artifacts: list[dict]) -> dict:
     if config is None:
         raise FrameworkError("idea_portfolio_not_enabled", "This mandate has no Idea portfolio protocol")
     candidates = candidate_versions(research, artifacts)
-    if len(candidates) != config.direction_target:
-        raise FrameworkError("idea_portfolio_incomplete", "The portfolio needs exactly three Idea directions")
+    rows, repairs_remaining = _candidate_rows(research, candidates, config)
+    exploration = _exploration(rows, repairs_remaining, config)
+    if exploration["single_eligible_fallback"]:
+        # Graceful fallback (user decision: Option A): the only admissible
+        # direction is reviewed as a one-candidate portfolio with no pairings.
+        admitted = set(exploration["review_candidate_ids"])
+        candidates = [item for item in candidates if item["version_id"] in admitted]
+    if len(candidates) not in {1, config.direction_target}:
+        raise FrameworkError("idea_portfolio_incomplete", "The portfolio needs every frozen Idea direction")
     selected = selected_receipt(conn, research)
     invalidation = winner_invalidation(conn, research, selected)
     if invalidation and invalidation["reselect_generation"] > config.winner_reselection_limit:

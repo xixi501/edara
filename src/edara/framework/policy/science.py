@@ -237,8 +237,23 @@ class PolicyScienceService:
             policy.update(authorization_scope=scope, research_tree=config['research_tree'], target_stage='experiment_plan',
                 allowed_actions=list(DESIGN_ACTIONS) + (['prepare_resources', 'implement_experiment', 'verify_implementation'] if scope == tree.SCOPE else []),
                 allowed_artifact_kinds=['idea', 'method', 'proposal', 'experiment_plan'], active=True)
-            policy.pop('idea_portfolio', None)
-            policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item != 'review_portfolio']
+            # Configuring the route must not silently erase the Idea portfolio
+            # protocol the startup mandate froze. Only an absent portfolio is
+            # removed; an explicit one keeps its three slots and review action.
+            requested_portfolio = config.get('idea_portfolio') or current.get('idea_portfolio')
+            keep_portfolio = bool(
+                requested_portfolio
+                and scope in {'research_plan', 'full_research', 'idea_only', 'research_preparation'}
+                and 'idea' in policy.get('allowed_artifact_kinds', ()))
+            if keep_portfolio:
+                policy['idea_portfolio'] = requested_portfolio
+                policy['candidate_target'] = 3
+                policy['candidate_max'] = 3
+                if 'review_portfolio' not in policy['allowed_actions']:
+                    policy['allowed_actions'] = [*policy['allowed_actions'], 'review_portfolio']
+            else:
+                policy.pop('idea_portfolio', None)
+                policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item != 'review_portfolio']
             policy.pop('plan_proposal_version_id', None)
             policy.pop('preparation_plan_version_id', None)
             with transaction(self.conn):
@@ -347,6 +362,10 @@ class PolicyScienceService:
             "budget": RuntimeService(self.conn).budget(), "budget_granted": False,
             "model_calls_required_for_authorization": 0, "execution_authorized": False,
             "new_execution_required": True, "blocking_reasons": blockers, "applicable": not blockers}
+        if current.get("idea_portfolio"):
+            # The Plan-only policy narrows artifact scope; the frozen portfolio
+            # provenance still belongs to the returned authorization preview.
+            body["idea_portfolio"] = current["idea_portfolio"]
         return {**body, "preview_id": digest(body)}
 
     @scoped_read

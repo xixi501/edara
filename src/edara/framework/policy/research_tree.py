@@ -178,6 +178,14 @@ def branch_for(conn, version_id):
     return binding['branch_id'] if binding else None
 
 
+def _portfolio_unselected(conn):
+    """Portfolio exploration before a winner exists, for root Idea routes only."""
+    from ..research import idea_portfolio
+    if not idea_portfolio.active(conn):
+        return False
+    return idea_portfolio.selected_receipt(conn, ResearchService(conn)) is None
+
+
 def _path(branches, leaf):
     path = []
     while leaf:
@@ -247,6 +255,7 @@ def view(conn):
             version = service.get_version(identity)
             if version['kind'] == 'experiment_plan' and completeness(conn, identity)['complete']:
                 result['goal_ready_version_id'] = identity
+    result['portfolio_unselected'] = _portfolio_unselected(conn)
     repair = dependency_repair(result)
     if repair:
         result['pending_repair'] = repair
@@ -394,6 +403,16 @@ def register_version(conn, version, origin_version_id=None, fork=False):
             if not identity:
                 raise FrameworkError('research_tree_parent_missing', 'Stage outputs must retain their exact route')
         conn.execute('INSERT INTO policy_research_tree_versions VALUES(?,?)', (version['version_id'], identity))
+        # A new independent root Idea becomes the reviewed focus while the
+        # portfolio is still exploring. The previous qualified root keeps its
+        # active state; only the review focus moves, so nothing is abandoned.
+        if (version['kind'] == 'idea' and parent is None and not existing
+                and _portfolio_unselected(conn)):
+            cursor = current_cursor(conn)
+            cursor['active_branch_id'] = identity
+            cursor['states'][identity] = 'active'
+            cursor['revision'] = int(cursor.get('revision') or 0) + 1
+            _write_cursor(conn, cursor)
     return identity
 
 
@@ -576,7 +595,10 @@ def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), p
         if not branch or len(reason.strip()) < 3:
             raise FrameworkError('research_tree_branch_invalid', 'Choose a persisted route and record its scientific basis')
         current = cursor['active_branch_id']
-        if current and current != branch_id and branch['parent_id'] != current:
+        root_switch = bool(
+            _portfolio_unselected(conn)
+            and branch['kind'] == 'idea' and branch['parent_id'] is None)
+        if current and current != branch_id and branch['parent_id'] != current and not root_switch:
             raise FrameworkError('research_tree_path_active', 'Finish or scientifically backtrack the current path before another route')
         if cursor['states'].get(branch_id) in {'abandoned', 'exhausted'}:
             raise FrameworkError('research_tree_branch_closed', 'An abandoned route cannot be silently reopened')
@@ -680,6 +702,29 @@ def backtrack(conn, *, reason, basis, idempotency_key):
     return _event(conn, idempotency_key, request, change)
 
 
+def focus_selected_winner(conn, version_id, *, step_id=None):
+    """Point the active path at the portfolio winner selected by policy.
+
+    The selection promotion is already committed when this runs. Re-focusing
+    the route is therefore a deterministic follow-up rather than a dispatch of
+    new work, and it is recorded as an immutable route event.
+    """
+    branch_id = branch_for(conn, version_id)
+    if not branch_id:
+        raise FrameworkError('research_tree_branch_missing', 'The selected portfolio winner needs an exact research route')
+    # The request stays stable across crash retries; the first observed step
+    # remains in the frozen event result for audit.
+    request = {'operation': 'select_portfolio_winner', 'version_id': version_id}
+
+    def change(cursor):
+        cursor.update(active_branch_id=branch_id, status='active')
+        cursor['states'][branch_id] = 'active'
+        return {'status': 'active', 'branch_id': branch_id, 'version_id': version_id,
+                'step_id': step_id}
+
+    return _event(conn, 'select-portfolio-winner:' + version_id, request, change)
+
+
 def complete(conn, conclusion):
     request = {'operation': 'complete', 'conclusion_id': conclusion['conclusion_id'], 'version_id': conclusion.get('version_id')}
     def change(cursor):
@@ -736,7 +781,13 @@ def action_errors(state, decision):
         if params.get('tree_operation') == 'backtrack':
             return [] if state['active_branch_id'] else ['research_tree_branch_invalid']
         branch = next((b for b in state['branches'] if decision.get('target_version') in b['current_version_ids']), None)
-        if not branch or branch['state'] not in {'unexplored', 'invalidated'} or (state['active_branch_id'] and branch['parent_id'] != state['active_branch_id']):
+        root_switch = bool(
+            state.get('portfolio_unselected') and branch
+            and branch['kind'] == 'idea' and branch['parent_id'] is None)
+        states = {'unexplored', 'invalidated', 'active'} if root_switch else {'unexplored', 'invalidated'}
+        if (not branch or branch['state'] not in states
+                or (state['active_branch_id'] and branch['parent_id'] != state['active_branch_id']
+                    and not root_switch)):
             return ['research_tree_path_active']
         if any(branch['qualifications'][v]['qualification'] == 'stale'
                for v in branch.get('route_version_ids', branch['current_version_ids'])):
@@ -752,11 +803,22 @@ def action_errors(state, decision):
             for version_id in branch.get('current_version_ids', [])
         }
         parents = set(decision.get('parent_versions', []))
-        if len(parents) < 2 or not parents <= current:
+        single_fallback = bool(state.get('portfolio_unselected') and len(parents) == 1)
+        if not parents or not parents <= current or (len(parents) < 2 and not single_fallback):
             return ['research_tree_inactive_path']
         return []
     if action == 'author_artifact' and decision.get('artifact_kind') == 'idea' and not decision.get('target_version'):
         return [] if state['status'] != 'inconclusive' else ['research_tree_exhausted']
+    if (action == 'select_candidate' and params.get('operation') != 'withdraw'
+            and state.get('portfolio_unselected')):
+        # The deterministic portfolio winner can be selected while another
+        # root Idea is the review focus; its eligibility and winner identity
+        # are enforced by the action contract and the promotion service.
+        branch = next((b for b in state['branches']
+                       if decision.get('target_version') in b['current_version_ids']), None)
+        if (branch and branch['kind'] == 'idea' and branch['parent_id'] is None
+                and branch['state'] not in {'abandoned', 'exhausted'}):
+            return []
     scope = {v for v in [decision.get('target_version'), *decision.get('parent_versions', [])] if v}
     if scope and not scope <= set(state['active_version_ids']):
         return ['research_tree_inactive_path']

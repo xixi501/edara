@@ -1068,3 +1068,331 @@ def test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline(r
     assert approved["review_completed"] is True
     assert approved["qualification"] == "eligible"
     assert plan["dependencies"][0]["version_id"] == proposal["version_id"]
+
+
+TREE_CONFIG = {
+    "mode": "fake",
+    "policy_protocol": "research/offers-v2",
+    "authorization_scope": "research_plan",
+    "research_tree": {"protocol": "priority-dfs/v1", "completion_target": "plan_reviewed"},
+    "idea_portfolio": CONFIG,
+}
+
+
+def _tree_idea(service, contract, db, artifact, operator):
+    payload = {
+        "title": "Direction " + artifact,
+        "gap_id": "g",
+        "operator": operator,
+        "mechanism": "Mechanism " + artifact + " changes the declared comparison.",
+        "prediction": "Prediction " + artifact + " changes the observable contrast.",
+        "falsifier": "Falsifier " + artifact + " leaves the contrast unchanged.",
+        "evidence_ids": ["e1", "e2"],
+        "mechanism_ids": [],
+        "rq_ids": ["rq-1"],
+    }
+    version = service.create_version(
+        idea_request(contract, artifact=artifact, key="tree-create-" + artifact, payload=payload)
+    )
+    from edara.framework.policy import research_tree as tree
+
+    tree.sync(db.conn)
+    return service.get_version(version["version_id"])
+
+
+def _tree_configured(research, client=None):
+    from contextlib import ExitStack
+    from edara.framework.research.policy import LIGHT_POLICY
+
+    db, service, contract = research
+    service.apply_review_policy(
+        service.review_policy_preview(LIGHT_POLICY),
+        idempotency_key="tree-light",
+        execution_context={"source": "test", "actor": "bootstrap"},
+    )
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    stack = ExitStack()
+    execution = stack.enter_context(
+        execution_scope(db, kind="policy", config=TREE_CONFIG, budget_microusd=2_000_000)
+    )
+    mandate = science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio=IdeaPortfolioConfig.model_validate(CONFIG),
+    )
+    mandate = science.configure_research_tree(TREE_CONFIG, execution["execution_id"])
+    assert mandate["idea_portfolio"]["protocol"] == "idea-portfolio/v1"
+    assert "review_portfolio" in mandate["allowed_actions"]
+    reviewer = client or FakeIdeaPortfolioClient(db)
+    dispatcher = Dispatcher(
+        db.path.parent,
+        mode="fake",
+        reviewers=fake_reviewers(db),
+        portfolio_reviewer=reviewer,
+        portfolio_reviewer_descriptor={
+            "reviewer_id": "fixture-idea-portfolio-reviewer",
+            "model_family": "fixture-idea-portfolio",
+            "config_hash": digest("fixture-idea-portfolio/v1"),
+        },
+        p2_clients={"method": _MethodAuthor()},
+    )
+    return stack, db, service, contract, science, mandate, dispatcher
+
+
+def _dispatch_current(db, dispatcher, decision, *, key):
+    job = start_job(
+        db,
+        kind="policy_action",
+        phase="policy_actions",
+        payload={"step_id": key, "decision": decision.model_dump(mode="json")},
+        action_budget_microusd=1000,
+    )
+    dispatcher.set_execution_context(
+        {"source": "test", "actor": "fixture", "policy_step_id": key},
+        decision,
+    )
+    with job_scope(db, job):
+        return dispatcher.dispatch(decision)
+
+
+def _method_decision(contract, mandate, parent):
+    return PolicyDecision(
+        action="author_artifact",
+        mandate_version=mandate["mandate_version"],
+        observation_id="fixture-observation",
+        contract_version=contract["version_id"],
+        parent_versions=(parent,),
+        artifact_kind="method",
+        reason="Design the Method from the selected trusted-frontier winner",
+        proposed_change="A prospective method bound to the selected Idea",
+        expected_information_or_resolution="A reviewable Method without new empirical claims",
+        strategy={"kind": "author_artifact", "mechanism": "Selected trusted frontier"},
+        budget_microusd=1000,
+    )
+
+
+class _MethodAuthor:
+    phase = "p2"
+    provider_mode = "fake"
+
+    def complete_json(self, system, user, *, job_id, kind, **kwargs):
+        packet = json.loads(user)
+        evidence = [item["evidence_id"] for item in packet.get("evidence", [])]
+        return {
+            "title": "A prospective bounded method",
+            "steps": ["Compare the supplied source-grounded conditions"],
+            "validation": ["A null measured contrast would falsify the declared prediction"],
+            "risks": ["No empirical result is asserted"],
+            "required_evidence": evidence[:1],
+        }
+
+
+def _prefer_measurement(packet):
+    from edara.framework.research.idea_portfolio import ACTIONABILITY_FIELDS, NOVELTY_FIELDS
+
+    value = heuristic_review(packet)
+    for candidate in value["candidates"]:
+        card = next(
+            item for item in packet["candidates"]
+            if item["candidate_ref"] == candidate["candidate_ref"]
+        )
+        best = card["payload"]["operator"] == "measurement"
+        for field in (*NOVELTY_FIELDS, *ACTIONABILITY_FIELDS):
+            candidate[field] = 4 if best else 2
+    return value
+
+
+def _exhaust_ineligible(db, service, contract, version, *, index):
+    from edara.framework.policy import research_tree as tree
+
+    result = approve(
+        db, service, version, overrides={"rq:rq-1": "partial"}, key="ineligible-" + index + "-1"
+    )
+    assert result["qualification"] == "ineligible"
+    revised = service.create_version(
+        idea_request(
+            contract,
+            artifact=version["artifact_id"],
+            head=version["version_id"],
+            key="repair-" + index,
+            payload={
+                **version["payload"],
+                "falsifier": "Repair " + index + " narrows the declared falsifier boundary.",
+            },
+        )
+    )
+    tree.sync(db.conn)
+    result = approve(
+        db, service, revised, overrides={"rq:rq-1": "partial"}, key="ineligible-" + index + "-2"
+    )
+    assert result["qualification"] == "ineligible"
+    return service.get_version(revised["version_id"])
+
+
+def test_portfolio_with_priority_dfs_research_tree_end_to_end(research):
+    from edara.framework.policy import research_tree as tree
+
+    stack, db, service, contract, science, mandate, dispatcher = _tree_configured(
+        research, client=FakeIdeaPortfolioClient(None, response_factory=_prefer_measurement)
+    )
+    dispatcher.portfolio_reviewer.db = db
+    with stack:
+        first = _tree_idea(service, contract, db, "idea-1", "measurement")
+        assert approve(db, service, first, key="tree-review-1")["qualification"] == "eligible"
+        branch1 = tree.branch_for(db.conn, first["version_id"])
+        assert tree.view(db.conn)["active_branch_id"] == branch1
+
+        second = _tree_idea(service, contract, db, "idea-2", "boundary_test")
+        branch2 = tree.branch_for(db.conn, second["version_id"])
+        state = tree.view(db.conn)
+        assert state["active_branch_id"] == branch2
+        assert next(b for b in state["branches"] if b["branch_id"] == branch1)["state"] == "active"
+        assert approve(db, service, second, key="tree-review-2")["qualification"] == "eligible"
+
+        third = _tree_idea(service, contract, db, "idea-3", "transfer")
+        branch3 = tree.branch_for(db.conn, third["version_id"])
+        assert tree.view(db.conn)["active_branch_id"] == branch3
+        assert approve(
+            db, service, third, overrides={"rq:rq-1": "partial"}, key="tree-review-3"
+        )["qualification"] == "ineligible"
+        revised = service.create_version(
+            idea_request(
+                contract,
+                artifact="idea-3",
+                head=third["version_id"],
+                key="tree-revise-3",
+                payload={
+                    **third["payload"],
+                    "falsifier": "A repaired boundary changes the declared falsification test.",
+                },
+            )
+        )
+        tree.sync(db.conn)
+        assert approve(db, service, revised, key="tree-review-3b")["qualification"] == "eligible"
+        assert tree.branch_for(db.conn, revised["version_id"]) == branch3
+
+        status = project_status(
+            db.conn, service, mandate, service.snapshot()["artifacts"]
+        )
+        assert status["eligible_count"] == 3 and status["review_ready"] is True
+        candidate_ids = [item["version_id"] for item in status["candidates"]]
+        reviewed = _dispatch_current(
+            db,
+            dispatcher,
+            _review_decision(contract, mandate, candidate_ids),
+            key="tree-portfolio-review",
+        )
+        receipt = reviewed["receipt"]
+        assert receipt["winner_version_id"] == first["version_id"]
+        selected = _dispatch_current(
+            db,
+            dispatcher,
+            _select_decision(
+                contract,
+                mandate,
+                first["version_id"],
+                candidate_ids,
+                receipt["portfolio_id"],
+            ),
+            key="tree-portfolio-select",
+        )
+        assert selected["idea_portfolio"]["portfolio_id"] == receipt["portfolio_id"]
+        assert tree.view(db.conn)["active_branch_id"] == branch1
+        assert service.current_selection()["version_id"] == first["version_id"]
+
+        method = _dispatch_current(
+            db, dispatcher, _method_decision(contract, mandate, first["version_id"]),
+            key="tree-method-author",
+        )
+        assert method["status"] == "done" and method["kind"] == "method"
+        authored = service.get_version(method["version_id"])
+        assert [item["version_id"] for item in authored["dependencies"]] == [first["version_id"]]
+
+
+def test_single_eligible_direction_graceful_fallback_after_repairs_exhausted(research):
+    from edara.framework.policy import research_tree as tree
+
+    stack, db, service, contract, science, mandate, dispatcher = _tree_configured(
+        research, client=FakeIdeaPortfolioClient(None, response_factory=_prefer_measurement)
+    )
+    dispatcher.portfolio_reviewer.db = db
+    with stack:
+        good = _tree_idea(service, contract, db, "idea-1", "measurement")
+        assert approve(db, service, good, key="single-review-good")["qualification"] == "eligible"
+        left = _tree_idea(service, contract, db, "idea-2", "boundary_test")
+        right = _tree_idea(service, contract, db, "idea-3", "transfer")
+        _exhaust_ineligible(db, service, contract, left, index="left")
+        _exhaust_ineligible(db, service, contract, right, index="right")
+
+        status = project_status(
+            db.conn, service, mandate, service.snapshot()["artifacts"]
+        )
+        assert status["initial_candidate_count"] == 3
+        assert status["eligible_count"] == 1
+        assert status["exploration_exhausted"] is True
+        assert status["single_eligible_fallback"] is True
+        assert status["review_ready"] is True
+        assert status["review_candidate_ids"] == [good["version_id"]]
+
+        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
+        review = [
+            item for item in offers_from_view(view)
+            if item.action == "review_portfolio" and item.enabled
+        ]
+        assert len(review) == 1
+        assert review[0].parent_versions == (good["version_id"],)
+
+        result = _dispatch_current(
+            db,
+            dispatcher,
+            _review_decision(contract, mandate, [good["version_id"]]),
+            key="single-portfolio-review",
+        )
+        receipt = result["receipt"]
+        assert receipt["candidate_version_ids"] == [good["version_id"]]
+        assert receipt["winner_version_id"] == good["version_id"]
+        assert receipt["direction_groups"] == [[good["version_id"]]]
+        selected = _dispatch_current(
+            db,
+            dispatcher,
+            _select_decision(
+                contract, mandate, good["version_id"], [good["version_id"]],
+                receipt["portfolio_id"],
+            ),
+            key="single-portfolio-select",
+        )
+        assert selected["status"] == "done"
+        assert service.current_selection()["version_id"] == good["version_id"]
+        assert tree.view(db.conn)["active_branch_id"] == tree.branch_for(
+            db.conn, good["version_id"]
+        )
+
+
+def test_zero_eligible_directions_clean_exhaustion(research):
+    stack, db, service, contract, science, mandate, _ = _tree_configured(research)
+    with stack:
+        versions = [
+            _tree_idea(service, contract, db, "idea-" + str(index), operator)
+            for index, operator in ((1, "measurement"), (2, "boundary_test"), (3, "transfer"))
+        ]
+        for index, version in enumerate(versions, 1):
+            _exhaust_ineligible(db, service, contract, version, index=str(index))
+
+        status = project_status(
+            db.conn, service, mandate, service.snapshot()["artifacts"]
+        )
+        assert status["eligible_count"] == 0
+        assert status["exploration_exhausted"] is True
+        assert status["review_ready"] is False
+        assert status["portfolio_exhausted"] is True
+        assert status["exhaustion_reason"] == "no_eligible_direction_after_repairs"
+
+        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
+        offers = offers_from_view(view)
+        expansion = [
+            item for item in offers
+            if item.action in {"seek_evidence", "admit_evidence", "assess_evidence"}
+        ]
+        assert expansion and all(not item.enabled for item in expansion)
+        assert any("idea_portfolio_exhausted" in item.blocking_reasons for item in expansion)
+        assert view["idea_portfolio"]["portfolio_exhausted"] is True

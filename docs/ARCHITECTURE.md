@@ -6,6 +6,8 @@
 
 portfolio 模式下，已有一条 eligible 路线不得关闭新的独立 Idea 创建。单路运行的 `qualified_route_progress_available` 防止系统在已有合格前沿时重复造候选；portfolio 的方向覆盖义务与它冲突，因此该检查只对非 portfolio run 生效。候选容量、方向 operator、repair limit 和 `review_portfolio` receipt 仍是独立 Gate。
 
+`priority-dfs/v1` 与 portfolio 同时启用时，新建的独立根 Idea 分支自动成为当前 Review 焦点，先前已合格的根方向保持 `active` 而不被标记为 `abandoned`；探索期允许在根 Idea 分支之间切换焦点。`select_candidate` 选出确定性 winner 后，同一动作把树的 `active_branch_id` 切回 winner 分支并追加 `select_portfolio_winner` 路由事件，因此 winner 不必是最后探索的分支也能继续创建 Method。
+
 候选先各自走既有 `stage-rubrics/v7` Idea Review。可修复候选在每个 lineage 内最多修订一次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
 
 `idea-portfolio-receipt/v1` 固化候选 hash、匿名映射、packet/response hash、独立 reviewer profile、调用回执、费用、方向组、frontier、`Trusted Yield@3` 和 winner。`novelty_bottleneck` 与 `actionability_bottleneck` 取各自子项最小值；frontier 目标使用 `min(novelty, actionability)`、novelty、information gain、已记录候选成本和稳定 hash。没有候选通过既有 Review 且无已支撑 hard fail 时不得选择；新颖性低于目标时仍可选 frontier 最优者，但必须标记 `novelty_limited`。`select_candidate` 必须携带当前 receipt，且目标只能是确定性 winner。reviewer 失败、unknown、格式错误或预算中止不产生 receipt，也不会被自动重发。
@@ -13,6 +15,8 @@ portfolio 模式下，已有一条 eligible 路线不得关闭新的独立 Idea 
 选中后若 Method／Proposal／Plan 的独立 Review 把具体阻塞责任路由到 winner Idea，系统复用 `qualified-research-reopen/v1` 修订该 Idea，重新完成 Idea Review，再生成新的匿名 portfolio packet。新 receipt 以 `supersedes_portfolio_id`、`invalidation_ref`、`invalidated_winner_version_id`、`reselect_reason` 和 `reselect_generation` 记录失效链；旧 receipt、旧 selection、旧 Review 和失败不改写。新 receipt 出现前，旧 receipt winner 不得继续 Method，也不得直接拿旧 receipt 改选 sibling。若 winner 已彻底不成立，新的 portfolio review 会在当前候选集上重新计算可信 frontier；它可以选择其他候选，但必须由 review 重新产生，不能人工把第二名提升为 winner。
 
 自动 winner 重选链最多一次。第一次失效可完成上述“修订、重审、新 receipt、重新选择”；同一新 winner 再次失效时 `reselect_exhausted=true`，停止 portfolio 自动重选并进入用户决策或既有受限结束路径，而不是继续消耗模型调用或降低 Gate。
+
+方向探索与修复彻底耗尽后按确定性状态收敛。若恰有一个 `eligible` 方向，允许单候选 `review_portfolio` 优雅降级：`pairings` 为空，只评估该候选的四项 novelty、四项 actionability 与 hard fail，仍由同一 receipt 规则产生 winner，不因其余方向失败作废整题。若没有 `eligible` 方向，或精确候选集的 portfolio review 已失败且没有剩余合法选择，状态标记 `portfolio_exhausted` 与 `exhaustion_reason`；Offer 菜单关闭无意义的 `seek_evidence`／`admit_evidence`／`assess_evidence` 扩张并给出明确阻塞诊断，保留 `conclude` 与用户决策出口，避免空转消耗预算。
 
 ## 证据评估短引用传输（X159）
 
@@ -958,7 +962,7 @@ R3 改造复用归档 TaskPackage 的材料/能力边界与 `storage/research_pr
 
 `P333-X59` 在现有R2回执边界分开“完整原始响应”“严格JSON解释”和“冻结输出合同”。单闭合符恢复先证明唯一结构，再追加不可变解释；原失败不覆盖，原model/schema/配置/传输证明不放松。归档 `storage/format_repair.py` 的原始对象绑定原则可复用，其忽略空值、折叠单例和数字归一化不能用于本次保字符证明，因此只新增一个纯语法函数，不迁入付费修复循环或第二套账本。新snapshot显式区分历史运行结果、步骤记账完成与动作未执行，旧冻结包保持可回放。
 
-`P333-X70` 保留以上纯语法v1证明。只有语法多结构且原请求已经冻结OutputContract时，另以 `json-contract-closure/v1` 使用该契约的字段、容器类型、必需字段及本地引用消歧；不使用enum/const、数值范围、字符串模式等值约束，oneOf仅按形状anyOf评估且不移动引用路径。条件schema、资源重定位、重复键候选及仍多结构时阻塞，不补写任何值。只插入一个闭合符，保留每个原字符；新处理器 `model-json-contract-closure/v1` 追加原schema/形状schema、文本hash、候选位置和淘汰依据。随后完整原schema、引用、Offer与实际消费者继续验证，不授予科学资格或行动许可。归档format_repair的内容锁定原则和当前词法扫描/R2回执复用，不引入付费整理或另一套解析运行框架。
+`P333-X70` 保留以上纯语法v1证明。只有语法多结构或单闭合符不足且原请求已经冻结OutputContract时，另以 `json-contract-closure/v1` 使用该契约的字段、容器类型、必需字段及本地引用消歧；不使用enum/const、数值范围、字符串模式等值约束，oneOf仅按形状anyOf评估且不移动引用路径。`if`／`then`／`else`／`contains`／`unevaluatedProperties` 只按结构投影，保留其字段、容器与必填关系但丢弃值约束；资源重定位、重复键候选及仍多结构时阻塞，不补写任何值。最多插入两个相邻闭合符，保留每个原字符；新处理器 `model-json-contract-closure/v1` 追加原schema/形状schema、文本hash、候选位置和淘汰依据。`preview_json_recovery` 在纯语法与冗余闭合恢复不足时直接尝试该冻结结构证明。随后完整原schema、引用、Offer与实际消费者继续验证，不授予科学资格或行动许可。归档format_repair的内容锁定原则和当前词法扫描/R2回执复用，不引入付费整理或另一套解析运行框架。
 
 
 `P333-X60` 收拢 topic→proposal 动作定义到 `policy/action_contract.py`：typed task、引用种类、动作绑定、审计输出对象/期限由同一登记供 Offer、compiler、validator、Dispatcher 和合法动作投影使用。新 `offer-input/v2`、`policy-action/v1`、`semantic-policy-audit/v5` 明确版本，旧输入与 v1–v4 审计仍按原冻结解释。程序字段由编译器填入，模型不能覆盖 head、family、权限或费用。

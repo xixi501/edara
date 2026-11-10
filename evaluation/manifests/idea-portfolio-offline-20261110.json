@@ -99,6 +99,34 @@
       "basis_commit": "1d78bd9ff2c889e4541bc8f2b78ecce568307c02"
     }
   ],
+  "gate0_portfolio_routing": {
+    "source_revision": "d976ba193f458b1ba4d161887f5496f35f24148f",
+    "recorded_at_utc": "2026-11-10T13:50:00Z",
+    "tests": 3,
+    "passed": 3,
+    "failed": 0,
+    "live_models_called": 0,
+    "paid_runs_started": 0,
+    "historical_runs_modified": false,
+    "coverage": [
+      "priority-dfs/v1 + author-review/v1 + idea-portfolio/v1 route from three reviewed directions to a Method",
+      "a new root Idea takes the review focus while the previous eligible root stays active",
+      "selecting the deterministic winner re-points the active research-tree branch",
+      "single eligible direction graceful fallback after per-lineage repair exhaustion",
+      "zero eligible directions converge to portfolio_exhausted without evidence-expansion offers"
+    ],
+    "tests_detail": [
+      "tests/framework/test_idea_portfolio.py::test_portfolio_with_priority_dfs_research_tree_end_to_end",
+      "tests/framework/test_idea_portfolio.py::test_single_eligible_direction_graceful_fallback_after_repairs_exhausted",
+      "tests/framework/test_idea_portfolio.py::test_zero_eligible_directions_clean_exhaustion"
+    ],
+    "targeted_file": {
+      "tests": 273,
+      "passed": 273,
+      "failed": 0,
+      "scope": "test_idea_portfolio, test_research_plan_tree, test_output_contract, test_json_syntax, test_json_recovery_operations, test_policy_science"
+    }
+  },
   "artifacts": {
     "feature": "src/edara/framework/research/idea_portfolio.py",
     "tests": "tests/framework/test_idea_portfolio.py",

@@ -4,7 +4,11 @@
 
 新研究轮次只有在 bootstrap 时显式提供 `idea_portfolio`（CLI 为 `--idea-portfolio-config`）才启用 `idea-portfolio/v1`。配置固定 `direction_target=3`、`repair_limit_per_lineage=1`、`winner_reselection_limit=1`、默认 `novelty_floor=3` 和 `actionability_floor=3`；启用后 candidate target/max 均为 3，未配置的旧轮次不自动采用。live run 的 Policy 执行配置必须同时提供独立的 `portfolio_review_model_config`；缺失或与 Idea author 同模型族时在派发前失败，不回退到其他模型。
 
-Policy 菜单只在三个方向已创建、各自 Review 已终止、待修复方向已用完一次修复且至少两个候选 eligible 时显示 `review_portfolio`。三方向 operator 必须不同；达到三个 direction 后不能创建第四个，也不能用 fork 伪装新方向。当前方向的修订保留原 artifact lineage。正式 portfolio review 成功后，只有 receipt winner 才暴露 `select_candidate`；选择动作必须复用该 receipt 的原 observation 和候选 head。若没有可信候选或 receipt 已因候选修订 stale，选择必须失败并保留候选、Review、失败和费用。
+Policy 菜单在三个方向已创建、各自 Review 已终止、待修复方向已用完一次修复，并且至少两个候选 eligible 时显示 `review_portfolio`；若此时恰有一个 eligible 方向，允许单候选 portfolio（空 `pairings`）优雅降级，不因其余方向失败作废整题。三方向 operator 必须不同；达到三个 direction 后不能创建第四个，也不能用 fork 伪装新方向。当前方向的修订保留原 artifact lineage。正式 portfolio review 成功后，只有 receipt winner 才暴露 `select_candidate`；选择动作必须复用该 receipt 的原 observation 和候选 head。若没有可信候选或 receipt 已因候选修订 stale，选择必须失败并保留候选、Review、失败和费用。
+
+三方向修完后若零 eligible，或精确候选集的 portfolio review 已失败且没有剩余合法选择，`idea_portfolio` 状态标记 `portfolio_exhausted=true` 并给出 `exhaustion_reason`。此时 `seek_evidence`／`admit_evidence`／`assess_evidence` 扩张 Offer 带 `idea_portfolio_exhausted` 阻塞诊断，Policy 只能使用 `conclude`、`inspect` 与用户决策出口，不得继续用补证空转消耗预算。
+
+`priority-dfs/v1` 与 portfolio 同时启用时，新根 Idea 自动成为 Review 焦点，旧 eligible 根方向保持 active；Policy 也可在探索期于根 Idea 分支间切换。`select_candidate` 成功后树自动把 active 分支切回 winner，并记录 `select_portfolio_winner` 事件，随后才可创建 Method。
 
 第一个候选即使已经 eligible，也不能触发单路模式下的“已有合格前沿，禁止新 Idea”限制。portfolio 在达到三方向前应继续创建不同 lineage/operator 的候选；这里的放开只取消错误的前沿短路，不放宽候选容量、科学 Review 或最终 receipt winner 选择。
 

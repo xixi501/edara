@@ -1,5 +1,13 @@
 # 变更记录
 
+## 2026-11-10：Gate 0 多方向路由与本地恢复修复（X158/X70）
+
+- `research_tree`：portfolio 探索期新建的根 Idea 自动接管 Review 焦点，先前合格的根方向保持 `active`；允许在根 Idea 分支间切换。`select_candidate` 选出 winner 后自动把 `active_branch_id` 切回 winner 分支并追加 `select_portfolio_winner` 事件，winner 不再被“最后探索分支”锁死。
+- `science`：`configure_research_tree` 与 `plan_authorization_preview` 不再抹除已冻结的 `idea_portfolio` 配置和 `review_portfolio` 权限，仅在没有 portfolio 时移除。
+- `idea_portfolio`：三方向 Review 完成且修复额度耗尽后，单 eligible 方向可按单候选 portfolio（空 `pairings`）优雅降级晋级；零 eligible 或精确候选集 review 失败时标记 `portfolio_exhausted` 并收敛无意义的证据扩张动作。
+- JSON 本地恢复：冻结结构证明支持 `if`／`then`／`else`／`contains`／`unevaluatedProperties` 的结构投影与最多两个相邻闭合符；`preview_json_recovery` 在纯语法不足时直接尝试 contract closure。r3 Step 10 的原始围栏文本已只读恢复为合法 assessments，未购买新模型调用、未改写原响应。
+- 单测覆盖 `priority-dfs/v1` + `author-review/v1` + `idea-portfolio/v1` 全链路、单合格降级、零合格收敛，以及真实围栏/双闭合符样本。
+
 ## 2026-11-10：证据评估短引用与传输边界（X159）
 
 - `policy_evidence_assessment` 新调用改用 `p1/e1` 短引用，程序按当前 packet 精确映射回完整问题与证据 ID，避免长哈希截断被当成近似引用。

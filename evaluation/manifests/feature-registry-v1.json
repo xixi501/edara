@@ -28473,14 +28473,16 @@
         "Policy coordinator"
       ],
       "rollback": {
-        "commits": [],
+        "commits": [
+          "0d693320644a593d7d8d89228deac587b442525b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "feature_id": "P333-X70",
       "title": "Frozen-shape disambiguation for single missing JSON closures",
-      "problem": "A complete response lacks one object closure; pure syntax permits multiple field owners although the frozen structural contract permits only one.",
-      "expected_behavior": "Retain the original syntax proof and optionally disambiguate using only frozen field structure, never value constraints or scientific judgments; append a new local proof and fully revalidate original consumer without purchasing another response.",
+      "problem": "A complete response lacks one or two adjacent container closures; pure syntax permits multiple field owners although the frozen structural contract permits only one.",
+      "expected_behavior": "Retain the original syntax proof and optionally disambiguate using only frozen field structure, never value constraints or scientific judgments; project conditional/contains/unevaluatedProperties structure while dropping scalar value constraints, restore at most two adjacent closing containers, append a new local proof and fully revalidate the original consumer without purchasing another response.",
       "non_goals": [
         "No live run, real workspace mutation, new model purchase, R5, commit or push."
       ],
@@ -28514,7 +28516,9 @@
       },
       "implementation": {
         "boundary": "Reuse typed action bindings, R1 review packet/binding and R2 append-only recovery commands. Preserve old rows and provide explicit verified reinterpretation, not deletion or a parallel runtime.",
-        "commits": [],
+        "commits": [
+          "0d693320644a593d7d8d89228deac587b442525b"
+        ],
         "paths": [
           "src/edara/framework/execution/json_syntax.py",
           "src/edara/framework/execution/operations.py"
@@ -28535,7 +28539,7 @@
           "tests/framework/test_json_syntax.py::test_duplicate_key_alternative_cannot_be_discarded_to_find_a_repair",
           "tests/framework/test_json_syntax.py::test_oneof_shape_relaxation_retains_local_reference_locations",
           "tests/framework/test_json_syntax.py::test_contract_recovery_cannot_invent_values_or_discard_unknown_fields",
-          "tests/framework/test_json_syntax.py::test_value_dependent_schema_is_not_a_structural_repair_oracle",
+          "tests/framework/test_json_syntax.py::test_conditional_schema_projects_structure_without_using_its_value_constraints",
           "tests/framework/test_json_syntax.py::test_schema_resource_rebasing_cannot_change_field_ownership",
           "tests/framework/test_json_recovery_operations.py::test_new_response_keeps_original_failure_and_recovers_without_changing_scientific_fields",
           "tests/framework/test_json_recovery_operations.py::test_historical_preview_cli_apply_and_restart_preserve_raw_costs_and_error",
@@ -28544,7 +28548,9 @@
           "tests/framework/test_json_recovery_operations.py::test_ambiguous_or_incomplete_scientific_values_are_not_recovered",
           "tests/framework/test_json_recovery_operations.py::test_schema_still_rejects_wrong_fields_after_unique_syntax_restoration",
           "tests/framework/test_json_recovery_operations.py::test_unknown_or_truncated_output_never_uses_syntax_recovery",
-          "tests/framework/test_json_recovery_operations.py::test_restored_policy_choice_still_requires_independent_audit"
+          "tests/framework/test_json_recovery_operations.py::test_restored_policy_choice_still_requires_independent_audit",
+          "tests/framework/test_json_syntax.py::test_contract_recovery_restores_two_adjacent_missing_closers",
+          "tests/framework/test_json_recovery_operations.py::test_contract_closure_recovers_fenced_evidence_assessment_missing_two_closers"
         ],
         "metrics": [
           {
@@ -41648,7 +41654,7 @@
         "cross-stage"
       ],
       "problem": "Single-path Idea authoring can converge to safe, evidence-compatible directions without making the basis of novelty or the convergence choice explicit.",
-      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. An eligible first direction cannot trigger the single-route progress guard against creating the remaining directions. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged.",
+      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. An eligible first direction cannot trigger the single-route progress guard against creating the remaining directions. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged. After three reviewed directions exhaust their repair limits, exactly one eligible direction may complete one independent single-candidate portfolio review with empty pairings; zero eligible directions or a failed exact candidate-set review records portfolio_exhausted, exposes idea_portfolio_exhausted on evidence-expansion offers, and keeps conclude/user-decision exits. While exploring, a new root Idea takes the review focus without abandoning earlier qualified roots, and selecting the winner re-points the research tree active path at that branch before Method authoring. Route configuration and Plan preview retain the frozen portfolio policy.",
       "non_goals": [
         "No global novelty claim, SOTA claim, execution authorization, real paid run, RSI claim or replacement of the existing Idea Review rubric."
       ],
@@ -41706,7 +41712,8 @@
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
           "b078b10f6b52a2209cc581a22aacf12fc195e994",
           "bd3b2d0b099df182a508e286d795b851d432db96",
-          "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969"
+          "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969",
+          "d976ba193f458b1ba4d161887f5496f35f24148f"
         ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
@@ -41716,7 +41723,9 @@
           "src/edara/framework/policy/offers.py",
           "src/edara/framework/policy/science_models.py",
           "src/edara/framework/bench/idea_portfolio_report.py",
-          "tests/framework/test_idea_portfolio.py"
+          "tests/framework/test_idea_portfolio.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/science.py"
         ]
       },
       "acceptance": {
@@ -41727,7 +41736,10 @@
           "tests/framework/test_idea_portfolio.py::test_invalidated_winner_requires_a_superseding_receipt_and_new_selection",
           "tests/framework/test_idea_portfolio.py::test_second_winner_invalidation_requests_user_instead_of_reopening_again",
           "tests/framework/test_idea_portfolio.py::test_selected_winner_can_use_one_downstream_reopen_after_its_local_repair",
-          "tests/framework/test_idea_portfolio.py::test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline"
+          "tests/framework/test_idea_portfolio.py::test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline",
+          "tests/framework/test_idea_portfolio.py::test_portfolio_with_priority_dfs_research_tree_end_to_end",
+          "tests/framework/test_idea_portfolio.py::test_single_eligible_direction_graceful_fallback_after_repairs_exhausted",
+          "tests/framework/test_idea_portfolio.py::test_zero_eligible_directions_clean_exhaustion"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -41766,7 +41778,8 @@
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
           "b078b10f6b52a2209cc581a22aacf12fc195e994",
           "bd3b2d0b099df182a508e286d795b851d432db96",
-          "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969"
+          "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969",
+          "d976ba193f458b1ba4d161887f5496f35f24148f"
         ],
         "preserve_evidence": true
       }

@@ -212,6 +212,8 @@ def verified_route(conn, step, decision):
         return True
     if verified_revision_route(conn, step, decision):
         return True
+    if verified_plan_routing_route(conn, step, decision):
+        return True
     if not has_table(conn, "policy_science_commands"):
         return False
     saved = row(conn, "SELECT * FROM policy_science_commands WHERE idempotency_key=?", ("author-review-route:" + step["step_id"],))
@@ -263,6 +265,14 @@ def choose_revision(loop, step, observation):
         bundle = get_bundle(loop.db.conn, bundle_id)
         assessment = evaluate_bundle(loop.db.conn, bundle_id)
         blockers = qualification.get('blocking_reasons', [])
+        if assessment.get('review_routing_protocol'):
+            from ..research.repair_routing import summary as routing_summary
+            routing = routing_summary(assessment)
+            if routing.get('priority_action') != 'plan_local':
+                return None
+            local = {route['criterion'] for route in routing['blockers']
+                     if route.get('action') == 'plan_local'}
+            blockers = [criterion for criterion in blockers if criterion in local]
         findings = []
         for criterion in blockers:
             item = assessment.get('items', {}).get(criterion, {}) if isinstance(criterion, str) else {}
@@ -333,6 +343,222 @@ def choose_revision(loop, step, observation):
             loop.db.conn.execute("UPDATE policy_steps SET decision_json=?,action='author_artifact',target=?,status='validated' WHERE step_id=?",
                                  (canonical(receipt['decision']), identity, step['step_id']))
         return decision
+    return None
+
+
+def _routing_receipt(step, kind, routing, decision):
+    return {
+        'routing_policy': 'plan-repair-routing/v1',
+        'origin': 'program',
+        'kind': kind,
+        'trigger': {
+            'step_id': step['step_id'],
+            'plan_version_id': routing['plan_version_id'],
+            'review_bundle_id': routing['review_bundle_id'],
+            'priority_action': routing.get('priority_action'),
+            'routing_sha256': digest(routing),
+        },
+        'routing': routing,
+        'decision': decision.model_dump(mode='json'),
+    }
+
+
+def _store_routing_decision(loop, step, decision, receipt, key):
+    from .science import PolicyScienceService
+    science = PolicyScienceService(loop.db.conn)
+    with transaction(loop.db.conn):
+        science._receipt(key, receipt, receipt)
+        loop.db.conn.execute(
+            "UPDATE policy_steps SET decision_json=?,selection_json=?,offer_json=?,"
+            "action='author_artifact',target=?,status='validated' WHERE step_id=?",
+            (canonical(decision.model_dump(mode='json')),
+             canonical(receipt.get('selection', {})),
+             canonical(receipt.get('offer', {})),
+             decision.target_version, step['step_id']),
+        )
+    return decision
+
+
+def verified_plan_routing_route(conn, step, decision):
+    """Recover only the exact deterministic route written by this step."""
+    if not has_table(conn, 'policy_science_commands'):
+        return False
+    saved = row(conn, 'SELECT * FROM policy_science_commands WHERE idempotency_key=?',
+                ('plan-routing:' + step['step_id'],))
+    if not saved:
+        return False
+    receipt = json.loads(saved['result_json'])
+    trigger = receipt.get('trigger') or {}
+    routing = receipt.get('routing') or {}
+    if trigger.get('priority_action') == 'upstream_change':
+        expected_targets = {
+            route.get('responsible_version') for route in routing.get('blockers', [])
+            if route.get('action') == 'upstream_change'
+        }
+    else:
+        expected_targets = {trigger.get('plan_version_id')}
+    if (receipt.get('routing_policy') != 'plan-repair-routing/v1'
+            or receipt.get('origin') != 'program'
+            or receipt.get('decision') != decision
+            or trigger.get('step_id') != step['step_id']
+            or trigger.get('routing_sha256') != digest(routing)
+            or decision.get('target_version') not in expected_targets):
+        raise FrameworkError('stale_decision',
+                             'Plan routing decision differs from its original frozen receipt')
+    return True
+
+
+def _route_aliases(offer, problem_ids):
+    problems = [
+        alias for alias, item in offer.catalog.items()
+        if item.get('kind') == 'problem' and item.get('id') in problem_ids
+    ]
+    evidence = [
+        alias for alias, item in offer.catalog.items()
+        if item.get('kind') == 'evidence'
+    ]
+    return problems, evidence
+
+
+def _choose_upstream_reopen(loop, step, observation, routing):
+    from ..research.service import ResearchService
+    from ..research.reviews import get_bundle
+    from .current_state import problem_ids_for_criteria
+    from .offers import OfferSelection, offer_to_decision, offers_from_view
+    from .validator import require_valid
+
+    routes = [route for route in routing.get('blockers', [])
+              if route.get('action') == 'upstream_change']
+    if not routes:
+        return None
+    bundle = get_bundle(loop.db.conn, routing['review_bundle_id'])
+    order = [version['version_id'] for version in (bundle or {}).get('packet', {}).get('upstream', [])]
+    routes = [route for route in routes if route.get('responsible_version') in order]
+    if not routes:
+        return None
+    target = min(
+        {route['responsible_version'] for route in routes},
+        key=order.index,
+    )
+    routes = [route for route in routes if route['responsible_version'] == target]
+    fields = sorted({field for route in routes for field in route.get('affected_fields', [])})
+    criteria = sorted({route['criterion'] for route in routes})
+    offer = next((item for item in offers_from_view(observation)
+                  if item.enabled and item.action == 'author_artifact'
+                  and item.operation == 'reopen' and item.target_version == target), None)
+    if offer is None:
+        return None
+    trigger = next((alias for alias, item in offer.catalog.items()
+                    if item.get('kind') == 'design_trigger'
+                    and item.get('id') == routing['review_bundle_id']
+                    and item.get('target_version') == target), None)
+    if trigger is None:
+        return None
+    problem_ids = problem_ids_for_criteria(
+        observation, criteria, target_version=routing['plan_version_id'])
+    problem_refs, evidence_refs = _route_aliases(offer, problem_ids)
+    if not evidence_refs:
+        return None
+    reason = '; '.join(dict.fromkeys(route['reason'] for route in routes))
+    selection = OfferSelection(
+        offer_id=offer.offer_id,
+        reason='The independent Plan Review proves the nearest upstream responsibility must change.',
+        research_task={
+            'problem_refs': problem_refs,
+            'evidence_refs': evidence_refs,
+            'change': 'Revise only the certified upstream fields: ' + ', '.join(fields),
+            'approach': reason,
+            'expected_information': 'An independently reviewable upstream definition that removes the verified conflict.',
+            'reopen_basis': {
+                'target_version': target,
+                'trigger_kind': 'review_finding',
+                'trigger_ref': trigger,
+                'affected_fields': fields,
+                'reason': reason,
+            },
+        },
+    )
+    decision = offer_to_decision(offer, selection)
+    require_valid(decision, observation, allow_new_version=True,
+                  remaining_microusd=max(0, loop._budget()['available_microusd']))
+    receipt = _routing_receipt(step, 'upstream_change', routing, decision)
+    receipt['offer'] = offer.model_dump(mode='json')
+    receipt['selection'] = selection.model_dump(mode='json')
+    return _store_routing_decision(
+        loop, step, decision, receipt, 'plan-routing:' + step['step_id'])
+
+
+def _choose_external_limit(loop, step, observation, routing):
+    from ..research.service import ResearchService
+    from .current_state import problem_ids_for_criteria
+    from ..research.repair_routing import CONFIRMATION_PROTOCOL, external_confirmation
+    from .offers import OfferSelection, offer_to_decision, offers_from_view
+    from .validator import require_valid
+
+    plan_id = routing['plan_version_id']
+    confirmation = external_confirmation(loop.db.conn, routing)
+    if confirmation is not None:
+        from .plan_completion import begin_external_limits, choose as choose_closing
+        begin_external_limits(loop.db.conn, loop.execution_id)
+        return choose_closing(loop, step, loop._research_snapshot())
+
+    offer = next((item for item in offers_from_view(observation)
+                  if item.enabled and item.action == 'author_artifact'
+                  and item.artifact_kind == 'experiment_plan'
+                  and item.target_version == plan_id), None)
+    if offer is None:
+        return None
+    plan = ResearchService(loop.db.conn).get_version(plan_id)
+    criteria = sorted({route['criterion'] for route in routing.get('blockers', [])})
+    problem_ids = problem_ids_for_criteria(observation, criteria, target_version=plan_id)
+    problem_refs, evidence_refs = _route_aliases(offer, problem_ids)
+    rq_refs = [
+        alias for alias, item in offer.catalog.items()
+        if item.get('kind') == 'rq' and item.get('id') in set(plan['payload'].get('rq_ids', []))
+    ]
+    if not evidence_refs or not rq_refs:
+        return None
+    route_reason = '; '.join(dict.fromkeys(
+        route['reason'] for route in routing.get('blockers', [])
+        if route.get('action') == 'external_limit'))
+    selection = OfferSelection(
+        offer_id=offer.offer_id,
+        reason='Confirm whether the reviewed Plan can bind the remaining external limits.',
+        research_task={
+            'problem_refs': problem_refs,
+            'evidence_refs': evidence_refs,
+            'target_rq_refs': rq_refs,
+            'change': ('Bind the exact external resources if evidence now permits; otherwise '
+                       'return needs_policy=evidence_needed without changing the Plan.'),
+            'approach': route_reason,
+            'expected_information': 'Either a materially revised Plan for new Review, or an unchanged authoritative Plan confirming external unavailability.',
+        },
+    )
+    decision = offer_to_decision(offer, selection)
+    decision.parameters.update({
+        'external_limit_confirmation_protocol': CONFIRMATION_PROTOCOL,
+        'confirmation_review_bundle_id': routing['review_bundle_id'],
+        'confirmation_routing_sha256': digest(routing),
+    })
+    require_valid(decision, observation, allow_new_version=True,
+                  remaining_microusd=max(0, loop._budget()['available_microusd']))
+    receipt = _routing_receipt(step, 'external_limit_confirmation', routing, decision)
+    receipt['offer'] = offer.model_dump(mode='json')
+    receipt['selection'] = selection.model_dump(mode='json')
+    return _store_routing_decision(
+        loop, step, decision, receipt, 'plan-routing:' + step['step_id'])
+
+
+def choose_routed_escalation(loop, step, observation):
+    """Apply certified Plan routing before any unconstrained Policy decision."""
+    routing = observation.get('plan_repair_routing')
+    if not routing:
+        return None
+    action = routing.get('priority_action')
+    if action == 'upstream_change':
+        return _choose_upstream_reopen(loop, step, observation, routing)
+    if action == 'external_limit' and routing.get('external_only'):
+        return _choose_external_limit(loop, step, observation, routing)
     return None
 
 
@@ -475,6 +701,7 @@ def author_work_fingerprint(packet):
         "upstream": [_normalize(v.get("payload"), evidence) for v in packet.get("upstream", [])],
         "evidence": sorted(set(evidence.values())), "topic": packet.get("topic"),
         "requirements": packet.get("requirements", []), "materials": packet.get("materials", []),
+        "external_limit_confirmation": packet.get("external_limit_confirmation"),
         **({'authoring_rubrics': packet['authoring_rubrics']} if packet.get('authoring_rubrics') else {}),
         "change": " ".join((packet.get("task", {}).get("proposed_change") or "").split())})
 

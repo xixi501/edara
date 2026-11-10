@@ -875,6 +875,19 @@ class ResearchActions:
                 "Do not invent registered model profile versions or authorized call limits. Omit unbound profile_version/max_calls "
                 "(legacy zero means unbound, not permission). Exact per-node profiles and positive call limits are separately "
                 "bound to the saved Plan before execution; a design Review grants no execution authority.")
+            if (decision.get('parameters') or {}).get(
+                    'external_limit_confirmation_protocol') == 'external-limit-confirmation/v1':
+                packet['external_limit_confirmation'] = {
+                    'protocol': 'external-limit-confirmation/v1',
+                    'review_bundle_id': decision['parameters']['confirmation_review_bundle_id'],
+                    'routing_sha256': decision['parameters']['confirmation_routing_sha256'],
+                }
+                packet['authoring_guidance'] += (
+                    ' This is the final external-limit confirmation, not a new scientific strategy. '
+                    'Bind the exact reviewed external limits if the supplied evidence now permits. '
+                    'Otherwise return the base_version_id/needs_policy/evidence_needed handoff without '
+                    'changing the Plan. Do not remove scientific requirements or relabel a local design '
+                    'gap as an external limit.')
         from .search_obligations import require_basis, enabled as search_required
         from .plan_completion import draft_authority, current_chain
         closing_authority = draft_authority(self.db.conn, kind, decision.get('parent_versions', []))

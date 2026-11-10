@@ -101,8 +101,8 @@ def test_real_revised_proposal_findings_reach_policy_and_reference_catalog(resea
         idea = service.get_version(method['dependencies'][0]['version_id'])
         original_idea = deepcopy(service.eligibility(idea['version_id']))
         negative = service.eligibility(revised['version_id'])
-        assert any(c['trigger_ref'] == negative['review_bundle_id'] and c['trigger_kind'] == 'review_finding'
-                   for c in candidates(db.conn, method['version_id']))
+        assert not any(c['trigger_ref'] == negative['review_bundle_id'] and c['trigger_kind'] == 'review_finding'
+                       for c in candidates(db.conn, method['version_id']))
         changed = service.create_version(VersionRequest(artifact_id=method['artifact_id'], kind='method',
             expected_head=method['version_id'], topic_contract_version=contract['version_id'],
             dependency_version_ids=tuple(d['version_id'] for d in method['dependencies']),

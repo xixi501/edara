@@ -127,6 +127,69 @@ def draft_authority(conn, kind, parents, *, execution_id=None):
     return receipt if list(parents) == [expected] else None
 
 
+def external_limits_basis(conn, execution_id):
+    """Return the exact evidence required for an unqualified Plan delivery."""
+    from . import research_tree as tree
+    from .search_obligations import projection as search_projection
+    from ..research.repair_routing import current_summary, external_confirmation
+    from ..execution.retained_liabilities import unresolved
+    from ..execution.service import RuntimeService
+    from .user_wait import requests
+
+    chain = current_chain(conn)
+    plan = chain.get('experiment_plan')
+    if not plan:
+        raise FrameworkError('plan_delivery_incomplete', 'A current ExperimentPlan is required')
+    completed = completeness(conn, plan['version_id'])
+    if not completed.get('complete'):
+        raise FrameworkError('plan_delivery_incomplete', 'The current Plan chain is incomplete')
+    routing = current_summary(conn, plan, execution_id=execution_id)
+    if not routing or not routing.get('external_only'):
+        raise FrameworkError('plan_delivery_route_invalid',
+                             'Every blocking Plan finding must be routed to external_limit')
+    confirmation = external_confirmation(conn, routing)
+    if not confirmation:
+        raise FrameworkError('plan_delivery_confirmation_required',
+                             'The exact external-limit author confirmation is missing')
+    searches = search_projection(conn, version_id=plan['version_id'])
+    if searches.get('blocking_reasons'):
+        raise FrameworkError('plan_delivery_search_pending',
+                             'Mandatory evidence search is not complete')
+    runtime = RuntimeService(conn)
+    execution = runtime.get_execution(execution_id)
+    budget = (execution or {}).get('budget') or runtime.budget()
+    if (budget.get('unknown_hold_microusd') or budget.get('outstanding_hold_microusd')
+            or budget.get('blocked')):
+        raise FrameworkError('plan_delivery_liability_open',
+                             'Unknown, hold or blocked budget cannot authorize delivery')
+    if unresolved(conn, include_not_sent=True):
+        raise FrameworkError('plan_delivery_liability_open',
+                             'Unresolved retained billing liability cannot authorize delivery')
+    if any(not request.get('answered') for request in requests(conn, execution_id)):
+        raise FrameworkError('plan_delivery_user_wait',
+                             'An unanswered user decision cannot authorize delivery')
+    active = conn.execute(
+        "SELECT 1 FROM jobs WHERE execution_id=? AND status IN ('running','queued','reserved') "
+        "AND (kind IN ('research_reviewer','policy_selection') OR kind LIKE 'policy_author_%') LIMIT 1",
+        (execution_id,),
+    ).fetchone()
+    if active:
+        raise FrameworkError('plan_delivery_work_pending',
+                             'Review, author or Policy work is still running')
+    if tree.current_cursor(conn).get('pending_repair'):
+        raise FrameworkError('plan_delivery_repair_required',
+                             'The active research route still requires repair')
+    return {
+        'plan_version_id': plan['version_id'],
+        'review_bundle_id': routing['review_bundle_id'],
+        'confirmation_step_id': confirmation['step_id'],
+        'routing_sha256': digest(routing),
+        'confirmation_sha256': digest(confirmation['result']),
+        'routing': routing,
+        'completeness': completed,
+    }
+
+
 def begin(conn, *, trigger, reason, basis, execution_id):
     """Append an auditable route transition after checking its stored authority."""
     from . import research_tree as tree
@@ -176,6 +239,14 @@ def begin(conn, *, trigger, reason, basis, execution_id):
         question = next((q for q in delivery_requests(conn, execution_id) if q['request_id'] == answer.get('request_id')), None)
         if not question or not isinstance(answer.get('answer'), dict) or answer['answer'].get('resolution') != 'deliver_current' or not delivery_mandate_matches(conn, answer):
             raise FrameworkError('plan_completion_basis_invalid', 'Use an exact current user answer requesting delivery')
+    elif trigger == 'external_limits_exhausted':
+        expected = external_limits_basis(conn, execution_id)
+        if basis.get('routing_sha256') != expected['routing_sha256']:
+            raise FrameworkError('plan_completion_basis_invalid',
+                                 'External-limit routing differs from its frozen evidence')
+        if basis.get('confirmation_sha256') != expected['confirmation_sha256']:
+            raise FrameworkError('plan_completion_basis_invalid',
+                                 'External-limit author confirmation differs from its frozen evidence')
     else:
         raise FrameworkError('plan_completion_basis_invalid', 'Unknown closing trigger')
     deferred = deferred_reviews(conn, execution_id) if trigger == 'user_request' else []
@@ -197,6 +268,25 @@ def begin(conn, *, trigger, reason, basis, execution_id):
         cursor['delivery'] = {**request, 'protocol':PROTOCOL}
         return {'status':'closing', 'delivery':cursor['delivery']}
     return tree._event(conn, 'begin-delivery:'+digest(request), request, change)['delivery']
+
+
+def begin_external_limits(conn, execution_id):
+    """Start the existing delivery route after all external-limit gates pass."""
+    previous = closing(conn)
+    if previous:
+        if previous['execution_id'] == execution_id:
+            return previous
+        raise FrameworkError('plan_completion_basis_invalid',
+                             'Another execution owns the current delivery route')
+    basis = external_limits_basis(conn, execution_id)
+    return begin(
+        conn,
+        trigger='external_limits_exhausted',
+        reason=('The complete Plan retains only independently routed external limits; '
+                'the exact author confirmation found no further Plan change.'),
+        basis=basis,
+        execution_id=execution_id,
+    )
 
 
 def completeness(conn, version_id):

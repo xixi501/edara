@@ -226,6 +226,10 @@ class PolicyLoop:
             if observation.get('projection') != 'current-task/v1':
                 from .current_state import enrich
                 observation = enrich(self.db.conn, observation, execution_id=self.execution_id)
+            from .author_review import choose_routed_escalation
+            routed = choose_routed_escalation(self, step, observation)
+            if routed is not None:
+                return routed
             from .plan_completion import choose as choose_closing
             routed = choose_closing(self, step, observation)
             if routed is not None:

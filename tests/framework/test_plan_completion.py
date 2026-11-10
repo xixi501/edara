@@ -1,5 +1,6 @@
 """Full delivery retains scientific rejection and the original execution ledger."""
 from copy import deepcopy
+import json
 
 import pytest
 
@@ -210,6 +211,112 @@ def test_budget_exhaustion_does_not_authorize_draft_delivery(delivered):
     assert not delivery.maybe_close(SimpleNamespace(db=db), {'status':'paused_budget'})
     assert delivery.closing(db.conn) is None
     assert RuntimeService(db.conn).budget() == before
+
+
+def test_external_limit_routing_requires_author_confirmation_then_delivers(delivered):
+    from edara.framework.policy.dispatch import Dispatcher
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.research.fake import FakeStageClient
+    from edara.framework.research.models import ExecutionContext, ReviewRequest
+    from edara.framework.research.reviews import Reviewer, run_bundle
+
+    class ExternalLimitReviewer(FakeStageClient):
+        def response(self, request):
+            result = super().response(request)
+            packet = request['packet']
+            result['items']['experimental_design'] = {
+                'verdict': 'partial',
+                'reason': 'The exact public checkpoint identity is unavailable.',
+                'evidence_ids': [],
+                'required_changes': ['Bind the exact public checkpoint or retain the external limit.'],
+            }
+            result['repair_routing'] = {
+                'protocol': 'plan-repair-routing/v1',
+                'blockers': [{
+                    'criterion': 'experimental_design',
+                    'action': 'external_limit',
+                    'responsible_version': packet['target']['version_id'],
+                    'affected_fields': ['resource_requirements'],
+                    'conflict_refs': ['packet:/target/payload/resource_requirements'],
+                    'reason': 'Only an unavailable external public checkpoint remains.',
+                }],
+            }
+            return result
+
+    class ConfirmationAuthor(FakeStageClient):
+        def response(self, packet):
+            assert packet['external_limit_confirmation']['protocol'] == 'external-limit-confirmation/v1'
+            return {
+                'base_version_id': packet['base_version_id'],
+                'needs_policy': 'evidence_needed',
+                'reason': 'The exact external resource is still unavailable; no Plan-local repair remains.',
+            }
+
+    class NoNewPolicy:
+        def select(self, *args, **kwargs):
+            raise AssertionError('Routed external delivery must not buy another Policy selection')
+
+    db, service, contract, science, _, execution = delivered
+    plan, _ = fixtures.chain(db, service, contract, science)
+    reviewer = Reviewer(
+        'external-limit-reviewer',
+        'fixture',
+        'external-limit-reviewer-config',
+        ExternalLimitReviewer(db),
+    )
+    policy = service.review_policy(plan['version_id'], reviewers=[reviewer.descriptor()])
+    bundle = service.prepare_review(ReviewRequest(
+        version_id=plan['version_id'],
+        expected_head=plan['version_id'],
+        expected_topic_contract_version=plan['topic_contract_version'],
+        idempotency_key='review-external-limit',
+        mode='fake',
+        execution_context=ExecutionContext(source='test', actor='operator'),
+    ), policy)
+    run_bundle(db, bundle['bundle_id'], [reviewer])
+    science.advance_research_tree()
+    view = snapshot(db.conn, execution_id=execution['execution_id'], budget_microusd=1_000_000)
+    assert view['plan_repair_routing']['external_only']
+    assert delivery.closing(db.conn) is None
+    dispatcher = Dispatcher(
+        db.path.parent,
+        mode='fake',
+        experiment_clients={'experiment_plan': ConfirmationAuthor(db)},
+    )
+    loop = PolicyLoop(
+        db.path.parent,
+        NoNewPolicy(),
+        dispatcher,
+        mode='fake',
+        budget_microusd=1_000_000,
+        execution_id=execution['execution_id'],
+        config=fixtures.PLAN_CONFIG,
+    )
+    result = loop.run()
+    assert result['status'] == delivery.TARGET, result
+    outcome = json.loads(db.fetchone(
+        "SELECT data_json FROM policy_science_conclusions ORDER BY rowid DESC LIMIT 1"
+    )['data_json'])
+    assert outcome['delivery_verified']
+    assert outcome['delivery']['scientific_qualification'] != 'eligible'
+    assert delivery.closing(db.conn)['scientific_acceptance'] is False
+    assert outcome['execution_authorized'] is False
+    assert outcome['design_qualification'] != 'eligible'
+
+
+def test_mixed_local_and_external_routes_cannot_start_limited_delivery(delivered, monkeypatch):
+    db, service, contract, science, _, execution = delivered
+    fixtures.chain(db, service, contract, science)
+    monkeypatch.setattr(
+        "edara.framework.research.repair_routing.current_summary",
+        lambda *args, **kwargs: {
+            "external_only": False,
+            "priority_action": "plan_local",
+            "blockers": [{"action": "plan_local"}],
+        },
+    )
+    with pytest.raises(FrameworkError, match="external_limit"):
+        delivery.external_limits_basis(db.conn, execution['execution_id'])
 
 
 def test_checked_scientific_stagnation_can_deliver_with_all_negative_reviews_retained(delivered):

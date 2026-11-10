@@ -285,6 +285,10 @@ def enrich(conn, observation, *, execution_id=None, include_reopen_candidates=Tr
     if conn is not None and include_reopen_candidates:
         from .reopening import candidates
         result['plan_reopen_candidates'] = candidates(conn, plan['version_id'], execution_id=execution_id)
+    if conn is not None:
+        from ..research.repair_routing import current_summary
+        result['plan_repair_routing'] = current_summary(
+            conn, plan, execution_id=execution_id)
     # Business validators still have the original identity catalogue. The UI's
     # current_task and every new model packet use the same current interpretation.
     current = wire_view(result)
@@ -362,6 +366,8 @@ def wire_view(observation):
         result[key] = cleaned
     result['historical_context'] = list({digest(item):item for item in history}.values())
     result['feedback_projection'] = PROJECTION
+    if 'plan_repair_routing' in observation:
+        result['plan_repair_routing'] = deepcopy(observation['plan_repair_routing'])
     task['current_findings'] = deepcopy(problems)
     task['research_goals'] = deepcopy(goals)
     task['preparation_tasks'] = deepcopy(tasks)

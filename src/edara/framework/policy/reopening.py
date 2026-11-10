@@ -154,11 +154,25 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
             if (qualification.get('qualification') not in {'ineligible', 'undetermined'}
                     or not qualification.get('review_completed')
                     or qualification.get('review_bundle_id') != finding['bundle_id']): continue
-            source = {'binding': finding['binding'], 'assessment': evaluate_bundle(conn, finding['bundle_id'])}
+            assessment = evaluate_bundle(conn, finding['bundle_id'])
+            from ..research.repair_routing import summary as routing_summary
+            routes = [route for route in routing_summary(assessment)['blockers']
+                      if route.get('action') == 'upstream_change'
+                      and route.get('responsible_version') == target_version]
+            if not routes:
+                continue
+            source = {
+                'binding': finding['binding'],
+                'assessment': assessment,
+                'repair_routes': routes,
+            }
             add('review_finding', finding['bundle_id'], source,
                 max(a.get('finished_at') or finding['created_at'] for a in finding['attempts']))
             if result and result[-1]['trigger_ref'] == finding['bundle_id']:
-                result[-1]['summary'] = 'Independent downstream Review identified unresolved scientific findings.'
+                result[-1]['summary'] = '; '.join(route['reason'] for route in routes)
+                result[-1]['affected_fields'] = sorted({
+                    field for route in routes for field in route.get('affected_fields', [])
+                })
     return result
 
 
@@ -172,7 +186,13 @@ def source_for_basis(conn, basis, execution_id=None):
         saved=row(conn,'SELECT payload_json FROM experiment_preparation_steps WHERE id=?',(identity,));body=json.loads(saved['payload_json'])
     elif basis['trigger_kind']=='review_finding':
         from ..research.reviews import get_bundle, evaluate_bundle
-        body={'binding':get_bundle(conn,identity)['binding'],'assessment':evaluate_bundle(conn,identity)}
+        assessment=evaluate_bundle(conn,identity)
+        from ..research.repair_routing import summary as routing_summary
+        routes = [route for route in routing_summary(assessment)['blockers']
+                  if route.get('action') == 'upstream_change'
+                  and route.get('responsible_version') == basis.get('target_version')]
+        body={'binding':get_bundle(conn,identity)['binding'],'assessment':assessment,
+              'repair_routes':routes}
     elif basis['trigger_kind']=='new_evidence':
         from ..research.service import ResearchService
         body=ResearchService(conn)._evidence(identity)
@@ -195,6 +215,10 @@ def basis_errors(basis, target_version, available, payload=None, *, kind='experi
             or not all(isinstance(f,str) and f in allowed for f in fields) or len(fields)!=len(set(fields))
             or not isinstance(basis['reason'],str) or len(basis['reason'].strip())<3):
         return ['qualified_plan_reopen_scope_invalid']
+    if basis['trigger_kind'] == 'review_finding':
+        routed = set(candidate.get('affected_fields') or ())
+        if set(fields) != routed:
+            return ['qualified_plan_reopen_scope_invalid']
     return []
 
 

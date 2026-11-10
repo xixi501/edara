@@ -235,6 +235,23 @@ def _review(packet, arbiter, *, field_references=True):
                 [material['target'], *material.get('upstream', [])]]}
             limit['required'].append('responsible_version')
         properties["carried_limits"] = {"type": "array", "items": limit}
+    if not arbiter and material.get('review_routing_protocol') == 'plan-repair-routing/v1':
+        versions = [v['version_id'] for v in [material['target'], *material.get('upstream', [])]]
+        blocker = _object({
+            "criterion": {"type": "string", "minLength": 1},
+            "action": {"enum": [
+                "plan_local", "evidence_search", "external_limit",
+                "upstream_change", "user_scope",
+            ]},
+            "responsible_version": {"enum": versions},
+            "affected_fields": _strings(minimum=1),
+            "conflict_refs": _strings(sorted(refs), minimum=1),
+            "reason": {"type": "string", "minLength": 3},
+        })
+        properties["repair_routing"] = _object({
+            "protocol": {"const": "plan-repair-routing/v1"},
+            "blockers": {"type": "array", "items": blocker},
+        })
     return _object(properties, ["items"])
 
 

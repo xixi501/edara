@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-11-11：Gate 0.5 多方向纪律与检索边界自动降级
+
+- `research_tree`：新根 Idea 接管焦点时同步把树状态置为 `active`；对当前已激活分支重复 `activate_path` 直接返回 `research_tree_path_active`；探索期只能在仍需评审或仍有科学修复配额的根方向之间切换，已 `eligible` 或修复耗尽的方向不再被切回。
+- `action_contract`：已 `eligible` 的候选方向在 Portfolio 选出 Winner 前禁止 `revise`/`reopen`；存在未审或待修复方向时禁止创建新方向（`idea_portfolio_active_direction_pending`）；`request_user_input` 在存在 `source_revision` 或其他可执行科学工作时关闭，避免检索限额耗尽后停机问用户。
+- 检索边界：`source_revision` 不再占用科学修复配额，未送审的 source-boundary 修订单独计数；配额/外部源耗尽且无可执行检索时，atom 标记为 `searched_bounded` 并交独立 Review 以已声明 limitation 裁决；source-bounded 修订只能引用已检索证据。
+- `research_scope`：candidate-first round 可冻结 `research_scope` 而无需 fresh 重算；portfolio 未显式指定时默认 `max_initial_queries=18`，并由 `ideabench_run` 透传到 round 与执行配置。
+
 ## 2026-11-10：Gate 0 多方向路由与本地恢复修复（X158/X70）
 
 - `research_tree`：portfolio 探索期新建的根 Idea 自动接管 Review 焦点，先前合格的根方向保持 `active`；允许在根 Idea 分支间切换。`select_candidate` 选出 winner 后自动把 `active_branch_id` 切回 winner 分支并追加 `select_portfolio_winner` 事件，winner 不再被“最后探索分支”锁死。

@@ -647,7 +647,13 @@ def _request(value):
     elif 'input_document_sha256s' in value or 'fresh_search_allowance' in value:
         raise FrameworkError('research_round_processing_invalid','Fresh input/allowance fields require explicit full recomputation')
     if value.get('research_scope') is not None and policy != FRESH_PROCESSING:
-        raise FrameworkError('research_round_scope_invalid', 'Focused research scope requires fresh-derived processing')
+        if value['evidence_search_policy'] != CANDIDATE_PROTOCOL:
+            raise FrameworkError('research_round_scope_invalid', 'Focused research scope requires fresh-derived processing')
+        # Candidate-first rounds use the same frozen scope for topic and atom
+        # query allowances without re-deriving a fresh source corpus.
+        from . import research_scope
+        value['research_scope'] = research_scope.for_policy(
+            research_scope.validate(value['research_scope']), value['evidence_search_policy'])
     return value
 
 

@@ -1396,3 +1396,149 @@ def test_zero_eligible_directions_clean_exhaustion(research):
         assert expansion and all(not item.enabled for item in expansion)
         assert any("idea_portfolio_exhausted" in item.blocking_reasons for item in expansion)
         assert view["idea_portfolio"]["portfolio_exhausted"] is True
+
+
+def test_eligible_direction_is_locked_while_new_direction_remains_offered(research):
+    from edara.framework.policy import research_tree as tree
+
+    stack, db, service, contract, science, mandate, _ = _tree_configured(research)
+    with stack:
+        first = _tree_idea(service, contract, db, "idea-1", "measurement")
+        assert approve(db, service, first, key="lock-review-1")["qualification"] == "eligible"
+        assert tree.view(db.conn)["status"] == "active"
+        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
+        offers = offers_from_view(view)
+        focus = [
+            item for item in offers
+            if item.action == "focus_candidate" and item.operation == "activate_path"
+            and item.target_version == first["version_id"]
+        ]
+        assert focus and not focus[0].enabled
+        assert "research_tree_path_active" in focus[0].blocking_reasons
+        revisions = [
+            item for item in offers
+            if item.action == "author_artifact" and item.artifact_kind == "idea"
+            and item.target_version == first["version_id"]
+            and item.operation in {"revise", "reopen"}
+        ]
+        assert revisions and all(not item.enabled for item in revisions)
+        assert any("idea_portfolio_candidate_already_eligible" in item.blocking_reasons
+                   for item in revisions)
+        create = [
+            item for item in offers
+            if item.action == "author_artifact" and item.artifact_kind == "idea"
+            and item.operation == "create"
+        ]
+        assert len(create) == 1 and create[0].enabled
+
+
+def _source_recovery_view(service, contract, version, parent):
+    from edara.framework.domain.live import FocusedResearchScope
+
+    scope = FocusedResearchScope().model_dump(mode="json")
+    scope["protocol"] = "edara.research-scope/candidate-v1"
+    usage = {"queries": 24, "rounds": 1, "reads": 2, "evaluations": 1,
+             "latest_verdict": "needs_more"}
+    qualification = {
+        "review_completed": False,
+        "review_bundle_id": None,
+        "qualification": "undetermined",
+        "blocking_reasons": [{"code": "atom_search_technical_pending"}],
+        "search_obligations": {
+            "atoms": {"targets": [{"atom_id": "atom-1", "atom_sha256": "a" * 64,
+                                   "completed": False}], "unbound": []},
+            "dependency_paths": [],
+        },
+    }
+    candidate = {
+        "version_id": version["version_id"],
+        "artifact_id": version["artifact_id"],
+        "content_hash": version["content_hash"],
+        "operator": version["payload"].get("operator"),
+        "revision_number": version["revision_number"],
+        "repairs_used": 1,
+        "source_revisions": 0,
+        "review_completed": False,
+        "qualification": "undetermined",
+    }
+    return {
+        "budget": {"available_microusd": 100000},
+        "search_recovery_protocol": "candidate-source-revision/v2",
+        "pending_author_reviews": [{
+            "version_id": version["version_id"], "kind": "idea",
+            "qualification": qualification, "review_binding": {"version_id": version["version_id"]},
+        }],
+        "technical_pending": [],
+        "research_scope": scope,
+        "core_evidence_budget": {"stage": {"queries": 0, "reads": 0}, "usage": {"atom-1": usage}},
+        "search_obligations": {
+            "author_basis": {"evidence": {"ev-1": {"search_completed": True}}},
+        },
+        "task_failures": [],
+        "idea_portfolio": {
+            "candidates": [candidate],
+            "config": {"repair_limit_per_lineage": 1},
+            "direction_target": 3,
+        },
+        "research": {
+            "artifacts": [{**version, "eligibility": {
+                "review_completed": False, "qualification": "undetermined",
+                "blocking_reasons": [{"code": "atom_search_technical_pending"}],
+            }}],
+            "current_selection": None,
+        },
+        "mandate": {"allowed_actions": ["author_artifact", "review_version",
+                                         "request_user_input"], "idea_portfolio": {}},
+        "plan_repair_routing": {},
+        "topic_core": {},
+        "search_obligations_protocol": "idea-first-evidence/v3",
+    }
+
+
+def test_search_limit_recovery_blocks_user_decision_and_opens_revision_or_review(research):
+    from edara.framework.policy.action_contract import binding_errors
+    from edara.framework.policy.search_obligations import source_revision
+
+    db, service, contract = research
+    first = service.create_version(
+        idea_request(contract, artifact="idea-1", key="recovery-parent")
+    )
+    revised = service.create_version(
+        idea_request(contract, artifact="idea-1", head=first["version_id"],
+                     key="recovery-revision", payload={**first["payload"],
+                     "mechanism": "A source-bounded revision keeps the same direction."})
+    )
+    version = service.get_version(revised["version_id"])
+    view = _source_recovery_view(service, contract, version, first)
+    recovery = source_revision(view, version["version_id"])
+    assert recovery and recovery["searched_evidence_ids"] == ["ev-1"]
+    request = binding_errors("request_user_input", None, "request", None, (), view)
+    assert "candidate_source_revision_available" in request
+    revise = binding_errors("author_artifact", "idea", "revise",
+                            version["version_id"], (first["version_id"],), view)
+    assert "idea_portfolio_repair_limit" not in revise
+    review = binding_errors("review_version", "idea", "review", version["version_id"], (), view)
+    assert "atom_search_technical_pending" not in review
+    assert review == []
+
+
+def test_new_direction_waits_for_the_current_direction_review(research):
+    stack, db, service, contract, science, mandate, _ = _tree_configured(research)
+    with stack:
+        first = _tree_idea(service, contract, db, "idea-1", "measurement")
+        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
+        create = [
+            item for item in offers_from_view(view)
+            if item.action == "author_artifact" and item.artifact_kind == "idea"
+            and item.operation == "create"
+        ]
+        assert len(create) == 1 and not create[0].enabled
+        assert "idea_portfolio_active_direction_pending" in create[0].blocking_reasons
+        assert approve(db, service, first, key="sequence-review-1")["qualification"] == "eligible"
+        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
+        create = [
+            item for item in offers_from_view(view)
+            if item.action == "author_artifact" and item.artifact_kind == "idea"
+            and item.operation == "create"
+        ]
+        assert len(create) == 1 and create[0].enabled

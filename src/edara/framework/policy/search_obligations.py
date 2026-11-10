@@ -219,6 +219,34 @@ def required_atoms(conn, basis):
     return list(targets.values()), sorted(set(unresolved))
 
 
+def _search_boundary(conn, atom_id):
+    """Return the frozen reason that makes further atom search impossible."""
+    from .research_scope import current as current_scope, core_usage, stage_usage, query_contract
+    from .research_scope import topic_query_usage, topic_query_contract
+    from . import research_rounds
+    scope = current_scope(conn)
+    if not scope:
+        return None
+    usage = core_usage(conn, atom_id)
+    bounds = query_contract(scope, usage, stage_usage(conn))
+    if (bounds.get("blocking_reason") in {"atom_evidence_query_limit", "atom_evidence_core_round_limit"}
+            and (usage["queries"] > 0 or usage["rounds"] > 0)):
+        return bounds["blocking_reason"]
+    topic = topic_query_contract(scope, topic_query_usage(conn, research_rounds.scope_id(conn)))
+    if topic.get("blocking_reason") == "topic_search_query_limit":
+        # The whole topic allowance is gone; even an unstarted atom cannot buy
+        # another query in this round.
+        return "topic_search_query_limit"
+    if usage["queries"] > 0 and has_table(conn, "jobs"):
+        exhausted = row(conn, "SELECT 1 AS present FROM jobs WHERE kind='scout_query' AND status='failed' "
+                              "AND (error LIKE '%429%' OR error LIKE '%403%') "
+                              "AND json_extract(payload,'$.search_input.evidence_target.atom_id')=? LIMIT 1",
+                        (atom_id,))
+        if exhausted:
+            return "source_task_exhausted"
+    return None
+
+
 @memoized_read
 def _atom_status(conn, binding, *, policy=None):
     from ..execution.retained_liabilities import unresolved
@@ -293,6 +321,14 @@ def _atom_status(conn, binding, *, policy=None):
     elif technical:
         result.update(status='atom_search_technical_pending', blocking_reasons=['atom_search_technical_pending'])
     result['completed'] = result['status'] == 'searched'
+    if not result['completed'] and (technical or pending or unknown):
+        boundary = _search_boundary(conn, binding['atom_id'])
+        if boundary:
+            # The search cannot continue and no executable evidence offer
+            # remains. The draft proceeds to independent Review with its
+            # declared limitations instead of a user decision or endless wait.
+            result.update(status='searched_bounded', completed=True, blocking_reasons=[],
+                          bounded_by_search_limit=boundary)
     return result
 
 
@@ -309,7 +345,7 @@ def basis_projection(conn, basis, *, required=True, policy=None):
         reasons.append('technical_basis_unbound')
     reasons.extend(code for state in states for code in state['blocking_reasons'])
     reasons = list(dict.fromkeys(reasons))
-    completed = sum(s['status'] == 'searched' for s in states)
+    completed = sum(s['status'] in {'searched', 'searched_bounded'} for s in states)
     return {'protocol': policy, 'status': reasons[0] if reasons else 'ready', 'topic_search': topic,
             'atoms': {'required': len(states), 'completed': completed, 'pending': len(states) - completed,
                       'targets': states, 'unbound': unresolved}, 'blocking_reasons': reasons,
@@ -585,11 +621,14 @@ def author_basis_projection(conn, view):
         return _deferred_author_basis(view,core)
     def summarize(value):
         draft = current_policy(conn) == CANDIDATE_PROTOCOL
+        bounded = [a['atom_id'] for a in value['atoms']['targets']
+                   if a.get('bounded_by_search_limit')]
         return {'ready': draft or not value['blocking_reasons'],
                 'atom_ids': [a['atom_id'] for a in value['atoms']['targets']],
                 'blocking_reasons': [] if draft else value['blocking_reasons'],
                 **({'search_completed': not value['blocking_reasons'],
-                    'unsearched_atom_ids': [a['atom_id'] for a in value['atoms']['targets'] if not a['completed']]}
+                    'unsearched_atom_ids': [a['atom_id'] for a in value['atoms']['targets'] if not a['completed']],
+                    'bounded_atom_ids': bounded}
                    if draft else {}),
                 'binding_fingerprint': digest(value)}
     evidence = {}
@@ -604,9 +643,17 @@ def author_basis_projection(conn, view):
         version = service.get_version(item['version_id'])
         if version:
             versions[version['version_id']] = summarize(basis_projection(conn, version))
+    ready = sorted(k for k, v in evidence.items() if v['ready'])
+    # When another evidence item already has a completed search, do not put a
+    # search-bound atom back into the default revision menu. The existing draft
+    # and its Review may still cite it; this only stops re-selection.
+    if any(v.get('search_completed') and not v.get('bounded_atom_ids')
+           for v in evidence.values()):
+        ready = [identity for identity in ready
+                 if not evidence[identity].get('bounded_atom_ids')]
     return {'protocol': 'author-basis/v1', 'evidence': evidence, 'versions': versions,
             'available_evidence_count': len(evidence),
-            'ready_evidence_ids': sorted(k for k, v in evidence.items() if v['ready'])}
+            'ready_evidence_ids': ready}
 
 
 def author_offer_basis(view, *, target=None, parents=()):

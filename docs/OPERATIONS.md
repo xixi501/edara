@@ -8,6 +8,8 @@ Policy 菜单在三个方向已创建、各自 Review 已终止、待修复方�
 
 三方向修完后若零 eligible，或精确候选集的 portfolio review 已失败且没有剩余合法选择，`idea_portfolio` 状态标记 `portfolio_exhausted=true` 并给出 `exhaustion_reason`。此时 `seek_evidence`／`admit_evidence`／`assess_evidence` 扩张 Offer 带 `idea_portfolio_exhausted` 阻塞诊断，Policy 只能使用 `conclude`、`inspect` 与用户决策出口，不得继续用补证空转消耗预算。
 
+已 `eligible` 的候选在 winner 选出前不得被 `revise`/`reopen` 改写；当前方向未审完或仍有修复配额时，创建新方向返回 `idea_portfolio_active_direction_pending`。检索限额或外部源 429/403 耗尽且无可执行检索 Offer 时，`request_user_input` 被 `candidate_source_revision_available`/`independent_work_remaining` 拦截；系统将受限 atom 记为 `searched_bounded`，以 source-bounded 修订（只可引用已检索证据）或直接独立 Review 自动闭环，不再停在 `needs_user_decision`。portfolio 未显式配置 `research_scope` 时，candidate-first round 默认 `max_initial_queries=18`。
+
 `priority-dfs/v1` 与 portfolio 同时启用时，新根 Idea 自动成为 Review 焦点，旧 eligible 根方向保持 active；Policy 也可在探索期于根 Idea 分支间切换。`select_candidate` 成功后树自动把 active 分支切回 winner，并记录 `select_portfolio_winner` 事件，随后才可创建 Method。
 
 第一个候选即使已经 eligible，也不能触发单路模式下的“已有合格前沿，禁止新 Idea”限制。portfolio 在达到三方向前应继续创建不同 lineage/operator 的候选；这里的放开只取消错误的前沿短路，不放宽候选容量、科学 Review 或最终 receipt winner 选择。

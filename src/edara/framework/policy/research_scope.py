@@ -9,6 +9,7 @@ from ..execution.store import has_table, row, rows
 
 PROTOCOL = "edara.research-scope/focused-v1"
 CANDIDATE_SCOPE = "edara.research-scope/candidate-v1"
+PORTFOLIO_INITIAL_QUERIES = 18
 
 
 def for_policy(value, policy):
@@ -42,6 +43,15 @@ def current(conn, *, round_id=None):
     saved = research_rounds.get(conn, identity) if identity else None
     value = (saved or {}).get("request", {}).get("research_scope")
     return for_policy(value, research_rounds.effective_policy(conn, identity))
+
+
+def portfolio_default(value=None):
+    """Three Idea directions need a wider initial topic query allowance."""
+    if value is not None:
+        return value
+    result = FocusedResearchScope().model_dump(mode="json")
+    result["max_initial_queries"] = PORTFOLIO_INITIAL_QUERIES
+    return result
 
 
 def from_config(config):

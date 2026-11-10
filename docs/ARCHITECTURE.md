@@ -8,6 +8,8 @@ portfolio 模式下，已有一条 eligible 路线不得关闭新的独立 Idea 
 
 `priority-dfs/v1` 与 portfolio 同时启用时，新建的独立根 Idea 分支自动成为当前 Review 焦点，先前已合格的根方向保持 `active` 而不被标记为 `abandoned`；探索期允许在根 Idea 分支之间切换焦点。`select_candidate` 选出确定性 winner 后，同一动作把树的 `active_branch_id` 切回 winner 分支并追加 `select_portfolio_winner` 路由事件，因此 winner 不必是最后探索的分支也能继续创建 Method。
 
+已 `eligible` 的候选方向在 winner 选出前受保护：重复激活当前路径、`revise`/`reopen` 已合格候选、或在当前方向尚未审完/修完时创建新方向都会被行动合同拒绝。检索配额或外部源耗尽且已无可执行 `seek_evidence` 时，系统不向用户停机：受限 atom 标记为 `searched_bounded`，草案以已声明 limitation 进入独立 Review；未送审的 source-boundary 修订不占科学修复配额，且修订只能引用已检索证据。candidate-first round 可冻结 `research_scope`，portfolio 默认将 `max_initial_queries` 放宽到 18。
+
 候选先各自走既有 `stage-rubrics/v7` Idea Review。可修复候选在每个 lineage 内最多修订一次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
 
 `idea-portfolio-receipt/v1` 固化候选 hash、匿名映射、packet/response hash、独立 reviewer profile、调用回执、费用、方向组、frontier、`Trusted Yield@3` 和 winner。`novelty_bottleneck` 与 `actionability_bottleneck` 取各自子项最小值；frontier 目标使用 `min(novelty, actionability)`、novelty、information gain、已记录候选成本和稳定 hash。没有候选通过既有 Review 且无已支撑 hard fail 时不得选择；新颖性低于目标时仍可选 frontier 最优者，但必须标记 `novelty_limited`。`select_candidate` 必须携带当前 receipt，且目标只能是确定性 winner。reviewer 失败、unknown、格式错误或预算中止不产生 receipt，也不会被自动重发。

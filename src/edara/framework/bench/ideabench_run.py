@@ -91,13 +91,20 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
         round_key = 'ideabench-round:'+case_id
         round_record = research_rounds.active(db.conn)
         if round_record is None:
-            preview = research_rounds.preview(db.conn, {
+            from ..policy import research_scope
+            request = {
                 'expected_topic_contract_version':contract_version,
                 'expected_mandate_version':PolicyScienceService(db.conn).mandate()['mandate_version'],
                 'evidence_search_policy':SEARCH_POLICY,
                 'completion_target':config['research_tree']['completion_target'],
                 'material_carryover':{'paper_ids':[], 'document_sha256s':seed_hashes},
-                'reason':reason})
+                'reason':reason}
+            scope = config.get('research_scope')
+            if scope is None and config.get('idea_portfolio'):
+                scope = research_scope.portfolio_default()
+            if scope is not None:
+                request['research_scope'] = scope
+            preview = research_rounds.preview(db.conn, request)
             with execution_scope(db, kind='research_round_start', source='cli', actor='ideabench',
                                  config={'mode':'local'}, budget_microusd=0, idempotency_key=round_key) as execution:
                 round_record = research_rounds.start(db.conn, preview, idempotency_key=round_key,
@@ -126,7 +133,9 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
             publish(Path(artifact_root)/'rubric-adoption.json', receipt)
         if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
             raise FrameworkError('benchmark_attempt_changed', 'Case rubric adoption differs from its frozen configuration')
-        config = {**config, 'round_id':round_record['round_id']}
+        effective_scope = (round_record.get('request') or {}).get('research_scope')
+        config = {**config, 'round_id':round_record['round_id'],
+                  **({'research_scope': effective_scope} if effective_scope is not None else {})}
         publish(Path(artifact_root)/'policy-config.json', config)
         return config
     finally:

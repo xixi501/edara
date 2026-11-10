@@ -284,10 +284,16 @@ def offers_from_view(view):
             if recovery:
                 params = {**(params or {}), 'source_recovery': recovery}
             basis = author_offer_basis(view, target=target, parents=parents)
+            permitted = (set(recovery['searched_evidence_ids'])
+                         if recovery else None)
             if basis is not None:
                 reasons.extend(basis['blocking_reasons'])
                 params = {**(params or {}), 'author_basis': basis}
-                permitted = set(basis['ready_evidence_ids'])
+                if permitted is None:
+                    permitted = set(basis['ready_evidence_ids'])
+            if permitted is not None:
+                # A source-bounded revision may cite only already searched
+                # evidence, never the atom whose search cannot continue.
                 action_catalog = {alias: item for alias, item in catalog.items()
                                   if item['kind'] != 'evidence' or item['id'] in permitted}
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)

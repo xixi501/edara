@@ -186,6 +186,26 @@ def _portfolio_unselected(conn):
     return idea_portfolio.selected_receipt(conn, ResearchService(conn)) is None
 
 
+def _root_switch_available(conn, branch):
+    """Only a root Idea that still needs its own review may take the focus."""
+    from ..research import idea_portfolio
+    from .science import PolicyScienceService
+    config = idea_portfolio.config_from_mandate(PolicyScienceService(conn).mandate())
+    if not config or branch['kind'] != 'idea' or branch['parent_id'] is not None:
+        return False
+    service = ResearchService(conn)
+    head = service.head(branch['artifact_id'])
+    if not head:
+        return False
+    qualification = service.eligibility(head['version_id'])
+    if not qualification.get('review_completed'):
+        return True
+    if qualification.get('qualification') == 'eligible':
+        return False
+    repairs, _ = idea_portfolio.repair_history(service, head)
+    return repairs < config.repair_limit_per_lineage
+
+
 def _path(branches, leaf):
     path = []
     while leaf:
@@ -218,6 +238,8 @@ def view(conn):
                           for v in heads if v['kind'] == branch['kind'] for d in v['dependencies']},
                       qualifications={v['version_id']: service.eligibility(v['version_id']) for v in heads},
                       evidence_refs=sorted({e['evidence_id'] for v in heads for e in v['evidence']}))
+        branch['root_switch_available'] = bool(
+            _portfolio_unselected(conn) and _root_switch_available(conn, branch))
         order = cursor['priority'].get(branch['parent_id'] or 'root', [])
         branch.update(parent_branch_id=branch['parent_id'], status=branch['state'],
                       version_id=(heads[-1]['version_id'] if heads else None),
@@ -411,6 +433,7 @@ def register_version(conn, version, origin_version_id=None, fork=False):
             cursor = current_cursor(conn)
             cursor['active_branch_id'] = identity
             cursor['states'][identity] = 'active'
+            cursor['status'] = 'active'
             cursor['revision'] = int(cursor.get('revision') or 0) + 1
             _write_cursor(conn, cursor)
     return identity
@@ -595,9 +618,9 @@ def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), p
         if not branch or len(reason.strip()) < 3:
             raise FrameworkError('research_tree_branch_invalid', 'Choose a persisted route and record its scientific basis')
         current = cursor['active_branch_id']
-        root_switch = bool(
-            _portfolio_unselected(conn)
-            and branch['kind'] == 'idea' and branch['parent_id'] is None)
+        if current == branch_id and cursor['status'] == 'active':
+            raise FrameworkError('research_tree_path_active', 'The chosen route already owns the active research path')
+        root_switch = _root_switch_available(conn, branch)
         if current and current != branch_id and branch['parent_id'] != current and not root_switch:
             raise FrameworkError('research_tree_path_active', 'Finish or scientifically backtrack the current path before another route')
         if cursor['states'].get(branch_id) in {'abandoned', 'exhausted'}:
@@ -781,9 +804,11 @@ def action_errors(state, decision):
         if params.get('tree_operation') == 'backtrack':
             return [] if state['active_branch_id'] else ['research_tree_branch_invalid']
         branch = next((b for b in state['branches'] if decision.get('target_version') in b['current_version_ids']), None)
-        root_switch = bool(
-            state.get('portfolio_unselected') and branch
-            and branch['kind'] == 'idea' and branch['parent_id'] is None)
+        if (branch and state.get('active_branch_id') == branch['branch_id']
+                and state.get('status') == 'active'):
+            return ['research_tree_path_active']
+        root_switch = bool(state.get('portfolio_unselected') and branch
+                           and branch.get('root_switch_available'))
         states = {'unexplored', 'invalidated', 'active'} if root_switch else {'unexplored', 'invalidated'}
         if (not branch or branch['state'] not in states
                 or (state['active_branch_id'] and branch['parent_id'] != state['active_branch_id']

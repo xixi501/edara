@@ -188,11 +188,62 @@ def review_complete(research, version: dict) -> bool:
     return bool(research.eligibility(version["version_id"]).get("review_completed"))
 
 
+def _reviewed_parent(research, version_id: str, cache: dict) -> bool:
+    """Whether an ancestor version already completed an independent Review.
+
+    A revision made before any Review exists is a source-boundary revision and
+    does not consume the per-lineage scientific repair quota. Any post-Review
+    revision does, regardless of the verdict that triggered it.
+    """
+    if version_id in cache:
+        return cache[version_id]
+    conn = research.conn
+    found = False
+    if has_table(conn, "research_review_bundles"):
+        from .reviews import evaluate_bundle
+
+        for saved in conn.execute(
+            "SELECT bundle_id FROM research_review_bundles "
+            "WHERE json_extract(binding_json,'$.version_id')=? ORDER BY rowid DESC",
+            (version_id,),
+        ):
+            assessment = evaluate_bundle(conn, saved["bundle_id"])
+            if assessment.get("review_completed"):
+                found = True
+                break
+    cache[version_id] = found
+    return found
+
+
+def repair_history(research, version: dict) -> tuple[int, int]:
+    """Scientific repairs and pre-review source revisions are different budgets.
+
+    Only a revision whose immediate parent completed an independent Review with
+    a non-pass outcome consumes ``repair_limit_per_lineage``. Revisions made to
+    escape exhausted source searches before any Review are bounded separately.
+    """
+    scientific = source = 0
+    cache: dict = {}
+    seen: set[str] = set()
+    parent_id = version.get("parent_version_id")
+    while parent_id and parent_id not in seen:
+        seen.add(parent_id)
+        parent = research.get_version(parent_id)
+        if not parent:
+            break
+        if _reviewed_parent(research, parent_id, cache):
+            scientific += 1
+        else:
+            source += 1
+        parent_id = parent.get("parent_version_id")
+    return scientific, source
+
+
 def _candidate_rows(research, candidates: list[dict], config: IdeaPortfolioConfig):
     rows, repairs_remaining = [], []
     for version in candidates:
         qualification = research.eligibility(version["version_id"])
-        repairs = max(0, int(version["revision_number"]) - 1)
+        repairs, source_revisions = repair_history(research, version)
         row = {
             "version_id": version["version_id"],
             "artifact_id": version["artifact_id"],
@@ -200,6 +251,7 @@ def _candidate_rows(research, candidates: list[dict], config: IdeaPortfolioConfi
             "operator": version["payload"].get("operator"),
             "revision_number": version["revision_number"],
             "repairs_used": repairs,
+            "source_revisions": source_revisions,
             "review_completed": bool(qualification.get("review_completed")),
             "qualification": qualification.get("qualification"),
             "review_bundle_id": qualification.get("review_bundle_id"),

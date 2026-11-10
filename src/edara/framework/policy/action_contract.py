@@ -609,6 +609,26 @@ def plan_rq_ids(proposal):
     return sorted(payload.get("rq_coverage", {}))
 
 
+def _independent_science_available(view):
+    """Conservative pure check used only to suppress a premature user request."""
+    portfolio = view.get('idea_portfolio') or {}
+    if portfolio.get('review_ready') or portfolio.get('selection_ready'):
+        return True
+    if any(item.get('review_binding') for item in view.get('pending_author_reviews', [])):
+        return True
+    mandate = view.get('mandate') or {}
+    if mandate.get('idea_portfolio'):
+        return False
+    versions = view.get('research', {}).get('artifacts', [])
+    selected = (view.get('research', {}).get('current_selection') or {}).get('version_id')
+    eligible_ideas = [v for v in versions if v.get('kind') == 'idea'
+                      and v.get('eligibility', {}).get('qualification') == 'eligible']
+    if eligible_ideas and (selected in {v['version_id'] for v in eligible_ideas} or not mandate.get('idea_portfolio')):
+        return True
+    return any(v.get('kind') in {'method', 'proposal'}
+               and v.get('eligibility', {}).get('qualification') == 'eligible' for v in versions)
+
+
 def binding_errors(action, kind, operation, target, parents, view):
     """Pure preconditions shared by Offer generation and final validation."""
     from .offers import reference_catalog
@@ -673,6 +693,12 @@ def binding_errors(action, kind, operation, target, parents, view):
         from .search_obligations import source_revision
         if any(source_revision(view, p['version_id']) for p in view.get('pending_author_reviews', [])):
             errors.append('candidate_source_revision_available')
+    if action == 'request_user_input':
+        from .search_obligations import source_revision
+        if any(source_revision(view, p['version_id']) for p in view.get('pending_author_reviews', [])):
+            errors.append('candidate_source_revision_available')
+        elif not plan_scope and _independent_science_available(view):
+            errors.append('independent_work_remaining')
     if action == 'conclude' and operation == 'preparation_ready':
         if not preparation_scope or not any(p.get('plan_version_id') == target for p in view.get('experiments', {}).get('preparations', [])):
             errors.append('preparation_incomplete')
@@ -682,8 +708,13 @@ def binding_errors(action, kind, operation, target, parents, view):
         if action == 'author_artifact' and not search_work.get('topic_search', {}).get('completed'):
             errors.append('topic_search_required')
         if action == 'review_version' and version:
+            from .search_obligations import source_revision
+            recovery = source_revision(view, target)
+            codes = {'topic_search_required', 'atom_search_required', 'technical_basis_unbound',
+                     'atom_search_technical_pending', 'atom_search_unknown'}
             errors.extend(x.get('code') for x in version.get('eligibility', {}).get('blocking_reasons', [])
-                          if isinstance(x, dict) and x.get('code') in {'topic_search_required', 'atom_search_required', 'technical_basis_unbound', 'atom_search_technical_pending', 'atom_search_unknown'})
+                          if isinstance(x, dict) and x.get('code') in codes
+                          and not (recovery and x.get('code', '').startswith('atom_search')))
     core = view.get('topic_core') or {}
     needs_core = action == 'author_artifact' or (action == 'assess_evidence' and
         view.get('task_constraint_protocol') in {'mainline-task/v2', TASK_CONSTRAINT_PROTOCOL})
@@ -715,6 +746,10 @@ def binding_errors(action, kind, operation, target, parents, view):
                 errors.append('candidate_capacity')
             if portfolio and portfolio.get('initial_candidate_count', 0) >= portfolio.get('direction_target', 3):
                 errors.append('idea_portfolio_direction_limit')
+            if portfolio and (
+                    any(not item.get('review_completed') for item in portfolio.get('candidates', []))
+                    or bool(portfolio.get('repairs_remaining'))):
+                errors.append('idea_portfolio_active_direction_pending')
         if kind == 'idea' and target and portfolio:
             current = next((item for item in portfolio.get('candidates', [])
                             if item.get('version_id') == target), None)
@@ -724,9 +759,17 @@ def binding_errors(action, kind, operation, target, parents, view):
                 and target == portfolio.get('winner_version_id')
                 and target == selected
             )
-            if (current and current.get('repairs_used', 0) >= portfolio.get('config', {}).get('repair_limit_per_lineage', 1)
+            if (current and current.get('review_completed')
+                    and current.get('qualification') == 'eligible'
                     and not winner_reopen):
+                errors.append('idea_portfolio_candidate_already_eligible')
+            recovery = source_revision(view, target)
+            if (current and current.get('repairs_used', 0) >= portfolio.get('config', {}).get('repair_limit_per_lineage', 1)
+                    and not winner_reopen
+                    and not recovery):
                 errors.append('idea_portfolio_repair_limit')
+            if recovery and current and int(current.get('source_revisions') or 0) >= 1:
+                errors.append('idea_portfolio_source_revision_limit')
         if version and any(p.get('version_id') == target for p in view.get('technical_pending', [])):
             errors.append('recover_original_review')
         parent_kind = {'method': 'idea', 'proposal': 'method', 'experiment_plan': 'proposal'}.get(kind)

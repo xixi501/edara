@@ -41702,7 +41702,8 @@
       "implementation": {
         "boundary": "Offline fixed-provider and deterministic portfolio control only; live provider execution is deferred.",
         "commits": [
-          "0d37f14e29c4069e879a3c1683717fc2472d1f67"
+          "0d37f14e29c4069e879a3c1683717fc2472d1f67",
+          "e59eefe0bedf1ea59aa987e92a7103114fce7f79"
         ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
@@ -41742,18 +41743,19 @@
         ]
       },
       "result": {
-        "bound_commit": "0d37f14e29c4069e879a3c1683717fc2472d1f67",
+        "bound_commit": "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/idea-portfolio-offline-20261110.json",
         "schema_version": "edara.idea-portfolio-offline/v1",
-        "sha256": "bc6e70f0c7e0a5d125d2c494aed35bf3e07a23f966d0c833898fe1d49f113ac9",
+        "sha256": "e9b21ebe9fd7fea8c9fa65a513f60b867f994fba921d5211045b6729534cdfdf",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
       "rollback": {
         "strategy": "git_revert",
         "commits": [
-          "0d37f14e29c4069e879a3c1683717fc2472d1f67"
+          "0d37f14e29c4069e879a3c1683717fc2472d1f67",
+          "e59eefe0bedf1ea59aa987e92a7103114fce7f79"
         ],
         "preserve_evidence": true
       }

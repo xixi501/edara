@@ -2,7 +2,7 @@
   "schema_version": "edara.idea-portfolio-offline/v1",
   "recorded_at_utc": "2026-11-10T00:00:00Z",
   "status": "passed",
-  "source_revision": "0d37f14e29c4069e879a3c1683717fc2472d1f67",
+  "source_revision": "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
   "protocol": "idea-portfolio/v1",
   "feature_id": "P333-X158",
   "offline_boundaries": true,
@@ -11,15 +11,15 @@
   "paid_runs_started": 0,
   "historical_runs_modified": false,
   "targeted_gate": {
-    "tests": 209,
-    "passed": 209,
+    "tests": 210,
+    "passed": 210,
     "failed": 0,
-    "duration_seconds": 60.17,
+    "duration_seconds": 98.60,
     "scope": "Idea portfolio, Policy Offer/action, Review, Plan tree/repair, IdeaBench and adjacent regression"
   },
   "feature_specific": {
-    "tests": 14,
-    "passed": 14,
+    "tests": 15,
+    "passed": 15,
     "failed": 0,
     "coverage": [
       "three distinct Idea directions and operators",
@@ -28,6 +28,8 @@
       "trust hard fail and duplicate/variant collapsing",
       "novelty-limited frontier winner",
       "stale receipt and frontier mismatch rejection",
+      "order-independent candidate set binding",
+      "topic-contract and candidate Review state invalidation",
       "reviewer failure without automatic resend",
       "read-only receipt recomputation",
       "fake evidence-to-reviewed-Plan pipeline"

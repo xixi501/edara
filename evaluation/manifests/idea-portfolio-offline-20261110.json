@@ -2,7 +2,7 @@
   "schema_version": "edara.idea-portfolio-offline/v1",
   "recorded_at_utc": "2026-11-10T00:00:00Z",
   "status": "passed",
-  "source_revision": "pending-feature-commit",
+  "source_revision": "0d37f14e29c4069e879a3c1683717fc2472d1f67",
   "protocol": "idea-portfolio/v1",
   "feature_id": "P333-X158",
   "offline_boundaries": true,

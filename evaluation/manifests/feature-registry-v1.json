@@ -3,7 +3,7 @@
     {
       "feature_id": "P333-PLAN-ROUTING-V1",
       "title": "Typed Plan repair routing and external-limit delivery",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -41701,7 +41701,9 @@
       },
       "implementation": {
         "boundary": "Offline fixed-provider and deterministic portfolio control only; live provider execution is deferred.",
-        "commits": [],
+        "commits": [
+          "0d37f14e29c4069e879a3c1683717fc2472d1f67"
+        ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
           "src/edara/framework/policy/action_contract.py",
@@ -41739,10 +41741,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "0d37f14e29c4069e879a3c1683717fc2472d1f67",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/idea-portfolio-offline-20261110.json",
+        "schema_version": "edara.idea-portfolio-offline/v1",
+        "sha256": "bc6e70f0c7e0a5d125d2c494aed35bf3e07a23f966d0c833898fe1d49f113ac9",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "0d37f14e29c4069e879a3c1683717fc2472d1f67"
+        ],
         "preserve_evidence": true
       }
     }

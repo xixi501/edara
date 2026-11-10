@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -18,7 +19,9 @@ FENCED_RULE_VERSION = "json-fenced-object-notes/v1"
 OPEN_FENCED_RULE_VERSION = "json-open-fenced-object/v1"
 FIELD_HEADER_RULE_VERSION = "json-schema-field-header/v1"
 MAX_CLOSER_REMOVALS = 2
+MAX_CLOSER_INSERTIONS = 2
 MAX_CLOSER_CANDIDATES = 4096
+MAX_CONTRACT_CANDIDATES = 16384
 MAX_CONTENT_BYTES = 256 * 1024
 MAX_BOUNDARIES = 2048
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
@@ -491,9 +494,12 @@ def recover_redundant_closures(content: str) -> dict:
 def _shape_schema(schema, *, collection_selection=True):
     """Relax scalar constraints; retain only declared fields and container shape.
 
-    Conditional/not/pattern schemas are deliberately unsupported: deleting them
-    can strengthen a closed object by losing the fields they allowed. The shape
-    validator relaxes oneOf to anyOf without moving local reference paths.
+    Value-bearing keywords (``const``/``enum``/length or membership bounds) are
+    dropped: they can never select an insertion point. Conditional and
+    ``contains`` subschemas keep their projected structure so a frozen contract
+    such as a Pydantic wire model remains usable, while their values still do
+    not act as a repair oracle. Unsupported keywords that could move a local
+    reference or change ownership remain rejected.
     """
     annotations = {"title", "description", "default", "examples", "$comment", "$schema",
                    "deprecated", "readOnly", "writeOnly"}
@@ -508,7 +514,11 @@ def _shape_schema(schema, *, collection_selection=True):
         values |= {'contains', 'minContains', 'maxContains', 'unevaluatedProperties'}
     maps = {"properties", "$defs", "definitions"}
     lists = {"allOf", "anyOf", "oneOf", "prefixItems"}
-    children = {"items", "additionalProperties"}
+    single = {"items", "additionalProperties", "if", "then", "else"}
+    if collection_selection:
+        single = single | {"contains", "unevaluatedProperties"}
+    else:
+        values |= {"contains", "minContains", "maxContains", "unevaluatedProperties"}
     count = 0
 
     def project(node, depth=0):
@@ -518,14 +528,14 @@ def _shape_schema(schema, *, collection_selection=True):
             raise _error("Frozen schema exceeds the structural proof limit", "json_recovery_resource_limit")
         if isinstance(node, bool):
             return node
-        if not isinstance(node, dict) or set(node) - annotations - values - maps - lists - children - {"type", "required", "$ref"}:
+        if not isinstance(node, dict) or set(node) - annotations - values - maps - lists - single - {"type", "required", "$ref"}:
             raise _error("Frozen schema contains unsupported structural rules")
         if "$ref" in node and not (node["$ref"] == "#" or node["$ref"].startswith("#/")):
             raise _error("Structural proof requires frozen local schema references")
         result = {k: node[k] for k in ("type", "required", "$ref") if k in node}
         for key in maps & node.keys():
             result[key] = {name: project(child, depth + 1) for name, child in node[key].items()}
-        for key in children & node.keys():
+        for key in single & node.keys():
             result[key] = project(node[key], depth + 1)
         for key in lists & node.keys():
             result[key] = [project(child, depth + 1) for child in node[key]]
@@ -535,10 +545,12 @@ def _shape_schema(schema, *, collection_selection=True):
 
 
 def recover_contract_closure(content: str, schema: dict) -> dict:
-    """Prove one field binding under the ORIGINAL contract, adding one token only.
+    """Prove one field binding under the ORIGINAL contract, adding bounded closers.
 
-    This never validates scientific values or fills required content. The caller
-    must subsequently validate the full frozen schema, references and consumer.
+    At most :data:`MAX_CLOSER_INSERTIONS` adjacent closing containers may be
+    restored at one token boundary. This never validates scientific values or
+    fills required content. The caller must subsequently validate the full
+    frozen schema, references and consumer.
     """
     from jsonschema import Draft202012Validator, validators
     from referencing import Registry
@@ -547,6 +559,11 @@ def recover_contract_closure(content: str, schema: dict) -> dict:
     original_bytes, start, wrapper, body, positions = _source(content)
     shape = _shape_schema(schema)
     Draft202012Validator.check_schema(shape)
+    insertions = ["".join(chars) for size in range(1, MAX_CLOSER_INSERTIONS + 1)
+                  for chars in itertools.product("}]", repeat=size)]
+    if len(positions) * len(insertions) > MAX_CONTRACT_CANDIDATES:
+        raise _error("The insertion candidate limit prevents an exhaustive structural proof",
+                     "json_recovery_resource_limit")
 
     def no_remote(uri):
         raise NoSuchResource(ref=uri)
@@ -557,8 +574,8 @@ def recover_contract_closure(content: str, schema: dict) -> dict:
     syntax_trees, rejected, matches = set(), [], []
     syntactic_candidates = 0
     for offset in positions:
-        for char in ("}", "]"):
-            candidate = body[:offset] + char + body[offset:]
+        for chars in insertions:
+            candidate = body[:offset] + chars + body[offset:]
             try:
                 tree = _structure(candidate)
             except RecursionError as error:
@@ -577,27 +594,30 @@ def recover_contract_closure(content: str, schema: dict) -> dict:
                 failures = list(validator.iter_errors(value))
             except RecursionError as error:
                 raise _error("Schema nesting prevents a complete structural proof", "json_recovery_resource_limit") from error
+            restored = [{"offset": start + offset + index, "char": char} for index, char in enumerate(chars)]
             if failures:
-                rejected.append({"offset": start + offset, "char": char,
+                rejected.append({"offset": start + offset, "chars": chars,
                     "structural_errors": [{"path": list(e.absolute_path), "keyword": e.validator} for e in failures]})
                 continue
             if selected is not None and tree != structure:
                 raise _error("Frozen field structure still permits different JSON meanings", "json_recovery_ambiguous")
-            matches.append({"offset": start + offset, "char": char})
+            matches.append({"offset": start + offset, "chars": chars, "insertions": restored})
             # Equivalent adjacent closing tokens have one tree; prefer the last position.
-            selected, structure = (offset, char, candidate, value), tree
+            selected, structure = (offset, chars, candidate, value), tree
     if selected is None:
-        raise _error("No single closure satisfies the original field structure")
-    offset, char, candidate, result = selected
-    offset += start
-    repaired = content[:offset] + char + content[offset:]
+        raise _error("No bounded closure satisfies the original field structure")
+    offset, chars, candidate, result = selected
+    absolute = start + offset
+    repaired = content[:absolute] + chars + content[absolute:]
     encode = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     return {"result": result, "repaired_content": repaired, "proof": {
         "rule_version": SHAPE_RULE_VERSION, "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
         "repaired_sha256": hashlib.sha256(repaired.encode()).hexdigest(),
         "schema_sha256": hashlib.sha256(encode(schema)).hexdigest(),
         "shape_schema_sha256": hashlib.sha256(encode(shape)).hexdigest(),
-        "offset": offset, "offset_unit": "unicode_codepoint", "char": char,
+        "offset": absolute, "offset_unit": "unicode_codepoint", "char": chars[-1], "chars": chars,
+        "insertions": [{"offset": absolute + index, "char": char} for index, char in enumerate(chars)],
+        "minimal_edit_count": len(chars), "max_closer_insertions": MAX_CLOSER_INSERTIONS,
         "syntax_structures": len(syntax_trees), "syntactic_candidates": syntactic_candidates,
         "structural_candidates": 1, "equivalent_insertions": matches, "rejected_insertions": rejected,
         "exhaustive": True, "token_boundaries": len(positions), "wrapper": wrapper,

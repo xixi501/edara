@@ -460,3 +460,75 @@ def test_conflicting_duplicate_member_is_never_selected(db,monkeypatch,tail):
     op,sent,result,error=capture(db,monkeypatch,content='{"value":true,"value":'+tail+'}',contract=contract)
     assert isinstance(error,OutputIssue) and result is None
     assert preview_recovery(db.conn,op)['status']=='blocked' and len(sent)==1
+
+
+def _evidence_assessment_contract():
+    item = {
+        "additionalProperties": False,
+        "allOf": [{
+            "if": {"properties": {"verdict": {"enum": ["supports", "contradicts", "mixed"]}},
+                   "required": ["verdict"]},
+            "then": {"properties": {"evidence_refs": {"minItems": 1}}},
+        }],
+        "properties": {
+            "problem_ref": {"enum": ["p1", "p2"], "type": "string"},
+            "verdict": {"enum": ["supports", "contradicts", "mixed", "insufficient"], "type": "string"},
+            "evidence_refs": {"items": {"enum": ["e1", "e2"], "type": "string"},
+                              "minItems": 0, "type": "array"},
+            "reason": {"minLength": 3, "type": "string"},
+            "limitations": {"default": [], "items": {"type": "string"}, "type": "array"},
+        },
+        "required": ["problem_ref", "verdict", "reason"],
+        "type": "object",
+    }
+    schema = {
+        "$defs": {"EvidenceAssessmentWireItem": item},
+        "additionalProperties": False,
+        "properties": {"assessments": {
+            "allOf": [
+                {"contains": {"additionalProperties": True,
+                              "properties": {"problem_ref": {"const": "p1"}},
+                              "required": ["problem_ref"], "type": "object"}},
+                {"contains": {"additionalProperties": True,
+                              "properties": {"problem_ref": {"const": "p2"}},
+                              "required": ["problem_ref"], "type": "object"}},
+            ],
+            "items": {"$ref": "#/$defs/EvidenceAssessmentWireItem"},
+            "maxItems": 2, "minItems": 2, "type": "array",
+            "unevaluatedProperties": False,
+        }},
+        "required": ["assessments"],
+        "type": "object",
+    }
+    return OutputContract(role="policy_evidence_assessment", schema=schema,
+                          semantic_validator="policy_evidence_assessment/v1")
+
+
+def test_contract_closure_recovers_fenced_evidence_assessment_missing_two_closers(db, monkeypatch):
+    value = {"assessments": [
+        {"problem_ref": "p1", "verdict": "mixed", "evidence_refs": ["e1"],
+         "reason": "The source supports only a bounded form.", "limitations": []},
+        {"problem_ref": "p2", "verdict": "insufficient", "evidence_refs": [],
+         "reason": "Only author inference was available for generalization.",
+         "limitations": ["e2's saturation point may depend on dataset scale and task"]},
+    ]}
+    complete = json.dumps(value, ensure_ascii=False)
+    content = "```json\n" + complete[:-2] + "\n```"
+    contract = _evidence_assessment_contract()
+    operation_id, sent, result, error = capture(
+        db, monkeypatch, historical=True, content=content, contract=contract
+    )
+    assert isinstance(error, OutputIssue) and result is None
+    before = OperationService(db.conn).get(operation_id)
+    writes = db.conn.total_changes
+    preview = preview_recovery(db.conn, operation_id)
+    assert db.conn.total_changes == writes
+    assert preview["status"] == "ready"
+    assert preview["json_processor_version"] == JSON_CONTRACT_RECOVERY_PROCESSOR
+    assert preview["changes"][0]["rule_version"] == "json-contract-closure/v1"
+    assert preview["changes"][0]["chars"] == "]}"
+    assert preview["result"] == value
+    after = OperationService(db.conn).get(operation_id)
+    for key in ("raw", "attempts", "request", "original_processing"):
+        assert after[key] == before[key]
+    assert len(sent) == 1

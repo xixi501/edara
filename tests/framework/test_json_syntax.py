@@ -208,17 +208,31 @@ def test_oneof_shape_relaxation_retains_local_reference_locations():
     assert recovered["result"]["a"] == {"x": 1, "b": 2}
 
 
-@pytest.mark.parametrize("content", ['{"a":{"x":"missing}', '{"a":{"x":}', '{"a":{"x":1', '{"a":{"x":1,"unknown":"claim"}'])
+@pytest.mark.parametrize("content", ['{"a":{"x":"missing}', '{"a":{"x":}', '{"a":{"x":1,"unknown":"claim"}'])
 def test_contract_recovery_cannot_invent_values_or_discard_unknown_fields(content):
     with pytest.raises(FrameworkError):
         recover_contract_closure(content, closed({"a": closed({"x": {"type": "integer"}})}))
 
 
-def test_value_dependent_schema_is_not_a_structural_repair_oracle():
+def test_contract_recovery_restores_two_adjacent_missing_closers():
+    recovered = recover_contract_closure(
+        '{"a":{"x":1', closed({"a": closed({"x": {"type": "integer"}})})
+    )
+    assert recovered["repaired_content"] == '{"a":{"x":1}}'
+    assert recovered["result"] == {"a": {"x": 1}}
+    assert recovered["proof"]["chars"] == "}}"
+    assert recovered["proof"]["minimal_edit_count"] == 2
+
+
+def test_conditional_schema_projects_structure_without_using_its_value_constraints():
     schema = closed({"a": {"type": "object"}})
     schema["if"] = {"properties": {"verdict": {"const": "pass"}}}
-    with pytest.raises(FrameworkError, match="unsupported structural"):
-        recover_contract_closure('{"a":{"x":1,"b":2}', schema)
+    first = recover_contract_closure('{"a":{"x":1,"b":2}', schema)
+    other = json.loads(json.dumps(schema))
+    other["if"]["properties"]["verdict"]["const"] = "fail"
+    second = recover_contract_closure('{"a":{"x":1,"b":2}', other)
+    assert first["repaired_content"] == second["repaired_content"] == '{"a":{"x":1,"b":2}}'
+    assert first["proof"]["value_constraints_used"] is False
 
 
 def test_schema_resource_rebasing_cannot_change_field_ownership():

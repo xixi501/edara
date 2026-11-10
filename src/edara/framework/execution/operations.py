@@ -784,34 +784,48 @@ class OperationService:
             repaired = recover_field_header(captured['content'], OutputContract.model_validate(frozen).output_schema)
             processor_version = JSON_FIELD_HEADER_RECOVERY_PROCESSOR
         else:
+            resolved = False
             try:
                 repaired = recover_container_syntax(captured['content'])
+                resolved = True
             except FrameworkError as error:
                 if saved_processor == JSON_RECOVERY_PROCESSOR:
                     raise  # A persisted v1 proof never acquires a newer algorithm.
-                if error.code == 'json_recovery_ambiguous' and frozen:
+                contract_failure = None
+                if error.code in {'json_recovery_ambiguous', 'json_recovery_ineligible'} and frozen:
                     from .output_contract import OutputContract
                     contract = OutputContract.model_validate(frozen)
-                    repaired = recover_contract_closure(captured['content'],contract.model_dump(mode='json',by_alias=True)['schema'])
-                    processor_version = JSON_CONTRACT_RECOVERY_PROCESSOR
-                elif error.code == 'json_recovery_ineligible':
+                    try:
+                        repaired = recover_contract_closure(captured['content'], contract.model_dump(mode='json', by_alias=True)['schema'])
+                        processor_version = JSON_CONTRACT_RECOVERY_PROCESSOR
+                        resolved = True
+                    except FrameworkError as strict:
+                        if strict.code == 'json_recovery_resource_limit':
+                            raise
+                        contract_failure = strict
+                if not resolved and error.code == 'json_recovery_ambiguous':
+                    raise contract_failure or error
+                if not resolved:
+                    # A bounded missing-closure proof under the frozen field
+                    # structure is preferred; syntax-only deletions remain the
+                    # historical fallback for contracts that cannot be shaped.
                     try:
                         repaired = recover_redundant_closures(captured['content'])
                         processor_version = JSON_REDUNDANT_RECOVERY_PROCESSOR
+                        resolved = True
                     except FrameworkError as redundant:
                         if redundant.code != 'json_recovery_ineligible':
                             raise
                         try:
                             repaired = recover_empty_key_array_member(captured['content'])
                             processor_version = JSON_EMPTY_KEY_RECOVERY_PROCESSOR
+                            resolved = True
                         except FrameworkError as empty:
                             if empty.code != 'json_recovery_ineligible' or not frozen:
                                 raise
                             from .output_contract import OutputContract
                             repaired = recover_field_header(captured['content'], OutputContract.model_validate(frozen).output_schema)
                             processor_version = JSON_FIELD_HEADER_RECOVERY_PROCESSOR
-                else:
-                    raise
         interpretation = JSON_RECOVERY_CODES[processor_version]
         payload = {"result": repaired["result"], "syntax": repaired["proof"], "request_hash": captured["request_hash"],
                    "raw_hash": captured["raw_hash"], "original_processing_id": original["processing_id"],

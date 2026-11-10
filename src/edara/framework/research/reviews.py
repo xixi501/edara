@@ -15,6 +15,9 @@ from .models import POLICY_VERSION, TRANSITIONS
 from .policy import POLICIES, is_light, reviewer_count, blocking_finding
 from .store import canonical as _json, digest as _sha, require_research_job
 from ..execution.store import transaction as _write_transaction
+from .repair_routing import (
+    PROTOCOL as REPAIR_ROUTING_PROTOCOL,
+)
 
 
 VERDICTS = {"pass", "partial", "insufficient", "misaligned"}
@@ -171,6 +174,23 @@ A preparation/execution obligation may be due at plan_to_execution; it is not a 
 design rejection. A design obligation must still be due after the current transition.
 """
 
+PLAN_REPAIR_ROUTING_SYSTEM = """
+This Plan Review also reports repair_routing (plan-repair-routing/v1).
+For every non-pass item, add at least one blocker that routes each concrete required change:
+- plan_local: the current Plan can satisfy it by changing its own fields.
+- evidence_search: a bounded search or source admission is required before repair.
+- external_limit: only an exact external dataset, model revision, license, compute capability
+  or similar external binding remains unavailable after the supplied evidence/search state.
+- upstream_change: an exact supplied upstream version defines a requirement that makes every
+  compliant Plan impossible. Name that version, its editable affected_fields, and cite both
+  its payload field and the conflicting target/topic field in conflict_refs.
+- user_scope: the Topic or user constraints themselves conflict with the requested research.
+  Cite the topic scope/constraint and the conflicting target or upstream field.
+Use plan_local conservatively when the routing basis is incomplete. Routing never changes the
+scientific verdict, required_changes or qualification. Do not route a downstream implementation
+gap upstream unless the supplied upstream field is itself the cause of an impossibility.
+"""
+
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     for statement in SCHEMA.split(";"):
@@ -263,6 +283,8 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
         _fail('review_policy_invalid', 'Plan review purpose must match the exact version and system packet')
     if policy.get('review_change_protocol') != (packet.get('change_context') or {}).get('protocol'):
         _fail('review_policy_invalid','Change context must match the frozen review policy')
+    if policy.get('review_routing_protocol') != packet.get('review_routing_protocol'):
+        _fail('review_policy_invalid', 'Repair routing protocol must match the frozen Review packet')
     if packet.get("review_output_requirements") and policy.get("review_output_protocol") != "review-delivery/v1":
         _fail("review_policy_invalid", "Review delivery duties need their explicit output protocol")
     reviewers = policy.get("reviewers")
@@ -324,6 +346,8 @@ def _freeze_prompts(policy: dict) -> dict:
             reviewer_system += SYSTEM
     if policy.get('review_purpose') == 'plan_design/v1':
         reviewer_system += PLAN_DESIGN_SYSTEM
+    if policy.get('review_routing_protocol') == REPAIR_ROUTING_PROTOCOL:
+        reviewer_system += PLAN_REPAIR_ROUTING_SYSTEM
     if policy.get('review_change_protocol') == 'review-field-changes/v1':
         field_duty = (
             'For rubric items cite actual fields of responsible_version, including supplied upstream fields. '
@@ -490,10 +514,16 @@ def _validate_or_complete_references(db, client, raw, criteria, packet, *, job_i
 def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter: bool) -> dict:
     from .references import normalize_review_output
     raw = normalize_review_output(raw, packet)
+    if not arbiter:
+        from .repair_routing import normalize_review_output as normalize_repair_routing
+        raw = normalize_repair_routing(raw, packet)
+    top_level = {"items", "carried_limits"}
+    if packet.get('review_routing_protocol') == REPAIR_ROUTING_PROTOCOL:
+        top_level.add('repair_routing')
     if (not isinstance(raw, dict) or "items" not in raw or
-            not set(raw) <= ({"items"} if arbiter else {"items", "carried_limits"}) or
+            not set(raw) <= ({"items"} if arbiter else top_level) or
             not isinstance(raw["items"], dict)):
-        _fail("review_output_invalid", "Response must contain items and only optional future carried_limits")
+        _fail("review_output_invalid", "Response contains fields outside its frozen Review protocol")
     if set(raw["items"]) != set(criteria):
         _fail("review_output_invalid", "Review must cover the exact assigned criteria")
     evidence_ids = _evidence_ids(packet)
@@ -636,7 +666,16 @@ def _findings(bundle: dict, attempts: list[dict]) -> tuple[dict, list[str], list
     if len(reviewers) != reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION)):
         return items, conflicts, consensus_blockers
     for criterion in bundle["policy"]["required_criteria"]:
-        votes = [{"reviewer_id": row["reviewer_id"], **row["result"]["items"][criterion]} for row in reviewers]
+        votes = []
+        for row in reviewers:
+            vote = {"reviewer_id": row["reviewer_id"], **row["result"]["items"][criterion]}
+            if bundle["packet"].get('review_routing_protocol') == REPAIR_ROUTING_PROTOCOL:
+                vote["repair_routing"] = [
+                    route for route in
+                    (row["result"].get("repair_routing") or {}).get("blockers", [])
+                    if route.get("criterion") == criterion
+                ]
+            votes.append(vote)
         verdicts = {vote["verdict"] for vote in votes}
         items[criterion] = {"votes": votes, "passed": verdicts == {"pass"}}
         if len(verdicts) > 1:
@@ -719,7 +758,8 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
     result.update(review_policy_version=bundle["policy"].get("policy_version", POLICY_VERSION),
                   required_reviewers=required, completed_reviewers=0, review_completed=False,
-                  advisory_findings=[])
+                  advisory_findings=[],
+                  review_routing_protocol=bundle["packet"].get('review_routing_protocol'))
     result.update(job_id=bundle["job_id"], binding=bundle["binding"],
                   carried_limits=bundle["packet"].get("carried_limits", []))
     if bundle["status"] == "unavailable":

@@ -611,6 +611,8 @@ class ResearchService:
                 "required_criteria": criteria, "requirements": due, "carried_limits": future,
                 **({'review_purpose': 'plan_design/v1', 'readiness_requirements': readiness,
                     'unclassified_requirements': unclassified, 'requirement_interpretations': interpretations} if plan_design else {}),
+                **({'review_routing_protocol': 'plan-repair-routing/v1'}
+                   if version['kind'] == 'experiment_plan' else {}),
                 **({"review_output_requirements": review_duties,
                     "review_reference_sets": review_reference_sets(self.conn, version, review_duties)} if review_duties else {})}
         if version['kind']=='experiment_plan' and version['payload'].get('design_contract')=='plan-design/v2':
@@ -692,6 +694,7 @@ class ResearchService:
                 "carried_limits": packet["carried_limits"], "policy_version": strategy["policy_version"],
                 **({'review_purpose': packet['review_purpose']} if packet.get('review_purpose') else {}),
                 **({'review_change_protocol':packet['change_context']['protocol']} if packet.get('change_context') else {}),
+                **({'review_routing_protocol':packet['review_routing_protocol']} if packet.get('review_routing_protocol') else {}),
                 **({'candidate_evidence_protocol':packet['candidate_evidence']['protocol']} if packet.get('candidate_evidence') else {}),
                 **({'rubric_protocol':packet['canonical_rubrics']['protocol']} if packet.get('canonical_rubrics') else {}),
                 **({"required_reviewers": strategy["required_reviewers"], "auto_arbitrate": False} if is_light(strategy["policy_version"]) else {}),

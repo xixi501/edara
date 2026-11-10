@@ -146,7 +146,7 @@ def test_new_evidence_binds_schema_compiler_dispatch_and_one_existing_admission(
     ({'rq:rq-1': 'partial', 'grounding': 'insufficient'}, 'undetermined'),
     ({'grounding': 'insufficient'}, 'undetermined'),
 ])
-def test_downstream_scientific_failure_can_reopen_qualified_ancestor_without_erasing_review(
+def test_unrouted_downstream_failure_does_not_reopen_a_qualified_ancestor(
         research, overrides, qualification):
     observation = qualified(research)
     db, service, contract = research
@@ -161,16 +161,9 @@ def test_downstream_scientific_failure_can_reopen_qualified_ancestor_without_era
     assert not reopening.candidates(db.conn, idea['version_id'])  # Unreviewed text is not an independent finding.
     negative = approve(db, service, changed, overrides=overrides)
     assert negative['qualification'] == qualification and negative['review_completed']
-    source, = reopening.candidates(db.conn, idea['version_id'])
-    assert source['trigger_kind'] == 'review_finding' and source['trigger_ref'] == negative['review_bundle_id']
-    observation = view(research) | {'qualified_reopen_protocol': reopening.RESEARCH_PROTOCOL}
-    _, _, decision = reopened(observation, idea['version_id'], source, 'mechanism')
-    stored = reopening.source_for_basis(db.conn, decision.parameters['reopen_basis'])
-    assert stored['body']['binding']['version_id'] == changed['version_id']
+    assert reopening.candidates(db.conn, idea['version_id']) == []
     assert service.eligibility(idea['version_id']) == original_review
     assert service.eligibility(changed['version_id']) == negative
-    offers = offers_from_view(observation)
-    assert any(o.enabled and o.operation == 'revise' and o.target_version == changed['version_id'] for o in offers)
 
 
 def test_explicit_human_change_uses_existing_request_binding(research):

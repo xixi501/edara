@@ -605,6 +605,16 @@ def binding_errors(action, kind, operation, target, parents, view):
         return ['target_not_current']
     from .search_obligations import core_phase_errors
     version, errors = versions.get(target), core_phase_errors(view,action,operation)
+    routing = view.get('plan_repair_routing') or {}
+    route_action = routing.get('priority_action')
+    if route_action == 'user_scope' and action not in {'inspect', 'request_user_input'}:
+        errors.append('plan_user_scope_decision_required')
+    if (route_action == 'evidence_search' and action == 'author_artifact'
+            and kind == 'experiment_plan'):
+        errors.append('plan_evidence_search_required')
+    if (route_action == 'upstream_change' and action == 'author_artifact'
+            and kind == 'experiment_plan'):
+        errors.append('plan_upstream_change_required')
     if view.get('research_tree'):
         from .research_tree import action_errors
         errors.extend(action_errors(view['research_tree'], {'action': action, 'artifact_kind': kind,

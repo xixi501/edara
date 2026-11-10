@@ -236,6 +236,8 @@ v3 的合法推进路径围绕候选实际依赖：单篇下载失败记录为�
 
 广义研究树授权中的 Proposal→Plan 绑定是阶段交接，不缩减已授权的上游设计范围。新的 `research-tree-upstream-reopen/v1` 输入只允许在当前活动路径上，凭既有 qualified reopening 入口核验的新证据、独立下游 Review 或明确人类变更，重开合格 Idea/Method/Proposal。仍限原 allowed_artifact_kinds；普通 revise/fork、无新依据、非活动路径和窄 Plan-only 授权继续受阻。新上游版本必须重新独立评审，旧 Plan 因依赖失效而不能交付；正常阶段交接负责绑定新 Proposal，不改写旧授权、评审、费用或冻结菜单。
 
+Plan Review 的新路由协议不会授权任何新动作。Policy 先处理 `user_scope`，再自动回溯最近 `upstream_change`，然后才允许 Plan 局部修复和补证。只要仍有 `plan_local` 或 `evidence_search`，不得启动 `external_limits_exhausted`。只有所有 blocking finding 均被精确路由为外部限制、依赖闭包完整且搜索完成后，系统才发起一次 `external-limit-confirmation/v1` 作者任务；作者若产生新 Plan 必须重新审核，只有返回原 Plan 和 `evidence_needed` 才进入 `plan_delivered`。历史 packet 没有该协议时继续使用旧格式重放，不补写或重评。
+
 若上游修订后的当前阻塞意见存在于保存的观察，却未进入实际 Policy 请求，检查 `current_task` 是否仍指向资格为 `stale` 的旧 Plan。广义研究树的新观察不再应用该 Plan 的单阶段过滤，保留当前上游反馈和可选问题引用；原请求、评审、失败和费用均保留。通过既有暂停/恢复边界继续原运行，冻结步骤依旧消费其原观察，后续新步骤使用新观察；不得修改旧输入以伪装反馈已经送达。
 
 验收上游修订时，核对最早受影响节点是否形成新版本、该版本是否独立评审，以及绑定旧版本的 Proposal/Plan 是否保持 `stale`，直至各自更新依赖并重新评审。未受影响祖先不应被强制重写。Method 的历史 `eligible` 可能同时带有非阻塞意见，不等于材料可得性或所有测量细节都已通过；新的评审必须明确区分定义缺失与资源未取得，冻结的旧 Review 继续保留原指令和原判决。

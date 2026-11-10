@@ -357,6 +357,10 @@ Policy 精简观察保留原作者 `needs_policy` 的完整 `handoff`，包括�
 
 广义研究树授权中的 Proposal→Plan 绑定是阶段交接，不缩减已授权的上游设计范围。新的 `research-tree-upstream-reopen/v1` 输入只允许在当前活动路径上，凭既有 qualified reopening 入口核验的新证据、独立下游 Review 或明确人类变更，重开合格 Idea/Method/Proposal。仍限原 allowed_artifact_kinds；普通 revise/fork、无新依据、非活动路径和窄 Plan-only 授权继续受阻。新上游版本必须重新独立评审，旧 Plan 因依赖失效而不能交付；正常阶段交接负责绑定新 Proposal，不改写旧授权、评审、费用或冻结菜单。
 
+新冻结的 Plan Review 使用 `plan-repair-routing/v1`。每个非 pass criterion 的机械路由必须区分 `plan_local`、`evidence_search`、`external_limit`、`upstream_change` 和 `user_scope`；路由不改变科学 verdict。`upstream_change` 只能来自带精确 `rubric.responsible_version` 的 finding，并须同时引用该上游字段与冲突的 Plan/Topic 字段。无该责任证据的非 rubric 发现、无效版本或普通下游失败一律降级为 `plan_local`，不再成为 Proposal reopen 候选。Policy 的固定优先级是用户范围、已证明上游变化、Plan 局部修复、补证、最后才是外部限制交付。
+
+`external_limits_exhausted` 只复用现有 `plan_delivered` 收尾。启动前要求当前 Idea→Method→Proposal→Plan 闭包完整、所有 blocking 路由均为 `external_limit`、强制搜索已完成、无 unknown/hold/未回答请求或在途审核，并存在同一 Review 后的 Plan-only 作者确认：作者要么生成新 Plan 接受新一轮 Review，要么返回 `needs_policy=evidence_needed` 且 Plan 内容不变。收尾保留 `scientific_acceptance=false`、`execution_authorized=false` 和不合格资格，不因预算不足、transport failure 或普通科学拒绝触发。
+
 广义研究树的新观察若发现唯一 Plan 已由既有资格判定标为 `stale`，便不再将它投影为 `current_task`。当前上游问题、独立 Review 原文和引用保留在原研究观察中，避免旧 Plan 的单阶段过滤隐藏修订依据。未失效 Plan、窄 Plan-only 授权及不属于当前研究树的准备任务继续使用原投影；冻结观察与付费请求仍按其原 `wire_view` 重放，资格、费用和科学 Gate 不变。
 
 新发现或获授权的范围变化需要沿依赖路径定位最早定义受影响任务总体、比较或测量的节点，通过既有 reopening 修订并独立评审，再更新所有受影响的下游版本。复用 R1 的传递依赖失效判定；只改下游说明不算修改上游，未受影响节点保留。新的 Reviewer 指令要求在 Method 阶段区分“定义明确但尚未取得的资源”和“未明确的核心科学定义”，将后者对必答 RQ 或基本比较的影响如实评审，不能仅归类为未来资源准备。这不把所有 Method 细节升级为硬门槛，也不改写既有 Gate 分类、已冻结评审指令或历史意见。

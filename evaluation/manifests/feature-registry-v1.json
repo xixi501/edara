@@ -1,6 +1,136 @@
 {
   "features": [
     {
+      "feature_id": "P333-PLAN-ROUTING-V1",
+      "title": "Typed Plan repair routing and external-limit delivery",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A rejected Plan could reopen an otherwise qualified Proposal merely because downstream resource bindings were missing, invalidating the Plan and preventing a bounded design-only closeout.",
+      "expected_behavior": "New Plan Reviews classify each blocking finding as plan_local, evidence_search, external_limit, upstream_change or user_scope. Only a typed upstream responsibility can automatically reopen the nearest active ancestor. A complete current chain with only external-limit blockers, completed search and an exact unchanged author confirmation may use the existing plan_delivered route while retaining ineligible scientific qualification.",
+      "non_goals": [
+        "No rubric rewrite, reviewer-count change, budget-reservation change, capacity-recovery change, model change, historical-run mutation, paid run or second Policy runner."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Independent Plan Reviewer",
+        "Policy offer filtering and deterministic routing",
+        "Qualified upstream reopening",
+        "Plan completion and native export"
+      ],
+      "dependencies": {
+        "components": [
+          "SQLite",
+          "Pydantic"
+        ],
+        "feature_ids": [
+          "P333-X148"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/f49-plan-routing-20261110",
+        "commit": "f49bb8e29acb65e03a06034aa3f8588ee139105c",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "dfbef3ea34ef9200428cfab2a1df8f18a4ef29c06ad4450d93087d588961ed1e",
+        "inputs": [
+          {
+            "path": "src/edara/framework/research/reviews.py",
+            "sha256": "13ecd6efd687183ce24558ba85521cedd9645911ccf5e4a3f92c741024d995db"
+          },
+          {
+            "path": "src/edara/framework/execution/output_catalog.py",
+            "sha256": "d3c988dd333f7c356578a5eaa0358b666e5cb21296aed1a6f34d78ef4376e32a"
+          },
+          {
+            "path": "src/edara/framework/policy/author_review.py",
+            "sha256": "4f4ec53c8baf7e29e8f9c488b8a5cd3863c2d89abd348920540c2da1a4749107"
+          },
+          {
+            "path": "src/edara/framework/policy/reopening.py",
+            "sha256": "42eb11501e3463b6a14faf7f57917211765fd2dde9465fb808de73bc12250f8b"
+          },
+          {
+            "path": "src/edara/framework/policy/plan_completion.py",
+            "sha256": "61718e9f052337d7b8c6ef64b99182b17f316de5214065202a70aa15432f92b9"
+          }
+        ],
+        "observation": "Isolated worktree from the exact requested f49 commit. The sealed B-topic run remains read-only."
+      },
+      "implementation": {
+        "boundary": "New Review packets and new executions only; old Review result JSON, packets, decisions, responses, failures, fees and exports remain immutable.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/research/repair_routing.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/policy/author_review.py",
+          "src/edara/framework/policy/reopening.py",
+          "src/edara/framework/policy/plan_completion.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_plan_repair_routing.py",
+          "tests/framework/test_research_tree_upstream_reopen.py",
+          "tests/framework/test_plan_completion.py",
+          "tests/framework/test_plan_revision_routing.py",
+          "tests/framework/test_research_reviews.py"
+        ],
+        "metrics": [
+          {
+            "metric_id": "typed_routing_validated",
+            "evidence_field": "checks.typed_routing_validated",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "plan_local_cannot_reopen_upstream",
+            "evidence_field": "checks.plan_local_cannot_reopen_upstream",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "external_only_requires_author_confirmation",
+            "evidence_field": "checks.external_only_requires_author_confirmation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "historical_review_unchanged",
+            "evidence_field": "checks.historical_review_unchanged",
+            "operator": "eq",
+            "target": true
+          }
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "Read-only replay of aiib-10544 Plan6 shape proves an unrouted historical Review does not create a Proposal5 reopen candidate."
+          ],
+          "manifest": null
+        }
+      },
+      "result": null,
+      "maintenance": {
+        "r1_offline_validation": {
+          "status": "in_progress",
+          "evidence": "Targeted framework tests and fake-provider external-limit delivery closure.",
+          "note": "No paid run and no modification of the sealed historical workspace."
+        }
+      },
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      }
+    },
+    {
       "feature_id": "P333-X44",
       "title": "Immutable research versions, stage eligibility and atomic promotion",
       "status": "in_progress",
